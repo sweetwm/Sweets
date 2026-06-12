@@ -32,13 +32,23 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct wlr_seat *seat = keyboard->seat->wlr_seat;
 
 	bool handled = false;
+	uint32_t modifiers = wlr_keyboard_get_modifiers(wlr_keyboard);
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
-		(wlr_keyboard_get_modifiers(wlr_keyboard) &
-			WLR_MODIFIER_LOGO)) {
-		// libinput keycodes are offset by 8 from xkb keycodes
-		xkb_keysym_t sym = xkb_state_key_get_one_sym(
-			wlr_keyboard->xkb_state, event->keycode + 8);
-		handled = sweets_keybinding_handle(keyboard->seat->server, sym);
+		(modifiers & WLR_MODIFIER_LOGO)) {
+		// libinput keycodes are offset by 8 from xkb keycodes. Match
+		// against the unshifted (level 0) keysyms so bindings are
+		// layout stable and Shift can be read separately from the
+		// modifier mask
+		uint32_t keycode = event->keycode + 8;
+		xkb_layout_index_t layout = xkb_state_key_get_layout(
+			wlr_keyboard->xkb_state, keycode);
+		const xkb_keysym_t *syms;
+		int nsyms = xkb_keymap_key_get_syms_by_level(
+			wlr_keyboard->keymap, keycode, layout, 0, &syms);
+		for (int i = 0; i < nsyms && !handled; i++) {
+			handled = sweets_keybinding_handle(
+				keyboard->seat->server, syms[i], modifiers);
+		}
 	}
 
 	if (!handled) {

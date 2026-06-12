@@ -69,8 +69,6 @@ static void handle_new_popup(struct wl_listener *listener, void *data) {
 }
 
 bool sweets_xdg_shell_init(struct sweets_server *server) {
-	wl_list_init(&server->views);
-
 	server->xdg_shell = wlr_xdg_shell_create(
 		server->wl_display, SWEETS_XDG_SHELL_VERSION);
 	if (server->xdg_shell == NULL) {

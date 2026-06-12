@@ -29,7 +29,6 @@ struct sweets_server {
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_xdg_toplevel;
 	struct wl_listener new_xdg_popup;
-	struct wl_list views; // sweets_view.link
 
 	struct sweets_seat *seat;
 

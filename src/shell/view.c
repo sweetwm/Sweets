@@ -6,8 +6,10 @@
 
 #include "sweets/input.h"
 #include "sweets/layout.h"
+#include "sweets/output.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
+#include "sweets/workspace.h"
 
 void sweets_view_focus(struct sweets_view *view) {
 	if (view == NULL) {
@@ -72,31 +74,41 @@ struct sweets_view *sweets_view_focused(struct sweets_server *server) {
 	if (focused == NULL) {
 		return NULL;
 	}
-	struct sweets_view *view;
-	wl_list_for_each (view, &server->views, link) {
-		if (view->xdg_toplevel->base->surface == focused) {
-			return view;
+	// Only views on a visible (active) workspace can hold focus
+	struct sweets_output *output;
+	wl_list_for_each (output, &server->outputs, link) {
+		struct sweets_workspace *ws =
+			&output->workspaces[output->active_workspace];
+		struct sweets_view *view;
+		wl_list_for_each (view, &ws->views, link) {
+			if (view->xdg_toplevel->base->surface == focused) {
+				return view;
+			}
 		}
 	}
 	return NULL;
 }
 
 void sweets_view_cycle_focus(struct sweets_server *server, int dir) {
-	if (wl_list_length(&server->views) < 2) {
+	struct sweets_output *output = sweets_output_current(server);
+	if (output == NULL) {
+		return;
+	}
+	struct wl_list *list =
+		&output->workspaces[output->active_workspace].views;
+	if (wl_list_empty(list)) {
 		return;
 	}
 	struct sweets_view *current = sweets_view_focused(server);
 	struct wl_list *target;
-	if (current == NULL) {
-		target = server->views.next;
+	if (current == NULL || current->workspace->output != output) {
+		target = list->next;
 	} else if (dir > 0) {
-		target = current->link.next == &server->views
-				 ? server->views.next
-				 : current->link.next;
+		target = current->link.next == list ? list->next
+						    : current->link.next;
 	} else {
-		target = current->link.prev == &server->views
-				 ? server->views.prev
-				 : current->link.prev;
+		target = current->link.prev == list ? list->prev
+						    : current->link.prev;
 	}
 	struct sweets_view *next = wl_container_of(target, next, link);
 	sweets_view_focus(next);
@@ -110,7 +122,7 @@ void sweets_view_close(struct sweets_view *view) {
 
 static void view_handle_map(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, map);
-	wl_list_insert(&view->server->views, &view->link);
+	sweets_view_assign_workspace(view->server, view);
 	sweets_layout_arrange(view->server);
 	sweets_view_focus(view);
 
@@ -120,16 +132,29 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 
 static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
-	wl_list_remove(&view->link);
-
 	struct sweets_server *server = view->server;
+	struct sweets_workspace *workspace = view->workspace;
+
+	wl_list_remove(&view->link);
+	wl_list_init(&view->link);
+	view->workspace = NULL;
+
 	sweets_layout_arrange(server);
 
-	// Hand focus to the front of the stack, if any views remain
-	if (!wl_list_empty(&server->views)) {
-		struct sweets_view *next =
-			wl_container_of(server->views.next, next, link);
-		sweets_view_focus(next);
+	// Hand focus to the front of the workspace we just left, if it remains
+	// active and non-empty
+	if (workspace != NULL) {
+		struct sweets_output *output = workspace->output;
+		struct sweets_workspace *active =
+			&output->workspaces[output->active_workspace];
+		if (workspace == active && !wl_list_empty(&active->views)) {
+			struct sweets_view *next =
+				wl_container_of(active->views.next, next, link);
+			sweets_view_focus(next);
+		} else if (workspace == active) {
+			wlr_seat_keyboard_notify_clear_focus(
+				server->seat->wlr_seat);
+		}
 	}
 }
 

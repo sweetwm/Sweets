@@ -23,24 +23,22 @@ static void apply_geometry(struct sweets_view *view, struct wlr_box geo) {
 	wlr_xdg_toplevel_set_size(view->xdg_toplevel, geo.width, geo.height);
 }
 
-// Master-stack
-void sweets_layout_arrange(struct sweets_server *server) {
-	if (wl_list_empty(&server->outputs)) {
-		return;
-	}
-	struct sweets_output *primary =
-		wl_container_of(server->outputs.next, primary, link);
+// Master-stack tile of one output's active workspace within its box
+static void arrange_output(
+	struct sweets_server *server, struct sweets_output *output) {
 	struct wlr_box area;
 	wlr_output_layout_get_box(
-		server->output_layout, primary->wlr_output, &area);
+		server->output_layout, output->wlr_output, &area);
 	if (area.width <= 0 || area.height <= 0) {
 		return;
 	}
 
+	struct wl_list *views =
+		&output->workspaces[output->active_workspace].views;
 	const int gap = SWEETS_LAYOUT_GAP;
 	int count = 0;
 	struct sweets_view *view;
-	wl_list_for_each (view, &server->views, link) {
+	wl_list_for_each (view, views, link) {
 		if (!view->floating) {
 			count++;
 		}
@@ -57,7 +55,7 @@ void sweets_layout_arrange(struct sweets_server *server) {
 	int stack_w = area.width - master_w - 3 * gap;
 
 	int index = 0;
-	wl_list_for_each (view, &server->views, link) {
+	wl_list_for_each (view, views, link) {
 		if (view->floating) {
 			continue;
 		}
@@ -86,16 +84,21 @@ void sweets_layout_arrange(struct sweets_server *server) {
 	}
 }
 
+void sweets_layout_arrange(struct sweets_server *server) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &server->outputs, link) {
+		arrange_output(server, output);
+	}
+}
+
 void sweets_view_toggle_floating(struct sweets_view *view) {
 	struct sweets_server *server = view->server;
 	view->floating = !view->floating;
 
-	if (view->floating && !wl_list_empty(&server->outputs)) {
-		struct sweets_output *primary =
-			wl_container_of(server->outputs.next, primary, link);
+	if (view->floating && view->workspace != NULL) {
 		struct wlr_box area;
-		wlr_output_layout_get_box(
-			server->output_layout, primary->wlr_output, &area);
+		wlr_output_layout_get_box(server->output_layout,
+			view->workspace->output->wlr_output, &area);
 		struct wlr_box geo = view->xdg_toplevel->base->geometry;
 		int w = geo.width > 0 ? geo.width : area.width / 2;
 		int h = geo.height > 0 ? geo.height : area.height / 2;

@@ -8,7 +8,10 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "sweets/layout.h"
 #include "sweets/server.h"
+#include "sweets/view.h"
+#include "sweets/workspace.h"
 
 static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
@@ -29,16 +32,57 @@ static void output_handle_request_state(
 	wlr_output_commit_state(output->wlr_output, event->state);
 }
 
+// Re-home this output's views onto another output, or detach them when this is
+// the last output, so freeing the output never leaves dangling view links
+static void migrate_views(struct sweets_output *output) {
+	struct sweets_server *server = output->server;
+	struct sweets_output *target = NULL;
+	struct sweets_output *candidate;
+	wl_list_for_each (candidate, &server->outputs, link) {
+		if (candidate != output) {
+			target = candidate;
+			break;
+		}
+	}
+
+	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+		struct sweets_view *view, *tmp;
+		wl_list_for_each_safe (
+			view, tmp, &output->workspaces[i].views, link) {
+			wl_list_remove(&view->link);
+			if (target != NULL) {
+				struct sweets_workspace *dest =
+					&target->workspaces[i];
+				view->workspace = dest;
+				wl_list_insert(&dest->views, &view->link);
+				wlr_scene_node_set_enabled(
+					&view->scene_tree->node,
+					i == target->active_workspace);
+			} else {
+				view->workspace = NULL;
+				wl_list_init(&view->link);
+				wlr_scene_node_set_enabled(
+					&view->scene_tree->node, false);
+			}
+		}
+	}
+}
+
 static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_output *output =
 		wl_container_of(listener, output, destroy);
+	struct sweets_server *server = output->server;
 
-	// Remove listeners and the struct link from the server's output list
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
+
+	// Re-home views only after this output left the list, so the
+	// destination search and re-tile see the surviving outputs
+	migrate_views(output);
 	free(output);
+	sweets_layout_arrange(server);
 }
 
 static void server_handle_new_output(struct wl_listener *listener, void *data) {
@@ -78,6 +122,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	}
 	output->server = server;
 	output->wlr_output = wlr_output;
+	sweets_workspace_init(output);
 
 	output->frame.notify = output_handle_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);

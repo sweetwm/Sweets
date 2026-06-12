@@ -52,6 +52,7 @@ executable(
 		'src/shell/xdg_shell.c',
 		'src/shell/view.c',
 		'src/layout/layout.c',
+		'src/workspace/workspace.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,

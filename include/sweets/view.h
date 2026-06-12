@@ -4,13 +4,15 @@
 #include <wayland-server-core.h>
 
 struct sweets_server;
+struct sweets_workspace;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
 
 // A mapped XDG toplevel window
 struct sweets_view {
-	struct wl_list link; // sweets_server.views
+	struct wl_list link; // sweets_workspace.views
 	struct sweets_server *server;
+	struct sweets_workspace *workspace;
 	struct wlr_xdg_toplevel *xdg_toplevel;
 	struct wlr_scene_tree *scene_tree;
 
