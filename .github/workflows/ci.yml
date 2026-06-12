@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+# Arch container with wlroots0.20
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel git meson ninja pkgconf clang \
+            wayland wayland-protocols wlroots0.20 \
+            libxkbcommon pixman lua
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check formatting
+        run: |
+          clang-format --version
+          find src -name '*.c' -o -name '*.h' \
+            | xargs --no-run-if-empty clang-format --dry-run --Werror
+
+      - name: Configure
+        run: meson setup build --werror
+
+      - name: Build
+        run: ninja -C build
+
+      - name: Test
+        run: |
+          if meson test -C build --list >/dev/null 2>&1; then
+            meson test -C build --print-errorlogs
+          else
+            echo "No tests defined yet; skipping."
+          fi

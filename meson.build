@@ -1,0 +1,37 @@
+project(
+	'sweets',
+	'c',
+	version: '0.1.0',
+	meson_version: '>=1.0',
+	default_options: [
+		'c_std=c11',
+		'warning_level=2',
+		'werror=false',
+	],
+)
+
+add_project_arguments(
+	[
+		'-DWLR_USE_UNSTABLE',
+		'-D_POSIX_C_SOURCE=200809L',
+		'-DSWEETS_VERSION="@0@"'.format(meson.project_version()),
+	],
+	language: 'c',
+)
+
+wlroots = dependency('wlroots-0.20')
+wayland_server = dependency('wayland-server')
+
+sweets_deps = [
+	wlroots,
+	wayland_server,
+]
+
+executable(
+	'sweets',
+	files(
+		'src/main.c',
+	),
+	dependencies: sweets_deps,
+	install: true,
+)
