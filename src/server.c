@@ -12,6 +12,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/log.h>
 
+#include "sweets/input.h"
 #include "sweets/output.h"
 
 // wl_compositor global version advertised to clients
@@ -73,6 +74,11 @@ bool sweets_server_init(struct sweets_server *server) {
 	server->scene_layout = wlr_scene_attach_output_layout(
 		server->scene, server->output_layout);
 
+	server->seat = sweets_seat_create(server);
+	if (server->seat == NULL) {
+		return false;
+	}
+
 	server->sigint_source = wl_event_loop_add_signal(server->event_loop,
 		SIGINT, handle_terminate, server->wl_display);
 	server->sigterm_source = wl_event_loop_add_signal(server->event_loop,
@@ -109,6 +115,9 @@ void sweets_server_finish(struct sweets_server *server) {
 
 	wl_display_destroy_clients(server->wl_display);
 
+	// Tear down input before the backend so device-destroy listeners
+	sweets_seat_destroy(server->seat);
+
 	if (server->sigint_source) {
 		wl_event_source_remove(server->sigint_source);
 	}
@@ -125,7 +134,8 @@ void sweets_server_finish(struct sweets_server *server) {
 		wlr_renderer_destroy(server->renderer);
 	}
 	if (server->backend) {
-		// Stop listening before destroy fans out per-output destroy events
+		// Stop listening before destroy fans out per-output destroy
+		// events
 		wl_list_remove(&server->new_output.link);
 		wlr_backend_destroy(server->backend);
 	}

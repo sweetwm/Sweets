@@ -1,0 +1,60 @@
+#ifndef SWEETS_INPUT_H
+#define SWEETS_INPUT_H
+
+#include <stdbool.h>
+#include <wayland-server-core.h>
+
+struct sweets_server;
+struct wlr_input_device;
+
+// The seat aggregates all input for one logical user
+struct sweets_seat {
+	struct sweets_server *server;
+	struct wlr_seat *wlr_seat;
+
+	struct wlr_cursor *cursor;
+	struct wlr_xcursor_manager *xcursor_manager;
+
+	struct wl_list keyboards; // sweets_keyboard.link
+
+	struct wl_listener new_input;
+
+	struct wl_listener cursor_motion;
+	struct wl_listener cursor_motion_absolute;
+	struct wl_listener cursor_button;
+	struct wl_listener cursor_axis;
+	struct wl_listener cursor_frame;
+
+	struct wl_listener request_set_cursor;
+	struct wl_listener request_set_selection;
+};
+
+struct sweets_keyboard {
+	struct wl_list link; // sweets_seat.keyboards
+	struct sweets_seat *seat;
+	struct wlr_keyboard *wlr_keyboard;
+
+	struct wl_listener modifiers;
+	struct wl_listener key;
+	struct wl_listener destroy;
+};
+
+// Create the seat: wlr_seat, cursor, xcursor theme, and the new_input listener
+struct sweets_seat *sweets_seat_create(struct sweets_server *server);
+
+// Tear down the seat and all attached keyboards
+void sweets_seat_destroy(struct sweets_seat *seat);
+
+// Refresh the advertised seat capabilities from the current device set
+void sweets_seat_update_capabilities(struct sweets_seat *seat);
+
+// Cursor wiring, implemented in input/cursor.c.
+bool sweets_cursor_init(struct sweets_seat *seat);
+void sweets_cursor_finish(struct sweets_seat *seat);
+
+// Adopt a new keyboard device, implemented in input/keyboard.c.
+void sweets_keyboard_create(
+	struct sweets_seat *seat, struct wlr_input_device *device);
+void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);
+
+#endif

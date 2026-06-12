@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
+struct sweets_seat;
+
 // Core compositor runtime
 struct sweets_server {
 	struct wl_display *wl_display;
@@ -23,6 +25,8 @@ struct sweets_server {
 
 	struct wl_list outputs; // sweets_output.link
 	struct wl_listener new_output;
+
+	struct sweets_seat *seat;
 
 	// Signal sources that terminate the event loop on SIGINT/SIGTERM
 	struct wl_event_source *sigint_source;
