@@ -7,13 +7,14 @@ struct sweets_server;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
 
-// A mapped XDG toplevel window. The server keeps these in a focus-ordered list
-// (front = most recently focused).
+// A mapped XDG toplevel window
 struct sweets_view {
 	struct wl_list link; // sweets_server.views
 	struct sweets_server *server;
 	struct wlr_xdg_toplevel *xdg_toplevel;
 	struct wlr_scene_tree *scene_tree;
+
+	bool floating; // skipped by the tiler; positioned freely and raised
 
 	struct wl_listener map;
 	struct wl_listener unmap;
@@ -34,5 +35,15 @@ void sweets_view_focus(struct sweets_view *view);
 // surface-local coordinates.
 struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
 	double ly, struct wlr_surface **surface, double *sx, double *sy);
+
+// The view that currently holds keyboard focus, or NULL
+struct sweets_view *sweets_view_focused(struct sweets_server *server);
+
+// Move keyboard focus to the next (dir > 0) or previous (dir < 0) view in the
+// list, wrapping around. No-op with fewer than two views
+void sweets_view_cycle_focus(struct sweets_server *server, int dir);
+
+// Ask the view's client to close
+void sweets_view_close(struct sweets_view *view);
 
 #endif

@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "sweets/input.h"
+#include "sweets/layout.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
 
@@ -29,9 +30,8 @@ void sweets_view_focus(struct sweets_view *view) {
 		}
 	}
 
+	// Raise for stacking (matters for floating overlap)
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
-	wl_list_remove(&view->link);
-	wl_list_insert(&server->views, &view->link);
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
 
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
@@ -66,9 +66,52 @@ struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
 	return tree != NULL ? tree->node.data : NULL;
 }
 
+struct sweets_view *sweets_view_focused(struct sweets_server *server) {
+	struct wlr_surface *focused =
+		server->seat->wlr_seat->keyboard_state.focused_surface;
+	if (focused == NULL) {
+		return NULL;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &server->views, link) {
+		if (view->xdg_toplevel->base->surface == focused) {
+			return view;
+		}
+	}
+	return NULL;
+}
+
+void sweets_view_cycle_focus(struct sweets_server *server, int dir) {
+	if (wl_list_length(&server->views) < 2) {
+		return;
+	}
+	struct sweets_view *current = sweets_view_focused(server);
+	struct wl_list *target;
+	if (current == NULL) {
+		target = server->views.next;
+	} else if (dir > 0) {
+		target = current->link.next == &server->views
+				 ? server->views.next
+				 : current->link.next;
+	} else {
+		target = current->link.prev == &server->views
+				 ? server->views.prev
+				 : current->link.prev;
+	}
+	struct sweets_view *next = wl_container_of(target, next, link);
+	sweets_view_focus(next);
+}
+
+void sweets_view_close(struct sweets_view *view) {
+	if (view != NULL) {
+		wlr_xdg_toplevel_send_close(view->xdg_toplevel);
+	}
+}
+
 static void view_handle_map(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, map);
 	wl_list_insert(&view->server->views, &view->link);
+	sweets_layout_arrange(view->server);
 	sweets_view_focus(view);
 
 	const char *app_id = view->xdg_toplevel->app_id;
@@ -79,8 +122,10 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
 	wl_list_remove(&view->link);
 
-	// Hand focus to the next view in the stack, if any remain
 	struct sweets_server *server = view->server;
+	sweets_layout_arrange(server);
+
+	// Hand focus to the front of the stack, if any views remain
 	if (!wl_list_empty(&server->views)) {
 		struct sweets_view *next =
 			wl_container_of(server->views.next, next, link);

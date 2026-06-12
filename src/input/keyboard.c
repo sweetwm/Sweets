@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <wayland-server-protocol.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
@@ -6,6 +7,8 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "sweets/input.h"
+#include "sweets/keybindings.h"
+#include "sweets/server.h"
 
 #define SWEETS_KEY_REPEAT_RATE 25
 #define SWEETS_KEY_REPEAT_DELAY 600
@@ -25,11 +28,24 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct sweets_keyboard *keyboard =
 		wl_container_of(listener, keyboard, key);
 	struct wlr_keyboard_key_event *event = data;
+	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 	struct wlr_seat *seat = keyboard->seat->wlr_seat;
-	// No compositor keybindings yet (TODO)
-	wlr_seat_set_keyboard(seat, keyboard->wlr_keyboard);
-	wlr_seat_keyboard_notify_key(
-		seat, event->time_msec, event->keycode, event->state);
+
+	bool handled = false;
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+		(wlr_keyboard_get_modifiers(wlr_keyboard) &
+			WLR_MODIFIER_LOGO)) {
+		// libinput keycodes are offset by 8 from xkb keycodes
+		xkb_keysym_t sym = xkb_state_key_get_one_sym(
+			wlr_keyboard->xkb_state, event->keycode + 8);
+		handled = sweets_keybinding_handle(keyboard->seat->server, sym);
+	}
+
+	if (!handled) {
+		wlr_seat_set_keyboard(seat, wlr_keyboard);
+		wlr_seat_keyboard_notify_key(
+			seat, event->time_msec, event->keycode, event->state);
+	}
 }
 
 static void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
