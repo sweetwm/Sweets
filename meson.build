@@ -10,12 +10,20 @@ project(
 	],
 )
 
+cc = meson.get_compiler('c')
+
 add_project_arguments(
 	[
 		'-DWLR_USE_UNSTABLE',
 		'-D_POSIX_C_SOURCE=200809L',
 		'-DSWEETS_VERSION="@0@"'.format(meson.project_version()),
 	],
+	language: 'c',
+)
+
+# wl_listener callbacks
+add_project_arguments(
+	cc.get_supported_arguments('-Wno-unused-parameter'),
 	language: 'c',
 )
 
@@ -34,6 +42,7 @@ executable(
 	files(
 		'src/main.c',
 		'src/server.c',
+		'src/output.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,

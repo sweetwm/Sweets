@@ -21,6 +21,9 @@ struct sweets_server {
 	struct wlr_scene *scene;
 	struct wlr_scene_output_layout *scene_layout;
 
+	struct wl_list outputs; // sweets_output.link
+	struct wl_listener new_output;
+
 	// Signal sources that terminate the event loop on SIGINT/SIGTERM
 	struct wl_event_source *sigint_source;
 	struct wl_event_source *sigterm_source;

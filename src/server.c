@@ -12,6 +12,8 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/log.h>
 
+#include "sweets/output.h"
+
 // wl_compositor global version advertised to clients
 #define SWEETS_COMPOSITOR_VERSION 6
 
@@ -36,6 +38,9 @@ bool sweets_server_init(struct sweets_server *server) {
 		wlr_log(WLR_ERROR, "failed to create backend");
 		return false;
 	}
+
+	// Register for outputs
+	sweets_output_init(server);
 
 	server->renderer = wlr_renderer_autocreate(server->backend);
 	if (!server->renderer) {
@@ -120,6 +125,8 @@ void sweets_server_finish(struct sweets_server *server) {
 		wlr_renderer_destroy(server->renderer);
 	}
 	if (server->backend) {
+		// Stop listening before destroy fans out per-output destroy events
+		wl_list_remove(&server->new_output.link);
 		wlr_backend_destroy(server->backend);
 	}
 
