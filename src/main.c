@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <wlr/util/log.h>
 
+#include "sweets/server.h"
+
 static void usage(const char *argv0) {
 	fprintf(stderr,
 		"Usage: %s [options]\n"
@@ -37,7 +39,21 @@ int main(int argc, char *argv[]) {
 	wlr_log_init(log_level, NULL);
 	wlr_log(WLR_INFO, "Sweets %s starting", SWEETS_VERSION);
 
-	// First run
-	wlr_log(WLR_INFO, "Sweets exiting: no server wired up yet");
-	return EXIT_SUCCESS;
+	struct sweets_server server = {0};
+	int exit_code = EXIT_FAILURE;
+
+	if (!sweets_server_init(&server)) {
+		goto out;
+	}
+	if (!sweets_server_start(&server)) {
+		goto out;
+	}
+
+	sweets_server_run(&server);
+	exit_code = EXIT_SUCCESS;
+
+out:
+	sweets_server_finish(&server);
+	wlr_log(WLR_INFO, "Sweets exited");
+	return exit_code;
 }

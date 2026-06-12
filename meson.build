@@ -27,11 +27,15 @@ sweets_deps = [
 	wayland_server,
 ]
 
+sweets_inc = include_directories('include')
+
 executable(
 	'sweets',
 	files(
 		'src/main.c',
+		'src/server.c',
 	),
+	include_directories: sweets_inc,
 	dependencies: sweets_deps,
 	install: true,
 )

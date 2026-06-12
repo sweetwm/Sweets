@@ -1,0 +1,44 @@
+#ifndef SWEETS_SERVER_H
+#define SWEETS_SERVER_H
+
+#include <stdbool.h>
+#include <wayland-server-core.h>
+
+// Core compositor runtime
+struct sweets_server {
+	struct wl_display *wl_display;
+	struct wl_event_loop *event_loop;
+
+	struct wlr_backend *backend;
+	struct wlr_renderer *renderer;
+	struct wlr_allocator *allocator;
+
+	struct wlr_compositor *compositor;
+	struct wlr_subcompositor *subcompositor;
+	struct wlr_data_device_manager *data_device_manager;
+
+	struct wlr_output_layout *output_layout;
+	struct wlr_scene *scene;
+	struct wlr_scene_output_layout *scene_layout;
+
+	// Signal sources that terminate the event loop on SIGINT/SIGTERM
+	struct wl_event_source *sigint_source;
+	struct wl_event_source *sigterm_source;
+
+	const char *socket;
+};
+
+// Create the display, backend, renderer, allocator, scene, and core globals
+// Returns false and leaves teardown to sweets_server_finish on failure
+bool sweets_server_init(struct sweets_server *server);
+
+// Open the Wayland socket and start the backend. Sets WAYLAND_DISPLAY
+bool sweets_server_start(struct sweets_server *server);
+
+// Run the Wayland event loop until terminated
+void sweets_server_run(struct sweets_server *server);
+
+// Tear down everything
+void sweets_server_finish(struct sweets_server *server);
+
+#endif
