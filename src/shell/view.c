@@ -1,0 +1,131 @@
+#include <stdlib.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/log.h>
+
+#include "sweets/input.h"
+#include "sweets/server.h"
+#include "sweets/view.h"
+
+void sweets_view_focus(struct sweets_view *view) {
+	if (view == NULL) {
+		return;
+	}
+	struct sweets_server *server = view->server;
+	struct wlr_seat *seat = server->seat->wlr_seat;
+	struct wlr_surface *surface = view->xdg_toplevel->base->surface;
+	struct wlr_surface *prev = seat->keyboard_state.focused_surface;
+	if (prev == surface) {
+		return;
+	}
+	if (prev != NULL) {
+		// Deactivate the previously focused toplevel so it redraws
+		// inactive
+		struct wlr_xdg_toplevel *prev_toplevel =
+			wlr_xdg_toplevel_try_from_wlr_surface(prev);
+		if (prev_toplevel != NULL) {
+			wlr_xdg_toplevel_set_activated(prev_toplevel, false);
+		}
+	}
+
+	wlr_scene_node_raise_to_top(&view->scene_tree->node);
+	wl_list_remove(&view->link);
+	wl_list_insert(&server->views, &view->link);
+	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
+
+	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
+	if (keyboard != NULL) {
+		wlr_seat_keyboard_notify_enter(seat, surface,
+			keyboard->keycodes, keyboard->num_keycodes,
+			&keyboard->modifiers);
+	}
+}
+
+struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
+	double ly, struct wlr_surface **surface, double *sx, double *sy) {
+	struct wlr_scene_node *node =
+		wlr_scene_node_at(&server->scene->tree.node, lx, ly, sx, sy);
+	if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER) {
+		return NULL;
+	}
+	struct wlr_scene_buffer *scene_buffer =
+		wlr_scene_buffer_from_node(node);
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(scene_buffer);
+	if (scene_surface == NULL) {
+		return NULL;
+	}
+	*surface = scene_surface->surface;
+
+	// Each view tags its toplevel scene tree node with itself
+	struct wlr_scene_tree *tree = node->parent;
+	while (tree != NULL && tree->node.data == NULL) {
+		tree = tree->node.parent;
+	}
+	return tree != NULL ? tree->node.data : NULL;
+}
+
+static void view_handle_map(struct wl_listener *listener, void *data) {
+	struct sweets_view *view = wl_container_of(listener, view, map);
+	wl_list_insert(&view->server->views, &view->link);
+	sweets_view_focus(view);
+
+	const char *app_id = view->xdg_toplevel->app_id;
+	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
+}
+
+static void view_handle_unmap(struct wl_listener *listener, void *data) {
+	struct sweets_view *view = wl_container_of(listener, view, unmap);
+	wl_list_remove(&view->link);
+
+	// Hand focus to the next view in the stack, if any remain
+	struct sweets_server *server = view->server;
+	if (!wl_list_empty(&server->views)) {
+		struct sweets_view *next =
+			wl_container_of(server->views.next, next, link);
+		sweets_view_focus(next);
+	}
+}
+
+static void view_handle_commit(struct wl_listener *listener, void *data) {
+	struct sweets_view *view = wl_container_of(listener, view, commit);
+
+	if (view->xdg_toplevel->base->initial_commit) {
+		wlr_xdg_toplevel_set_size(view->xdg_toplevel, 0, 0);
+	}
+}
+
+static void view_handle_destroy(struct wl_listener *listener, void *data) {
+	struct sweets_view *view = wl_container_of(listener, view, destroy);
+	wl_list_remove(&view->map.link);
+	wl_list_remove(&view->unmap.link);
+	wl_list_remove(&view->commit.link);
+	wl_list_remove(&view->destroy.link);
+	free(view);
+}
+
+void sweets_view_create(
+	struct sweets_server *server, struct wlr_xdg_toplevel *xdg_toplevel) {
+	struct sweets_view *view = calloc(1, sizeof(*view));
+	if (view == NULL) {
+		wlr_log(WLR_ERROR, "failed to allocate view");
+		return;
+	}
+	view->server = server;
+	view->xdg_toplevel = xdg_toplevel;
+	view->scene_tree = wlr_scene_xdg_surface_create(
+		&server->scene->tree, xdg_toplevel->base);
+	view->scene_tree->node.data = view;
+	xdg_toplevel->base->data = view->scene_tree;
+
+	view->map.notify = view_handle_map;
+	wl_signal_add(&xdg_toplevel->base->surface->events.map, &view->map);
+	view->unmap.notify = view_handle_unmap;
+	wl_signal_add(&xdg_toplevel->base->surface->events.unmap, &view->unmap);
+	view->commit.notify = view_handle_commit;
+	wl_signal_add(
+		&xdg_toplevel->base->surface->events.commit, &view->commit);
+	view->destroy.notify = view_handle_destroy;
+	wl_signal_add(&xdg_toplevel->events.destroy, &view->destroy);
+}

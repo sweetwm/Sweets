@@ -6,12 +6,25 @@
 
 #include "sweets/input.h"
 #include "sweets/server.h"
+#include "sweets/view.h"
 
 #define SWEETS_XCURSOR_SIZE 24
 
-// Resolve what should happen at the cursor's current position
-static void process_cursor_motion(struct sweets_seat *seat) {
-	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
+// Hit-test the cursor position and send enter/motion events to the surface
+// under it, or clear focus if there is no surface
+static void process_cursor_motion(struct sweets_seat *seat, uint32_t time) {
+	double sx, sy;
+	struct wlr_surface *surface = NULL;
+	sweets_view_at(seat->server, seat->cursor->x, seat->cursor->y, &surface,
+		&sx, &sy);
+	if (surface == NULL) {
+		wlr_cursor_set_xcursor(
+			seat->cursor, seat->xcursor_manager, "default");
+		wlr_seat_pointer_clear_focus(seat->wlr_seat);
+		return;
+	}
+	wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
+	wlr_seat_pointer_notify_motion(seat->wlr_seat, time, sx, sy);
 }
 
 static void cursor_handle_motion(struct wl_listener *listener, void *data) {
@@ -20,7 +33,7 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_motion_event *event = data;
 	wlr_cursor_move(seat->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
-	process_cursor_motion(seat);
+	process_cursor_motion(seat, event->time_msec);
 }
 
 static void cursor_handle_motion_absolute(
@@ -30,7 +43,7 @@ static void cursor_handle_motion_absolute(
 	struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_cursor_warp_absolute(
 		seat->cursor, &event->pointer->base, event->x, event->y);
-	process_cursor_motion(seat);
+	process_cursor_motion(seat, event->time_msec);
 }
 
 static void cursor_handle_button(struct wl_listener *listener, void *data) {
@@ -39,6 +52,15 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_button_event *event = data;
 	wlr_seat_pointer_notify_button(
 		seat->wlr_seat, event->time_msec, event->button, event->state);
+
+	// Click-to-focus: pressing on a view raises and focuses it
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		double sx, sy;
+		struct wlr_surface *surface = NULL;
+		struct sweets_view *view = sweets_view_at(seat->server,
+			seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+		sweets_view_focus(view);
+	}
 }
 
 static void cursor_handle_axis(struct wl_listener *listener, void *data) {

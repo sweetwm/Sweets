@@ -14,6 +14,7 @@
 
 #include "sweets/input.h"
 #include "sweets/output.h"
+#include "sweets/shell.h"
 
 // wl_compositor global version advertised to clients
 #define SWEETS_COMPOSITOR_VERSION 6
@@ -79,6 +80,10 @@ bool sweets_server_init(struct sweets_server *server) {
 		return false;
 	}
 
+	if (!sweets_xdg_shell_init(server)) {
+		return false;
+	}
+
 	server->sigint_source = wl_event_loop_add_signal(server->event_loop,
 		SIGINT, handle_terminate, server->wl_display);
 	server->sigterm_source = wl_event_loop_add_signal(server->event_loop,
@@ -114,6 +119,9 @@ void sweets_server_finish(struct sweets_server *server) {
 	}
 
 	wl_display_destroy_clients(server->wl_display);
+
+	// Clients are gone, so no new toplevels/popups will arrive
+	sweets_xdg_shell_finish(server);
 
 	// Tear down input before the backend so device-destroy listeners
 	sweets_seat_destroy(server->seat);

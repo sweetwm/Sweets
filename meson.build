@@ -48,6 +48,8 @@ executable(
 		'src/input/seat.c',
 		'src/input/cursor.c',
 		'src/input/keyboard.c',
+		'src/shell/xdg_shell.c',
+		'src/shell/view.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,

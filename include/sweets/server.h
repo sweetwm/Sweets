@@ -26,6 +26,11 @@ struct sweets_server {
 	struct wl_list outputs; // sweets_output.link
 	struct wl_listener new_output;
 
+	struct wlr_xdg_shell *xdg_shell;
+	struct wl_listener new_xdg_toplevel;
+	struct wl_listener new_xdg_popup;
+	struct wl_list views; // sweets_view.link
+
 	struct sweets_seat *seat;
 
 	// Signal sources that terminate the event loop on SIGINT/SIGTERM
