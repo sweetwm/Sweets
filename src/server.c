@@ -14,6 +14,7 @@
 
 #include "sweets/config.h"
 #include "sweets/input.h"
+#include "sweets/ipc.h"
 #include "sweets/output.h"
 #include "sweets/shell.h"
 
@@ -119,6 +120,9 @@ bool sweets_server_start(struct sweets_server *server) {
 
 	setenv("WAYLAND_DISPLAY", server->socket, true);
 	wlr_log(WLR_INFO, "running on WAYLAND_DISPLAY=%s", server->socket);
+
+	// IPC is optional: a failure here must not stop the compositor
+	server->ipc = sweets_ipc_create(server);
 	return true;
 }
 
@@ -132,6 +136,8 @@ void sweets_server_finish(struct sweets_server *server) {
 	}
 
 	wl_display_destroy_clients(server->wl_display);
+
+	sweets_ipc_destroy(server->ipc);
 
 	// Clients are gone, so no new toplevels/popups will arrive
 	sweets_xdg_shell_finish(server);

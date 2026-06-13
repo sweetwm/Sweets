@@ -57,8 +57,22 @@ executable(
 		'src/workspace/workspace.c',
 		'src/config/config.c',
 		'src/config/binding.c',
+		'src/ipc/ipc.c',
+		'src/ipc/command.c',
+		'src/ipc/socket_path.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,
+	install: true,
+)
+
+# CLI client. Dependency-free: talks to the compositor over the IPC socket.
+executable(
+	'sweetsctl',
+	files(
+		'src/ipc/client.c',
+		'src/ipc/socket_path.c',
+	),
+	include_directories: sweets_inc,
 	install: true,
 )

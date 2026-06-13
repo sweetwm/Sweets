@@ -1,4 +1,5 @@
 #include <getopt.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <wlr/util/log.h>
@@ -38,6 +39,9 @@ int main(int argc, char *argv[]) {
 
 	wlr_log_init(log_level, NULL);
 	wlr_log(WLR_INFO, "Sweets %s starting", SWEETS_VERSION);
+
+	// A disconnecting IPC client must never take down the compositor
+	signal(SIGPIPE, SIG_IGN);
 
 	struct sweets_server server = {0};
 	int exit_code = EXIT_FAILURE;
