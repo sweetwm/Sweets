@@ -111,3 +111,12 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 
 	sweets_layout_arrange(server);
 }
+
+void sweets_view_float_in_place(struct sweets_view *view) {
+	if (view->floating) {
+		return;
+	}
+	view->floating = true;
+	wlr_scene_node_raise_to_top(&view->scene_tree->node);
+	sweets_layout_arrange(view->server);
+}

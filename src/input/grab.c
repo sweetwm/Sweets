@@ -1,0 +1,130 @@
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/edges.h>
+
+#include "sweets/grab.h"
+#include "sweets/input.h"
+#include "sweets/layout.h"
+#include "sweets/resize.h"
+#include "sweets/server.h"
+#include "sweets/view.h"
+
+#define SWEETS_MIN_WINDOW_SIZE 32
+
+// Current outer box of a view in layout coordinates
+static struct wlr_box view_box(struct sweets_view *view) {
+	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	return (struct wlr_box){
+		.x = view->scene_tree->node.x,
+		.y = view->scene_tree->node.y,
+		.width = geo.width,
+		.height = geo.height,
+	};
+}
+
+static const char *resize_cursor_name(uint32_t edges) {
+	switch (edges) {
+	case WLR_EDGE_TOP:
+		return "n-resize";
+	case WLR_EDGE_BOTTOM:
+		return "s-resize";
+	case WLR_EDGE_LEFT:
+		return "w-resize";
+	case WLR_EDGE_RIGHT:
+		return "e-resize";
+	case WLR_EDGE_TOP | WLR_EDGE_LEFT:
+		return "nw-resize";
+	case WLR_EDGE_TOP | WLR_EDGE_RIGHT:
+		return "ne-resize";
+	case WLR_EDGE_BOTTOM | WLR_EDGE_LEFT:
+		return "sw-resize";
+	default:
+		return "se-resize";
+	}
+}
+
+void sweets_grab_begin_move(
+	struct sweets_seat *seat, struct sweets_view *view) {
+	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
+		return;
+	}
+	sweets_view_focus(view);
+	struct wlr_box box = view_box(view);
+	sweets_view_float_in_place(view);
+
+	seat->grab.mode = SWEETS_GRAB_MOVE;
+	seat->grab.view = view;
+	seat->grab.start_x = seat->cursor->x;
+	seat->grab.start_y = seat->cursor->y;
+	seat->grab.start_box = box;
+	seat->grab.edges = WLR_EDGE_NONE;
+	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "grabbing");
+}
+
+void sweets_grab_begin_resize(
+	struct sweets_seat *seat, struct sweets_view *view, uint32_t edges) {
+	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
+		return;
+	}
+	sweets_view_focus(view);
+	struct wlr_box box = view_box(view);
+	sweets_view_float_in_place(view);
+
+	// No edges from the caller (a MOD+drag)
+	if (edges == WLR_EDGE_NONE) {
+		edges = seat->cursor->x < box.x + box.width / 2.0
+				? WLR_EDGE_LEFT
+				: WLR_EDGE_RIGHT;
+		edges |= seat->cursor->y < box.y + box.height / 2.0
+				 ? WLR_EDGE_TOP
+				 : WLR_EDGE_BOTTOM;
+	}
+
+	seat->grab.mode = SWEETS_GRAB_RESIZE;
+	seat->grab.view = view;
+	seat->grab.start_x = seat->cursor->x;
+	seat->grab.start_y = seat->cursor->y;
+	seat->grab.start_box = box;
+	seat->grab.edges = edges;
+	wlr_cursor_set_xcursor(
+		seat->cursor, seat->xcursor_manager, resize_cursor_name(edges));
+}
+
+bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
+	struct sweets_view *view = seat->grab.view;
+	if (seat->grab.mode == SWEETS_GRAB_NONE || view == NULL) {
+		return false;
+	}
+
+	int dx = (int)(seat->cursor->x - seat->grab.start_x);
+	int dy = (int)(seat->cursor->y - seat->grab.start_y);
+
+	if (seat->grab.mode == SWEETS_GRAB_MOVE) {
+		wlr_scene_node_set_position(&view->scene_tree->node,
+			seat->grab.start_box.x + dx,
+			seat->grab.start_box.y + dy);
+	} else {
+		struct wlr_box box = sweets_resize_box(seat->grab.start_box,
+			seat->grab.edges, dx, dy, SWEETS_MIN_WINDOW_SIZE);
+		wlr_scene_node_set_position(
+			&view->scene_tree->node, box.x, box.y);
+		wlr_xdg_toplevel_set_size(
+			view->xdg_toplevel, box.width, box.height);
+	}
+	return true;
+}
+
+void sweets_grab_end(struct sweets_seat *seat) {
+	seat->grab.mode = SWEETS_GRAB_NONE;
+	seat->grab.view = NULL;
+	seat->grab.edges = WLR_EDGE_NONE;
+}
+
+void sweets_grab_cancel_view(
+	struct sweets_seat *seat, struct sweets_view *view) {
+	if (seat->grab.view == view) {
+		sweets_grab_end(seat);
+	}
+}

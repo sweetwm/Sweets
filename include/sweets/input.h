@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
+#include "sweets/grab.h"
+
 struct sweets_server;
 struct wlr_input_device;
 
@@ -16,6 +18,8 @@ struct sweets_seat {
 	struct wlr_xcursor_manager *xcursor_manager;
 
 	struct wl_list keyboards; // sweets_keyboard.link
+
+	struct sweets_grab grab; // active interactive move/resize, if any
 
 	struct wl_listener new_input;
 

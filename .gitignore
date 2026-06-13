@@ -1,6 +1,9 @@
 # Meson / Ninja build output
 /build/
 /builddir/
+build-asan
+build-release
+build-valgrind
 
 /subprojects/*/
 !/subprojects/*.wrap

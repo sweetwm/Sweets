@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "sweets/grab.h"
 #include "sweets/input.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
@@ -135,6 +136,9 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_server *server = view->server;
 	struct sweets_workspace *workspace = view->workspace;
 
+	// Stop an in-flight drag before the view leaves the layout.
+	sweets_grab_cancel_view(server->seat, view);
+
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
 	view->workspace = NULL;
@@ -166,12 +170,29 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void view_handle_request_move(struct wl_listener *listener, void *data) {
+	struct sweets_view *view =
+		wl_container_of(listener, view, request_move);
+	sweets_grab_begin_move(view->server->seat, view);
+}
+
+static void view_handle_request_resize(
+	struct wl_listener *listener, void *data) {
+	struct sweets_view *view =
+		wl_container_of(listener, view, request_resize);
+	struct wlr_xdg_toplevel_resize_event *event = data;
+	sweets_grab_begin_resize(view->server->seat, view, event->edges);
+}
+
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
+	sweets_grab_cancel_view(view->server->seat, view);
 	wl_list_remove(&view->map.link);
 	wl_list_remove(&view->unmap.link);
 	wl_list_remove(&view->commit.link);
 	wl_list_remove(&view->destroy.link);
+	wl_list_remove(&view->request_move.link);
+	wl_list_remove(&view->request_resize.link);
 	free(view);
 }
 
@@ -198,4 +219,9 @@ void sweets_view_create(
 		&xdg_toplevel->base->surface->events.commit, &view->commit);
 	view->destroy.notify = view_handle_destroy;
 	wl_signal_add(&xdg_toplevel->events.destroy, &view->destroy);
+	view->request_move.notify = view_handle_request_move;
+	wl_signal_add(&xdg_toplevel->events.request_move, &view->request_move);
+	view->request_resize.notify = view_handle_request_resize;
+	wl_signal_add(
+		&xdg_toplevel->events.request_resize, &view->request_resize);
 }

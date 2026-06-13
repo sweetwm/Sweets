@@ -72,12 +72,14 @@ executable(
 		'src/output.c',
 		'src/input/seat.c',
 		'src/input/cursor.c',
+		'src/input/grab.c',
 		'src/input/keyboard.c',
 		'src/input/keybindings.c',
 		'src/shell/xdg_shell.c',
 		'src/shell/view.c',
 		'src/shell/layer_shell.c',
 		'src/layout/layout.c',
+		'src/layout/resize.c',
 		'src/workspace/workspace.c',
 		'src/config/config.c',
 		'src/config/binding.c',
@@ -104,3 +106,16 @@ executable(
 	include_directories: sweets_inc,
 	install: true,
 )
+
+# Unit tests for pure logic. resize.c is self-contained (no compositor state),
+# so it links without the rest of the tree; wlroots supplies only headers here.
+test_resize = executable(
+	'test_resize',
+	files(
+		'tests/resize_test.c',
+		'src/layout/resize.c',
+	),
+	include_directories: sweets_inc,
+	dependencies: [wlroots],
+)
+test('resize_box', test_resize)

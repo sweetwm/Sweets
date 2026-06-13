@@ -1,9 +1,14 @@
+#include <linux/input-event-codes.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 
+#include "sweets/config.h"
+#include "sweets/grab.h"
 #include "sweets/input.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
@@ -33,6 +38,9 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_motion_event *event = data;
 	wlr_cursor_move(seat->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
+	if (sweets_grab_process_motion(seat, event->time_msec)) {
+		return;
+	}
 	process_cursor_motion(seat, event->time_msec);
 }
 
@@ -43,6 +51,9 @@ static void cursor_handle_motion_absolute(
 	struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_cursor_warp_absolute(
 		seat->cursor, &event->pointer->base, event->x, event->y);
+	if (sweets_grab_process_motion(seat, event->time_msec)) {
+		return;
+	}
 	process_cursor_motion(seat, event->time_msec);
 }
 
@@ -50,17 +61,49 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_button);
 	struct wlr_pointer_button_event *event = data;
-	wlr_seat_pointer_notify_button(
-		seat->wlr_seat, event->time_msec, event->button, event->state);
+	struct sweets_server *server = seat->server;
 
-	// Click-to-focus: pressing on a view raises and focuses it
+	// Releasing the button ends an interactive grab; consume the event so
+	// the client never sees the release of a drag it did not start.
+	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
+		seat->grab.mode != SWEETS_GRAB_NONE) {
+		sweets_grab_end(seat);
+		process_cursor_motion(seat, event->time_msec);
+		return;
+	}
+
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		double sx, sy;
 		struct wlr_surface *surface = NULL;
-		struct sweets_view *view = sweets_view_at(seat->server,
+		struct sweets_view *view = sweets_view_at(server,
 			seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+
+		uint32_t mod = server->config->mod_key;
+		struct wlr_keyboard *keyboard =
+			wlr_seat_get_keyboard(seat->wlr_seat);
+		uint32_t mods =
+			keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
+
+		// MOD + drag drives an interactive move (left) or resize
+		// (right) and is not forwarded to the client.
+		if (view != NULL && mod != 0 && (mods & mod) == mod) {
+			if (event->button == BTN_LEFT) {
+				sweets_grab_begin_move(seat, view);
+				return;
+			}
+			if (event->button == BTN_RIGHT) {
+				sweets_grab_begin_resize(
+					seat, view, WLR_EDGE_NONE);
+				return;
+			}
+		}
+
+		// Plain press: click-to-focus the view under the cursor.
 		sweets_view_focus(view);
 	}
+
+	wlr_seat_pointer_notify_button(
+		seat->wlr_seat, event->time_msec, event->button, event->state);
 }
 
 static void cursor_handle_axis(struct wl_listener *listener, void *data) {
