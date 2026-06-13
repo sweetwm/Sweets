@@ -17,6 +17,7 @@
 #include "sweets/ipc.h"
 #include "sweets/output.h"
 #include "sweets/shell.h"
+#include "sweets/timing.h"
 
 // wl_compositor global version advertised to clients
 #define SWEETS_COMPOSITOR_VERSION 6
@@ -103,6 +104,8 @@ bool sweets_server_init(struct sweets_server *server) {
 	server->sigterm_source = wl_event_loop_add_signal(server->event_loop,
 		SIGTERM, handle_terminate, server->wl_display);
 
+	wlr_log(WLR_INFO, "server initialized in %.1f ms",
+		sweets_timer_elapsed_ms(&server->start_time));
 	return true;
 }
 
@@ -119,7 +122,8 @@ bool sweets_server_start(struct sweets_server *server) {
 	}
 
 	setenv("WAYLAND_DISPLAY", server->socket, true);
-	wlr_log(WLR_INFO, "running on WAYLAND_DISPLAY=%s", server->socket);
+	wlr_log(WLR_INFO, "ready on WAYLAND_DISPLAY=%s in %.1f ms",
+		server->socket, sweets_timer_elapsed_ms(&server->start_time));
 
 	// IPC is optional: a failure here must not stop the compositor
 	server->ipc = sweets_ipc_create(server);

@@ -10,6 +10,7 @@
 
 #include "sweets/layout.h"
 #include "sweets/server.h"
+#include "sweets/timing.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
 
@@ -22,6 +23,13 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(scene_output, &now);
+
+	// Startup "time to first frame": the practical open-speed metric
+	if (!output->server->first_frame_logged) {
+		output->server->first_frame_logged = true;
+		wlr_log(WLR_INFO, "first frame in %.1f ms",
+			sweets_timer_elapsed_ms(&output->server->start_time));
+	}
 }
 
 static void output_handle_request_state(

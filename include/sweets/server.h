@@ -2,6 +2,7 @@
 #define SWEETS_SERVER_H
 
 #include <stdbool.h>
+#include <time.h>
 #include <wayland-server-core.h>
 
 struct sweets_seat;
@@ -41,6 +42,11 @@ struct sweets_server {
 	struct wl_event_source *sigterm_source;
 
 	const char *socket;
+
+	// Diagnostics: process start, and a latch so the first rendered frame
+	// is logged exactly once (startup "time to first frame")
+	struct timespec start_time;
+	bool first_frame_logged;
 };
 
 // Create the display, backend, renderer, allocator, scene, and core globals

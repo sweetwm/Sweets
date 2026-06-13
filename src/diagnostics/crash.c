@@ -16,12 +16,14 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "sweets/log.h"
+
 #define SWEETS_CRASH_FRAMES 64
 
 // Only async-signal-safe calls are allowed in the handler: write(),
 // backtrace(), and backtrace_symbols_fd(). No wlr_log/malloc/stdio
-static void write_str(const char *str) {
-	write(STDERR_FILENO, str, strlen(str));
+static void write_fd(int fd, const char *str) {
+	write(fd, str, strlen(str));
 }
 
 static const char *signal_name(int sig) {
@@ -41,15 +43,24 @@ static const char *signal_name(int sig) {
 	}
 }
 
-static void handle_fatal(int sig) {
-	write_str("\n=== Sweets crashed ===\nsignal: ");
-	write_str(signal_name(sig));
-	write_str("\nbacktrace:\n");
+static void dump(int fd, int sig, void *const *frames, int count) {
+	write_fd(fd, "\n=== Sweets crashed ===\nsignal: ");
+	write_fd(fd, signal_name(sig));
+	write_fd(fd, "\nbacktrace:\n");
+	backtrace_symbols_fd(frames, count, fd);
+	write_fd(fd, "=== end backtrace ===\n");
+}
 
+static void handle_fatal(int sig) {
 	void *frames[SWEETS_CRASH_FRAMES];
 	int count = backtrace(frames, SWEETS_CRASH_FRAMES);
-	backtrace_symbols_fd(frames, count, STDERR_FILENO);
-	write_str("=== end backtrace ===\n");
+
+	dump(STDERR_FILENO, sig, frames, count);
+	// Persist the backtrace to the log file too, if one is open
+	int log_fd = sweets_log_fd();
+	if (log_fd >= 0 && log_fd != STDERR_FILENO) {
+		dump(log_fd, sig, frames, count);
+	}
 
 	// SA_RESETHAND restored the default disposition before the handler ran,
 	// so re-raising performs the default action (core dump / exit status)
