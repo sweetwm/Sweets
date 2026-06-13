@@ -24,9 +24,9 @@ static void apply_geometry(struct sweets_view *view, struct wlr_box geo) {
 // Master-stack tile of one output's active workspace within its box
 static void arrange_output(
 	struct sweets_server *server, struct sweets_output *output) {
-	struct wlr_box area;
-	wlr_output_layout_get_box(
-		server->output_layout, output->wlr_output, &area);
+	// Tile within the usable area (full box minus exclusive layer zones,
+	// e.g. a panel), maintained by the layer-shell arrange pass
+	struct wlr_box area = output->usable_area;
 	if (area.width <= 0 || area.height <= 0) {
 		return;
 	}

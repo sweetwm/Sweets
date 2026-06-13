@@ -8,6 +8,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "sweets/layer_shell.h"
 #include "sweets/layout.h"
 #include "sweets/log.h"
 #include "sweets/server.h"
@@ -82,6 +83,10 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, output, destroy);
 	struct sweets_server *server = output->server;
 
+	// Close layer surfaces while the output is still valid (their handlers
+	// unlink and free themselves)
+	sweets_layer_close_output(output);
+
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
@@ -137,6 +142,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	output->server = server;
 	output->wlr_output = wlr_output;
 	sweets_workspace_init(output);
+	wl_list_init(&output->layer_surfaces);
 
 	output->frame.notify = output_handle_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);
@@ -158,6 +164,10 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 		wlr_scene_output_layout_add_output(server->scene_layout,
 			layout_output, output->scene_output);
 	}
+
+	// Seed usable_area to the full box now that the output is in the
+	// layout
+	sweets_layer_arrange(output);
 
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);
 }

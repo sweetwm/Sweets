@@ -29,9 +29,19 @@ struct sweets_server {
 	struct wl_list outputs; // sweets_output.link
 	struct wl_listener new_output;
 
+	// Scene layering, lowest to highest:
+	//   layer_trees[BACKGROUND] < layer_trees[BOTTOM] < normal_tree <
+	//   layer_trees[TOP] < layer_trees[OVERLAY]
+	// Indexed by enum zwlr_layer_shell_v1_layer (0..3).
+	struct wlr_scene_tree *layer_trees[4];
+	struct wlr_scene_tree *normal_tree; // xdg toplevels
+
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_xdg_toplevel;
 	struct wl_listener new_xdg_popup;
+
+	struct wlr_layer_shell_v1 *layer_shell;
+	struct wl_listener new_layer_surface;
 
 	struct sweets_seat *seat;
 	struct sweets_config *config;

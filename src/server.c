@@ -10,11 +10,13 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 
 #include "sweets/config.h"
 #include "sweets/input.h"
 #include "sweets/ipc.h"
+#include "sweets/layer_shell.h"
 #include "sweets/output.h"
 #include "sweets/shell.h"
 #include "sweets/timing.h"
@@ -85,10 +87,22 @@ bool sweets_server_init(struct sweets_server *server) {
 		wlr_data_device_manager_create(server->wl_display);
 
 	server->output_layout = wlr_output_layout_create(server->wl_display);
+	// xdg-output lets panels/bars (waybar, etc.) enumerate output geometry
+	wlr_xdg_output_manager_v1_create(
+		server->wl_display, server->output_layout);
 
 	server->scene = wlr_scene_create();
 	server->scene_layout = wlr_scene_attach_output_layout(
 		server->scene, server->output_layout);
+
+	// Scene trees in z-order: background, bottom, normal windows, top,
+	// overlay. Creation order is stacking order (later is higher). Indices
+	// match enum zwlr_layer_shell_v1_layer (0=background..3=overlay)
+	server->layer_trees[0] = wlr_scene_tree_create(&server->scene->tree);
+	server->layer_trees[1] = wlr_scene_tree_create(&server->scene->tree);
+	server->normal_tree = wlr_scene_tree_create(&server->scene->tree);
+	server->layer_trees[2] = wlr_scene_tree_create(&server->scene->tree);
+	server->layer_trees[3] = wlr_scene_tree_create(&server->scene->tree);
 
 	server->seat = sweets_seat_create(server);
 	if (server->seat == NULL) {
@@ -96,6 +110,9 @@ bool sweets_server_init(struct sweets_server *server) {
 	}
 
 	if (!sweets_xdg_shell_init(server)) {
+		return false;
+	}
+	if (!sweets_layer_shell_init(server)) {
 		return false;
 	}
 
@@ -143,8 +160,9 @@ void sweets_server_finish(struct sweets_server *server) {
 
 	sweets_ipc_destroy(server->ipc);
 
-	// Clients are gone, so no new toplevels/popups will arrive
+	// Clients are gone, so no new toplevels/popups/layer surfaces arrive
 	sweets_xdg_shell_finish(server);
+	sweets_layer_shell_finish(server);
 
 	// Tear down input before the backend so device-destroy listeners
 	sweets_seat_destroy(server->seat);

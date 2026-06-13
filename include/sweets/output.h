@@ -2,6 +2,7 @@
 #define SWEETS_OUTPUT_H
 
 #include <wayland-server-core.h>
+#include <wlr/util/box.h>
 
 #include "sweets/workspace.h"
 
@@ -17,6 +18,9 @@ struct sweets_output {
 
 	struct sweets_workspace workspaces[SWEETS_WORKSPACE_COUNT];
 	int active_workspace;
+
+	struct wl_list layer_surfaces; // sweets_layer_surface.link
+	struct wlr_box usable_area;    // full box minus exclusive layer zones
 
 	struct wl_listener frame;
 	struct wl_listener request_state;
