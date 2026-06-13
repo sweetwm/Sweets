@@ -1,0 +1,244 @@
+#include <lauxlib.h>
+#include <limits.h>
+#include <lua.h>
+#include <lualib.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
+
+#include "sweets/config.h"
+#include "sweets/config_binding.h"
+
+#define SWEETS_DEFAULT_GAPS 8
+#define SWEETS_DEFAULT_MASTER 55
+
+static struct sweets_config *config_new(void) {
+	struct sweets_config *config = calloc(1, sizeof(*config));
+	if (config == NULL) {
+		return NULL;
+	}
+	config->mod_key = WLR_MODIFIER_LOGO;
+	config->gaps = SWEETS_DEFAULT_GAPS;
+	config->master_percent = SWEETS_DEFAULT_MASTER;
+	return config;
+}
+
+bool sweets_config_add_binding(
+	struct sweets_config *config, struct sweets_keybinding binding) {
+	if (config->binding_count == config->binding_capacity) {
+		size_t cap = config->binding_capacity
+				     ? config->binding_capacity * 2
+				     : 16;
+		struct sweets_keybinding *grown =
+			realloc(config->bindings, cap * sizeof(*grown));
+		if (grown == NULL) {
+			return false;
+		}
+		config->bindings = grown;
+		config->binding_capacity = cap;
+	}
+	config->bindings[config->binding_count++] = binding;
+	return true;
+}
+
+static void add_simple(struct sweets_config *config, uint32_t mods,
+	xkb_keysym_t sym, enum sweets_action action, int arg) {
+	struct sweets_keybinding binding = {
+		.modifiers = mods,
+		.keysym = sym,
+		.action = action,
+		.arg = arg,
+	};
+	sweets_config_add_binding(config, binding);
+}
+
+// The built-in bindings, also used when a config file defines none.
+static void add_default_bindings(struct sweets_config *config) {
+	uint32_t mod = config->mod_key;
+	struct sweets_keybinding spawn = {
+		.modifiers = mod,
+		.keysym = XKB_KEY_Return,
+		.action = SWEETS_ACTION_SPAWN,
+		.spawn_command = strdup("foot"),
+	};
+	sweets_config_add_binding(config, spawn);
+
+	add_simple(config, mod, XKB_KEY_q, SWEETS_ACTION_CLOSE, 0);
+	add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_q,
+		SWEETS_ACTION_QUIT, 0);
+	add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_r,
+		SWEETS_ACTION_RELOAD, 0);
+	add_simple(config, mod, XKB_KEY_j, SWEETS_ACTION_FOCUS_NEXT, 0);
+	add_simple(config, mod, XKB_KEY_k, SWEETS_ACTION_FOCUS_PREV, 0);
+	add_simple(
+		config, mod, XKB_KEY_space, SWEETS_ACTION_TOGGLE_FLOATING, 0);
+	for (int i = 0; i < 9; i++) {
+		xkb_keysym_t sym = XKB_KEY_1 + i;
+		add_simple(config, mod, sym, SWEETS_ACTION_WORKSPACE_SWITCH, i);
+		add_simple(config, mod | WLR_MODIFIER_SHIFT, sym,
+			SWEETS_ACTION_WORKSPACE_MOVE, i);
+	}
+}
+
+static struct sweets_config *upvalue_config(lua_State *lua) {
+	return lua_touserdata(lua, lua_upvalueindex(1));
+}
+
+// sweets.general{ mod_key = "SUPER" }
+static int l_general(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	if (lua_getfield(lua, 1, "mod_key") == LUA_TSTRING) {
+		uint32_t mod = sweets_modifier_from_name(lua_tostring(lua, -1));
+		if (mod == 0) {
+			return luaL_error(lua, "unknown mod_key");
+		}
+		config->mod_key = mod;
+	}
+	lua_pop(lua, 1);
+	return 0;
+}
+
+// sweets.layout{ gaps = 8, master = 55 }
+static int l_layout(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	if (lua_getfield(lua, 1, "gaps") == LUA_TNUMBER) {
+		config->gaps = (int)lua_tointeger(lua, -1);
+	}
+	lua_pop(lua, 1);
+	if (lua_getfield(lua, 1, "master") == LUA_TNUMBER) {
+		int master = (int)lua_tointeger(lua, -1);
+		if (master >= 1 && master <= 99) {
+			config->master_percent = master;
+		}
+	}
+	lua_pop(lua, 1);
+	return 0;
+}
+
+// sweets.bind("MOD+Return", "spawn", "foot")
+static int l_bind(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	const char *spec = luaL_checkstring(lua, 1);
+	const char *action_name = luaL_checkstring(lua, 2);
+
+	enum sweets_action action = sweets_action_from_name(action_name);
+	if (action == SWEETS_ACTION_NONE) {
+		return luaL_error(lua, "unknown action '%s'", action_name);
+	}
+
+	struct sweets_keybinding binding = {.action = action};
+	if (!sweets_binding_parse(spec, config->mod_key, &binding.modifiers,
+		    &binding.keysym)) {
+		return luaL_error(lua, "invalid binding '%s'", spec);
+	}
+
+	if (action == SWEETS_ACTION_SPAWN) {
+		binding.spawn_command = strdup(luaL_checkstring(lua, 3));
+	} else if (action == SWEETS_ACTION_WORKSPACE_SWITCH ||
+		   action == SWEETS_ACTION_WORKSPACE_MOVE) {
+		binding.arg = (int)luaL_checkinteger(lua, 3) - 1;
+	}
+
+	if (!sweets_config_add_binding(config, binding)) {
+		free(binding.spawn_command);
+		return luaL_error(lua, "out of memory adding binding");
+	}
+	return 0;
+}
+
+static void register_api(lua_State *lua, struct sweets_config *config) {
+	lua_newtable(lua);
+	const luaL_Reg fns[] = {
+		{"general", l_general},
+		{"layout", l_layout},
+		{"bind", l_bind},
+		{NULL, NULL},
+	};
+	for (const luaL_Reg *fn = fns; fn->name != NULL; fn++) {
+		lua_pushlightuserdata(lua, config);
+		lua_pushcclosure(lua, fn->func, 1);
+		lua_setfield(lua, -2, fn->name);
+	}
+	lua_setglobal(lua, "sweets");
+}
+
+static bool default_path(char *buf, size_t len) {
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	if (xdg != NULL && xdg[0] != '\0') {
+		snprintf(buf, len, "%s/sweets/sweets.lua", xdg);
+		return true;
+	}
+	const char *home = getenv("HOME");
+	if (home != NULL && home[0] != '\0') {
+		snprintf(buf, len, "%s/.config/sweets/sweets.lua", home);
+		return true;
+	}
+	return false;
+}
+
+struct sweets_config *sweets_config_default(void) {
+	struct sweets_config *config = config_new();
+	if (config != NULL) {
+		add_default_bindings(config);
+	}
+	return config;
+}
+
+struct sweets_config *sweets_config_load(const char *path) {
+	char buf[PATH_MAX];
+	if (path == NULL) {
+		if (!default_path(buf, sizeof(buf))) {
+			wlr_log(WLR_INFO, "no HOME/XDG_CONFIG_HOME; defaults");
+			return sweets_config_default();
+		}
+		path = buf;
+	}
+	if (access(path, R_OK) != 0) {
+		wlr_log(WLR_INFO, "no config at %s; using defaults", path);
+		return sweets_config_default();
+	}
+
+	struct sweets_config *config = config_new();
+	if (config == NULL) {
+		return NULL;
+	}
+	lua_State *lua = luaL_newstate();
+	if (lua == NULL) {
+		sweets_config_destroy(config);
+		return NULL;
+	}
+	luaL_openlibs(lua);
+	register_api(lua, config);
+
+	if (luaL_dofile(lua, path) != LUA_OK) {
+		wlr_log(WLR_ERROR, "config error: %s", lua_tostring(lua, -1));
+		lua_close(lua);
+		sweets_config_destroy(config);
+		return NULL;
+	}
+	lua_close(lua);
+
+	// A config that sets no bindings still needs a way to act.
+	if (config->binding_count == 0) {
+		add_default_bindings(config);
+	}
+	wlr_log(WLR_INFO, "loaded config from %s", path);
+	return config;
+}
+
+void sweets_config_destroy(struct sweets_config *config) {
+	if (config == NULL) {
+		return;
+	}
+	for (size_t i = 0; i < config->binding_count; i++) {
+		free(config->bindings[i].spawn_command);
+	}
+	free(config->bindings);
+	free(config);
+}

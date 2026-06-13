@@ -3,13 +3,11 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 
+#include "sweets/config.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
-
-#define SWEETS_LAYOUT_GAP 8
-#define SWEETS_LAYOUT_MASTER_PERCENT 55
 
 // Place a tiled view: set its scene position and request the matching size
 static void apply_geometry(struct sweets_view *view, struct wlr_box geo) {
@@ -35,7 +33,7 @@ static void arrange_output(
 
 	struct wl_list *views =
 		&output->workspaces[output->active_workspace].views;
-	const int gap = SWEETS_LAYOUT_GAP;
+	const int gap = server->config->gaps;
 	int count = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
@@ -51,7 +49,7 @@ static void arrange_output(
 	int master_w = stack_count == 0
 			       ? area.width - 2 * gap
 			       : (area.width - 3 * gap) *
-					 SWEETS_LAYOUT_MASTER_PERCENT / 100;
+					 server->config->master_percent / 100;
 	int stack_w = area.width - master_w - 3 * gap;
 
 	int index = 0;

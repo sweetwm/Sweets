@@ -12,6 +12,7 @@
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/log.h>
 
+#include "sweets/config.h"
 #include "sweets/input.h"
 #include "sweets/output.h"
 #include "sweets/shell.h"
@@ -33,6 +34,18 @@ bool sweets_server_init(struct sweets_server *server) {
 		return false;
 	}
 	server->event_loop = wl_display_get_event_loop(server->wl_display);
+
+	// Config has no wlroots dependency; load it up front so input and
+	// layout can rely on it. A missing or broken file falls back to
+	// defaults
+	server->config = sweets_config_load(NULL);
+	if (server->config == NULL) {
+		server->config = sweets_config_default();
+	}
+	if (server->config == NULL) {
+		wlr_log(WLR_ERROR, "failed to build config");
+		return false;
+	}
 
 	// NULL session
 	server->backend = wlr_backend_autocreate(server->event_loop, NULL);
@@ -150,4 +163,6 @@ void sweets_server_finish(struct sweets_server *server) {
 
 	// Frees the remaining display-owned globals
 	wl_display_destroy(server->wl_display);
+
+	sweets_config_destroy(server->config);
 }

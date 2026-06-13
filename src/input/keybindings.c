@@ -1,19 +1,27 @@
+#include <stddef.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
-#include <xkbcommon/xkbcommon-keysyms.h>
 
+#include "sweets/config.h"
 #include "sweets/keybindings.h"
 #include "sweets/layout.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
 
-#define SWEETS_DEFAULT_TERMINAL "foot"
+// Modifiers that matter for matching; lock keys (Caps/Num) are ignored
+#define SWEETS_BINDING_MODS                                                    \
+	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT |           \
+		WLR_MODIFIER_LOGO)
 
-// Spawn a command detached from the compositor
+// Spawn a command detached from the compositor. Double-fork so the grandchild
+// is reparented to init and never becomes a zombie we must reap
 static void spawn(const char *cmd) {
+	if (cmd == NULL) {
+		return;
+	}
 	pid_t pid = fork();
 	if (pid < 0) {
 		wlr_log(WLR_ERROR, "fork failed for spawn");
@@ -30,51 +38,69 @@ static void spawn(const char *cmd) {
 	waitpid(pid, NULL, 0);
 }
 
-bool sweets_keybinding_handle(
-	struct sweets_server *server, xkb_keysym_t sym, uint32_t modifiers) {
-	bool shift = modifiers & WLR_MODIFIER_SHIFT;
-
-	// Super+[1-9] switches workspace; Super+Shift+[1-9] moves the focused
-	// view to that workspace on its own output
-	if (sym >= XKB_KEY_1 && sym <= XKB_KEY_9) {
-		int index = sym - XKB_KEY_1;
-		if (shift) {
-			sweets_workspace_move_view(
-				server, sweets_view_focused(server), index);
-		} else {
-			sweets_workspace_switch(
-				server, sweets_output_current(server), index);
-		}
-		return true;
+static void reload_config(struct sweets_server *server) {
+	struct sweets_config *fresh = sweets_config_load(NULL);
+	if (fresh == NULL) {
+		wlr_log(WLR_ERROR, "config reload failed; keeping current");
+		return;
 	}
+	sweets_config_destroy(server->config);
+	server->config = fresh;
+	sweets_layout_arrange(server);
+	wlr_log(WLR_INFO, "config reloaded");
+}
 
-	switch (sym) {
-	case XKB_KEY_Return:
-		spawn(SWEETS_DEFAULT_TERMINAL);
-		return true;
-	case XKB_KEY_q:
-		// Super+Shift+Q quits the compositor; Super+Q closes the
-		// window
-		if (shift) {
-			wl_display_terminate(server->wl_display);
-		} else {
-			sweets_view_close(sweets_view_focused(server));
-		}
-		return true;
-	case XKB_KEY_j:
+static void run_action(
+	struct sweets_server *server, const struct sweets_keybinding *binding) {
+	switch (binding->action) {
+	case SWEETS_ACTION_SPAWN:
+		spawn(binding->spawn_command);
+		break;
+	case SWEETS_ACTION_CLOSE:
+		sweets_view_close(sweets_view_focused(server));
+		break;
+	case SWEETS_ACTION_QUIT:
+		wl_display_terminate(server->wl_display);
+		break;
+	case SWEETS_ACTION_RELOAD:
+		reload_config(server);
+		break;
+	case SWEETS_ACTION_FOCUS_NEXT:
 		sweets_view_cycle_focus(server, +1);
-		return true;
-	case XKB_KEY_k:
+		break;
+	case SWEETS_ACTION_FOCUS_PREV:
 		sweets_view_cycle_focus(server, -1);
-		return true;
-	case XKB_KEY_space: {
+		break;
+	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(server);
 		if (view != NULL) {
 			sweets_view_toggle_floating(view);
 		}
-		return true;
+		break;
 	}
-	default:
-		return false;
+	case SWEETS_ACTION_WORKSPACE_SWITCH:
+		sweets_workspace_switch(
+			server, sweets_output_current(server), binding->arg);
+		break;
+	case SWEETS_ACTION_WORKSPACE_MOVE:
+		sweets_workspace_move_view(
+			server, sweets_view_focused(server), binding->arg);
+		break;
+	case SWEETS_ACTION_NONE:
+		break;
 	}
+}
+
+bool sweets_keybinding_dispatch(
+	struct sweets_server *server, xkb_keysym_t sym, uint32_t modifiers) {
+	uint32_t mods = modifiers & SWEETS_BINDING_MODS;
+	struct sweets_config *config = server->config;
+	for (size_t i = 0; i < config->binding_count; i++) {
+		struct sweets_keybinding *binding = &config->bindings[i];
+		if (binding->keysym == sym && binding->modifiers == mods) {
+			run_action(server, binding);
+			return true;
+		}
+	}
+	return false;
 }

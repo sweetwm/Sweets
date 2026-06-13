@@ -30,11 +30,13 @@ add_project_arguments(
 wlroots = dependency('wlroots-0.20')
 wayland_server = dependency('wayland-server')
 xkbcommon = dependency('xkbcommon')
+lua = dependency('lua5.4')
 
 sweets_deps = [
 	wlroots,
 	wayland_server,
 	xkbcommon,
+	lua,
 ]
 
 sweets_inc = include_directories('include')
@@ -53,6 +55,8 @@ executable(
 		'src/shell/view.c',
 		'src/layout/layout.c',
 		'src/workspace/workspace.c',
+		'src/config/config.c',
+		'src/config/binding.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,

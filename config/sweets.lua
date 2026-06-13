@@ -1,0 +1,30 @@
+-- Example Sweets configuration.
+-- Copy to ~/.config/sweets/sweets.lua and edit to taste.
+-- Reload at runtime with MOD+Shift+R.
+
+-- General settings. mod_key expands the "MOD" token used in bindings below.
+sweets.general({
+	mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
+})
+
+-- Master-stack layout. gaps is in pixels; master is the master column width %.
+sweets.layout({
+	gaps = 8,
+	master = 55,
+})
+
+-- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
+-- third argument (a command for "spawn", a workspace number for "workspace").
+sweets.bind("MOD+Return", "spawn", "foot")
+sweets.bind("MOD+q", "close")
+sweets.bind("MOD+Shift+q", "quit")
+sweets.bind("MOD+Shift+r", "reload")
+sweets.bind("MOD+j", "focus_next")
+sweets.bind("MOD+k", "focus_prev")
+sweets.bind("MOD+space", "toggle_floating")
+
+-- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
+for i = 1, 9 do
+	sweets.bind("MOD+" .. i, "workspace", i)
+	sweets.bind("MOD+Shift+" .. i, "workspace_move", i)
+end

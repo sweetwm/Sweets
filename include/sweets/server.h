@@ -5,6 +5,7 @@
 #include <wayland-server-core.h>
 
 struct sweets_seat;
+struct sweets_config;
 
 // Core compositor runtime
 struct sweets_server {
@@ -31,6 +32,7 @@ struct sweets_server {
 	struct wl_listener new_xdg_popup;
 
 	struct sweets_seat *seat;
+	struct sweets_config *config;
 
 	// Signal sources that terminate the event loop on SIGINT/SIGTERM
 	struct wl_event_source *sigint_source;
