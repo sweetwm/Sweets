@@ -9,6 +9,7 @@
 #include <wlr/util/log.h>
 
 #include "sweets/layout.h"
+#include "sweets/log.h"
 #include "sweets/server.h"
 #include "sweets/timing.h"
 #include "sweets/view.h"
@@ -113,6 +114,11 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
 	if (mode != NULL) {
 		wlr_output_state_set_mode(&state, mode);
+	} else {
+		// No modes (e.g. some virtual outputs): commit enabled-only and
+		// hope the backend picks something sane
+		sweets_log_warn(
+			"output %s has no preferred mode", wlr_output->name);
 	}
 	bool committed = wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);

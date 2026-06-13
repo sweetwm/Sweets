@@ -16,4 +16,12 @@ int sweets_log_fd(void);
 // Close the log file
 void sweets_log_finish(void);
 
+// wlroots has no WARN level (only ERROR/INFO/DEBUG). sweets_log_warn fills the
+// gap for "recovered, but worth noticing" conditions: it shares the same sink
+// and formatting and is visible whenever the level is INFO or more verbose.
+void sweets_log_warn_impl(const char *fmt, ...)
+	__attribute__((__format__(printf, 1, 2)));
+#define sweets_log_warn(fmt, ...)                                              \
+	sweets_log_warn_impl("[%s:%d] " fmt, __FILE__, __LINE__, ##__VA_ARGS__)
+
 #endif

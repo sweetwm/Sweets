@@ -27,6 +27,15 @@ add_project_arguments(
 	language: 'c',
 )
 
+# Convenience: `meson setup build -Dsanitize=true` for an ASan + UBSan build.
+# Defining __SANITIZE_ADDRESS__ also auto-disables our crash handler so ASan
+# keeps its own (superior) fatal-signal reporting.
+if get_option('sanitize')
+	sanitize_flags = ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+	add_project_arguments(sanitize_flags, language: 'c')
+	add_project_link_arguments(sanitize_flags, language: 'c')
+endif
+
 wlroots = dependency('wlroots-0.20')
 wayland_server = dependency('wayland-server')
 xkbcommon = dependency('xkbcommon')

@@ -1,0 +1,6 @@
+option(
+	'sanitize',
+	type: 'boolean',
+	value: false,
+	description: 'Build with AddressSanitizer + UndefinedBehaviorSanitizer',
+)

@@ -8,6 +8,7 @@
 
 #include "sweets/input.h"
 #include "sweets/keybindings.h"
+#include "sweets/log.h"
 #include "sweets/server.h"
 
 #define SWEETS_KEY_REPEAT_RATE 25
@@ -87,7 +88,9 @@ void sweets_keyboard_create(
 		wlr_keyboard_set_keymap(wlr_keyboard, keymap);
 		xkb_keymap_unref(keymap);
 	} else {
-		wlr_log(WLR_ERROR, "failed to compile xkb keymap");
+		// Recoverable: the keyboard keeps the backend's default keymap
+		sweets_log_warn("failed to compile xkb keymap; "
+				"keeping backend default");
 	}
 	if (context != NULL) {
 		xkb_context_unref(context);

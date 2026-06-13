@@ -13,6 +13,7 @@
 #include "sweets/log.h"
 
 static int g_log_fd = -1;
+static enum wlr_log_importance g_level = WLR_INFO;
 
 static const char *importance_str(enum wlr_log_importance importance) {
 	switch (importance) {
@@ -27,10 +28,8 @@ static const char *importance_str(enum wlr_log_importance importance) {
 	}
 }
 
-// wlroots filters by level before calling us, so just format and fan out. The
-// fmt already carries the "[file:line]" prefix added by the wlr_log macro
-static void log_callback(
-	enum wlr_log_importance importance, const char *fmt, va_list args) {
+// The single sink: timestamp + level label + message, to stderr and the file
+static void emit(const char *level, const char *msg) {
 	struct timespec ts;
 	clock_gettime(CLOCK_REALTIME, &ts);
 	struct tm tm;
@@ -38,15 +37,34 @@ static void log_callback(
 	char stamp[24];
 	strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tm);
 	long ms = ts.tv_nsec / 1000000;
-	const char *level = importance_str(importance);
-
-	char msg[2048];
-	vsnprintf(msg, sizeof(msg), fmt, args);
 
 	fprintf(stderr, "%s.%03ld [%s] %s\n", stamp, ms, level, msg);
 	if (g_log_fd >= 0) {
 		dprintf(g_log_fd, "%s.%03ld [%s] %s\n", stamp, ms, level, msg);
 	}
+}
+
+// wlroots filters by level before calling us, so just format and fan out. The
+// fmt already carries the "[file:line]" prefix added by the wlr_log macro
+static void log_callback(
+	enum wlr_log_importance importance, const char *fmt, va_list args) {
+	char msg[2048];
+	vsnprintf(msg, sizeof(msg), fmt, args);
+	emit(importance_str(importance), msg);
+}
+
+void sweets_log_warn_impl(const char *fmt, ...) {
+	// WARN sits between ERROR and INFO; show it at INFO verbosity and
+	// above
+	if (g_level < WLR_INFO) {
+		return;
+	}
+	char msg[2048];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, args);
+	va_end(args);
+	emit("WARN", msg);
 }
 
 // Best-effort `mkdir -p` of every directory component leading to `path`
@@ -80,6 +98,7 @@ static bool default_log_path(char *buf, size_t len) {
 }
 
 void sweets_log_init(enum wlr_log_importance level, const char *path) {
+	g_level = level;
 	char buf[PATH_MAX];
 	if (path == NULL && default_log_path(buf, sizeof(buf))) {
 		path = buf;
