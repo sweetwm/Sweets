@@ -60,9 +60,12 @@ executable(
 		'src/ipc/ipc.c',
 		'src/ipc/command.c',
 		'src/ipc/socket_path.c',
+		'src/diagnostics/crash.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,
+	# Export symbols so crash backtraces resolve to function names.
+	export_dynamic: true,
 	install: true,
 )
 
