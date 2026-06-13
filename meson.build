@@ -27,13 +27,12 @@ add_project_arguments(
 	language: 'c',
 )
 
-# Convenience: `meson setup build -Dsanitize=true` for an ASan + UBSan build.
-# Defining __SANITIZE_ADDRESS__ also auto-disables our crash handler so ASan
-# keeps its own (superior) fatal-signal reporting.
-if get_option('sanitize')
-	sanitize_flags = ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
-	add_project_arguments(sanitize_flags, language: 'c')
-	add_project_link_arguments(sanitize_flags, language: 'c')
+# Keep sanitizer reports symbolized and useful.
+if get_option('b_sanitize') != 'none'
+	add_project_arguments(
+		cc.get_supported_arguments('-fno-omit-frame-pointer'),
+		language: 'c',
+	)
 endif
 
 wlroots = dependency('wlroots-0.20')

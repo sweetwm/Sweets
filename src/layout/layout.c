@@ -64,6 +64,9 @@ static void arrange_output(
 			geo.width = master_w;
 			geo.height = area.height - 2 * gap;
 		} else {
+			if (stack_count <= 0) {
+				continue;
+			}
 			int si = index - 1;
 			int cell_h = (area.height - gap * (stack_count + 1)) /
 				     stack_count;

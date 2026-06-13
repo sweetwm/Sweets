@@ -124,7 +124,14 @@ struct sweets_ipc *sweets_ipc_create(struct sweets_server *server) {
 
 	struct sockaddr_un addr = {0};
 	addr.sun_family = AF_UNIX;
-	strncpy(addr.sun_path, ipc->path, sizeof(addr.sun_path) - 1);
+	size_t path_len = strlen(ipc->path);
+	if (path_len >= sizeof(addr.sun_path)) {
+		wlr_log(WLR_ERROR, "IPC socket path too long: %s", ipc->path);
+		close(fd);
+		free(ipc);
+		return NULL;
+	}
+	memcpy(addr.sun_path, ipc->path, path_len + 1);
 
 	unlink(ipc->path); // clear a stale socket from a previous run
 	if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {

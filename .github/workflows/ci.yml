@@ -5,9 +5,15 @@ on:
     branches: [main, master]
   pull_request:
 
-# Arch container with wlroots0.20
+env:
+  PACMAN_DEPS: >-
+    base-devel git meson ninja pkgconf clang
+    wayland wayland-protocols wlroots0.20
+    libxkbcommon pixman lua
+
 jobs:
-  build:
+  format:
+    name: Format
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
@@ -15,29 +21,74 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel git meson ninja pkgconf clang \
-            wayland wayland-protocols wlroots0.20 \
-            libxkbcommon pixman lua
+            $PACMAN_DEPS
 
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check formatting
+      - run: ./scripts/format check
+
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
         run: |
-          clang-format --version
-          find src -name '*.c' -o -name '*.h' \
-            | xargs --no-run-if-empty clang-format --dry-run --Werror
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_DEPS
 
-      - name: Configure
-        run: meson setup build --werror
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Build
-        run: ninja -C build
+      - run: ./scripts/check
 
-      - name: Test
+  tidy:
+    name: Clang-Tidy
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
         run: |
-          if meson test -C build --list >/dev/null 2>&1; then
-            meson test -C build --print-errorlogs
-          else
-            echo "No tests defined yet; skipping."
-          fi
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_DEPS
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - run: ./scripts/tidy
+
+  sanitizers:
+    name: Sanitizers
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_DEPS
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - run: ./scripts/sanitize
+
+  release-check:
+    name: Release Check
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_DEPS
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - run: meson setup build-release --werror -Dbuildtype=release
+      - run: ninja -C build-release

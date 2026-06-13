@@ -73,7 +73,7 @@ static void make_parent_dirs(const char *path) {
 	if (strlen(path) >= sizeof(tmp)) {
 		return;
 	}
-	strcpy(tmp, path);
+	memcpy(tmp, path, strlen(path) + 1);
 	for (char *p = tmp + 1; *p != '\0'; p++) {
 		if (*p == '/') {
 			*p = '\0';

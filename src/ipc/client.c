@@ -60,7 +60,13 @@ int main(int argc, char *argv[]) {
 	}
 	struct sockaddr_un addr = {0};
 	addr.sun_family = AF_UNIX;
-	strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
+	size_t path_len = strlen(path);
+	if (path_len >= sizeof(addr.sun_path)) {
+		fprintf(stderr, "sweetsctl: socket path too long: %s\n", path);
+		close(fd);
+		return 1;
+	}
+	memcpy(addr.sun_path, path, path_len + 1);
 	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
 		fprintf(stderr,
 			"sweetsctl: cannot connect to %s (is Sweets "

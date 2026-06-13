@@ -24,10 +24,14 @@ uint32_t sweets_modifier_from_name(const char *name) {
 bool sweets_binding_parse(const char *spec, uint32_t mod_key,
 	uint32_t *modifiers_out, xkb_keysym_t *keysym_out) {
 	char buf[128];
-	if (spec == NULL || strlen(spec) >= sizeof(buf)) {
+	if (spec == NULL) {
 		return false;
 	}
-	strcpy(buf, spec);
+	size_t len = strlen(spec);
+	if (len >= sizeof(buf)) {
+		return false;
+	}
+	memcpy(buf, spec, len + 1);
 
 	uint32_t modifiers = 0;
 	xkb_keysym_t keysym = XKB_KEY_NoSymbol;

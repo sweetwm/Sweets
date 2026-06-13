@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+# Session launcher for display managers (greetd/SDDM/GDM). Sets a clean desktop
+# environment and execs the compositor. Find order: $SWEETS_BINARY, a `sweets`
+# next to this launcher, then PATH.
+set -eu
+
+find_sweets() {
+	if [ -n "${SWEETS_BINARY:-}" ]; then
+		[ -x "$SWEETS_BINARY" ] && { printf '%s\n' "$SWEETS_BINARY"; return 0; }
+		printf 'SWEETS_BINARY is not executable: %s\n' "$SWEETS_BINARY" >&2
+		return 1
+	fi
+	dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+	[ -x "$dir/sweets" ] && { printf '%s\n' "$dir/sweets"; return 0; }
+	command -v sweets 2>/dev/null && return 0
+	printf 'Could not find the sweets binary (set SWEETS_BINARY or install it).\n' >&2
+	return 1
+}
+
+sweets=$(find_sweets)
+
+export XDG_CURRENT_DESKTOP=sweets
+export XDG_SESSION_TYPE=wayland
+
+exec "$sweets" "$@"

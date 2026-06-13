@@ -45,7 +45,16 @@ bool sweets_config_add_binding(
 	return true;
 }
 
-static void add_simple(struct sweets_config *config, uint32_t mods,
+static bool add_binding(
+	struct sweets_config *config, struct sweets_keybinding binding) {
+	if (!sweets_config_add_binding(config, binding)) {
+		free(binding.spawn_command);
+		return false;
+	}
+	return true;
+}
+
+static bool add_simple(struct sweets_config *config, uint32_t mods,
 	xkb_keysym_t sym, enum sweets_action action, int arg) {
 	struct sweets_keybinding binding = {
 		.modifiers = mods,
@@ -53,35 +62,49 @@ static void add_simple(struct sweets_config *config, uint32_t mods,
 		.action = action,
 		.arg = arg,
 	};
-	sweets_config_add_binding(config, binding);
+	return add_binding(config, binding);
 }
 
 // The built-in bindings, also used when a config file defines none.
-static void add_default_bindings(struct sweets_config *config) {
+static bool add_default_bindings(struct sweets_config *config) {
 	uint32_t mod = config->mod_key;
+	char *spawn_command = strdup("foot");
+	if (spawn_command == NULL) {
+		return false;
+	}
 	struct sweets_keybinding spawn = {
 		.modifiers = mod,
 		.keysym = XKB_KEY_Return,
 		.action = SWEETS_ACTION_SPAWN,
-		.spawn_command = strdup("foot"),
+		.spawn_command = spawn_command,
 	};
-	sweets_config_add_binding(config, spawn);
+	if (!add_binding(config, spawn)) {
+		return false;
+	}
 
-	add_simple(config, mod, XKB_KEY_q, SWEETS_ACTION_CLOSE, 0);
-	add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_q,
-		SWEETS_ACTION_QUIT, 0);
-	add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_r,
-		SWEETS_ACTION_RELOAD, 0);
-	add_simple(config, mod, XKB_KEY_j, SWEETS_ACTION_FOCUS_NEXT, 0);
-	add_simple(config, mod, XKB_KEY_k, SWEETS_ACTION_FOCUS_PREV, 0);
-	add_simple(
-		config, mod, XKB_KEY_space, SWEETS_ACTION_TOGGLE_FLOATING, 0);
+	if (!add_simple(config, mod, XKB_KEY_q, SWEETS_ACTION_CLOSE, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_q,
+			SWEETS_ACTION_QUIT, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_r,
+			SWEETS_ACTION_RELOAD, 0) ||
+		!add_simple(
+			config, mod, XKB_KEY_j, SWEETS_ACTION_FOCUS_NEXT, 0) ||
+		!add_simple(
+			config, mod, XKB_KEY_k, SWEETS_ACTION_FOCUS_PREV, 0) ||
+		!add_simple(config, mod, XKB_KEY_space,
+			SWEETS_ACTION_TOGGLE_FLOATING, 0)) {
+		return false;
+	}
 	for (int i = 0; i < 9; i++) {
 		xkb_keysym_t sym = XKB_KEY_1 + i;
-		add_simple(config, mod, sym, SWEETS_ACTION_WORKSPACE_SWITCH, i);
-		add_simple(config, mod | WLR_MODIFIER_SHIFT, sym,
-			SWEETS_ACTION_WORKSPACE_MOVE, i);
+		if (!add_simple(config, mod, sym,
+			    SWEETS_ACTION_WORKSPACE_SWITCH, i) ||
+			!add_simple(config, mod | WLR_MODIFIER_SHIFT, sym,
+				SWEETS_ACTION_WORKSPACE_MOVE, i)) {
+			return false;
+		}
 	}
+	return true;
 }
 
 static struct sweets_config *upvalue_config(lua_State *lua) {
@@ -140,13 +163,15 @@ static int l_bind(lua_State *lua) {
 
 	if (action == SWEETS_ACTION_SPAWN) {
 		binding.spawn_command = strdup(luaL_checkstring(lua, 3));
+		if (binding.spawn_command == NULL) {
+			return luaL_error(lua, "out of memory adding binding");
+		}
 	} else if (action == SWEETS_ACTION_WORKSPACE_SWITCH ||
 		   action == SWEETS_ACTION_WORKSPACE_MOVE) {
 		binding.arg = (int)luaL_checkinteger(lua, 3) - 1;
 	}
 
-	if (!sweets_config_add_binding(config, binding)) {
-		free(binding.spawn_command);
+	if (!add_binding(config, binding)) {
 		return luaL_error(lua, "out of memory adding binding");
 	}
 	return 0;
@@ -184,8 +209,9 @@ static bool default_path(char *buf, size_t len) {
 
 struct sweets_config *sweets_config_default(void) {
 	struct sweets_config *config = config_new();
-	if (config != NULL) {
-		add_default_bindings(config);
+	if (config != NULL && !add_default_bindings(config)) {
+		sweets_config_destroy(config);
+		return NULL;
 	}
 	return config;
 }
@@ -226,7 +252,10 @@ struct sweets_config *sweets_config_load(const char *path) {
 
 	// A config that sets no bindings still needs a way to act.
 	if (config->binding_count == 0) {
-		add_default_bindings(config);
+		if (!add_default_bindings(config)) {
+			sweets_config_destroy(config);
+			return NULL;
+		}
 	}
 	wlr_log(WLR_INFO, "loaded config from %s", path);
 	return config;

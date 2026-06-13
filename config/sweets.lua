@@ -4,13 +4,13 @@
 
 -- General settings. mod_key expands the "MOD" token used in bindings below.
 sweets.general({
-	mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
+    mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
 })
 
 -- Master-stack layout. gaps is in pixels; master is the master column width %.
 sweets.layout({
-	gaps = 8,
-	master = 55,
+    gaps = 8,
+    master = 55,
 })
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
@@ -25,6 +25,6 @@ sweets.bind("MOD+space", "toggle_floating")
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
 for i = 1, 9 do
-	sweets.bind("MOD+" .. i, "workspace", i)
-	sweets.bind("MOD+Shift+" .. i, "workspace_move", i)
+    sweets.bind("MOD+" .. i, "workspace", i)
+    sweets.bind("MOD+Shift+" .. i, "workspace_move", i)
 end
