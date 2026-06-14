@@ -52,7 +52,9 @@ void sweets_grab_begin_move(
 	}
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
-	sweets_view_float_in_place(view);
+	// Tiled windows drag freely but snap back on release; floating ones
+	// keep the new position
+	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 
 	seat->grab.mode = SWEETS_GRAB_MOVE;
 	seat->grab.view = view;
@@ -117,9 +119,18 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 }
 
 void sweets_grab_end(struct sweets_seat *seat) {
+	// A moved tiled window was dragged off its slot; snap the layout back
+	struct sweets_view *view = seat->grab.view;
+	bool snap_back = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL &&
+			 !view->floating;
+
 	seat->grab.mode = SWEETS_GRAB_NONE;
 	seat->grab.view = NULL;
 	seat->grab.edges = WLR_EDGE_NONE;
+
+	if (snap_back) {
+		sweets_layout_arrange(view->server);
+	}
 }
 
 void sweets_grab_cancel_view(

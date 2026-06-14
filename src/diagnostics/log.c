@@ -28,7 +28,7 @@ static const char *importance_str(enum wlr_log_importance importance) {
 	}
 }
 
-// The single sink: timestamp + level label + message, to stderr and the file
+// Single sink: timestamp + level + message, to stderr and the log file
 static void emit(const char *level, const char *msg) {
 	struct timespec ts;
 	clock_gettime(CLOCK_REALTIME, &ts);
@@ -44,8 +44,8 @@ static void emit(const char *level, const char *msg) {
 	}
 }
 
-// wlroots filters by level before calling us, so just format and fan out. The
-// fmt already carries the "[file:line]" prefix added by the wlr_log macro
+// wlroots already filtered by level; fmt carries the wlr_log "[file:line]"
+// prefix
 static void log_callback(
 	enum wlr_log_importance importance, const char *fmt, va_list args) {
 	char msg[2048];
@@ -54,8 +54,7 @@ static void log_callback(
 }
 
 void sweets_log_warn_impl(const char *fmt, ...) {
-	// WARN sits between ERROR and INFO; show it at INFO verbosity and
-	// above
+	// WARN shows at INFO verbosity and above
 	if (g_level < WLR_INFO) {
 		return;
 	}
@@ -67,7 +66,7 @@ void sweets_log_warn_impl(const char *fmt, ...) {
 	emit("WARN", msg);
 }
 
-// Best-effort `mkdir -p` of every directory component leading to `path`
+// Best-effort `mkdir -p` of the parent directories of `path`
 static void make_parent_dirs(const char *path) {
 	char tmp[PATH_MAX];
 	if (strlen(path) >= sizeof(tmp)) {

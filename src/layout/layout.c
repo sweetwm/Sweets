@@ -10,8 +10,8 @@
 #include "sweets/server.h"
 #include "sweets/view.h"
 
-// Place a tiled view inside the slot `geo` (which includes the border): inset
-// the client by the border width, position the container, and wrap the border
+// Place a tiled view in slot `geo` (border-inclusive): inset the client by the
+// border width and wrap the border
 static void apply_geometry(struct sweets_server *server,
 	struct sweets_view *view, struct wlr_box geo) {
 	int border = server->config->border_width;
@@ -32,8 +32,7 @@ static void apply_geometry(struct sweets_server *server,
 // Master-stack tile of one output's active workspace within its box
 static void arrange_output(
 	struct sweets_server *server, struct sweets_output *output) {
-	// Tile within the usable area (full box minus exclusive layer zones,
-	// e.g. a panel), maintained by the layer-shell arrange pass
+	// Tile within usable_area (full box minus exclusive layer zones)
 	struct wlr_box area = output->usable_area;
 	if (area.width <= 0 || area.height <= 0) {
 		return;

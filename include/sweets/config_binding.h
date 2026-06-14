@@ -7,13 +7,11 @@
 
 #include "sweets/config.h"
 
-// Map a single modifier name ("super"/"shift"/"ctrl"/"alt", case-insensitive)
-// to its wlr mask, or 0 if unknown.
+// Modifier name ("super"/"shift"/"ctrl"/"alt") to wlr mask, or 0 if unknown
 uint32_t sweets_modifier_from_name(const char *name);
 
-// Parse a binding spec like "MOD+Shift+Return" into a modifier mask and keysym.
-// "MOD" expands to `mod_key`. The keysym is matched case-insensitively, which
-// pairs with the level-0 keysym matching used at dispatch. False on failure.
+// Parse a spec like "MOD+Shift+Return" into mask+keysym. "MOD" expands to
+// `mod_key`; keysym match is case-insensitive. False on failure
 bool sweets_binding_parse(const char *spec, uint32_t mod_key,
 	uint32_t *modifiers_out, xkb_keysym_t *keysym_out);
 

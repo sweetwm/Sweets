@@ -22,7 +22,7 @@ static void usage(const char *argv0) {
 }
 
 int main(int argc, char *argv[]) {
-	// Install crash handlers first so even early failures dump a backtrace
+	// Install crash handlers first so early failures dump a backtrace
 	sweets_crash_handler_init();
 
 	enum wlr_log_importance log_level = WLR_INFO;

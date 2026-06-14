@@ -15,8 +15,7 @@
 
 #define SWEETS_XCURSOR_SIZE 24
 
-// Hit-test the cursor position and send enter/motion events to the surface
-// under it, or clear focus if there is no surface
+// Send enter/motion to the surface under the cursor, or clear focus if none
 static void process_cursor_motion(struct sweets_seat *seat, uint32_t time) {
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
@@ -63,8 +62,8 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_button_event *event = data;
 	struct sweets_server *server = seat->server;
 
-	// Releasing the button ends an interactive grab; consume the event so
-	// the client never sees the release of a drag it did not start.
+	// Release ends an interactive grab; consume it so the client never
+	// sees the release of a drag it did not start
 	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
 		seat->grab.mode != SWEETS_GRAB_NONE) {
 		sweets_grab_end(seat);
@@ -84,8 +83,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		uint32_t mods =
 			keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
 
-		// MOD + drag drives an interactive move (left) or resize
-		// (right) and is not forwarded to the client.
+		// MOD+drag: move (left) or resize (right), not forwarded
 		if (view != NULL && mod != 0 && (mods & mod) == mod) {
 			if (event->button == BTN_LEFT) {
 				sweets_grab_begin_move(seat, view);
@@ -98,7 +96,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 			}
 		}
 
-		// Plain press: click-to-focus the view under the cursor.
+		// Plain press: click-to-focus
 		sweets_view_focus(view);
 	}
 

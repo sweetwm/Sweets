@@ -14,7 +14,7 @@
 #include "sweets/config_binding.h"
 
 #define SWEETS_DEFAULT_GAPS 8
-#define SWEETS_DEFAULT_MASTER 55
+#define SWEETS_DEFAULT_MASTER 50
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_MAX_BORDER 64
 
@@ -175,7 +175,7 @@ static int l_general(lua_State *lua) {
 	return 0;
 }
 
-// sweets.layout{ gaps = 8, master = 55 }
+// sweets.layout{ gaps = 8, master = 50 }
 static int l_layout(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);

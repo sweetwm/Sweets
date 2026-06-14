@@ -23,8 +23,7 @@ static void apply_server_side(struct sweets_decoration *deco) {
 		WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 }
 
-// The decoration is bound before the surface's initial commit, so the reliable
-// moment to assert the mode is that first commit
+// Assert the mode on the initial commit (the reliable moment)
 static void decoration_handle_surface_commit(
 	struct wl_listener *listener, void *data) {
 	struct sweets_decoration *deco =
@@ -71,7 +70,7 @@ static void handle_new_toplevel_decoration(
 	deco->destroy.notify = decoration_handle_destroy;
 	wl_signal_add(&decoration->events.destroy, &deco->destroy);
 
-	// Covers the rare case where the surface is already initialized
+	// In case the surface is already initialized
 	apply_server_side(deco);
 }
 

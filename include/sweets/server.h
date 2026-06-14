@@ -29,10 +29,8 @@ struct sweets_server {
 	struct wl_list outputs; // sweets_output.link
 	struct wl_listener new_output;
 
-	// Scene layering, lowest to highest:
-	//   layer_trees[BACKGROUND] < layer_trees[BOTTOM] < normal_tree <
-	//   layer_trees[TOP] < layer_trees[OVERLAY]
-	// Indexed by enum zwlr_layer_shell_v1_layer (0..3).
+	// Low to high: background, bottom, normal_tree, top, overlay.
+	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // xdg toplevels
 
@@ -56,14 +54,13 @@ struct sweets_server {
 
 	const char *socket;
 
-	// Diagnostics: process start, and a latch so the first rendered frame
-	// is logged exactly once (startup "time to first frame")
+	// Process start, plus a latch to log time-to-first-frame once
 	struct timespec start_time;
 	bool first_frame_logged;
 };
 
-// Create the display, backend, renderer, allocator, scene, and core globals
-// Returns false and leaves teardown to sweets_server_finish on failure
+// Create display, backend, renderer, allocator, scene, and globals. On failure
+// returns false; teardown is left to sweets_server_finish
 bool sweets_server_init(struct sweets_server *server);
 
 // Open the Wayland socket and start the backend. Sets WAYLAND_DISPLAY

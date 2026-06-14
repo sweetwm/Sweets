@@ -18,8 +18,7 @@ void sweets_seat_update_capabilities(struct sweets_seat *seat) {
 	if (!wl_list_empty(&seat->keyboards)) {
 		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
 	}
-	// The seat always has pointer capability, even if there are no pointers
-	// attached
+	// Always advertise pointer capability
 	caps |= WL_SEAT_CAPABILITY_POINTER;
 	wlr_seat_set_capabilities(seat->wlr_seat, caps);
 }
@@ -58,7 +57,7 @@ static void seat_handle_new_input(struct wl_listener *listener, void *data) {
 		wlr_cursor_attach_input_device(seat->cursor, device);
 		break;
 	default:
-		// Touch, tablet, and switch devices arrive in later (TODO)
+		// TODO: touch, tablet, switch devices
 		break;
 	}
 
@@ -116,7 +115,6 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	wl_list_remove(&seat->request_set_selection.link);
 
 	sweets_cursor_finish(seat);
-	// display global and is freed with the display
 	wlr_seat_destroy(seat->wlr_seat);
 	free(seat);
 }

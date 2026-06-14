@@ -26,7 +26,7 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(scene_output, &now);
 
-	// Startup "time to first frame": the practical open-speed metric
+	// Startup time-to-first-frame
 	if (!output->server->first_frame_logged) {
 		output->server->first_frame_logged = true;
 		wlr_log(WLR_INFO, "first frame in %.1f ms",
@@ -42,8 +42,7 @@ static void output_handle_request_state(
 	wlr_output_commit_state(output->wlr_output, event->state);
 }
 
-// Re-home this output's views onto another output, or detach them when this is
-// the last output, so freeing the output never leaves dangling view links
+// Move this output's views to another output, or detach them if it was the last
 static void migrate_views(struct sweets_output *output) {
 	struct sweets_server *server = output->server;
 	struct sweets_output *target = NULL;
@@ -83,8 +82,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, output, destroy);
 	struct sweets_server *server = output->server;
 
-	// Close layer surfaces while the output is still valid (their handlers
-	// unlink and free themselves)
+	// Close layer surfaces while the output is still valid
 	sweets_layer_close_output(output);
 
 	wl_list_remove(&output->frame.link);
@@ -92,8 +90,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
 
-	// Re-home views only after this output left the list, so the
-	// destination search and re-tile see the surviving outputs
+	// Re-home views only after this output left the list
 	migrate_views(output);
 	free(output);
 	sweets_layout_arrange(server);
@@ -104,7 +101,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, server, new_output);
 	struct wlr_output *wlr_output = data;
 
-	// Bind the output to our renderer/allocator so it can be committed
+	// Bind to our renderer/allocator so the output can be committed
 	if (!wlr_output_init_render(
 		    wlr_output, server->allocator, server->renderer)) {
 		wlr_log(WLR_ERROR, "failed to init render for output %s",
@@ -112,7 +109,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	// Enable the output and apply its preferred mode where one exists
+	// Enable and apply the preferred mode if there is one
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, true);
@@ -120,8 +117,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	if (mode != NULL) {
 		wlr_output_state_set_mode(&state, mode);
 	} else {
-		// No modes (e.g. some virtual outputs): commit enabled-only and
-		// hope the backend picks something sane
+		// No modes: commit enabled-only and let the backend pick
 		sweets_log_warn(
 			"output %s has no preferred mode", wlr_output->name);
 	}
@@ -154,8 +150,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 
 	wl_list_insert(&server->outputs, &output->link);
 
-	// Position the output in the layout and bind it to a scene output so
-	// the scene graph drives its frames
+	// Add to the layout and bind a scene output so the scene drives frames
 	struct wlr_output_layout_output *layout_output =
 		wlr_output_layout_add_auto(server->output_layout, wlr_output);
 	output->scene_output =
@@ -165,8 +160,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 			layout_output, output->scene_output);
 	}
 
-	// Seed usable_area to the full box now that the output is in the
-	// layout
+	// Seed usable_area to the full box
 	sweets_layer_arrange(output);
 
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);

@@ -6,9 +6,8 @@
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 
-// Compositor action a keybinding can trigger. The Lua layer maps action names
-// to these; dispatch lives in input/keybindings.c so Lua never runs on the
-// input path
+// Action a keybinding triggers; dispatched in input/keybindings.c (no Lua on
+// the input path)
 enum sweets_action {
 	SWEETS_ACTION_NONE,
 	SWEETS_ACTION_SPAWN,
@@ -30,8 +29,7 @@ struct sweets_keybinding {
 	int arg;	     // 0-based workspace index for switch/move
 };
 
-// Typed configuration. The Lua C API is confined to src/config/; the rest of
-// the compositor only reads this struct.
+// Typed config. The Lua C API stays in src/config/; the rest only reads this
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
 	int gaps;
@@ -49,15 +47,13 @@ struct sweets_config {
 // Built-in defaults, used on first run and whenever a load fails.
 struct sweets_config *sweets_config_default(void);
 
-// Load from `path` (NULL resolves the default XDG location). A missing file is
-// not an error: it returns the defaults. Returns NULL only on a Lua/parse
-// error, after logging it, so the caller can keep the previous config.
+// Load from `path` (NULL = default XDG location). A missing file returns the
+// defaults; NULL is returned only on a parse error (logged), keeping the old
 struct sweets_config *sweets_config_load(const char *path);
 
 void sweets_config_destroy(struct sweets_config *config);
 
-// Append a binding (takes ownership of spawn_command). False on allocation
-// failure. Exposed for the default-binding builder and the Lua layer.
+// Append a binding (takes ownership of spawn_command). False on alloc failure
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);
 

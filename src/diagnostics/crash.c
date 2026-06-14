@@ -1,8 +1,7 @@
 #include "sweets/crash.h"
 
-// Under AddressSanitizer, leave fatal-signal handling to ASan: its reports are
-// far more useful, and our handlers would run first and hide them. The whole
-// handler is compiled out so it never overrides ASan and never warns as unused
+// Under ASan, compile the handler out entirely so it never overrides ASan's
+// (more useful) reports
 #if defined(__SANITIZE_ADDRESS__) ||                                           \
 	(defined(__has_feature) && __has_feature(address_sanitizer))
 #define SWEETS_UNDER_ASAN 1
@@ -20,8 +19,7 @@
 
 #define SWEETS_CRASH_FRAMES 64
 
-// Only async-signal-safe calls are allowed in the handler: write(),
-// backtrace(), and backtrace_symbols_fd(). No wlr_log/malloc/stdio
+// Handler is async-signal-safe only: write/backtrace, no wlr_log/malloc/stdio
 static void write_fd(int fd, const char *str) {
 	write(fd, str, strlen(str));
 }
@@ -56,20 +54,18 @@ static void handle_fatal(int sig) {
 	int count = backtrace(frames, SWEETS_CRASH_FRAMES);
 
 	dump(STDERR_FILENO, sig, frames, count);
-	// Persist the backtrace to the log file too, if one is open
+	// Also write the backtrace to the log file, if open
 	int log_fd = sweets_log_fd();
 	if (log_fd >= 0 && log_fd != STDERR_FILENO) {
 		dump(log_fd, sig, frames, count);
 	}
 
-	// SA_RESETHAND restored the default disposition before the handler ran,
-	// so re-raising performs the default action (core dump / exit status)
+	// SA_RESETHAND reset to default, so re-raising does the default action
 	raise(sig);
 }
 
 void sweets_crash_handler_init(void) {
-	// Prime lazy resolution of backtrace's helpers so the handler does not
-	// have to dlopen libgcc while already crashing
+	// Prime backtrace now so the handler never dlopens libgcc mid-crash
 	void *frames[1];
 	backtrace(frames, 1);
 

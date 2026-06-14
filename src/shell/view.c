@@ -26,8 +26,7 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 	struct sweets_view *prev_view = sweets_view_focused(server);
 	if (prev != NULL) {
-		// Deactivate the previously focused toplevel so it redraws
-		// inactive
+		// Deactivate the previously focused toplevel
 		struct wlr_xdg_toplevel *prev_toplevel =
 			wlr_xdg_toplevel_try_from_wlr_surface(prev);
 		if (prev_toplevel != NULL) {
@@ -35,7 +34,7 @@ void sweets_view_focus(struct sweets_view *view) {
 		}
 	}
 
-	// Raise for stacking (matters for floating overlap)
+	// Raise for stacking (floating overlap)
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
 
@@ -152,8 +151,8 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 
 	sweets_layout_arrange(server);
 
-	// Hand focus to the front of the workspace we just left, if it remains
-	// active and non-empty
+	// Focus the front of the workspace we left, if still active and
+	// non-empty
 	if (workspace != NULL) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
@@ -205,6 +204,8 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->destroy.link);
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
+
+	wlr_scene_node_destroy(&view->scene_tree->node);
 	free(view);
 }
 

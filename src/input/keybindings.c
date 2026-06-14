@@ -16,8 +16,7 @@
 	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT |           \
 		WLR_MODIFIER_LOGO)
 
-// Spawn a command detached from the compositor. Double-fork so the grandchild
-// is reparented to init and never becomes a zombie we must reap
+// Spawn detached. Double-fork so the grandchild reparents to init (no zombie)
 static void spawn(const char *cmd) {
 	if (cmd == NULL) {
 		return;

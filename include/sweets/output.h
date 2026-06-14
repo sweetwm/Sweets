@@ -8,8 +8,7 @@
 
 struct sweets_server;
 
-// A single connected output (monitor) and its scene/frame wiring. Each output
-// owns its own set of workspaces; only the active one is shown
+// A connected output (monitor). Owns its workspaces; only the active is shown
 struct sweets_output {
 	struct wl_list link; // sweets_server.outputs
 	struct sweets_server *server;

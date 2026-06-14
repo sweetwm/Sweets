@@ -11,7 +11,7 @@ sweets.general({
 -- border is the window border thickness (0 disables); colors are #RRGGBB[AA].
 sweets.layout({
     gaps = 8,
-    master = 55,
+    master = 50,
     border = 2,
     border_focused = "#4d85e6",
     border_unfocused = "#333338",

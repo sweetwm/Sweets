@@ -7,9 +7,7 @@
 
 struct sweets_server;
 
-// Match a pressed keysym + modifier mask against the configured bindings and
-// run the matching action. Returns true if a binding consumed the key (so it
-// must not be forwarded to the client)
+// Run the action bound to this keysym+modifiers. True if a binding consumed it
 bool sweets_keybinding_dispatch(
 	struct sweets_server *server, xkb_keysym_t sym, uint32_t modifiers);
 

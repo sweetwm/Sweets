@@ -40,9 +40,7 @@ bool sweets_server_init(struct sweets_server *server) {
 	}
 	server->event_loop = wl_display_get_event_loop(server->wl_display);
 
-	// Config has no wlroots dependency; load it up front so input and
-	// layout can rely on it. A missing or broken file falls back to
-	// defaults
+	// Load config first; a missing or broken file falls back to defaults
 	server->config = sweets_config_load(NULL);
 	if (server->config == NULL) {
 		server->config = sweets_config_default();
@@ -52,7 +50,6 @@ bool sweets_server_init(struct sweets_server *server) {
 		return false;
 	}
 
-	// NULL session
 	server->backend = wlr_backend_autocreate(server->event_loop, NULL);
 	if (!server->backend) {
 		wlr_log(WLR_ERROR, "failed to create backend");
@@ -88,7 +85,7 @@ bool sweets_server_init(struct sweets_server *server) {
 		wlr_data_device_manager_create(server->wl_display);
 
 	server->output_layout = wlr_output_layout_create(server->wl_display);
-	// xdg-output lets panels/bars (waybar, etc.) enumerate output geometry
+	// xdg-output: lets bars enumerate output geometry
 	wlr_xdg_output_manager_v1_create(
 		server->wl_display, server->output_layout);
 
@@ -96,9 +93,8 @@ bool sweets_server_init(struct sweets_server *server) {
 	server->scene_layout = wlr_scene_attach_output_layout(
 		server->scene, server->output_layout);
 
-	// Scene trees in z-order: background, bottom, normal windows, top,
-	// overlay. Creation order is stacking order (later is higher). Indices
-	// match enum zwlr_layer_shell_v1_layer (0=background..3=overlay)
+	// Stacking order, low to high; layer_trees indices match
+	// zwlr_layer_shell_v1_layer (0=background..3=overlay)
 	server->layer_trees[0] = wlr_scene_tree_create(&server->scene->tree);
 	server->layer_trees[1] = wlr_scene_tree_create(&server->scene->tree);
 	server->normal_tree = wlr_scene_tree_create(&server->scene->tree);
@@ -164,12 +160,12 @@ void sweets_server_finish(struct sweets_server *server) {
 
 	sweets_ipc_destroy(server->ipc);
 
-	// Clients are gone, so no new toplevels/popups/layer surfaces arrive
+	// Clients are gone; no new surfaces can arrive
 	sweets_xdg_shell_finish(server);
 	sweets_layer_shell_finish(server);
 	sweets_decoration_finish(server);
 
-	// Tear down input before the backend so device-destroy listeners
+	// Tear down input before the backend destroys its devices
 	sweets_seat_destroy(server->seat);
 
 	if (server->sigint_source) {
@@ -188,13 +184,12 @@ void sweets_server_finish(struct sweets_server *server) {
 		wlr_renderer_destroy(server->renderer);
 	}
 	if (server->backend) {
-		// Stop listening before destroy fans out per-output destroy
-		// events
+		// Stop listening before destroy fans out output-destroy events
 		wl_list_remove(&server->new_output.link);
 		wlr_backend_destroy(server->backend);
 	}
 
-	// Frees the remaining display-owned globals
+	// Frees remaining display-owned globals
 	wl_display_destroy(server->wl_display);
 
 	sweets_config_destroy(server->config);

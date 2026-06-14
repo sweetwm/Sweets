@@ -36,21 +36,18 @@ struct sweets_view {
 void sweets_view_create(
 	struct sweets_server *server, struct wlr_xdg_toplevel *xdg_toplevel);
 
-// Raise a view, move it to the front of the focus list, activate it, and give
-// it keyboard focus. NULL is a safe no-op.
+// Raise, activate, and give keyboard focus to a view. NULL is a no-op
 void sweets_view_focus(struct sweets_view *view);
 
-// Find the topmost view whose surface sits at the given layout coordinates.
-// Returns the view (or NULL) and, when found, the precise surface plus its
-// surface-local coordinates.
+// Topmost view at layout coords (lx, ly). Also returns the surface and its
+// surface-local coords when found
 struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
 	double ly, struct wlr_surface **surface, double *sx, double *sy);
 
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_server *server);
 
-// Move keyboard focus to the next (dir > 0) or previous (dir < 0) view in the
-// list, wrapping around. No-op with fewer than two views
+// Cycle focus to the next (dir > 0) or previous (dir < 0) view, wrapping
 void sweets_view_cycle_focus(struct sweets_server *server, int dir);
 
 // Ask the view's client to close

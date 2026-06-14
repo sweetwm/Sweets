@@ -13,8 +13,7 @@
 
 #define SWEETS_IPC_MAX_REQUEST 4096
 
-// One in-flight request connection. Single-shot: read a request, write the
-// response, then tear down
+// Single-shot connection: read request, write response, tear down
 struct ipc_client {
 	struct sweets_ipc *ipc;
 	int fd;

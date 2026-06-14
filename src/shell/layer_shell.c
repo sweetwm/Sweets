@@ -88,8 +88,7 @@ static void layer_handle_commit(struct wl_listener *listener, void *data) {
 	struct wlr_layer_surface_v1 *layer_surface = surface->layer_surface;
 
 	if (layer_surface->initial_commit) {
-		// Send the first configure so the client can size and map
-		// itself
+		// First configure so the client can size and map itself
 		struct wlr_box full;
 		wlr_output_layout_get_box(surface->server->output_layout,
 			surface->output->wlr_output, &full);
@@ -98,7 +97,7 @@ static void layer_handle_commit(struct wl_listener *listener, void *data) {
 			surface->scene, &full, &usable);
 		return;
 	}
-	// Anchor / !!! exclusive zone may have changed on a later commit !!!
+	// Anchor or exclusive zone may have changed
 	rearrange(surface);
 }
 
@@ -195,8 +194,7 @@ void sweets_layer_shell_finish(struct sweets_server *server) {
 void sweets_layer_close_output(struct sweets_output *output) {
 	struct sweets_layer_surface *surface, *tmp;
 	wl_list_for_each_safe (surface, tmp, &output->layer_surfaces, link) {
-		// Fires the destroy handler, which unlinks and frees the
-		// surface
+		// Fires the destroy handler, which unlinks and frees it
 		wlr_layer_surface_v1_destroy(surface->layer_surface);
 	}
 }

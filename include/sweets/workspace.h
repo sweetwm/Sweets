@@ -17,16 +17,14 @@ struct sweets_workspace {
 // Initialize an output's workspaces (all empty) and make the first one active
 void sweets_workspace_init(struct sweets_output *output);
 
-// The output the user is currently acting on: the one under the cursor, else
-// the first output. NULL when no outputs exist
+// The active output: under the cursor, else the first. NULL if none exist
 struct sweets_output *sweets_output_current(struct sweets_server *server);
 
 // Place a freshly mapped view on the current output's active workspace
 void sweets_view_assign_workspace(
 	struct sweets_server *server, struct sweets_view *view);
 
-// Show workspace `index` on `output`, hiding the previously active one and
-// moving focus onto the newly shown workspace
+// Show workspace `index` on `output`, hiding the previous one and moving focus
 void sweets_workspace_switch(
 	struct sweets_server *server, struct sweets_output *output, int index);
 
