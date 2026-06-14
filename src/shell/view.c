@@ -11,6 +11,8 @@
 #include "sweets/layout.h"
 #include "sweets/output.h"
 #include "sweets/server.h"
+#include "sweets/timing.h"
+#include "sweets/trace.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
 
@@ -207,8 +209,38 @@ void sweets_view_close(struct sweets_view *view) {
 	}
 }
 
+static int frame_callback_count(struct wlr_surface *surface) {
+	int count = 0;
+	struct wl_list *list = &surface->current.frame_callback_list;
+	for (struct wl_list *link = list->next; link != list;
+		link = link->next) {
+		count++;
+	}
+	return count;
+}
+
+static void trace_view(struct sweets_view *view, const char *event) {
+	if (!sweets_trace_reveal_enabled()) {
+		return;
+	}
+	struct wlr_xdg_surface *xdg_surface = view->xdg_toplevel->base;
+	struct wlr_surface *surface = xdg_surface->surface;
+	struct wlr_box geo = xdg_surface->geometry;
+	const char *app_id = view->xdg_toplevel->app_id;
+	sweets_trace_reveal(
+		"view=%p +%.1fms %s app=%s commits=%u initial=%d mapped=%d "
+		"revealed=%d pending=%d geo=%dx%d pending_slot=%dx%d "
+		"frame_callbacks=%d",
+		(void *)view, sweets_timer_elapsed_ms(&view->created_at), event,
+		app_id ? app_id : "(none)", view->commit_count,
+		xdg_surface->initial_commit, surface->mapped, view->revealed,
+		view->pending_dirty, geo.width, geo.height, view->pending_w,
+		view->pending_h, frame_callback_count(surface));
+}
+
 static void view_handle_map(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, map);
+	trace_view(view, "map");
 
 	if (view->workspace == NULL) {
 		sweets_view_assign_workspace(view->server, view);
@@ -237,6 +269,7 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
 	struct sweets_server *server = view->server;
 	struct sweets_workspace *workspace = view->workspace;
+	trace_view(view, "unmap");
 
 	// Stop an in-flight drag before the view leaves the layout.
 	sweets_grab_cancel_view(server->seat, view);
@@ -269,9 +302,10 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 
 static void view_handle_commit(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, commit);
+	view->commit_count++;
+	trace_view(view, "commit");
 
 	if (view->xdg_toplevel->base->initial_commit) {
-
 		sweets_view_assign_workspace(view->server, view);
 		sweets_layout_arrange(view->server);
 		sweets_view_focus(view);
@@ -289,6 +323,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	struct wlr_box geo = view->xdg_toplevel->base->geometry;
 	if (view->pending_dirty && geo.width >= view->pending_w &&
 		geo.height >= view->pending_h) {
+		trace_view(view,
+			view->revealed ? "apply-pending" : "first-reveal");
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = false;
@@ -314,6 +350,7 @@ static void view_handle_request_resize(
 
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
+	trace_view(view, "destroy");
 	sweets_grab_cancel_view(view->server->seat, view);
 
 	if (view->workspace != NULL) {
@@ -340,6 +377,8 @@ void sweets_view_create(
 	view->server = server;
 	view->xdg_toplevel = xdg_toplevel;
 	view->stack_weight = 1.0;
+	sweets_timer_start(&view->created_at);
+	trace_view(view, "create");
 
 	view->scene_tree = wlr_scene_tree_create(server->normal_tree);
 	view->scene_tree->node.data = view;

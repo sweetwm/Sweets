@@ -14,6 +14,7 @@
 #include "sweets/log.h"
 #include "sweets/server.h"
 #include "sweets/timing.h"
+#include "sweets/trace.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
 
@@ -26,6 +27,7 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(scene_output, &now);
+	sweets_trace_reveal("output=%s frame-done", output->wlr_output->name);
 
 	// Startup time-to-first-frame
 	if (!output->server->first_frame_logged) {

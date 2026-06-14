@@ -2,6 +2,7 @@
 #define SWEETS_VIEW_H
 
 #include <stdint.h>
+#include <time.h>
 #include <wayland-server-core.h>
 
 struct sweets_server;
@@ -32,6 +33,8 @@ struct sweets_view {
 	bool revealed; // scene node shown (after first paint covering the slot)
 	bool pending_dirty;
 	int pending_x, pending_y, pending_w, pending_h;
+	uint32_t commit_count;
+	struct timespec created_at;
 
 	struct wl_listener map;
 	struct wl_listener unmap;

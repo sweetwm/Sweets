@@ -12,6 +12,7 @@
 #include "sweets/list.h"
 #include "sweets/output.h"
 #include "sweets/server.h"
+#include "sweets/trace.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
 
@@ -72,13 +73,23 @@ static void apply_geometry(struct sweets_server *server,
 
 	if (content_w == view->tile_w && content_h == view->tile_h) {
 		// Same size: just reposition, no buffer to wait for
+		sweets_trace_reveal(
+			"view=%p layout-immediate pos=%d,%d size=%dx%d "
+			"revealed=%d",
+			(void *)view, geo.x, geo.y, content_w, content_h,
+			view->revealed);
 		view->pending_dirty = false;
 		sweets_layout_commit_geometry(
 			view, geo.x, geo.y, content_w, content_h);
 		return;
 	}
 
-	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
+	uint32_t serial = wlr_xdg_toplevel_set_size(
+		view->xdg_toplevel, content_w, content_h);
+	sweets_trace_reveal("view=%p configure serial=%u pos=%d,%d size=%dx%d "
+			    "old=%dx%d revealed=%d",
+		(void *)view, serial, geo.x, geo.y, content_w, content_h,
+		view->tile_w, view->tile_h, view->revealed);
 
 	// An interactive resize relayouts on every pointer motion
 	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE) {
@@ -94,6 +105,8 @@ static void apply_geometry(struct sweets_server *server,
 	view->pending_w = content_w;
 	view->pending_h = content_h;
 	view->pending_dirty = true;
+	sweets_trace_reveal("view=%p pending-slot pos=%d,%d size=%dx%d",
+		(void *)view, geo.x, geo.y, content_w, content_h);
 }
 
 // Master-stack tile of one output's active workspace within its box

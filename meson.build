@@ -91,6 +91,7 @@ executable(
 		'src/ipc/socket_path.c',
 		'src/diagnostics/crash.c',
 		'src/diagnostics/log.c',
+		'src/diagnostics/trace.c',
 	) + sweets_protocol_headers,
 	include_directories: sweets_inc,
 	dependencies: sweets_deps,
