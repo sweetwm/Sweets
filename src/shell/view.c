@@ -220,6 +220,19 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
 }
 
+// Highest focus_stamp wins: the view focused most recently before now
+static struct sweets_view *workspace_mru_view(
+	struct sweets_workspace *workspace) {
+	struct sweets_view *best = NULL;
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (best == NULL || view->focus_stamp > best->focus_stamp) {
+			best = view;
+		}
+	}
+	return best;
+}
+
 static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
 	struct sweets_server *server = view->server;
@@ -238,15 +251,14 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 
 	sweets_layout_arrange(server);
 
-	// Focus the front of the workspace we left, if still active and
-	// non-empty
+	// Focus the most-recently-used view on the workspace we left, if still
+	// active and non-empty
 	if (workspace != NULL) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
 		if (workspace == active && !wl_list_empty(&active->views)) {
-			struct sweets_view *next =
-				wl_container_of(active->views.next, next, link);
+			struct sweets_view *next = workspace_mru_view(active);
 			sweets_view_focus(next);
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(
