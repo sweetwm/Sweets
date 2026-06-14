@@ -8,9 +8,13 @@ sweets.general({
 })
 
 -- Master-stack layout. gaps is in pixels; master is the master column width %.
+-- border is the window border thickness (0 disables); colors are #RRGGBB[AA].
 sweets.layout({
     gaps = 8,
     master = 55,
+    border = 2,
+    border_focused = "#4d85e6",
+    border_unfocused = "#333338",
 })
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional

@@ -3,22 +3,30 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 
+#include "sweets/border.h"
 #include "sweets/config.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
 
-// Place a tiled view: set its scene position and request the matching size
-static void apply_geometry(struct sweets_view *view, struct wlr_box geo) {
-	if (geo.width < 1) {
-		geo.width = 1;
+// Place a tiled view inside the slot `geo` (which includes the border): inset
+// the client by the border width, position the container, and wrap the border
+static void apply_geometry(struct sweets_server *server,
+	struct sweets_view *view, struct wlr_box geo) {
+	int border = server->config->border_width;
+	int min = 2 * border + 1;
+	if (geo.width < min) {
+		geo.width = min;
 	}
-	if (geo.height < 1) {
-		geo.height = 1;
+	if (geo.height < min) {
+		geo.height = min;
 	}
+	int content_w = geo.width - 2 * border;
+	int content_h = geo.height - 2 * border;
 	wlr_scene_node_set_position(&view->scene_tree->node, geo.x, geo.y);
-	wlr_xdg_toplevel_set_size(view->xdg_toplevel, geo.width, geo.height);
+	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
+	sweets_border_set_content(view, content_w, content_h);
 }
 
 // Master-stack tile of one output's active workspace within its box
@@ -80,7 +88,7 @@ static void arrange_output(
 					(area.y + area.height - gap) - geo.y;
 			}
 		}
-		apply_geometry(view, geo);
+		apply_geometry(server, view, geo);
 		index++;
 	}
 }

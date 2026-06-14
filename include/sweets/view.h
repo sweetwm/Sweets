@@ -7,6 +7,8 @@ struct sweets_server;
 struct sweets_workspace;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
+struct wlr_scene_tree;
+struct wlr_scene_rect;
 
 // A mapped XDG toplevel window
 struct sweets_view {
@@ -14,7 +16,11 @@ struct sweets_view {
 	struct sweets_server *server;
 	struct sweets_workspace *workspace;
 	struct wlr_xdg_toplevel *xdg_toplevel;
+
+	// Scene layout
 	struct wlr_scene_tree *scene_tree;
+	struct wlr_scene_tree *surface_tree;
+	struct wlr_scene_rect *border[4];
 
 	bool floating; // skipped by the tiler; positioned freely and raised
 

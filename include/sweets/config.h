@@ -37,6 +37,10 @@ struct sweets_config {
 	int gaps;
 	int master_percent;
 
+	int border_width;	 // window border thickness in pixels (0 = off)
+	float border_focused[4]; // RGBA of the focused window's border
+	float border_unfocused[4]; // RGBA of unfocused windows' borders
+
 	struct sweets_keybinding *bindings;
 	size_t binding_count;
 	size_t binding_capacity;

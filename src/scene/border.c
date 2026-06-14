@@ -1,0 +1,65 @@
+#include <wlr/types/wlr_scene.h>
+
+#include "sweets/border.h"
+#include "sweets/config.h"
+#include "sweets/server.h"
+#include "sweets/view.h"
+
+enum {
+	BORDER_TOP,
+	BORDER_BOTTOM,
+	BORDER_LEFT,
+	BORDER_RIGHT,
+};
+
+void sweets_border_create(struct sweets_view *view) {
+	const float *color = view->server->config->border_unfocused;
+	for (int i = 0; i < 4; i++) {
+		view->border[i] =
+			wlr_scene_rect_create(view->scene_tree, 0, 0, color);
+	}
+	int width = view->server->config->border_width;
+	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
+}
+
+void sweets_border_set_content(
+	struct sweets_view *view, int content_w, int content_h) {
+	int width = view->server->config->border_width;
+
+	bool enabled = width > 0;
+	for (int i = 0; i < 4; i++) {
+		wlr_scene_node_set_enabled(&view->border[i]->node, enabled);
+	}
+	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
+	if (!enabled) {
+		return;
+	}
+
+	if (content_w < 1) {
+		content_w = 1;
+	}
+	if (content_h < 1) {
+		content_h = 1;
+	}
+	int outer_w = content_w + 2 * width;
+	int outer_h = content_h + 2 * width;
+
+	wlr_scene_rect_set_size(view->border[BORDER_TOP], outer_w, width);
+	wlr_scene_node_set_position(&view->border[BORDER_TOP]->node, 0, 0);
+	wlr_scene_rect_set_size(view->border[BORDER_BOTTOM], outer_w, width);
+	wlr_scene_node_set_position(
+		&view->border[BORDER_BOTTOM]->node, 0, outer_h - width);
+	wlr_scene_rect_set_size(view->border[BORDER_LEFT], width, content_h);
+	wlr_scene_node_set_position(&view->border[BORDER_LEFT]->node, 0, width);
+	wlr_scene_rect_set_size(view->border[BORDER_RIGHT], width, content_h);
+	wlr_scene_node_set_position(
+		&view->border[BORDER_RIGHT]->node, outer_w - width, width);
+}
+
+void sweets_border_set_focused(struct sweets_view *view, bool focused) {
+	const float *color = focused ? view->server->config->border_focused
+				     : view->server->config->border_unfocused;
+	for (int i = 0; i < 4; i++) {
+		wlr_scene_rect_set_color(view->border[i], color);
+	}
+}

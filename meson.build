@@ -80,6 +80,7 @@ executable(
 		'src/shell/layer_shell.c',
 		'src/layout/layout.c',
 		'src/layout/resize.c',
+		'src/scene/border.c',
 		'src/workspace/workspace.c',
 		'src/config/config.c',
 		'src/config/binding.c',

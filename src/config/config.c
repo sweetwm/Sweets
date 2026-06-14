@@ -15,6 +15,11 @@
 
 #define SWEETS_DEFAULT_GAPS 8
 #define SWEETS_DEFAULT_MASTER 55
+#define SWEETS_DEFAULT_BORDER 2
+#define SWEETS_MAX_BORDER 64
+
+static const float default_border_focused[4] = {0.30f, 0.52f, 0.90f, 1.0f};
+static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
 
 static struct sweets_config *config_new(void) {
 	struct sweets_config *config = calloc(1, sizeof(*config));
@@ -24,7 +29,51 @@ static struct sweets_config *config_new(void) {
 	config->mod_key = WLR_MODIFIER_LOGO;
 	config->gaps = SWEETS_DEFAULT_GAPS;
 	config->master_percent = SWEETS_DEFAULT_MASTER;
+	config->border_width = SWEETS_DEFAULT_BORDER;
+	memcpy(config->border_focused, default_border_focused,
+		sizeof(config->border_focused));
+	memcpy(config->border_unfocused, default_border_unfocused,
+		sizeof(config->border_unfocused));
 	return config;
+}
+
+static int hex_nibble(char c) {
+	if (c >= '0' && c <= '9') {
+		return c - '0';
+	}
+	if (c >= 'a' && c <= 'f') {
+		return c - 'a' + 10;
+	}
+	if (c >= 'A' && c <= 'F') {
+		return c - 'A' + 10;
+	}
+	return -1;
+}
+
+static bool parse_color(const char *hex, float out[4]) {
+	if (hex == NULL) {
+		return false;
+	}
+	if (hex[0] == '#') {
+		hex++;
+	}
+	size_t len = strlen(hex);
+	if (len != 6 && len != 8) {
+		return false;
+	}
+	unsigned int channels[4] = {0, 0, 0, 255};
+	for (size_t i = 0; i < len; i += 2) {
+		int hi = hex_nibble(hex[i]);
+		int lo = hex_nibble(hex[i + 1]);
+		if (hi < 0 || lo < 0) {
+			return false;
+		}
+		channels[i / 2] = (unsigned int)(hi * 16 + lo);
+	}
+	for (int i = 0; i < 4; i++) {
+		out[i] = (float)channels[i] / 255.0f;
+	}
+	return true;
 }
 
 bool sweets_config_add_binding(
@@ -138,6 +187,28 @@ static int l_layout(lua_State *lua) {
 		int master = (int)lua_tointeger(lua, -1);
 		if (master >= 1 && master <= 99) {
 			config->master_percent = master;
+		}
+	}
+	lua_pop(lua, 1);
+	if (lua_getfield(lua, 1, "border") == LUA_TNUMBER) {
+		int border = (int)lua_tointeger(lua, -1);
+		if (border >= 0 && border <= SWEETS_MAX_BORDER) {
+			config->border_width = border;
+		}
+	}
+	lua_pop(lua, 1);
+	if (lua_getfield(lua, 1, "border_focused") == LUA_TSTRING) {
+		if (!parse_color(
+			    lua_tostring(lua, -1), config->border_focused)) {
+			return luaL_error(lua, "invalid border_focused color");
+		}
+	}
+	lua_pop(lua, 1);
+	if (lua_getfield(lua, 1, "border_unfocused") == LUA_TSTRING) {
+		if (!parse_color(
+			    lua_tostring(lua, -1), config->border_unfocused)) {
+			return luaL_error(
+				lua, "invalid border_unfocused color");
 		}
 	}
 	lua_pop(lua, 1);

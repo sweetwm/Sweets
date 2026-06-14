@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "sweets/border.h"
 #include "sweets/grab.h"
 #include "sweets/input.h"
 #include "sweets/layout.h"
@@ -23,6 +24,7 @@ void sweets_view_focus(struct sweets_view *view) {
 	if (prev == surface) {
 		return;
 	}
+	struct sweets_view *prev_view = sweets_view_focused(server);
 	if (prev != NULL) {
 		// Deactivate the previously focused toplevel so it redraws
 		// inactive
@@ -36,6 +38,11 @@ void sweets_view_focus(struct sweets_view *view) {
 	// Raise for stacking (matters for floating overlap)
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
+
+	if (prev_view != NULL && prev_view != view) {
+		sweets_border_set_focused(prev_view, false);
+	}
+	sweets_border_set_focused(view, true);
 
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
 	if (keyboard != NULL) {
@@ -167,7 +174,12 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 
 	if (view->xdg_toplevel->base->initial_commit) {
 		wlr_xdg_toplevel_set_size(view->xdg_toplevel, 0, 0);
+		return;
 	}
+
+	// Keep the border wrapped tightly around the committed window size
+	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	sweets_border_set_content(view, geo.width, geo.height);
 }
 
 static void view_handle_request_move(struct wl_listener *listener, void *data) {
@@ -205,10 +217,13 @@ void sweets_view_create(
 	}
 	view->server = server;
 	view->xdg_toplevel = xdg_toplevel;
-	view->scene_tree = wlr_scene_xdg_surface_create(
-		server->normal_tree, xdg_toplevel->base);
+
+	view->scene_tree = wlr_scene_tree_create(server->normal_tree);
 	view->scene_tree->node.data = view;
-	xdg_toplevel->base->data = view->scene_tree;
+	view->surface_tree = wlr_scene_xdg_surface_create(
+		view->scene_tree, xdg_toplevel->base);
+	xdg_toplevel->base->data = view->surface_tree;
+	sweets_border_create(view);
 
 	view->map.notify = view_handle_map;
 	wl_signal_add(&xdg_toplevel->base->surface->events.map, &view->map);
