@@ -3,7 +3,8 @@
 
 #include <wayland-server-core.h>
 
-#define SWEETS_WORKSPACE_COUNT 9
+// Workspaces 1..10, bound to MOD+1..9 and MOD+0 (workspace 10).
+#define SWEETS_WORKSPACE_COUNT 10
 
 struct sweets_server;
 struct sweets_output;

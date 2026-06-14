@@ -32,3 +32,6 @@ for i = 1, 9 do
     sweets.bind("MOD+" .. i, "workspace", i)
     sweets.bind("MOD+Shift+" .. i, "workspace_move", i)
 end
+-- Workspace 10 is bound to MOD+0
+sweets.bind("MOD+0", "workspace", 10)
+sweets.bind("MOD+Shift+0", "workspace_move", 10)

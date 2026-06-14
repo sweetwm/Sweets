@@ -12,6 +12,7 @@
 
 #include "sweets/config.h"
 #include "sweets/config_binding.h"
+#include "sweets/workspace.h"
 
 #define SWEETS_DEFAULT_GAPS 8
 #define SWEETS_DEFAULT_MASTER 50
@@ -152,6 +153,14 @@ static bool add_default_bindings(struct sweets_config *config) {
 				SWEETS_ACTION_WORKSPACE_MOVE, i)) {
 			return false;
 		}
+	}
+	// MOD+0 is workspace 10
+	if (!add_simple(config, mod, XKB_KEY_0, SWEETS_ACTION_WORKSPACE_SWITCH,
+		    SWEETS_WORKSPACE_COUNT - 1) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_0,
+			SWEETS_ACTION_WORKSPACE_MOVE,
+			SWEETS_WORKSPACE_COUNT - 1)) {
+		return false;
 	}
 	return true;
 }
