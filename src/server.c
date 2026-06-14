@@ -14,6 +14,7 @@
 #include <wlr/util/log.h>
 
 #include "sweets/config.h"
+#include "sweets/decoration.h"
 #include "sweets/input.h"
 #include "sweets/ipc.h"
 #include "sweets/layer_shell.h"
@@ -115,6 +116,9 @@ bool sweets_server_init(struct sweets_server *server) {
 	if (!sweets_layer_shell_init(server)) {
 		return false;
 	}
+	if (!sweets_decoration_init(server)) {
+		return false;
+	}
 
 	server->sigint_source = wl_event_loop_add_signal(server->event_loop,
 		SIGINT, handle_terminate, server->wl_display);
@@ -163,6 +167,7 @@ void sweets_server_finish(struct sweets_server *server) {
 	// Clients are gone, so no new toplevels/popups/layer surfaces arrive
 	sweets_xdg_shell_finish(server);
 	sweets_layer_shell_finish(server);
+	sweets_decoration_finish(server);
 
 	// Tear down input before the backend so device-destroy listeners
 	sweets_seat_destroy(server->seat);

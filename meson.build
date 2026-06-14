@@ -78,6 +78,7 @@ executable(
 		'src/shell/xdg_shell.c',
 		'src/shell/view.c',
 		'src/shell/layer_shell.c',
+		'src/shell/decoration.c',
 		'src/layout/layout.c',
 		'src/layout/resize.c',
 		'src/scene/border.c',

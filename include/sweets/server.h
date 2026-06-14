@@ -43,6 +43,9 @@ struct sweets_server {
 	struct wlr_layer_shell_v1 *layer_shell;
 	struct wl_listener new_layer_surface;
 
+	struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager;
+	struct wl_listener new_toplevel_decoration;
+
 	struct sweets_seat *seat;
 	struct sweets_config *config;
 	struct sweets_ipc *ipc;
