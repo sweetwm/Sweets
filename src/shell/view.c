@@ -206,9 +206,12 @@ void sweets_view_close(struct sweets_view *view) {
 
 static void view_handle_map(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, map);
-	sweets_view_assign_workspace(view->server, view);
-	sweets_layout_arrange(view->server);
-	sweets_view_focus(view);
+
+	if (view->workspace == NULL) {
+		sweets_view_assign_workspace(view->server, view);
+		sweets_layout_arrange(view->server);
+		sweets_view_focus(view);
+	}
 
 	const char *app_id = view->xdg_toplevel->app_id;
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
@@ -225,6 +228,10 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
 	view->workspace = NULL;
+
+	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
+	view->revealed = false;
+	view->pending_dirty = false;
 
 	sweets_layout_arrange(server);
 
@@ -249,7 +256,10 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, commit);
 
 	if (view->xdg_toplevel->base->initial_commit) {
-		wlr_xdg_toplevel_set_size(view->xdg_toplevel, 0, 0);
+
+		sweets_view_assign_workspace(view->server, view);
+		sweets_layout_arrange(view->server);
+		sweets_view_focus(view);
 		return;
 	}
 
@@ -261,8 +271,15 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	// Tiled keeps the border pinned to the slot
-	if (view->tile_w > 0 && view->tile_h > 0) {
+
+	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	if (view->pending_dirty && geo.width >= view->pending_w &&
+		geo.height >= view->pending_h) {
+		sweets_layout_commit_geometry(view, view->pending_x,
+			view->pending_y, view->pending_w, view->pending_h);
+		view->pending_dirty = false;
+	} else if (view->tile_w > 0 && view->tile_h > 0) {
+		// Keep the border pinned to the (current) slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
 	}
 }
@@ -284,6 +301,10 @@ static void view_handle_request_resize(
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	sweets_grab_cancel_view(view->server->seat, view);
+
+	if (view->workspace != NULL) {
+		wl_list_remove(&view->link);
+	}
 	wl_list_remove(&view->map.link);
 	wl_list_remove(&view->unmap.link);
 	wl_list_remove(&view->commit.link);
@@ -308,6 +329,8 @@ void sweets_view_create(
 
 	view->scene_tree = wlr_scene_tree_create(server->normal_tree);
 	view->scene_tree->node.data = view;
+
+	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->surface_tree = wlr_scene_xdg_surface_create(
 		view->scene_tree, xdg_toplevel->base);
 	xdg_toplevel->base->data = view->surface_tree;

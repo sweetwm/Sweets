@@ -29,6 +29,10 @@ struct sweets_view {
 	uint32_t
 		focus_stamp; // server focus_clock at last focus; MRU navigation
 
+	bool revealed; // scene node shown (after first paint covering the slot)
+	bool pending_dirty;
+	int pending_x, pending_y, pending_w, pending_h;
+
 	struct wl_listener map;
 	struct wl_listener unmap;
 	struct wl_listener commit;

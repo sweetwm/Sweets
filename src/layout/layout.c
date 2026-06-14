@@ -6,6 +6,8 @@
 
 #include "sweets/border.h"
 #include "sweets/config.h"
+#include "sweets/grab.h"
+#include "sweets/input.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
 #include "sweets/server.h"
@@ -19,8 +21,30 @@
 // Smallest stack weight a window can be shrunk to during a vertical resize
 #define SWEETS_STACK_MIN 0.1
 
-// Place a tiled view in slot `geo` (border-inclusive): inset the client by the
-// border width and wrap the border
+void sweets_layout_commit_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h) {
+	view->tile_w = content_w;
+	view->tile_h = content_h;
+	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
+	sweets_border_set_content(view, content_w, content_h);
+
+	// Clip the surface to its slot so an oversized buffer can't overflow
+	struct wlr_box window = view->xdg_toplevel->base->geometry;
+	struct wlr_box clip = {
+		.x = window.x,
+		.y = window.y,
+		.width = content_w,
+		.height = content_h,
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+
+	if (!view->revealed) {
+		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+		view->revealed = true;
+	}
+}
+
+// Place a tiled view in slot
 static void apply_geometry(struct sweets_server *server,
 	struct sweets_view *view, struct wlr_box geo) {
 	int border = server->config->border_width;
@@ -33,28 +57,39 @@ static void apply_geometry(struct sweets_server *server,
 	}
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
-	view->tile_w = content_w;
-	view->tile_h = content_h;
-	wlr_scene_node_set_position(&view->scene_tree->node, geo.x, geo.y);
 
-	// Tiled edges
+	// Tiled edges tell terminals (foot) their size is externally fixed, so
+	// they fill the slot exactly instead of rounding to whole cells
 	uint32_t tiled =
 		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
 	if (view->xdg_toplevel->scheduled.tiled != tiled) {
 		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
 	}
-	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
-	sweets_border_set_content(view, content_w, content_h);
 
-	// set_size is async, clip the surface to its slot so an oversized
-	struct wlr_box window = view->xdg_toplevel->base->geometry;
-	struct wlr_box clip = {
-		.x = window.x,
-		.y = window.y,
-		.width = content_w,
-		.height = content_h,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+	if (content_w == view->tile_w && content_h == view->tile_h) {
+		// Same size: just reposition, no buffer to wait for
+		view->pending_dirty = false;
+		sweets_layout_commit_geometry(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
+	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
+
+	// An interactive resize relayouts on every pointer motion
+	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE) {
+		view->pending_dirty = false;
+		sweets_layout_commit_geometry(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
+	// Discrete relayout (open/close/workspace)
+	view->pending_x = geo.x;
+	view->pending_y = geo.y;
+	view->pending_w = content_w;
+	view->pending_h = content_h;
+	view->pending_dirty = true;
 }
 
 // Master-stack tile of one output's active workspace within its box
@@ -298,6 +333,8 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	view->floating = !view->floating;
 
 	if (view->floating && view->workspace != NULL) {
+		// A deferred tiled resize no longer applies once floating
+		view->pending_dirty = false;
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
 

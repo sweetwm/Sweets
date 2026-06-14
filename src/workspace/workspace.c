@@ -62,7 +62,7 @@ void sweets_view_assign_workspace(
 		&output->workspaces[output->active_workspace];
 	view->workspace = workspace;
 	wl_list_insert(&workspace->views, &view->link);
-	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+
 }
 
 void sweets_workspace_switch(
