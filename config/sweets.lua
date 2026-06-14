@@ -15,6 +15,9 @@ sweets.layout({
     border = 2,
     border_focused = "#C27AFF",
     border_unfocused = "#333338",
+    -- Where new windows open: "master" (becomes master, dwm-style) or
+    -- "stack" (master stays put, window joins the stack, XMonad-style).
+    new_window = "master",
 })
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional

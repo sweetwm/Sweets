@@ -33,6 +33,12 @@ struct sweets_keybinding {
 	int arg;	     // 0-based workspace index for switch/move
 };
 
+// Where a newly mapped window lands in the layout order
+enum sweets_new_window {
+	SWEETS_NEW_WINDOW_MASTER, // becomes the master (dwm-style: default)
+	SWEETS_NEW_WINDOW_STACK,  // appended to the stack: master stays put (xmonad-style)
+};
+
 // Typed config. The Lua C API stays in src/config/; the rest only reads this
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
@@ -42,6 +48,8 @@ struct sweets_config {
 	int border_width;	 // window border thickness in pixels (0 = off)
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders
+
+	enum sweets_new_window new_window; // placement of newly mapped windows
 
 	struct sweets_keybinding *bindings;
 	size_t binding_count;

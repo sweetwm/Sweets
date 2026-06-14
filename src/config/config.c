@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
@@ -35,6 +36,7 @@ static struct sweets_config *config_new(void) {
 		sizeof(config->border_focused));
 	memcpy(config->border_unfocused, default_border_unfocused,
 		sizeof(config->border_unfocused));
+	config->new_window = SWEETS_NEW_WINDOW_MASTER;
 	return config;
 }
 
@@ -230,6 +232,19 @@ static int l_layout(lua_State *lua) {
 			    lua_tostring(lua, -1), config->border_unfocused)) {
 			return luaL_error(
 				lua, "invalid border_unfocused color");
+		}
+	}
+	lua_pop(lua, 1);
+	if (lua_getfield(lua, 1, "new_window") == LUA_TSTRING) {
+		const char *placement = lua_tostring(lua, -1);
+		if (strcasecmp(placement, "master") == 0) {
+			config->new_window = SWEETS_NEW_WINDOW_MASTER;
+		} else if (strcasecmp(placement, "stack") == 0) {
+			config->new_window = SWEETS_NEW_WINDOW_STACK;
+		} else {
+			return luaL_error(lua,
+				"invalid new_window (use \"master\" or "
+				"\"stack\")");
 		}
 	}
 	lua_pop(lua, 1);

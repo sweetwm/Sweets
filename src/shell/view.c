@@ -271,7 +271,6 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-
 	struct wlr_box geo = view->xdg_toplevel->base->geometry;
 	if (view->pending_dirty && geo.width >= view->pending_w &&
 		geo.height >= view->pending_h) {

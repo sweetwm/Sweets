@@ -3,6 +3,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "sweets/config.h"
 #include "sweets/input.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
@@ -61,8 +62,15 @@ void sweets_view_assign_workspace(
 	struct sweets_workspace *workspace =
 		&output->workspaces[output->active_workspace];
 	view->workspace = workspace;
-	wl_list_insert(&workspace->views, &view->link);
-
+	// "master": insert at the front so the new window becomes master
+	// "stack": insert at the tail so the master stays put and the window
+	// joins the bottom of the stack. The first window is master either way,
+	// since an empty list's prev is its own head
+	if (server->config->new_window == SWEETS_NEW_WINDOW_STACK) {
+		wl_list_insert(workspace->views.prev, &view->link);
+	} else {
+		wl_list_insert(&workspace->views, &view->link);
+	}
 }
 
 void sweets_workspace_switch(
