@@ -25,6 +25,14 @@ sweets.bind("MOD+Shift+q", "quit")
 sweets.bind("MOD+Shift+r", "reload")
 sweets.bind("MOD+j", "focus_next")
 sweets.bind("MOD+k", "focus_prev")
+sweets.bind("MOD+h", "focus_left")
+sweets.bind("MOD+l", "focus_right")
+-- Arrow keys focus directionally in all four directions.
+sweets.bind("MOD+Left", "focus_left")
+sweets.bind("MOD+Right", "focus_right")
+sweets.bind("MOD+Up", "focus_up")
+sweets.bind("MOD+Down", "focus_down")
+
 sweets.bind("MOD+space", "toggle_floating")
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.

@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "sweets/border.h"
+#include "sweets/config.h"
 #include "sweets/grab.h"
 #include "sweets/input.h"
 #include "sweets/layout.h"
@@ -119,6 +120,72 @@ void sweets_view_cycle_focus(struct sweets_server *server, int dir) {
 	}
 	struct sweets_view *next = wl_container_of(target, next, link);
 	sweets_view_focus(next);
+}
+
+// Center of a view's on-screen box in layout coords
+static void view_center(struct sweets_view *view, int *cx, int *cy) {
+	int w, h;
+	if (view->floating) {
+		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		w = geo.width;
+		h = geo.height;
+	} else {
+		int border = view->server->config->border_width;
+		w = view->tile_w + 2 * border;
+		h = view->tile_h + 2 * border;
+	}
+	*cx = view->scene_tree->node.x + w / 2;
+	*cy = view->scene_tree->node.y + h / 2;
+}
+
+void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy) {
+	struct sweets_output *output = sweets_output_current(server);
+	if (output == NULL) {
+		return;
+	}
+	struct sweets_workspace *ws =
+		&output->workspaces[output->active_workspace];
+	struct sweets_view *current = sweets_view_focused(server);
+
+	// No reference window: fall back to the front of this workspace
+	if (current == NULL) {
+		if (!wl_list_empty(&ws->views)) {
+			struct sweets_view *front =
+				wl_container_of(ws->views.next, front, link);
+			sweets_view_focus(front);
+		}
+		return;
+	}
+
+	int cur_cx, cur_cy;
+	view_center(current, &cur_cx, &cur_cy);
+
+	// Nearest tiled view whose center lies in the requested direction:
+	// prefer the smallest gap along the axis, break ties by offset across
+	// it.
+	struct sweets_view *best = NULL;
+	long best_cost = 0;
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (view == current || view->floating) {
+			continue;
+		}
+		int cx, cy;
+		view_center(view, &cx, &cy);
+		int along = (cx - cur_cx) * dx + (cy - cur_cy) * dy;
+		if (along <= 0) {
+			continue;
+		}
+		long perp = dx != 0 ? labs(cy - cur_cy) : labs(cx - cur_cx);
+		long cost = (long)along + perp;
+		if (best == NULL || cost < best_cost) {
+			best = view;
+			best_cost = cost;
+		}
+	}
+	if (best != NULL) {
+		sweets_view_focus(best);
+	}
 }
 
 void sweets_view_close(struct sweets_view *view) {

@@ -70,6 +70,18 @@ static void run_action(
 	case SWEETS_ACTION_FOCUS_PREV:
 		sweets_view_cycle_focus(server, -1);
 		break;
+	case SWEETS_ACTION_FOCUS_LEFT:
+		sweets_view_focus_direction(server, -1, 0);
+		break;
+	case SWEETS_ACTION_FOCUS_RIGHT:
+		sweets_view_focus_direction(server, +1, 0);
+		break;
+	case SWEETS_ACTION_FOCUS_UP:
+		sweets_view_focus_direction(server, 0, -1);
+		break;
+	case SWEETS_ACTION_FOCUS_DOWN:
+		sweets_view_focus_direction(server, 0, +1);
+		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(server);
 		if (view != NULL) {

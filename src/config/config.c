@@ -141,6 +141,18 @@ static bool add_default_bindings(struct sweets_config *config) {
 			config, mod, XKB_KEY_j, SWEETS_ACTION_FOCUS_NEXT, 0) ||
 		!add_simple(
 			config, mod, XKB_KEY_k, SWEETS_ACTION_FOCUS_PREV, 0) ||
+		!add_simple(
+			config, mod, XKB_KEY_h, SWEETS_ACTION_FOCUS_LEFT, 0) ||
+		!add_simple(
+			config, mod, XKB_KEY_l, SWEETS_ACTION_FOCUS_RIGHT, 0) ||
+		!add_simple(config, mod, XKB_KEY_Left, SWEETS_ACTION_FOCUS_LEFT,
+			0) ||
+		!add_simple(config, mod, XKB_KEY_Right,
+			SWEETS_ACTION_FOCUS_RIGHT, 0) ||
+		!add_simple(
+			config, mod, XKB_KEY_Up, SWEETS_ACTION_FOCUS_UP, 0) ||
+		!add_simple(config, mod, XKB_KEY_Down, SWEETS_ACTION_FOCUS_DOWN,
+			0) ||
 		!add_simple(config, mod, XKB_KEY_space,
 			SWEETS_ACTION_TOGGLE_FLOATING, 0)) {
 		return false;

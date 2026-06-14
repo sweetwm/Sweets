@@ -52,6 +52,10 @@ struct sweets_view *sweets_view_focused(struct sweets_server *server);
 // Cycle focus to the next (dir > 0) or previous (dir < 0) view, wrapping
 void sweets_view_cycle_focus(struct sweets_server *server, int dir);
 
+// Focus the nearest tiled neighbor in a direction. Exactly one of dx/dy is
+// non-zero: dx +1 right / -1 left, dy +1 down / -1 up.
+void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy);
+
 // Ask the view's client to close
 void sweets_view_close(struct sweets_view *view);
 
