@@ -67,6 +67,10 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
 		seat->grab.mode != SWEETS_GRAB_NONE) {
 		sweets_grab_end(seat);
+		// Drop the drag cursor and clear focus
+		wlr_cursor_set_xcursor(
+			seat->cursor, seat->xcursor_manager, "default");
+		wlr_seat_pointer_clear_focus(seat->wlr_seat);
 		process_cursor_motion(seat, event->time_msec);
 		return;
 	}
