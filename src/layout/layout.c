@@ -33,6 +33,16 @@ static void apply_geometry(struct sweets_server *server,
 	wlr_scene_node_set_position(&view->scene_tree->node, geo.x, geo.y);
 	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
 	sweets_border_set_content(view, content_w, content_h);
+
+	// set_size is async, clip the surface to its slot so an oversized
+	struct wlr_box window = view->xdg_toplevel->base->geometry;
+	struct wlr_box clip = {
+		.x = window.x,
+		.y = window.y,
+		.width = content_w,
+		.height = content_h,
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 }
 
 // Master-stack tile of one output's active workspace within its box
@@ -178,6 +188,9 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	view->floating = !view->floating;
 
 	if (view->floating && view->workspace != NULL) {
+		wlr_scene_subsurface_tree_set_clip(
+			&view->surface_tree->node, NULL);
+
 		struct wlr_box area;
 		wlr_output_layout_get_box(server->output_layout,
 			view->workspace->output->wlr_output, &area);
