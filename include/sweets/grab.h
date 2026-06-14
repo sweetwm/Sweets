@@ -20,6 +20,7 @@ struct sweets_grab {
 	double start_x, start_y;  // cursor layout coords at grab start
 	struct wlr_box start_box; // view geometry at grab start
 	uint32_t edges;		  // wlr_edges mask, RESIZE only
+	int start_master;	  // master % at grab start, tiled RESIZE only
 };
 
 // Begin an interactive move/resize at the cursor. No-op if view is NULL or a

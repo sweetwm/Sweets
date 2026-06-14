@@ -8,6 +8,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "sweets/config.h"
 #include "sweets/layer_shell.h"
 #include "sweets/layout.h"
 #include "sweets/log.h"
@@ -137,6 +138,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	}
 	output->server = server;
 	output->wlr_output = wlr_output;
+	output->master_percent = server->config->master_percent;
 	sweets_workspace_init(output);
 	wl_list_init(&output->layer_surfaces);
 

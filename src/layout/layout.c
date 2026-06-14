@@ -2,6 +2,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
+#include <wlr/util/edges.h>
 
 #include "sweets/border.h"
 #include "sweets/config.h"
@@ -9,6 +10,11 @@
 #include "sweets/output.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
+#include "sweets/workspace.h"
+
+// Clamp the drag-adjusted master ratio so neither side can collapse
+#define SWEETS_MASTER_MIN 10
+#define SWEETS_MASTER_MAX 90
 
 // Place a tiled view in slot `geo` (border-inclusive): inset the client by the
 // border width and wrap the border
@@ -53,10 +59,9 @@ static void arrange_output(
 	}
 
 	int stack_count = count - 1;
-	int master_w = stack_count == 0
-			       ? area.width - 2 * gap
-			       : (area.width - 3 * gap) *
-					 server->config->master_percent / 100;
+	int master_w = stack_count == 0 ? area.width - 2 * gap
+					: (area.width - 3 * gap) *
+						  output->master_percent / 100;
 	int stack_w = area.width - master_w - 3 * gap;
 
 	int index = 0;
@@ -99,6 +104,75 @@ void sweets_layout_arrange(struct sweets_server *server) {
 	}
 }
 
+// Count tiled views and report the master (first tiled) via *master_out.
+static int tiled_views(
+	struct sweets_workspace *ws, struct sweets_view **master_out) {
+	int n = 0;
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (view->floating) {
+			continue;
+		}
+		if (n == 0) {
+			*master_out = view;
+		}
+		n++;
+	}
+	return n;
+}
+
+int sweets_layout_master_percent(struct sweets_view *view) {
+	if (view->workspace == NULL) {
+		return 0;
+	}
+	return view->workspace->output->master_percent;
+}
+
+void sweets_layout_resize_split(
+	struct sweets_view *view, uint32_t edges, int start_percent, int dx) {
+	if (view->floating || view->workspace == NULL) {
+		return;
+	}
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		&output->workspaces[output->active_workspace];
+	if (view->workspace != ws) {
+		return;
+	}
+
+	struct sweets_view *master = NULL;
+	if (tiled_views(ws, &master) < 2) {
+		return; // no master/stack boundary to drag
+	}
+
+	// Only the boundary-facing edge controls the split: the master's right
+	// edge or a stack window's left edge. Both grow the master as dx grows.
+	if (view == master) {
+		if (!(edges & WLR_EDGE_RIGHT)) {
+			return;
+		}
+	} else if (!(edges & WLR_EDGE_LEFT)) {
+		return;
+	}
+
+	int span = output->usable_area.width - 3 * view->server->config->gaps;
+	if (span < 1) {
+		return;
+	}
+
+	// Anchor at the grab-start split and shift by the cursor delta, so the
+	// boundary moves relative to where the drag began (no initial jump).
+	int percent = start_percent + dx * 100 / span;
+	if (percent < SWEETS_MASTER_MIN) {
+		percent = SWEETS_MASTER_MIN;
+	}
+	if (percent > SWEETS_MASTER_MAX) {
+		percent = SWEETS_MASTER_MAX;
+	}
+	output->master_percent = percent;
+	sweets_layout_arrange(view->server);
+}
+
 void sweets_view_toggle_floating(struct sweets_view *view) {
 	struct sweets_server *server = view->server;
 	view->floating = !view->floating;
@@ -117,13 +191,4 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	}
 
 	sweets_layout_arrange(server);
-}
-
-void sweets_view_float_in_place(struct sweets_view *view) {
-	if (view->floating) {
-		return;
-	}
-	view->floating = true;
-	wlr_scene_node_raise_to_top(&view->scene_tree->node);
-	sweets_layout_arrange(view->server);
 }

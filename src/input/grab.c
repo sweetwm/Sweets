@@ -72,7 +72,6 @@ void sweets_grab_begin_resize(
 	}
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
-	sweets_view_float_in_place(view);
 
 	// No edges from the caller (a MOD+drag)
 	if (edges == WLR_EDGE_NONE) {
@@ -90,6 +89,7 @@ void sweets_grab_begin_resize(
 	seat->grab.start_y = seat->cursor->y;
 	seat->grab.start_box = box;
 	seat->grab.edges = edges;
+	seat->grab.start_master = sweets_layout_master_percent(view);
 	wlr_cursor_set_xcursor(
 		seat->cursor, seat->xcursor_manager, resize_cursor_name(edges));
 }
@@ -107,13 +107,17 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			seat->grab.start_box.x + dx,
 			seat->grab.start_box.y + dy);
-	} else {
+	} else if (view->floating) {
 		struct wlr_box box = sweets_resize_box(seat->grab.start_box,
 			seat->grab.edges, dx, dy, SWEETS_MIN_WINDOW_SIZE);
 		wlr_scene_node_set_position(
 			&view->scene_tree->node, box.x, box.y);
 		wlr_xdg_toplevel_set_size(
 			view->xdg_toplevel, box.width, box.height);
+	} else {
+		// Tiled: drag the master/stack split instead of free-resizing
+		sweets_layout_resize_split(
+			view, seat->grab.edges, seat->grab.start_master, dx);
 	}
 	return true;
 }
