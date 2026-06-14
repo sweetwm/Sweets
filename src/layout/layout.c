@@ -16,6 +16,9 @@
 #define SWEETS_MASTER_MIN 10
 #define SWEETS_MASTER_MAX 90
 
+// Smallest stack weight a window can be shrunk to during a vertical resize
+#define SWEETS_STACK_MIN 0.1
+
 // Place a tiled view in slot `geo` (border-inclusive): inset the client by the
 // border width and wrap the border
 static void apply_geometry(struct sweets_server *server,
@@ -58,23 +61,31 @@ static void arrange_output(
 		&output->workspaces[output->active_workspace].views;
 	const int gap = server->config->gaps;
 	int count = 0;
+	double stack_weight = 0.0;
 	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
-		if (!view->floating) {
-			count++;
+		if (view->floating) {
+			continue;
 		}
+		if (count > 0) {
+			stack_weight += view->stack_weight; // master is count 0
+		}
+		count++;
 	}
 	if (count == 0) {
 		return;
 	}
 
 	int stack_count = count - 1;
-	int master_w = stack_count == 0 ? area.width - 2 * gap
-					: (area.width - 3 * gap) *
-						  output->master_percent / 100;
+	int master_w = stack_count == 0
+			       ? area.width - 2 * gap
+			       : (int)((area.width - 3 * gap) *
+					 output->master_percent / 100.0);
 	int stack_w = area.width - master_w - 3 * gap;
+	int stack_h = area.height - gap * (stack_count + 1);
 
 	int index = 0;
+	int stack_y = area.y + gap;
 	wl_list_for_each (view, views, link) {
 		if (view->floating) {
 			continue;
@@ -86,21 +97,20 @@ static void arrange_output(
 			geo.width = master_w;
 			geo.height = area.height - 2 * gap;
 		} else {
-			if (stack_count <= 0) {
-				continue;
-			}
 			int si = index - 1;
-			int cell_h = (area.height - gap * (stack_count + 1)) /
-				     stack_count;
 			geo.x = area.x + master_w + 2 * gap;
-			geo.y = area.y + gap + si * (cell_h + gap);
+			geo.y = stack_y;
 			geo.width = stack_w;
-			geo.height = cell_h;
-			// The last cell absorbs integer-division rounding.
+
 			if (si == stack_count - 1) {
 				geo.height =
-					(area.y + area.height - gap) - geo.y;
+					(area.y + area.height - gap) - stack_y;
+			} else {
+				geo.height = (int)((double)stack_h *
+						   view->stack_weight /
+						   stack_weight);
 			}
+			stack_y += geo.height + gap;
 		}
 		apply_geometry(server, view, geo);
 		index++;
@@ -131,15 +141,15 @@ static int tiled_views(
 	return n;
 }
 
-int sweets_layout_master_percent(struct sweets_view *view) {
+double sweets_layout_master_percent(struct sweets_view *view) {
 	if (view->workspace == NULL) {
-		return 0;
+		return 0.0;
 	}
 	return view->workspace->output->master_percent;
 }
 
-void sweets_layout_resize_split(
-	struct sweets_view *view, uint32_t edges, int start_percent, int dx) {
+void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
+	double start_percent, int dx) {
 	if (view->floating || view->workspace == NULL) {
 		return;
 	}
@@ -172,7 +182,8 @@ void sweets_layout_resize_split(
 
 	// Anchor at the grab-start split and shift by the cursor delta, so the
 	// boundary moves relative to where the drag began (no initial jump).
-	int percent = start_percent + dx * 100 / span;
+	// Sub-percent resolution keeps the drag smooth
+	double percent = start_percent + (double)dx * 100.0 / span;
 	if (percent < SWEETS_MASTER_MIN) {
 		percent = SWEETS_MASTER_MIN;
 	}
@@ -180,6 +191,96 @@ void sweets_layout_resize_split(
 		percent = SWEETS_MASTER_MAX;
 	}
 	output->master_percent = percent;
+	sweets_layout_arrange(view->server);
+}
+
+struct sweets_view *sweets_layout_stack_neighbor(
+	struct sweets_view *view, uint32_t edges) {
+	if (view->floating || view->workspace == NULL) {
+		return NULL;
+	}
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		&output->workspaces[output->active_workspace];
+	if (view->workspace != ws) {
+		return NULL;
+	}
+
+	bool want_above = edges & WLR_EDGE_TOP;
+	struct sweets_view *prev = NULL; // previous non-floating view
+	int index = 0;			 // position among non-floating views
+	bool seen = false;
+	struct sweets_view *cur;
+	wl_list_for_each (cur, &ws->views, link) {
+		if (cur->floating) {
+			continue;
+		}
+		if (seen) {
+			return cur; // first stack window below `view`
+		}
+		if (cur == view) {
+			if (want_above) {
+				// Above neighbor must be a stack window, i.e.
+				// `view` sits at index >= 2 (its predecessor is
+				// not master).
+				return index >= 2 ? prev : NULL;
+			}
+			if (index < 1) {
+				return NULL; // master has no stack pair
+			}
+			seen = true;
+			continue;
+		}
+		prev = cur;
+		index++;
+	}
+	return NULL; // no window below
+}
+
+void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
+	double start_self, double start_other, int dy) {
+	struct sweets_view *neighbor =
+		sweets_layout_stack_neighbor(view, edges);
+	if (neighbor == NULL) {
+		return;
+	}
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		&output->workspaces[output->active_workspace];
+
+	int count = 0;
+	double stack_weight = 0.0;
+	struct sweets_view *v;
+	wl_list_for_each (v, &ws->views, link) {
+		if (v->floating) {
+			continue;
+		}
+		if (count > 0) {
+			stack_weight += v->stack_weight;
+		}
+		count++;
+	}
+	int stack_count = count - 1;
+	int stack_h = output->usable_area.height -
+		      view->server->config->gaps * (stack_count + 1);
+	if (stack_h < 1 || stack_weight <= 0.0) {
+		return;
+	}
+
+	double dw = (double)dy * stack_weight / stack_h;
+	if (edges & WLR_EDGE_TOP) {
+		dw = -dw;
+	}
+	double pair = start_self + start_other;
+	double self_w = start_self + dw;
+	if (self_w < SWEETS_STACK_MIN) {
+		self_w = SWEETS_STACK_MIN;
+	}
+	if (self_w > pair - SWEETS_STACK_MIN) {
+		self_w = pair - SWEETS_STACK_MIN;
+	}
+	view->stack_weight = self_w;
+	neighbor->stack_weight = pair - self_w;
 	sweets_layout_arrange(view->server);
 }
 

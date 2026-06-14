@@ -17,7 +17,7 @@ struct sweets_output {
 
 	struct sweets_workspace workspaces[SWEETS_WORKSPACE_COUNT];
 	int active_workspace;
-	int master_percent; // master-column width %, adjustable by resize
+	double master_percent; // master-column width %, adjustable by resize
 
 	struct wl_list layer_surfaces; // sweets_layer_surface.link
 	struct wlr_box usable_area;    // full box minus exclusive layer zones

@@ -90,6 +90,11 @@ void sweets_grab_begin_resize(
 	seat->grab.start_box = box;
 	seat->grab.edges = edges;
 	seat->grab.start_master = sweets_layout_master_percent(view);
+	seat->grab.start_weight = view->stack_weight;
+	struct sweets_view *neighbor =
+		sweets_layout_stack_neighbor(view, edges);
+	seat->grab.start_weight_other =
+		neighbor != NULL ? neighbor->stack_weight : 0.0;
 	wlr_cursor_set_xcursor(
 		seat->cursor, seat->xcursor_manager, resize_cursor_name(edges));
 }
@@ -115,9 +120,14 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		wlr_xdg_toplevel_set_size(
 			view->xdg_toplevel, box.width, box.height);
 	} else {
-		// Tiled: drag the master/stack split instead of free-resizing
+		// Tiled: drag the master/stack split (horizontal) and trade
+		// stack height with a neighbor (vertical) instead of
+		// free-resizing
 		sweets_layout_resize_split(
 			view, seat->grab.edges, seat->grab.start_master, dx);
+		sweets_layout_resize_stack(view, seat->grab.edges,
+			seat->grab.start_weight, seat->grab.start_weight_other,
+			dy);
 	}
 	return true;
 }

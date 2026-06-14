@@ -23,6 +23,7 @@ struct sweets_view {
 	struct wlr_scene_rect *border[4];
 
 	bool floating; // skipped by the tiler; positioned freely and raised
+	double stack_weight; // relative height share in the stack (default 1.0)
 
 	struct wl_listener map;
 	struct wl_listener unmap;

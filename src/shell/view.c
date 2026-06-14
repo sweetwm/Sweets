@@ -218,6 +218,7 @@ void sweets_view_create(
 	}
 	view->server = server;
 	view->xdg_toplevel = xdg_toplevel;
+	view->stack_weight = 1.0;
 
 	view->scene_tree = wlr_scene_tree_create(server->normal_tree);
 	view->scene_tree->node.data = view;
