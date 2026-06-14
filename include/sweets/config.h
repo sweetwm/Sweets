@@ -36,7 +36,8 @@ struct sweets_keybinding {
 // Where a newly mapped window lands in the layout order
 enum sweets_new_window {
 	SWEETS_NEW_WINDOW_MASTER, // becomes the master (dwm-style: default)
-	SWEETS_NEW_WINDOW_STACK,  // appended to the stack: master stays put (xmonad-style)
+	SWEETS_NEW_WINDOW_STACK,  // appended to the stack: master stays put
+				  // (xmonad-style)
 };
 
 // Typed config. The Lua C API stays in src/config/; the rest only reads this

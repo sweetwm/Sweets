@@ -38,6 +38,9 @@ void sweets_layout_commit_geometry(
 	};
 	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 
+	sweets_border_set_focused(
+		view, sweets_view_focused(view->server) == view);
+
 	if (!view->revealed) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 		view->revealed = true;
@@ -335,6 +338,8 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	if (view->floating && view->workspace != NULL) {
 		// A deferred tiled resize no longer applies once floating
 		view->pending_dirty = false;
+		sweets_border_set_focused(
+			view, sweets_view_focused(server) == view);
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
 

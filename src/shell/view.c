@@ -43,7 +43,10 @@ void sweets_view_focus(struct sweets_view *view) {
 	if (prev_view != NULL && prev_view != view) {
 		sweets_border_set_focused(prev_view, false);
 	}
-	sweets_border_set_focused(view, true);
+
+	if (!view->pending_dirty) {
+		sweets_border_set_focused(view, true);
+	}
 
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
 	if (keyboard != NULL) {
