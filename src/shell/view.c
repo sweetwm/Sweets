@@ -176,19 +176,18 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	// Wrap the border around the committed size
-	struct wlr_box geo = view->xdg_toplevel->base->geometry;
-	int w = geo.width;
-	int h = geo.height;
-	if (!view->floating) {
-		if (view->tile_w > 0 && w > view->tile_w) {
-			w = view->tile_w;
-		}
-		if (view->tile_h > 0 && h > view->tile_h) {
-			h = view->tile_h;
-		}
+	if (view->floating) {
+		// Floating keeps its natural size: wrap the border around the
+		// committed buffer
+		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		sweets_border_set_content(view, geo.width, geo.height);
+		return;
 	}
-	sweets_border_set_content(view, w, h);
+
+	// Tiled keeps the border pinned to the slot
+	if (view->tile_w > 0 && view->tile_h > 0) {
+		sweets_border_set_content(view, view->tile_w, view->tile_h);
+	}
 }
 
 static void view_handle_request_move(struct wl_listener *listener, void *data) {

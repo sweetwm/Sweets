@@ -13,7 +13,7 @@ sweets.layout({
     gaps = 8,
     master = 50,
     border = 2,
-    border_focused = "#4d85e6",
+    border_focused = "#C27AFF",
     border_unfocused = "#333338",
 })
 

@@ -36,6 +36,13 @@ static void apply_geometry(struct sweets_server *server,
 	view->tile_w = content_w;
 	view->tile_h = content_h;
 	wlr_scene_node_set_position(&view->scene_tree->node, geo.x, geo.y);
+
+	// Tiled edges
+	uint32_t tiled =
+		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+	if (view->xdg_toplevel->scheduled.tiled != tiled) {
+		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
+	}
 	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
 	sweets_border_set_content(view, content_w, content_h);
 
@@ -293,6 +300,13 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	if (view->floating && view->workspace != NULL) {
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
+
+		// Drop tiled edges so the client can pick its natural size
+		// again
+		if (view->xdg_toplevel->scheduled.tiled != WLR_EDGE_NONE) {
+			wlr_xdg_toplevel_set_tiled(
+				view->xdg_toplevel, WLR_EDGE_NONE);
+		}
 
 		struct wlr_box area;
 		wlr_output_layout_get_box(server->output_layout,

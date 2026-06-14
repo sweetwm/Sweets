@@ -18,7 +18,7 @@
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_MAX_BORDER 64
 
-static const float default_border_focused[4] = {0.30f, 0.52f, 0.90f, 1.0f};
+static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
 
 static struct sweets_config *config_new(void) {
