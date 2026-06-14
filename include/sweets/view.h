@@ -24,6 +24,7 @@ struct sweets_view {
 
 	bool floating; // skipped by the tiler; positioned freely and raised
 	double stack_weight; // relative height share in the stack (default 1.0)
+	int tile_w, tile_h;  // content size the tiler assigned; caps the border
 
 	struct wl_listener map;
 	struct wl_listener unmap;

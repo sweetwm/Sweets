@@ -176,9 +176,19 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	// Keep the border wrapped tightly around the committed window size
+	// Wrap the border around the committed size
 	struct wlr_box geo = view->xdg_toplevel->base->geometry;
-	sweets_border_set_content(view, geo.width, geo.height);
+	int w = geo.width;
+	int h = geo.height;
+	if (!view->floating) {
+		if (view->tile_w > 0 && w > view->tile_w) {
+			w = view->tile_w;
+		}
+		if (view->tile_h > 0 && h > view->tile_h) {
+			h = view->tile_h;
+		}
+	}
+	sweets_border_set_content(view, w, h);
 }
 
 static void view_handle_request_move(struct wl_listener *listener, void *data) {

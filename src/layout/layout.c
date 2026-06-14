@@ -33,6 +33,8 @@ static void apply_geometry(struct sweets_server *server,
 	}
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
+	view->tile_w = content_w;
+	view->tile_h = content_h;
 	wlr_scene_node_set_position(&view->scene_tree->node, geo.x, geo.y);
 	wlr_xdg_toplevel_set_size(view->xdg_toplevel, content_w, content_h);
 	sweets_border_set_content(view, content_w, content_h);
