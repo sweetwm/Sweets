@@ -38,6 +38,7 @@ void sweets_view_focus(struct sweets_view *view) {
 	// Raise for stacking (floating overlap)
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
+	view->focus_stamp = ++server->focus_clock;
 
 	if (prev_view != NULL && prev_view != view) {
 		sweets_border_set_focused(prev_view, false);
@@ -160,10 +161,10 @@ void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy) {
 	int cur_cx, cur_cy;
 	view_center(current, &cur_cx, &cur_cy);
 
-	// Nearest tiled view whose center lies in the requested direction:
-	// prefer the smallest gap along the axis, break ties by offset across
-	// it.
+	// Candidate selection differs by axis
 	struct sweets_view *best = NULL;
+	int best_along = 0;
+	uint32_t best_stamp = 0;
 	long best_cost = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
@@ -176,11 +177,20 @@ void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy) {
 		if (along <= 0) {
 			continue;
 		}
-		long perp = dx != 0 ? labs(cy - cur_cy) : labs(cx - cur_cx);
-		long cost = (long)along + perp;
-		if (best == NULL || cost < best_cost) {
-			best = view;
-			best_cost = cost;
+		if (dx != 0) {
+			if (best == NULL || along < best_along ||
+				(along == best_along &&
+					view->focus_stamp > best_stamp)) {
+				best = view;
+				best_along = along;
+				best_stamp = view->focus_stamp;
+			}
+		} else {
+			long cost = (long)along + labs(cx - cur_cx);
+			if (best == NULL || cost < best_cost) {
+				best = view;
+				best_cost = cost;
+			}
 		}
 	}
 	if (best != NULL) {

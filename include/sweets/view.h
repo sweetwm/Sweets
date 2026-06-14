@@ -1,6 +1,7 @@
 #ifndef SWEETS_VIEW_H
 #define SWEETS_VIEW_H
 
+#include <stdint.h>
 #include <wayland-server-core.h>
 
 struct sweets_server;
@@ -25,6 +26,8 @@ struct sweets_view {
 	bool floating; // skipped by the tiler; positioned freely and raised
 	double stack_weight; // relative height share in the stack (default 1.0)
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
+	uint32_t
+		focus_stamp; // server focus_clock at last focus; MRU navigation
 
 	struct wl_listener map;
 	struct wl_listener unmap;

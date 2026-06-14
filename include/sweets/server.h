@@ -2,6 +2,7 @@
 #define SWEETS_SERVER_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <time.h>
 #include <wayland-server-core.h>
 
@@ -57,6 +58,9 @@ struct sweets_server {
 	// Process start, plus a latch to log time-to-first-frame once
 	struct timespec start_time;
 	bool first_frame_logged;
+
+	// Monotonic focus clock; stamped onto views for MRU directional focus
+	uint32_t focus_clock;
 };
 
 // Create display, backend, renderer, allocator, scene, and globals. On failure
