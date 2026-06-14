@@ -82,6 +82,7 @@ executable(
 		'src/layout/layout.c',
 		'src/layout/resize.c',
 		'src/scene/border.c',
+		'src/util/list.c',
 		'src/workspace/workspace.c',
 		'src/config/config.c',
 		'src/config/binding.c',
@@ -121,3 +122,15 @@ test_resize = executable(
 	dependencies: [wlroots],
 )
 test('resize_box', test_resize)
+
+# list.c is self-contained intrusive-list logic; links against libwayland only.
+test_list = executable(
+	'test_list',
+	files(
+		'tests/list_test.c',
+		'src/util/list.c',
+	),
+	include_directories: sweets_inc,
+	dependencies: [wayland_server],
+)
+test('list_swap', test_list)

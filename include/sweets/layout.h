@@ -29,6 +29,9 @@ void sweets_layout_resize_split(
 void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	double start_self, double start_other, int dy);
 
+// Finish an interactive move of a tiled view dropped at layout point (x, y)
+void sweets_layout_drop_view(struct sweets_view *view, double x, double y);
+
 // Flip a view between tiled and floating, then re-arrange
 void sweets_view_toggle_floating(struct sweets_view *view);
 

@@ -133,17 +133,20 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 }
 
 void sweets_grab_end(struct sweets_seat *seat) {
-	// A moved tiled window was dragged off its slot; snap the layout back
+	// A moved tiled window was dragged off its slot; drop it into the slot
+	// under the cursor (swap), or snap back if it was dropped on no window
 	struct sweets_view *view = seat->grab.view;
-	bool snap_back = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL &&
-			 !view->floating;
+	bool tiled_move = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL &&
+			  !view->floating;
+	double drop_x = seat->cursor->x;
+	double drop_y = seat->cursor->y;
 
 	seat->grab.mode = SWEETS_GRAB_NONE;
 	seat->grab.view = NULL;
 	seat->grab.edges = WLR_EDGE_NONE;
 
-	if (snap_back) {
-		sweets_layout_arrange(view->server);
+	if (tiled_move) {
+		sweets_layout_drop_view(view, drop_x, drop_y);
 	}
 }
 

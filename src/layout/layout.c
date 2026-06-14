@@ -9,6 +9,7 @@
 #include "sweets/grab.h"
 #include "sweets/input.h"
 #include "sweets/layout.h"
+#include "sweets/list.h"
 #include "sweets/output.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
@@ -169,6 +170,51 @@ void sweets_layout_arrange(struct sweets_server *server) {
 	wl_list_for_each (output, &server->outputs, link) {
 		arrange_output(server, output);
 	}
+}
+
+// Outer box of the slot a tiled view currently occupies, in layout coords
+static struct wlr_box tiled_view_box(struct sweets_view *view) {
+	int border = view->server->config->border_width;
+	return (struct wlr_box){
+		.x = view->scene_tree->node.x,
+		.y = view->scene_tree->node.y,
+		.width = view->tile_w + 2 * border,
+		.height = view->tile_h + 2 * border,
+	};
+}
+
+// Tiled view whose slot contains (x, y), skipping `except`. NULL if none
+static struct sweets_view *tiled_view_at(struct sweets_workspace *ws, double x,
+	double y, struct sweets_view *except) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (view->floating || view == except) {
+			continue;
+		}
+		struct wlr_box box = tiled_view_box(view);
+		if (x >= box.x && x < box.x + box.width && y >= box.y &&
+			y < box.y + box.height) {
+			return view;
+		}
+	}
+	return NULL;
+}
+
+void sweets_layout_drop_view(struct sweets_view *view, double x, double y) {
+	if (view->floating || view->workspace == NULL) {
+		return; // floating keeps its dropped position
+	}
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		&output->workspaces[output->active_workspace];
+	if (view->workspace == ws) {
+		struct sweets_view *target = tiled_view_at(ws, x, y, view);
+		if (target != NULL) {
+			sweets_list_swap(&view->link, &target->link);
+		}
+	}
+	// Re-tile whether or not we reordered: a no-hit drop snaps back
+	sweets_layout_arrange(view->server);
 }
 
 // Count tiled views and report the master (first tiled) via *master_out.
