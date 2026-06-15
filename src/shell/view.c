@@ -110,15 +110,16 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 	return NULL;
 }
 
-void sweets_view_cycle_focus(struct sweets_compositor *compositor, int dir) {
+struct sweets_view *sweets_view_cycle_focus(
+	struct sweets_compositor *compositor, int dir) {
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
-		return;
+		return NULL;
 	}
 	struct wl_list *list =
 		&output->workspaces[output->active_workspace].views;
 	if (wl_list_empty(list)) {
-		return;
+		return NULL;
 	}
 	struct sweets_view *current = sweets_view_focused(compositor);
 	struct wl_list *target;
@@ -133,6 +134,7 @@ void sweets_view_cycle_focus(struct sweets_compositor *compositor, int dir) {
 	}
 	struct sweets_view *next = wl_container_of(target, next, link);
 	sweets_view_focus(next);
+	return next;
 }
 
 // Center of a view's on-screen box in layout coords
@@ -151,11 +153,11 @@ static void view_center(struct sweets_view *view, int *cx, int *cy) {
 	*cy = view->scene_tree->node.y + h / 2;
 }
 
-void sweets_view_focus_direction(
+struct sweets_view *sweets_view_focus_direction(
 	struct sweets_compositor *compositor, int dx, int dy) {
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
-		return;
+		return NULL;
 	}
 	struct sweets_workspace *ws =
 		&output->workspaces[output->active_workspace];
@@ -167,8 +169,9 @@ void sweets_view_focus_direction(
 			struct sweets_view *front =
 				wl_container_of(ws->views.next, front, link);
 			sweets_view_focus(front);
+			return front;
 		}
-		return;
+		return NULL;
 	}
 
 	int cur_cx, cur_cy;
@@ -208,7 +211,9 @@ void sweets_view_focus_direction(
 	}
 	if (best != NULL) {
 		sweets_view_focus(best);
+		return best;
 	}
+	return NULL;
 }
 
 static int frame_callback_count(struct wlr_surface *surface) {

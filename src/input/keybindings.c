@@ -6,6 +6,7 @@
 
 #include "compositor.h"
 #include "config/config.h"
+#include "input/input.h"
 #include "input/keybindings.h"
 #include "layout/layout.h"
 #include "output.h"
@@ -67,22 +68,28 @@ static void run_action(struct sweets_compositor *compositor,
 		reload_config(compositor);
 		break;
 	case SWEETS_ACTION_FOCUS_NEXT:
-		sweets_view_cycle_focus(compositor, +1);
+		sweets_cursor_warp_to_view_center(compositor->seat,
+			sweets_view_cycle_focus(compositor, +1));
 		break;
 	case SWEETS_ACTION_FOCUS_PREV:
-		sweets_view_cycle_focus(compositor, -1);
+		sweets_cursor_warp_to_view_center(compositor->seat,
+			sweets_view_cycle_focus(compositor, -1));
 		break;
 	case SWEETS_ACTION_FOCUS_LEFT:
-		sweets_view_focus_direction(compositor, -1, 0);
+		sweets_cursor_warp_to_view_center(compositor->seat,
+			sweets_view_focus_direction(compositor, -1, 0));
 		break;
 	case SWEETS_ACTION_FOCUS_RIGHT:
-		sweets_view_focus_direction(compositor, +1, 0);
+		sweets_cursor_warp_to_view_center(compositor->seat,
+			sweets_view_focus_direction(compositor, +1, 0));
 		break;
 	case SWEETS_ACTION_FOCUS_UP:
-		sweets_view_focus_direction(compositor, 0, -1);
+		sweets_cursor_warp_to_view_center(compositor->seat,
+			sweets_view_focus_direction(compositor, 0, -1));
 		break;
 	case SWEETS_ACTION_FOCUS_DOWN:
-		sweets_view_focus_direction(compositor, 0, +1);
+		sweets_cursor_warp_to_view_center(compositor->seat,
+			sweets_view_focus_direction(compositor, 0, +1));
 		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(compositor);

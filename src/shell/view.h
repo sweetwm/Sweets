@@ -75,12 +75,14 @@ struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 
-// Cycle focus to the next (dir > 0) or previous (dir < 0) view, wrapping
-void sweets_view_cycle_focus(struct sweets_compositor *compositor, int dir);
+// Cycle focus to the next (dir > 0) or previous (dir < 0) view, wrapping.
+// Returns the newly focused view, or NULL if focus did not change.
+struct sweets_view *sweets_view_cycle_focus(
+	struct sweets_compositor *compositor, int dir);
 
 // Focus the nearest tiled neighbor in a direction. Exactly one of dx/dy is
 // non-zero: dx +1 right / -1 left, dy +1 down / -1 up.
-void sweets_view_focus_direction(
+struct sweets_view *sweets_view_focus_direction(
 	struct sweets_compositor *compositor, int dx, int dy);
 
 // Ask the view's client to close
