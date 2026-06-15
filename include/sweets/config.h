@@ -43,7 +43,9 @@ enum sweets_new_window {
 // Typed config. The Lua C API stays in src/config/; the rest only reads this
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
-	int gaps;
+	int gap_inner;	  // spacing between tiled windows
+	int gap_outer;	  // spacing between tiles and usable-area edges
+	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
 
 	int border_width;	 // window border thickness in pixels (0 = off)

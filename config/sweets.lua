@@ -2,25 +2,38 @@
 -- Copy to ~/.config/sweets/sweets.lua and edit to taste.
 -- Reload at runtime with MOD+Shift+R.
 
+-- Color palette, colors are #RRGGBB[AA]
+local colors = {
+    magenta = "#C27AFF",
+    gray = "#333338",
+}
+
 -- General settings. mod_key expands the "MOD" token used in bindings below.
 sweets.general({
     mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
 })
 
--- Master-stack layout. gaps is in pixels; master is the master column width %.
+-- Master-stack layout. master is the master column width percentage.
 sweets.layout({
-    gaps = 8,
     master = 50,
     -- Where new windows open: "master" (becomes master, dwm-style) or
-    -- "stack" (master stays put, window joins the stack, XMonad-style).
+    -- "stack" (master stays put, window joins the stack, XMonad-style)
     new_window = "master",
+})
+
+-- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
+-- exactly one tiled window is visible (dwm-style)
+sweets.gaps({
+    inner = 8,
+    outer = 8,
+    smart = true,
 })
 
 -- Window border visuals. width 0 disables borders; colors are #RRGGBB[AA].
 sweets.border({
     width = 2,
-    focused = "#C27AFF",
-    unfocused = "#333338",
+    focused = colors.magenta,
+    unfocused = colors.gray,
 })
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional

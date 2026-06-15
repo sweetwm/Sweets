@@ -1,0 +1,11 @@
+#ifndef SWEETS_LUA_SECTIONS_H
+#define SWEETS_LUA_SECTIONS_H
+
+#include <lua.h>
+
+int sweets_lua_general(lua_State *lua);
+int sweets_lua_layout(lua_State *lua);
+int sweets_lua_gaps(lua_State *lua);
+int sweets_lua_border(lua_State *lua);
+
+#endif

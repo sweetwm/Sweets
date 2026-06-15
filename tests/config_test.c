@@ -28,16 +28,18 @@ static bool close_enough(float actual, float expected) {
 	return difference < 0.001f;
 }
 
-static void test_separate_border_section(void) {
+static void test_separate_config_sections(void) {
 	struct sweets_config *config = load_source(
 		"sweets.general({ mod_key = 'ALT' })\n"
-		"sweets.layout({ gaps = 12, master = 60, "
-		"new_window = 'stack' })\n"
+		"sweets.layout({ master = 60, new_window = 'stack' })\n"
+		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC' })\n");
 	assert(config != NULL);
 	assert(config->mod_key == WLR_MODIFIER_ALT);
-	assert(config->gaps == 12);
+	assert(config->gap_inner == 6);
+	assert(config->gap_outer == 12);
+	assert(config->smart_gaps);
 	assert(config->master_percent == 60);
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
 	assert(config->border_width == 4);
@@ -54,6 +56,10 @@ static void test_separate_border_section(void) {
 
 static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
+	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
+	assert(load_source("sweets.gaps({ smart = 1 })\n") == NULL);
+	assert(load_source("sweets.gaps({ inner = -1 })\n") == NULL);
+	assert(load_source("sweets.gaps({ outer = 4097 })\n") == NULL);
 	assert(load_source("sweets.border({ border_focused = '#ffffff' })\n") ==
 		NULL);
 	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
@@ -62,7 +68,7 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 }
 
 int main(void) {
-	test_separate_border_section();
+	test_separate_config_sections();
 	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }

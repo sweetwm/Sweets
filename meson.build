@@ -82,13 +82,16 @@ executable(
 		'src/shell/resize_transaction.c',
 		'src/shell/layer_shell.c',
 		'src/shell/decoration.c',
+		'src/layout/arrange.c',
 		'src/layout/layout.c',
+		'src/layout/gaps.c',
 		'src/layout/resize.c',
 		'src/scene/border.c',
 		'src/scene/snapshot.c',
 		'src/util/list.c',
 		'src/workspace/workspace.c',
 		'src/config/config.c',
+		'src/config/sections.c',
 		'src/config/binding.c',
 		'src/ipc/ipc.c',
 		'src/ipc/command.c',
@@ -145,9 +148,20 @@ test_config = executable(
 	files(
 		'tests/config_test.c',
 		'src/config/config.c',
+		'src/config/sections.c',
 		'src/config/binding.c',
 	),
 	include_directories: sweets_inc,
 	dependencies: [wlroots, xkbcommon, lua],
 )
 test('config', test_config)
+
+test_gaps = executable(
+	'test_gaps',
+	files(
+		'tests/gaps_test.c',
+		'src/layout/gaps.c',
+	),
+	include_directories: sweets_inc,
+)
+test('gaps', test_gaps)

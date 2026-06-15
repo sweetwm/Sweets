@@ -1,0 +1,219 @@
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/box.h>
+#include <wlr/util/edges.h>
+
+#include "sweets/border.h"
+#include "sweets/close.h"
+#include "sweets/config.h"
+#include "sweets/gaps.h"
+#include "sweets/grab.h"
+#include "sweets/input.h"
+#include "sweets/layout.h"
+#include "sweets/output.h"
+#include "sweets/resize_transaction.h"
+#include "sweets/server.h"
+#include "sweets/trace.h"
+#include "sweets/view.h"
+#include "sweets/workspace.h"
+
+static void apply_scene_geometry(struct sweets_view *view, int x, int y,
+	int content_w, int content_h, bool update_size, bool reveal) {
+	if (update_size) {
+		view->tile_w = content_w;
+		view->tile_h = content_h;
+	}
+	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
+	sweets_border_set_content(view, content_w, content_h);
+
+	// Keep oversized client buffers inside their assigned slot
+	struct wlr_box window = view->xdg_toplevel->base->geometry;
+	struct wlr_box clip = {
+		.x = window.x,
+		.y = window.y,
+		.width = content_w,
+		.height = content_h,
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+
+	if (!sweets_close_snapshots_active(view->server, view->workspace)) {
+		sweets_border_set_focused(
+			view, sweets_view_focused(view->server) == view);
+	}
+
+	if (reveal && !view->revealed) {
+		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+		view->revealed = true;
+	}
+}
+
+void sweets_layout_commit_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h) {
+	apply_scene_geometry(view, x, y, content_w, content_h, true, true);
+}
+
+void sweets_layout_stage_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h) {
+	apply_scene_geometry(view, x, y, content_w, content_h, false, false);
+}
+
+static void apply_geometry(struct sweets_server *server,
+	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
+	int border = server->config->border_width;
+	int min = 2 * border + 1;
+	if (geo.width < min) {
+		geo.width = min;
+	}
+	if (geo.height < min) {
+		geo.height = min;
+	}
+	int content_w = geo.width - 2 * border;
+	int content_h = geo.height - 2 * border;
+
+	if (defer_visible && view->revealed) {
+		view->pending_dirty = false;
+		view->staged_x = geo.x;
+		view->staged_y = geo.y;
+		view->staged_w = content_w;
+		view->staged_h = content_h;
+		view->staged_dirty = true;
+		sweets_trace_reveal(
+			"view=%p defer-visible-layout pos=%d,%d size=%dx%d",
+			(void *)view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
+	// Tiled edges make cell-based clients fill the configured slot
+	uint32_t tiled =
+		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+	if (view->xdg_toplevel->scheduled.tiled != tiled) {
+		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
+	}
+	view->staged_dirty = false;
+
+	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE && !view->floating) {
+		sweets_resize_transaction_stage(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
+	if (content_w == view->tile_w && content_h == view->tile_h) {
+		// Reposition immediately when no new client buffer is needed
+		sweets_trace_reveal(
+			"view=%p layout-immediate pos=%d,%d size=%dx%d "
+			"revealed=%d",
+			(void *)view, geo.x, geo.y, content_w, content_h,
+			view->revealed);
+		view->pending_dirty = false;
+		sweets_layout_commit_geometry(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
+	uint32_t serial = wlr_xdg_toplevel_set_size(
+		view->xdg_toplevel, content_w, content_h);
+	sweets_trace_reveal("view=%p configure serial=%u pos=%d,%d size=%dx%d "
+			    "old=%dx%d revealed=%d",
+		(void *)view, serial, geo.x, geo.y, content_w, content_h,
+		view->tile_w, view->tile_h, view->revealed);
+
+	// Discrete relayouts wait for the configured client size
+	view->pending_x = geo.x;
+	view->pending_y = geo.y;
+	view->pending_w = content_w;
+	view->pending_h = content_h;
+	view->pending_dirty = true;
+	sweets_trace_reveal("view=%p pending-slot pos=%d,%d size=%dx%d",
+		(void *)view, geo.x, geo.y, content_w, content_h);
+}
+
+static void arrange_output(
+	struct sweets_server *server, struct sweets_output *output) {
+	// Tile inside the area left by exclusive layer surfaces
+	struct wlr_box area = output->usable_area;
+	if (area.width <= 0 || area.height <= 0) {
+		return;
+	}
+
+	struct wl_list *views =
+		&output->workspaces[output->active_workspace].views;
+	int count = 0;
+	double stack_weight = 0.0;
+	struct sweets_view *view;
+	wl_list_for_each (view, views, link) {
+		if (view->floating) {
+			continue;
+		}
+		if (count > 0) {
+			stack_weight += view->stack_weight;
+		}
+		count++;
+	}
+	if (count == 0) {
+		return;
+	}
+
+	int stack_count = count - 1;
+	struct sweets_resolved_gaps gaps =
+		sweets_gaps_resolve(server->config, (size_t)count);
+	int master_w =
+		stack_count == 0
+			? area.width - 2 * gaps.outer
+			: (int)((area.width - 2 * gaps.outer - gaps.inner) *
+				  output->master_percent / 100.0);
+	int stack_w = area.width - 2 * gaps.outer - gaps.inner - master_w;
+	int stack_h =
+		area.height - 2 * gaps.outer - gaps.inner * (stack_count - 1);
+
+	int index = 0;
+	int stack_y = area.y + gaps.outer;
+	bool defer_visible = false;
+	wl_list_for_each (view, views, link) {
+		if (!view->floating && !view->revealed) {
+			defer_visible = true;
+			break;
+		}
+	}
+
+	wl_list_for_each (view, views, link) {
+		if (view->floating) {
+			continue;
+		}
+		struct wlr_box geo;
+		if (index == 0) {
+			geo.x = area.x + gaps.outer;
+			geo.y = area.y + gaps.outer;
+			geo.width = master_w;
+			geo.height = area.height - 2 * gaps.outer;
+		} else {
+			int si = index - 1;
+			geo.x = area.x + gaps.outer + master_w + gaps.inner;
+			geo.y = stack_y;
+			geo.width = stack_w;
+
+			if (si == stack_count - 1) {
+				geo.height =
+					(area.y + area.height - gaps.outer) -
+					stack_y;
+			} else {
+				geo.height = (int)((double)stack_h *
+						   view->stack_weight /
+						   stack_weight);
+			}
+			stack_y += geo.height + gaps.inner;
+		}
+		apply_geometry(server, view, geo, defer_visible);
+		index++;
+	}
+	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE) {
+		sweets_resize_transaction_commit(
+			server, &output->workspaces[output->active_workspace]);
+	}
+}
+
+void sweets_layout_arrange(struct sweets_server *server) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &server->outputs, link) {
+		arrange_output(server, output);
+	}
+}
