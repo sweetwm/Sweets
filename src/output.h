@@ -30,4 +30,7 @@ struct sweets_output {
 // Initialize the output list and start listening for new outputs
 void sweets_output_init(struct sweets_compositor *compositor);
 
+// Apply current monitor config to all connected outputs
+void sweets_output_apply_config(struct sweets_compositor *compositor);
+
 #endif

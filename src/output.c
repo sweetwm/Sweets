@@ -1,5 +1,6 @@
 #include "output.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <time.h>
 #include <wlr/backend.h>
@@ -18,6 +19,102 @@
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
+
+static const struct sweets_monitor_config *monitor_config_for(
+	struct sweets_compositor *compositor, struct wlr_output *wlr_output) {
+	return sweets_config_find_monitor(compositor->config, wlr_output->name);
+}
+
+static struct wlr_output_mode *select_configured_mode(
+	struct wlr_output *wlr_output,
+	const struct sweets_monitor_config *monitor) {
+	struct wlr_output_mode *mode;
+	struct wlr_output_mode *best = NULL;
+	int best_diff = INT_MAX;
+	wl_list_for_each (mode, &wlr_output->modes, link) {
+		if (mode->width != monitor->width ||
+			mode->height != monitor->height) {
+			continue;
+		}
+		if (monitor->refresh_mhz == 0) {
+			if (best == NULL || mode->refresh > best->refresh) {
+				best = mode;
+			}
+			continue;
+		}
+		int diff = abs(mode->refresh - monitor->refresh_mhz);
+		if (diff < best_diff) {
+			best_diff = diff;
+			best = mode;
+		}
+	}
+	return best;
+}
+
+static void set_configured_mode(struct wlr_output_state *state,
+	struct wlr_output *wlr_output,
+	const struct sweets_monitor_config *monitor) {
+	if (monitor != NULL && monitor->has_mode) {
+		if (wl_list_empty(&wlr_output->modes)) {
+			wlr_output_state_set_custom_mode(state, monitor->width,
+				monitor->height, monitor->refresh_mhz);
+			return;
+		}
+		struct wlr_output_mode *mode =
+			select_configured_mode(wlr_output, monitor);
+		if (mode != NULL) {
+			wlr_output_state_set_mode(state, mode);
+			return;
+		}
+		wlr_log(WLR_ERROR,
+			"configured mode %dx%d@%.3fHz unavailable for %s; "
+			"using preferred mode",
+			monitor->width, monitor->height,
+			monitor->refresh_mhz / 1000.0, wlr_output->name);
+	}
+
+	struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
+	if (mode != NULL) {
+		wlr_output_state_set_mode(state, mode);
+	} else {
+		sweets_log_warn(
+			"output %s has no preferred mode", wlr_output->name);
+	}
+}
+
+static bool commit_configured_state(
+	struct sweets_compositor *compositor, struct wlr_output *wlr_output) {
+	const struct sweets_monitor_config *monitor =
+		monitor_config_for(compositor, wlr_output);
+
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_enabled(&state, true);
+	set_configured_mode(&state, wlr_output, monitor);
+	if (monitor != NULL && monitor->has_scale) {
+		wlr_output_state_set_scale(&state, monitor->scale);
+	}
+	bool committed = wlr_output_commit_state(wlr_output, &state);
+	wlr_output_state_finish(&state);
+	if (!committed) {
+		wlr_log(WLR_ERROR, "failed to commit state for output %s",
+			wlr_output->name);
+		return false;
+	}
+	return true;
+}
+
+static struct wlr_output_layout_output *place_output(
+	struct sweets_compositor *compositor, struct wlr_output *wlr_output) {
+	const struct sweets_monitor_config *monitor =
+		monitor_config_for(compositor, wlr_output);
+	if (monitor != NULL && monitor->has_position) {
+		return wlr_output_layout_add(compositor->output_layout,
+			wlr_output, monitor->x, monitor->y);
+	}
+	return wlr_output_layout_add_auto(
+		compositor->output_layout, wlr_output);
+}
 
 static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
@@ -119,23 +216,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	// Enable and apply the preferred mode if there is one
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, true);
-	struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
-	if (mode != NULL) {
-		wlr_output_state_set_mode(&state, mode);
-	} else {
-		// No modes: commit enabled-only and let the backend pick
-		sweets_log_warn(
-			"output %s has no preferred mode", wlr_output->name);
-	}
-	bool committed = wlr_output_commit_state(wlr_output, &state);
-	wlr_output_state_finish(&state);
-	if (!committed) {
-		wlr_log(WLR_ERROR, "failed to commit state for output %s",
-			wlr_output->name);
+	if (!commit_configured_state(compositor, wlr_output)) {
 		return;
 	}
 
@@ -163,8 +244,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 
 	// Add to the layout and bind a scene output so the scene drives frames
 	struct wlr_output_layout_output *layout_output =
-		wlr_output_layout_add_auto(
-			compositor->output_layout, wlr_output);
+		place_output(compositor, wlr_output);
 	output->scene_output =
 		wlr_scene_output_create(compositor->scene, wlr_output);
 	if (layout_output != NULL && output->scene_output != NULL) {
@@ -183,4 +263,14 @@ void sweets_output_init(struct sweets_compositor *compositor) {
 	compositor->new_output.notify = server_handle_new_output;
 	wl_signal_add(&compositor->backend->events.new_output,
 		&compositor->new_output);
+}
+
+void sweets_output_apply_config(struct sweets_compositor *compositor) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		commit_configured_state(compositor, output->wlr_output);
+		place_output(compositor, output->wlr_output);
+		sweets_layer_arrange(output);
+	}
+	sweets_layout_arrange(compositor);
 }

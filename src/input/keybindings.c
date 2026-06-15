@@ -8,6 +8,7 @@
 #include "config/config.h"
 #include "input/keybindings.h"
 #include "layout/layout.h"
+#include "output.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -45,7 +46,7 @@ static void reload_config(struct sweets_compositor *compositor) {
 	}
 	sweets_config_destroy(compositor->config);
 	compositor->config = fresh;
-	sweets_layout_arrange(compositor);
+	sweets_output_apply_config(compositor);
 	wlr_log(WLR_INFO, "config reloaded");
 }
 

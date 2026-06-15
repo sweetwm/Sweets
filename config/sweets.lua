@@ -36,6 +36,15 @@ sweets.border({
     unfocused = colors.gray,
 })
 
+-- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.
+-- Omit this section to use backend-preferred modes and automatic placement.
+-- sweets.monitor("DP-4", {
+--     position = { 0, 0 },
+--     scale = 1.5,
+--     mode = { 3840, 2160 },
+--     refresh_hz = 60,
+-- })
+
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
 -- third argument (a command for "spawn", a workspace number for "workspace").
 sweets.bind("MOD+Return", "spawn", "foot")

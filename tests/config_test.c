@@ -54,6 +54,31 @@ static void test_separate_config_sections(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_monitor_config(void) {
+	struct sweets_config *config = load_source("sweets.monitor('DP-4', {\n"
+						   "  position = { 0, 10 },\n"
+						   "  scale = 1.5,\n"
+						   "  mode = { 3840, 2160 },\n"
+						   "  refresh_hz = 59.94,\n"
+						   "})\n");
+	assert(config != NULL);
+	assert(config->monitor_count == 1);
+	const struct sweets_monitor_config *monitor =
+		sweets_config_find_monitor(config, "DP-4");
+	assert(monitor != NULL);
+	assert(monitor->has_position);
+	assert(monitor->x == 0);
+	assert(monitor->y == 10);
+	assert(monitor->has_scale);
+	assert(close_enough(monitor->scale, 1.5f));
+	assert(monitor->has_mode);
+	assert(monitor->width == 3840);
+	assert(monitor->height == 2160);
+	assert(monitor->refresh_mhz == 59940);
+	assert(sweets_config_find_monitor(config, "DP-2") == NULL);
+	sweets_config_destroy(config);
+}
+
 static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
 	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
@@ -65,10 +90,20 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
 	assert(load_source("sweets.layout({ master = 0 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { x = 0 })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { position = { 0 } })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { scale = 0 })\n") == NULL);
+	assert(load_source(
+		       "sweets.monitor('DP-1', { mode = { 0, 1440 } })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { refresh_hz = 60 })\n") ==
+		NULL);
 }
 
 int main(void) {
 	test_separate_config_sections();
+	test_monitor_config();
 	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }

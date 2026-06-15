@@ -40,6 +40,22 @@ enum sweets_new_window {
 				  // (xmonad-style)
 };
 
+struct sweets_monitor_config {
+	char *name; // owned output name, e.g. "DP-4"
+
+	bool has_position;
+	int x;
+	int y;
+
+	bool has_mode;
+	int width;
+	int height;
+	int refresh_mhz; // 0 lets the backend choose
+
+	bool has_scale;
+	float scale;
+};
+
 // Typed config. The Lua C API stays in src/config/; the rest only reads this
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
@@ -57,6 +73,10 @@ struct sweets_config {
 	struct sweets_keybinding *bindings;
 	size_t binding_count;
 	size_t binding_capacity;
+
+	struct sweets_monitor_config *monitors;
+	size_t monitor_count;
+	size_t monitor_capacity;
 };
 
 // Built-in defaults, used on first run and whenever a load fails.
@@ -71,5 +91,11 @@ void sweets_config_destroy(struct sweets_config *config);
 // Append a binding (takes ownership of spawn_command). False on alloc failure
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);
+
+bool sweets_config_add_monitor(
+	struct sweets_config *config, struct sweets_monitor_config monitor);
+
+const struct sweets_monitor_config *sweets_config_find_monitor(
+	const struct sweets_config *config, const char *name);
 
 #endif
