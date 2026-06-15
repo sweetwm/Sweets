@@ -5,6 +5,7 @@
 #include <wlr/util/edges.h>
 
 #include "sweets/border.h"
+#include "sweets/close.h"
 #include "sweets/config.h"
 #include "sweets/grab.h"
 #include "sweets/input.h"
@@ -42,8 +43,10 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	};
 	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 
-	sweets_border_set_focused(
-		view, sweets_view_focused(view->server) == view);
+	if (!sweets_close_snapshots_active(view->server, view->workspace)) {
+		sweets_border_set_focused(
+			view, sweets_view_focused(view->server) == view);
+	}
 
 	if (reveal && !view->revealed) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);

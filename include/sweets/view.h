@@ -22,6 +22,7 @@ struct sweets_view {
 	// Scene layout
 	struct wlr_scene_tree *scene_tree;
 	struct wlr_scene_tree *surface_tree;
+	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_rect *border[4];
 
 	bool floating; // skipped by the tiler; positioned freely and raised
@@ -31,6 +32,7 @@ struct sweets_view {
 		focus_stamp; // server focus_clock at last focus; MRU navigation
 
 	bool revealed; // scene node shown (after first paint covering the slot)
+	bool close_requested;
 	bool transaction_waiting;
 	uint32_t transaction_commits;
 	bool staged_dirty;
@@ -47,6 +49,7 @@ struct sweets_view {
 	struct wl_listener request_move;
 	struct wl_listener request_resize;
 	struct wl_event_source *transaction_timer;
+	struct wl_event_source *close_snapshot_timer;
 };
 
 // Adopt a freshly created toplevel: build its scene tree and wire lifecycle.

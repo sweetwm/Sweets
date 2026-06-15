@@ -13,6 +13,7 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 
+#include "sweets/close.h"
 #include "sweets/config.h"
 #include "sweets/decoration.h"
 #include "sweets/input.h"
@@ -39,6 +40,7 @@ bool sweets_server_init(struct sweets_server *server) {
 		return false;
 	}
 	server->event_loop = wl_display_get_event_loop(server->wl_display);
+	wl_list_init(&server->close_snapshots);
 
 	// Load config first; a missing or broken file falls back to defaults
 	server->config = sweets_config_load(NULL);
@@ -164,6 +166,7 @@ void sweets_server_finish(struct sweets_server *server) {
 	sweets_xdg_shell_finish(server);
 	sweets_layer_shell_finish(server);
 	sweets_decoration_finish(server);
+	sweets_close_snapshots_destroy_all(server);
 
 	// Tear down input before the backend destroys its devices
 	sweets_seat_destroy(server->seat);

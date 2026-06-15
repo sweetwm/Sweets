@@ -1,0 +1,216 @@
+#include <stdlib.h>
+#include <wayland-server-core.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/log.h>
+
+#include "sweets/border.h"
+#include "sweets/close.h"
+#include "sweets/output.h"
+#include "sweets/scene_snapshot.h"
+#include "sweets/server.h"
+#include "sweets/trace.h"
+#include "sweets/view.h"
+#include "sweets/workspace.h"
+
+#define SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS 250
+#define SWEETS_CLOSE_SETTLE_TIMEOUT_MS 180
+
+struct close_snapshot {
+	struct wl_list link;
+	struct sweets_server *server;
+	struct sweets_workspace *workspace;
+	struct wlr_scene_tree *tree;
+	struct wl_event_source *timer;
+};
+
+static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
+	wl_list_remove(&snapshot->link);
+	if (snapshot->timer != NULL) {
+		wl_event_source_remove(snapshot->timer);
+	}
+	if (snapshot->tree != NULL) {
+		wlr_scene_node_destroy(&snapshot->tree->node);
+	}
+	free(snapshot);
+}
+
+static void sync_workspace_focus_borders(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return;
+	}
+
+	struct sweets_view *focused =
+		sweets_view_focused(workspace->output->server);
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (!view->revealed) {
+			continue;
+		}
+		sweets_border_set_focused(view, view == focused);
+	}
+}
+
+static void finish_detached_snapshot(struct close_snapshot *snapshot) {
+	struct sweets_workspace *workspace = snapshot->workspace;
+	destroy_detached_snapshot(snapshot);
+	sync_workspace_focus_borders(workspace);
+}
+
+static int handle_detached_snapshot_timeout(void *data) {
+	struct close_snapshot *snapshot = data;
+	sweets_trace_reveal("close-snapshot=%p timeout", (void *)snapshot);
+	finish_detached_snapshot(snapshot);
+	return 0;
+}
+
+static void clear_close_snapshot(struct sweets_view *view, bool restore_live) {
+	if (view->close_snapshot != NULL) {
+		wlr_scene_node_destroy(&view->close_snapshot->node);
+		view->close_snapshot = NULL;
+	}
+	if (view->close_snapshot_timer != NULL) {
+		wl_event_source_timer_update(view->close_snapshot_timer, -1);
+	}
+	if (restore_live && view->workspace != NULL && view->revealed) {
+		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+		view->close_requested = false;
+	}
+}
+
+static int handle_close_snapshot_timeout(void *data) {
+	struct sweets_view *view = data;
+	clear_close_snapshot(view, true);
+	return 0;
+}
+
+void sweets_view_close(struct sweets_view *view) {
+	if (view == NULL) {
+		return;
+	}
+	if (!view->close_requested && view->revealed &&
+		view->close_snapshot == NULL) {
+		view->close_snapshot = sweets_scene_snapshot(
+			&view->scene_tree->node, view->server->normal_tree);
+		if (view->close_snapshot != NULL) {
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, false);
+			sweets_trace_reveal(
+				"view=%p close-snapshot", (void *)view);
+			if (view->close_snapshot_timer == NULL) {
+				view->close_snapshot_timer =
+					wl_event_loop_add_timer(
+						view->server->event_loop,
+						handle_close_snapshot_timeout,
+						view);
+			}
+			if (view->close_snapshot_timer == NULL) {
+				wlr_log(WLR_ERROR, "failed to create close "
+						   "snapshot timer");
+				clear_close_snapshot(view, true);
+			} else {
+				wl_event_source_timer_update(
+					view->close_snapshot_timer,
+					SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS);
+			}
+		}
+	}
+	view->close_requested = true;
+	wlr_xdg_toplevel_send_close(view->xdg_toplevel);
+}
+
+static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return false;
+	}
+
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->pending_dirty || view->transaction_waiting ||
+			view->staged_dirty) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void sweets_close_snapshot_detach(
+	struct sweets_view *view, struct sweets_workspace *workspace) {
+	if (view == NULL || view->close_snapshot == NULL) {
+		return;
+	}
+
+	struct close_snapshot *snapshot = calloc(1, sizeof(*snapshot));
+	if (snapshot == NULL) {
+		wlr_log(WLR_ERROR, "failed to allocate close snapshot");
+		wlr_scene_node_destroy(&view->close_snapshot->node);
+		view->close_snapshot = NULL;
+		return;
+	}
+
+	if (view->close_snapshot_timer != NULL) {
+		wl_event_source_remove(view->close_snapshot_timer);
+		view->close_snapshot_timer = NULL;
+	}
+
+	snapshot->server = view->server;
+	snapshot->workspace = workspace;
+	snapshot->tree = view->close_snapshot;
+	view->close_snapshot = NULL;
+	wl_list_insert(&view->server->close_snapshots, &snapshot->link);
+
+	snapshot->timer = wl_event_loop_add_timer(view->server->event_loop,
+		handle_detached_snapshot_timeout, snapshot);
+	if (snapshot->timer == NULL) {
+		wlr_log(WLR_ERROR, "failed to create detached close snapshot "
+				   "timer");
+		destroy_detached_snapshot(snapshot);
+		return;
+	}
+	wl_event_source_timer_update(
+		snapshot->timer, SWEETS_CLOSE_SETTLE_TIMEOUT_MS);
+	sweets_trace_reveal("close-snapshot=%p detach workspace=%p",
+		(void *)snapshot, (void *)workspace);
+}
+
+void sweets_close_snapshots_maybe_finish(
+	struct sweets_server *server, struct sweets_workspace *workspace) {
+	if (server == NULL || workspace_has_pending_layout(workspace)) {
+		return;
+	}
+
+	struct close_snapshot *snapshot, *tmp;
+	wl_list_for_each_safe (snapshot, tmp, &server->close_snapshots, link) {
+		if (snapshot->workspace != workspace) {
+			continue;
+		}
+		sweets_trace_reveal(
+			"close-snapshot=%p finish", (void *)snapshot);
+		finish_detached_snapshot(snapshot);
+	}
+}
+
+bool sweets_close_snapshots_active(
+	struct sweets_server *server, struct sweets_workspace *workspace) {
+	if (server == NULL || workspace == NULL) {
+		return false;
+	}
+
+	struct close_snapshot *snapshot;
+	wl_list_for_each (snapshot, &server->close_snapshots, link) {
+		if (snapshot->workspace == workspace) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void sweets_close_snapshots_destroy_all(struct sweets_server *server) {
+	if (server == NULL) {
+		return;
+	}
+	struct close_snapshot *snapshot, *tmp;
+	wl_list_for_each_safe (snapshot, tmp, &server->close_snapshots, link) {
+		destroy_detached_snapshot(snapshot);
+	}
+}

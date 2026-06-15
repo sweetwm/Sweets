@@ -9,6 +9,7 @@
 #include <wlr/util/log.h>
 
 #include "sweets/border.h"
+#include "sweets/close.h"
 #include "sweets/layout.h"
 #include "sweets/server.h"
 #include "sweets/timing.h"
@@ -189,6 +190,7 @@ void sweets_transaction_apply_pending(struct sweets_view *view) {
 	sweets_layout_commit_geometry(view, view->pending_x, view->pending_y,
 		view->pending_w, view->pending_h);
 	view->pending_dirty = false;
+	sweets_close_snapshots_maybe_finish(view->server, view->workspace);
 	if (first_reveal) {
 		sync_visible_focus_borders(view);
 		sweets_layout_arrange(view->server);

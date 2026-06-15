@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "sweets/border.h"
+#include "sweets/close.h"
 #include "sweets/config.h"
 #include "sweets/grab.h"
 #include "sweets/input.h"
@@ -43,11 +44,14 @@ void sweets_view_focus(struct sweets_view *view) {
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
 	view->focus_stamp = ++server->focus_clock;
 
-	if (view->revealed && prev_view != NULL && prev_view != view) {
+	bool defer_border =
+		sweets_close_snapshots_active(server, view->workspace);
+	if (!defer_border && view->revealed && prev_view != NULL &&
+		prev_view != view) {
 		sweets_border_set_focused(prev_view, false);
 	}
 
-	if (view->revealed && !view->pending_dirty) {
+	if (!defer_border && view->revealed && !view->pending_dirty) {
 		sweets_border_set_focused(view, true);
 	}
 
@@ -204,12 +208,6 @@ void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy) {
 	}
 }
 
-void sweets_view_close(struct sweets_view *view) {
-	if (view != NULL) {
-		wlr_xdg_toplevel_send_close(view->xdg_toplevel);
-	}
-}
-
 static int frame_callback_count(struct wlr_surface *surface) {
 	int count = 0;
 	struct wl_list *list = &surface->current.frame_callback_list;
@@ -253,12 +251,14 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
 }
 
-// Highest focus_stamp wins: the view focused most recently before now
-static struct sweets_view *workspace_mru_view(
-	struct sweets_workspace *workspace) {
+static struct sweets_view *workspace_mru_view_except(
+	struct sweets_workspace *workspace, struct sweets_view *except) {
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
+		if (view == except) {
+			continue;
+		}
 		if (best == NULL || view->focus_stamp > best->focus_stamp) {
 			best = view;
 		}
@@ -270,10 +270,14 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
 	struct sweets_server *server = view->server;
 	struct sweets_workspace *workspace = view->workspace;
+	struct sweets_view *focus_target =
+		workspace != NULL ? workspace_mru_view_except(workspace, view)
+				  : NULL;
 	trace_view(view, "unmap");
 
 	// Stop an in-flight drag before the view leaves the layout.
 	sweets_grab_cancel_view(server->seat, view);
+	sweets_close_snapshot_detach(view, workspace);
 
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
@@ -285,22 +289,20 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	view->pending_dirty = false;
 	view->staged_dirty = false;
 
-	sweets_layout_arrange(server);
-
-	// Focus the most-recently-used view on the workspace we left, if still
-	// active and non-empty
 	if (workspace != NULL) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
 		if (workspace == active && !wl_list_empty(&active->views)) {
-			struct sweets_view *next = workspace_mru_view(active);
-			sweets_view_focus(next);
+			sweets_view_focus(focus_target);
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(
 				server->seat->wlr_seat);
 		}
 	}
+
+	sweets_layout_arrange(server);
+	sweets_close_snapshots_maybe_finish(server, workspace);
 }
 
 static void view_handle_commit(struct wl_listener *listener, void *data) {
@@ -333,6 +335,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 			return;
 		}
 		sweets_transaction_apply_pending(view);
+		sweets_close_snapshots_maybe_finish(
+			view->server, view->workspace);
 	} else if (view->tile_w > 0 && view->tile_h > 0) {
 		// Keep the border pinned to the (current) slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
@@ -369,6 +373,14 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->request_resize.link);
 	sweets_transaction_destroy(view);
 
+	if (view->close_snapshot != NULL) {
+		wlr_scene_node_destroy(&view->close_snapshot->node);
+		view->close_snapshot = NULL;
+	}
+	if (view->close_snapshot_timer != NULL) {
+		wl_event_source_remove(view->close_snapshot_timer);
+		view->close_snapshot_timer = NULL;
+	}
 	wlr_scene_node_destroy(&view->scene_tree->node);
 	free(view);
 }

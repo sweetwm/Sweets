@@ -28,6 +28,7 @@ struct sweets_server {
 	struct wlr_scene_output_layout *scene_layout;
 
 	struct wl_list outputs; // sweets_output.link
+	struct wl_list close_snapshots;
 	struct wl_listener new_output;
 
 	// Low to high: background, bottom, normal_tree, top, overlay.
