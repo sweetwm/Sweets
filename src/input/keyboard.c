@@ -6,10 +6,10 @@
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
 
-#include "sweets/input.h"
-#include "sweets/keybindings.h"
-#include "sweets/log.h"
-#include "sweets/server.h"
+#include "compositor.h"
+#include "diagnostics/log.h"
+#include "input/input.h"
+#include "input/keybindings.h"
 
 #define SWEETS_KEY_REPEAT_RATE 25
 #define SWEETS_KEY_REPEAT_DELAY 600
@@ -46,7 +46,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 			wlr_keyboard->keymap, keycode, layout, 0, &syms);
 		for (int i = 0; i < nsyms && !handled; i++) {
 			handled = sweets_keybinding_dispatch(
-				keyboard->seat->server, syms[i], modifiers);
+				keyboard->seat->compositor, syms[i], modifiers);
 		}
 	}
 

@@ -1,6 +1,6 @@
 #include <wlr/util/edges.h>
 
-#include "sweets/resize.h"
+#include "layout/resize.h"
 
 struct wlr_box sweets_resize_box(
 	struct wlr_box start, uint32_t edges, int dx, int dy, int min) {

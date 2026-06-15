@@ -1,11 +1,12 @@
 #ifndef SWEETS_VIEW_H
 #define SWEETS_VIEW_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <time.h>
 #include <wayland-server-core.h>
 
-struct sweets_server;
+struct sweets_compositor;
 struct sweets_workspace;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
@@ -15,7 +16,7 @@ struct wlr_scene_rect;
 // A mapped XDG toplevel window
 struct sweets_view {
 	struct wl_list link; // sweets_workspace.views
-	struct sweets_server *server;
+	struct sweets_compositor *compositor;
 	struct sweets_workspace *workspace;
 	struct wlr_xdg_toplevel *xdg_toplevel;
 
@@ -28,8 +29,8 @@ struct sweets_view {
 	bool floating; // skipped by the tiler; positioned freely and raised
 	double stack_weight; // relative height share in the stack (default 1.0)
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
-	uint32_t
-		focus_stamp; // server focus_clock at last focus; MRU navigation
+	uint32_t focus_stamp; // compositor focus_clock at last focus; MRU
+			      // navigation
 
 	bool revealed; // scene node shown (after first paint covering the slot)
 	bool close_requested;
@@ -59,26 +60,28 @@ struct sweets_view {
 };
 
 // Adopt a freshly created toplevel: build its scene tree and wire lifecycle.
-void sweets_view_create(
-	struct sweets_server *server, struct wlr_xdg_toplevel *xdg_toplevel);
+void sweets_view_create(struct sweets_compositor *compositor,
+	struct wlr_xdg_toplevel *xdg_toplevel);
 
 // Raise, activate, and give keyboard focus to a view. NULL is a no-op
 void sweets_view_focus(struct sweets_view *view);
 
 // Topmost view at layout coords (lx, ly). Also returns the surface and its
 // surface-local coords when found
-struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
-	double ly, struct wlr_surface **surface, double *sx, double *sy);
+struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
+	double lx, double ly, struct wlr_surface **surface, double *sx,
+	double *sy);
 
 // The view that currently holds keyboard focus, or NULL
-struct sweets_view *sweets_view_focused(struct sweets_server *server);
+struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 
 // Cycle focus to the next (dir > 0) or previous (dir < 0) view, wrapping
-void sweets_view_cycle_focus(struct sweets_server *server, int dir);
+void sweets_view_cycle_focus(struct sweets_compositor *compositor, int dir);
 
 // Focus the nearest tiled neighbor in a direction. Exactly one of dx/dy is
 // non-zero: dx +1 right / -1 left, dy +1 down / -1 up.
-void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy);
+void sweets_view_focus_direction(
+	struct sweets_compositor *compositor, int dx, int dy);
 
 // Ask the view's client to close
 void sweets_view_close(struct sweets_view *view);

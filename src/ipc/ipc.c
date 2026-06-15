@@ -7,9 +7,9 @@
 #include <wayland-server-core.h>
 #include <wlr/util/log.h>
 
-#include "sweets/ipc.h"
-#include "sweets/ipc_socket.h"
-#include "sweets/server.h"
+#include "compositor.h"
+#include "ipc/ipc.h"
+#include "ipc/socket_path.h"
 
 #define SWEETS_IPC_MAX_REQUEST 4096
 
@@ -63,7 +63,7 @@ static int handle_client(int fd, uint32_t mask, void *data) {
 	}
 	request[n] = '\0';
 
-	char *response = sweets_ipc_dispatch(client->ipc->server, request);
+	char *response = sweets_ipc_dispatch(client->ipc->compositor, request);
 	if (response != NULL) {
 		send_all(fd, response, strlen(response));
 		free(response);
@@ -88,7 +88,7 @@ static int handle_accept(int fd, uint32_t mask, void *data) {
 	client->ipc = ipc;
 	client->fd = client_fd;
 	struct wl_event_loop *loop =
-		wl_display_get_event_loop(ipc->server->wl_display);
+		wl_display_get_event_loop(ipc->compositor->wl_display);
 	client->source = wl_event_loop_add_fd(
 		loop, client_fd, WL_EVENT_READABLE, handle_client, client);
 	if (client->source == NULL) {
@@ -98,16 +98,16 @@ static int handle_accept(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
-struct sweets_ipc *sweets_ipc_create(struct sweets_server *server) {
+struct sweets_ipc *sweets_ipc_create(struct sweets_compositor *compositor) {
 	struct sweets_ipc *ipc = calloc(1, sizeof(*ipc));
 	if (ipc == NULL) {
 		return NULL;
 	}
-	ipc->server = server;
+	ipc->compositor = compositor;
 	ipc->fd = -1;
 
 	if (!sweets_ipc_socket_path(
-		    ipc->path, sizeof(ipc->path), server->socket)) {
+		    ipc->path, sizeof(ipc->path), compositor->socket)) {
 		wlr_log(WLR_ERROR, "could not resolve IPC socket path");
 		free(ipc);
 		return NULL;
@@ -148,7 +148,7 @@ struct sweets_ipc *sweets_ipc_create(struct sweets_server *server) {
 	}
 
 	struct wl_event_loop *loop =
-		wl_display_get_event_loop(server->wl_display);
+		wl_display_get_event_loop(compositor->wl_display);
 	ipc->source = wl_event_loop_add_fd(
 		loop, fd, WL_EVENT_READABLE, handle_accept, ipc);
 	if (ipc->source == NULL) {

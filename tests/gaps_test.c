@@ -1,7 +1,7 @@
 #include <assert.h>
 
-#include "sweets/config.h"
-#include "sweets/gaps.h"
+#include "config/config.h"
+#include "layout/gaps.h"
 
 static void test_smart_outer_gap(void) {
 	struct sweets_config config = {

@@ -1,4 +1,4 @@
-#include "sweets/transaction.h"
+#include "shell/transaction.h"
 
 #include <string.h>
 #include <time.h>
@@ -8,14 +8,14 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "sweets/border.h"
-#include "sweets/close.h"
-#include "sweets/layout.h"
-#include "sweets/server.h"
-#include "sweets/timing.h"
-#include "sweets/trace.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "diagnostics/timing.h"
+#include "diagnostics/trace.h"
+#include "layout/layout.h"
+#include "scene/border.h"
+#include "shell/close.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
 #define SWEETS_FIRST_REVEAL_FAST_MS 20.0
 #define SWEETS_FIRST_REVEAL_TIMEOUT_MS 120
@@ -109,7 +109,8 @@ static void sync_visible_focus_borders(struct sweets_view *revealing) {
 	if (revealing->workspace == NULL) {
 		return;
 	}
-	struct sweets_view *focused = sweets_view_focused(revealing->server);
+	struct sweets_view *focused =
+		sweets_view_focused(revealing->compositor);
 	struct sweets_view *view;
 	wl_list_for_each (view, &revealing->workspace->views, link) {
 		if (!view->revealed) {
@@ -156,7 +157,7 @@ bool sweets_transaction_defer_first_reveal(struct sweets_view *view) {
 
 	if (view->transaction_timer == NULL) {
 		view->transaction_timer = wl_event_loop_add_timer(
-			view->server->event_loop, handle_timeout, view);
+			view->compositor->event_loop, handle_timeout, view);
 		if (view->transaction_timer == NULL) {
 			wlr_log(WLR_ERROR,
 				"failed to create first-reveal timer");
@@ -190,10 +191,10 @@ void sweets_transaction_apply_pending(struct sweets_view *view) {
 	sweets_layout_commit_geometry(view, view->pending_x, view->pending_y,
 		view->pending_w, view->pending_h);
 	view->pending_dirty = false;
-	sweets_close_snapshots_maybe_finish(view->server, view->workspace);
+	sweets_close_snapshots_maybe_finish(view->compositor, view->workspace);
 	if (first_reveal) {
 		sync_visible_focus_borders(view);
-		sweets_layout_arrange(view->server);
+		sweets_layout_arrange(view->compositor);
 	}
 }
 

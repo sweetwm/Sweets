@@ -4,7 +4,7 @@
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
 
-#include "sweets/config.h"
+#include "config/config.h"
 
 static struct sweets_config *load_source(const char *source) {
 	char path[] = "/tmp/sweets-config-test-XXXXXX";

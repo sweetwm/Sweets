@@ -10,7 +10,7 @@
 #include <unistd.h>
 #include <wlr/util/log.h>
 
-#include "sweets/log.h"
+#include "diagnostics/log.h"
 
 static int g_log_fd = -1;
 static enum wlr_log_importance g_level = WLR_INFO;

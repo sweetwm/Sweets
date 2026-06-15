@@ -3,8 +3,8 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "sweets/decoration.h"
-#include "sweets/server.h"
+#include "compositor.h"
+#include "shell/decoration.h"
 
 // Per-decoration state
 struct sweets_decoration {
@@ -14,7 +14,7 @@ struct sweets_decoration {
 	struct wl_listener destroy;
 };
 
-// Force server-side decorations
+// Force compositor-side decorations
 static void apply_server_side(struct sweets_decoration *deco) {
 	if (!deco->decoration->toplevel->base->initialized) {
 		return;
@@ -33,7 +33,7 @@ static void decoration_handle_surface_commit(
 	}
 }
 
-// A client may renegotiate after mapping; keep forcing server-side
+// A client may renegotiate after mapping; keep forcing compositor-side
 static void decoration_handle_request_mode(
 	struct wl_listener *listener, void *data) {
 	struct sweets_decoration *deco =
@@ -74,24 +74,25 @@ static void handle_new_toplevel_decoration(
 	apply_server_side(deco);
 }
 
-bool sweets_decoration_init(struct sweets_server *server) {
-	server->xdg_decoration_manager =
-		wlr_xdg_decoration_manager_v1_create(server->wl_display);
-	if (server->xdg_decoration_manager == NULL) {
+bool sweets_decoration_init(struct sweets_compositor *compositor) {
+	compositor->xdg_decoration_manager =
+		wlr_xdg_decoration_manager_v1_create(compositor->wl_display);
+	if (compositor->xdg_decoration_manager == NULL) {
 		wlr_log(WLR_ERROR, "failed to create xdg-decoration manager");
 		return false;
 	}
 
-	server->new_toplevel_decoration.notify = handle_new_toplevel_decoration;
-	wl_signal_add(
-		&server->xdg_decoration_manager->events.new_toplevel_decoration,
-		&server->new_toplevel_decoration);
+	compositor->new_toplevel_decoration.notify =
+		handle_new_toplevel_decoration;
+	wl_signal_add(&compositor->xdg_decoration_manager->events
+			      .new_toplevel_decoration,
+		&compositor->new_toplevel_decoration);
 	return true;
 }
 
-void sweets_decoration_finish(struct sweets_server *server) {
-	if (server->xdg_decoration_manager == NULL) {
+void sweets_decoration_finish(struct sweets_compositor *compositor) {
+	if (compositor->xdg_decoration_manager == NULL) {
 		return;
 	}
-	wl_list_remove(&server->new_toplevel_decoration.link);
+	wl_list_remove(&compositor->new_toplevel_decoration.link);
 }

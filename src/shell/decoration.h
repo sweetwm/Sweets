@@ -3,11 +3,11 @@
 
 #include <stdbool.h>
 
-struct sweets_server;
+struct sweets_compositor;
 
 // Create the xdg-decoration manager and listen for new toplevel decorations
-bool sweets_decoration_init(struct sweets_server *server);
+bool sweets_decoration_init(struct sweets_compositor *compositor);
 
-void sweets_decoration_finish(struct sweets_server *server);
+void sweets_decoration_finish(struct sweets_compositor *compositor);
 
 #endif

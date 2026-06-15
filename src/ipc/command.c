@@ -5,19 +5,19 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
 
-#include "sweets/config.h"
-#include "sweets/input.h"
-#include "sweets/ipc.h"
-#include "sweets/layout.h"
-#include "sweets/output.h"
-#include "sweets/server.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "input/input.h"
+#include "ipc/ipc.h"
+#include "layout/layout.h"
+#include "output.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
-static void print_outputs(struct sweets_server *server, FILE *out) {
+static void print_outputs(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "OK\n");
 	struct sweets_output *output;
-	wl_list_for_each (output, &server->outputs, link) {
+	wl_list_for_each (output, &compositor->outputs, link) {
 		fprintf(out, "output %s %dx%d ws=%d\n",
 			output->wlr_output->name, output->wlr_output->width,
 			output->wlr_output->height,
@@ -25,10 +25,10 @@ static void print_outputs(struct sweets_server *server, FILE *out) {
 	}
 }
 
-static void print_workspaces(struct sweets_server *server, FILE *out) {
+static void print_workspaces(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "OK\n");
 	struct sweets_output *output;
-	wl_list_for_each (output, &server->outputs, link) {
+	wl_list_for_each (output, &compositor->outputs, link) {
 		for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 			int count =
 				wl_list_length(&output->workspaces[i].views);
@@ -42,12 +42,12 @@ static void print_workspaces(struct sweets_server *server, FILE *out) {
 	}
 }
 
-static void print_views(struct sweets_server *server, FILE *out) {
+static void print_views(struct sweets_compositor *compositor, FILE *out) {
 	struct wlr_surface *focused =
-		server->seat->wlr_seat->keyboard_state.focused_surface;
+		compositor->seat->wlr_seat->keyboard_state.focused_surface;
 	fprintf(out, "OK\n");
 	struct sweets_output *output;
-	wl_list_for_each (output, &server->outputs, link) {
+	wl_list_for_each (output, &compositor->outputs, link) {
 		for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 			struct sweets_view *view;
 			wl_list_for_each (
@@ -68,7 +68,7 @@ static void print_views(struct sweets_server *server, FILE *out) {
 
 // "workspace <1-9>": switch the current output to that workspace
 static void cmd_workspace(
-	struct sweets_server *server, const char *arg, FILE *out) {
+	struct sweets_compositor *compositor, const char *arg, FILE *out) {
 	if (arg == NULL) {
 		fprintf(out, "ERR workspace requires a number 1-9\n");
 		return;
@@ -80,16 +80,16 @@ static void cmd_workspace(
 		return;
 	}
 	sweets_workspace_switch(
-		server, sweets_output_current(server), (int)n - 1);
+		compositor, sweets_output_current(compositor), (int)n - 1);
 	fprintf(out, "OK\n");
 }
 
 static void cmd_focus(
-	struct sweets_server *server, const char *arg, FILE *out) {
+	struct sweets_compositor *compositor, const char *arg, FILE *out) {
 	if (arg != NULL && strcmp(arg, "next") == 0) {
-		sweets_view_cycle_focus(server, +1);
+		sweets_view_cycle_focus(compositor, +1);
 	} else if (arg != NULL && strcmp(arg, "prev") == 0) {
-		sweets_view_cycle_focus(server, -1);
+		sweets_view_cycle_focus(compositor, -1);
 	} else {
 		fprintf(out, "ERR focus requires 'next' or 'prev'\n");
 		return;
@@ -97,19 +97,20 @@ static void cmd_focus(
 	fprintf(out, "OK\n");
 }
 
-static void cmd_reload(struct sweets_server *server, FILE *out) {
+static void cmd_reload(struct sweets_compositor *compositor, FILE *out) {
 	struct sweets_config *fresh = sweets_config_load(NULL);
 	if (fresh == NULL) {
 		fprintf(out, "ERR config reload failed; kept current\n");
 		return;
 	}
-	sweets_config_destroy(server->config);
-	server->config = fresh;
-	sweets_layout_arrange(server);
+	sweets_config_destroy(compositor->config);
+	compositor->config = fresh;
+	sweets_layout_arrange(compositor);
 	fprintf(out, "OK\nconfig reloaded\n");
 }
 
-char *sweets_ipc_dispatch(struct sweets_server *server, const char *request) {
+char *sweets_ipc_dispatch(
+	struct sweets_compositor *compositor, const char *request) {
 	char *buf = NULL;
 	size_t size = 0;
 	FILE *out = open_memstream(&buf, &size);
@@ -130,23 +131,23 @@ char *sweets_ipc_dispatch(struct sweets_server *server, const char *request) {
 	} else if (strcmp(cmd, "version") == 0) {
 		fprintf(out, "OK\nsweets %s\n", SWEETS_VERSION);
 	} else if (strcmp(cmd, "outputs") == 0) {
-		print_outputs(server, out);
+		print_outputs(compositor, out);
 	} else if (strcmp(cmd, "workspaces") == 0) {
-		print_workspaces(server, out);
+		print_workspaces(compositor, out);
 	} else if (strcmp(cmd, "views") == 0) {
-		print_views(server, out);
+		print_views(compositor, out);
 	} else if (strcmp(cmd, "workspace") == 0) {
-		cmd_workspace(server, arg, out);
+		cmd_workspace(compositor, arg, out);
 	} else if (strcmp(cmd, "focus") == 0) {
-		cmd_focus(server, arg, out);
+		cmd_focus(compositor, arg, out);
 	} else if (strcmp(cmd, "close") == 0) {
-		sweets_view_close(sweets_view_focused(server));
+		sweets_view_close(sweets_view_focused(compositor));
 		fprintf(out, "OK\n");
 	} else if (strcmp(cmd, "reload") == 0) {
-		cmd_reload(server, out);
+		cmd_reload(compositor, out);
 	} else if (strcmp(cmd, "quit") == 0) {
 		fprintf(out, "OK\n");
-		wl_display_terminate(server->wl_display);
+		wl_display_terminate(compositor->wl_display);
 	} else {
 		fprintf(out, "ERR unknown command '%s'\n", cmd);
 	}

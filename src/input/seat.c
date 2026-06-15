@@ -8,8 +8,8 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
 
-#include "sweets/input.h"
-#include "sweets/server.h"
+#include "compositor.h"
+#include "input/input.h"
 
 #define SWEETS_SEAT_NAME "seat0"
 
@@ -64,16 +64,17 @@ static void seat_handle_new_input(struct wl_listener *listener, void *data) {
 	sweets_seat_update_capabilities(seat);
 }
 
-struct sweets_seat *sweets_seat_create(struct sweets_server *server) {
+struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	struct sweets_seat *seat = calloc(1, sizeof(*seat));
 	if (seat == NULL) {
 		wlr_log(WLR_ERROR, "failed to allocate seat");
 		return NULL;
 	}
-	seat->server = server;
+	seat->compositor = compositor;
 	wl_list_init(&seat->keyboards);
 
-	seat->wlr_seat = wlr_seat_create(server->wl_display, SWEETS_SEAT_NAME);
+	seat->wlr_seat =
+		wlr_seat_create(compositor->wl_display, SWEETS_SEAT_NAME);
 	if (seat->wlr_seat == NULL) {
 		wlr_log(WLR_ERROR, "failed to create wlr_seat");
 		free(seat);
@@ -87,7 +88,7 @@ struct sweets_seat *sweets_seat_create(struct sweets_server *server) {
 	}
 
 	seat->new_input.notify = seat_handle_new_input;
-	wl_signal_add(&server->backend->events.new_input, &seat->new_input);
+	wl_signal_add(&compositor->backend->events.new_input, &seat->new_input);
 
 	seat->request_set_cursor.notify = seat_handle_request_set_cursor;
 	wl_signal_add(&seat->wlr_seat->events.request_set_cursor,

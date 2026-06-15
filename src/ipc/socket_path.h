@@ -1,5 +1,5 @@
-#ifndef SWEETS_IPC_SOCKET_H
-#define SWEETS_IPC_SOCKET_H
+#ifndef SWEETS_IPC_SOCKET_PATH_H
+#define SWEETS_IPC_SOCKET_PATH_H
 
 #include <stdbool.h>
 #include <stddef.h>

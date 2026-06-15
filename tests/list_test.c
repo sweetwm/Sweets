@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <wayland-server-core.h>
 
-#include "sweets/list.h"
+#include "util/list.h"
 
 struct node {
 	int id;
@@ -36,17 +36,20 @@ int main(void) {
 	// Swap non-adjacent nodes 0 and 2 -> 2 1 0 3
 	sweets_list_swap(&nodes[0].link, &nodes[2].link);
 	assert(collect(&list, order, 4) == 4);
-	assert(order[0] == 2 && order[1] == 1 && order[2] == 0 && order[3] == 3);
+	assert(order[0] == 2 && order[1] == 1 && order[2] == 0 &&
+		order[3] == 3);
 
 	// Swap adjacent nodes now at positions 1 and 2 (ids 1 and 0) -> 2 0 1 3
 	sweets_list_swap(&nodes[1].link, &nodes[0].link);
 	assert(collect(&list, order, 4) == 4);
-	assert(order[0] == 2 && order[1] == 0 && order[2] == 1 && order[3] == 3);
+	assert(order[0] == 2 && order[1] == 0 && order[2] == 1 &&
+		order[3] == 3);
 
 	// Swap head and tail -> 3 0 1 2.
 	sweets_list_swap(&nodes[2].link, &nodes[3].link);
 	assert(collect(&list, order, 4) == 4);
-	assert(order[0] == 3 && order[1] == 0 && order[2] == 1 && order[3] == 2);
+	assert(order[0] == 3 && order[1] == 0 && order[2] == 1 &&
+		order[3] == 2);
 
 	return 0;
 }

@@ -9,11 +9,11 @@
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
-#include "sweets/config.h"
-#include "sweets/config_binding.h"
-#include "sweets/workspace.h"
+#include "config/binding.h"
+#include "config/config.h"
+#include "workspace/workspace.h"
 
-#include "lua_sections.h"
+#include "config/lua_sections.h"
 
 #define SWEETS_DEFAULT_GAP_INNER 8
 #define SWEETS_DEFAULT_GAP_OUTER 8

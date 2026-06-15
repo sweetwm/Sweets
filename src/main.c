@@ -4,10 +4,10 @@
 #include <stdlib.h>
 #include <wlr/util/log.h>
 
-#include "sweets/crash.h"
-#include "sweets/log.h"
-#include "sweets/server.h"
-#include "sweets/timing.h"
+#include "compositor.h"
+#include "diagnostics/crash.h"
+#include "diagnostics/log.h"
+#include "diagnostics/timing.h"
 
 static void usage(const char *argv0) {
 	fprintf(stderr,
@@ -55,22 +55,22 @@ int main(int argc, char *argv[]) {
 	// A disconnecting IPC client must never take down the compositor
 	signal(SIGPIPE, SIG_IGN);
 
-	struct sweets_server server = {0};
-	sweets_timer_start(&server.start_time);
+	struct sweets_compositor compositor = {0};
+	sweets_timer_start(&compositor.start_time);
 	int exit_code = EXIT_FAILURE;
 
-	if (!sweets_server_init(&server)) {
+	if (!sweets_compositor_init(&compositor)) {
 		goto out;
 	}
-	if (!sweets_server_start(&server)) {
+	if (!sweets_compositor_start(&compositor)) {
 		goto out;
 	}
 
-	sweets_server_run(&server);
+	sweets_compositor_run(&compositor);
 	exit_code = EXIT_SUCCESS;
 
 out:
-	sweets_server_finish(&server);
+	sweets_compositor_finish(&compositor);
 	wlr_log(WLR_INFO, "Sweets exited");
 	sweets_log_finish();
 	return exit_code;

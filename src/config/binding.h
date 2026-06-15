@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 
-#include "sweets/config.h"
+#include "config/config.h"
 
 // Modifier name ("super"/"shift"/"ctrl"/"alt") to wlr mask, or 0 if unknown
 uint32_t sweets_modifier_from_name(const char *name);

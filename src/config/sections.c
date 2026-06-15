@@ -5,9 +5,9 @@
 #include <string.h>
 #include <strings.h>
 
-#include "lua_sections.h"
-#include "sweets/config.h"
-#include "sweets/config_binding.h"
+#include "config/binding.h"
+#include "config/config.h"
+#include "config/lua_sections.h"
 
 #define SWEETS_MAX_GAP 4096
 #define SWEETS_MAX_BORDER 64

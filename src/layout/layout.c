@@ -4,17 +4,17 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
-#include "sweets/border.h"
-#include "sweets/config.h"
-#include "sweets/gaps.h"
-#include "sweets/grab.h"
-#include "sweets/input.h"
-#include "sweets/layout.h"
-#include "sweets/list.h"
-#include "sweets/output.h"
-#include "sweets/server.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "input/grab.h"
+#include "input/input.h"
+#include "layout/gaps.h"
+#include "layout/layout.h"
+#include "output.h"
+#include "scene/border.h"
+#include "shell/view.h"
+#include "util/list.h"
+#include "workspace/workspace.h"
 
 // Clamp the drag-adjusted master ratio so neither side can collapse
 #define SWEETS_MASTER_MIN 10
@@ -25,7 +25,7 @@
 
 // Outer box of the slot a tiled view currently occupies, in layout coords
 static struct wlr_box tiled_view_box(struct sweets_view *view) {
-	int border = view->server->config->border_width;
+	int border = view->compositor->config->border_width;
 	return (struct wlr_box){
 		.x = view->scene_tree->node.x,
 		.y = view->scene_tree->node.y,
@@ -65,7 +65,7 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y) {
 		}
 	}
 	// Re-tile whether or not we reordered: a no-hit drop snaps back
-	sweets_layout_arrange(view->server);
+	sweets_layout_arrange(view->compositor);
 }
 
 // Count tiled views and report the master (first tiled) via *master_out.
@@ -120,7 +120,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 	}
 
 	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(view->server->config, 2);
+		sweets_gaps_resolve(view->compositor->config, 2);
 	int span = output->usable_area.width - 2 * gaps.outer - gaps.inner;
 	if (span < 1) {
 		return;
@@ -137,7 +137,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		percent = SWEETS_MASTER_MAX;
 	}
 	output->master_percent = percent;
-	sweets_layout_arrange(view->server);
+	sweets_layout_arrange(view->compositor);
 }
 
 struct sweets_view *sweets_layout_stack_neighbor(
@@ -208,7 +208,7 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	}
 	int stack_count = count - 1;
 	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(view->server->config, (size_t)count);
+		sweets_gaps_resolve(view->compositor->config, (size_t)count);
 	int stack_h = output->usable_area.height - 2 * gaps.outer -
 		      gaps.inner * (stack_count - 1);
 	if (stack_h < 1 || stack_weight <= 0.0) {
@@ -229,18 +229,18 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	}
 	view->stack_weight = self_w;
 	neighbor->stack_weight = pair - self_w;
-	sweets_layout_arrange(view->server);
+	sweets_layout_arrange(view->compositor);
 }
 
 void sweets_view_toggle_floating(struct sweets_view *view) {
-	struct sweets_server *server = view->server;
+	struct sweets_compositor *compositor = view->compositor;
 	view->floating = !view->floating;
 
 	if (view->floating && view->workspace != NULL) {
 		// A deferred tiled resize no longer applies once floating
 		view->pending_dirty = false;
 		sweets_border_set_focused(
-			view, sweets_view_focused(server) == view);
+			view, sweets_view_focused(compositor) == view);
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
 
@@ -252,7 +252,7 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		}
 
 		struct wlr_box area;
-		wlr_output_layout_get_box(server->output_layout,
+		wlr_output_layout_get_box(compositor->output_layout,
 			view->workspace->output->wlr_output, &area);
 		struct wlr_box geo = view->xdg_toplevel->base->geometry;
 		int w = geo.width > 0 ? geo.width : area.width / 2;
@@ -263,5 +263,5 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		wlr_scene_node_raise_to_top(&view->scene_tree->node);
 	}
 
-	sweets_layout_arrange(server);
+	sweets_layout_arrange(compositor);
 }

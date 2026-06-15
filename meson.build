@@ -62,13 +62,13 @@ sweets_deps = [
 	lua,
 ]
 
-sweets_inc = include_directories('include')
+sweets_src_inc = include_directories('src')
 
 executable(
 	'sweets',
 	files(
 		'src/main.c',
-		'src/server.c',
+		'src/compositor.c',
 		'src/output.c',
 		'src/input/seat.c',
 		'src/input/cursor.c',
@@ -100,7 +100,7 @@ executable(
 		'src/diagnostics/log.c',
 		'src/diagnostics/trace.c',
 	) + sweets_protocol_headers,
-	include_directories: sweets_inc,
+	include_directories: sweets_src_inc,
 	dependencies: sweets_deps,
 	# Export symbols so crash backtraces resolve to function names.
 	export_dynamic: true,
@@ -114,7 +114,7 @@ executable(
 		'src/ipc/client.c',
 		'src/ipc/socket_path.c',
 	),
-	include_directories: sweets_inc,
+	include_directories: sweets_src_inc,
 	install: true,
 )
 
@@ -126,7 +126,7 @@ test_resize = executable(
 		'tests/resize_test.c',
 		'src/layout/resize.c',
 	),
-	include_directories: sweets_inc,
+	include_directories: sweets_src_inc,
 	dependencies: [wlroots],
 )
 test('resize_box', test_resize)
@@ -138,7 +138,7 @@ test_list = executable(
 		'tests/list_test.c',
 		'src/util/list.c',
 	),
-	include_directories: sweets_inc,
+	include_directories: sweets_src_inc,
 	dependencies: [wayland_server],
 )
 test('list_swap', test_list)
@@ -151,7 +151,7 @@ test_config = executable(
 		'src/config/sections.c',
 		'src/config/binding.c',
 	),
-	include_directories: sweets_inc,
+	include_directories: sweets_src_inc,
 	dependencies: [wlroots, xkbcommon, lua],
 )
 test('config', test_config)
@@ -162,6 +162,6 @@ test_gaps = executable(
 		'tests/gaps_test.c',
 		'src/layout/gaps.c',
 	),
-	include_directories: sweets_inc,
+	include_directories: sweets_src_inc,
 )
 test('gaps', test_gaps)

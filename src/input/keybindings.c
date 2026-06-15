@@ -4,12 +4,12 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
 
-#include "sweets/config.h"
-#include "sweets/keybindings.h"
-#include "sweets/layout.h"
-#include "sweets/server.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "input/keybindings.h"
+#include "layout/layout.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
 // Modifiers that matter for matching; lock keys (Caps/Num) are ignored
 #define SWEETS_BINDING_MODS                                                    \
@@ -37,79 +37,79 @@ static void spawn(const char *cmd) {
 	waitpid(pid, NULL, 0);
 }
 
-static void reload_config(struct sweets_server *server) {
+static void reload_config(struct sweets_compositor *compositor) {
 	struct sweets_config *fresh = sweets_config_load(NULL);
 	if (fresh == NULL) {
 		wlr_log(WLR_ERROR, "config reload failed; keeping current");
 		return;
 	}
-	sweets_config_destroy(server->config);
-	server->config = fresh;
-	sweets_layout_arrange(server);
+	sweets_config_destroy(compositor->config);
+	compositor->config = fresh;
+	sweets_layout_arrange(compositor);
 	wlr_log(WLR_INFO, "config reloaded");
 }
 
-static void run_action(
-	struct sweets_server *server, const struct sweets_keybinding *binding) {
+static void run_action(struct sweets_compositor *compositor,
+	const struct sweets_keybinding *binding) {
 	switch (binding->action) {
 	case SWEETS_ACTION_SPAWN:
 		spawn(binding->spawn_command);
 		break;
 	case SWEETS_ACTION_CLOSE:
-		sweets_view_close(sweets_view_focused(server));
+		sweets_view_close(sweets_view_focused(compositor));
 		break;
 	case SWEETS_ACTION_QUIT:
-		wl_display_terminate(server->wl_display);
+		wl_display_terminate(compositor->wl_display);
 		break;
 	case SWEETS_ACTION_RELOAD:
-		reload_config(server);
+		reload_config(compositor);
 		break;
 	case SWEETS_ACTION_FOCUS_NEXT:
-		sweets_view_cycle_focus(server, +1);
+		sweets_view_cycle_focus(compositor, +1);
 		break;
 	case SWEETS_ACTION_FOCUS_PREV:
-		sweets_view_cycle_focus(server, -1);
+		sweets_view_cycle_focus(compositor, -1);
 		break;
 	case SWEETS_ACTION_FOCUS_LEFT:
-		sweets_view_focus_direction(server, -1, 0);
+		sweets_view_focus_direction(compositor, -1, 0);
 		break;
 	case SWEETS_ACTION_FOCUS_RIGHT:
-		sweets_view_focus_direction(server, +1, 0);
+		sweets_view_focus_direction(compositor, +1, 0);
 		break;
 	case SWEETS_ACTION_FOCUS_UP:
-		sweets_view_focus_direction(server, 0, -1);
+		sweets_view_focus_direction(compositor, 0, -1);
 		break;
 	case SWEETS_ACTION_FOCUS_DOWN:
-		sweets_view_focus_direction(server, 0, +1);
+		sweets_view_focus_direction(compositor, 0, +1);
 		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
-		struct sweets_view *view = sweets_view_focused(server);
+		struct sweets_view *view = sweets_view_focused(compositor);
 		if (view != NULL) {
 			sweets_view_toggle_floating(view);
 		}
 		break;
 	}
 	case SWEETS_ACTION_WORKSPACE_SWITCH:
-		sweets_workspace_switch(
-			server, sweets_output_current(server), binding->arg);
+		sweets_workspace_switch(compositor,
+			sweets_output_current(compositor), binding->arg);
 		break;
 	case SWEETS_ACTION_WORKSPACE_MOVE:
-		sweets_workspace_move_view(
-			server, sweets_view_focused(server), binding->arg);
+		sweets_workspace_move_view(compositor,
+			sweets_view_focused(compositor), binding->arg);
 		break;
 	case SWEETS_ACTION_NONE:
 		break;
 	}
 }
 
-bool sweets_keybinding_dispatch(
-	struct sweets_server *server, xkb_keysym_t sym, uint32_t modifiers) {
+bool sweets_keybinding_dispatch(struct sweets_compositor *compositor,
+	xkb_keysym_t sym, uint32_t modifiers) {
 	uint32_t mods = modifiers & SWEETS_BINDING_MODS;
-	struct sweets_config *config = server->config;
+	struct sweets_config *config = compositor->config;
 	for (size_t i = 0; i < config->binding_count; i++) {
 		struct sweets_keybinding *binding = &config->bindings[i];
 		if (binding->keysym == sym && binding->modifiers == mods) {
-			run_action(server, binding);
+			run_action(compositor, binding);
 			return true;
 		}
 	}

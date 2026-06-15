@@ -3,19 +3,19 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
-#include "sweets/border.h"
-#include "sweets/close.h"
-#include "sweets/config.h"
-#include "sweets/gaps.h"
-#include "sweets/grab.h"
-#include "sweets/input.h"
-#include "sweets/layout.h"
-#include "sweets/output.h"
-#include "sweets/resize_transaction.h"
-#include "sweets/server.h"
-#include "sweets/trace.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "diagnostics/trace.h"
+#include "input/grab.h"
+#include "input/input.h"
+#include "layout/gaps.h"
+#include "layout/layout.h"
+#include "output.h"
+#include "scene/border.h"
+#include "shell/close.h"
+#include "shell/resize_transaction.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
 static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	int content_w, int content_h, bool update_size, bool reveal) {
@@ -36,9 +36,9 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	};
 	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 
-	if (!sweets_close_snapshots_active(view->server, view->workspace)) {
+	if (!sweets_close_snapshots_active(view->compositor, view->workspace)) {
 		sweets_border_set_focused(
-			view, sweets_view_focused(view->server) == view);
+			view, sweets_view_focused(view->compositor) == view);
 	}
 
 	if (reveal && !view->revealed) {
@@ -57,9 +57,9 @@ void sweets_layout_stage_geometry(
 	apply_scene_geometry(view, x, y, content_w, content_h, false, false);
 }
 
-static void apply_geometry(struct sweets_server *server,
+static void apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
-	int border = server->config->border_width;
+	int border = compositor->config->border_width;
 	int min = 2 * border + 1;
 	if (geo.width < min) {
 		geo.width = min;
@@ -91,7 +91,8 @@ static void apply_geometry(struct sweets_server *server,
 	}
 	view->staged_dirty = false;
 
-	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE && !view->floating) {
+	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
+		!view->floating) {
 		sweets_resize_transaction_stage(
 			view, geo.x, geo.y, content_w, content_h);
 		return;
@@ -128,7 +129,7 @@ static void apply_geometry(struct sweets_server *server,
 }
 
 static void arrange_output(
-	struct sweets_server *server, struct sweets_output *output) {
+	struct sweets_compositor *compositor, struct sweets_output *output) {
 	// Tile inside the area left by exclusive layer surfaces
 	struct wlr_box area = output->usable_area;
 	if (area.width <= 0 || area.height <= 0) {
@@ -155,7 +156,7 @@ static void arrange_output(
 
 	int stack_count = count - 1;
 	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(server->config, (size_t)count);
+		sweets_gaps_resolve(compositor->config, (size_t)count);
 	int master_w =
 		stack_count == 0
 			? area.width - 2 * gaps.outer
@@ -202,18 +203,18 @@ static void arrange_output(
 			}
 			stack_y += geo.height + gaps.inner;
 		}
-		apply_geometry(server, view, geo, defer_visible);
+		apply_geometry(compositor, view, geo, defer_visible);
 		index++;
 	}
-	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE) {
-		sweets_resize_transaction_commit(
-			server, &output->workspaces[output->active_workspace]);
+	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
+		sweets_resize_transaction_commit(compositor,
+			&output->workspaces[output->active_workspace]);
 	}
 }
 
-void sweets_layout_arrange(struct sweets_server *server) {
+void sweets_layout_arrange(struct sweets_compositor *compositor) {
 	struct sweets_output *output;
-	wl_list_for_each (output, &server->outputs, link) {
-		arrange_output(server, output);
+	wl_list_for_each (output, &compositor->outputs, link) {
+		arrange_output(compositor, output);
 	}
 }

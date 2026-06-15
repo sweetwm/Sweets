@@ -23,7 +23,7 @@ Checks: >
   -misc-no-recursion,
   -misc-unused-parameters
 WarningsAsErrors: ''
-HeaderFilterRegex: '^(src|include)/'
+HeaderFilterRegex: '^src/'
 FormatStyle: file
 CheckOptions:
   readability-braces-around-statements.ShortStatementLines: '1'

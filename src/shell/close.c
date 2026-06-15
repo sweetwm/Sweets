@@ -4,22 +4,22 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "sweets/border.h"
-#include "sweets/close.h"
-#include "sweets/output.h"
-#include "sweets/resize_transaction.h"
-#include "sweets/scene_snapshot.h"
-#include "sweets/server.h"
-#include "sweets/trace.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "diagnostics/trace.h"
+#include "output.h"
+#include "scene/border.h"
+#include "scene/snapshot.h"
+#include "shell/close.h"
+#include "shell/resize_transaction.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
 #define SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS 250
 #define SWEETS_CLOSE_SETTLE_TIMEOUT_MS 180
 
 struct close_snapshot {
 	struct wl_list link;
-	struct sweets_server *server;
+	struct sweets_compositor *compositor;
 	struct sweets_workspace *workspace;
 	struct wlr_scene_tree *tree;
 	struct wl_event_source *timer;
@@ -42,7 +42,7 @@ static void sync_workspace_focus_borders(struct sweets_workspace *workspace) {
 	}
 
 	struct sweets_view *focused =
-		sweets_view_focused(workspace->output->server);
+		sweets_view_focused(workspace->output->compositor);
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (!view->revealed) {
@@ -89,13 +89,13 @@ void sweets_view_close(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	if (view->workspace == view->server->resize_workspace) {
-		sweets_resize_transaction_cancel(view->server);
+	if (view->workspace == view->compositor->resize_workspace) {
+		sweets_resize_transaction_cancel(view->compositor);
 	}
 	if (!view->close_requested && view->revealed &&
 		view->close_snapshot == NULL) {
 		view->close_snapshot = sweets_scene_snapshot(
-			&view->scene_tree->node, view->server->normal_tree);
+			&view->scene_tree->node, view->compositor->normal_tree);
 		if (view->close_snapshot != NULL) {
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
@@ -104,7 +104,7 @@ void sweets_view_close(struct sweets_view *view) {
 			if (view->close_snapshot_timer == NULL) {
 				view->close_snapshot_timer =
 					wl_event_loop_add_timer(
-						view->server->event_loop,
+						view->compositor->event_loop,
 						handle_close_snapshot_timeout,
 						view);
 			}
@@ -157,13 +157,13 @@ void sweets_close_snapshot_detach(
 		view->close_snapshot_timer = NULL;
 	}
 
-	snapshot->server = view->server;
+	snapshot->compositor = view->compositor;
 	snapshot->workspace = workspace;
 	snapshot->tree = view->close_snapshot;
 	view->close_snapshot = NULL;
-	wl_list_insert(&view->server->close_snapshots, &snapshot->link);
+	wl_list_insert(&view->compositor->close_snapshots, &snapshot->link);
 
-	snapshot->timer = wl_event_loop_add_timer(view->server->event_loop,
+	snapshot->timer = wl_event_loop_add_timer(view->compositor->event_loop,
 		handle_detached_snapshot_timeout, snapshot);
 	if (snapshot->timer == NULL) {
 		wlr_log(WLR_ERROR, "failed to create detached close snapshot "
@@ -177,14 +177,15 @@ void sweets_close_snapshot_detach(
 		(void *)snapshot, (void *)workspace);
 }
 
-void sweets_close_snapshots_maybe_finish(
-	struct sweets_server *server, struct sweets_workspace *workspace) {
-	if (server == NULL || workspace_has_pending_layout(workspace)) {
+void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	if (compositor == NULL || workspace_has_pending_layout(workspace)) {
 		return;
 	}
 
 	struct close_snapshot *snapshot, *tmp;
-	wl_list_for_each_safe (snapshot, tmp, &server->close_snapshots, link) {
+	wl_list_for_each_safe (
+		snapshot, tmp, &compositor->close_snapshots, link) {
 		if (snapshot->workspace != workspace) {
 			continue;
 		}
@@ -194,14 +195,14 @@ void sweets_close_snapshots_maybe_finish(
 	}
 }
 
-bool sweets_close_snapshots_active(
-	struct sweets_server *server, struct sweets_workspace *workspace) {
-	if (server == NULL || workspace == NULL) {
+bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	if (compositor == NULL || workspace == NULL) {
 		return false;
 	}
 
 	struct close_snapshot *snapshot;
-	wl_list_for_each (snapshot, &server->close_snapshots, link) {
+	wl_list_for_each (snapshot, &compositor->close_snapshots, link) {
 		if (snapshot->workspace == workspace) {
 			return true;
 		}
@@ -209,12 +210,13 @@ bool sweets_close_snapshots_active(
 	return false;
 }
 
-void sweets_close_snapshots_destroy_all(struct sweets_server *server) {
-	if (server == NULL) {
+void sweets_close_snapshots_destroy_all(struct sweets_compositor *compositor) {
+	if (compositor == NULL) {
 		return;
 	}
 	struct close_snapshot *snapshot, *tmp;
-	wl_list_for_each_safe (snapshot, tmp, &server->close_snapshots, link) {
+	wl_list_for_each_safe (
+		snapshot, tmp, &compositor->close_snapshots, link) {
 		destroy_detached_snapshot(snapshot);
 	}
 }

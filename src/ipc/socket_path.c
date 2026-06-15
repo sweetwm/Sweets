@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <sys/un.h>
 
-#include "sweets/ipc_socket.h"
+#include "ipc/socket_path.h"
 
 bool sweets_ipc_socket_path(char *buf, size_t len, const char *display) {
 	const char *runtime = getenv("XDG_RUNTIME_DIR");

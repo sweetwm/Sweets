@@ -7,11 +7,11 @@
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 
-#include "sweets/config.h"
-#include "sweets/grab.h"
-#include "sweets/input.h"
-#include "sweets/server.h"
-#include "sweets/view.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "input/grab.h"
+#include "input/input.h"
+#include "shell/view.h"
 
 #define SWEETS_XCURSOR_SIZE 24
 
@@ -19,8 +19,8 @@
 static void process_cursor_motion(struct sweets_seat *seat, uint32_t time) {
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
-	sweets_view_at(seat->server, seat->cursor->x, seat->cursor->y, &surface,
-		&sx, &sy);
+	sweets_view_at(seat->compositor, seat->cursor->x, seat->cursor->y,
+		&surface, &sx, &sy);
 	if (surface == NULL) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
@@ -60,7 +60,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_button);
 	struct wlr_pointer_button_event *event = data;
-	struct sweets_server *server = seat->server;
+	struct sweets_compositor *compositor = seat->compositor;
 
 	// Release ends an interactive grab; consume it so the client never
 	// sees the release of a drag it did not start
@@ -78,10 +78,10 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		double sx, sy;
 		struct wlr_surface *surface = NULL;
-		struct sweets_view *view = sweets_view_at(server,
+		struct sweets_view *view = sweets_view_at(compositor,
 			seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
 
-		uint32_t mod = server->config->mod_key;
+		uint32_t mod = compositor->config->mod_key;
 		struct wlr_keyboard *keyboard =
 			wlr_seat_get_keyboard(seat->wlr_seat);
 		uint32_t mods =
@@ -129,7 +129,7 @@ bool sweets_cursor_init(struct sweets_seat *seat) {
 		return false;
 	}
 	wlr_cursor_attach_output_layout(
-		seat->cursor, seat->server->output_layout);
+		seat->cursor, seat->compositor->output_layout);
 
 	seat->xcursor_manager =
 		wlr_xcursor_manager_create(NULL, SWEETS_XCURSOR_SIZE);

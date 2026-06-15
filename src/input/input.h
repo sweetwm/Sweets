@@ -4,14 +4,14 @@
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
-#include "sweets/grab.h"
+#include "input/grab.h"
 
-struct sweets_server;
+struct sweets_compositor;
 struct wlr_input_device;
 
 // The seat aggregates all input for one logical user
 struct sweets_seat {
-	struct sweets_server *server;
+	struct sweets_compositor *compositor;
 	struct wlr_seat *wlr_seat;
 
 	struct wlr_cursor *cursor;
@@ -44,7 +44,7 @@ struct sweets_keyboard {
 };
 
 // Create the seat: wlr_seat, cursor, xcursor theme, and the new_input listener
-struct sweets_seat *sweets_seat_create(struct sweets_server *server);
+struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor);
 
 // Tear down the seat and all attached keyboards
 void sweets_seat_destroy(struct sweets_seat *seat);

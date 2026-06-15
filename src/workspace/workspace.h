@@ -6,7 +6,7 @@
 // Workspaces 1..10, bound to MOD+1..9 and MOD+0 (workspace 10).
 #define SWEETS_WORKSPACE_COUNT 10
 
-struct sweets_server;
+struct sweets_compositor;
 struct sweets_output;
 struct sweets_view;
 
@@ -19,18 +19,19 @@ struct sweets_workspace {
 void sweets_workspace_init(struct sweets_output *output);
 
 // The active output: under the cursor, else the first. NULL if none exist
-struct sweets_output *sweets_output_current(struct sweets_server *server);
+struct sweets_output *sweets_output_current(
+	struct sweets_compositor *compositor);
 
 // Place a freshly mapped view on the current output's active workspace
 void sweets_view_assign_workspace(
-	struct sweets_server *server, struct sweets_view *view);
+	struct sweets_compositor *compositor, struct sweets_view *view);
 
 // Show workspace `index` on `output`, hiding the previous one and moving focus
-void sweets_workspace_switch(
-	struct sweets_server *server, struct sweets_output *output, int index);
+void sweets_workspace_switch(struct sweets_compositor *compositor,
+	struct sweets_output *output, int index);
 
 // Move `view` to workspace `index` on its own output
-void sweets_workspace_move_view(
-	struct sweets_server *server, struct sweets_view *view, int index);
+void sweets_workspace_move_view(struct sweets_compositor *compositor,
+	struct sweets_view *view, int index);
 
 #endif

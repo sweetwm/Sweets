@@ -4,13 +4,13 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 
-#include "sweets/grab.h"
-#include "sweets/input.h"
-#include "sweets/layout.h"
-#include "sweets/resize.h"
-#include "sweets/resize_transaction.h"
-#include "sweets/server.h"
-#include "sweets/view.h"
+#include "compositor.h"
+#include "input/grab.h"
+#include "input/input.h"
+#include "layout/layout.h"
+#include "layout/resize.h"
+#include "shell/resize_transaction.h"
+#include "shell/view.h"
 
 #define SWEETS_MIN_WINDOW_SIZE 32
 
@@ -123,7 +123,7 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			&view->scene_tree->node, box.x, box.y);
 		wlr_xdg_toplevel_set_size(
 			view->xdg_toplevel, box.width, box.height);
-	} else if (seat->server->resize_workspace != view->workspace) {
+	} else if (seat->compositor->resize_workspace != view->workspace) {
 		// A lifecycle change cancelled the transaction; consume until
 		// release.
 		return true;
@@ -166,7 +166,7 @@ void sweets_grab_cancel_view(
 	struct sweets_seat *seat, struct sweets_view *view) {
 	if (seat->grab.view == view) {
 		if (seat->grab.mode == SWEETS_GRAB_RESIZE) {
-			sweets_resize_transaction_cancel(seat->server);
+			sweets_resize_transaction_cancel(seat->compositor);
 		}
 		sweets_grab_end(seat);
 	}

@@ -4,9 +4,9 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "sweets/server.h"
-#include "sweets/shell.h"
-#include "sweets/view.h"
+#include "compositor.h"
+#include "shell/view.h"
+#include "shell/xdg_shell.h"
 
 #define SWEETS_XDG_SHELL_VERSION 6
 
@@ -31,10 +31,10 @@ static void popup_handle_destroy(struct wl_listener *listener, void *data) {
 }
 
 static void handle_new_toplevel(struct wl_listener *listener, void *data) {
-	struct sweets_server *server =
-		wl_container_of(listener, server, new_xdg_toplevel);
+	struct sweets_compositor *compositor =
+		wl_container_of(listener, compositor, new_xdg_toplevel);
 	struct wlr_xdg_toplevel *xdg_toplevel = data;
-	sweets_view_create(server, xdg_toplevel);
+	sweets_view_create(compositor, xdg_toplevel);
 }
 
 static void handle_new_popup(struct wl_listener *listener, void *data) {
@@ -68,27 +68,27 @@ static void handle_new_popup(struct wl_listener *listener, void *data) {
 	wl_signal_add(&xdg_popup->events.destroy, &popup->destroy);
 }
 
-bool sweets_xdg_shell_init(struct sweets_server *server) {
-	server->xdg_shell = wlr_xdg_shell_create(
-		server->wl_display, SWEETS_XDG_SHELL_VERSION);
-	if (server->xdg_shell == NULL) {
+bool sweets_xdg_shell_init(struct sweets_compositor *compositor) {
+	compositor->xdg_shell = wlr_xdg_shell_create(
+		compositor->wl_display, SWEETS_XDG_SHELL_VERSION);
+	if (compositor->xdg_shell == NULL) {
 		wlr_log(WLR_ERROR, "failed to create xdg_shell");
 		return false;
 	}
 
-	server->new_xdg_toplevel.notify = handle_new_toplevel;
-	wl_signal_add(&server->xdg_shell->events.new_toplevel,
-		&server->new_xdg_toplevel);
-	server->new_xdg_popup.notify = handle_new_popup;
-	wl_signal_add(
-		&server->xdg_shell->events.new_popup, &server->new_xdg_popup);
+	compositor->new_xdg_toplevel.notify = handle_new_toplevel;
+	wl_signal_add(&compositor->xdg_shell->events.new_toplevel,
+		&compositor->new_xdg_toplevel);
+	compositor->new_xdg_popup.notify = handle_new_popup;
+	wl_signal_add(&compositor->xdg_shell->events.new_popup,
+		&compositor->new_xdg_popup);
 	return true;
 }
 
-void sweets_xdg_shell_finish(struct sweets_server *server) {
-	if (server->xdg_shell == NULL) {
+void sweets_xdg_shell_finish(struct sweets_compositor *compositor) {
+	if (compositor->xdg_shell == NULL) {
 		return;
 	}
-	wl_list_remove(&server->new_xdg_toplevel.link);
-	wl_list_remove(&server->new_xdg_popup.link);
+	wl_list_remove(&compositor->new_xdg_toplevel.link);
+	wl_list_remove(&compositor->new_xdg_popup.link);
 }

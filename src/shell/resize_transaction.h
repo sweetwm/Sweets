@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-struct sweets_server;
+struct sweets_compositor;
 struct sweets_view;
 struct sweets_workspace;
 
@@ -14,14 +14,14 @@ void sweets_resize_transaction_end(struct sweets_view *view);
 // Queue the latest tiled slot, then send one coalesced configure round.
 void sweets_resize_transaction_stage(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);
-void sweets_resize_transaction_commit(
-	struct sweets_server *server, struct sweets_workspace *workspace);
+void sweets_resize_transaction_commit(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace);
 
 // Consume commits that belong to the current tiled resize round.
 bool sweets_resize_transaction_handle_commit(struct sweets_view *view);
 
 // Abort retained resize state before workspace/output/view teardown.
-void sweets_resize_transaction_cancel(struct sweets_server *server);
-void sweets_resize_transaction_destroy(struct sweets_server *server);
+void sweets_resize_transaction_cancel(struct sweets_compositor *compositor);
+void sweets_resize_transaction_destroy(struct sweets_compositor *compositor);
 
 #endif

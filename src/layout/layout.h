@@ -3,11 +3,11 @@
 
 #include <stdint.h>
 
-struct sweets_server;
+struct sweets_compositor;
 struct sweets_view;
 
 // Re-tile all non-floating views on every output
-void sweets_layout_arrange(struct sweets_server *server);
+void sweets_layout_arrange(struct sweets_compositor *compositor);
 
 void sweets_layout_commit_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);

@@ -1,9 +1,9 @@
 #include <wlr/types/wlr_scene.h>
 
-#include "sweets/border.h"
-#include "sweets/config.h"
-#include "sweets/server.h"
-#include "sweets/view.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "scene/border.h"
+#include "shell/view.h"
 
 enum {
 	BORDER_TOP,
@@ -13,18 +13,18 @@ enum {
 };
 
 void sweets_border_create(struct sweets_view *view) {
-	const float *color = view->server->config->border_unfocused;
+	const float *color = view->compositor->config->border_unfocused;
 	for (int i = 0; i < 4; i++) {
 		view->border[i] =
 			wlr_scene_rect_create(view->scene_tree, 0, 0, color);
 	}
-	int width = view->server->config->border_width;
+	int width = view->compositor->config->border_width;
 	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
 }
 
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h) {
-	int width = view->server->config->border_width;
+	int width = view->compositor->config->border_width;
 
 	bool enabled = width > 0;
 	for (int i = 0; i < 4; i++) {
@@ -57,8 +57,9 @@ void sweets_border_set_content(
 }
 
 void sweets_border_set_focused(struct sweets_view *view, bool focused) {
-	const float *color = focused ? view->server->config->border_focused
-				     : view->server->config->border_unfocused;
+	const float *color =
+		focused ? view->compositor->config->border_focused
+			: view->compositor->config->border_unfocused;
 	for (int i = 0; i < 4; i++) {
 		wlr_scene_rect_set_color(view->border[i], color);
 	}

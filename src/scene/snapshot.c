@@ -1,4 +1,4 @@
-#include "sweets/scene_snapshot.h"
+#include "scene/snapshot.h"
 
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>

@@ -2,7 +2,7 @@
 #include <strings.h>
 #include <wlr/types/wlr_keyboard.h>
 
-#include "sweets/config_binding.h"
+#include "config/binding.h"
 
 uint32_t sweets_modifier_from_name(const char *name) {
 	if (strcasecmp(name, "shift") == 0) {

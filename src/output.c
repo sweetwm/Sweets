@@ -1,4 +1,4 @@
-#include "sweets/output.h"
+#include "output.h"
 
 #include <stdlib.h>
 #include <time.h>
@@ -8,16 +8,16 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "sweets/config.h"
-#include "sweets/layer_shell.h"
-#include "sweets/layout.h"
-#include "sweets/log.h"
-#include "sweets/resize_transaction.h"
-#include "sweets/server.h"
-#include "sweets/timing.h"
-#include "sweets/trace.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "diagnostics/log.h"
+#include "diagnostics/timing.h"
+#include "diagnostics/trace.h"
+#include "layout/layout.h"
+#include "shell/layer_shell.h"
+#include "shell/resize_transaction.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
 static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
@@ -31,10 +31,11 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	sweets_trace_reveal("output=%s frame-done", output->wlr_output->name);
 
 	// Startup time-to-first-frame
-	if (!output->server->first_frame_logged) {
-		output->server->first_frame_logged = true;
+	if (!output->compositor->first_frame_logged) {
+		output->compositor->first_frame_logged = true;
 		wlr_log(WLR_INFO, "first frame in %.1f ms",
-			sweets_timer_elapsed_ms(&output->server->start_time));
+			sweets_timer_elapsed_ms(
+				&output->compositor->start_time));
 	}
 }
 
@@ -48,10 +49,10 @@ static void output_handle_request_state(
 
 // Move this output's views to another output, or detach them if it was the last
 static void migrate_views(struct sweets_output *output) {
-	struct sweets_server *server = output->server;
+	struct sweets_compositor *compositor = output->compositor;
 	struct sweets_output *target = NULL;
 	struct sweets_output *candidate;
-	wl_list_for_each (candidate, &server->outputs, link) {
+	wl_list_for_each (candidate, &compositor->outputs, link) {
 		if (candidate != output) {
 			target = candidate;
 			break;
@@ -84,11 +85,11 @@ static void migrate_views(struct sweets_output *output) {
 static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_output *output =
 		wl_container_of(listener, output, destroy);
-	struct sweets_server *server = output->server;
+	struct sweets_compositor *compositor = output->compositor;
 
-	if (server->resize_workspace != NULL &&
-		server->resize_workspace->output == output) {
-		sweets_resize_transaction_cancel(server);
+	if (compositor->resize_workspace != NULL &&
+		compositor->resize_workspace->output == output) {
+		sweets_resize_transaction_cancel(compositor);
 	}
 
 	// Close layer surfaces while the output is still valid
@@ -102,17 +103,17 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	// Re-home views only after this output left the list
 	migrate_views(output);
 	free(output);
-	sweets_layout_arrange(server);
+	sweets_layout_arrange(compositor);
 }
 
 static void server_handle_new_output(struct wl_listener *listener, void *data) {
-	struct sweets_server *server =
-		wl_container_of(listener, server, new_output);
+	struct sweets_compositor *compositor =
+		wl_container_of(listener, compositor, new_output);
 	struct wlr_output *wlr_output = data;
 
 	// Bind to our renderer/allocator so the output can be committed
 	if (!wlr_output_init_render(
-		    wlr_output, server->allocator, server->renderer)) {
+		    wlr_output, compositor->allocator, compositor->renderer)) {
 		wlr_log(WLR_ERROR, "failed to init render for output %s",
 			wlr_output->name);
 		return;
@@ -144,9 +145,9 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 			wlr_output->name);
 		return;
 	}
-	output->server = server;
+	output->compositor = compositor;
 	output->wlr_output = wlr_output;
-	output->master_percent = server->config->master_percent;
+	output->master_percent = compositor->config->master_percent;
 	sweets_workspace_init(output);
 	wl_list_init(&output->layer_surfaces);
 
@@ -158,15 +159,16 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	output->destroy.notify = output_handle_destroy;
 	wl_signal_add(&wlr_output->events.destroy, &output->destroy);
 
-	wl_list_insert(&server->outputs, &output->link);
+	wl_list_insert(&compositor->outputs, &output->link);
 
 	// Add to the layout and bind a scene output so the scene drives frames
 	struct wlr_output_layout_output *layout_output =
-		wlr_output_layout_add_auto(server->output_layout, wlr_output);
+		wlr_output_layout_add_auto(
+			compositor->output_layout, wlr_output);
 	output->scene_output =
-		wlr_scene_output_create(server->scene, wlr_output);
+		wlr_scene_output_create(compositor->scene, wlr_output);
 	if (layout_output != NULL && output->scene_output != NULL) {
-		wlr_scene_output_layout_add_output(server->scene_layout,
+		wlr_scene_output_layout_add_output(compositor->scene_layout,
 			layout_output, output->scene_output);
 	}
 
@@ -176,8 +178,9 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);
 }
 
-void sweets_output_init(struct sweets_server *server) {
-	wl_list_init(&server->outputs);
-	server->new_output.notify = server_handle_new_output;
-	wl_signal_add(&server->backend->events.new_output, &server->new_output);
+void sweets_output_init(struct sweets_compositor *compositor) {
+	wl_list_init(&compositor->outputs);
+	compositor->new_output.notify = server_handle_new_output;
+	wl_signal_add(&compositor->backend->events.new_output,
+		&compositor->new_output);
 }

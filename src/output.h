@@ -4,14 +4,14 @@
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 
-#include "sweets/workspace.h"
+#include "workspace/workspace.h"
 
-struct sweets_server;
+struct sweets_compositor;
 
 // A connected output (monitor). Owns its workspaces; only the active is shown
 struct sweets_output {
-	struct wl_list link; // sweets_server.outputs
-	struct sweets_server *server;
+	struct wl_list link; // sweets_compositor.outputs
+	struct sweets_compositor *compositor;
 	struct wlr_output *wlr_output;
 	struct wlr_scene_output *scene_output;
 
@@ -28,6 +28,6 @@ struct sweets_output {
 };
 
 // Initialize the output list and start listening for new outputs
-void sweets_output_init(struct sweets_server *server);
+void sweets_output_init(struct sweets_compositor *compositor);
 
 #endif

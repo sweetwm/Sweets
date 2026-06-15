@@ -5,10 +5,10 @@
 #include <stdint.h>
 #include <xkbcommon/xkbcommon.h>
 
-struct sweets_server;
+struct sweets_compositor;
 
 // Run the action bound to this keysym+modifiers. True if a binding consumed it
-bool sweets_keybinding_dispatch(
-	struct sweets_server *server, xkb_keysym_t sym, uint32_t modifiers);
+bool sweets_keybinding_dispatch(struct sweets_compositor *compositor,
+	xkb_keysym_t sym, uint32_t modifiers);
 
 #endif

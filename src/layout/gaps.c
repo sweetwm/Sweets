@@ -1,5 +1,5 @@
-#include "sweets/gaps.h"
-#include "sweets/config.h"
+#include "layout/gaps.h"
+#include "config/config.h"
 
 struct sweets_resolved_gaps sweets_gaps_resolve(
 	const struct sweets_config *config, size_t tiled_count) {

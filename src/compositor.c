@@ -1,0 +1,214 @@
+#include "compositor.h"
+
+#include <signal.h>
+#include <stdlib.h>
+#include <wlr/backend.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/util/log.h>
+
+#include "config/config.h"
+#include "diagnostics/timing.h"
+#include "input/input.h"
+#include "ipc/ipc.h"
+#include "output.h"
+#include "shell/close.h"
+#include "shell/decoration.h"
+#include "shell/layer_shell.h"
+#include "shell/resize_transaction.h"
+#include "shell/xdg_shell.h"
+
+// wl_compositor global version advertised to clients
+#define SWEETS_WLR_COMPOSITOR_VERSION 6
+
+static int handle_terminate(int signal, void *data) {
+	struct wl_display *wl_display = data;
+	wlr_log(WLR_INFO, "caught signal %d, terminating", signal);
+	wl_display_terminate(wl_display);
+	return 0;
+}
+
+bool sweets_compositor_init(struct sweets_compositor *compositor) {
+	compositor->wl_display = wl_display_create();
+	if (!compositor->wl_display) {
+		wlr_log(WLR_ERROR, "failed to create wl_display");
+		return false;
+	}
+	compositor->event_loop =
+		wl_display_get_event_loop(compositor->wl_display);
+	wl_list_init(&compositor->close_snapshots);
+
+	// Load config first; a missing or broken file falls back to defaults
+	compositor->config = sweets_config_load(NULL);
+	if (compositor->config == NULL) {
+		compositor->config = sweets_config_default();
+	}
+	if (compositor->config == NULL) {
+		wlr_log(WLR_ERROR, "failed to build config");
+		return false;
+	}
+
+	compositor->backend =
+		wlr_backend_autocreate(compositor->event_loop, NULL);
+	if (!compositor->backend) {
+		wlr_log(WLR_ERROR, "failed to create backend");
+		return false;
+	}
+
+	// Register for outputs
+	sweets_output_init(compositor);
+
+	compositor->renderer = wlr_renderer_autocreate(compositor->backend);
+	if (!compositor->renderer) {
+		wlr_log(WLR_ERROR, "failed to create renderer");
+		return false;
+	}
+	if (!wlr_renderer_init_wl_display(
+		    compositor->renderer, compositor->wl_display)) {
+		wlr_log(WLR_ERROR, "failed to init renderer on wl_display");
+		return false;
+	}
+
+	compositor->allocator = wlr_allocator_autocreate(
+		compositor->backend, compositor->renderer);
+	if (!compositor->allocator) {
+		wlr_log(WLR_ERROR, "failed to create allocator");
+		return false;
+	}
+
+	// Core globals
+	compositor->wlr_compositor =
+		wlr_compositor_create(compositor->wl_display,
+			SWEETS_WLR_COMPOSITOR_VERSION, compositor->renderer);
+	compositor->subcompositor =
+		wlr_subcompositor_create(compositor->wl_display);
+	compositor->data_device_manager =
+		wlr_data_device_manager_create(compositor->wl_display);
+
+	compositor->output_layout =
+		wlr_output_layout_create(compositor->wl_display);
+	// xdg-output: lets bars enumerate output geometry
+	wlr_xdg_output_manager_v1_create(
+		compositor->wl_display, compositor->output_layout);
+
+	compositor->scene = wlr_scene_create();
+	compositor->scene_layout = wlr_scene_attach_output_layout(
+		compositor->scene, compositor->output_layout);
+
+	// Stacking order, low to high; layer_trees indices match
+	// zwlr_layer_shell_v1_layer (0=background..3=overlay)
+	compositor->layer_trees[0] =
+		wlr_scene_tree_create(&compositor->scene->tree);
+	compositor->layer_trees[1] =
+		wlr_scene_tree_create(&compositor->scene->tree);
+	compositor->normal_tree =
+		wlr_scene_tree_create(&compositor->scene->tree);
+	compositor->layer_trees[2] =
+		wlr_scene_tree_create(&compositor->scene->tree);
+	compositor->layer_trees[3] =
+		wlr_scene_tree_create(&compositor->scene->tree);
+
+	compositor->seat = sweets_seat_create(compositor);
+	if (compositor->seat == NULL) {
+		return false;
+	}
+
+	if (!sweets_xdg_shell_init(compositor)) {
+		return false;
+	}
+	if (!sweets_layer_shell_init(compositor)) {
+		return false;
+	}
+	if (!sweets_decoration_init(compositor)) {
+		return false;
+	}
+
+	compositor->sigint_source =
+		wl_event_loop_add_signal(compositor->event_loop, SIGINT,
+			handle_terminate, compositor->wl_display);
+	compositor->sigterm_source =
+		wl_event_loop_add_signal(compositor->event_loop, SIGTERM,
+			handle_terminate, compositor->wl_display);
+
+	wlr_log(WLR_INFO, "compositor initialized in %.1f ms",
+		sweets_timer_elapsed_ms(&compositor->start_time));
+	return true;
+}
+
+bool sweets_compositor_start(struct sweets_compositor *compositor) {
+	compositor->socket = wl_display_add_socket_auto(compositor->wl_display);
+	if (!compositor->socket) {
+		wlr_log(WLR_ERROR, "failed to open wayland socket");
+		return false;
+	}
+
+	if (!wlr_backend_start(compositor->backend)) {
+		wlr_log(WLR_ERROR, "failed to start backend");
+		return false;
+	}
+
+	setenv("WAYLAND_DISPLAY", compositor->socket, true);
+	wlr_log(WLR_INFO, "ready on WAYLAND_DISPLAY=%s in %.1f ms",
+		compositor->socket,
+		sweets_timer_elapsed_ms(&compositor->start_time));
+
+	// IPC is optional: a failure here must not stop the compositor
+	compositor->ipc = sweets_ipc_create(compositor);
+	return true;
+}
+
+void sweets_compositor_run(struct sweets_compositor *compositor) {
+	wl_display_run(compositor->wl_display);
+}
+
+void sweets_compositor_finish(struct sweets_compositor *compositor) {
+	if (!compositor->wl_display) {
+		return;
+	}
+
+	wl_display_destroy_clients(compositor->wl_display);
+
+	sweets_ipc_destroy(compositor->ipc);
+
+	// Clients are gone; no new surfaces can arrive
+	sweets_xdg_shell_finish(compositor);
+	sweets_layer_shell_finish(compositor);
+	sweets_decoration_finish(compositor);
+	sweets_resize_transaction_destroy(compositor);
+	sweets_close_snapshots_destroy_all(compositor);
+
+	// Tear down input before the backend destroys its devices
+	sweets_seat_destroy(compositor->seat);
+
+	if (compositor->sigint_source) {
+		wl_event_source_remove(compositor->sigint_source);
+	}
+	if (compositor->sigterm_source) {
+		wl_event_source_remove(compositor->sigterm_source);
+	}
+	if (compositor->scene) {
+		wlr_scene_node_destroy(&compositor->scene->tree.node);
+	}
+	if (compositor->allocator) {
+		wlr_allocator_destroy(compositor->allocator);
+	}
+	if (compositor->renderer) {
+		wlr_renderer_destroy(compositor->renderer);
+	}
+	if (compositor->backend) {
+		// Stop listening before destroy fans out output-destroy events
+		wl_list_remove(&compositor->new_output.link);
+		wlr_backend_destroy(compositor->backend);
+	}
+
+	// Frees remaining display-owned globals
+	wl_display_destroy(compositor->wl_display);
+
+	sweets_config_destroy(compositor->config);
+}

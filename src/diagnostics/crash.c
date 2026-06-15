@@ -1,4 +1,4 @@
-#include "sweets/crash.h"
+#include "diagnostics/crash.h"
 
 // Under ASan, compile the handler out entirely so it never overrides ASan's
 // (more useful) reports
@@ -15,7 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "sweets/log.h"
+#include "diagnostics/log.h"
 
 #define SWEETS_CRASH_FRAMES 64
 

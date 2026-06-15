@@ -4,33 +4,33 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "sweets/border.h"
-#include "sweets/close.h"
-#include "sweets/config.h"
-#include "sweets/grab.h"
-#include "sweets/input.h"
-#include "sweets/layout.h"
-#include "sweets/output.h"
-#include "sweets/resize_transaction.h"
-#include "sweets/server.h"
-#include "sweets/timing.h"
-#include "sweets/trace.h"
-#include "sweets/transaction.h"
-#include "sweets/view.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "config/config.h"
+#include "diagnostics/timing.h"
+#include "diagnostics/trace.h"
+#include "input/grab.h"
+#include "input/input.h"
+#include "layout/layout.h"
+#include "output.h"
+#include "scene/border.h"
+#include "shell/close.h"
+#include "shell/resize_transaction.h"
+#include "shell/transaction.h"
+#include "shell/view.h"
+#include "workspace/workspace.h"
 
 void sweets_view_focus(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	struct sweets_server *server = view->server;
-	struct wlr_seat *seat = server->seat->wlr_seat;
+	struct sweets_compositor *compositor = view->compositor;
+	struct wlr_seat *seat = compositor->seat->wlr_seat;
 	struct wlr_surface *surface = view->xdg_toplevel->base->surface;
 	struct wlr_surface *prev = seat->keyboard_state.focused_surface;
 	if (prev == surface) {
 		return;
 	}
-	struct sweets_view *prev_view = sweets_view_focused(server);
+	struct sweets_view *prev_view = sweets_view_focused(compositor);
 	if (prev != NULL) {
 		// Deactivate the previously focused toplevel
 		struct wlr_xdg_toplevel *prev_toplevel =
@@ -43,10 +43,10 @@ void sweets_view_focus(struct sweets_view *view) {
 	// Raise for stacking (floating overlap)
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
-	view->focus_stamp = ++server->focus_clock;
+	view->focus_stamp = ++compositor->focus_clock;
 
 	bool defer_border =
-		sweets_close_snapshots_active(server, view->workspace);
+		sweets_close_snapshots_active(compositor, view->workspace);
 	if (!defer_border && view->revealed && prev_view != NULL &&
 		prev_view != view) {
 		sweets_border_set_focused(prev_view, false);
@@ -64,10 +64,11 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 }
 
-struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
-	double ly, struct wlr_surface **surface, double *sx, double *sy) {
-	struct wlr_scene_node *node =
-		wlr_scene_node_at(&server->scene->tree.node, lx, ly, sx, sy);
+struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
+	double lx, double ly, struct wlr_surface **surface, double *sx,
+	double *sy) {
+	struct wlr_scene_node *node = wlr_scene_node_at(
+		&compositor->scene->tree.node, lx, ly, sx, sy);
 	if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER) {
 		return NULL;
 	}
@@ -88,15 +89,15 @@ struct sweets_view *sweets_view_at(struct sweets_server *server, double lx,
 	return tree != NULL ? tree->node.data : NULL;
 }
 
-struct sweets_view *sweets_view_focused(struct sweets_server *server) {
+struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 	struct wlr_surface *focused =
-		server->seat->wlr_seat->keyboard_state.focused_surface;
+		compositor->seat->wlr_seat->keyboard_state.focused_surface;
 	if (focused == NULL) {
 		return NULL;
 	}
 	// Only views on a visible (active) workspace can hold focus
 	struct sweets_output *output;
-	wl_list_for_each (output, &server->outputs, link) {
+	wl_list_for_each (output, &compositor->outputs, link) {
 		struct sweets_workspace *ws =
 			&output->workspaces[output->active_workspace];
 		struct sweets_view *view;
@@ -109,8 +110,8 @@ struct sweets_view *sweets_view_focused(struct sweets_server *server) {
 	return NULL;
 }
 
-void sweets_view_cycle_focus(struct sweets_server *server, int dir) {
-	struct sweets_output *output = sweets_output_current(server);
+void sweets_view_cycle_focus(struct sweets_compositor *compositor, int dir) {
+	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		return;
 	}
@@ -119,7 +120,7 @@ void sweets_view_cycle_focus(struct sweets_server *server, int dir) {
 	if (wl_list_empty(list)) {
 		return;
 	}
-	struct sweets_view *current = sweets_view_focused(server);
+	struct sweets_view *current = sweets_view_focused(compositor);
 	struct wl_list *target;
 	if (current == NULL || current->workspace->output != output) {
 		target = list->next;
@@ -142,7 +143,7 @@ static void view_center(struct sweets_view *view, int *cx, int *cy) {
 		w = geo.width;
 		h = geo.height;
 	} else {
-		int border = view->server->config->border_width;
+		int border = view->compositor->config->border_width;
 		w = view->tile_w + 2 * border;
 		h = view->tile_h + 2 * border;
 	}
@@ -150,14 +151,15 @@ static void view_center(struct sweets_view *view, int *cx, int *cy) {
 	*cy = view->scene_tree->node.y + h / 2;
 }
 
-void sweets_view_focus_direction(struct sweets_server *server, int dx, int dy) {
-	struct sweets_output *output = sweets_output_current(server);
+void sweets_view_focus_direction(
+	struct sweets_compositor *compositor, int dx, int dy) {
+	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		return;
 	}
 	struct sweets_workspace *ws =
 		&output->workspaces[output->active_workspace];
-	struct sweets_view *current = sweets_view_focused(server);
+	struct sweets_view *current = sweets_view_focused(compositor);
 
 	// No reference window: fall back to the front of this workspace
 	if (current == NULL) {
@@ -243,8 +245,8 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 	trace_view(view, "map");
 
 	if (view->workspace == NULL) {
-		sweets_view_assign_workspace(view->server, view);
-		sweets_layout_arrange(view->server);
+		sweets_view_assign_workspace(view->compositor, view);
+		sweets_layout_arrange(view->compositor);
 		sweets_view_focus(view);
 	}
 
@@ -269,7 +271,7 @@ static struct sweets_view *workspace_mru_view_except(
 
 static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
-	struct sweets_server *server = view->server;
+	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_workspace *workspace = view->workspace;
 	struct sweets_view *focus_target =
 		workspace != NULL ? workspace_mru_view_except(workspace, view)
@@ -277,10 +279,10 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	trace_view(view, "unmap");
 
 	// Stop an in-flight drag before the view leaves the layout.
-	if (view->workspace == server->resize_workspace) {
-		sweets_resize_transaction_cancel(server);
+	if (view->workspace == compositor->resize_workspace) {
+		sweets_resize_transaction_cancel(compositor);
 	}
-	sweets_grab_cancel_view(server->seat, view);
+	sweets_grab_cancel_view(compositor->seat, view);
 	sweets_close_snapshot_detach(view, workspace);
 
 	wl_list_remove(&view->link);
@@ -301,12 +303,12 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 			sweets_view_focus(focus_target);
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(
-				server->seat->wlr_seat);
+				compositor->seat->wlr_seat);
 		}
 	}
 
-	sweets_layout_arrange(server);
-	sweets_close_snapshots_maybe_finish(server, workspace);
+	sweets_layout_arrange(compositor);
+	sweets_close_snapshots_maybe_finish(compositor, workspace);
 }
 
 static void view_handle_commit(struct wl_listener *listener, void *data) {
@@ -315,11 +317,11 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	trace_view(view, "commit");
 
 	if (view->xdg_toplevel->base->initial_commit) {
-		if (view->server->resize_workspace != NULL) {
-			sweets_resize_transaction_cancel(view->server);
+		if (view->compositor->resize_workspace != NULL) {
+			sweets_resize_transaction_cancel(view->compositor);
 		}
-		sweets_view_assign_workspace(view->server, view);
-		sweets_layout_arrange(view->server);
+		sweets_view_assign_workspace(view->compositor, view);
+		sweets_layout_arrange(view->compositor);
 		sweets_view_focus(view);
 		return;
 	}
@@ -346,7 +348,7 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		}
 		sweets_transaction_apply_pending(view);
 		sweets_close_snapshots_maybe_finish(
-			view->server, view->workspace);
+			view->compositor, view->workspace);
 	} else if (view->tile_w > 0 && view->tile_h > 0) {
 		// Keep the border pinned to the (current) slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
@@ -356,7 +358,7 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 static void view_handle_request_move(struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, request_move);
-	sweets_grab_begin_move(view->server->seat, view);
+	sweets_grab_begin_move(view->compositor->seat, view);
 }
 
 static void view_handle_request_resize(
@@ -364,16 +366,16 @@ static void view_handle_request_resize(
 	struct sweets_view *view =
 		wl_container_of(listener, view, request_resize);
 	struct wlr_xdg_toplevel_resize_event *event = data;
-	sweets_grab_begin_resize(view->server->seat, view, event->edges);
+	sweets_grab_begin_resize(view->compositor->seat, view, event->edges);
 }
 
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
-	if (view->workspace == view->server->resize_workspace) {
-		sweets_resize_transaction_cancel(view->server);
+	if (view->workspace == view->compositor->resize_workspace) {
+		sweets_resize_transaction_cancel(view->compositor);
 	}
-	sweets_grab_cancel_view(view->server->seat, view);
+	sweets_grab_cancel_view(view->compositor->seat, view);
 
 	if (view->workspace != NULL) {
 		wl_list_remove(&view->link);
@@ -398,20 +400,20 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	free(view);
 }
 
-void sweets_view_create(
-	struct sweets_server *server, struct wlr_xdg_toplevel *xdg_toplevel) {
+void sweets_view_create(struct sweets_compositor *compositor,
+	struct wlr_xdg_toplevel *xdg_toplevel) {
 	struct sweets_view *view = calloc(1, sizeof(*view));
 	if (view == NULL) {
 		wlr_log(WLR_ERROR, "failed to allocate view");
 		return;
 	}
-	view->server = server;
+	view->compositor = compositor;
 	view->xdg_toplevel = xdg_toplevel;
 	view->stack_weight = 1.0;
 	sweets_timer_start(&view->created_at);
 	trace_view(view, "create");
 
-	view->scene_tree = wlr_scene_tree_create(server->normal_tree);
+	view->scene_tree = wlr_scene_tree_create(compositor->normal_tree);
 	view->scene_tree->node.data = view;
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);

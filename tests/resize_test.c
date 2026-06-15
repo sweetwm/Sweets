@@ -1,10 +1,11 @@
 #include <assert.h>
 #include <wlr/util/edges.h>
 
-#include "sweets/resize.h"
+#include "layout/resize.h"
 
 int main(void) {
-	struct wlr_box start = {.x = 100, .y = 100, .width = 200, .height = 150};
+	struct wlr_box start = {
+		.x = 100, .y = 100, .width = 200, .height = 150};
 
 	// Right/bottom edges grow with a positive delta; the origin is fixed.
 	struct wlr_box se = sweets_resize_box(

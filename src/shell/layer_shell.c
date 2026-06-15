@@ -5,16 +5,16 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
-#include "sweets/layer_shell.h"
-#include "sweets/layout.h"
-#include "sweets/output.h"
-#include "sweets/server.h"
-#include "sweets/workspace.h"
+#include "compositor.h"
+#include "layout/layout.h"
+#include "output.h"
+#include "shell/layer_shell.h"
+#include "workspace/workspace.h"
 
 // A layer-shell surface (panel, wallpaper, notification, launcher, ...)
 struct sweets_layer_surface {
 	struct wl_list link; // sweets_output.layer_surfaces
-	struct sweets_server *server;
+	struct sweets_compositor *compositor;
 	struct sweets_output *output;
 	struct wlr_layer_surface_v1 *layer_surface;
 	struct wlr_scene_layer_surface_v1 *scene;
@@ -27,9 +27,9 @@ struct sweets_layer_surface {
 };
 
 static struct sweets_output *output_from_wlr(
-	struct sweets_server *server, struct wlr_output *wlr_output) {
+	struct sweets_compositor *compositor, struct wlr_output *wlr_output) {
 	struct sweets_output *output;
-	wl_list_for_each (output, &server->outputs, link) {
+	wl_list_for_each (output, &compositor->outputs, link) {
 		if (output->wlr_output == wlr_output) {
 			return output;
 		}
@@ -40,7 +40,7 @@ static struct sweets_output *output_from_wlr(
 void sweets_layer_arrange(struct sweets_output *output) {
 	struct wlr_box full;
 	wlr_output_layout_get_box(
-		output->server->output_layout, output->wlr_output, &full);
+		output->compositor->output_layout, output->wlr_output, &full);
 	struct wlr_box usable = full;
 
 	struct sweets_layer_surface *surface;
@@ -65,7 +65,7 @@ void sweets_layer_arrange(struct sweets_output *output) {
 
 static void rearrange(struct sweets_layer_surface *surface) {
 	sweets_layer_arrange(surface->output);
-	sweets_layout_arrange(surface->server);
+	sweets_layout_arrange(surface->compositor);
 }
 
 static void layer_handle_map(struct wl_listener *listener, void *data) {
@@ -90,7 +90,7 @@ static void layer_handle_commit(struct wl_listener *listener, void *data) {
 	if (layer_surface->initial_commit) {
 		// First configure so the client can size and map itself
 		struct wlr_box full;
-		wlr_output_layout_get_box(surface->server->output_layout,
+		wlr_output_layout_get_box(surface->compositor->output_layout,
 			surface->output->wlr_output, &full);
 		struct wlr_box usable = surface->output->usable_area;
 		wlr_scene_layer_surface_v1_configure(
@@ -105,7 +105,7 @@ static void layer_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_layer_surface *surface =
 		wl_container_of(listener, surface, destroy);
 	struct sweets_output *output = surface->output;
-	struct sweets_server *server = surface->server;
+	struct sweets_compositor *compositor = surface->compositor;
 
 	wl_list_remove(&surface->map.link);
 	wl_list_remove(&surface->unmap.link);
@@ -115,19 +115,20 @@ static void layer_handle_destroy(struct wl_listener *listener, void *data) {
 	free(surface);
 
 	sweets_layer_arrange(output);
-	sweets_layout_arrange(server);
+	sweets_layout_arrange(compositor);
 }
 
 static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
-	struct sweets_server *server =
-		wl_container_of(listener, server, new_layer_surface);
+	struct sweets_compositor *compositor =
+		wl_container_of(listener, compositor, new_layer_surface);
 	struct wlr_layer_surface_v1 *layer_surface = data;
 	wlr_log(WLR_INFO, "new layer surface: namespace=%s layer=%d",
 		layer_surface->namespace, layer_surface->pending.layer);
 
 	// Clients may leave the output unset; place it on the current output
 	if (layer_surface->output == NULL) {
-		struct sweets_output *output = sweets_output_current(server);
+		struct sweets_output *output =
+			sweets_output_current(compositor);
 		if (output == NULL) {
 			wlr_log(WLR_ERROR,
 				"no output for layer surface; closing");
@@ -137,7 +138,7 @@ static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 		layer_surface->output = output->wlr_output;
 	}
 	struct sweets_output *output =
-		output_from_wlr(server, layer_surface->output);
+		output_from_wlr(compositor, layer_surface->output);
 	if (output == NULL) {
 		wlr_layer_surface_v1_destroy(layer_surface);
 		return;
@@ -148,11 +149,11 @@ static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 		wlr_layer_surface_v1_destroy(layer_surface);
 		return;
 	}
-	surface->server = server;
+	surface->compositor = compositor;
 	surface->output = output;
 	surface->layer_surface = layer_surface;
 	surface->scene = wlr_scene_layer_surface_v1_create(
-		server->layer_trees[layer_surface->pending.layer],
+		compositor->layer_trees[layer_surface->pending.layer],
 		layer_surface);
 	if (surface->scene == NULL) {
 		free(surface);
@@ -172,23 +173,24 @@ static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	wl_list_insert(&output->layer_surfaces, &surface->link);
 }
 
-bool sweets_layer_shell_init(struct sweets_server *server) {
-	server->layer_shell = wlr_layer_shell_v1_create(server->wl_display, 4);
-	if (server->layer_shell == NULL) {
+bool sweets_layer_shell_init(struct sweets_compositor *compositor) {
+	compositor->layer_shell =
+		wlr_layer_shell_v1_create(compositor->wl_display, 4);
+	if (compositor->layer_shell == NULL) {
 		wlr_log(WLR_ERROR, "failed to create layer shell");
 		return false;
 	}
-	server->new_layer_surface.notify = handle_new_layer_surface;
-	wl_signal_add(&server->layer_shell->events.new_surface,
-		&server->new_layer_surface);
+	compositor->new_layer_surface.notify = handle_new_layer_surface;
+	wl_signal_add(&compositor->layer_shell->events.new_surface,
+		&compositor->new_layer_surface);
 	return true;
 }
 
-void sweets_layer_shell_finish(struct sweets_server *server) {
-	if (server->layer_shell == NULL) {
+void sweets_layer_shell_finish(struct sweets_compositor *compositor) {
+	if (compositor->layer_shell == NULL) {
 		return;
 	}
-	wl_list_remove(&server->new_layer_surface.link);
+	wl_list_remove(&compositor->new_layer_surface.link);
 }
 
 void sweets_layer_close_output(struct sweets_output *output) {

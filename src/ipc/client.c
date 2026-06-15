@@ -6,7 +6,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#include "sweets/ipc_socket.h"
+#include "ipc/socket_path.h"
 
 #define SWEETS_CTL_BUF 4096
 
