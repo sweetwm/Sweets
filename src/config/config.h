@@ -56,6 +56,11 @@ struct sweets_monitor_config {
 	float scale;
 };
 
+struct sweets_workspace_config {
+	int index;	    // 0-based workspace index
+	char *monitor_name; // owned output name
+};
+
 // Typed config. The Lua C API stays in src/config/; the rest only reads this
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
@@ -77,6 +82,10 @@ struct sweets_config {
 	struct sweets_monitor_config *monitors;
 	size_t monitor_count;
 	size_t monitor_capacity;
+
+	struct sweets_workspace_config *workspaces;
+	size_t workspace_count;
+	size_t workspace_capacity;
 };
 
 // Built-in defaults, used on first run and whenever a load fails.
@@ -97,5 +106,11 @@ bool sweets_config_add_monitor(
 
 const struct sweets_monitor_config *sweets_config_find_monitor(
 	const struct sweets_config *config, const char *name);
+
+bool sweets_config_add_workspace(
+	struct sweets_config *config, struct sweets_workspace_config workspace);
+
+const char *sweets_config_workspace_monitor(
+	const struct sweets_config *config, int index);
 
 #endif

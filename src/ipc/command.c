@@ -106,6 +106,7 @@ static void cmd_reload(struct sweets_compositor *compositor, FILE *out) {
 	sweets_config_destroy(compositor->config);
 	compositor->config = fresh;
 	sweets_output_apply_config(compositor);
+	sweets_workspace_apply_config(compositor);
 	fprintf(out, "OK\nconfig reloaded\n");
 }
 

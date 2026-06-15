@@ -254,6 +254,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 
 	// Seed usable_area to the full box
 	sweets_layer_arrange(output);
+	sweets_workspace_apply_config(compositor);
 
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);
 }

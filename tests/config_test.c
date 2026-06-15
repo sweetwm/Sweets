@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
 
@@ -79,6 +80,19 @@ static void test_monitor_config(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_workspace_config(void) {
+	struct sweets_config *config =
+		load_source("sweets.workspace(1, { monitor = 'DP-4' })\n"
+			    "sweets.workspace(2, { monitor = 'DP-2' })\n"
+			    "sweets.workspace(2, { monitor = 'DP-1' })\n");
+	assert(config != NULL);
+	assert(config->workspace_count == 2);
+	assert(strcmp(sweets_config_workspace_monitor(config, 0), "DP-4") == 0);
+	assert(strcmp(sweets_config_workspace_monitor(config, 1), "DP-1") == 0);
+	assert(sweets_config_workspace_monitor(config, 2) == NULL);
+	sweets_config_destroy(config);
+}
+
 static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
 	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
@@ -99,11 +113,19 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 		NULL);
 	assert(load_source("sweets.monitor('DP-1', { refresh_hz = 60 })\n") ==
 		NULL);
+	assert(load_source("sweets.workspace(0, { monitor = 'DP-1' })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(11, { monitor = 'DP-1' })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(1, { output = 'DP-1' })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(1, { monitor = 42 })\n") == NULL);
 }
 
 int main(void) {
 	test_separate_config_sections();
 	test_monitor_config();
+	test_workspace_config();
 	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }

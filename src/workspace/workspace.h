@@ -18,6 +18,9 @@ struct sweets_workspace {
 // Initialize an output's workspaces (all empty) and make the first one active
 void sweets_workspace_init(struct sweets_output *output);
 
+// Re-apply configured workspace owners after reload or output hotplug
+void sweets_workspace_apply_config(struct sweets_compositor *compositor);
+
 // The active output: under the cursor, else the first. NULL if none exist
 struct sweets_output *sweets_output_current(
 	struct sweets_compositor *compositor);

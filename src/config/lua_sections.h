@@ -8,5 +8,6 @@ int sweets_lua_layout(lua_State *lua);
 int sweets_lua_gaps(lua_State *lua);
 int sweets_lua_border(lua_State *lua);
 int sweets_lua_monitor(lua_State *lua);
+int sweets_lua_workspace(lua_State *lua);
 
 #endif

@@ -187,6 +187,7 @@ static void register_api(lua_State *lua, struct sweets_config *config) {
 		{"gaps", sweets_lua_gaps},
 		{"border", sweets_lua_border},
 		{"monitor", sweets_lua_monitor},
+		{"workspace", sweets_lua_workspace},
 		{"bind", l_bind},
 		{NULL, NULL},
 	};
@@ -276,7 +277,11 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->monitor_count; i++) {
 		free(config->monitors[i].name);
 	}
+	for (size_t i = 0; i < config->workspace_count; i++) {
+		free(config->workspaces[i].monitor_name);
+	}
 	free(config->bindings);
 	free(config->monitors);
+	free(config->workspaces);
 	free(config);
 }

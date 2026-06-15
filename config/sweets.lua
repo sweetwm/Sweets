@@ -45,6 +45,13 @@ sweets.border({
 --     refresh_hz = 60,
 -- })
 
+-- Optional workspace ownership. Switching to a pinned workspace selects the
+-- owning monitor when it is connected; moving a window there moves it to that
+-- monitor's workspace.
+-- sweets.workspace(1, { monitor = "DP-4" })
+-- sweets.workspace(2, { monitor = "DP-2" })
+-- sweets.workspace(3, { monitor = "DP-1" })
+
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
 -- third argument (a command for "spawn", a workspace number for "workspace").
 sweets.bind("MOD+Return", "spawn", "foot")
