@@ -24,16 +24,26 @@ sweets.layout({
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
 -- exactly one tiled window is visible (dwm-style)
 sweets.gaps({
-    inner = 8,
-    outer = 8,
-    smart = true,
+    inner = 8,    -- inner gap size in pixels
+    outer = 8,    -- outer gap size in pixels
+    smart = true, -- smart gaps remove the outer margin when exactly one window is visible
 })
 
 -- Window border visuals. width 0 disables borders; colors are #RRGGBB[AA].
 sweets.border({
-    width = 2,
-    focused = colors.magenta,
-    unfocused = colors.gray,
+    width = 2,                -- window border width in pixels
+    focused = colors.magenta, -- color of the focused window border
+    unfocused = colors.gray,  -- color of the unfocused window border
+})
+
+-- Pointer follow behavior. The follow defaults match Sweets' keyboard-driven
+-- workflow; hide_when_following keeps the cursor invisible after an automatic
+-- warp until the next real pointer movement/button/scroll.
+sweets.pointer({
+    follow_focus = true,         -- follow the focused window
+    follow_workspace = true,     -- follow the workspace the cursor is on
+    follow_new_window = true,    -- follow new windows as they are opened
+    hide_when_following = false, -- keep the cursor visible after following
 })
 
 -- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.
@@ -54,21 +64,23 @@ sweets.border({
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
 -- third argument (a command for "spawn", a workspace number for "workspace").
-sweets.bind("MOD+Return", "spawn", "foot")
-sweets.bind("MOD+q", "close")
-sweets.bind("MOD+Shift+q", "quit")
-sweets.bind("MOD+Shift+r", "reload")
-sweets.bind("MOD+j", "focus_next")
-sweets.bind("MOD+k", "focus_prev")
-sweets.bind("MOD+h", "focus_left")
-sweets.bind("MOD+l", "focus_right")
--- Arrow keys focus directionally in all four directions.
-sweets.bind("MOD+Left", "focus_left")
-sweets.bind("MOD+Right", "focus_right")
-sweets.bind("MOD+Up", "focus_up")
-sweets.bind("MOD+Down", "focus_down")
+sweets.bind("MOD+Return", "spawn", "foot") -- spawn a terminal
+sweets.bind("MOD+q", "close")              -- close the focused window
+sweets.bind("MOD+Shift+q", "quit")         -- quit the compositor
+sweets.bind("MOD+Shift+r", "reload")       -- reload the configuration
 
-sweets.bind("MOD+space", "toggle_floating")
+-- Focus directionally in all four directions
+sweets.bind("MOD+j", "focus_next")          -- focus the next window
+sweets.bind("MOD+k", "focus_prev")          -- focus the previous window
+sweets.bind("MOD+h", "focus_left")          -- focus the left window
+sweets.bind("MOD+l", "focus_right")         -- focus the right window
+-- Arrow keys focus directionally in all four directions.
+sweets.bind("MOD+Left", "focus_left")       -- focus the left window
+sweets.bind("MOD+Right", "focus_right")     -- focus the right window
+sweets.bind("MOD+Up", "focus_up")           -- focus the up window
+sweets.bind("MOD+Down", "focus_down")       -- focus the down window
+
+sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
 for i = 1, 9 do

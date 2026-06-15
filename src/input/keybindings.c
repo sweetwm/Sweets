@@ -52,6 +52,13 @@ static void reload_config(struct sweets_compositor *compositor) {
 	wlr_log(WLR_INFO, "config reloaded");
 }
 
+static void focus_and_follow(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	if (compositor->config->pointer_follow_focus) {
+		sweets_cursor_warp_to_view_center(compositor->seat, view);
+	}
+}
+
 static void run_action(struct sweets_compositor *compositor,
 	const struct sweets_keybinding *binding) {
 	switch (binding->action) {
@@ -68,27 +75,27 @@ static void run_action(struct sweets_compositor *compositor,
 		reload_config(compositor);
 		break;
 	case SWEETS_ACTION_FOCUS_NEXT:
-		sweets_cursor_warp_to_view_center(compositor->seat,
-			sweets_view_cycle_focus(compositor, +1));
+		focus_and_follow(
+			compositor, sweets_view_cycle_focus(compositor, +1));
 		break;
 	case SWEETS_ACTION_FOCUS_PREV:
-		sweets_cursor_warp_to_view_center(compositor->seat,
-			sweets_view_cycle_focus(compositor, -1));
+		focus_and_follow(
+			compositor, sweets_view_cycle_focus(compositor, -1));
 		break;
 	case SWEETS_ACTION_FOCUS_LEFT:
-		sweets_cursor_warp_to_view_center(compositor->seat,
+		focus_and_follow(compositor,
 			sweets_view_focus_direction(compositor, -1, 0));
 		break;
 	case SWEETS_ACTION_FOCUS_RIGHT:
-		sweets_cursor_warp_to_view_center(compositor->seat,
+		focus_and_follow(compositor,
 			sweets_view_focus_direction(compositor, +1, 0));
 		break;
 	case SWEETS_ACTION_FOCUS_UP:
-		sweets_cursor_warp_to_view_center(compositor->seat,
+		focus_and_follow(compositor,
 			sweets_view_focus_direction(compositor, 0, -1));
 		break;
 	case SWEETS_ACTION_FOCUS_DOWN:
-		sweets_cursor_warp_to_view_center(compositor->seat,
+		focus_and_follow(compositor,
 			sweets_view_focus_direction(compositor, 0, +1));
 		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {

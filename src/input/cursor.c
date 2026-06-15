@@ -16,8 +16,26 @@
 #include "input/input.h"
 #include "output.h"
 #include "shell/view.h"
+#include "workspace/workspace.h"
 
 #define SWEETS_XCURSOR_SIZE 24
+
+static void show_cursor(struct sweets_seat *seat) {
+	if (!seat->cursor_hidden) {
+		return;
+	}
+	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
+	seat->cursor_hidden = false;
+}
+
+static void hide_after_follow(struct sweets_seat *seat) {
+	if (seat->compositor->config->pointer_hide_when_following) {
+		wlr_cursor_unset_image(seat->cursor);
+		seat->cursor_hidden = true;
+	} else {
+		show_cursor(seat);
+	}
+}
 
 // Send enter/motion to the surface under the cursor, or clear focus if none
 static void process_cursor_motion(struct sweets_seat *seat, uint32_t time) {
@@ -39,8 +57,10 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_motion);
 	struct wlr_pointer_motion_event *event = data;
+	show_cursor(seat);
 	wlr_cursor_move(seat->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
+	sweets_output_activate_at_cursor(seat->compositor);
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
@@ -52,8 +72,10 @@ static void cursor_handle_motion_absolute(
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
+	show_cursor(seat);
 	wlr_cursor_warp_absolute(
 		seat->cursor, &event->pointer->base, event->x, event->y);
+	sweets_output_activate_at_cursor(seat->compositor);
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
@@ -65,6 +87,8 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, seat, cursor_button);
 	struct wlr_pointer_button_event *event = data;
 	struct sweets_compositor *compositor = seat->compositor;
+	show_cursor(seat);
+	sweets_output_activate_at_cursor(compositor);
 
 	// Release ends an interactive grab; consume it so the client never
 	// sees the release of a drag it did not start
@@ -115,6 +139,8 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 static void cursor_handle_axis(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat = wl_container_of(listener, seat, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
+	show_cursor(seat);
+	sweets_output_activate_at_cursor(seat->compositor);
 	wlr_seat_pointer_notify_axis(seat->wlr_seat, event->time_msec,
 		event->orientation, event->delta, event->delta_discrete,
 		event->source, event->relative_direction);
@@ -144,6 +170,7 @@ void sweets_cursor_warp_to_output_center(
 	}
 	process_cursor_motion(seat, 0);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+	hide_after_follow(seat);
 }
 
 void sweets_cursor_warp_to_view_center(
@@ -189,6 +216,7 @@ void sweets_cursor_warp_to_view_center(
 	}
 	process_cursor_motion(seat, 0);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+	hide_after_follow(seat);
 }
 
 bool sweets_cursor_init(struct sweets_seat *seat) {

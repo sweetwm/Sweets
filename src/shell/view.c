@@ -253,7 +253,10 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 		sweets_view_assign_workspace(view->compositor, view);
 		sweets_layout_arrange(view->compositor);
 		sweets_view_focus(view);
-		sweets_cursor_warp_to_view_center(view->compositor->seat, view);
+		if (view->compositor->config->pointer_follow_new_window) {
+			sweets_cursor_warp_to_view_center(
+				view->compositor->seat, view);
+		}
 	}
 
 	const char *app_id = view->xdg_toplevel->app_id;
@@ -329,7 +332,10 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		sweets_view_assign_workspace(view->compositor, view);
 		sweets_layout_arrange(view->compositor);
 		sweets_view_focus(view);
-		sweets_cursor_warp_to_view_center(view->compositor->seat, view);
+		if (view->compositor->config->pointer_follow_new_window) {
+			sweets_cursor_warp_to_view_center(
+				view->compositor->seat, view);
+		}
 		return;
 	}
 	if (sweets_resize_transaction_handle_commit(view)) {

@@ -73,6 +73,11 @@ struct sweets_config {
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders
 
+	bool pointer_follow_focus;
+	bool pointer_follow_workspace;
+	bool pointer_follow_new_window;
+	bool pointer_hide_when_following;
+
 	enum sweets_new_window new_window; // placement of newly mapped windows
 
 	struct sweets_keybinding *bindings;

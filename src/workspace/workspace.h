@@ -21,9 +21,16 @@ void sweets_workspace_init(struct sweets_output *output);
 // Re-apply configured workspace owners after reload or output hotplug
 void sweets_workspace_apply_config(struct sweets_compositor *compositor);
 
-// The active output: under the cursor, else the first. NULL if none exist
+// The logical active output for keyboard-driven actions. NULL if none exist
 struct sweets_output *sweets_output_current(
 	struct sweets_compositor *compositor);
+
+// Mark an output as active for keyboard-driven actions
+void sweets_output_activate(
+	struct sweets_compositor *compositor, struct sweets_output *output);
+
+// Real pointer input makes the output under the cursor active
+void sweets_output_activate_at_cursor(struct sweets_compositor *compositor);
 
 // Place a freshly mapped view on the current output's active workspace
 void sweets_view_assign_workspace(

@@ -68,9 +68,9 @@ void sweets_workspace_init(struct sweets_output *output) {
 	output->active_workspace = owned >= 0 ? owned : 0;
 }
 
-struct sweets_output *sweets_output_current(
+static struct sweets_output *output_at_cursor(
 	struct sweets_compositor *compositor) {
-	if (wl_list_empty(&compositor->outputs)) {
+	if (compositor->seat == NULL || compositor->seat->cursor == NULL) {
 		return NULL;
 	}
 	struct wlr_cursor *cursor = compositor->seat->cursor;
@@ -84,7 +84,34 @@ struct sweets_output *sweets_output_current(
 			}
 		}
 	}
+	return NULL;
+}
+
+struct sweets_output *sweets_output_current(
+	struct sweets_compositor *compositor) {
+	if (wl_list_empty(&compositor->outputs)) {
+		return NULL;
+	}
+	if (compositor->active_output != NULL) {
+		return compositor->active_output;
+	}
+	struct sweets_output *cursor_output = output_at_cursor(compositor);
+	if (cursor_output != NULL) {
+		return cursor_output;
+	}
+	struct sweets_output *output;
 	return wl_container_of(compositor->outputs.next, output, link);
+}
+
+void sweets_output_activate(
+	struct sweets_compositor *compositor, struct sweets_output *output) {
+	if (output != NULL) {
+		compositor->active_output = output;
+	}
+}
+
+void sweets_output_activate_at_cursor(struct sweets_compositor *compositor) {
+	sweets_output_activate(compositor, output_at_cursor(compositor));
 }
 
 // Focus the front view of a workspace, or clear keyboard focus if it is empty
@@ -211,15 +238,21 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 	if (owner != NULL) {
 		output = owner;
 	}
+	sweets_output_activate(compositor, output);
 	if (index == output->active_workspace) {
-		sweets_cursor_warp_to_output_center(compositor->seat, output);
+		if (compositor->config->pointer_follow_workspace) {
+			sweets_cursor_warp_to_output_center(
+				compositor->seat, output);
+		}
 		focus_workspace_front(compositor, &output->workspaces[index]);
 		return;
 	}
 
 	show_workspace(compositor, output, index);
 	sweets_layout_arrange(compositor);
-	sweets_cursor_warp_to_output_center(compositor->seat, output);
+	if (compositor->config->pointer_follow_workspace) {
+		sweets_cursor_warp_to_output_center(compositor->seat, output);
+	}
 	focus_workspace_front(compositor, &output->workspaces[index]);
 }
 

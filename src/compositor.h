@@ -9,6 +9,7 @@
 struct sweets_seat;
 struct sweets_config;
 struct sweets_ipc;
+struct sweets_output;
 struct sweets_workspace;
 struct wlr_scene_tree;
 
@@ -30,6 +31,7 @@ struct sweets_compositor {
 	struct wlr_scene_output_layout *scene_layout;
 
 	struct wl_list outputs; // sweets_output.link
+	struct sweets_output *active_output;
 	struct wl_list close_snapshots;
 	struct wl_listener new_output;
 

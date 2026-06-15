@@ -231,3 +231,31 @@ int sweets_lua_border(lua_State *lua) {
 	}
 	return 0;
 }
+
+int sweets_lua_pointer(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {
+		"follow_focus",
+		"follow_workspace",
+		"follow_new_window",
+		"hide_when_following",
+		NULL,
+	};
+	validate_fields(lua, 1, "pointer", allowed);
+
+	bool value;
+	if (get_optional_boolean(lua, 1, "follow_focus", &value)) {
+		config->pointer_follow_focus = value;
+	}
+	if (get_optional_boolean(lua, 1, "follow_workspace", &value)) {
+		config->pointer_follow_workspace = value;
+	}
+	if (get_optional_boolean(lua, 1, "follow_new_window", &value)) {
+		config->pointer_follow_new_window = value;
+	}
+	if (get_optional_boolean(lua, 1, "hide_when_following", &value)) {
+		config->pointer_hide_when_following = value;
+	}
+	return 0;
+}

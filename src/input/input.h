@@ -18,6 +18,7 @@ struct sweets_seat {
 
 	struct wlr_cursor *cursor;
 	struct wlr_xcursor_manager *xcursor_manager;
+	bool cursor_hidden;
 
 	struct wl_list keyboards; // sweets_keyboard.link
 

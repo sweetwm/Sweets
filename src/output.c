@@ -196,6 +196,9 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
+	if (compositor->active_output == output) {
+		compositor->active_output = NULL;
+	}
 
 	// Re-home views only after this output left the list
 	migrate_views(output);
@@ -241,6 +244,9 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	wl_signal_add(&wlr_output->events.destroy, &output->destroy);
 
 	wl_list_insert(&compositor->outputs, &output->link);
+	if (compositor->active_output == NULL) {
+		compositor->active_output = output;
+	}
 
 	// Add to the layout and bind a scene output so the scene drives frames
 	struct wlr_output_layout_output *layout_output =

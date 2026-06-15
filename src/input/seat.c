@@ -31,7 +31,7 @@ static void seat_handle_request_set_cursor(
 	struct wlr_seat_pointer_request_set_cursor_event *event = data;
 	struct wlr_seat_client *focused =
 		seat->wlr_seat->pointer_state.focused_client;
-	if (focused == event->seat_client) {
+	if (!seat->cursor_hidden && focused == event->seat_client) {
 		wlr_cursor_set_surface(seat->cursor, event->surface,
 			event->hotspot_x, event->hotspot_y);
 	}

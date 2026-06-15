@@ -38,6 +38,10 @@ static struct sweets_config *config_new(void) {
 		sizeof(config->border_focused));
 	memcpy(config->border_unfocused, default_border_unfocused,
 		sizeof(config->border_unfocused));
+	config->pointer_follow_focus = true;
+	config->pointer_follow_workspace = true;
+	config->pointer_follow_new_window = true;
+	config->pointer_hide_when_following = false;
 	config->new_window = SWEETS_NEW_WINDOW_MASTER;
 	return config;
 }
@@ -186,6 +190,7 @@ static void register_api(lua_State *lua, struct sweets_config *config) {
 		{"layout", sweets_lua_layout},
 		{"gaps", sweets_lua_gaps},
 		{"border", sweets_lua_border},
+		{"pointer", sweets_lua_pointer},
 		{"monitor", sweets_lua_monitor},
 		{"workspace", sweets_lua_workspace},
 		{"bind", l_bind},
