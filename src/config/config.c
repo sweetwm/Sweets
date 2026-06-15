@@ -183,60 +183,106 @@ static struct sweets_config *upvalue_config(lua_State *lua) {
 	return lua_touserdata(lua, lua_upvalueindex(1));
 }
 
+static void validate_fields(lua_State *lua, int index, const char *section,
+	const char *const allowed[]) {
+	index = lua_absindex(lua, index);
+	lua_pushnil(lua);
+	while (lua_next(lua, index) != 0) {
+		if (lua_type(lua, -2) != LUA_TSTRING) {
+			luaL_error(
+				lua, "%s fields must use string keys", section);
+		}
+		const char *key = lua_tostring(lua, -2);
+		bool known = false;
+		for (size_t i = 0; allowed[i] != NULL; i++) {
+			if (strcmp(key, allowed[i]) == 0) {
+				known = true;
+				break;
+			}
+		}
+		if (!known) {
+			luaL_error(lua, "unknown %s field '%s'", section, key);
+		}
+		lua_pop(lua, 1);
+	}
+}
+
+static bool get_optional_integer(
+	lua_State *lua, int index, const char *field, int *value) {
+	int type = lua_getfield(lua, index, field);
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return false;
+	}
+	if (!lua_isinteger(lua, -1)) {
+		luaL_error(lua, "%s must be an integer", field);
+	}
+	lua_Integer integer = lua_tointeger(lua, -1);
+	if (integer < INT_MIN || integer > INT_MAX) {
+		luaL_error(lua, "%s is out of range", field);
+	}
+	*value = (int)integer;
+	lua_pop(lua, 1);
+	return true;
+}
+
+static const char *get_optional_string(
+	lua_State *lua, int index, const char *field) {
+	int type = lua_getfield(lua, index, field);
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return NULL;
+	}
+	if (type != LUA_TSTRING) {
+		luaL_error(lua, "%s must be a string", field);
+	}
+	const char *value = lua_tostring(lua, -1);
+	lua_pop(lua, 1);
+	return value;
+}
+
 // sweets.general{ mod_key = "SUPER" }
 static int l_general(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	if (lua_getfield(lua, 1, "mod_key") == LUA_TSTRING) {
-		uint32_t mod = sweets_modifier_from_name(lua_tostring(lua, -1));
+	const char *const allowed[] = {"mod_key", NULL};
+	validate_fields(lua, 1, "general", allowed);
+
+	const char *mod_key = get_optional_string(lua, 1, "mod_key");
+	if (mod_key != NULL) {
+		uint32_t mod = sweets_modifier_from_name(mod_key);
 		if (mod == 0) {
 			return luaL_error(lua, "unknown mod_key");
 		}
 		config->mod_key = mod;
 	}
-	lua_pop(lua, 1);
 	return 0;
 }
 
-// sweets.layout{ gaps = 8, master = 50 }
+// sweets.layout{ gaps = 8, master = 50, new_window = "master" }
 static int l_layout(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	if (lua_getfield(lua, 1, "gaps") == LUA_TNUMBER) {
-		config->gaps = (int)lua_tointeger(lua, -1);
-	}
-	lua_pop(lua, 1);
-	if (lua_getfield(lua, 1, "master") == LUA_TNUMBER) {
-		int master = (int)lua_tointeger(lua, -1);
-		if (master >= 1 && master <= 99) {
-			config->master_percent = master;
+	const char *const allowed[] = {"gaps", "master", "new_window", NULL};
+	validate_fields(lua, 1, "layout", allowed);
+
+	int gaps;
+	if (get_optional_integer(lua, 1, "gaps", &gaps)) {
+		if (gaps < 0) {
+			return luaL_error(lua, "gaps must be at least 0");
 		}
+		config->gaps = gaps;
 	}
-	lua_pop(lua, 1);
-	if (lua_getfield(lua, 1, "border") == LUA_TNUMBER) {
-		int border = (int)lua_tointeger(lua, -1);
-		if (border >= 0 && border <= SWEETS_MAX_BORDER) {
-			config->border_width = border;
-		}
-	}
-	lua_pop(lua, 1);
-	if (lua_getfield(lua, 1, "border_focused") == LUA_TSTRING) {
-		if (!parse_color(
-			    lua_tostring(lua, -1), config->border_focused)) {
-			return luaL_error(lua, "invalid border_focused color");
-		}
-	}
-	lua_pop(lua, 1);
-	if (lua_getfield(lua, 1, "border_unfocused") == LUA_TSTRING) {
-		if (!parse_color(
-			    lua_tostring(lua, -1), config->border_unfocused)) {
+	int master;
+	if (get_optional_integer(lua, 1, "master", &master)) {
+		if (master < 1 || master > 99) {
 			return luaL_error(
-				lua, "invalid border_unfocused color");
+				lua, "master must be between 1 and 99");
 		}
+		config->master_percent = master;
 	}
-	lua_pop(lua, 1);
-	if (lua_getfield(lua, 1, "new_window") == LUA_TSTRING) {
-		const char *placement = lua_tostring(lua, -1);
+	const char *placement = get_optional_string(lua, 1, "new_window");
+	if (placement != NULL) {
 		if (strcasecmp(placement, "master") == 0) {
 			config->new_window = SWEETS_NEW_WINDOW_MASTER;
 		} else if (strcasecmp(placement, "stack") == 0) {
@@ -247,7 +293,34 @@ static int l_layout(lua_State *lua) {
 				"\"stack\")");
 		}
 	}
-	lua_pop(lua, 1);
+	return 0;
+}
+
+// sweets.border{ width = 2, focused = "#C27AFF", unfocused = "#333338" }
+static int l_border(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {"width", "focused", "unfocused", NULL};
+	validate_fields(lua, 1, "border", allowed);
+
+	int width;
+	if (get_optional_integer(lua, 1, "width", &width)) {
+		if (width < 0 || width > SWEETS_MAX_BORDER) {
+			return luaL_error(lua,
+				"border width must be between 0 and %d",
+				SWEETS_MAX_BORDER);
+		}
+		config->border_width = width;
+	}
+	const char *focused = get_optional_string(lua, 1, "focused");
+	if (focused != NULL && !parse_color(focused, config->border_focused)) {
+		return luaL_error(lua, "invalid focused border color");
+	}
+	const char *unfocused = get_optional_string(lua, 1, "unfocused");
+	if (unfocused != NULL &&
+		!parse_color(unfocused, config->border_unfocused)) {
+		return luaL_error(lua, "invalid unfocused border color");
+	}
 	return 0;
 }
 
@@ -289,6 +362,7 @@ static void register_api(lua_State *lua, struct sweets_config *config) {
 	const luaL_Reg fns[] = {
 		{"general", l_general},
 		{"layout", l_layout},
+		{"border", l_border},
 		{"bind", l_bind},
 		{NULL, NULL},
 	};

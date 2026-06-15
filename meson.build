@@ -139,3 +139,15 @@ test_list = executable(
 	dependencies: [wayland_server],
 )
 test('list_swap', test_list)
+
+test_config = executable(
+	'test_config',
+	files(
+		'tests/config_test.c',
+		'src/config/config.c',
+		'src/config/binding.c',
+	),
+	include_directories: sweets_inc,
+	dependencies: [wlroots, xkbcommon, lua],
+)
+test('config', test_config)

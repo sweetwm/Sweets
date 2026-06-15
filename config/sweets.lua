@@ -8,16 +8,19 @@ sweets.general({
 })
 
 -- Master-stack layout. gaps is in pixels; master is the master column width %.
--- border is the window border thickness (0 disables); colors are #RRGGBB[AA].
 sweets.layout({
     gaps = 8,
     master = 50,
-    border = 2,
-    border_focused = "#C27AFF",
-    border_unfocused = "#333338",
     -- Where new windows open: "master" (becomes master, dwm-style) or
     -- "stack" (master stays put, window joins the stack, XMonad-style).
     new_window = "master",
+})
+
+-- Window border visuals. width 0 disables borders; colors are #RRGGBB[AA].
+sweets.border({
+    width = 2,
+    focused = "#C27AFF",
+    unfocused = "#333338",
 })
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
