@@ -31,6 +31,10 @@ struct sweets_view {
 		focus_stamp; // server focus_clock at last focus; MRU navigation
 
 	bool revealed; // scene node shown (after first paint covering the slot)
+	bool transaction_waiting;
+	uint32_t transaction_commits;
+	bool staged_dirty;
+	int staged_x, staged_y, staged_w, staged_h;
 	bool pending_dirty;
 	int pending_x, pending_y, pending_w, pending_h;
 	uint32_t commit_count;
@@ -42,6 +46,7 @@ struct sweets_view {
 	struct wl_listener destroy;
 	struct wl_listener request_move;
 	struct wl_listener request_resize;
+	struct wl_event_source *transaction_timer;
 };
 
 // Adopt a freshly created toplevel: build its scene tree and wire lifecycle.

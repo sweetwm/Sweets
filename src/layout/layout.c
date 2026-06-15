@@ -23,10 +23,12 @@
 // Smallest stack weight a window can be shrunk to during a vertical resize
 #define SWEETS_STACK_MIN 0.1
 
-void sweets_layout_commit_geometry(
-	struct sweets_view *view, int x, int y, int content_w, int content_h) {
-	view->tile_w = content_w;
-	view->tile_h = content_h;
+static void apply_scene_geometry(struct sweets_view *view, int x, int y,
+	int content_w, int content_h, bool update_size, bool reveal) {
+	if (update_size) {
+		view->tile_w = content_w;
+		view->tile_h = content_h;
+	}
 	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 	sweets_border_set_content(view, content_w, content_h);
 
@@ -43,15 +45,25 @@ void sweets_layout_commit_geometry(
 	sweets_border_set_focused(
 		view, sweets_view_focused(view->server) == view);
 
-	if (!view->revealed) {
+	if (reveal && !view->revealed) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 		view->revealed = true;
 	}
 }
 
+void sweets_layout_commit_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h) {
+	apply_scene_geometry(view, x, y, content_w, content_h, true, true);
+}
+
+void sweets_layout_stage_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h) {
+	apply_scene_geometry(view, x, y, content_w, content_h, false, false);
+}
+
 // Place a tiled view in slot
 static void apply_geometry(struct sweets_server *server,
-	struct sweets_view *view, struct wlr_box geo) {
+	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
 	int border = server->config->border_width;
 	int min = 2 * border + 1;
 	if (geo.width < min) {
@@ -63,6 +75,19 @@ static void apply_geometry(struct sweets_server *server,
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
 
+	if (defer_visible && view->revealed) {
+		view->pending_dirty = false;
+		view->staged_x = geo.x;
+		view->staged_y = geo.y;
+		view->staged_w = content_w;
+		view->staged_h = content_h;
+		view->staged_dirty = true;
+		sweets_trace_reveal(
+			"view=%p defer-visible-layout pos=%d,%d size=%dx%d",
+			(void *)view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
 	// Tiled edges tell terminals (foot) their size is externally fixed, so
 	// they fill the slot exactly instead of rounding to whole cells
 	uint32_t tiled =
@@ -70,6 +95,7 @@ static void apply_geometry(struct sweets_server *server,
 	if (view->xdg_toplevel->scheduled.tiled != tiled) {
 		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
 	}
+	view->staged_dirty = false;
 
 	if (content_w == view->tile_w && content_h == view->tile_h) {
 		// Same size: just reposition, no buffer to wait for
@@ -147,6 +173,14 @@ static void arrange_output(
 
 	int index = 0;
 	int stack_y = area.y + gap;
+	bool defer_visible = false;
+	wl_list_for_each (view, views, link) {
+		if (!view->floating && !view->revealed) {
+			defer_visible = true;
+			break;
+		}
+	}
+
 	wl_list_for_each (view, views, link) {
 		if (view->floating) {
 			continue;
@@ -173,7 +207,7 @@ static void arrange_output(
 			}
 			stack_y += geo.height + gap;
 		}
-		apply_geometry(server, view, geo);
+		apply_geometry(server, view, geo, defer_visible);
 		index++;
 	}
 }

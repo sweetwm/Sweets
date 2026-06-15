@@ -13,6 +13,7 @@
 #include "sweets/server.h"
 #include "sweets/timing.h"
 #include "sweets/trace.h"
+#include "sweets/transaction.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
 
@@ -280,7 +281,9 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->revealed = false;
+	sweets_transaction_cancel(view);
 	view->pending_dirty = false;
+	view->staged_dirty = false;
 
 	sweets_layout_arrange(server);
 
@@ -325,9 +328,11 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		geo.height >= view->pending_h) {
 		trace_view(view,
 			view->revealed ? "apply-pending" : "first-reveal");
-		sweets_layout_commit_geometry(view, view->pending_x,
-			view->pending_y, view->pending_w, view->pending_h);
-		view->pending_dirty = false;
+		if (!view->revealed &&
+			sweets_transaction_defer_first_reveal(view)) {
+			return;
+		}
+		sweets_transaction_apply_pending(view);
 	} else if (view->tile_w > 0 && view->tile_h > 0) {
 		// Keep the border pinned to the (current) slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
@@ -362,6 +367,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->destroy.link);
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
+	sweets_transaction_destroy(view);
 
 	wlr_scene_node_destroy(&view->scene_tree->node);
 	free(view);

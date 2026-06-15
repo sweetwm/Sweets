@@ -12,6 +12,9 @@ void sweets_layout_arrange(struct sweets_server *server);
 void sweets_layout_commit_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);
 
+void sweets_layout_stage_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h);
+
 // Current master-stack split percent for the view's output, or 0 if N/A. Used
 // to anchor an interactive resize at grab start.
 double sweets_layout_master_percent(struct sweets_view *view);
