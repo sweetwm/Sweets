@@ -8,6 +8,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "sweets/border.h"
 #include "sweets/layout.h"
 #include "sweets/server.h"
 #include "sweets/timing.h"
@@ -103,6 +104,20 @@ static void apply_staged_workspace_layout(struct sweets_view *revealing) {
 	}
 }
 
+static void sync_visible_focus_borders(struct sweets_view *revealing) {
+	if (revealing->workspace == NULL) {
+		return;
+	}
+	struct sweets_view *focused = sweets_view_focused(revealing->server);
+	struct sweets_view *view;
+	wl_list_for_each (view, &revealing->workspace->views, link) {
+		if (!view->revealed) {
+			continue;
+		}
+		sweets_border_set_focused(view, view == focused);
+	}
+}
+
 bool sweets_transaction_defer_first_reveal(struct sweets_view *view) {
 	if (view->revealed) {
 		return false;
@@ -175,6 +190,7 @@ void sweets_transaction_apply_pending(struct sweets_view *view) {
 		view->pending_w, view->pending_h);
 	view->pending_dirty = false;
 	if (first_reveal) {
+		sync_visible_focus_borders(view);
 		sweets_layout_arrange(view->server);
 	}
 }

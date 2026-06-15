@@ -43,11 +43,11 @@ void sweets_view_focus(struct sweets_view *view) {
 	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
 	view->focus_stamp = ++server->focus_clock;
 
-	if (prev_view != NULL && prev_view != view) {
+	if (view->revealed && prev_view != NULL && prev_view != view) {
 		sweets_border_set_focused(prev_view, false);
 	}
 
-	if (!view->pending_dirty) {
+	if (view->revealed && !view->pending_dirty) {
 		sweets_border_set_focused(view, true);
 	}
 
