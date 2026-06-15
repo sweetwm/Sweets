@@ -8,6 +8,7 @@
 
 struct sweets_compositor;
 struct sweets_output;
+struct sweets_view;
 struct wlr_input_device;
 
 // The seat aggregates all input for one logical user
@@ -58,6 +59,8 @@ bool sweets_cursor_init(struct sweets_seat *seat);
 void sweets_cursor_finish(struct sweets_seat *seat);
 void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output);
+void sweets_cursor_warp_to_view_center(
+	struct sweets_seat *seat, struct sweets_view *view);
 
 // Adopt a new keyboard device, implemented in input/keyboard.c.
 void sweets_keyboard_create(

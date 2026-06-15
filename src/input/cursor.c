@@ -3,8 +3,10 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 
@@ -138,6 +140,51 @@ void sweets_cursor_warp_to_output_center(
 	double x = box.x + box.width / 2.0;
 	double y = box.y + box.height / 2.0;
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
+		return;
+	}
+	process_cursor_motion(seat, 0);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+}
+
+void sweets_cursor_warp_to_view_center(
+	struct sweets_seat *seat, struct sweets_view *view) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL ||
+		view->workspace == NULL) {
+		return;
+	}
+
+	int x = view->scene_tree->node.x;
+	int y = view->scene_tree->node.y;
+	int width;
+	int height;
+	if (view->floating) {
+		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		width = geo.width;
+		height = geo.height;
+	} else {
+		int border = view->compositor->config->border_width;
+		if (view->pending_dirty) {
+			x = view->pending_x;
+			y = view->pending_y;
+			width = view->pending_w + 2 * border;
+			height = view->pending_h + 2 * border;
+		} else if (view->staged_dirty) {
+			x = view->staged_x;
+			y = view->staged_y;
+			width = view->staged_w + 2 * border;
+			height = view->staged_h + 2 * border;
+		} else {
+			width = view->tile_w + 2 * border;
+			height = view->tile_h + 2 * border;
+		}
+	}
+	if (width <= 0 || height <= 0) {
+		sweets_cursor_warp_to_output_center(
+			seat, view->workspace->output);
+		return;
+	}
+	if (!wlr_cursor_warp(
+		    seat->cursor, NULL, x + width / 2.0, y + height / 2.0)) {
 		return;
 	}
 	process_cursor_motion(seat, 0);
