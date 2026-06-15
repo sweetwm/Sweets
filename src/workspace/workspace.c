@@ -212,12 +212,14 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 		output = owner;
 	}
 	if (index == output->active_workspace) {
+		sweets_cursor_warp_to_output_center(compositor->seat, output);
 		focus_workspace_front(compositor, &output->workspaces[index]);
 		return;
 	}
 
 	show_workspace(compositor, output, index);
 	sweets_layout_arrange(compositor);
+	sweets_cursor_warp_to_output_center(compositor->seat, output);
 	focus_workspace_front(compositor, &output->workspaces[index]);
 }
 

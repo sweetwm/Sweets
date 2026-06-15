@@ -1,6 +1,7 @@
 #include <linux/input-event-codes.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
@@ -11,6 +12,7 @@
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
+#include "output.h"
 #include "shell/view.h"
 
 #define SWEETS_XCURSOR_SIZE 24
@@ -119,6 +121,26 @@ static void cursor_handle_axis(struct wl_listener *listener, void *data) {
 static void cursor_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_frame);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+}
+
+void sweets_cursor_warp_to_output_center(
+	struct sweets_seat *seat, struct sweets_output *output) {
+	if (seat == NULL || seat->cursor == NULL || output == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	wlr_output_layout_get_box(
+		seat->compositor->output_layout, output->wlr_output, &box);
+	if (box.width <= 0 || box.height <= 0) {
+		return;
+	}
+	double x = box.x + box.width / 2.0;
+	double y = box.y + box.height / 2.0;
+	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
+		return;
+	}
+	process_cursor_motion(seat, 0);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 }
 
