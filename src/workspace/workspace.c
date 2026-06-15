@@ -7,6 +7,7 @@
 #include "sweets/input.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
 #include "sweets/workspace.h"
@@ -81,6 +82,10 @@ void sweets_workspace_switch(
 	if (index == output->active_workspace) {
 		return;
 	}
+	if (server->resize_workspace != NULL &&
+		server->resize_workspace->output == output) {
+		sweets_resize_transaction_cancel(server);
+	}
 
 	struct sweets_view *view;
 	wl_list_for_each (view,
@@ -108,6 +113,9 @@ void sweets_workspace_move_view(
 	struct sweets_workspace *target = &output->workspaces[index];
 	if (view->workspace == target) {
 		return;
+	}
+	if (server->resize_workspace == view->workspace) {
+		sweets_resize_transaction_cancel(server);
 	}
 
 	bool was_active = view->workspace ==

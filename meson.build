@@ -79,6 +79,7 @@ executable(
 		'src/shell/view.c',
 		'src/shell/close.c',
 		'src/shell/transaction.c',
+		'src/shell/resize_transaction.c',
 		'src/shell/layer_shell.c',
 		'src/shell/decoration.c',
 		'src/layout/layout.c',

@@ -12,6 +12,7 @@
 #include "sweets/layer_shell.h"
 #include "sweets/layout.h"
 #include "sweets/log.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/server.h"
 #include "sweets/timing.h"
 #include "sweets/trace.h"
@@ -84,6 +85,11 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_output *output =
 		wl_container_of(listener, output, destroy);
 	struct sweets_server *server = output->server;
+
+	if (server->resize_workspace != NULL &&
+		server->resize_workspace->output == output) {
+		sweets_resize_transaction_cancel(server);
+	}
 
 	// Close layer surfaces while the output is still valid
 	sweets_layer_close_output(output);

@@ -7,6 +7,7 @@
 #include "sweets/border.h"
 #include "sweets/close.h"
 #include "sweets/output.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/scene_snapshot.h"
 #include "sweets/server.h"
 #include "sweets/trace.h"
@@ -87,6 +88,9 @@ static int handle_close_snapshot_timeout(void *data) {
 void sweets_view_close(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
+	}
+	if (view->workspace == view->server->resize_workspace) {
+		sweets_resize_transaction_cancel(view->server);
 	}
 	if (!view->close_requested && view->revealed &&
 		view->close_snapshot == NULL) {

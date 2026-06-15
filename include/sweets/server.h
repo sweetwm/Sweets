@@ -9,6 +9,8 @@
 struct sweets_seat;
 struct sweets_config;
 struct sweets_ipc;
+struct sweets_workspace;
+struct wlr_scene_tree;
 
 // Core compositor runtime
 struct sweets_server {
@@ -30,6 +32,13 @@ struct sweets_server {
 	struct wl_list outputs; // sweets_output.link
 	struct wl_list close_snapshots;
 	struct wl_listener new_output;
+
+	// One coalesced tiled pointer-resize round at a time.
+	struct sweets_workspace *resize_workspace;
+	struct wlr_scene_tree *resize_snapshot;
+	struct wl_event_source *resize_timer;
+	bool resize_transaction_active;
+	bool resize_ending;
 
 	// Low to high: background, bottom, normal_tree, top, overlay.
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)

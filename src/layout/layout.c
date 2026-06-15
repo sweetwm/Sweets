@@ -12,6 +12,7 @@
 #include "sweets/layout.h"
 #include "sweets/list.h"
 #include "sweets/output.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/server.h"
 #include "sweets/trace.h"
 #include "sweets/view.h"
@@ -100,6 +101,12 @@ static void apply_geometry(struct sweets_server *server,
 	}
 	view->staged_dirty = false;
 
+	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE && !view->floating) {
+		sweets_resize_transaction_stage(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
 	if (content_w == view->tile_w && content_h == view->tile_h) {
 		// Same size: just reposition, no buffer to wait for
 		sweets_trace_reveal(
@@ -119,14 +126,6 @@ static void apply_geometry(struct sweets_server *server,
 			    "old=%dx%d revealed=%d",
 		(void *)view, serial, geo.x, geo.y, content_w, content_h,
 		view->tile_w, view->tile_h, view->revealed);
-
-	// An interactive resize relayouts on every pointer motion
-	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE) {
-		view->pending_dirty = false;
-		sweets_layout_commit_geometry(
-			view, geo.x, geo.y, content_w, content_h);
-		return;
-	}
 
 	// Discrete relayout (open/close/workspace)
 	view->pending_x = geo.x;
@@ -212,6 +211,10 @@ static void arrange_output(
 		}
 		apply_geometry(server, view, geo, defer_visible);
 		index++;
+	}
+	if (server->seat->grab.mode == SWEETS_GRAB_RESIZE) {
+		sweets_resize_transaction_commit(
+			server, &output->workspaces[output->active_workspace]);
 	}
 }
 

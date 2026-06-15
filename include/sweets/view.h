@@ -39,6 +39,12 @@ struct sweets_view {
 	int staged_x, staged_y, staged_w, staged_h;
 	bool pending_dirty;
 	int pending_x, pending_y, pending_w, pending_h;
+	bool resize_target_dirty;
+	int resize_target_x, resize_target_y;
+	int resize_target_w, resize_target_h;
+	bool resize_pending;
+	bool resize_waiting;
+	uint32_t resize_serial;
 	uint32_t commit_count;
 	struct timespec created_at;
 

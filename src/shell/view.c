@@ -11,6 +11,7 @@
 #include "sweets/input.h"
 #include "sweets/layout.h"
 #include "sweets/output.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/server.h"
 #include "sweets/timing.h"
 #include "sweets/trace.h"
@@ -276,6 +277,9 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	trace_view(view, "unmap");
 
 	// Stop an in-flight drag before the view leaves the layout.
+	if (view->workspace == server->resize_workspace) {
+		sweets_resize_transaction_cancel(server);
+	}
 	sweets_grab_cancel_view(server->seat, view);
 	sweets_close_snapshot_detach(view, workspace);
 
@@ -311,9 +315,15 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	trace_view(view, "commit");
 
 	if (view->xdg_toplevel->base->initial_commit) {
+		if (view->server->resize_workspace != NULL) {
+			sweets_resize_transaction_cancel(view->server);
+		}
 		sweets_view_assign_workspace(view->server, view);
 		sweets_layout_arrange(view->server);
 		sweets_view_focus(view);
+		return;
+	}
+	if (sweets_resize_transaction_handle_commit(view)) {
 		return;
 	}
 
@@ -360,6 +370,9 @@ static void view_handle_request_resize(
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
+	if (view->workspace == view->server->resize_workspace) {
+		sweets_resize_transaction_cancel(view->server);
+	}
 	sweets_grab_cancel_view(view->server->seat, view);
 
 	if (view->workspace != NULL) {

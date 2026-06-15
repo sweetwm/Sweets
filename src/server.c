@@ -20,6 +20,7 @@
 #include "sweets/ipc.h"
 #include "sweets/layer_shell.h"
 #include "sweets/output.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/shell.h"
 #include "sweets/timing.h"
 
@@ -166,6 +167,7 @@ void sweets_server_finish(struct sweets_server *server) {
 	sweets_xdg_shell_finish(server);
 	sweets_layer_shell_finish(server);
 	sweets_decoration_finish(server);
+	sweets_resize_transaction_destroy(server);
 	sweets_close_snapshots_destroy_all(server);
 
 	// Tear down input before the backend destroys its devices

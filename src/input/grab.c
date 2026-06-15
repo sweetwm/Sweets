@@ -8,6 +8,7 @@
 #include "sweets/input.h"
 #include "sweets/layout.h"
 #include "sweets/resize.h"
+#include "sweets/resize_transaction.h"
 #include "sweets/server.h"
 #include "sweets/view.h"
 
@@ -82,6 +83,9 @@ void sweets_grab_begin_resize(
 				 ? WLR_EDGE_TOP
 				 : WLR_EDGE_BOTTOM;
 	}
+	if (!sweets_resize_transaction_begin(view)) {
+		return;
+	}
 
 	seat->grab.mode = SWEETS_GRAB_RESIZE;
 	seat->grab.view = view;
@@ -119,6 +123,10 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			&view->scene_tree->node, box.x, box.y);
 		wlr_xdg_toplevel_set_size(
 			view->xdg_toplevel, box.width, box.height);
+	} else if (seat->server->resize_workspace != view->workspace) {
+		// A lifecycle change cancelled the transaction; consume until
+		// release.
+		return true;
 	} else {
 		// Tiled: drag the master/stack split (horizontal) and trade
 		// stack height with a neighbor (vertical) instead of
@@ -136,6 +144,7 @@ void sweets_grab_end(struct sweets_seat *seat) {
 	// A moved tiled window was dragged off its slot; drop it into the slot
 	// under the cursor (swap), or snap back if it was dropped on no window
 	struct sweets_view *view = seat->grab.view;
+	bool resizing = seat->grab.mode == SWEETS_GRAB_RESIZE && view != NULL;
 	bool tiled_move = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL &&
 			  !view->floating;
 	double drop_x = seat->cursor->x;
@@ -145,6 +154,9 @@ void sweets_grab_end(struct sweets_seat *seat) {
 	seat->grab.view = NULL;
 	seat->grab.edges = WLR_EDGE_NONE;
 
+	if (resizing) {
+		sweets_resize_transaction_end(view);
+	}
 	if (tiled_move) {
 		sweets_layout_drop_view(view, drop_x, drop_y);
 	}
@@ -153,6 +165,9 @@ void sweets_grab_end(struct sweets_seat *seat) {
 void sweets_grab_cancel_view(
 	struct sweets_seat *seat, struct sweets_view *view) {
 	if (seat->grab.view == view) {
+		if (seat->grab.mode == SWEETS_GRAB_RESIZE) {
+			sweets_resize_transaction_cancel(seat->server);
+		}
 		sweets_grab_end(seat);
 	}
 }
