@@ -5,7 +5,9 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "config/config.h"
 #include "diagnostics/trace.h"
+#include "input/input.h"
 #include "output.h"
 #include "scene/border.h"
 #include "scene/snapshot.h"
@@ -56,6 +58,21 @@ static void finish_detached_snapshot(struct close_snapshot *snapshot) {
 	struct sweets_workspace *workspace = snapshot->workspace;
 	destroy_detached_snapshot(snapshot);
 	sync_workspace_focus_borders(workspace);
+}
+
+static void follow_final_focused_view(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return;
+	}
+	struct sweets_compositor *compositor = workspace->output->compositor;
+	if (!compositor->config->pointer_follow_focus) {
+		return;
+	}
+	struct sweets_view *focused = sweets_view_focused(compositor);
+	if (focused != NULL && focused->workspace == workspace) {
+		sweets_cursor_warp_to_view_visible_center(
+			compositor->seat, focused);
+	}
 }
 
 static int handle_detached_snapshot_timeout(void *data) {
@@ -184,6 +201,7 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	}
 
 	struct close_snapshot *snapshot, *tmp;
+	bool finished = false;
 	wl_list_for_each_safe (
 		snapshot, tmp, &compositor->close_snapshots, link) {
 		if (snapshot->workspace != workspace) {
@@ -192,6 +210,10 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 		sweets_trace_reveal(
 			"close-snapshot=%p finish", (void *)snapshot);
 		finish_detached_snapshot(snapshot);
+		finished = true;
+	}
+	if (finished) {
+		follow_final_focused_view(workspace);
 	}
 }
 

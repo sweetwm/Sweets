@@ -1,4 +1,6 @@
+#include <limits.h>
 #include <linux/input-event-codes.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -20,6 +22,13 @@
 
 #define SWEETS_XCURSOR_SIZE 24
 
+struct visible_bounds {
+	struct sweets_view *view;
+	bool found;
+	int min_x, min_y;
+	int max_x, max_y;
+};
+
 static void show_cursor(struct sweets_seat *seat) {
 	if (!seat->cursor_hidden) {
 		return;
@@ -34,6 +43,64 @@ static void hide_after_follow(struct sweets_seat *seat) {
 		seat->cursor_hidden = true;
 	} else {
 		show_cursor(seat);
+	}
+}
+
+static struct sweets_view *node_view(struct wlr_scene_node *node) {
+	for (struct wlr_scene_tree *tree = node->parent; tree != NULL;
+		tree = tree->node.parent) {
+		if (tree->node.data != NULL) {
+			return tree->node.data;
+		}
+	}
+	return NULL;
+}
+
+static void collect_visible_bounds(
+	struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
+	(void)sx;
+	(void)sy;
+	struct visible_bounds *bounds = data;
+	if (node_view(&buffer->node) != bounds->view) {
+		return;
+	}
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (scene_surface == NULL || scene_surface->surface == NULL) {
+		return;
+	}
+	int width = buffer->dst_width > 0
+			    ? buffer->dst_width
+			    : scene_surface->surface->current.width;
+	int height = buffer->dst_height > 0
+			     ? buffer->dst_height
+			     : scene_surface->surface->current.height;
+	if (width <= 0 || height <= 0) {
+		return;
+	}
+	int lx, ly;
+	if (!wlr_scene_node_coords(&buffer->node, &lx, &ly)) {
+		return;
+	}
+	if (!bounds->found) {
+		bounds->min_x = lx;
+		bounds->min_y = ly;
+		bounds->max_x = lx + width;
+		bounds->max_y = ly + height;
+		bounds->found = true;
+		return;
+	}
+	if (lx < bounds->min_x) {
+		bounds->min_x = lx;
+	}
+	if (ly < bounds->min_y) {
+		bounds->min_y = ly;
+	}
+	if (lx + width > bounds->max_x) {
+		bounds->max_x = lx + width;
+	}
+	if (ly + height > bounds->max_y) {
+		bounds->max_y = ly + height;
 	}
 }
 
@@ -212,6 +279,45 @@ void sweets_cursor_warp_to_view_center(
 	}
 	if (!wlr_cursor_warp(
 		    seat->cursor, NULL, x + width / 2.0, y + height / 2.0)) {
+		return;
+	}
+	process_cursor_motion(seat, 0);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+	hide_after_follow(seat);
+}
+
+void sweets_cursor_warp_to_view_visible_center(
+	struct sweets_seat *seat, struct sweets_view *view) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL ||
+		view->workspace == NULL) {
+		return;
+	}
+
+	struct visible_bounds bounds = {
+		.view = view,
+		.min_x = INT_MAX,
+		.min_y = INT_MAX,
+		.max_x = INT_MIN,
+		.max_y = INT_MIN,
+	};
+	wlr_scene_node_for_each_buffer(
+		&view->surface_tree->node, collect_visible_bounds, &bounds);
+	if (!bounds.found || bounds.max_x <= bounds.min_x ||
+		bounds.max_y <= bounds.min_y) {
+		sweets_cursor_warp_to_output_center(
+			seat, view->workspace->output);
+		return;
+	}
+
+	double x = bounds.min_x + (bounds.max_x - bounds.min_x) / 2.0;
+	double y = bounds.min_y + (bounds.max_y - bounds.min_y) / 2.0;
+	double sx, sy;
+	struct wlr_surface *surface = NULL;
+	if (sweets_view_at(seat->compositor, x, y, &surface, &sx, &sy) !=
+		view) {
+		return;
+	}
+	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
 	process_cursor_motion(seat, 0);

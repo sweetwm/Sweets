@@ -3,6 +3,11 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 
+static bool never_accepts_input(
+	struct wlr_scene_buffer *buffer, double *sx, double *sy) {
+	return false;
+}
+
 static void copy_buffer_state(
 	struct wlr_scene_buffer *dst, struct wlr_scene_buffer *src) {
 	if (src->dst_width > 0 && src->dst_height > 0) {
@@ -75,6 +80,7 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 			return false;
 		}
 		copy_buffer_state(copy, buffer);
+		copy->point_accepts_input = never_accepts_input;
 		wlr_scene_node_set_position(&copy->node, lx, ly);
 		return true;
 	}

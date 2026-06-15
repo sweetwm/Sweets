@@ -62,6 +62,8 @@ void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output);
 void sweets_cursor_warp_to_view_center(
 	struct sweets_seat *seat, struct sweets_view *view);
+void sweets_cursor_warp_to_view_visible_center(
+	struct sweets_seat *seat, struct sweets_view *view);
 
 // Adopt a new keyboard device, implemented in input/keyboard.c.
 void sweets_keyboard_create(

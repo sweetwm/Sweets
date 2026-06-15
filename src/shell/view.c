@@ -268,7 +268,7 @@ static struct sweets_view *workspace_mru_view_except(
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view == except) {
+		if (view == except || view->close_requested) {
 			continue;
 		}
 		if (best == NULL || view->focus_stamp > best->focus_stamp) {
@@ -308,7 +308,7 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
-		if (workspace == active && !wl_list_empty(&active->views)) {
+		if (workspace == active && focus_target != NULL) {
 			sweets_view_focus(focus_target);
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(
