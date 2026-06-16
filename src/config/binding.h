@@ -10,6 +10,9 @@
 // Modifier name ("super"/"shift"/"ctrl"/"alt") to wlr mask, or 0 if unknown
 uint32_t sweets_modifier_from_name(const char *name);
 
+// Single wlr modifier mask to its display name, "UNKNOWN" if unrecognized
+const char *sweets_modifier_name(uint32_t modifier);
+
 // Parse a spec like "MOD+Shift+Return" into mask+keysym
 // "MOD" expands to `mod_key`
 bool sweets_binding_parse(const char *spec, uint32_t mod_key,

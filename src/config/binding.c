@@ -21,6 +21,21 @@ uint32_t sweets_modifier_from_name(const char *name) {
 	return 0;
 }
 
+const char *sweets_modifier_name(uint32_t modifier) {
+	switch (modifier) {
+	case WLR_MODIFIER_SHIFT:
+		return "SHIFT";
+	case WLR_MODIFIER_CTRL:
+		return "CTRL";
+	case WLR_MODIFIER_ALT:
+		return "ALT";
+	case WLR_MODIFIER_LOGO:
+		return "SUPER";
+	default:
+		return "UNKNOWN";
+	}
+}
+
 bool sweets_binding_parse(const char *spec, uint32_t mod_key,
 	uint32_t *modifiers_out, xkb_keysym_t *keysym_out) {
 	char buf[128];

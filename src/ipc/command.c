@@ -6,6 +6,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 
 #include "compositor.h"
+#include "config/binding.h"
 #include "config/config.h"
 #include "input/input.h"
 #include "ipc/ipc.h"
@@ -64,6 +65,47 @@ static void print_views(struct sweets_compositor *compositor, FILE *out) {
 			}
 		}
 	}
+}
+
+static void print_color(FILE *out, const char *key, const float color[4]) {
+	int r = (int)(color[0] * 255.0f + 0.5f);
+	int g = (int)(color[1] * 255.0f + 0.5f);
+	int b = (int)(color[2] * 255.0f + 0.5f);
+	int a = (int)(color[3] * 255.0f + 0.5f);
+	if (a == 255) {
+		fprintf(out, "%s #%02X%02X%02X\n", key, r, g, b);
+	} else {
+		fprintf(out, "%s #%02X%02X%02X%02X\n", key, r, g, b, a);
+	}
+}
+
+static const char *bool_str(bool value) {
+	return value ? "true" : "false";
+}
+
+// Active general/layout settings, so the running config is introspectable
+static void print_config(struct sweets_compositor *compositor, FILE *out) {
+	const struct sweets_config *c = compositor->config;
+	fprintf(out, "OK\n");
+	fprintf(out, "mod_key %s\n", sweets_modifier_name(c->mod_key));
+	print_color(out, "background", c->background);
+	fprintf(out, "gap_inner %d\n", c->gap_inner);
+	fprintf(out, "gap_outer %d\n", c->gap_outer);
+	fprintf(out, "smart_gaps %s\n", bool_str(c->smart_gaps));
+	fprintf(out, "master %d\n", c->master_percent);
+	fprintf(out, "new_window %s\n",
+		c->new_window == SWEETS_NEW_WINDOW_MASTER ? "master" : "stack");
+	fprintf(out, "border_width %d\n", c->border_width);
+	print_color(out, "border_focused", c->border_focused);
+	print_color(out, "border_unfocused", c->border_unfocused);
+	fprintf(out, "pointer_follow_focus %s\n",
+		bool_str(c->pointer_follow_focus));
+	fprintf(out, "pointer_follow_workspace %s\n",
+		bool_str(c->pointer_follow_workspace));
+	fprintf(out, "pointer_follow_new_window %s\n",
+		bool_str(c->pointer_follow_new_window));
+	fprintf(out, "pointer_hide_when_following %s\n",
+		bool_str(c->pointer_hide_when_following));
 }
 
 // "workspace <1-9>": switch the current output to that workspace
@@ -138,6 +180,8 @@ char *sweets_ipc_dispatch(
 		print_workspaces(compositor, out);
 	} else if (strcmp(cmd, "views") == 0) {
 		print_views(compositor, out);
+	} else if (strcmp(cmd, "config") == 0) {
+		print_config(compositor, out);
 	} else if (strcmp(cmd, "workspace") == 0) {
 		cmd_workspace(compositor, arg, out);
 	} else if (strcmp(cmd, "focus") == 0) {
