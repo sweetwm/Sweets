@@ -1,14 +1,18 @@
 #include <stdlib.h>
+#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_seat.h>
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
 #include "shell/layer_shell.h"
+#include "shell/view.h"
 #include "workspace/workspace.h"
 
 // A layer-shell surface (panel, wallpaper, notification, launcher, ...)
@@ -63,9 +67,65 @@ void sweets_layer_arrange(struct sweets_output *output) {
 	output->usable_area = usable;
 }
 
+// Topmost mapped layer surface
+static struct sweets_layer_surface *topmost_keyboard_layer(
+	struct sweets_compositor *compositor) {
+	struct sweets_layer_surface *best = NULL;
+	enum zwlr_layer_shell_v1_layer best_layer = 0;
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		struct sweets_layer_surface *surface;
+		wl_list_for_each (surface, &output->layer_surfaces, link) {
+			struct wlr_layer_surface_v1_state *state =
+				&surface->layer_surface->current;
+			if (!surface->mapped ||
+				state->keyboard_interactive ==
+					ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE ||
+				state->layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
+				continue;
+			}
+			// List head is the newest surface; ">" keeps it on top
+			// among same-layer peers.
+			if (best == NULL || state->layer > best_layer) {
+				best = surface;
+				best_layer = state->layer;
+			}
+		}
+	}
+	return best;
+}
+
+// Hand the keyboard to the topmost keyboard-interactive layer surface
+static void repair_keyboard_focus(struct sweets_compositor *compositor) {
+	struct wlr_seat *seat = compositor->seat->wlr_seat;
+	struct sweets_layer_surface *layer = topmost_keyboard_layer(compositor);
+
+	if (layer != NULL) {
+		struct wlr_surface *surface = layer->layer_surface->surface;
+		if (seat->keyboard_state.focused_surface == surface) {
+			return;
+		}
+		struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
+		if (keyboard != NULL) {
+			wlr_seat_keyboard_notify_enter(seat, surface,
+				keyboard->keycodes, keyboard->num_keycodes,
+				&keyboard->modifiers);
+		}
+		return;
+	}
+
+	// No keyboard layer wants focus
+	struct wlr_surface *focused = seat->keyboard_state.focused_surface;
+	if (focused != NULL &&
+		wlr_layer_surface_v1_try_from_wlr_surface(focused) != NULL) {
+		sweets_view_focus_active(compositor);
+	}
+}
+
 static void rearrange(struct sweets_layer_surface *surface) {
 	sweets_layer_arrange(surface->output);
 	sweets_layout_arrange(surface->compositor);
+	repair_keyboard_focus(surface->compositor);
 }
 
 static void layer_handle_map(struct wl_listener *listener, void *data) {
@@ -116,6 +176,7 @@ static void layer_handle_destroy(struct wl_listener *listener, void *data) {
 
 	sweets_layer_arrange(output);
 	sweets_layout_arrange(compositor);
+	repair_keyboard_focus(compositor);
 }
 
 static void handle_new_layer_surface(struct wl_listener *listener, void *data) {

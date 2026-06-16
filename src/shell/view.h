@@ -66,6 +66,9 @@ void sweets_view_create(struct sweets_compositor *compositor,
 // Raise, activate, and give keyboard focus to a view. NULL is a no-op
 void sweets_view_focus(struct sweets_view *view);
 
+// Keyboard focus
+void sweets_view_focus_active(struct sweets_compositor *compositor);
+
 // Topmost view at layout coords (lx, ly). Also returns the surface and its
 // surface-local coords when found
 struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,

@@ -64,6 +64,24 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 }
 
+void sweets_view_focus_active(struct sweets_compositor *compositor) {
+	struct sweets_output *output = sweets_output_current(compositor);
+	if (output == NULL) {
+		wlr_seat_keyboard_notify_clear_focus(
+			compositor->seat->wlr_seat);
+		return;
+	}
+	struct sweets_workspace *ws =
+		&output->workspaces[output->active_workspace];
+	if (wl_list_empty(&ws->views)) {
+		wlr_seat_keyboard_notify_clear_focus(
+			compositor->seat->wlr_seat);
+		return;
+	}
+	struct sweets_view *top = wl_container_of(ws->views.next, top, link);
+	sweets_view_focus(top);
+}
+
 struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 	double lx, double ly, struct wlr_surface **surface, double *sx,
 	double *sy) {
