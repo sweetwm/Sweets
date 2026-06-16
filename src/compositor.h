@@ -35,14 +35,14 @@ struct sweets_compositor {
 	struct wl_list close_snapshots;
 	struct wl_listener new_output;
 
-	// One coalesced tiled pointer-resize round at a time.
+	// One coalesced tiled pointer-resize round at a time
 	struct sweets_workspace *resize_workspace;
 	struct wlr_scene_tree *resize_snapshot;
 	struct wl_event_source *resize_timer;
 	bool resize_transaction_active;
 	bool resize_ending;
 
-	// Low to high: background, bottom, normal_tree, top, overlay.
+	// Low to high: background, bottom, normal_tree, top, overlay
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // xdg toplevels
@@ -74,11 +74,11 @@ struct sweets_compositor {
 	uint32_t focus_clock;
 };
 
-// Create display, backend, renderer, allocator, scene, and globals. On failure
-// returns false; teardown is left to sweets_compositor_finish
+// Create core Wayland and wlroots objects
+// Returns false on setup failure
 bool sweets_compositor_init(struct sweets_compositor *compositor);
 
-// Open the Wayland socket and start the backend. Sets WAYLAND_DISPLAY
+// Open the Wayland socket and start the backend
 bool sweets_compositor_start(struct sweets_compositor *compositor);
 
 // Run the Wayland event loop until terminated

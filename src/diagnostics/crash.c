@@ -83,7 +83,7 @@ void sweets_crash_handler_init(void) {
 #else
 
 void sweets_crash_handler_init(void) {
-	// No-op under ASan.
+	// No-op under ASan
 }
 
 #endif

@@ -12,9 +12,8 @@ bool sweets_layer_shell_init(struct sweets_compositor *compositor);
 // Stop listening for new layer surfaces
 void sweets_layer_shell_finish(struct sweets_compositor *compositor);
 
-// Recompute usable_area from mapped layer surfaces and reposition them. Call
-// on layer-surface map/unmap/commit/destroy and output changes; re-tile is
-// separate
+// Recompute usable_area and reposition mapped layer surfaces
+// Re-tile separately after output-affecting changes
 void sweets_layer_arrange(struct sweets_output *output);
 
 // Close every layer surface on an output (used when the output is removed)

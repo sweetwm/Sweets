@@ -3,6 +3,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 
+// Visual snapshots must never win hit tests
 static bool never_accepts_input(
 	struct wlr_scene_buffer *buffer, double *sx, double *sy) {
 	return false;
@@ -37,6 +38,7 @@ static struct wlr_buffer *snapshot_buffer_source(
 	return scene_buffer->buffer;
 }
 
+// Flatten enabled scene nodes into a temporary tree
 static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 	struct wlr_scene_tree *snapshot) {
 	if (!node->enabled) {

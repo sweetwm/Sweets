@@ -55,7 +55,7 @@ void sweets_seat_destroy(struct sweets_seat *seat);
 // Refresh the advertised seat capabilities from the current device set
 void sweets_seat_update_capabilities(struct sweets_seat *seat);
 
-// Cursor wiring, implemented in input/cursor.c.
+// Cursor wiring, implemented in input/cursor.c
 bool sweets_cursor_init(struct sweets_seat *seat);
 void sweets_cursor_finish(struct sweets_seat *seat);
 void sweets_cursor_warp_to_output_center(
@@ -65,7 +65,7 @@ void sweets_cursor_warp_to_view_center(
 void sweets_cursor_warp_to_view_visible_center(
 	struct sweets_seat *seat, struct sweets_view *view);
 
-// Adopt a new keyboard device, implemented in input/keyboard.c.
+// Adopt a new keyboard device, implemented in input/keyboard.c
 void sweets_keyboard_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);

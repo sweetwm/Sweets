@@ -306,7 +306,7 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 				  : NULL;
 	trace_view(view, "unmap");
 
-	// Stop an in-flight drag before the view leaves the layout.
+	// Stop an in-flight drag before the view leaves the layout
 	if (view->workspace == compositor->resize_workspace) {
 		sweets_resize_transaction_cancel(compositor);
 	}

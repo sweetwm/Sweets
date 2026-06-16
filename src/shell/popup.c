@@ -24,8 +24,8 @@ struct sweets_popup {
 static struct sweets_popup *create_popup(struct wlr_xdg_popup *xdg_popup,
 	struct wlr_scene_tree *parent_tree, struct wlr_box box);
 
-// Reposition the popup to stay on its output. unconstrain_from_box also
-// schedules the configure, so fall back to an explicit one when we have no box
+// Reposition the popup to stay on its output
+// Configure explicitly when no output box is known
 static void unconstrain(struct sweets_popup *popup) {
 	if (popup->box.width > 0 && popup->box.height > 0) {
 		wlr_xdg_popup_unconstrain_from_box(

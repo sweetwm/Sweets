@@ -8,7 +8,7 @@
 
 struct sweets_compositor;
 
-// A connected output (monitor). Owns its workspaces; only the active is shown
+// Connected output with per-workspace state
 struct sweets_output {
 	struct wl_list link; // sweets_compositor.outputs
 	struct sweets_compositor *compositor;

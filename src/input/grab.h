@@ -13,7 +13,7 @@ enum sweets_grab_mode {
 	SWEETS_GRAB_RESIZE,
 };
 
-// Interactive pointer grab state. One grab at a time; lives by value in seat
+// Interactive pointer grab state, stored by value in seat
 struct sweets_grab {
 	enum sweets_grab_mode mode;
 	struct sweets_view *view;  // grabbed view; NULL when mode is NONE
@@ -25,20 +25,19 @@ struct sweets_grab {
 	double start_weight_other; // its stack neighbor's weight at grab start
 };
 
-// Begin an interactive move/resize at the cursor. No-op if view is NULL or a
-// grab is active. For resize, WLR_EDGE_NONE picks edges from the cursor
-// quadrant
+// Begin an interactive move/resize at the cursor
+// WLR_EDGE_NONE picks resize edges from the cursor quadrant
 void sweets_grab_begin_move(struct sweets_seat *seat, struct sweets_view *view);
 void sweets_grab_begin_resize(
 	struct sweets_seat *seat, struct sweets_view *view, uint32_t edges);
 
-// Apply the cursor position to the active grab. True if it consumed the motion
+// Apply cursor position to the active grab
 bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time);
 
-// End the active grab (pointer release). No-op when idle.
+// End the active grab on pointer release
 void sweets_grab_end(struct sweets_seat *seat);
 
-// Cancel the grab if it targets `view` (the view is unmapping or destroying).
+// Cancel the grab if it targets `view`
 void sweets_grab_cancel_view(
 	struct sweets_seat *seat, struct sweets_view *view);
 

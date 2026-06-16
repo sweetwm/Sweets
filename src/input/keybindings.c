@@ -18,7 +18,7 @@
 	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT |           \
 		WLR_MODIFIER_LOGO)
 
-// Spawn detached. Double-fork so the grandchild reparents to init (no zombie)
+// Spawn detached without leaving a zombie
 static void spawn(const char *cmd) {
 	if (cmd == NULL) {
 		return;

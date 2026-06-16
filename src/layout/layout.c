@@ -34,7 +34,7 @@ static struct wlr_box tiled_view_box(struct sweets_view *view) {
 	};
 }
 
-// Tiled view whose slot contains (x, y), skipping `except`. NULL if none
+// Tiled view whose slot contains (x, y), skipping `except`
 static struct sweets_view *tiled_view_at(struct sweets_workspace *ws, double x,
 	double y, struct sweets_view *except) {
 	struct sweets_view *view;
@@ -68,7 +68,7 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y) {
 	sweets_layout_arrange(view->compositor);
 }
 
-// Count tiled views and report the master (first tiled) via *master_out.
+// Count tiled views and report the first tiled view
 static int tiled_views(
 	struct sweets_workspace *ws, struct sweets_view **master_out) {
 	int n = 0;
@@ -109,8 +109,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		return; // no master/stack boundary to drag
 	}
 
-	// Only the boundary-facing edge controls the split: the master's right
-	// edge or a stack window's left edge. Both grow the master as dx grows.
+	// Boundary-facing edges move the split
 	if (view == master) {
 		if (!(edges & WLR_EDGE_RIGHT)) {
 			return;
@@ -126,8 +125,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		return;
 	}
 
-	// Anchor at the grab-start split and shift by the cursor delta, so the
-	// boundary moves relative to where the drag began (no initial jump).
+	// Move relative to the grab-start split
 	// Sub-percent resolution keeps the drag smooth
 	double percent = start_percent + (double)dx * 100.0 / span;
 	if (percent < SWEETS_MASTER_MIN) {
@@ -166,9 +164,8 @@ struct sweets_view *sweets_layout_stack_neighbor(
 		}
 		if (cur == view) {
 			if (want_above) {
-				// Above neighbor must be a stack window, i.e.
-				// `view` sits at index >= 2 (its predecessor is
-				// not master).
+				// Only stack windows have an above stack
+				// neighbor
 				return index >= 2 ? prev : NULL;
 			}
 			if (index < 1) {

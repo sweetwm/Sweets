@@ -7,7 +7,7 @@
 
 struct sweets_compositor;
 
-// Run the action bound to this keysym+modifiers. True if a binding consumed it
+// Dispatch the matching keybinding action
 bool sweets_keybinding_dispatch(struct sweets_compositor *compositor,
 	xkb_keysym_t sym, uint32_t modifiers);
 

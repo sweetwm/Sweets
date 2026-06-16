@@ -15,17 +15,15 @@ void sweets_layout_commit_geometry(
 void sweets_layout_stage_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);
 
-// Current master-stack split percent for the view's output, or 0 if N/A. Used
-// to anchor an interactive resize at grab start.
+// Current master-stack split percent for the view's output
+// Used to anchor interactive resize at grab start
 double sweets_layout_master_percent(struct sweets_view *view);
 
 struct sweets_view *sweets_layout_stack_neighbor(
 	struct sweets_view *view, uint32_t edges);
 
-// Move the master/stack boundary by a horizontal drag of `dx` pixels from a
-// split of `start_percent`, for an interactive resize of a tiled view. No-op
-// unless the boundary-facing edge of a master/stack pair is grabbed. Floating
-// views resize freely elsewhere.
+// Adjust the master/stack split from a tiled resize drag
+// No-op unless the grabbed edge faces the split
 void sweets_layout_resize_split(
 	struct sweets_view *view, uint32_t edges, double start_percent, int dx);
 

@@ -29,8 +29,7 @@ struct sweets_view {
 	bool floating; // skipped by the tiler; positioned freely and raised
 	double stack_weight; // relative height share in the stack (default 1.0)
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
-	uint32_t focus_stamp; // compositor focus_clock at last focus; MRU
-			      // navigation
+	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 
 	bool revealed; // scene node shown (after first paint covering the slot)
 	bool close_requested;
@@ -60,18 +59,18 @@ struct sweets_view {
 	struct wl_event_source *close_snapshot_timer;
 };
 
-// Adopt a freshly created toplevel: build its scene tree and wire lifecycle.
+// Adopt a freshly created toplevel and wire lifecycle
 void sweets_view_create(struct sweets_compositor *compositor,
 	struct wlr_xdg_toplevel *xdg_toplevel);
 
-// Raise, activate, and give keyboard focus to a view. NULL is a no-op
+// Raise, activate, and give keyboard focus to a view
 void sweets_view_focus(struct sweets_view *view);
 
 // Keyboard focus
 void sweets_view_focus_active(struct sweets_compositor *compositor);
 
-// Topmost view at layout coords (lx, ly). Also returns the surface and its
-// surface-local coords when found
+// Topmost view at layout coords
+// Also returns the surface-local coords when found
 struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 	double lx, double ly, struct wlr_surface **surface, double *sx,
 	double *sy);
@@ -79,13 +78,13 @@ struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 
-// Cycle focus to the next (dir > 0) or previous (dir < 0) view, wrapping.
-// Returns the newly focused view, or NULL if focus did not change.
+// Cycle focus to the next or previous view, wrapping
+// Returns the newly focused view, or NULL if unchanged
 struct sweets_view *sweets_view_cycle_focus(
 	struct sweets_compositor *compositor, int dir);
 
-// Focus the nearest tiled neighbor in a direction. Exactly one of dx/dy is
-// non-zero: dx +1 right / -1 left, dy +1 down / -1 up.
+// Focus the nearest tiled neighbor in a direction
+// Exactly one of dx/dy is non-zero
 struct sweets_view *sweets_view_focus_direction(
 	struct sweets_compositor *compositor, int dx, int dy);
 

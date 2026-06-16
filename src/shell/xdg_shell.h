@@ -5,10 +5,10 @@
 
 struct sweets_compositor;
 
-// Create the xdg-shell global and start listening for toplevels and popups.
+// Create the xdg-shell global and listen for toplevels and popups
 bool sweets_xdg_shell_init(struct sweets_compositor *compositor);
 
-// Stop listening for new xdg-shell surfaces.
+// Stop listening for new xdg-shell surfaces
 void sweets_xdg_shell_finish(struct sweets_compositor *compositor);
 
 #endif

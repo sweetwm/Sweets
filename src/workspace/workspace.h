@@ -3,7 +3,7 @@
 
 #include <wayland-server-core.h>
 
-// Workspaces 1..10, bound to MOD+1..9 and MOD+0 (workspace 10).
+// Workspaces 1..10, bound to MOD+1..9 and MOD+0
 #define SWEETS_WORKSPACE_COUNT 10
 
 struct sweets_compositor;
@@ -21,7 +21,7 @@ void sweets_workspace_init(struct sweets_output *output);
 // Re-apply configured workspace owners after reload or output hotplug
 void sweets_workspace_apply_config(struct sweets_compositor *compositor);
 
-// The logical active output for keyboard-driven actions. NULL if none exist
+// Logical active output for keyboard-driven actions
 struct sweets_output *sweets_output_current(
 	struct sweets_compositor *compositor);
 

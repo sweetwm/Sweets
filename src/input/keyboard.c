@@ -35,9 +35,8 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	bool handled = false;
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		uint32_t modifiers = wlr_keyboard_get_modifiers(wlr_keyboard);
-		// +8: libinput-to-xkb keycode offset. Match level-0 keysyms so
-		// bindings are layout-stable and Shift comes from the modifier
-		// mask
+		// +8: libinput-to-xkb keycode offset
+		// Level-0 keysyms keep Shift in the modifier mask
 		uint32_t keycode = event->keycode + 8;
 		xkb_layout_index_t layout = xkb_state_key_get_layout(
 			wlr_keyboard->xkb_state, keycode);

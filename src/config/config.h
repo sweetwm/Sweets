@@ -41,7 +41,7 @@ enum sweets_new_window {
 };
 
 struct sweets_monitor_config {
-	char *name; // owned output name, e.g. "DP-4"
+	char *name; // owned output name, for example "DP-4"
 
 	bool has_position;
 	int x;
@@ -61,7 +61,7 @@ struct sweets_workspace_config {
 	char *monitor_name; // owned output name
 };
 
-// Typed config. The Lua C API stays in src/config/; the rest only reads this
+// Typed config consumed outside src/config/
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
 	int gap_inner;	  // spacing between tiled windows
@@ -93,16 +93,16 @@ struct sweets_config {
 	size_t workspace_capacity;
 };
 
-// Built-in defaults, used on first run and whenever a load fails.
+// Built-in defaults, used on first run and failed loads
 struct sweets_config *sweets_config_default(void);
 
-// Load from `path` (NULL = default XDG location). A missing file returns the
-// defaults; NULL is returned only on a parse error (logged), keeping the old
+// Load config from `path`, or the default XDG path when NULL
+// Missing files return defaults, parse errors return NULL
 struct sweets_config *sweets_config_load(const char *path);
 
 void sweets_config_destroy(struct sweets_config *config);
 
-// Append a binding (takes ownership of spawn_command). False on alloc failure
+// Append a binding, taking ownership of spawn_command
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);
 

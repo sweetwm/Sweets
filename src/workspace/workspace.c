@@ -218,10 +218,7 @@ void sweets_view_assign_workspace(
 	struct sweets_workspace *workspace =
 		&output->workspaces[output->active_workspace];
 	view->workspace = workspace;
-	// "master": insert at the front so the new window becomes master
-	// "stack": insert at the tail so the master stays put and the window
-	// joins the bottom of the stack. The first window is master either way,
-	// since an empty list's prev is its own head
+	// New windows either become master or append to the stack
 	if (compositor->config->new_window == SWEETS_NEW_WINDOW_STACK) {
 		wl_list_insert(workspace->views.prev, &view->link);
 	} else {

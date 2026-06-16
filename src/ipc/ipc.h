@@ -17,7 +17,7 @@ struct sweets_ipc {
 // Create the IPC socket and register it on the event loop
 struct sweets_ipc *sweets_ipc_create(struct sweets_compositor *compositor);
 
-// Remove the event source, close the socket, and unlink the path.
+// Remove the event source, close the socket, and unlink the path
 void sweets_ipc_destroy(struct sweets_ipc *ipc);
 
 // Execute one request line; returns an allocated "OK"/"ERR <msg>" response

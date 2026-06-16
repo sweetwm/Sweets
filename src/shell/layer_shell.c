@@ -51,7 +51,7 @@ void sweets_layer_arrange(struct sweets_output *output) {
 	struct wlr_box usable = full;
 
 	struct sweets_layer_surface *surface;
-	// Exclusive-zone surfaces (bars) reserve their edge first...
+	// Configure exclusive-zone surfaces first
 	wl_list_for_each (surface, &output->layer_surfaces, link) {
 		if (surface->mapped &&
 			surface->layer_surface->current.exclusive_zone > 0) {
@@ -59,7 +59,7 @@ void sweets_layer_arrange(struct sweets_output *output) {
 				surface->scene, &full, &usable);
 		}
 	}
-	// ...then the rest are positioned within whatever space remains
+	// Then place surfaces without exclusive zones
 	wl_list_for_each (surface, &output->layer_surfaces, link) {
 		if (surface->mapped &&
 			surface->layer_surface->current.exclusive_zone <= 0) {
@@ -87,8 +87,7 @@ static struct sweets_layer_surface *topmost_keyboard_layer(
 				state->layer < ZWLR_LAYER_SHELL_V1_LAYER_TOP) {
 				continue;
 			}
-			// List head is the newest surface; ">" keeps it on top
-			// among same-layer peers.
+			// List head is newest; ">" keeps same-layer order
 			if (best == NULL || state->layer > best_layer) {
 				best = surface;
 				best_layer = state->layer;

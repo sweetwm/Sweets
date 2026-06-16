@@ -55,6 +55,7 @@ static bool app_id_is_alacritty(const char *app_id) {
 					 strcmp(app_id, "alacritty") == 0);
 }
 
+// Slow first commits get staged for one stable reveal
 static bool should_stage_first_reveal(
 	struct sweets_view *view, double elapsed_ms, const char **reason) {
 	if (app_id_is_alacritty(view->xdg_toplevel->app_id)) {
@@ -87,6 +88,7 @@ static int handle_timeout(void *data) {
 	return 0;
 }
 
+// Reveal siblings and the new view in the same visible frame
 static void apply_staged_workspace_layout(struct sweets_view *revealing) {
 	if (revealing->workspace == NULL) {
 		return;
@@ -124,6 +126,7 @@ bool sweets_transaction_defer_first_reveal(struct sweets_view *view) {
 	if (view->revealed) {
 		return false;
 	}
+	// Hidden clients still need frame callbacks to keep committing
 	if (view->transaction_waiting) {
 		view->transaction_commits++;
 		const char *reason = NULL;

@@ -23,9 +23,7 @@ bool sweets_xdg_shell_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 
-	// Popups are adopted per surface: toplevels via view.c, layer surfaces
-	// via layer_shell.c. The shell-wide new_popup signal is intentionally
-	// unused
+	// Popups are adopted by their parent toplevel or layer surface
 	compositor->new_xdg_toplevel.notify = handle_new_toplevel;
 	wl_signal_add(&compositor->xdg_shell->events.new_toplevel,
 		&compositor->new_xdg_toplevel);

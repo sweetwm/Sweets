@@ -47,7 +47,7 @@ bool sweets_binding_parse(const char *spec, uint32_t mod_key,
 			modifiers |= mod;
 			continue;
 		}
-		// The first non-modifier token is the key itself.
+		// First non-modifier token is the key itself
 		keysym = xkb_keysym_from_name(tok, XKB_KEYSYM_CASE_INSENSITIVE);
 	}
 

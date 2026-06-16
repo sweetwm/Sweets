@@ -44,6 +44,7 @@ static void send_hidden_frame_done(struct sweets_view *view) {
 		&view->surface_tree->node, send_frame_done_iterator, &frame);
 }
 
+// Start resize only from a settled workspace
 static bool workspace_ready_for_resize(struct sweets_workspace *workspace) {
 	if (workspace == NULL ||
 		sweets_close_snapshots_active(
@@ -139,6 +140,7 @@ static bool prepare_round(struct sweets_workspace *workspace) {
 	return changed;
 }
 
+// Freeze visible tiled views while clients commit new sizes
 static bool capture_workspace(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
 	struct wlr_scene_tree *snapshot =
@@ -207,6 +209,7 @@ static void restore_live_views(struct sweets_compositor *compositor,
 	}
 }
 
+// Reveal the committed round and continue queued drag targets
 static void apply_round(struct sweets_compositor *compositor) {
 	struct sweets_workspace *workspace = compositor->resize_workspace;
 	if (workspace == NULL) {
@@ -315,6 +318,7 @@ bool sweets_resize_transaction_handle_commit(struct sweets_view *view) {
 		return false;
 	}
 
+	// Keep hidden clients rendering until they match the requested size
 	if (view->resize_waiting) {
 		struct wlr_xdg_surface *surface = view->xdg_toplevel->base;
 		struct wlr_box geometry = surface->geometry;

@@ -3,6 +3,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_scene.h>
@@ -56,6 +57,21 @@ static struct sweets_view *node_view(struct wlr_scene_node *node) {
 	return NULL;
 }
 
+static bool keyboard_layer_focused(struct sweets_seat *seat) {
+	struct wlr_surface *focused =
+		seat->wlr_seat->keyboard_state.focused_surface;
+	return focused != NULL &&
+	       wlr_layer_surface_v1_try_from_wlr_surface(focused) != NULL;
+}
+
+static void focus_follows_mouse(
+	struct sweets_seat *seat, struct sweets_view *view) {
+	if (view == NULL || keyboard_layer_focused(seat)) {
+		return;
+	}
+	sweets_view_focus(view);
+}
+
 static void collect_visible_bounds(
 	struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
 	(void)sx;
@@ -105,11 +121,12 @@ static void collect_visible_bounds(
 }
 
 // Send enter/motion to the surface under the cursor, or clear focus if none
-static void process_cursor_motion(struct sweets_seat *seat, uint32_t time) {
+static void process_cursor_motion(
+	struct sweets_seat *seat, uint32_t time, bool focus_hovered_view) {
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
-	sweets_view_at(seat->compositor, seat->cursor->x, seat->cursor->y,
-		&surface, &sx, &sy);
+	struct sweets_view *view = sweets_view_at(seat->compositor,
+		seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
 	if (surface == NULL) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
@@ -118,6 +135,9 @@ static void process_cursor_motion(struct sweets_seat *seat, uint32_t time) {
 	}
 	wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
 	wlr_seat_pointer_notify_motion(seat->wlr_seat, time, sx, sy);
+	if (focus_hovered_view) {
+		focus_follows_mouse(seat, view);
+	}
 }
 
 static void cursor_handle_motion(struct wl_listener *listener, void *data) {
@@ -131,7 +151,7 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
-	process_cursor_motion(seat, event->time_msec);
+	process_cursor_motion(seat, event->time_msec, true);
 }
 
 static void cursor_handle_motion_absolute(
@@ -146,7 +166,7 @@ static void cursor_handle_motion_absolute(
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
-	process_cursor_motion(seat, event->time_msec);
+	process_cursor_motion(seat, event->time_msec, true);
 }
 
 static void cursor_handle_button(struct wl_listener *listener, void *data) {
@@ -157,8 +177,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	show_cursor(seat);
 	sweets_output_activate_at_cursor(compositor);
 
-	// Release ends an interactive grab; consume it so the client never
-	// sees the release of a drag it did not start
+	// Consume the release that ends an interactive grab
 	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED &&
 		seat->grab.mode != SWEETS_GRAB_NONE) {
 		sweets_grab_end(seat);
@@ -166,7 +185,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
 		wlr_seat_pointer_clear_focus(seat->wlr_seat);
-		process_cursor_motion(seat, event->time_msec);
+		process_cursor_motion(seat, event->time_msec, false);
 		return;
 	}
 
@@ -235,7 +254,7 @@ void sweets_cursor_warp_to_output_center(
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
-	process_cursor_motion(seat, 0);
+	process_cursor_motion(seat, 0, false);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -281,7 +300,7 @@ void sweets_cursor_warp_to_view_center(
 		    seat->cursor, NULL, x + width / 2.0, y + height / 2.0)) {
 		return;
 	}
-	process_cursor_motion(seat, 0);
+	process_cursor_motion(seat, 0, false);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -320,7 +339,7 @@ void sweets_cursor_warp_to_view_visible_center(
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
-	process_cursor_motion(seat, 0);
+	process_cursor_motion(seat, 0, false);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }

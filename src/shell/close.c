@@ -19,6 +19,7 @@
 #define SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS 250
 #define SWEETS_CLOSE_SETTLE_TIMEOUT_MS 180
 
+// Detached snapshots outlive the closing view while layout settles
 struct close_snapshot {
 	struct wl_list link;
 	struct sweets_compositor *compositor;
@@ -140,6 +141,7 @@ void sweets_view_close(struct sweets_view *view) {
 	wlr_xdg_toplevel_send_close(view->xdg_toplevel);
 }
 
+// Layout changes must land before detached snapshots disappear
 static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
 	if (workspace == NULL) {
 		return false;
@@ -174,6 +176,7 @@ void sweets_close_snapshot_detach(
 		view->close_snapshot_timer = NULL;
 	}
 
+	// Transfer ownership out of the view before it unmaps
 	snapshot->compositor = view->compositor;
 	snapshot->workspace = workspace;
 	snapshot->tree = view->close_snapshot;

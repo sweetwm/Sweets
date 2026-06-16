@@ -84,7 +84,7 @@ static bool add_simple(struct sweets_config *config, uint32_t mods,
 	return add_binding(config, binding);
 }
 
-// The built-in bindings, also used when a config file defines none.
+// Built-in bindings, also used when a config file defines none
 static bool add_default_bindings(struct sweets_config *config) {
 	uint32_t mod = config->mod_key;
 	char *spawn_command = strdup("foot");
@@ -261,7 +261,7 @@ struct sweets_config *sweets_config_load(const char *path) {
 	}
 	lua_close(lua);
 
-	// A config that sets no bindings still needs a way to act.
+	// Config without bindings still needs a way to act
 	if (config->binding_count == 0) {
 		if (!add_default_bindings(config)) {
 			sweets_config_destroy(config);

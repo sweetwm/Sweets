@@ -119,6 +119,7 @@ char *sweets_ipc_dispatch(
 		return NULL;
 	}
 
+	// Tokenize a private copy because strtok_r mutates input
 	char line[1024];
 	snprintf(line, sizeof(line), "%s", request);
 	line[strcspn(line, "\r\n")] = '\0';

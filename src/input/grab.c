@@ -124,13 +124,10 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		wlr_xdg_toplevel_set_size(
 			view->xdg_toplevel, box.width, box.height);
 	} else if (seat->compositor->resize_workspace != view->workspace) {
-		// A lifecycle change cancelled the transaction; consume until
-		// release.
+		// Consume until release after lifecycle cancellation
 		return true;
 	} else {
-		// Tiled: drag the master/stack split (horizontal) and trade
-		// stack height with a neighbor (vertical) instead of
-		// free-resizing
+		// Tiled resize adjusts the split and stack weights
 		sweets_layout_resize_split(
 			view, seat->grab.edges, seat->grab.start_master, dx);
 		sweets_layout_resize_stack(view, seat->grab.edges,
@@ -141,8 +138,7 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 }
 
 void sweets_grab_end(struct sweets_seat *seat) {
-	// A moved tiled window was dragged off its slot; drop it into the slot
-	// under the cursor (swap), or snap back if it was dropped on no window
+	// Drop moved tiled windows into the target slot
 	struct sweets_view *view = seat->grab.view;
 	bool resizing = seat->grab.mode == SWEETS_GRAB_RESIZE && view != NULL;
 	bool tiled_move = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL &&

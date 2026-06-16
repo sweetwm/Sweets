@@ -4,8 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// Resolve "$XDG_RUNTIME_DIR/sweets-<display>.sock" into `buf`. Shared by the
-// compositor and sweetsctl. False if env/`display` missing or `buf` too small
+// Resolve "$XDG_RUNTIME_DIR/sweets-<display>.sock" into `buf`
+// Shared by the compositor and sweetsctl
 bool sweets_ipc_socket_path(char *buf, size_t len, const char *display);
 
 #endif
