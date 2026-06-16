@@ -94,8 +94,57 @@ static bool add_simple(struct sweets_config *config, uint32_t mods,
 	return add_binding(config, binding);
 }
 
-// Built-in bindings, also used when a config file defines none
-static bool add_default_bindings(struct sweets_config *config) {
+static bool binding_exists(
+	const struct sweets_config *config, uint32_t mods, xkb_keysym_t sym) {
+	for (size_t i = 0; i < config->binding_count; i++) {
+		if (config->bindings[i].modifiers == mods &&
+			config->bindings[i].keysym == sym) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Add a built-in binding
+static bool add_builtin(struct sweets_config *config, uint32_t mods,
+	xkb_keysym_t sym, enum sweets_action action) {
+	if (binding_exists(config, mods, sym)) {
+		return true;
+	}
+	return add_simple(config, mods, sym, action, 0);
+}
+
+// Directional focus and window movement
+static bool add_directional_bindings(struct sweets_config *config) {
+	uint32_t mod = config->mod_key;
+	uint32_t shift = mod | WLR_MODIFIER_SHIFT;
+	return add_builtin(config, mod, XKB_KEY_j, SWEETS_ACTION_FOCUS_NEXT) &&
+	       add_builtin(config, mod, XKB_KEY_k, SWEETS_ACTION_FOCUS_PREV) &&
+	       add_builtin(config, mod, XKB_KEY_h, SWEETS_ACTION_FOCUS_LEFT) &&
+	       add_builtin(config, mod, XKB_KEY_l, SWEETS_ACTION_FOCUS_RIGHT) &&
+	       add_builtin(
+		       config, mod, XKB_KEY_Left, SWEETS_ACTION_FOCUS_LEFT) &&
+	       add_builtin(
+		       config, mod, XKB_KEY_Right, SWEETS_ACTION_FOCUS_RIGHT) &&
+	       add_builtin(config, mod, XKB_KEY_Up, SWEETS_ACTION_FOCUS_UP) &&
+	       add_builtin(
+		       config, mod, XKB_KEY_Down, SWEETS_ACTION_FOCUS_DOWN) &&
+	       add_builtin(config, shift, XKB_KEY_h, SWEETS_ACTION_MOVE_LEFT) &&
+	       add_builtin(
+		       config, shift, XKB_KEY_l, SWEETS_ACTION_MOVE_RIGHT) &&
+	       add_builtin(config, shift, XKB_KEY_k, SWEETS_ACTION_MOVE_UP) &&
+	       add_builtin(config, shift, XKB_KEY_j, SWEETS_ACTION_MOVE_DOWN) &&
+	       add_builtin(
+		       config, shift, XKB_KEY_Left, SWEETS_ACTION_MOVE_LEFT) &&
+	       add_builtin(config, shift, XKB_KEY_Right,
+		       SWEETS_ACTION_MOVE_RIGHT) &&
+	       add_builtin(config, shift, XKB_KEY_Up, SWEETS_ACTION_MOVE_UP) &&
+	       add_builtin(
+		       config, shift, XKB_KEY_Down, SWEETS_ACTION_MOVE_DOWN);
+}
+
+// Fallback bindings used only when a config file defines none
+static bool add_fallback_bindings(struct sweets_config *config) {
 	uint32_t mod = config->mod_key;
 	char *spawn_command = strdup("foot");
 	if (spawn_command == NULL) {
@@ -116,38 +165,6 @@ static bool add_default_bindings(struct sweets_config *config) {
 			SWEETS_ACTION_QUIT, 0) ||
 		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_r,
 			SWEETS_ACTION_RELOAD, 0) ||
-		!add_simple(
-			config, mod, XKB_KEY_j, SWEETS_ACTION_FOCUS_NEXT, 0) ||
-		!add_simple(
-			config, mod, XKB_KEY_k, SWEETS_ACTION_FOCUS_PREV, 0) ||
-		!add_simple(
-			config, mod, XKB_KEY_h, SWEETS_ACTION_FOCUS_LEFT, 0) ||
-		!add_simple(
-			config, mod, XKB_KEY_l, SWEETS_ACTION_FOCUS_RIGHT, 0) ||
-		!add_simple(config, mod, XKB_KEY_Left, SWEETS_ACTION_FOCUS_LEFT,
-			0) ||
-		!add_simple(config, mod, XKB_KEY_Right,
-			SWEETS_ACTION_FOCUS_RIGHT, 0) ||
-		!add_simple(
-			config, mod, XKB_KEY_Up, SWEETS_ACTION_FOCUS_UP, 0) ||
-		!add_simple(config, mod, XKB_KEY_Down, SWEETS_ACTION_FOCUS_DOWN,
-			0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_h,
-			SWEETS_ACTION_MOVE_LEFT, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_l,
-			SWEETS_ACTION_MOVE_RIGHT, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_k,
-			SWEETS_ACTION_MOVE_UP, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_j,
-			SWEETS_ACTION_MOVE_DOWN, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Left,
-			SWEETS_ACTION_MOVE_LEFT, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Right,
-			SWEETS_ACTION_MOVE_RIGHT, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Up,
-			SWEETS_ACTION_MOVE_UP, 0) ||
-		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Down,
-			SWEETS_ACTION_MOVE_DOWN, 0) ||
 		!add_simple(config, mod, XKB_KEY_space,
 			SWEETS_ACTION_TOGGLE_FLOATING, 0)) {
 		return false;
@@ -246,7 +263,8 @@ static bool default_path(char *buf, size_t len) {
 
 struct sweets_config *sweets_config_default(void) {
 	struct sweets_config *config = config_new();
-	if (config != NULL && !add_default_bindings(config)) {
+	if (config != NULL && (!add_fallback_bindings(config) ||
+				      !add_directional_bindings(config))) {
 		sweets_config_destroy(config);
 		return NULL;
 	}
@@ -287,12 +305,16 @@ struct sweets_config *sweets_config_load(const char *path) {
 	}
 	lua_close(lua);
 
-	// Config without bindings still needs a way to act
-	if (config->binding_count == 0) {
-		if (!add_default_bindings(config)) {
-			sweets_config_destroy(config);
-			return NULL;
-		}
+	// Config without bindings still needs a baseline set to act with
+	if (config->binding_count == 0 && !add_fallback_bindings(config)) {
+		sweets_config_destroy(config);
+		return NULL;
+	}
+	// Directional focus/move are universal: always active, overridable per
+	// key
+	if (!add_directional_bindings(config)) {
+		sweets_config_destroy(config);
+		return NULL;
 	}
 	wlr_log(WLR_INFO, "loaded config from %s", path);
 	return config;

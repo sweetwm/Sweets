@@ -83,34 +83,10 @@ sweets.pointer({
 
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
 -- third argument (a command for "spawn", a workspace number for "workspace").
-sweets.bind("MOD+Return", "spawn", "foot") -- spawn a terminal
-sweets.bind("MOD+q", "close")              -- close the focused window
-sweets.bind("MOD+Shift+q", "quit")         -- quit the compositor
-sweets.bind("MOD+Shift+r", "reload")       -- reload the configuration
-
--- Focus directionally in all four directions
-sweets.bind("MOD+j", "focus_next")          -- focus the next window
-sweets.bind("MOD+k", "focus_prev")          -- focus the previous window
-sweets.bind("MOD+h", "focus_left")          -- focus the left window
-sweets.bind("MOD+l", "focus_right")         -- focus the right window
--- Arrow keys focus directionally in all four directions.
-sweets.bind("MOD+Left", "focus_left")       -- focus the left window
-sweets.bind("MOD+Right", "focus_right")     -- focus the right window
-sweets.bind("MOD+Up", "focus_up")           -- focus the up window
-sweets.bind("MOD+Down", "focus_down")       -- focus the down window
-
--- Move the focused window directionally; at the edge it crosses to the next
--- monitor (see move_cross_monitor)
-sweets.bind("MOD+Shift+h", "move_left")     -- move the window left
-sweets.bind("MOD+Shift+l", "move_right")    -- move the window right
-sweets.bind("MOD+Shift+k", "move_up")       -- move the window up
-sweets.bind("MOD+Shift+j", "move_down")     -- move the window down
--- Arrow keys move directionally too.
-sweets.bind("MOD+Shift+Left", "move_left")   -- move the window left
-sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
-sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
-sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down
-
+sweets.bind("MOD+Return", "spawn", "foot")  -- spawn a terminal
+sweets.bind("MOD+q", "close")               -- close the focused window
+sweets.bind("MOD+Shift+q", "quit")          -- quit the compositor
+sweets.bind("MOD+Shift+r", "reload")        -- reload the configuration
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
@@ -121,3 +97,31 @@ end
 -- Workspace 10 is bound to MOD+0
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
+
+-- Directional focus and movement are built in and always active:
+--   MOD+h/j/k/l and MOD+Arrows        focus left/down/up/right (j/k cycle)
+--   MOD+Shift+h/j/k/l and MOD+Shift+Arrows  move the focused window
+-- Rebind any of these keys here to override a built-in default:
+
+-- Focus directionally in all four directions
+sweets.bind("MOD+j", "focus_next")      -- focus the next window
+sweets.bind("MOD+k", "focus_prev")      -- focus the previous window
+sweets.bind("MOD+h", "focus_left")      -- focus the left window
+sweets.bind("MOD+l", "focus_right")     -- focus the right window
+-- Arrow keys focus directionally in all four directions.
+sweets.bind("MOD+Left", "focus_left")   -- focus the left window
+sweets.bind("MOD+Right", "focus_right") -- focus the right window
+sweets.bind("MOD+Up", "focus_up")       -- focus the up window
+sweets.bind("MOD+Down", "focus_down")   -- focus the down window
+
+-- Move the focused window directionally; at the edge it crosses to the next
+-- monitor (see move_cross_monitor)
+sweets.bind("MOD+Shift+h", "move_left")      -- move the window left
+sweets.bind("MOD+Shift+l", "move_right")     -- move the window right
+sweets.bind("MOD+Shift+k", "move_up")        -- move the window up
+sweets.bind("MOD+Shift+j", "move_down")      -- move the window down
+-- Arrow keys move directionally too.
+sweets.bind("MOD+Shift+Left", "move_left")   -- move the window left
+sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
+sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
+sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down

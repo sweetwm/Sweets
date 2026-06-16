@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "config/config.h"
 
@@ -135,6 +136,47 @@ static void test_workspace_mode(void) {
 	assert(load_source("sweets.general({ workspace_mode = 4 })\n") == NULL);
 }
 
+// Look up the action bound to a key combo, or SWEETS_ACTION_NONE
+static enum sweets_action bound_action(
+	const struct sweets_config *config, uint32_t mods, xkb_keysym_t sym) {
+	for (size_t i = 0; i < config->binding_count; i++) {
+		if (config->bindings[i].modifiers == mods &&
+			config->bindings[i].keysym == sym) {
+			return config->bindings[i].action;
+		}
+	}
+	return SWEETS_ACTION_NONE;
+}
+
+static void test_directional_bindings_always_active(void) {
+	uint32_t mod = WLR_MODIFIER_LOGO;
+	uint32_t shift = mod | WLR_MODIFIER_SHIFT;
+
+	// A config with its own binding skips the fallback set but still gets
+	// the universal directional binds
+	struct sweets_config *config =
+		load_source("sweets.bind('MOD+Return', 'spawn', 'foot')\n");
+	assert(config != NULL);
+	assert(bound_action(config, mod, XKB_KEY_l) ==
+		SWEETS_ACTION_FOCUS_RIGHT);
+	assert(bound_action(config, mod, XKB_KEY_Up) == SWEETS_ACTION_FOCUS_UP);
+	assert(bound_action(config, shift, XKB_KEY_Down) ==
+		SWEETS_ACTION_MOVE_DOWN);
+	// Fallback-only binds stay absent once the config defines any binding
+	assert(bound_action(config, mod, XKB_KEY_q) == SWEETS_ACTION_NONE);
+	sweets_config_destroy(config);
+
+	// An explicit bind on a directional key overrides the built-in default,
+	// while the other directions keep theirs
+	struct sweets_config *override =
+		load_source("sweets.bind('MOD+h', 'spawn', 'foot')\n");
+	assert(override != NULL);
+	assert(bound_action(override, mod, XKB_KEY_h) == SWEETS_ACTION_SPAWN);
+	assert(bound_action(override, mod, XKB_KEY_l) ==
+		SWEETS_ACTION_FOCUS_RIGHT);
+	sweets_config_destroy(override);
+}
+
 static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
 	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
@@ -175,6 +217,7 @@ int main(void) {
 	test_monitor_config();
 	test_workspace_config();
 	test_workspace_mode();
+	test_directional_bindings_always_active();
 	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }
