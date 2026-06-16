@@ -114,6 +114,19 @@ bool sweets_config_add_monitor(
 const struct sweets_monitor_config *sweets_config_find_monitor(
 	const struct sweets_config *config, const char *name);
 
+// Get the monitor config for `name`, creating a blank entry if none exists
+// Returns NULL on allocation failure
+struct sweets_monitor_config *sweets_config_monitor_mut(
+	struct sweets_config *config, const char *name);
+
+// Validated field setters for runtime monitor changes; false rejects the value
+bool sweets_monitor_config_set_scale(
+	struct sweets_monitor_config *monitor, double scale);
+bool sweets_monitor_config_set_mode(struct sweets_monitor_config *monitor,
+	int width, int height, int refresh_mhz);
+bool sweets_monitor_config_set_position(
+	struct sweets_monitor_config *monitor, int x, int y);
+
 bool sweets_config_add_workspace(
 	struct sweets_config *config, struct sweets_workspace_config workspace);
 

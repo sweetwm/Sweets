@@ -1,6 +1,9 @@
+#include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wlr/types/wlr_output.h>
 
 #include "compositor.h"
 #include "config/config.h"
@@ -9,6 +12,132 @@
 #include "output.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
+
+static bool parse_int_tok(const char *tok, int *value) {
+	if (tok == NULL) {
+		return false;
+	}
+	char *end = NULL;
+	long parsed = strtol(tok, &end, 10);
+	if (end == tok || *end != '\0' || parsed < INT_MIN ||
+		parsed > INT_MAX) {
+		return false;
+	}
+	*value = (int)parsed;
+	return true;
+}
+
+static bool parse_double_tok(const char *tok, double *value) {
+	if (tok == NULL) {
+		return false;
+	}
+	char *end = NULL;
+	double parsed = strtod(tok, &end);
+	if (end == tok || *end != '\0') {
+		return false;
+	}
+	*value = parsed;
+	return true;
+}
+
+// Parse "<prop> <value...>" into the monitor config; writes ERR and returns
+// false on a bad property or value
+static bool set_output_property(struct sweets_monitor_config *monitor,
+	const char *prop, char **save, FILE *out) {
+	if (strcmp(prop, "scale") == 0) {
+		double scale;
+		if (!parse_double_tok(strtok_r(NULL, " \t", save), &scale)) {
+			fprintf(out, "ERR scale requires a number\n");
+			return false;
+		}
+		if (!sweets_monitor_config_set_scale(monitor, scale)) {
+			fprintf(out, "ERR scale must be between 0.1 and 16\n");
+			return false;
+		}
+		return true;
+	}
+	if (strcmp(prop, "position") == 0) {
+		int x, y;
+		if (!parse_int_tok(strtok_r(NULL, " \t", save), &x) ||
+			!parse_int_tok(strtok_r(NULL, " \t", save), &y)) {
+			fprintf(out, "ERR position requires integer x and y\n");
+			return false;
+		}
+		sweets_monitor_config_set_position(monitor, x, y);
+		return true;
+	}
+	if (strcmp(prop, "mode") == 0) {
+		int width, height;
+		if (!parse_int_tok(strtok_r(NULL, " \t", save), &width) ||
+			!parse_int_tok(strtok_r(NULL, " \t", save), &height)) {
+			fprintf(out, "ERR mode requires width and height\n");
+			return false;
+		}
+		int refresh_mhz = 0;
+		const char *refresh = strtok_r(NULL, " \t", save);
+		if (refresh != NULL) {
+			double hz;
+			if (!parse_double_tok(refresh, &hz) || hz <= 0.0) {
+				fprintf(out, "ERR refresh must be a positive "
+					     "number\n");
+				return false;
+			}
+			refresh_mhz = (int)lround(hz * 1000.0);
+		}
+		if (!sweets_monitor_config_set_mode(
+			    monitor, width, height, refresh_mhz)) {
+			fprintf(out,
+				"ERR invalid mode dimensions or refresh\n");
+			return false;
+		}
+		return true;
+	}
+	fprintf(out, "ERR unknown output property '%s'\n", prop);
+	return false;
+}
+
+static struct sweets_output *output_by_name(
+	struct sweets_compositor *compositor, const char *name) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (strcmp(output->wlr_output->name, name) == 0) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+// "output <name>" queries one output; extra tokens set scale/mode/position
+static void cmd_output(struct sweets_compositor *compositor, const char *name,
+	char **save, FILE *out) {
+	if (name == NULL) {
+		fprintf(out, "ERR output requires a name\n");
+		return;
+	}
+	const char *prop = strtok_r(NULL, " \t", save);
+	if (prop == NULL) {
+		sweets_ipc_query_output(compositor, name, out);
+		return;
+	}
+	struct sweets_monitor_config *monitor =
+		sweets_config_monitor_mut(compositor->config, name);
+	if (monitor == NULL) {
+		fprintf(out, "ERR out of memory\n");
+		return;
+	}
+	if (!set_output_property(monitor, prop, save, out)) {
+		return;
+	}
+	// Apply live only when the output is connected
+	struct sweets_output *output = output_by_name(compositor, name);
+	if (output != NULL && !sweets_output_reconfigure(compositor, output)) {
+		fprintf(out,
+			"ERR %s: commit failed (unsupported mode/scale?)\n",
+			name);
+		return;
+	}
+	fprintf(out, "OK\n");
+}
 
 // "workspace <1-9>": switch the current output to that workspace
 static void cmd_workspace(
@@ -79,7 +208,7 @@ char *sweets_ipc_dispatch(
 	} else if (strcmp(cmd, "outputs") == 0) {
 		sweets_ipc_query_outputs(compositor, out);
 	} else if (strcmp(cmd, "output") == 0) {
-		sweets_ipc_query_output(compositor, arg, out);
+		cmd_output(compositor, arg, &save, out);
 	} else if (strcmp(cmd, "workspaces") == 0) {
 		sweets_ipc_query_workspaces(compositor, out);
 	} else if (strcmp(cmd, "views") == 0) {

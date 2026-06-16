@@ -1,6 +1,7 @@
 #ifndef SWEETS_OUTPUT_H
 #define SWEETS_OUTPUT_H
 
+#include <stdbool.h>
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 
@@ -32,5 +33,9 @@ void sweets_output_init(struct sweets_compositor *compositor);
 
 // Apply current monitor config to all connected outputs
 void sweets_output_apply_config(struct sweets_compositor *compositor);
+
+// Re-commit one output's configured state; returns whether the commit took
+bool sweets_output_reconfigure(
+	struct sweets_compositor *compositor, struct sweets_output *output);
 
 #endif

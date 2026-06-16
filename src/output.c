@@ -285,3 +285,14 @@ void sweets_output_apply_config(struct sweets_compositor *compositor) {
 	sweets_background_update(compositor);
 	sweets_layout_arrange(compositor);
 }
+
+bool sweets_output_reconfigure(
+	struct sweets_compositor *compositor, struct sweets_output *output) {
+	bool committed =
+		commit_configured_state(compositor, output->wlr_output);
+	place_output(compositor, output->wlr_output);
+	sweets_layer_arrange(output);
+	sweets_background_update(compositor);
+	sweets_layout_arrange(compositor);
+	return committed;
+}

@@ -168,6 +168,63 @@ const struct sweets_monitor_config *sweets_config_find_monitor(
 	return NULL;
 }
 
+struct sweets_monitor_config *sweets_config_monitor_mut(
+	struct sweets_config *config, const char *name) {
+	if (config == NULL || name == NULL) {
+		return NULL;
+	}
+	for (size_t i = 0; i < config->monitor_count; i++) {
+		if (strcmp(config->monitors[i].name, name) == 0) {
+			return &config->monitors[i];
+		}
+	}
+	struct sweets_monitor_config monitor = {0};
+	monitor.name = strdup(name);
+	if (monitor.name == NULL) {
+		return NULL;
+	}
+	if (!sweets_config_add_monitor(config, monitor)) {
+		free(monitor.name);
+		return NULL;
+	}
+	return &config->monitors[config->monitor_count - 1];
+}
+
+bool sweets_monitor_config_set_scale(
+	struct sweets_monitor_config *monitor, double scale) {
+	if (scale < SWEETS_MIN_SCALE || scale > SWEETS_MAX_SCALE) {
+		return false;
+	}
+	monitor->scale = (float)scale;
+	monitor->has_scale = true;
+	return true;
+}
+
+bool sweets_monitor_config_set_mode(struct sweets_monitor_config *monitor,
+	int width, int height, int refresh_mhz) {
+	if (width < 1 || width > SWEETS_MAX_MODE_SIZE || height < 1 ||
+		height > SWEETS_MAX_MODE_SIZE) {
+		return false;
+	}
+	if (refresh_mhz < 0 ||
+		refresh_mhz > (int)(SWEETS_MAX_REFRESH_HZ * 1000.0)) {
+		return false;
+	}
+	monitor->width = width;
+	monitor->height = height;
+	monitor->refresh_mhz = refresh_mhz;
+	monitor->has_mode = true;
+	return true;
+}
+
+bool sweets_monitor_config_set_position(
+	struct sweets_monitor_config *monitor, int x, int y) {
+	monitor->x = x;
+	monitor->y = y;
+	monitor->has_position = true;
+	return true;
+}
+
 int sweets_lua_monitor(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	const char *name = luaL_checkstring(lua, 1);
