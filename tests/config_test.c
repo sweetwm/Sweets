@@ -32,7 +32,8 @@ static bool close_enough(float actual, float expected) {
 static void test_separate_config_sections(void) {
 	struct sweets_config *config = load_source(
 		"sweets.general({ mod_key = 'ALT', "
-		"workspace_mode = 'per_monitor' })\n"
+		"workspace_mode = 'per_monitor', "
+		"workspace_move_follow = true })\n"
 		"sweets.layout({ master = 60, new_window = 'stack' })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
@@ -43,6 +44,7 @@ static void test_separate_config_sections(void) {
 	assert(config != NULL);
 	assert(config->mod_key == WLR_MODIFIER_ALT);
 	assert(config->workspace_mode == SWEETS_WORKSPACE_PER_MONITOR);
+	assert(config->workspace_move_follow);
 	assert(config->gap_inner == 6);
 	assert(config->gap_outer == 12);
 	assert(config->smart_gaps);
@@ -112,6 +114,7 @@ static void test_workspace_mode(void) {
 	struct sweets_config *defaults = load_source("\n");
 	assert(defaults != NULL);
 	assert(defaults->workspace_mode == SWEETS_WORKSPACE_SHARED);
+	assert(!defaults->workspace_move_follow);
 	sweets_config_destroy(defaults);
 
 	struct sweets_config *shared =

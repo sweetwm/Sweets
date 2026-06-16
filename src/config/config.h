@@ -98,6 +98,8 @@ struct sweets_config {
 
 	enum sweets_new_window new_window; // placement of newly mapped windows
 	enum sweets_workspace_mode workspace_mode;
+	bool workspace_move_follow; // follow a window moved to another
+				    // workspace
 
 	struct sweets_keybinding *bindings;
 	size_t binding_count;

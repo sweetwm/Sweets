@@ -129,6 +129,18 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	wlr_scene_node_set_enabled(&view->scene_tree->node, now_active);
 
 	sweets_layout_arrange(compositor);
+
+	// Follow the window to its new workspace, keeping it focused
+	if (compositor->config->workspace_move_follow) {
+		sweets_workspace_switch(compositor, output, index);
+		sweets_view_focus(view);
+		if (compositor->config->pointer_follow_workspace) {
+			sweets_cursor_warp_to_view_center(
+				compositor->seat, view);
+		}
+		return;
+	}
+
 	if (was_active && (output != source_output || !now_active)) {
 		sweets_ws_focus(compositor,
 			&source_output

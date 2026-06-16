@@ -131,8 +131,8 @@ static bool parse_color(const char *hex, float out[4]) {
 int sweets_lua_general(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {
-		"mod_key", "background", "workspace_mode", NULL};
+	const char *const allowed[] = {"mod_key", "background",
+		"workspace_mode", "workspace_move_follow", NULL};
 	validate_fields(lua, 1, "general", allowed);
 
 	const char *mod_key = get_optional_string(lua, 1, "mod_key");
@@ -159,6 +159,10 @@ int sweets_lua_general(lua_State *lua) {
 				"invalid workspace_mode (use \"shared\" or "
 				"\"per_monitor\")");
 		}
+	}
+	bool follow;
+	if (get_optional_boolean(lua, 1, "workspace_move_follow", &follow)) {
+		config->workspace_move_follow = follow;
 	}
 	return 0;
 }

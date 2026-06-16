@@ -19,6 +19,9 @@ sweets.general({
     --                 monitor, or opens an empty one on the current monitor
     --   "per_monitor" each monitor has its own workspaces (dwm-style)
     workspace_mode = "shared",
+    -- Follow a window to its new workspace after a workspace_move bind.
+    -- false (default) keeps focus where it is; true switches to the target
+    workspace_move_follow = false,
 })
 
 -- Master-stack layout. master is the master column width percentage.
