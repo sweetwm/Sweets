@@ -76,6 +76,7 @@ executable(
 		'src/input/keyboard.c',
 		'src/input/keybindings.c',
 		'src/shell/xdg_shell.c',
+		'src/shell/popup.c',
 		'src/shell/view.c',
 		'src/shell/close.c',
 		'src/shell/transaction.c',

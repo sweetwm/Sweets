@@ -49,7 +49,6 @@ struct sweets_compositor {
 
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_xdg_toplevel;
-	struct wl_listener new_xdg_popup;
 
 	struct wlr_layer_shell_v1 *layer_shell;
 	struct wl_listener new_layer_surface;

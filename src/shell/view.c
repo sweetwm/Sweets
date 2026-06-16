@@ -14,6 +14,7 @@
 #include "output.h"
 #include "scene/border.h"
 #include "shell/close.h"
+#include "shell/popup.h"
 #include "shell/resize_transaction.h"
 #include "shell/transaction.h"
 #include "shell/view.h"
@@ -386,6 +387,16 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void view_handle_new_popup(struct wl_listener *listener, void *data) {
+	struct sweets_view *view = wl_container_of(listener, view, new_popup);
+	struct wlr_xdg_popup *xdg_popup = data;
+	struct wlr_output *output =
+		view->workspace != NULL ? view->workspace->output->wlr_output
+					: NULL;
+	sweets_popup_create(
+		view->compositor, xdg_popup, view->surface_tree, output);
+}
+
 static void view_handle_request_move(struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, request_move);
@@ -415,6 +426,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->unmap.link);
 	wl_list_remove(&view->commit.link);
 	wl_list_remove(&view->destroy.link);
+	wl_list_remove(&view->new_popup.link);
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
 	sweets_transaction_destroy(view);
@@ -462,6 +474,8 @@ void sweets_view_create(struct sweets_compositor *compositor,
 		&xdg_toplevel->base->surface->events.commit, &view->commit);
 	view->destroy.notify = view_handle_destroy;
 	wl_signal_add(&xdg_toplevel->events.destroy, &view->destroy);
+	view->new_popup.notify = view_handle_new_popup;
+	wl_signal_add(&xdg_toplevel->base->events.new_popup, &view->new_popup);
 	view->request_move.notify = view_handle_request_move;
 	wl_signal_add(&xdg_toplevel->events.request_move, &view->request_move);
 	view->request_resize.notify = view_handle_request_resize;

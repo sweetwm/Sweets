@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
@@ -12,6 +13,7 @@
 #include "layout/layout.h"
 #include "output.h"
 #include "shell/layer_shell.h"
+#include "shell/popup.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -27,6 +29,7 @@ struct sweets_layer_surface {
 	struct wl_listener map;
 	struct wl_listener unmap;
 	struct wl_listener commit;
+	struct wl_listener new_popup;
 	struct wl_listener destroy;
 };
 
@@ -161,6 +164,14 @@ static void layer_handle_commit(struct wl_listener *listener, void *data) {
 	rearrange(surface);
 }
 
+static void layer_handle_new_popup(struct wl_listener *listener, void *data) {
+	struct sweets_layer_surface *surface =
+		wl_container_of(listener, surface, new_popup);
+	struct wlr_xdg_popup *xdg_popup = data;
+	sweets_popup_create(surface->compositor, xdg_popup,
+		surface->scene->tree, surface->output->wlr_output);
+}
+
 static void layer_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_layer_surface *surface =
 		wl_container_of(listener, surface, destroy);
@@ -170,6 +181,7 @@ static void layer_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&surface->map.link);
 	wl_list_remove(&surface->unmap.link);
 	wl_list_remove(&surface->commit.link);
+	wl_list_remove(&surface->new_popup.link);
 	wl_list_remove(&surface->destroy.link);
 	wl_list_remove(&surface->link);
 	free(surface);
@@ -228,6 +240,8 @@ static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	wl_signal_add(&layer_surface->surface->events.unmap, &surface->unmap);
 	surface->commit.notify = layer_handle_commit;
 	wl_signal_add(&layer_surface->surface->events.commit, &surface->commit);
+	surface->new_popup.notify = layer_handle_new_popup;
+	wl_signal_add(&layer_surface->events.new_popup, &surface->new_popup);
 	surface->destroy.notify = layer_handle_destroy;
 	wl_signal_add(&layer_surface->events.destroy, &surface->destroy);
 
