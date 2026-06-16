@@ -6,11 +6,13 @@
 local colors = {
     magenta = "#C27AFF",
     gray = "#333338",
+    background = "#12121c",
 }
 
 -- General settings. mod_key expands the "MOD" token used in bindings below.
 sweets.general({
-    mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
+    mod_key = "SUPER",              -- SUPER | ALT | CTRL | SHIFT
+    background = colors.background, -- empty-desktop fill color, #RRGGBB[AA]
 })
 
 -- Master-stack layout. master is the master column width percentage.

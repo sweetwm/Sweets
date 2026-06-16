@@ -12,6 +12,7 @@ struct sweets_ipc;
 struct sweets_output;
 struct sweets_workspace;
 struct wlr_scene_tree;
+struct wlr_scene_rect;
 
 // Core compositor runtime
 struct sweets_compositor {
@@ -46,6 +47,9 @@ struct sweets_compositor {
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // xdg toplevels
+
+	// Solid-color fill below everything for the empty desktop
+	struct wlr_scene_rect *background_rect;
 
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_xdg_toplevel;

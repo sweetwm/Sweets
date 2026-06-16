@@ -23,6 +23,10 @@
 static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
 
+// #12121c
+static const float default_background[4] = {
+	0.070588f, 0.070588f, 0.109804f, 1.0f};
+
 static struct sweets_config *config_new(void) {
 	struct sweets_config *config = calloc(1, sizeof(*config));
 	if (config == NULL) {
@@ -38,6 +42,8 @@ static struct sweets_config *config_new(void) {
 		sizeof(config->border_focused));
 	memcpy(config->border_unfocused, default_border_unfocused,
 		sizeof(config->border_unfocused));
+	memcpy(config->background, default_background,
+		sizeof(config->background));
 	config->pointer_follow_focus = true;
 	config->pointer_follow_workspace = true;
 	config->pointer_follow_new_window = true;

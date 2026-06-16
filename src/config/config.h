@@ -69,6 +69,8 @@ struct sweets_config {
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
 
+	float background[4]; // RGBA of the empty-desktop background color
+
 	int border_width;	 // window border thickness in pixels (0 = off)
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders

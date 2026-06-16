@@ -18,6 +18,7 @@
 #include "input/input.h"
 #include "ipc/ipc.h"
 #include "output.h"
+#include "scene/background.h"
 #include "shell/close.h"
 #include "shell/decoration.h"
 #include "shell/layer_shell.h"
@@ -100,6 +101,12 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	compositor->scene = wlr_scene_create();
 	compositor->scene_layout = wlr_scene_attach_output_layout(
 		compositor->scene, compositor->output_layout);
+
+	// Solid background fill sits below the layer trees
+	if (!sweets_background_create(compositor)) {
+		wlr_log(WLR_ERROR, "failed to create background");
+		return false;
+	}
 
 	// Stacking order, low to high; layer_trees indices match
 	// zwlr_layer_shell_v1_layer (0=background..3=overlay)

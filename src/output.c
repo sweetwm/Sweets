@@ -15,6 +15,7 @@
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
+#include "scene/background.h"
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
@@ -203,6 +204,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	// Re-home views only after this output left the list
 	migrate_views(output);
 	free(output);
+	sweets_background_update(compositor);
 	sweets_layout_arrange(compositor);
 }
 
@@ -260,6 +262,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 
 	// Seed usable_area to the full box
 	sweets_layer_arrange(output);
+	sweets_background_update(compositor);
 	sweets_workspace_apply_config(compositor);
 
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);
@@ -279,5 +282,6 @@ void sweets_output_apply_config(struct sweets_compositor *compositor) {
 		place_output(compositor, output->wlr_output);
 		sweets_layer_arrange(output);
 	}
+	sweets_background_update(compositor);
 	sweets_layout_arrange(compositor);
 }

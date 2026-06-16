@@ -87,6 +87,7 @@ executable(
 		'src/layout/layout.c',
 		'src/layout/gaps.c',
 		'src/layout/resize.c',
+		'src/scene/background.c',
 		'src/scene/border.c',
 		'src/scene/snapshot.c',
 		'src/util/list.c',
