@@ -105,6 +105,18 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "focus_down") == 0) {
 		return SWEETS_ACTION_FOCUS_DOWN;
 	}
+	if (strcasecmp(name, "move_left") == 0) {
+		return SWEETS_ACTION_MOVE_LEFT;
+	}
+	if (strcasecmp(name, "move_right") == 0) {
+		return SWEETS_ACTION_MOVE_RIGHT;
+	}
+	if (strcasecmp(name, "move_up") == 0) {
+		return SWEETS_ACTION_MOVE_UP;
+	}
+	if (strcasecmp(name, "move_down") == 0) {
+		return SWEETS_ACTION_MOVE_DOWN;
+	}
 	if (strcasecmp(name, "toggle_floating") == 0) {
 		return SWEETS_ACTION_TOGGLE_FLOATING;
 	}

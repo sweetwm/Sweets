@@ -25,6 +25,9 @@ sweets.general({
     -- Let directional focus (focus_left/right/up/down) cross into the next
     -- monitor when there is no window that way on the current one (default true)
     focus_cross_monitor = true,
+    -- Let directional move (move_left/right/up/down) carry a window into the
+    -- next monitor when it is at the edge of the current one (default true)
+    move_cross_monitor = true,
 })
 
 -- Master-stack layout. master is the master column width percentage.
@@ -95,6 +98,18 @@ sweets.bind("MOD+Left", "focus_left")       -- focus the left window
 sweets.bind("MOD+Right", "focus_right")     -- focus the right window
 sweets.bind("MOD+Up", "focus_up")           -- focus the up window
 sweets.bind("MOD+Down", "focus_down")       -- focus the down window
+
+-- Move the focused window directionally; at the edge it crosses to the next
+-- monitor (see move_cross_monitor)
+sweets.bind("MOD+Shift+h", "move_left")     -- move the window left
+sweets.bind("MOD+Shift+l", "move_right")    -- move the window right
+sweets.bind("MOD+Shift+k", "move_up")       -- move the window up
+sweets.bind("MOD+Shift+j", "move_down")     -- move the window down
+-- Arrow keys move directionally too.
+sweets.bind("MOD+Shift+Left", "move_left")   -- move the window left
+sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
+sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
+sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down
 
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 

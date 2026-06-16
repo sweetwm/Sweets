@@ -49,6 +49,7 @@ static struct sweets_config *config_new(void) {
 	config->pointer_follow_new_window = true;
 	config->pointer_hide_when_following = false;
 	config->focus_cross_monitor = true;
+	config->move_cross_monitor = true;
 	config->new_window = SWEETS_NEW_WINDOW_MASTER;
 	config->workspace_mode = SWEETS_WORKSPACE_SHARED;
 	config->workspace_move_follow = false;
@@ -131,6 +132,22 @@ static bool add_default_bindings(struct sweets_config *config) {
 			config, mod, XKB_KEY_Up, SWEETS_ACTION_FOCUS_UP, 0) ||
 		!add_simple(config, mod, XKB_KEY_Down, SWEETS_ACTION_FOCUS_DOWN,
 			0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_h,
+			SWEETS_ACTION_MOVE_LEFT, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_l,
+			SWEETS_ACTION_MOVE_RIGHT, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_k,
+			SWEETS_ACTION_MOVE_UP, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_j,
+			SWEETS_ACTION_MOVE_DOWN, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Left,
+			SWEETS_ACTION_MOVE_LEFT, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Right,
+			SWEETS_ACTION_MOVE_RIGHT, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Up,
+			SWEETS_ACTION_MOVE_UP, 0) ||
+		!add_simple(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_Down,
+			SWEETS_ACTION_MOVE_DOWN, 0) ||
 		!add_simple(config, mod, XKB_KEY_space,
 			SWEETS_ACTION_TOGGLE_FLOATING, 0)) {
 		return false;

@@ -21,6 +21,10 @@ enum sweets_action {
 	SWEETS_ACTION_FOCUS_RIGHT,
 	SWEETS_ACTION_FOCUS_UP,
 	SWEETS_ACTION_FOCUS_DOWN,
+	SWEETS_ACTION_MOVE_LEFT,
+	SWEETS_ACTION_MOVE_RIGHT,
+	SWEETS_ACTION_MOVE_UP,
+	SWEETS_ACTION_MOVE_DOWN,
 	SWEETS_ACTION_TOGGLE_FLOATING,
 	SWEETS_ACTION_WORKSPACE_SWITCH,
 	SWEETS_ACTION_WORKSPACE_MOVE,
@@ -98,6 +102,8 @@ struct sweets_config {
 
 	bool focus_cross_monitor; // directional focus crosses into the next
 				  // monitor when no in-workspace target exists
+	bool move_cross_monitor; // directional window movement crosses into the
+				 // next monitor at the edge
 
 	enum sweets_new_window new_window; // placement of newly mapped windows
 	enum sweets_workspace_mode workspace_mode;

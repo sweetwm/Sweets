@@ -11,6 +11,7 @@
 #include "layout/layout.h"
 #include "output.h"
 #include "shell/focus.h"
+#include "shell/move.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -98,6 +99,22 @@ static void run_action(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_FOCUS_DOWN:
 		focus_and_follow(compositor,
 			sweets_view_focus_direction(compositor, 0, +1));
+		break;
+	case SWEETS_ACTION_MOVE_LEFT:
+		focus_and_follow(compositor,
+			sweets_view_move_direction(compositor, -1, 0));
+		break;
+	case SWEETS_ACTION_MOVE_RIGHT:
+		focus_and_follow(compositor,
+			sweets_view_move_direction(compositor, +1, 0));
+		break;
+	case SWEETS_ACTION_MOVE_UP:
+		focus_and_follow(compositor,
+			sweets_view_move_direction(compositor, 0, -1));
+		break;
+	case SWEETS_ACTION_MOVE_DOWN:
+		focus_and_follow(compositor,
+			sweets_view_move_direction(compositor, 0, +1));
 		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(compositor);
