@@ -96,6 +96,9 @@ struct sweets_config {
 	bool pointer_follow_new_window;
 	bool pointer_hide_when_following;
 
+	bool focus_cross_monitor; // directional focus crosses into the next
+				  // monitor when no in-workspace target exists
+
 	enum sweets_new_window new_window; // placement of newly mapped windows
 	enum sweets_workspace_mode workspace_mode;
 	bool workspace_move_follow; // follow a window moved to another

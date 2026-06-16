@@ -22,6 +22,9 @@ sweets.general({
     -- Follow a window to its new workspace after a workspace_move bind.
     -- false (default) keeps focus where it is; true switches to the target
     workspace_move_follow = false,
+    -- Let directional focus (focus_left/right/up/down) cross into the next
+    -- monitor when there is no window that way on the current one (default true)
+    focus_cross_monitor = true,
 })
 
 -- Master-stack layout. master is the master column width percentage.

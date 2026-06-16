@@ -132,7 +132,8 @@ int sweets_lua_general(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"mod_key", "background",
-		"workspace_mode", "workspace_move_follow", NULL};
+		"workspace_mode", "workspace_move_follow",
+		"focus_cross_monitor", NULL};
 	validate_fields(lua, 1, "general", allowed);
 
 	const char *mod_key = get_optional_string(lua, 1, "mod_key");
@@ -163,6 +164,10 @@ int sweets_lua_general(lua_State *lua) {
 	bool follow;
 	if (get_optional_boolean(lua, 1, "workspace_move_follow", &follow)) {
 		config->workspace_move_follow = follow;
+	}
+	bool cross;
+	if (get_optional_boolean(lua, 1, "focus_cross_monitor", &cross)) {
+		config->focus_cross_monitor = cross;
 	}
 	return 0;
 }

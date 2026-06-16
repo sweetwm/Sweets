@@ -48,6 +48,7 @@ static struct sweets_config *config_new(void) {
 	config->pointer_follow_workspace = true;
 	config->pointer_follow_new_window = true;
 	config->pointer_hide_when_following = false;
+	config->focus_cross_monitor = true;
 	config->new_window = SWEETS_NEW_WINDOW_MASTER;
 	config->workspace_mode = SWEETS_WORKSPACE_SHARED;
 	config->workspace_move_follow = false;

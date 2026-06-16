@@ -88,11 +88,6 @@ struct sweets_view *sweets_view_workspace_mru(
 struct sweets_view *sweets_view_cycle_focus(
 	struct sweets_compositor *compositor, int dir);
 
-// Focus the nearest tiled neighbor in a direction
-// Exactly one of dx/dy is non-zero
-struct sweets_view *sweets_view_focus_direction(
-	struct sweets_compositor *compositor, int dx, int dy);
-
 // Ask the view's client to close
 void sweets_view_close(struct sweets_view *view);
 

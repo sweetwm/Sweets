@@ -10,6 +10,7 @@
 #include "input/keybindings.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "shell/focus.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 

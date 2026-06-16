@@ -78,6 +78,7 @@ executable(
 		'src/shell/xdg_shell.c',
 		'src/shell/popup.c',
 		'src/shell/view.c',
+		'src/shell/focus.c',
 		'src/shell/close.c',
 		'src/shell/transaction.c',
 		'src/shell/resize_transaction.c',
