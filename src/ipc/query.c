@@ -15,28 +15,6 @@
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
-static const char *transform_name(enum wl_output_transform transform) {
-	switch (transform) {
-	case WL_OUTPUT_TRANSFORM_NORMAL:
-		return "normal";
-	case WL_OUTPUT_TRANSFORM_90:
-		return "90";
-	case WL_OUTPUT_TRANSFORM_180:
-		return "180";
-	case WL_OUTPUT_TRANSFORM_270:
-		return "270";
-	case WL_OUTPUT_TRANSFORM_FLIPPED:
-		return "flipped";
-	case WL_OUTPUT_TRANSFORM_FLIPPED_90:
-		return "flipped-90";
-	case WL_OUTPUT_TRANSFORM_FLIPPED_180:
-		return "flipped-180";
-	case WL_OUTPUT_TRANSFORM_FLIPPED_270:
-		return "flipped-270";
-	}
-	return "unknown";
-}
-
 static const char *bool_str(bool value) {
 	return value ? "true" : "false";
 }
@@ -94,7 +72,7 @@ void sweets_ipc_query_output(
 			output->wlr_output->refresh / 1000.0);
 		fprintf(out, "scale %.2f\n", output->wlr_output->scale);
 		fprintf(out, "transform %s\n",
-			transform_name(output->wlr_output->transform));
+			sweets_transform_name(output->wlr_output->transform));
 		fprintf(out, "usable %d,%d %dx%d\n", usable.x, usable.y,
 			usable.width, usable.height);
 		fprintf(out, "active_workspace %d\n",

@@ -56,6 +56,19 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 		}
 		return true;
 	}
+	if (strcmp(prop, "transform") == 0) {
+		const char *value = strtok_r(NULL, " \t", save);
+		enum wl_output_transform transform;
+		if (value == NULL ||
+			!sweets_transform_from_name(value, &transform)) {
+			fprintf(out,
+				"ERR transform must be normal|90|180|270|"
+				"flipped|flipped-90|flipped-180|flipped-270\n");
+			return false;
+		}
+		sweets_monitor_config_set_transform(monitor, transform);
+		return true;
+	}
 	if (strcmp(prop, "position") == 0) {
 		int x, y;
 		if (!parse_int_tok(strtok_r(NULL, " \t", save), &x) ||

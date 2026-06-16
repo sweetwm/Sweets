@@ -130,6 +130,25 @@ static void read_scale(
 	lua_pop(lua, 1);
 }
 
+static void read_transform(
+	lua_State *lua, int index, struct sweets_monitor_config *monitor) {
+	int type = lua_getfield(lua, index, "transform");
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return;
+	}
+	if (type != LUA_TSTRING) {
+		luaL_error(lua, "transform must be a string");
+	}
+	enum wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
+	if (!sweets_transform_from_name(lua_tostring(lua, -1), &transform)) {
+		luaL_error(lua, "unknown transform");
+	}
+	monitor->transform = transform;
+	monitor->has_transform = true;
+	lua_pop(lua, 1);
+}
+
 bool sweets_config_add_monitor(
 	struct sweets_config *config, struct sweets_monitor_config monitor) {
 	for (size_t i = 0; i < config->monitor_count; i++) {
@@ -225,6 +244,52 @@ bool sweets_monitor_config_set_position(
 	return true;
 }
 
+bool sweets_monitor_config_set_transform(struct sweets_monitor_config *monitor,
+	enum wl_output_transform transform) {
+	monitor->transform = transform;
+	monitor->has_transform = true;
+	return true;
+}
+
+static const struct {
+	const char *name;
+	enum wl_output_transform transform;
+} transform_names[] = {
+	{"normal", WL_OUTPUT_TRANSFORM_NORMAL},
+	{"90", WL_OUTPUT_TRANSFORM_90},
+	{"180", WL_OUTPUT_TRANSFORM_180},
+	{"270", WL_OUTPUT_TRANSFORM_270},
+	{"flipped", WL_OUTPUT_TRANSFORM_FLIPPED},
+	{"flipped-90", WL_OUTPUT_TRANSFORM_FLIPPED_90},
+	{"flipped-180", WL_OUTPUT_TRANSFORM_FLIPPED_180},
+	{"flipped-270", WL_OUTPUT_TRANSFORM_FLIPPED_270},
+};
+
+bool sweets_transform_from_name(
+	const char *name, enum wl_output_transform *transform) {
+	if (name == NULL) {
+		return false;
+	}
+	size_t count = sizeof(transform_names) / sizeof(transform_names[0]);
+	for (size_t i = 0; i < count; i++) {
+		if (strcmp(name, transform_names[i].name) == 0) {
+			*transform = transform_names[i].transform;
+			return true;
+		}
+	}
+	return false;
+}
+
+const char *sweets_transform_name(enum wl_output_transform transform) {
+	size_t count = sizeof(transform_names) / sizeof(transform_names[0]);
+	for (size_t i = 0; i < count; i++) {
+		if (transform_names[i].transform == transform) {
+			return transform_names[i].name;
+		}
+	}
+	return "unknown";
+}
+
 int sweets_lua_monitor(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	const char *name = luaL_checkstring(lua, 1);
@@ -235,6 +300,7 @@ int sweets_lua_monitor(lua_State *lua) {
 		"scale",
 		"mode",
 		"refresh_hz",
+		"transform",
 		NULL,
 	};
 	validate_fields(lua, 2, "monitor", allowed);
@@ -244,6 +310,7 @@ int sweets_lua_monitor(lua_State *lua) {
 	read_mode(lua, 2, &monitor);
 	read_refresh(lua, 2, &monitor);
 	read_scale(lua, 2, &monitor);
+	read_transform(lua, 2, &monitor);
 	if (monitor.refresh_mhz > 0 && !monitor.has_mode) {
 		return luaL_error(lua, "refresh_hz requires mode");
 	}

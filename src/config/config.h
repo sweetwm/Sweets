@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <wayland-server-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 
 // Action a keybinding triggers; dispatched in input/keybindings.c (no Lua on
@@ -54,6 +55,9 @@ struct sweets_monitor_config {
 
 	bool has_scale;
 	float scale;
+
+	bool has_transform;
+	enum wl_output_transform transform;
 };
 
 struct sweets_workspace_config {
@@ -126,6 +130,17 @@ bool sweets_monitor_config_set_mode(struct sweets_monitor_config *monitor,
 	int width, int height, int refresh_mhz);
 bool sweets_monitor_config_set_position(
 	struct sweets_monitor_config *monitor, int x, int y);
+
+bool sweets_monitor_config_set_transform(struct sweets_monitor_config *monitor,
+	enum wl_output_transform transform);
+
+// Output transform name ("normal"/"90"/"flipped-180"...) to enum, false if
+// unknown
+bool sweets_transform_from_name(
+	const char *name, enum wl_output_transform *transform);
+
+// Output transform enum to its display name
+const char *sweets_transform_name(enum wl_output_transform transform);
 
 bool sweets_config_add_workspace(
 	struct sweets_config *config, struct sweets_workspace_config workspace);

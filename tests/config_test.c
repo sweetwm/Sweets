@@ -68,6 +68,7 @@ static void test_monitor_config(void) {
 						   "  scale = 1.5,\n"
 						   "  mode = { 3840, 2160 },\n"
 						   "  refresh_hz = 59.94,\n"
+						   "  transform = '90',\n"
 						   "})\n");
 	assert(config != NULL);
 	assert(config->monitor_count == 1);
@@ -83,6 +84,8 @@ static void test_monitor_config(void) {
 	assert(monitor->width == 3840);
 	assert(monitor->height == 2160);
 	assert(monitor->refresh_mhz == 59940);
+	assert(monitor->has_transform);
+	assert(monitor->transform == WL_OUTPUT_TRANSFORM_90);
 	assert(sweets_config_find_monitor(config, "DP-2") == NULL);
 	sweets_config_destroy(config);
 }
@@ -122,6 +125,8 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 		NULL);
 	assert(load_source("sweets.monitor('DP-1', { refresh_hz = 60 })\n") ==
 		NULL);
+	assert(load_source("sweets.monitor('DP-1', { transform = 'sideways' "
+			   "})\n") == NULL);
 	assert(load_source("sweets.workspace(0, { monitor = 'DP-1' })\n") ==
 		NULL);
 	assert(load_source("sweets.workspace(11, { monitor = 'DP-1' })\n") ==

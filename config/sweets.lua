@@ -55,6 +55,7 @@ sweets.pointer({
 --     scale = 1.5,
 --     mode = { 3840, 2160 },
 --     refresh_hz = 60,
+--     transform = "normal", -- normal | 90 | 180 | 270 | flipped | flipped-90 | flipped-180 | flipped-270
 -- })
 
 -- Optional workspace ownership. Switching to a pinned workspace selects the

@@ -95,6 +95,9 @@ static bool commit_configured_state(
 	if (monitor != NULL && monitor->has_scale) {
 		wlr_output_state_set_scale(&state, monitor->scale);
 	}
+	if (monitor != NULL && monitor->has_transform) {
+		wlr_output_state_set_transform(&state, monitor->transform);
+	}
 	bool committed = wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);
 	if (!committed) {
