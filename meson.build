@@ -92,6 +92,7 @@ executable(
 		'src/scene/snapshot.c',
 		'src/util/list.c',
 		'src/workspace/workspace.c',
+		'src/workspace/navigation.c',
 		'src/config/config.c',
 		'src/config/sections.c',
 		'src/config/monitor.c',

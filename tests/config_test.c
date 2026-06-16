@@ -31,7 +31,8 @@ static bool close_enough(float actual, float expected) {
 
 static void test_separate_config_sections(void) {
 	struct sweets_config *config = load_source(
-		"sweets.general({ mod_key = 'ALT' })\n"
+		"sweets.general({ mod_key = 'ALT', "
+		"workspace_mode = 'per_monitor' })\n"
 		"sweets.layout({ master = 60, new_window = 'stack' })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
@@ -41,6 +42,7 @@ static void test_separate_config_sections(void) {
 		"hide_when_following = true })\n");
 	assert(config != NULL);
 	assert(config->mod_key == WLR_MODIFIER_ALT);
+	assert(config->workspace_mode == SWEETS_WORKSPACE_PER_MONITOR);
 	assert(config->gap_inner == 6);
 	assert(config->gap_outer == 12);
 	assert(config->smart_gaps);
@@ -106,6 +108,24 @@ static void test_workspace_config(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_workspace_mode(void) {
+	struct sweets_config *defaults = load_source("\n");
+	assert(defaults != NULL);
+	assert(defaults->workspace_mode == SWEETS_WORKSPACE_SHARED);
+	sweets_config_destroy(defaults);
+
+	struct sweets_config *shared =
+		load_source("sweets.general({ workspace_mode = 'shared' })\n");
+	assert(shared != NULL);
+	assert(shared->workspace_mode == SWEETS_WORKSPACE_SHARED);
+	sweets_config_destroy(shared);
+
+	assert(load_source(
+		       "sweets.general({ workspace_mode = 'sometimes' })\n") ==
+		NULL);
+	assert(load_source("sweets.general({ workspace_mode = 4 })\n") == NULL);
+}
+
 static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
 	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
@@ -145,6 +165,7 @@ int main(void) {
 	test_separate_config_sections();
 	test_monitor_config();
 	test_workspace_config();
+	test_workspace_mode();
 	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }

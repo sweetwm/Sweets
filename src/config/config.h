@@ -41,6 +41,15 @@ enum sweets_new_window {
 				  // (xmonad-style)
 };
 
+// How workspaces relate to monitors
+enum sweets_workspace_mode {
+	// Global: each workspace is shown on one monitor; switching to a
+	// workspace already visible elsewhere jumps focus to that monitor
+	SWEETS_WORKSPACE_SHARED,
+	// dwm-style: every monitor owns an independent set of workspaces
+	SWEETS_WORKSPACE_PER_MONITOR,
+};
+
 struct sweets_monitor_config {
 	char *name; // owned output name, for example "DP-4"
 
@@ -88,6 +97,7 @@ struct sweets_config {
 	bool pointer_hide_when_following;
 
 	enum sweets_new_window new_window; // placement of newly mapped windows
+	enum sweets_workspace_mode workspace_mode;
 
 	struct sweets_keybinding *bindings;
 	size_t binding_count;

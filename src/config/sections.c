@@ -131,7 +131,8 @@ static bool parse_color(const char *hex, float out[4]) {
 int sweets_lua_general(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"mod_key", "background", NULL};
+	const char *const allowed[] = {
+		"mod_key", "background", "workspace_mode", NULL};
 	validate_fields(lua, 1, "general", allowed);
 
 	const char *mod_key = get_optional_string(lua, 1, "mod_key");
@@ -146,6 +147,18 @@ int sweets_lua_general(lua_State *lua) {
 	if (background != NULL &&
 		!parse_color(background, config->background)) {
 		return luaL_error(lua, "invalid background color");
+	}
+	const char *mode = get_optional_string(lua, 1, "workspace_mode");
+	if (mode != NULL) {
+		if (strcasecmp(mode, "shared") == 0) {
+			config->workspace_mode = SWEETS_WORKSPACE_SHARED;
+		} else if (strcasecmp(mode, "per_monitor") == 0) {
+			config->workspace_mode = SWEETS_WORKSPACE_PER_MONITOR;
+		} else {
+			return luaL_error(lua,
+				"invalid workspace_mode (use \"shared\" or "
+				"\"per_monitor\")");
+		}
 	}
 	return 0;
 }

@@ -12,6 +12,7 @@
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
+#include "workspace/workspace_internal.h"
 
 static struct sweets_output *output_by_name(
 	struct sweets_compositor *compositor, const char *name) {
@@ -27,11 +28,33 @@ static struct sweets_output *output_by_name(
 	return NULL;
 }
 
-static struct sweets_output *workspace_owner_output(
+struct sweets_output *sweets_ws_owner_output(
 	struct sweets_compositor *compositor, int index) {
 	const char *name =
 		sweets_config_workspace_monitor(compositor->config, index);
 	return output_by_name(compositor, name);
+}
+
+struct sweets_output *sweets_ws_output_showing(
+	struct sweets_compositor *compositor, int index) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (output->active_workspace == index) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+struct sweets_output *sweets_ws_output_holding(
+	struct sweets_compositor *compositor, int index) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (!wl_list_empty(&output->workspaces[index].views)) {
+			return output;
+		}
+	}
+	return NULL;
 }
 
 static bool output_owns_workspace(struct sweets_output *output, int index) {
@@ -59,13 +82,41 @@ static int first_unowned_workspace(struct sweets_compositor *compositor) {
 	return 0;
 }
 
+// Lowest workspace not shown by another output and not pinned elsewhere, so
+// each monitor starts on a distinct workspace in shared mode
+static int first_unshown_workspace(
+	struct sweets_compositor *compositor, struct sweets_output *except) {
+	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+		struct sweets_output *owner =
+			sweets_ws_owner_output(compositor, i);
+		if (owner != NULL && owner != except) {
+			continue;
+		}
+		struct sweets_output *showing =
+			sweets_ws_output_showing(compositor, i);
+		if (showing != NULL && showing != except) {
+			continue;
+		}
+		return i;
+	}
+	return 0;
+}
+
 void sweets_workspace_init(struct sweets_output *output) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		output->workspaces[i].output = output;
 		wl_list_init(&output->workspaces[i].views);
 	}
 	int owned = first_owned_workspace(output);
-	output->active_workspace = owned >= 0 ? owned : 0;
+	if (owned >= 0) {
+		output->active_workspace = owned;
+	} else if (output->compositor->config->workspace_mode ==
+		   SWEETS_WORKSPACE_SHARED) {
+		output->active_workspace =
+			first_unshown_workspace(output->compositor, output);
+	} else {
+		output->active_workspace = 0;
+	}
 }
 
 static struct sweets_output *output_at_cursor(
@@ -114,9 +165,7 @@ void sweets_output_activate_at_cursor(struct sweets_compositor *compositor) {
 	sweets_output_activate(compositor, output_at_cursor(compositor));
 }
 
-// Focus a workspace's most-recently-used view, or clear keyboard focus if it is
-// empty. Does not move the pointer
-static void focus_workspace(struct sweets_compositor *compositor,
+void sweets_ws_focus(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
 	struct sweets_view *target = sweets_view_workspace_mru(workspace, NULL);
 	if (target != NULL) {
@@ -127,7 +176,7 @@ static void focus_workspace(struct sweets_compositor *compositor,
 	}
 }
 
-static void set_workspace_visible(
+void sweets_ws_set_visible(
 	struct sweets_output *output, int index, bool visible) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
@@ -135,7 +184,7 @@ static void set_workspace_visible(
 	}
 }
 
-static void show_workspace(struct sweets_compositor *compositor,
+void sweets_ws_show(struct sweets_compositor *compositor,
 	struct sweets_output *output, int index) {
 	if (index == output->active_workspace) {
 		return;
@@ -145,34 +194,63 @@ static void show_workspace(struct sweets_compositor *compositor,
 		sweets_resize_transaction_cancel(compositor);
 	}
 
-	set_workspace_visible(output, output->active_workspace, false);
+	sweets_ws_set_visible(output, output->active_workspace, false);
 	output->active_workspace = index;
-	set_workspace_visible(output, index, true);
+	sweets_ws_set_visible(output, index, true);
+}
+
+void sweets_ws_migrate_views(struct sweets_compositor *compositor,
+	struct sweets_output *src, struct sweets_output *dst, int index) {
+	struct sweets_view *view, *tmp;
+	wl_list_for_each_safe (view, tmp, &src->workspaces[index].views, link) {
+		if (compositor->resize_workspace == view->workspace) {
+			sweets_resize_transaction_cancel(compositor);
+		}
+		wl_list_remove(&view->link);
+		view->workspace = &dst->workspaces[index];
+		wl_list_insert(&dst->workspaces[index].views, &view->link);
+		wlr_scene_node_set_enabled(&view->scene_tree->node,
+			index == dst->active_workspace);
+	}
 }
 
 static void migrate_workspace_to_owner(
 	struct sweets_compositor *compositor, int index) {
-	struct sweets_output *owner = workspace_owner_output(compositor, index);
+	struct sweets_output *owner = sweets_ws_owner_output(compositor, index);
 	if (owner == NULL) {
 		return;
 	}
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
-		if (output == owner) {
+		if (output != owner) {
+			sweets_ws_migrate_views(
+				compositor, output, owner, index);
+		}
+	}
+}
+
+// In shared mode no two outputs may show the same workspace; move collisions to
+// a free workspace so every monitor stays on a distinct one
+static void dedup_shared_workspaces(struct sweets_compositor *compositor) {
+	bool taken[SWEETS_WORKSPACE_COUNT] = {false};
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (!taken[output->active_workspace]) {
+			taken[output->active_workspace] = true;
 			continue;
 		}
-		struct sweets_view *view, *tmp;
-		wl_list_for_each_safe (
-			view, tmp, &output->workspaces[index].views, link) {
-			if (compositor->resize_workspace == view->workspace) {
-				sweets_resize_transaction_cancel(compositor);
+		for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+			if (taken[i]) {
+				continue;
 			}
-			wl_list_remove(&view->link);
-			view->workspace = &owner->workspaces[index];
-			wl_list_insert(
-				&owner->workspaces[index].views, &view->link);
-			wlr_scene_node_set_enabled(&view->scene_tree->node,
-				index == owner->active_workspace);
+			struct sweets_output *owner =
+				sweets_ws_owner_output(compositor, i);
+			if (owner != NULL && owner != output) {
+				continue;
+			}
+			sweets_ws_show(compositor, output, i);
+			taken[i] = true;
+			break;
 		}
 	}
 }
@@ -190,17 +268,20 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 				output->active_workspace) != NULL;
 		if (first_owned >= 0 && !output_owns_workspace(output,
 						output->active_workspace)) {
-			show_workspace(compositor, output, first_owned);
+			sweets_ws_show(compositor, output, first_owned);
 		} else if (first_owned < 0 && active_pinned) {
-			show_workspace(compositor, output,
+			sweets_ws_show(compositor, output,
 				first_unowned_workspace(compositor));
 		}
+	}
+	if (compositor->config->workspace_mode == SWEETS_WORKSPACE_SHARED) {
+		dedup_shared_workspaces(compositor);
 	}
 	sweets_layout_arrange(compositor);
 
 	struct sweets_output *current = sweets_output_current(compositor);
 	if (current != NULL) {
-		focus_workspace(compositor,
+		sweets_ws_focus(compositor,
 			&current->workspaces[current->active_workspace]);
 	}
 }
@@ -223,77 +304,5 @@ void sweets_view_assign_workspace(
 		wl_list_insert(workspace->views.prev, &view->link);
 	} else {
 		wl_list_insert(&workspace->views, &view->link);
-	}
-}
-
-void sweets_workspace_switch(struct sweets_compositor *compositor,
-	struct sweets_output *output, int index) {
-	if (output == NULL || index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
-		return;
-	}
-	struct sweets_output *owner = workspace_owner_output(compositor, index);
-	if (owner != NULL) {
-		output = owner;
-	}
-	sweets_output_activate(compositor, output);
-
-	if (index != output->active_workspace) {
-		show_workspace(compositor, output, index);
-		sweets_layout_arrange(compositor);
-	}
-
-	// Focus the window last used on this workspace, and move the pointer
-	// onto it so the cursor and keyboard focus stay together
-	struct sweets_workspace *workspace = &output->workspaces[index];
-	struct sweets_view *target = sweets_view_workspace_mru(workspace, NULL);
-	if (compositor->config->pointer_follow_workspace) {
-		if (target != NULL) {
-			sweets_cursor_warp_to_view_center(
-				compositor->seat, target);
-		} else {
-			sweets_cursor_warp_to_output_center(
-				compositor->seat, output);
-		}
-	}
-	focus_workspace(compositor, workspace);
-}
-
-void sweets_workspace_move_view(struct sweets_compositor *compositor,
-	struct sweets_view *view, int index) {
-	if (view == NULL || view->workspace == NULL) {
-		return;
-	}
-	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
-		return;
-	}
-	struct sweets_output *source_output = view->workspace->output;
-	struct sweets_output *output =
-		workspace_owner_output(compositor, index);
-	if (output == NULL) {
-		output = source_output;
-	}
-	struct sweets_workspace *target = &output->workspaces[index];
-	if (view->workspace == target) {
-		return;
-	}
-	if (compositor->resize_workspace == view->workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
-
-	bool was_active =
-		view->workspace ==
-		&source_output->workspaces[source_output->active_workspace];
-	wl_list_remove(&view->link);
-	view->workspace = target;
-	wl_list_insert(&target->views, &view->link);
-
-	bool now_active = index == output->active_workspace;
-	wlr_scene_node_set_enabled(&view->scene_tree->node, now_active);
-
-	sweets_layout_arrange(compositor);
-	if (was_active && (output != source_output || !now_active)) {
-		focus_workspace(compositor,
-			&source_output
-				->workspaces[source_output->active_workspace]);
 	}
 }

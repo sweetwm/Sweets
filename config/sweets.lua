@@ -13,6 +13,12 @@ local colors = {
 sweets.general({
     mod_key = "SUPER",              -- SUPER | ALT | CTRL | SHIFT
     background = colors.background, -- empty-desktop fill color, #RRGGBB[AA]
+    -- How workspaces map to monitors:
+    --   "shared"      one global set; MOD+N jumps focus to the monitor showing
+    --                 workspace N, returns a hidden workspace to its home
+    --                 monitor, or opens an empty one on the current monitor
+    --   "per_monitor" each monitor has its own workspaces (dwm-style)
+    workspace_mode = "shared",
 })
 
 -- Master-stack layout. master is the master column width percentage.
