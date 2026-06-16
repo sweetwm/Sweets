@@ -78,6 +78,11 @@ struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 
+// The most-recently-used view on a workspace (highest focus stamp), skipping
+// `except` and views being closed. NULL when the workspace has none
+struct sweets_view *sweets_view_workspace_mru(
+	struct sweets_workspace *workspace, struct sweets_view *except);
+
 // Cycle focus to the next or previous view, wrapping
 // Returns the newly focused view, or NULL if unchanged
 struct sweets_view *sweets_view_cycle_focus(

@@ -282,7 +282,7 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
 }
 
-static struct sweets_view *workspace_mru_view_except(
+struct sweets_view *sweets_view_workspace_mru(
 	struct sweets_workspace *workspace, struct sweets_view *except) {
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
@@ -302,7 +302,7 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_workspace *workspace = view->workspace;
 	struct sweets_view *focus_target =
-		workspace != NULL ? workspace_mru_view_except(workspace, view)
+		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
 				  : NULL;
 	trace_view(view, "unmap");
 

@@ -114,17 +114,17 @@ void sweets_output_activate_at_cursor(struct sweets_compositor *compositor) {
 	sweets_output_activate(compositor, output_at_cursor(compositor));
 }
 
-// Focus the front view of a workspace, or clear keyboard focus if it is empty
-static void focus_workspace_front(struct sweets_compositor *compositor,
+// Focus a workspace's most-recently-used view, or clear keyboard focus if it is
+// empty. Does not move the pointer
+static void focus_workspace(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
-	if (wl_list_empty(&workspace->views)) {
+	struct sweets_view *target = sweets_view_workspace_mru(workspace, NULL);
+	if (target != NULL) {
+		sweets_view_focus(target);
+	} else {
 		wlr_seat_keyboard_notify_clear_focus(
 			compositor->seat->wlr_seat);
-		return;
 	}
-	struct sweets_view *top =
-		wl_container_of(workspace->views.next, top, link);
-	sweets_view_focus(top);
 }
 
 static void set_workspace_visible(
@@ -200,7 +200,7 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 
 	struct sweets_output *current = sweets_output_current(compositor);
 	if (current != NULL) {
-		focus_workspace_front(compositor,
+		focus_workspace(compositor,
 			&current->workspaces[current->active_workspace]);
 	}
 }
@@ -236,21 +236,26 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 		output = owner;
 	}
 	sweets_output_activate(compositor, output);
-	if (index == output->active_workspace) {
-		if (compositor->config->pointer_follow_workspace) {
+
+	if (index != output->active_workspace) {
+		show_workspace(compositor, output, index);
+		sweets_layout_arrange(compositor);
+	}
+
+	// Focus the window last used on this workspace, and move the pointer
+	// onto it so the cursor and keyboard focus stay together
+	struct sweets_workspace *workspace = &output->workspaces[index];
+	struct sweets_view *target = sweets_view_workspace_mru(workspace, NULL);
+	if (compositor->config->pointer_follow_workspace) {
+		if (target != NULL) {
+			sweets_cursor_warp_to_view_center(
+				compositor->seat, target);
+		} else {
 			sweets_cursor_warp_to_output_center(
 				compositor->seat, output);
 		}
-		focus_workspace_front(compositor, &output->workspaces[index]);
-		return;
 	}
-
-	show_workspace(compositor, output, index);
-	sweets_layout_arrange(compositor);
-	if (compositor->config->pointer_follow_workspace) {
-		sweets_cursor_warp_to_output_center(compositor->seat, output);
-	}
-	focus_workspace_front(compositor, &output->workspaces[index]);
+	focus_workspace(compositor, workspace);
 }
 
 void sweets_workspace_move_view(struct sweets_compositor *compositor,
@@ -287,7 +292,7 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 
 	sweets_layout_arrange(compositor);
 	if (was_active && (output != source_output || !now_active)) {
-		focus_workspace_front(compositor,
+		focus_workspace(compositor,
 			&source_output
 				->workspaces[source_output->active_workspace]);
 	}
