@@ -28,8 +28,8 @@ int main(int argc, char *argv[]) {
 	if (argc < 2) {
 		fprintf(stderr,
 			"Usage: %s <command> [args...]\n"
-			"  e.g. %s version | config | outputs | views | "
-			"workspace 2\n",
+			"  e.g. %s version | config | outputs | output DP-1 | "
+			"views | workspace 2\n",
 			argv[0], argv[0]);
 		return 2;
 	}

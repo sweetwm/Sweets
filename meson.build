@@ -99,6 +99,7 @@ executable(
 		'src/config/binding.c',
 		'src/ipc/ipc.c',
 		'src/ipc/command.c',
+		'src/ipc/query.c',
 		'src/ipc/socket_path.c',
 		'src/diagnostics/crash.c',
 		'src/diagnostics/log.c',
