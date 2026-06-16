@@ -88,15 +88,22 @@ static bool commit_configured_state(
 	const struct sweets_monitor_config *monitor =
 		monitor_config_for(compositor, wlr_output);
 
+	bool enable =
+		monitor == NULL || !monitor->has_enabled || monitor->enabled;
+
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, true);
-	set_configured_mode(&state, wlr_output, monitor);
-	if (monitor != NULL && monitor->has_scale) {
-		wlr_output_state_set_scale(&state, monitor->scale);
-	}
-	if (monitor != NULL && monitor->has_transform) {
-		wlr_output_state_set_transform(&state, monitor->transform);
+	wlr_output_state_set_enabled(&state, enable);
+	// Mode/scale/transform only apply to an enabled output
+	if (enable) {
+		set_configured_mode(&state, wlr_output, monitor);
+		if (monitor != NULL && monitor->has_scale) {
+			wlr_output_state_set_scale(&state, monitor->scale);
+		}
+		if (monitor != NULL && monitor->has_transform) {
+			wlr_output_state_set_transform(
+				&state, monitor->transform);
+		}
 	}
 	bool committed = wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);

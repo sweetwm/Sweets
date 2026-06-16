@@ -40,6 +40,21 @@ static bool parse_double_tok(const char *tok, double *value) {
 	return true;
 }
 
+static bool parse_bool_tok(const char *tok, bool *value) {
+	if (tok == NULL) {
+		return false;
+	}
+	if (strcmp(tok, "true") == 0 || strcmp(tok, "on") == 0) {
+		*value = true;
+		return true;
+	}
+	if (strcmp(tok, "false") == 0 || strcmp(tok, "off") == 0) {
+		*value = false;
+		return true;
+	}
+	return false;
+}
+
 // Parse "<prop> <value...>" into the monitor config; writes ERR and returns
 // false on a bad property or value
 static bool set_output_property(struct sweets_monitor_config *monitor,
@@ -54,6 +69,15 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 			fprintf(out, "ERR scale must be between 0.1 and 16\n");
 			return false;
 		}
+		return true;
+	}
+	if (strcmp(prop, "enabled") == 0) {
+		bool enabled;
+		if (!parse_bool_tok(strtok_r(NULL, " \t", save), &enabled)) {
+			fprintf(out, "ERR enabled must be true or false\n");
+			return false;
+		}
+		sweets_monitor_config_set_enabled(monitor, enabled);
 		return true;
 	}
 	if (strcmp(prop, "transform") == 0) {

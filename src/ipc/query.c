@@ -65,6 +65,8 @@ void sweets_ipc_query_output(
 		struct wlr_box usable = output->usable_area;
 		fprintf(out, "OK\n");
 		fprintf(out, "output %s\n", output->wlr_output->name);
+		fprintf(out, "enabled %s\n",
+			bool_str(output->wlr_output->enabled));
 		fprintf(out, "position %d,%d\n", box.x, box.y);
 		fprintf(out, "size %dx%d\n", output->wlr_output->width,
 			output->wlr_output->height);

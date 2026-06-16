@@ -58,6 +58,9 @@ struct sweets_monitor_config {
 
 	bool has_transform;
 	enum wl_output_transform transform;
+
+	bool has_enabled;
+	bool enabled; // false powers the output off (DPMS-style)
 };
 
 struct sweets_workspace_config {
@@ -133,6 +136,9 @@ bool sweets_monitor_config_set_position(
 
 bool sweets_monitor_config_set_transform(struct sweets_monitor_config *monitor,
 	enum wl_output_transform transform);
+
+bool sweets_monitor_config_set_enabled(
+	struct sweets_monitor_config *monitor, bool enabled);
 
 // Output transform name ("normal"/"90"/"flipped-180"...) to enum, false if
 // unknown
