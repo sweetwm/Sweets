@@ -131,7 +131,10 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
 	struct wlr_scene_output *scene_output = output->scene_output;
 
-	wlr_scene_output_commit(scene_output, NULL);
+	if (!wlr_scene_output_commit(scene_output, NULL)) {
+		wlr_output_schedule_frame(output->wlr_output);
+		return;
+	}
 
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
