@@ -36,6 +36,9 @@ sweets.layout({
     -- Where new windows open: "master" (becomes master, dwm-style) or
     -- "stack" (master stays put, window joins the stack, XMonad-style)
     new_window = "master",
+    -- How far (0.1-0.9) you must drag a tiled window across a neighbor before
+    -- a MOD+left-drag drop reorders past it. Lower = reorder sooner
+    reorder_ratio = 0.1,
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when

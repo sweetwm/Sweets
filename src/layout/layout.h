@@ -31,7 +31,10 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	double start_self, double start_other, int dy);
 
 // Finish an interactive move of a tiled view dropped at layout point (x, y)
-void sweets_layout_drop_view(struct sweets_view *view, double x, double y);
+// `origin` is the view's center at drag start, used to pick the reorder entry
+// edge so the placement threshold is symmetric across travel directions
+void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
+	double origin_x, double origin_y);
 
 // Flip a view between tiled and floating, then re-arrange
 void sweets_view_toggle_floating(struct sweets_view *view);

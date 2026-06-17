@@ -7,6 +7,10 @@
 #include <wayland-server-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 
+// Drag-drop reorder threshold bounds
+#define SWEETS_REORDER_RATIO_MIN 0.1
+#define SWEETS_REORDER_RATIO_MAX 0.9
+
 // Action a keybinding triggers; dispatched in input/keybindings.c (no Lua on
 // the input path)
 enum sweets_action {
@@ -88,6 +92,7 @@ struct sweets_config {
 	int gap_outer;	  // spacing between tiles and usable-area edges
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
+	float reorder_ratio; // drag-drop
 
 	float background[4]; // RGBA of the empty-desktop background color
 

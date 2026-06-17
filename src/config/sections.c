@@ -59,6 +59,21 @@ static bool get_optional_integer(
 	return true;
 }
 
+static bool get_optional_number(
+	lua_State *lua, int index, const char *field, double *value) {
+	int type = lua_getfield(lua, index, field);
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return false;
+	}
+	if (!lua_isnumber(lua, -1)) {
+		luaL_error(lua, "%s must be a number", field);
+	}
+	*value = lua_tonumber(lua, -1);
+	lua_pop(lua, 1);
+	return true;
+}
+
 static const char *get_optional_string(
 	lua_State *lua, int index, const char *field) {
 	int type = lua_getfield(lua, index, field);
@@ -178,7 +193,8 @@ int sweets_lua_general(lua_State *lua) {
 int sweets_lua_layout(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"master", "new_window", NULL};
+	const char *const allowed[] = {
+		"master", "new_window", "reorder_ratio", NULL};
 	validate_fields(lua, 1, "layout", allowed);
 
 	int master;
@@ -188,6 +204,17 @@ int sweets_lua_layout(lua_State *lua) {
 				lua, "master must be between 1 and 99");
 		}
 		config->master_percent = master;
+	}
+	double ratio;
+	if (get_optional_number(lua, 1, "reorder_ratio", &ratio)) {
+		if (ratio < SWEETS_REORDER_RATIO_MIN ||
+			ratio > SWEETS_REORDER_RATIO_MAX) {
+			return luaL_error(lua,
+				"reorder_ratio must be between %.1f and %.1f",
+				SWEETS_REORDER_RATIO_MIN,
+				SWEETS_REORDER_RATIO_MAX);
+		}
+		config->reorder_ratio = (float)ratio;
 	}
 	const char *placement = get_optional_string(lua, 1, "new_window");
 	if (placement != NULL) {

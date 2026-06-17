@@ -19,6 +19,7 @@
 #define SWEETS_DEFAULT_GAP_OUTER 8
 #define SWEETS_DEFAULT_MASTER 50
 #define SWEETS_DEFAULT_BORDER 2
+#define SWEETS_DEFAULT_REORDER_RATIO 0.1f
 
 static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
@@ -37,6 +38,7 @@ static struct sweets_config *config_new(void) {
 	config->gap_outer = SWEETS_DEFAULT_GAP_OUTER;
 	config->smart_gaps = false;
 	config->master_percent = SWEETS_DEFAULT_MASTER;
+	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
 	config->border_width = SWEETS_DEFAULT_BORDER;
 	memcpy(config->border_focused, default_border_focused,
 		sizeof(config->border_focused));

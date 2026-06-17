@@ -37,7 +37,8 @@ static void test_separate_config_sections(void) {
 		"workspace_move_follow = true, "
 		"focus_cross_monitor = false, "
 		"move_cross_monitor = false })\n"
-		"sweets.layout({ master = 60, new_window = 'stack' })\n"
+		"sweets.layout({ master = 60, new_window = 'stack', "
+		"reorder_ratio = 0.6 })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC' })\n"
@@ -54,6 +55,7 @@ static void test_separate_config_sections(void) {
 	assert(config->gap_outer == 12);
 	assert(config->smart_gaps);
 	assert(config->master_percent == 60);
+	assert(close_enough(config->reorder_ratio, 0.6f));
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
 	assert(config->border_width == 4);
 	assert(close_enough(config->border_focused[0], 0x11 / 255.0f));
@@ -187,6 +189,11 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 		NULL);
 	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
 	assert(load_source("sweets.layout({ master = 0 })\n") == NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 0.05 })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 1.5 })\n") == NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 'half' })\n") ==
+		NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);
 	assert(load_source("sweets.pointer({ follow_focus = 1 })\n") == NULL);
 	assert(load_source("sweets.pointer({ hide = true })\n") == NULL);
@@ -212,8 +219,32 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.workspace(1, { monitor = 42 })\n") == NULL);
 }
 
+static void test_defaults(void) {
+	struct sweets_config *config = sweets_config_default();
+	assert(config != NULL);
+	assert(close_enough(config->reorder_ratio, 0.1f));
+	sweets_config_destroy(config);
+}
+
+// The inclusive bounds must parse: a float-typed limit once rejected 0.1/0.9
+static void test_reorder_ratio_bounds(void) {
+	struct sweets_config *low =
+		load_source("sweets.layout({ reorder_ratio = 0.1 })\n");
+	assert(low != NULL);
+	assert(close_enough(low->reorder_ratio, 0.1f));
+	sweets_config_destroy(low);
+
+	struct sweets_config *high =
+		load_source("sweets.layout({ reorder_ratio = 0.9 })\n");
+	assert(high != NULL);
+	assert(close_enough(high->reorder_ratio, 0.9f));
+	sweets_config_destroy(high);
+}
+
 int main(void) {
 	test_separate_config_sections();
+	test_defaults();
+	test_reorder_ratio_bounds();
 	test_monitor_config();
 	test_workspace_config();
 	test_workspace_mode();

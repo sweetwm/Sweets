@@ -50,42 +50,47 @@ static struct sweets_output *output_at_point(
 	return NULL;
 }
 
+// Whether a drop at `pos` lands past `slot` along one axis
+static bool drop_past(
+	double pos, double origin, double start, double length, float ratio) {
+	bool from_low = origin < start + length / 2.0;
+	double boundary = from_low ? start + (double)ratio * length
+				   : start + (1.0 - (double)ratio) * length;
+	return pos > boundary;
+}
+
 // Tiled insertion index for a drop at (x, y), counting tiled views in `ws`
-// while skipping `dragged`: 0 is master, the tiled count is the stack tail
 static int drop_target_index(struct sweets_workspace *ws, double x, double y,
-	struct sweets_view *dragged) {
-	int index = 0;
+	double origin_x, double origin_y, struct sweets_view *dragged,
+	float ratio) {
 	struct sweets_view *master = NULL;
+	int stack_past = 0; // stack slots the cursor has dropped below
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
 		if (view->floating || view == dragged) {
 			continue;
 		}
-		if (index == 0) {
+		if (master == NULL) {
 			master = view;
+			continue;
 		}
 		struct wlr_box box = tiled_view_box(view);
-		bool inside = x >= box.x && x < box.x + box.width &&
-			      y >= box.y && y < box.y + box.height;
-		if (inside) {
-			if (index == 0) {
-				// Master column: left half keeps master, right
-				// half drops onto the stack top
-				return x < box.x + box.width / 2.0 ? 0 : 1;
-			}
-			// Stack slot: insert above or below by its midpoint
-			return y < box.y + box.height / 2.0 ? index : index + 1;
-		}
-		index++;
-	}
-	// Off every slot: the master column claims master, else stack tail
-	if (master != NULL) {
-		struct wlr_box box = tiled_view_box(master);
-		if (x < box.x + box.width) {
-			return 0;
+		if (drop_past(y, origin_y, box.y, box.height, ratio)) {
+			stack_past++;
 		}
 	}
-	return index;
+	if (master == NULL) {
+		return 0; // empty target: the drop becomes the only window
+	}
+
+	struct wlr_box mbox = tiled_view_box(master);
+	if (x < mbox.x + mbox.width) {
+		// Master column: keep master or drop onto the stack top
+		return drop_past(x, origin_x, mbox.x, mbox.width, ratio) ? 1
+									 : 0;
+	}
+	// Stack column: top of stack (index 1) plus the slots dropped past
+	return 1 + stack_past;
 }
 
 // Move `view` to tiled position `target` within `ws`; link order drives tiling
@@ -107,7 +112,8 @@ static void reorder_to_index(
 	wl_list_insert(ws->views.prev, &view->link);
 }
 
-void sweets_layout_drop_view(struct sweets_view *view, double x, double y) {
+void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
+	double origin_x, double origin_y) {
 	if (view->floating || view->workspace == NULL) {
 		return; // floating keeps its dropped position
 	}
@@ -121,7 +127,8 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y) {
 	struct sweets_workspace *target =
 		&output->workspaces[output->active_workspace];
 
-	int index = drop_target_index(target, x, y, view);
+	int index = drop_target_index(target, x, y, origin_x, origin_y, view,
+		compositor->config->reorder_ratio);
 	bool cross_output = view->workspace != target;
 
 	reorder_to_index(target, view, index);

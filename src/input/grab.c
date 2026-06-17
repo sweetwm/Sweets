@@ -145,6 +145,11 @@ void sweets_grab_end(struct sweets_seat *seat) {
 			  !view->floating;
 	double drop_x = seat->cursor->x;
 	double drop_y = seat->cursor->y;
+	// Pre-drag center: the side the window came from sets the entry edge
+	double origin_x =
+		seat->grab.start_box.x + seat->grab.start_box.width / 2.0;
+	double origin_y =
+		seat->grab.start_box.y + seat->grab.start_box.height / 2.0;
 
 	seat->grab.mode = SWEETS_GRAB_NONE;
 	seat->grab.view = NULL;
@@ -154,7 +159,8 @@ void sweets_grab_end(struct sweets_seat *seat) {
 		sweets_resize_transaction_end(view);
 	}
 	if (tiled_move) {
-		sweets_layout_drop_view(view, drop_x, drop_y);
+		sweets_layout_drop_view(
+			view, drop_x, drop_y, origin_x, origin_y);
 	}
 }
 
