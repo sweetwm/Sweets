@@ -367,9 +367,23 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	sweets_layout_arrange(view->compositor);
 }
 
+void sweets_layout_center_floating(
+	struct sweets_view *view, struct sweets_output *output) {
+	struct wlr_box area;
+	wlr_output_layout_get_box(
+		view->compositor->output_layout, output->wlr_output, &area);
+	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	int w = geo.width > 0 ? geo.width : area.width / 2;
+	int h = geo.height > 0 ? geo.height : area.height / 2;
+	int x = area.x + (area.width - w) / 2;
+	int y = area.y + (area.height - h) / 2;
+	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
+	wlr_scene_node_raise_to_top(&view->scene_tree->node);
+}
+
 void sweets_view_toggle_floating(struct sweets_view *view) {
-	if (view->fullscreen) {
-		return; // fullscreen owns the scene parent; exit it first
+	if (view->mode != SWEETS_VIEW_NORMAL) {
+		return; // fullscreen/maximize own the scene parent; exit first
 	}
 	struct sweets_compositor *compositor = view->compositor;
 	view->floating = !view->floating;
@@ -393,16 +407,15 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 				view->xdg_toplevel, WLR_EDGE_NONE);
 		}
 
-		struct wlr_box area;
-		wlr_output_layout_get_box(compositor->output_layout,
-			view->workspace->output->wlr_output, &area);
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
-		int w = geo.width > 0 ? geo.width : area.width / 2;
-		int h = geo.height > 0 ? geo.height : area.height / 2;
-		int x = area.x + (area.width - w) / 2;
-		int y = area.y + (area.height - h) / 2;
-		wlr_scene_node_set_position(&view->scene_tree->node, x, y);
-		wlr_scene_node_raise_to_top(&view->scene_tree->node);
+		sweets_layout_center_floating(view, view->workspace->output);
+	} else {
+		// Re-entering tiling: the client shrank to its natural size
+		// while floating (set_tiled NONE), so the cached slot size is
+		// stale. Zero it so arrange re-sizes the client to fill the
+		// slot instead of taking the immediate-reposition path and
+		// leaving a small buffer in the corner
+		view->tile_w = 0;
+		view->tile_h = 0;
 	}
 
 	sweets_layout_arrange(compositor);

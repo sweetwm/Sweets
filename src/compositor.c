@@ -205,6 +205,10 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	if (compositor->sigterm_source) {
 		wl_event_source_remove(compositor->sigterm_source);
 	}
+	if (compositor->backend) {
+		wl_list_remove(&compositor->new_output.link);
+		wlr_backend_destroy(compositor->backend);
+	}
 	if (compositor->scene) {
 		wlr_scene_node_destroy(&compositor->scene->tree.node);
 	}
@@ -213,11 +217,6 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	}
 	if (compositor->renderer) {
 		wlr_renderer_destroy(compositor->renderer);
-	}
-	if (compositor->backend) {
-		// Stop listening before destroy fans out output-destroy events
-		wl_list_remove(&compositor->new_output.link);
-		wlr_backend_destroy(compositor->backend);
 	}
 
 	// Frees remaining display-owned globals

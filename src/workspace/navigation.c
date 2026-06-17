@@ -128,6 +128,10 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	bool now_active = index == output->active_workspace;
 	wlr_scene_node_set_enabled(&view->scene_tree->node, now_active);
 
+	if (view->floating && output != source_output) {
+		sweets_layout_center_floating(view, output);
+	}
+
 	sweets_layout_arrange(compositor);
 
 	// Follow the window to its new workspace, keeping it focused

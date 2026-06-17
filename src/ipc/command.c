@@ -259,6 +259,7 @@ char *sweets_ipc_dispatch(
 	} else if (strcmp(cmd, "close") == 0) {
 		sweets_view_close(sweets_view_focused(compositor));
 		fprintf(out, "OK\n");
+
 	} else if (strcmp(cmd, "reload") == 0) {
 		cmd_reload(compositor, out);
 	} else if (strcmp(cmd, "quit") == 0) {

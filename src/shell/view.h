@@ -13,6 +13,14 @@ struct wlr_xdg_toplevel;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 
+// How a view is displayed; the three modes are mutually exclusive
+enum sweets_view_mode {
+	SWEETS_VIEW_NORMAL,	// tiled or floating per `floating`
+	SWEETS_VIEW_FULLSCREEN, // whole output, no gaps or borders, above
+				// layers
+	SWEETS_VIEW_MAXIMIZED,	// usable area minus outer gaps, keeps borders
+};
+
 // A mapped XDG toplevel window
 struct sweets_view {
 	struct wl_list link; // sweets_workspace.views
@@ -26,10 +34,11 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_rect *border[4];
 
-	bool floating;	 // skipped by the tiler; positioned freely and raised
-	bool fullscreen; // covers the whole output; no gaps, borders, or tiling
-	int saved_x, saved_y, saved_w, saved_h; // floating geometry to restore
-						// on fullscreen exit
+	bool floating;		    // skipped by the tiler; positioned freely
+	enum sweets_view_mode mode; // normal, fullscreen, or maximized
+	int saved_x, saved_y, saved_w,
+		saved_h;     // floating geometry to restore
+			     // when leaving fullscreen/maximize
 	double stack_weight; // relative height share in the stack (default 1.0)
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation

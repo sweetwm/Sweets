@@ -26,8 +26,9 @@ void sweets_border_create(struct sweets_view *view) {
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h) {
 	// Fullscreen windows draw edge to edge with no border
-	int width =
-		view->fullscreen ? 0 : view->compositor->config->border_width;
+	int width = view->mode == SWEETS_VIEW_FULLSCREEN
+			    ? 0
+			    : view->compositor->config->border_width;
 
 	bool enabled = width > 0;
 	for (int i = 0; i < 4; i++) {

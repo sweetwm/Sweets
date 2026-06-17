@@ -6,6 +6,7 @@
 struct sweets_compositor;
 struct sweets_config;
 struct sweets_view;
+struct sweets_output;
 
 // Re-tile all non-floating views on every output
 void sweets_layout_arrange(struct sweets_compositor *compositor);
@@ -46,6 +47,10 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 // keeping its free position so toggling it tiled lands on the drop monitor
 void sweets_layout_rehome_floating(
 	struct sweets_view *view, double x, double y);
+
+// Center a floating view on `output`, in that output's layout coords, and raise
+void sweets_layout_center_floating(
+	struct sweets_view *view, struct sweets_output *output);
 
 // Flip a view between tiled and floating, then re-arrange
 void sweets_view_toggle_floating(struct sweets_view *view);

@@ -10,8 +10,8 @@
 #include "input/keybindings.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "shell/display_mode.h"
 #include "shell/focus.h"
-#include "shell/fullscreen.h"
 #include "shell/move.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -126,6 +126,9 @@ static void run_action(struct sweets_compositor *compositor,
 	}
 	case SWEETS_ACTION_TOGGLE_FULLSCREEN:
 		sweets_view_toggle_fullscreen(sweets_view_focused(compositor));
+		break;
+	case SWEETS_ACTION_TOGGLE_MAXIMIZE:
+		sweets_view_toggle_maximize(sweets_view_focused(compositor));
 		break;
 	case SWEETS_ACTION_WORKSPACE_SWITCH:
 		sweets_workspace_switch(compositor,

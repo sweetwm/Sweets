@@ -14,7 +14,7 @@
 #include "output.h"
 #include "scene/border.h"
 #include "shell/close.h"
-#include "shell/fullscreen.h"
+#include "shell/display_mode.h"
 #include "shell/popup.h"
 #include "shell/resize_transaction.h"
 #include "shell/transaction.h"
@@ -139,11 +139,15 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	if (view->floating && !view->fullscreen) {
+	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
 		// Floating keeps its natural size: wrap the border around the
 		// committed buffer
 		struct wlr_box geo = view->xdg_toplevel->base->geometry;
 		sweets_border_set_content(view, geo.width, geo.height);
+		// Drop any transient clip left by leaving maximize once the
+		// resized buffer has arrived
+		wlr_scene_subsurface_tree_set_clip(
+			&view->surface_tree->node, NULL);
 		return;
 	}
 

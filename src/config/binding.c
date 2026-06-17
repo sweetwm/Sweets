@@ -124,6 +124,10 @@ enum sweets_action sweets_action_from_name(const char *name) {
 		strcasecmp(name, "toggle_fullscreen") == 0) {
 		return SWEETS_ACTION_TOGGLE_FULLSCREEN;
 	}
+	if (strcasecmp(name, "maximize") == 0 ||
+		strcasecmp(name, "toggle_maximize") == 0) {
+		return SWEETS_ACTION_TOGGLE_MAXIMIZE;
+	}
 	if (strcasecmp(name, "workspace") == 0) {
 		return SWEETS_ACTION_WORKSPACE_SWITCH;
 	}

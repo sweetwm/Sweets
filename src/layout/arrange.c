@@ -60,8 +60,10 @@ void sweets_layout_stage_geometry(
 
 static void apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
-	// Fullscreen fills the output edge to edge with no border
-	int border = view->fullscreen ? 0 : compositor->config->border_width;
+
+	int border = view->mode == SWEETS_VIEW_FULLSCREEN
+			     ? 0
+			     : compositor->config->border_width;
 	int min = 2 * border + 1;
 	if (geo.width < min) {
 		geo.width = min;
@@ -94,7 +96,7 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	view->staged_dirty = false;
 
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
-		!view->floating && !view->fullscreen) {
+		!view->floating && view->mode == SWEETS_VIEW_NORMAL) {
 		sweets_resize_transaction_stage(
 			view, geo.x, geo.y, content_w, content_h);
 		return;
@@ -150,11 +152,38 @@ static bool view_move_dragged(
 	       seat->grab.view == view;
 }
 
-// Fullscreen and floating views, plus the one being dragged, sit outside tiling
+
 static bool view_skips_tiling(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
-	return view->floating || view->fullscreen ||
+	return view->floating || view->mode != SWEETS_VIEW_NORMAL ||
 	       view_move_dragged(compositor, view);
+}
+
+// Box a mode-overriding view covers; false when the view tiles normally
+static bool special_box(struct sweets_output *output, struct sweets_view *view,
+	struct wlr_box *out) {
+	struct sweets_compositor *compositor = output->compositor;
+	if (view->mode == SWEETS_VIEW_FULLSCREEN) {
+		wlr_output_layout_get_box(
+			compositor->output_layout, output->wlr_output, out);
+		return true;
+	}
+	if (view->mode == SWEETS_VIEW_MAXIMIZED) {
+		struct wlr_box area = output->usable_area;
+		if (area.width <= 0 || area.height <= 0) {
+			return false;
+		}
+		// Fill the usable area but keep the configured outer gap
+		int gap = compositor->config->gap_outer;
+		*out = (struct wlr_box){
+			.x = area.x + gap,
+			.y = area.y + gap,
+			.width = area.width - 2 * gap,
+			.height = area.height - 2 * gap,
+		};
+		return true;
+	}
+	return false;
 }
 
 static void arrange_output(
@@ -162,14 +191,12 @@ static void arrange_output(
 	struct wl_list *views =
 		&output->workspaces[output->active_workspace].views;
 
-	// Fullscreen views bypass tiling and cover the whole output box
-	struct wlr_box full;
-	wlr_output_layout_get_box(
-		compositor->output_layout, output->wlr_output, &full);
+	// Fullscreen and maximized views bypass tiling and cover their box
 	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
-		if (view->fullscreen) {
-			apply_geometry(compositor, view, full, false);
+		struct wlr_box box;
+		if (special_box(output, view, &box)) {
+			apply_geometry(compositor, view, box, false);
 		}
 	}
 
