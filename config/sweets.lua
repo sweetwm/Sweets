@@ -94,6 +94,7 @@ sweets.bind("MOD+q", "close")               -- close the focused window
 sweets.bind("MOD+Shift+q", "quit")          -- quit the compositor
 sweets.bind("MOD+Shift+r", "reload")        -- reload the configuration
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
+sweets.bind("MOD+f", "fullscreen")          -- toggle fullscreen mode
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
 for i = 1, 9 do

@@ -48,6 +48,7 @@ struct sweets_compositor {
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // tiled xdg toplevels
 	struct wlr_scene_tree *float_tree;  // floating toplevels, above tiled
+	struct wlr_scene_tree *fullscreen_tree; // covers all layers, topmost
 
 	// Solid-color fill below everything for the empty desktop
 	struct wlr_scene_rect *background_rect;

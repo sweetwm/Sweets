@@ -14,6 +14,7 @@
 #include "output.h"
 #include "scene/border.h"
 #include "shell/close.h"
+#include "shell/fullscreen.h"
 #include "shell/popup.h"
 #include "shell/resize_transaction.h"
 #include "shell/transaction.h"
@@ -276,13 +277,17 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 			sweets_cursor_warp_to_view_center(
 				view->compositor->seat, view);
 		}
+		// Honor a client that mapped straight into fullscreen
+		if (view->xdg_toplevel->requested.fullscreen) {
+			sweets_view_set_fullscreen(view, true);
+		}
 		return;
 	}
 	if (sweets_resize_transaction_handle_commit(view)) {
 		return;
 	}
 
-	if (view->floating) {
+	if (view->floating && !view->fullscreen) {
 		// Floating keeps its natural size: wrap the border around the
 		// committed buffer
 		struct wlr_box geo = view->xdg_toplevel->base->geometry;
@@ -332,6 +337,14 @@ static void view_handle_request_resize(
 	sweets_grab_begin_resize(view->compositor->seat, view, event->edges);
 }
 
+static void view_handle_request_fullscreen(
+	struct wl_listener *listener, void *data) {
+	struct sweets_view *view =
+		wl_container_of(listener, view, request_fullscreen);
+	sweets_view_set_fullscreen(
+		view, view->xdg_toplevel->requested.fullscreen);
+}
+
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
@@ -350,6 +363,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->new_popup.link);
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
+	wl_list_remove(&view->request_fullscreen.link);
 	sweets_transaction_destroy(view);
 
 	if (view->close_snapshot != NULL) {
@@ -402,4 +416,7 @@ void sweets_view_create(struct sweets_compositor *compositor,
 	view->request_resize.notify = view_handle_request_resize;
 	wl_signal_add(
 		&xdg_toplevel->events.request_resize, &view->request_resize);
+	view->request_fullscreen.notify = view_handle_request_fullscreen;
+	wl_signal_add(&xdg_toplevel->events.request_fullscreen,
+		&view->request_fullscreen);
 }

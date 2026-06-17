@@ -368,6 +368,9 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 }
 
 void sweets_view_toggle_floating(struct sweets_view *view) {
+	if (view->fullscreen) {
+		return; // fullscreen owns the scene parent; exit it first
+	}
 	struct sweets_compositor *compositor = view->compositor;
 	view->floating = !view->floating;
 

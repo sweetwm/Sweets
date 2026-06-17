@@ -123,6 +123,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[3] =
 		wlr_scene_tree_create(&compositor->scene->tree);
+	// Fullscreen toplevels sit above every layer to cover panels
+	compositor->fullscreen_tree =
+		wlr_scene_tree_create(&compositor->scene->tree);
 
 	compositor->seat = sweets_seat_create(compositor);
 	if (compositor->seat == NULL) {

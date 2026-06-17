@@ -26,7 +26,10 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_rect *border[4];
 
-	bool floating; // skipped by the tiler; positioned freely and raised
+	bool floating;	 // skipped by the tiler; positioned freely and raised
+	bool fullscreen; // covers the whole output; no gaps, borders, or tiling
+	int saved_x, saved_y, saved_w, saved_h; // floating geometry to restore
+						// on fullscreen exit
 	double stack_weight; // relative height share in the stack (default 1.0)
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
@@ -55,6 +58,7 @@ struct sweets_view {
 	struct wl_listener new_popup;
 	struct wl_listener request_move;
 	struct wl_listener request_resize;
+	struct wl_listener request_fullscreen;
 	struct wl_event_source *transaction_timer;
 	struct wl_event_source *close_snapshot_timer;
 };

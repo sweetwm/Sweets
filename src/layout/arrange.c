@@ -1,3 +1,4 @@
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
@@ -59,7 +60,8 @@ void sweets_layout_stage_geometry(
 
 static void apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
-	int border = compositor->config->border_width;
+	// Fullscreen fills the output edge to edge with no border
+	int border = view->fullscreen ? 0 : compositor->config->border_width;
 	int min = 2 * border + 1;
 	if (geo.width < min) {
 		geo.width = min;
@@ -92,7 +94,7 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	view->staged_dirty = false;
 
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
-		!view->floating) {
+		!view->floating && !view->fullscreen) {
 		sweets_resize_transaction_stage(
 			view, geo.x, geo.y, content_w, content_h);
 		return;
@@ -148,21 +150,39 @@ static bool view_move_dragged(
 	       seat->grab.view == view;
 }
 
+// Fullscreen and floating views, plus the one being dragged, sit outside tiling
+static bool view_skips_tiling(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	return view->floating || view->fullscreen ||
+	       view_move_dragged(compositor, view);
+}
+
 static void arrange_output(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
+	struct wl_list *views =
+		&output->workspaces[output->active_workspace].views;
+
+	// Fullscreen views bypass tiling and cover the whole output box
+	struct wlr_box full;
+	wlr_output_layout_get_box(
+		compositor->output_layout, output->wlr_output, &full);
+	struct sweets_view *view;
+	wl_list_for_each (view, views, link) {
+		if (view->fullscreen) {
+			apply_geometry(compositor, view, full, false);
+		}
+	}
+
 	// Tile inside the area left by exclusive layer surfaces
 	struct wlr_box area = output->usable_area;
 	if (area.width <= 0 || area.height <= 0) {
 		return;
 	}
 
-	struct wl_list *views =
-		&output->workspaces[output->active_workspace].views;
 	int count = 0;
 	double stack_weight = 0.0;
-	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
-		if (view->floating || view_move_dragged(compositor, view)) {
+		if (view_skips_tiling(compositor, view)) {
 			continue;
 		}
 		if (count > 0) {
@@ -187,14 +207,14 @@ static void arrange_output(
 	int stack_y = area.y + gaps.outer;
 	bool defer_visible = false;
 	wl_list_for_each (view, views, link) {
-		if (!view->floating && !view->revealed) {
+		if (!view_skips_tiling(compositor, view) && !view->revealed) {
 			defer_visible = true;
 			break;
 		}
 	}
 
 	wl_list_for_each (view, views, link) {
-		if (view->floating || view_move_dragged(compositor, view)) {
+		if (view_skips_tiling(compositor, view)) {
 			continue;
 		}
 		struct wlr_box geo;

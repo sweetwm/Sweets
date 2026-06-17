@@ -89,6 +89,7 @@ executable(
 		'src/shell/view.c',
 		'src/shell/direction.c',
 		'src/shell/focus.c',
+		'src/shell/fullscreen.c',
 		'src/shell/move.c',
 		'src/shell/close.c',
 		'src/shell/transaction.c',

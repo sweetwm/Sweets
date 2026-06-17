@@ -25,7 +25,9 @@ void sweets_border_create(struct sweets_view *view) {
 // Border rects wrap the client content box
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h) {
-	int width = view->compositor->config->border_width;
+	// Fullscreen windows draw edge to edge with no border
+	int width =
+		view->fullscreen ? 0 : view->compositor->config->border_width;
 
 	bool enabled = width > 0;
 	for (int i = 0; i < 4; i++) {
