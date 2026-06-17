@@ -55,6 +55,13 @@ static void binding_finish(struct sweets_keybinding *binding) {
 	binding->spawn_command = NULL;
 }
 
+static void env_finish(struct sweets_env *env) {
+	free(env->name);
+	free(env->value);
+	env->name = NULL;
+	env->value = NULL;
+}
+
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {
 	for (size_t i = 0; i < config->binding_count; i++) {
@@ -96,8 +103,12 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->workspace_count; i++) {
 		free(config->workspaces[i].monitor_name);
 	}
+	for (size_t i = 0; i < config->env_count; i++) {
+		env_finish(&config->envs[i]);
+	}
 	free(config->bindings);
 	free(config->monitors);
 	free(config->workspaces);
+	free(config->envs);
 	free(config);
 }

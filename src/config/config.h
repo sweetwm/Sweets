@@ -87,6 +87,11 @@ struct sweets_workspace_config {
 	char *monitor_name; // owned output name
 };
 
+struct sweets_env {
+	char *name;  // owned environment variable name
+	char *value; // owned value
+};
+
 // Typed config consumed outside src/config/
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
@@ -130,6 +135,10 @@ struct sweets_config {
 	struct sweets_workspace_config *workspaces;
 	size_t workspace_count;
 	size_t workspace_capacity;
+
+	struct sweets_env *envs;
+	size_t env_count;
+	size_t env_capacity;
 };
 
 // Emergency C defaults used only when no Lua defaults are available
@@ -183,5 +192,13 @@ bool sweets_config_add_workspace(
 
 const char *sweets_config_workspace_monitor(
 	const struct sweets_config *config, int index);
+
+bool sweets_config_add_env(struct sweets_config *config, struct sweets_env env);
+
+const struct sweets_env *sweets_config_find_env(
+	const struct sweets_config *config, const char *name);
+
+// Apply configured environment entries to this process for future children
+bool sweets_config_apply_env(const struct sweets_config *config);
 
 #endif

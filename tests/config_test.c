@@ -156,6 +156,32 @@ static void test_workspace_config(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_env_config(void) {
+	struct sweets_config *config =
+		load_source("sweets.env('GTK_IM_MODULE', 'ibus')\n"
+			    "sweets.env('GTK_IM_MODULE', 'fcitx')\n"
+			    "sweets.env('MOZ_ENABLE_WAYLAND', '1')\n");
+	assert(config != NULL);
+	assert(config->env_count == 2);
+	const struct sweets_env *gtk =
+		sweets_config_find_env(config, "GTK_IM_MODULE");
+	assert(gtk != NULL);
+	assert(strcmp(gtk->value, "fcitx") == 0);
+	const struct sweets_env *moz =
+		sweets_config_find_env(config, "MOZ_ENABLE_WAYLAND");
+	assert(moz != NULL);
+	assert(strcmp(moz->value, "1") == 0);
+	assert(sweets_config_find_env(config, "GDK_BACKEND") == NULL);
+
+	assert(setenv("GTK_IM_MODULE", "original", 1) == 0);
+	assert(sweets_config_apply_env(config));
+	assert(strcmp(getenv("GTK_IM_MODULE"), "fcitx") == 0);
+	assert(strcmp(getenv("MOZ_ENABLE_WAYLAND"), "1") == 0);
+	unsetenv("GTK_IM_MODULE");
+	unsetenv("MOZ_ENABLE_WAYLAND");
+	sweets_config_destroy(config);
+}
+
 static void test_workspace_mode(void) {
 	struct sweets_config *defaults = load_source("\n");
 	assert(defaults != NULL);
@@ -316,6 +342,12 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.workspace(1, { output = 'DP-1' })\n") ==
 		NULL);
 	assert(load_source("sweets.workspace(1, { monitor = 42 })\n") == NULL);
+	assert(load_source("sweets.env('', '1')\n") == NULL);
+	assert(load_source("sweets.env('BAD=NAME', '1')\n") == NULL);
+	assert(load_source("sweets.env(42, '1')\n") == NULL);
+	assert(load_source("sweets.env('GOOD', true)\n") == NULL);
+	assert(load_source("sweets.env('BAD\\0NAME', '1')\n") == NULL);
+	assert(load_source("sweets.env('GOOD', 'BAD\\0VALUE')\n") == NULL);
 }
 
 static void test_defaults(void) {
@@ -347,6 +379,7 @@ int main(void) {
 	test_reorder_ratio_bounds();
 	test_monitor_config();
 	test_workspace_config();
+	test_env_config();
 	test_workspace_mode();
 	test_bindings_replace_existing_keys();
 	test_explicit_config_uses_emergency_bindings_when_empty();

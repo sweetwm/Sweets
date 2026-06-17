@@ -87,6 +87,12 @@ sweets.pointer({
 -- sweets.workspace(2, { monitor = "DP-2" })
 -- sweets.workspace(3, { monitor = "DP-1" })
 
+-- Optional application environment. Future commands launched by Sweets inherit
+-- these values; duplicate names keep the last value.
+-- sweets.env("MOZ_ENABLE_WAYLAND", "1")
+-- sweets.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+-- sweets.env("GTK_IM_MODULE", "fcitx")
+
 -- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
 -- third argument (a command for "spawn", a workspace number for "workspace").
 sweets.bind("MOD+Return", "spawn", "foot")  -- spawn a terminal

@@ -10,5 +10,6 @@ int sweets_lua_border(lua_State *lua);
 int sweets_lua_pointer(lua_State *lua);
 int sweets_lua_monitor(lua_State *lua);
 int sweets_lua_workspace(lua_State *lua);
+int sweets_lua_env(lua_State *lua);
 
 #endif

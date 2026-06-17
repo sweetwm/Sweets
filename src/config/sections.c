@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <lua.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -215,9 +216,7 @@ int sweets_lua_layout(lua_State *lua) {
 		if (ratio < SWEETS_REORDER_RATIO_MIN ||
 			ratio > SWEETS_REORDER_RATIO_MAX) {
 			return luaL_error(lua,
-				"reorder_ratio must be between %.1f and %.1f",
-				SWEETS_REORDER_RATIO_MIN,
-				SWEETS_REORDER_RATIO_MAX);
+				"reorder_ratio must be between 0.1 and 0.9");
 		}
 		config->reorder_ratio = (float)ratio;
 	}
@@ -318,6 +317,46 @@ int sweets_lua_pointer(lua_State *lua) {
 	}
 	if (get_optional_boolean(lua, 1, "hide_when_following", &value)) {
 		config->pointer_hide_when_following = value;
+	}
+	return 0;
+}
+
+static bool lua_string_has_nul(const char *value, size_t len) {
+	return strlen(value) != len;
+}
+
+int sweets_lua_env(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	size_t name_len = 0;
+	size_t value_len = 0;
+	luaL_checktype(lua, 1, LUA_TSTRING);
+	luaL_checktype(lua, 2, LUA_TSTRING);
+	const char *name = luaL_checklstring(lua, 1, &name_len);
+	const char *value = luaL_checklstring(lua, 2, &value_len);
+
+	if (name_len == 0 || lua_string_has_nul(name, name_len) ||
+		strchr(name, '=') != NULL) {
+		return luaL_error(lua,
+			"env name must be non-empty and must not contain '='");
+	}
+	if (lua_string_has_nul(value, value_len)) {
+		return luaL_error(
+			lua, "env value must not contain embedded NUL bytes");
+	}
+
+	struct sweets_env env = {
+		.name = strdup(name),
+		.value = strdup(value),
+	};
+	if (env.name == NULL || env.value == NULL) {
+		free(env.name);
+		free(env.value);
+		return luaL_error(lua, "out of memory adding env");
+	}
+	if (!sweets_config_add_env(config, env)) {
+		free(env.name);
+		free(env.value);
+		return luaL_error(lua, "out of memory adding env");
 	}
 	return 0;
 }

@@ -48,6 +48,11 @@ static void reload_config(struct sweets_compositor *compositor) {
 		wlr_log(WLR_ERROR, "config reload failed; keeping current");
 		return;
 	}
+	if (!sweets_config_apply_env(fresh)) {
+		wlr_log(WLR_ERROR, "config env apply failed; keeping current");
+		sweets_config_destroy(fresh);
+		return;
+	}
 	sweets_config_destroy(compositor->config);
 	compositor->config = fresh;
 	sweets_output_apply_config(compositor);

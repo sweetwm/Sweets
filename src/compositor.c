@@ -54,6 +54,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_log(WLR_ERROR, "failed to build config");
 		return false;
 	}
+	if (!sweets_config_apply_env(compositor->config)) {
+		return false;
+	}
 
 	compositor->backend =
 		wlr_backend_autocreate(compositor->event_loop, NULL);

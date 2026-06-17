@@ -152,7 +152,6 @@ static bool view_move_dragged(
 	       seat->grab.view == view;
 }
 
-
 static bool view_skips_tiling(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	return view->floating || view->mode != SWEETS_VIEW_NORMAL ||
