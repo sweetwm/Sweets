@@ -36,7 +36,8 @@ static void test_separate_config_sections(void) {
 		"workspace_mode = 'per_monitor', "
 		"workspace_move_follow = true, "
 		"focus_cross_monitor = false, "
-		"move_cross_monitor = false })\n"
+		"move_cross_monitor = false, "
+		"drag_center_cursor = false })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6 })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
@@ -51,6 +52,7 @@ static void test_separate_config_sections(void) {
 	assert(config->workspace_move_follow);
 	assert(!config->focus_cross_monitor);
 	assert(!config->move_cross_monitor);
+	assert(!config->drag_center_cursor);
 	assert(config->gap_inner == 6);
 	assert(config->gap_outer == 12);
 	assert(config->smart_gaps);
@@ -223,6 +225,7 @@ static void test_defaults(void) {
 	struct sweets_config *config = sweets_config_default();
 	assert(config != NULL);
 	assert(close_enough(config->reorder_ratio, 0.1f));
+	assert(config->drag_center_cursor);
 	sweets_config_destroy(config);
 }
 

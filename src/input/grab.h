@@ -19,6 +19,8 @@ struct sweets_grab {
 	struct sweets_view *view;  // grabbed view; NULL when mode is NONE
 	double start_x, start_y;   // cursor layout coords at grab start
 	struct wlr_box start_box;  // view geometry at grab start
+	double move_offset_x;	   // window top-left minus cursor, MOVE only
+	double move_offset_y;	   // (centered grab or preserved grab point)
 	uint32_t edges;		   // wlr_edges mask, RESIZE only
 	double start_master;	   // master % at grab start, tiled RESIZE only
 	double start_weight;	   // grabbed view's stack weight at grab start

@@ -5,6 +5,7 @@
 #include <wlr/util/edges.h>
 
 #include "compositor.h"
+#include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
 #include "layout/layout.h"
@@ -63,11 +64,26 @@ void sweets_grab_begin_move(
 	seat->grab.start_y = seat->cursor->y;
 	seat->grab.start_box = box;
 	seat->grab.edges = WLR_EDGE_NONE;
+
+	// Move anchor: by default recenter the window under the cursor on grab
+	int border = seat->compositor->config->border_width;
+	if (seat->compositor->config->drag_center_cursor && !view->floating) {
+		seat->grab.move_offset_x = -(box.width + 2 * border) / 2.0;
+		seat->grab.move_offset_y = -(box.height + 2 * border) / 2.0;
+	} else {
+		seat->grab.move_offset_x = box.x - seat->cursor->x;
+		seat->grab.move_offset_y = box.y - seat->cursor->y;
+	}
 	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "grabbing");
 
 	if (!view->floating) {
 		sweets_layout_arrange(seat->compositor);
 	}
+
+	// Apply the anchor now so the window jumps on grab, before any motion
+	wlr_scene_node_set_position(&view->scene_tree->node,
+		(int)(seat->cursor->x + seat->grab.move_offset_x),
+		(int)(seat->cursor->y + seat->grab.move_offset_y));
 }
 
 void sweets_grab_begin_resize(
@@ -117,9 +133,10 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 	int dy = (int)(seat->cursor->y - seat->grab.start_y);
 
 	if (seat->grab.mode == SWEETS_GRAB_MOVE) {
+		// Hold the grab anchor (centered or preserved) under the cursor
 		wlr_scene_node_set_position(&view->scene_tree->node,
-			seat->grab.start_box.x + dx,
-			seat->grab.start_box.y + dy);
+			(int)(seat->cursor->x + seat->grab.move_offset_x),
+			(int)(seat->cursor->y + seat->grab.move_offset_y));
 	} else if (view->floating) {
 		struct wlr_box box = sweets_resize_box(seat->grab.start_box,
 			seat->grab.edges, dx, dy, SWEETS_MIN_WINDOW_SIZE);

@@ -28,6 +28,9 @@ sweets.general({
     -- Let directional move (move_left/right/up/down) carry a window into the
     -- next monitor when it is at the edge of the current one (default true)
     move_cross_monitor = true,
+    -- When a MOD+drag starts, recenter the window under the cursor so it
+    -- follows balanced under the pointer
+    drag_center_cursor = true,
 })
 
 -- Master-stack layout. master is the master column width percentage.
