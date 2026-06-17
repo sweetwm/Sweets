@@ -112,8 +112,9 @@ void sweets_view_close(struct sweets_view *view) {
 	}
 	if (!view->close_requested && view->revealed &&
 		view->close_snapshot == NULL) {
+		// Snapshot into the view's own layer
 		view->close_snapshot = sweets_scene_snapshot(
-			&view->scene_tree->node, view->compositor->normal_tree);
+			&view->scene_tree->node, view->scene_tree->node.parent);
 		if (view->close_snapshot != NULL) {
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);

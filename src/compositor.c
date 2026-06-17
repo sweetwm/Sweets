@@ -116,6 +116,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->normal_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
+	// Floating toplevels sit above tiled ones but below the top layer
+	compositor->float_tree =
+		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[2] =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[3] =

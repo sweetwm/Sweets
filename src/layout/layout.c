@@ -371,6 +371,10 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	view->floating = !view->floating;
 
+	wlr_scene_node_reparent(&view->scene_tree->node,
+		view->floating ? compositor->float_tree
+			       : compositor->normal_tree);
+
 	if (view->floating && view->workspace != NULL) {
 		// A deferred tiled resize no longer applies once floating
 		view->pending_dirty = false;

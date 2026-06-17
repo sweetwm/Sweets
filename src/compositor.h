@@ -43,10 +43,11 @@ struct sweets_compositor {
 	bool resize_transaction_active;
 	bool resize_ending;
 
-	// Low to high: background, bottom, normal_tree, top, overlay
+	// Low to high: background, bottom, normal, float, top, overlay
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];
-	struct wlr_scene_tree *normal_tree; // xdg toplevels
+	struct wlr_scene_tree *normal_tree; // tiled xdg toplevels
+	struct wlr_scene_tree *float_tree;  // floating toplevels, above tiled
 
 	// Solid-color fill below everything for the empty desktop
 	struct wlr_scene_rect *background_rect;
