@@ -60,37 +60,73 @@ static bool drop_past(
 }
 
 // Tiled insertion index for a drop at (x, y), counting tiled views in `ws`
+// while skipping `dragged`: 0 is master, the tiled count is the stack tail.
+// The master/stack divider comes from the layout geometry (not the dragged
+// window's slot), so dragging the master itself can still target any stack row
 static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 	double origin_x, double origin_y, struct sweets_view *dragged,
 	float ratio) {
-	struct sweets_view *master = NULL;
-	int stack_past = 0; // stack slots the cursor has dropped below
+	struct sweets_output *output = ws->output;
+	struct sweets_config *config = output->compositor->config;
+
+	// `count` includes the dragged view: it matches the on-screen geometry,
+	// since a move grab repositions the scene node without re-tiling
+	int count = 0;
+	int others = 0; // non-dragged tiled views
 	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (view->floating) {
+			continue;
+		}
+		count++;
+		if (view != dragged) {
+			others++;
+		}
+	}
+	if (others == 0) {
+		return 0; // empty target: the drop becomes the only window
+	}
+
+	struct wlr_box area = output->usable_area;
+	struct sweets_resolved_gaps gaps =
+		sweets_gaps_resolve(config, (size_t)count);
+	int master_w = sweets_layout_master_width(
+		config, area.width, count, output->master_percent);
+	double master_x = area.x + gaps.outer;
+	double divider = master_x + master_w; // master/stack column boundary
+
+	if (x < divider) {
+		// Master column: keep master or push onto the stack top
+		return drop_past(x, origin_x, master_x, master_w, ratio) ? 1
+									 : 0;
+	}
+
+	// Stack column: insert by vertical position. Skip the first non-dragged
+	// view (the current/future master, which owns index 0) and count the
+	// remaining stack slots the drop lands past. A drag from within the
+	// stack uses the configurable entry-edge ratio, a master or
+	// cross-output drop has no vertical entry edge, so it places by slot
+	// midpoint for direct "drop where you point" control
+	bool from_stack = origin_x >= divider;
+	int past = 0;
+	bool first = true;
 	wl_list_for_each (view, &ws->views, link) {
 		if (view->floating || view == dragged) {
 			continue;
 		}
-		if (master == NULL) {
-			master = view;
+		if (first) {
+			first = false;
 			continue;
 		}
 		struct wlr_box box = tiled_view_box(view);
-		if (drop_past(y, origin_y, box.y, box.height, ratio)) {
-			stack_past++;
+		bool below = from_stack ? drop_past(y, origin_y, box.y,
+						  box.height, ratio)
+					: y > box.y + box.height / 2.0;
+		if (below) {
+			past++;
 		}
 	}
-	if (master == NULL) {
-		return 0; // empty target: the drop becomes the only window
-	}
-
-	struct wlr_box mbox = tiled_view_box(master);
-	if (x < mbox.x + mbox.width) {
-		// Master column: keep master or drop onto the stack top
-		return drop_past(x, origin_x, mbox.x, mbox.width, ratio) ? 1
-									 : 0;
-	}
-	// Stack column: top of stack (index 1) plus the slots dropped past
-	return 1 + stack_past;
+	return 1 + past; // index 0 is the master; the stack starts at 1
 }
 
 // Move `view` to tiled position `target` within `ws`; link order drives tiling

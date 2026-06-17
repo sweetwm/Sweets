@@ -128,6 +128,17 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		(void *)view, geo.x, geo.y, content_w, content_h);
 }
 
+int sweets_layout_master_width(const struct sweets_config *config,
+	int usable_width, int tiled_count, double master_percent) {
+	struct sweets_resolved_gaps gaps =
+		sweets_gaps_resolve(config, (size_t)tiled_count);
+	if (tiled_count <= 1) {
+		return usable_width - 2 * gaps.outer;
+	}
+	return (int)((usable_width - 2 * gaps.outer - gaps.inner) *
+		     master_percent / 100.0);
+}
+
 static void arrange_output(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
 	// Tile inside the area left by exclusive layer surfaces
@@ -157,11 +168,8 @@ static void arrange_output(
 	int stack_count = count - 1;
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(compositor->config, (size_t)count);
-	int master_w =
-		stack_count == 0
-			? area.width - 2 * gaps.outer
-			: (int)((area.width - 2 * gaps.outer - gaps.inner) *
-				  output->master_percent / 100.0);
+	int master_w = sweets_layout_master_width(
+		compositor->config, area.width, count, output->master_percent);
 	int stack_w = area.width - 2 * gaps.outer - gaps.inner - master_w;
 	int stack_h =
 		area.height - 2 * gaps.outer - gaps.inner * (stack_count - 1);

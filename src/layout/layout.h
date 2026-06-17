@@ -4,10 +4,16 @@
 #include <stdint.h>
 
 struct sweets_compositor;
+struct sweets_config;
 struct sweets_view;
 
 // Re-tile all non-floating views on every output
 void sweets_layout_arrange(struct sweets_compositor *compositor);
+
+// Master column width in px for `tiled_count` tiled views across `usable_width`
+// Shared by the tiler and drag-drop so they agree on the master/stack split
+int sweets_layout_master_width(const struct sweets_config *config,
+	int usable_width, int tiled_count, double master_percent);
 
 void sweets_layout_commit_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);
