@@ -55,7 +55,8 @@ void sweets_grab_begin_move(
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
 	// Tiled windows drag freely, then drop into the slot under the cursor
-	// (reorder, re-home across monitors); floating keep the position
+	// (reorder, re-home across monitors); floating keep the dropped
+	// position but still re-home membership to the drop monitor
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 
 	seat->grab.mode = SWEETS_GRAB_MOVE;
@@ -162,8 +163,9 @@ void sweets_grab_end(struct sweets_seat *seat) {
 	// Drop moved tiled windows into the target slot
 	struct sweets_view *view = seat->grab.view;
 	bool resizing = seat->grab.mode == SWEETS_GRAB_RESIZE && view != NULL;
-	bool tiled_move = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL &&
-			  !view->floating;
+	bool moving = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL;
+	bool tiled_move = moving && !view->floating;
+	bool floating_move = moving && view->floating;
 	double drop_x = seat->cursor->x;
 	double drop_y = seat->cursor->y;
 	// Pre-drag center: the side the window came from sets the entry edge
@@ -182,6 +184,8 @@ void sweets_grab_end(struct sweets_seat *seat) {
 	if (tiled_move) {
 		sweets_layout_drop_view(
 			view, drop_x, drop_y, origin_x, origin_y);
+	} else if (floating_move) {
+		sweets_layout_rehome_floating(view, drop_x, drop_y);
 	}
 }
 

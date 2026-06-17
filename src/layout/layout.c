@@ -179,6 +179,33 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 	sweets_layout_arrange(compositor);
 }
 
+void sweets_layout_rehome_floating(
+	struct sweets_view *view, double x, double y) {
+	if (!view->floating || view->workspace == NULL) {
+		return;
+	}
+	struct sweets_compositor *compositor = view->compositor;
+
+	// Off-screen drops keep the current home; otherwise follow the cursor
+	struct sweets_output *output = output_at_point(compositor, x, y);
+	if (output == NULL) {
+		return;
+	}
+	struct sweets_workspace *target =
+		&output->workspaces[output->active_workspace];
+	if (view->workspace == target) {
+		return;
+	}
+
+	// Re-home membership so it tracks the monitor it now sits on; keep the
+	// dropped scene position. Order among floating views is layout-neutral
+	wl_list_remove(&view->link);
+	wl_list_insert(target->views.prev, &view->link);
+	view->workspace = target;
+	// Keep keyboard actions and new windows on the drop monitor
+	sweets_output_activate(compositor, output);
+}
+
 // Count tiled views and report the first tiled view
 static int tiled_views(
 	struct sweets_workspace *ws, struct sweets_view **master_out) {

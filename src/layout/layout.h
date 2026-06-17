@@ -42,6 +42,11 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 	double origin_x, double origin_y);
 
+// Re-home a dropped floating view to the workspace under layout point (x, y),
+// keeping its free position so toggling it tiled lands on the drop monitor
+void sweets_layout_rehome_floating(
+	struct sweets_view *view, double x, double y);
+
 // Flip a view between tiled and floating, then re-arrange
 void sweets_view_toggle_floating(struct sweets_view *view);
 
