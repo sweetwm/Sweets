@@ -139,6 +139,15 @@ int sweets_layout_master_width(const struct sweets_config *config,
 		     master_percent / 100.0);
 }
 
+// A window being interactively moved leaves the tiling so the rest reflow to
+// fill the gap; it floats under the cursor until dropped
+static bool view_move_dragged(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	struct sweets_seat *seat = compositor->seat;
+	return seat != NULL && seat->grab.mode == SWEETS_GRAB_MOVE &&
+	       seat->grab.view == view;
+}
+
 static void arrange_output(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
 	// Tile inside the area left by exclusive layer surfaces
@@ -153,7 +162,7 @@ static void arrange_output(
 	double stack_weight = 0.0;
 	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
-		if (view->floating) {
+		if (view->floating || view_move_dragged(compositor, view)) {
 			continue;
 		}
 		if (count > 0) {
@@ -185,7 +194,7 @@ static void arrange_output(
 	}
 
 	wl_list_for_each (view, views, link) {
-		if (view->floating) {
+		if (view->floating || view_move_dragged(compositor, view)) {
 			continue;
 		}
 		struct wlr_box geo;

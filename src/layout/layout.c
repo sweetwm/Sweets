@@ -69,8 +69,10 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 	struct sweets_output *output = ws->output;
 	struct sweets_config *config = output->compositor->config;
 
-	// `count` includes the dragged view: it matches the on-screen geometry,
-	// since a move grab repositions the scene node without re-tiling
+	// `count` includes the dragged view: the drop targets the layout as if
+	// it is reinserted (the N-window split). For count > 1 the master width
+	// is independent of count, so this still matches the live drag reflow,
+	// which tiles the other N-1 windows
 	int count = 0;
 	int others = 0; // non-dragged tiled views
 	struct sweets_view *view;

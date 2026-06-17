@@ -64,6 +64,10 @@ void sweets_grab_begin_move(
 	seat->grab.start_box = box;
 	seat->grab.edges = WLR_EDGE_NONE;
 	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "grabbing");
+
+	if (!view->floating) {
+		sweets_layout_arrange(seat->compositor);
+	}
 }
 
 void sweets_grab_begin_resize(
