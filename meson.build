@@ -87,6 +87,7 @@ executable(
 		'src/shell/xdg_shell.c',
 		'src/shell/popup.c',
 		'src/shell/view.c',
+		'src/shell/view_focus.c',
 		'src/shell/direction.c',
 		'src/shell/focus.c',
 		'src/shell/fullscreen.c',

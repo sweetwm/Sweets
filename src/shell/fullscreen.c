@@ -28,6 +28,12 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {
 		}
 		// A deferred tiled relayout no longer applies once fullscreen
 		view->pending_dirty = false;
+		// Invalidate the cached slot size so arrange always re-sizes
+		// the client: a floating window's real buffer bypasses the
+		// tiler, so tile_w/tile_h can be stale (e.g. left at a prior
+		// fullscreen size)
+		view->tile_w = 0;
+		view->tile_h = 0;
 		wlr_scene_node_reparent(
 			&view->scene_tree->node, compositor->fullscreen_tree);
 		wlr_scene_node_raise_to_top(&view->scene_tree->node);
