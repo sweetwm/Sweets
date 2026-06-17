@@ -7,9 +7,11 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 
@@ -94,6 +96,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_subcompositor_create(compositor->wl_display);
 	compositor->data_device_manager =
 		wlr_data_device_manager_create(compositor->wl_display);
+
+	wlr_viewporter_create(compositor->wl_display);
+	wlr_fractional_scale_manager_v1_create(compositor->wl_display, 1);
 
 	compositor->output_layout =
 		wlr_output_layout_create(compositor->wl_display);
