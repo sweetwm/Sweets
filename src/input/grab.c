@@ -53,8 +53,8 @@ void sweets_grab_begin_move(
 	}
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
-	// Tiled windows drag freely but snap back on release; floating ones
-	// keep the new position
+	// Tiled windows drag freely, then drop into the slot under the cursor
+	// (reorder, re-home across monitors); floating keep the position
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 
 	seat->grab.mode = SWEETS_GRAB_MOVE;

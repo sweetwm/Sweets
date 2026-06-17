@@ -13,7 +13,6 @@
 #include "output.h"
 #include "scene/border.h"
 #include "shell/view.h"
-#include "util/list.h"
 #include "workspace/workspace.h"
 
 // Clamp the drag-adjusted master ratio so neither side can collapse
@@ -34,38 +33,105 @@ static struct wlr_box tiled_view_box(struct sweets_view *view) {
 	};
 }
 
-// Tiled view whose slot contains (x, y), skipping `except`
-static struct sweets_view *tiled_view_at(struct sweets_workspace *ws, double x,
-	double y, struct sweets_view *except) {
-	struct sweets_view *view;
-	wl_list_for_each (view, &ws->views, link) {
-		if (view->floating || view == except) {
-			continue;
-		}
-		struct wlr_box box = tiled_view_box(view);
-		if (x >= box.x && x < box.x + box.width && y >= box.y &&
-			y < box.y + box.height) {
-			return view;
+// Output whose layout box contains (x, y), or NULL when off every output
+static struct sweets_output *output_at_point(
+	struct sweets_compositor *compositor, double x, double y) {
+	struct wlr_output *at =
+		wlr_output_layout_output_at(compositor->output_layout, x, y);
+	if (at == NULL) {
+		return NULL;
+	}
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (output->wlr_output == at) {
+			return output;
 		}
 	}
 	return NULL;
+}
+
+// Tiled insertion index for a drop at (x, y), counting tiled views in `ws`
+// while skipping `dragged`: 0 is master, the tiled count is the stack tail
+static int drop_target_index(struct sweets_workspace *ws, double x, double y,
+	struct sweets_view *dragged) {
+	int index = 0;
+	struct sweets_view *master = NULL;
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (view->floating || view == dragged) {
+			continue;
+		}
+		if (index == 0) {
+			master = view;
+		}
+		struct wlr_box box = tiled_view_box(view);
+		bool inside = x >= box.x && x < box.x + box.width &&
+			      y >= box.y && y < box.y + box.height;
+		if (inside) {
+			if (index == 0) {
+				// Master column: left half keeps master, right
+				// half drops onto the stack top
+				return x < box.x + box.width / 2.0 ? 0 : 1;
+			}
+			// Stack slot: insert above or below by its midpoint
+			return y < box.y + box.height / 2.0 ? index : index + 1;
+		}
+		index++;
+	}
+	// Off every slot: the master column claims master, else stack tail
+	if (master != NULL) {
+		struct wlr_box box = tiled_view_box(master);
+		if (x < box.x + box.width) {
+			return 0;
+		}
+	}
+	return index;
+}
+
+// Move `view` to tiled position `target` within `ws`; link order drives tiling
+static void reorder_to_index(
+	struct sweets_workspace *ws, struct sweets_view *view, int target) {
+	wl_list_remove(&view->link);
+	int index = 0;
+	struct sweets_view *cur;
+	wl_list_for_each (cur, &ws->views, link) {
+		if (cur->floating) {
+			continue;
+		}
+		if (index == target) {
+			wl_list_insert(cur->link.prev, &view->link);
+			return;
+		}
+		index++;
+	}
+	wl_list_insert(ws->views.prev, &view->link);
 }
 
 void sweets_layout_drop_view(struct sweets_view *view, double x, double y) {
 	if (view->floating || view->workspace == NULL) {
 		return; // floating keeps its dropped position
 	}
-	struct sweets_output *output = view->workspace->output;
-	struct sweets_workspace *ws =
-		&output->workspaces[output->active_workspace];
-	if (view->workspace == ws) {
-		struct sweets_view *target = tiled_view_at(ws, x, y, view);
-		if (target != NULL) {
-			sweets_list_swap(&view->link, &target->link);
-		}
+	struct sweets_compositor *compositor = view->compositor;
+
+	// Land on the output under the drop point; off-screen drops stay put
+	struct sweets_output *output = output_at_point(compositor, x, y);
+	if (output == NULL) {
+		output = view->workspace->output;
 	}
-	// Re-tile whether or not we reordered: a no-hit drop snaps back
-	sweets_layout_arrange(view->compositor);
+	struct sweets_workspace *target =
+		&output->workspaces[output->active_workspace];
+
+	int index = drop_target_index(target, x, y, view);
+	bool cross_output = view->workspace != target;
+
+	reorder_to_index(target, view, index);
+	view->workspace = target;
+	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+	if (cross_output) {
+		// Keep keyboard actions and new windows on the drop monitor
+		sweets_output_activate(compositor, output);
+	}
+	sweets_layout_arrange(compositor);
 }
 
 // Count tiled views and report the first tiled view
