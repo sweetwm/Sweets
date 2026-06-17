@@ -40,6 +40,15 @@ wayland_server = dependency('wayland-server')
 xkbcommon = dependency('xkbcommon')
 lua = dependency('lua5.4')
 
+sweets_system_config_path = get_option('prefix') / get_option('datadir')
+sweets_system_config_path = sweets_system_config_path / 'sweets' / 'sweets.lua'
+sweets_system_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
+	sweets_system_config_path,
+)
+sweets_test_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
+	meson.current_source_dir() / 'config' / 'sweets.lua',
+)
+
 # Generate server headers for protocols wlroots implements but doesn't install
 wayland_scanner = find_program('wayland-scanner')
 protocols = [
@@ -97,6 +106,8 @@ executable(
 		'src/workspace/workspace.c',
 		'src/workspace/navigation.c',
 		'src/config/config.c',
+		'src/config/store.c',
+		'src/config/defaults.c',
 		'src/config/sections.c',
 		'src/config/monitor.c',
 		'src/config/workspace.c',
@@ -111,9 +122,15 @@ executable(
 	) + sweets_protocol_headers,
 	include_directories: sweets_src_inc,
 	dependencies: sweets_deps,
+	c_args: [sweets_system_config_define],
 	# Export symbols so crash backtraces resolve to function names.
 	export_dynamic: true,
 	install: true,
+)
+
+install_data(
+	'config/sweets.lua',
+	install_dir: get_option('datadir') / 'sweets',
 )
 
 # CLI client. Dependency-free: talks to the compositor over the IPC socket.
@@ -157,6 +174,8 @@ test_config = executable(
 	files(
 		'tests/config_test.c',
 		'src/config/config.c',
+		'src/config/store.c',
+		'src/config/defaults.c',
 		'src/config/sections.c',
 		'src/config/monitor.c',
 		'src/config/workspace.c',
@@ -164,6 +183,7 @@ test_config = executable(
 	),
 	include_directories: sweets_src_inc,
 	dependencies: [wlroots, xkbcommon, lua],
+	c_args: [sweets_test_config_define],
 )
 test('config', test_config)
 

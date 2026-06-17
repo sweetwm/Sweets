@@ -1,7 +1,9 @@
 #include <assert.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -20,6 +22,41 @@ static struct sweets_config *load_source(const char *source) {
 	struct sweets_config *config = sweets_config_load(path);
 	assert(unlink(path) == 0);
 	return config;
+}
+
+static char *make_temp_dir(void) {
+	char *path = strdup("/tmp/sweets-config-home-XXXXXX");
+	assert(path != NULL);
+	assert(mkdtemp(path) != NULL);
+	return path;
+}
+
+static void write_user_config(const char *home, const char *source) {
+	char dir[PATH_MAX];
+	assert(snprintf(dir, sizeof(dir), "%s/sweets", home) <
+		(int)sizeof(dir));
+	assert(mkdir(dir, 0700) == 0);
+
+	char path[PATH_MAX];
+	assert(snprintf(path, sizeof(path), "%s/sweets.lua", dir) <
+		(int)sizeof(path));
+	FILE *file = fopen(path, "w");
+	assert(file != NULL);
+	assert(fputs(source, file) >= 0);
+	assert(fclose(file) == 0);
+}
+
+static void remove_user_config_home(const char *home, bool has_config) {
+	if (has_config) {
+		char path[PATH_MAX];
+		assert(snprintf(path, sizeof(path), "%s/sweets/sweets.lua",
+			       home) < (int)sizeof(path));
+		assert(unlink(path) == 0);
+		assert(snprintf(path, sizeof(path), "%s/sweets", home) <
+			(int)sizeof(path));
+		assert(rmdir(path) == 0);
+	}
+	assert(rmdir(home) == 0);
 }
 
 static bool close_enough(float actual, float expected) {
@@ -141,44 +178,104 @@ static void test_workspace_mode(void) {
 }
 
 // Look up the action bound to a key combo, or SWEETS_ACTION_NONE
-static enum sweets_action bound_action(
+static const struct sweets_keybinding *bound_binding(
 	const struct sweets_config *config, uint32_t mods, xkb_keysym_t sym) {
 	for (size_t i = 0; i < config->binding_count; i++) {
 		if (config->bindings[i].modifiers == mods &&
 			config->bindings[i].keysym == sym) {
-			return config->bindings[i].action;
+			return &config->bindings[i];
 		}
 	}
-	return SWEETS_ACTION_NONE;
+	return NULL;
 }
 
-static void test_directional_bindings_always_active(void) {
+static enum sweets_action bound_action(
+	const struct sweets_config *config, uint32_t mods, xkb_keysym_t sym) {
+	const struct sweets_keybinding *binding =
+		bound_binding(config, mods, sym);
+	return binding != NULL ? binding->action : SWEETS_ACTION_NONE;
+}
+
+static void test_bindings_replace_existing_keys(void) {
+	uint32_t mod = WLR_MODIFIER_LOGO;
+
+	struct sweets_config *config =
+		load_source("sweets.bind('MOD+Return', 'spawn', 'foot')\n"
+			    "sweets.bind('MOD+Return', 'close')\n"
+			    "sweets.bind('MOD+l', 'focus_right')\n"
+			    "sweets.bind('MOD+l', 'spawn', 'alacritty')\n");
+	assert(config != NULL);
+	assert(bound_action(config, mod, XKB_KEY_Return) ==
+		SWEETS_ACTION_CLOSE);
+
+	const struct sweets_keybinding *binding =
+		bound_binding(config, mod, XKB_KEY_l);
+	assert(binding != NULL);
+	assert(binding->action == SWEETS_ACTION_SPAWN);
+	assert(strcmp(binding->spawn_command, "alacritty") == 0);
+	sweets_config_destroy(config);
+}
+
+static void test_explicit_config_uses_emergency_bindings_when_empty(void) {
 	uint32_t mod = WLR_MODIFIER_LOGO;
 	uint32_t shift = mod | WLR_MODIFIER_SHIFT;
 
-	// A config with its own binding skips the fallback set but still gets
-	// the universal directional binds
-	struct sweets_config *config =
-		load_source("sweets.bind('MOD+Return', 'spawn', 'foot')\n");
+	struct sweets_config *config = load_source("\n");
 	assert(config != NULL);
-	assert(bound_action(config, mod, XKB_KEY_l) ==
-		SWEETS_ACTION_FOCUS_RIGHT);
-	assert(bound_action(config, mod, XKB_KEY_Up) == SWEETS_ACTION_FOCUS_UP);
-	assert(bound_action(config, shift, XKB_KEY_Down) ==
-		SWEETS_ACTION_MOVE_DOWN);
-	// Fallback-only binds stay absent once the config defines any binding
-	assert(bound_action(config, mod, XKB_KEY_q) == SWEETS_ACTION_NONE);
+	assert(bound_action(config, mod, XKB_KEY_Return) ==
+		SWEETS_ACTION_SPAWN);
+	assert(bound_action(config, mod, XKB_KEY_q) == SWEETS_ACTION_CLOSE);
+	assert(bound_action(config, shift, XKB_KEY_q) == SWEETS_ACTION_QUIT);
+	assert(bound_action(config, shift, XKB_KEY_r) == SWEETS_ACTION_RELOAD);
+	assert(bound_action(config, mod, XKB_KEY_l) == SWEETS_ACTION_NONE);
 	sweets_config_destroy(config);
 
-	// An explicit bind on a directional key overrides the built-in default,
-	// while the other directions keep theirs
-	struct sweets_config *override =
-		load_source("sweets.bind('MOD+h', 'spawn', 'foot')\n");
-	assert(override != NULL);
-	assert(bound_action(override, mod, XKB_KEY_h) == SWEETS_ACTION_SPAWN);
-	assert(bound_action(override, mod, XKB_KEY_l) ==
+	struct sweets_config *custom =
+		load_source("sweets.bind('MOD+Return', 'spawn', 'foot')\n");
+	assert(custom != NULL);
+	assert(bound_action(custom, mod, XKB_KEY_q) == SWEETS_ACTION_NONE);
+	sweets_config_destroy(custom);
+}
+
+static void test_layered_default_and_user_config(void) {
+	uint32_t mod = WLR_MODIFIER_LOGO;
+	uint32_t alt = WLR_MODIFIER_ALT;
+
+	char *home = make_temp_dir();
+	assert(setenv("XDG_CONFIG_HOME", home, 1) == 0);
+	struct sweets_config *defaults = sweets_config_load(NULL);
+	assert(defaults != NULL);
+	assert(defaults->smart_gaps);
+	assert(bound_action(defaults, mod, XKB_KEY_q) == SWEETS_ACTION_CLOSE);
+	assert(bound_action(defaults, mod, XKB_KEY_l) ==
 		SWEETS_ACTION_FOCUS_RIGHT);
-	sweets_config_destroy(override);
+	sweets_config_destroy(defaults);
+	remove_user_config_home(home, false);
+	free(home);
+
+	home = make_temp_dir();
+	write_user_config(home,
+		"sweets.general({ mod_key = 'ALT' })\n"
+		"sweets.gaps({ smart = false })\n"
+		"sweets.bind('MOD+Return', 'spawn', 'alacritty')\n"
+		"sweets.bind('MOD+l', 'close')\n");
+	assert(setenv("XDG_CONFIG_HOME", home, 1) == 0);
+	struct sweets_config *layered = sweets_config_load(NULL);
+	assert(layered != NULL);
+	assert(layered->mod_key == WLR_MODIFIER_ALT);
+	assert(!layered->smart_gaps);
+	assert(bound_action(layered, mod, XKB_KEY_q) == SWEETS_ACTION_NONE);
+	assert(bound_action(layered, alt, XKB_KEY_q) == SWEETS_ACTION_CLOSE);
+	assert(bound_action(layered, alt, XKB_KEY_l) == SWEETS_ACTION_CLOSE);
+	const struct sweets_keybinding *spawn =
+		bound_binding(layered, alt, XKB_KEY_Return);
+	assert(spawn != NULL);
+	assert(spawn->action == SWEETS_ACTION_SPAWN);
+	assert(strcmp(spawn->spawn_command, "alacritty") == 0);
+	sweets_config_destroy(layered);
+	remove_user_config_home(home, true);
+	free(home);
+	unsetenv("XDG_CONFIG_HOME");
 }
 
 static void test_rejects_misplaced_and_invalid_fields(void) {
@@ -251,7 +348,9 @@ int main(void) {
 	test_monitor_config();
 	test_workspace_config();
 	test_workspace_mode();
-	test_directional_bindings_always_active();
+	test_bindings_replace_existing_keys();
+	test_explicit_config_uses_emergency_bindings_when_empty();
+	test_layered_default_and_user_config();
 	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }

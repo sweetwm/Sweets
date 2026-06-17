@@ -130,16 +130,16 @@ struct sweets_config {
 	size_t workspace_capacity;
 };
 
-// Built-in defaults, used on first run and failed loads
+// Emergency C defaults used only when no Lua defaults are available
 struct sweets_config *sweets_config_default(void);
 
-// Load config from `path`, or the default XDG path when NULL
-// Missing files return defaults, parse errors return NULL
+// Load `path` directly, or system defaults plus user config when NULL
+// Missing files fall back to emergency defaults, parse errors return NULL
 struct sweets_config *sweets_config_load(const char *path);
 
 void sweets_config_destroy(struct sweets_config *config);
 
-// Append a binding, taking ownership of spawn_command
+// Add or replace a binding, taking ownership of spawn_command
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);
 

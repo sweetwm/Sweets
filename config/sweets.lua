@@ -1,5 +1,5 @@
--- Example Sweets configuration.
--- Copy to ~/.config/sweets/sweets.lua and edit to taste.
+-- Default Sweets configuration.
+-- Installed as system defaults; copy to ~/.config/sweets/sweets.lua and edit.
 -- Reload at runtime with MOD+Shift+R.
 
 -- Color palette, colors are #RRGGBB[AA]
@@ -104,10 +104,10 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
--- Directional focus and movement are built in and always active:
+-- Default directional focus and movement:
 --   MOD+h/j/k/l and MOD+Arrows        focus left/down/up/right (j/k cycle)
 --   MOD+Shift+h/j/k/l and MOD+Shift+Arrows  move the focused window
--- Rebind any of these keys here to override a built-in default:
+-- Rebind any of these keys in your user config to override the default.
 
 -- Focus directionally in all four directions
 sweets.bind("MOD+j", "focus_next")      -- focus the next window

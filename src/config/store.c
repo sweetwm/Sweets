@@ -1,0 +1,103 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include <wlr/types/wlr_keyboard.h>
+
+#include "config/config.h"
+#include "config/internal.h"
+
+#define SWEETS_DEFAULT_GAP_INNER 8
+#define SWEETS_DEFAULT_GAP_OUTER 8
+#define SWEETS_DEFAULT_MASTER 50
+#define SWEETS_DEFAULT_BORDER 2
+#define SWEETS_DEFAULT_REORDER_RATIO 0.1f
+
+static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
+static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
+
+// #12121c
+static const float default_background[4] = {
+	0.070588f, 0.070588f, 0.109804f, 1.0f};
+
+struct sweets_config *sweets_config_new_base(void) {
+	struct sweets_config *config = calloc(1, sizeof(*config));
+	if (config == NULL) {
+		return NULL;
+	}
+	config->mod_key = WLR_MODIFIER_LOGO;
+	config->gap_inner = SWEETS_DEFAULT_GAP_INNER;
+	config->gap_outer = SWEETS_DEFAULT_GAP_OUTER;
+	config->smart_gaps = false;
+	config->master_percent = SWEETS_DEFAULT_MASTER;
+	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
+	config->border_width = SWEETS_DEFAULT_BORDER;
+	memcpy(config->border_focused, default_border_focused,
+		sizeof(config->border_focused));
+	memcpy(config->border_unfocused, default_border_unfocused,
+		sizeof(config->border_unfocused));
+	memcpy(config->background, default_background,
+		sizeof(config->background));
+	config->pointer_follow_focus = true;
+	config->pointer_follow_workspace = true;
+	config->pointer_follow_new_window = true;
+	config->pointer_hide_when_following = false;
+	config->focus_cross_monitor = true;
+	config->move_cross_monitor = true;
+	config->drag_center_cursor = true;
+	config->new_window = SWEETS_NEW_WINDOW_MASTER;
+	config->workspace_mode = SWEETS_WORKSPACE_SHARED;
+	config->workspace_move_follow = false;
+	return config;
+}
+
+static void binding_finish(struct sweets_keybinding *binding) {
+	free(binding->spawn_command);
+	binding->spawn_command = NULL;
+}
+
+bool sweets_config_add_binding(
+	struct sweets_config *config, struct sweets_keybinding binding) {
+	for (size_t i = 0; i < config->binding_count; i++) {
+		struct sweets_keybinding *existing = &config->bindings[i];
+		if (existing->modifiers == binding.modifiers &&
+			existing->keysym == binding.keysym) {
+			binding_finish(existing);
+			*existing = binding;
+			return true;
+		}
+	}
+
+	if (config->binding_count == config->binding_capacity) {
+		size_t cap = config->binding_capacity
+				     ? config->binding_capacity * 2
+				     : 16;
+		struct sweets_keybinding *grown =
+			realloc(config->bindings, cap * sizeof(*grown));
+		if (grown == NULL) {
+			return false;
+		}
+		config->bindings = grown;
+		config->binding_capacity = cap;
+	}
+	config->bindings[config->binding_count++] = binding;
+	return true;
+}
+
+void sweets_config_destroy(struct sweets_config *config) {
+	if (config == NULL) {
+		return;
+	}
+	for (size_t i = 0; i < config->binding_count; i++) {
+		binding_finish(&config->bindings[i]);
+	}
+	for (size_t i = 0; i < config->monitor_count; i++) {
+		free(config->monitors[i].name);
+	}
+	for (size_t i = 0; i < config->workspace_count; i++) {
+		free(config->workspaces[i].monitor_name);
+	}
+	free(config->bindings);
+	free(config->monitors);
+	free(config->workspaces);
+	free(config);
+}
