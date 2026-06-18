@@ -102,6 +102,7 @@ executable(
 		'src/layout/gaps.c',
 		'src/layout/resize.c',
 		'src/capture/screencapture.c',
+		'src/session/session.c',
 		'src/scene/background.c',
 		'src/scene/border.c',
 		'src/scene/snapshot.c',
@@ -135,6 +136,15 @@ executable(
 install_data(
 	'config/sweets.lua',
 	install_dir: get_option('datadir') / 'sweets',
+)
+
+install_data(
+	'packaging/systemd/sweets-session.target',
+	install_dir: get_option('prefix') / 'lib' / 'systemd' / 'user',
+)
+install_data(
+	'packaging/xdg-desktop-portal/sweets-portals.conf',
+	install_dir: get_option('datadir') / 'xdg-desktop-portal',
 )
 
 # CLI client. Dependency-free: talks to the compositor over the IPC socket.

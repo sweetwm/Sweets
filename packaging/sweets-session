@@ -77,6 +77,7 @@ validate_runtime_dir
 
 export XDG_CURRENT_DESKTOP=sweets
 export XDG_SESSION_TYPE=wayland
+export SWEETS_SESSION=1
 
 sweets=$(find_sweets)
 log "exec $sweets"

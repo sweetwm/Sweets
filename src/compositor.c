@@ -22,6 +22,7 @@
 #include "ipc/ipc.h"
 #include "output.h"
 #include "scene/background.h"
+#include "session/session.h"
 #include "shell/close.h"
 #include "shell/decoration.h"
 #include "shell/layer_shell.h"
@@ -183,6 +184,8 @@ bool sweets_compositor_start(struct sweets_compositor *compositor) {
 		compositor->socket,
 		sweets_timer_elapsed_ms(&compositor->start_time));
 
+	sweets_session_start(compositor);
+
 	// IPC is optional: a failure here must not stop the compositor
 	compositor->ipc = sweets_ipc_create(compositor);
 	return true;
@@ -196,6 +199,8 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	if (!compositor->wl_display) {
 		return;
 	}
+
+	sweets_session_stop(compositor);
 
 	wl_display_destroy_clients(compositor->wl_display);
 
