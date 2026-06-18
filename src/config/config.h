@@ -157,6 +157,10 @@ struct sweets_config *sweets_config_load(const char *path);
 
 void sweets_config_destroy(struct sweets_config *config);
 
+const char *sweets_config_system_path(void);
+
+bool sweets_config_user_path(char *buf, size_t len);
+
 // Add or replace a binding, taking ownership of spawn_command
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);

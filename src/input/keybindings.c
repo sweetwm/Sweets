@@ -4,6 +4,7 @@
 
 #include "compositor.h"
 #include "config/config.h"
+#include "config/reload.h"
 #include "input/input.h"
 #include "input/keybindings.h"
 #include "layout/layout.h"
@@ -19,26 +20,6 @@
 #define SWEETS_BINDING_MODS                                                    \
 	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT |           \
 		WLR_MODIFIER_LOGO)
-
-static void reload_config(struct sweets_compositor *compositor) {
-	struct sweets_config *fresh = sweets_config_load(NULL);
-	if (fresh == NULL) {
-		wlr_log(WLR_ERROR, "config reload failed; keeping current");
-		return;
-	}
-	if (!sweets_config_apply_env(fresh)) {
-		wlr_log(WLR_ERROR, "config env apply failed; keeping current");
-		sweets_config_destroy(fresh);
-		return;
-	}
-	sweets_config_destroy(compositor->config);
-	compositor->config = fresh;
-	sweets_output_apply_config(compositor);
-	sweets_workspace_apply_config(compositor);
-	sweets_keyboard_apply_config(compositor);
-	sweets_cursor_apply_config(compositor);
-	wlr_log(WLR_INFO, "config reloaded");
-}
 
 static void focus_and_follow(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
@@ -60,7 +41,7 @@ static void run_action(struct sweets_compositor *compositor,
 		wl_display_terminate(compositor->wl_display);
 		break;
 	case SWEETS_ACTION_RELOAD:
-		reload_config(compositor);
+		sweets_config_reload(compositor);
 		break;
 	case SWEETS_ACTION_FOCUS_NEXT:
 		focus_and_follow(

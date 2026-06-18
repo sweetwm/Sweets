@@ -111,6 +111,7 @@ executable(
 		'src/workspace/workspace.c',
 		'src/workspace/navigation.c',
 		'src/config/config.c',
+		'src/config/reload.c',
 		'src/config/store.c',
 		'src/config/defaults.c',
 		'src/config/sections.c',

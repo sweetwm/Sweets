@@ -17,6 +17,7 @@
 
 #include "capture/screencapture.h"
 #include "config/config.h"
+#include "config/reload.h"
 #include "diagnostics/timing.h"
 #include "input/input.h"
 #include "ipc/ipc.h"
@@ -60,6 +61,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 	if (!sweets_config_apply_env(compositor->config)) {
 		return false;
+	}
+	if (!sweets_config_watch_start(compositor)) {
+		wlr_log(WLR_ERROR, "config hot reload disabled");
 	}
 
 	compositor->backend =
@@ -205,6 +209,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	wl_display_destroy_clients(compositor->wl_display);
 
 	sweets_ipc_destroy(compositor->ipc);
+	sweets_config_watch_stop(compositor);
 
 	// Clients are gone; no new surfaces can arrive
 	sweets_xdg_shell_finish(compositor);

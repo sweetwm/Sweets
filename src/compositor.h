@@ -8,6 +8,7 @@
 
 struct sweets_seat;
 struct sweets_config;
+struct sweets_config_watcher;
 struct sweets_ipc;
 struct sweets_output;
 struct sweets_workspace;
@@ -71,6 +72,7 @@ struct sweets_compositor {
 
 	struct sweets_seat *seat;
 	struct sweets_config *config;
+	struct sweets_config_watcher *config_watcher;
 	struct sweets_ipc *ipc;
 
 	// Signal sources that terminate the event loop on SIGINT/SIGTERM

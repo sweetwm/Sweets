@@ -7,6 +7,7 @@
 
 #include "compositor.h"
 #include "config/config.h"
+#include "config/reload.h"
 #include "input/input.h"
 #include "ipc/ipc.h"
 #include "ipc/query.h"
@@ -209,16 +210,10 @@ static void cmd_focus(
 }
 
 static void cmd_reload(struct sweets_compositor *compositor, FILE *out) {
-	struct sweets_config *fresh = sweets_config_load(NULL);
-	if (fresh == NULL) {
+	if (!sweets_config_reload(compositor)) {
 		fprintf(out, "ERR config reload failed; kept current\n");
 		return;
 	}
-	sweets_config_destroy(compositor->config);
-	compositor->config = fresh;
-	sweets_output_apply_config(compositor);
-	sweets_workspace_apply_config(compositor);
-	sweets_cursor_apply_config(compositor);
 	fprintf(out, "OK\nconfig reloaded\n");
 }
 

@@ -164,7 +164,11 @@ static void register_api(lua_State *lua, struct config_loader *loader) {
 	lua_setglobal(lua, "sweets");
 }
 
-static bool user_config_path(char *buf, size_t len) {
+const char *sweets_config_system_path(void) {
+	return SWEETS_SYSTEM_CONFIG_PATH;
+}
+
+bool sweets_config_user_path(char *buf, size_t len) {
 	const char *xdg = getenv("XDG_CONFIG_HOME");
 	if (xdg != NULL && xdg[0] != '\0') {
 		return snprintf(buf, len, "%s/sweets/sweets.lua", xdg) <
@@ -239,7 +243,7 @@ static struct sweets_config *load_layered_config(void) {
 		.config = config,
 	};
 
-	const char *system_path = SWEETS_SYSTEM_CONFIG_PATH;
+	const char *system_path = sweets_config_system_path();
 	if (access(system_path, R_OK) == 0) {
 		if (!load_lua_file(&loader, system_path)) {
 			loader_finish(&loader);
@@ -252,7 +256,7 @@ static struct sweets_config *load_layered_config(void) {
 	}
 
 	char buf[PATH_MAX];
-	if (!user_config_path(buf, sizeof(buf))) {
+	if (!sweets_config_user_path(buf, sizeof(buf))) {
 		wlr_log(WLR_INFO,
 			"no HOME/XDG_CONFIG_HOME; skipping user config");
 	} else if (access(buf, R_OK) == 0) {
