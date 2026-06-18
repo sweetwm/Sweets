@@ -33,6 +33,7 @@ struct sweets_seat {
 	struct wl_listener cursor_frame;
 
 	struct wl_listener request_set_cursor;
+	struct wl_listener request_set_shape;
 	struct wl_listener request_set_selection;
 };
 
@@ -58,6 +59,7 @@ void sweets_seat_update_capabilities(struct sweets_seat *seat);
 // Cursor wiring, implemented in input/cursor.c
 bool sweets_cursor_init(struct sweets_seat *seat);
 void sweets_cursor_finish(struct sweets_seat *seat);
+void sweets_cursor_apply_config(struct sweets_compositor *compositor);
 void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output);
 void sweets_cursor_warp_to_view_center(

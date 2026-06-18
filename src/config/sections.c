@@ -12,6 +12,7 @@
 
 #define SWEETS_MAX_GAP 4096
 #define SWEETS_MAX_BORDER 64
+#define SWEETS_MAX_CURSOR_SIZE 256
 
 static struct sweets_config *upvalue_config(lua_State *lua) {
 	return lua_touserdata(lua, lua_upvalueindex(1));
@@ -302,6 +303,34 @@ int sweets_lua_keyboard(lua_State *lua) {
 	bool numlock;
 	if (get_optional_boolean(lua, 1, "numlock", &numlock)) {
 		config->keyboard_numlock = numlock;
+	}
+	return 0;
+}
+
+int sweets_lua_cursor(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {"size", "theme", NULL};
+	validate_fields(lua, 1, "cursor", allowed);
+
+	int size;
+	if (get_optional_integer(lua, 1, "size", &size)) {
+		if (size < 1 || size > SWEETS_MAX_CURSOR_SIZE) {
+			return luaL_error(lua,
+				"cursor size must be between 1 and %d",
+				SWEETS_MAX_CURSOR_SIZE);
+		}
+		config->cursor_size = size;
+	}
+	const char *theme = get_optional_string(lua, 1, "theme");
+	if (theme != NULL) {
+		char *owned = strdup(theme);
+		if (owned == NULL) {
+			return luaL_error(
+				lua, "out of memory setting cursor theme");
+		}
+		free(config->cursor_theme);
+		config->cursor_theme = owned;
 	}
 	return 0;
 }

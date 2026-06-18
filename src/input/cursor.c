@@ -1,5 +1,7 @@
 #include <limits.h>
 #include <linux/input-event-codes.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -20,8 +22,6 @@
 #include "output.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
-
-#define SWEETS_XCURSOR_SIZE 24
 
 struct visible_bounds {
 	struct sweets_view *view;
@@ -344,6 +344,15 @@ void sweets_cursor_warp_to_view_visible_center(
 	hide_after_follow(seat);
 }
 
+static void export_cursor_env(const struct sweets_config *config) {
+	char size[16];
+	snprintf(size, sizeof(size), "%d", config->cursor_size);
+	setenv("XCURSOR_SIZE", size, true);
+	if (config->cursor_theme != NULL) {
+		setenv("XCURSOR_THEME", config->cursor_theme, true);
+	}
+}
+
 bool sweets_cursor_init(struct sweets_seat *seat) {
 	seat->cursor = wlr_cursor_create();
 	if (seat->cursor == NULL) {
@@ -353,8 +362,10 @@ bool sweets_cursor_init(struct sweets_seat *seat) {
 	wlr_cursor_attach_output_layout(
 		seat->cursor, seat->compositor->output_layout);
 
-	seat->xcursor_manager =
-		wlr_xcursor_manager_create(NULL, SWEETS_XCURSOR_SIZE);
+	const struct sweets_config *config = seat->compositor->config;
+	export_cursor_env(config);
+	seat->xcursor_manager = wlr_xcursor_manager_create(
+		config->cursor_theme, config->cursor_size);
 	if (seat->xcursor_manager == NULL) {
 		wlr_log(WLR_ERROR, "failed to create xcursor manager");
 		wlr_cursor_destroy(seat->cursor);
@@ -386,4 +397,28 @@ void sweets_cursor_finish(struct sweets_seat *seat) {
 
 	wlr_xcursor_manager_destroy(seat->xcursor_manager);
 	wlr_cursor_destroy(seat->cursor);
+}
+
+void sweets_cursor_apply_config(struct sweets_compositor *compositor) {
+	struct sweets_seat *seat = compositor->seat;
+	if (seat == NULL || seat->cursor == NULL) {
+		return;
+	}
+	const struct sweets_config *config = compositor->config;
+	export_cursor_env(config);
+	struct wlr_xcursor_manager *manager = wlr_xcursor_manager_create(
+		config->cursor_theme, config->cursor_size);
+	if (manager == NULL) {
+		wlr_log(WLR_ERROR,
+			"failed to recreate xcursor manager; keeping current");
+		return;
+	}
+	wlr_xcursor_manager_destroy(seat->xcursor_manager);
+	seat->xcursor_manager = manager;
+
+	// Refresh the visible cursor so the new size/theme takes effect at once
+	if (!seat->cursor_hidden) {
+		wlr_cursor_set_xcursor(
+			seat->cursor, seat->xcursor_manager, "default");
+	}
 }

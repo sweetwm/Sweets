@@ -7,6 +7,7 @@
 
 #include "compositor.h"
 #include "config/config.h"
+#include "input/input.h"
 #include "ipc/ipc.h"
 #include "ipc/query.h"
 #include "output.h"
@@ -217,6 +218,7 @@ static void cmd_reload(struct sweets_compositor *compositor, FILE *out) {
 	compositor->config = fresh;
 	sweets_output_apply_config(compositor);
 	sweets_workspace_apply_config(compositor);
+	sweets_cursor_apply_config(compositor);
 	fprintf(out, "OK\nconfig reloaded\n");
 }
 

@@ -2,6 +2,7 @@
 #include <wayland-server-protocol.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -35,6 +36,25 @@ static void seat_handle_request_set_cursor(
 		wlr_cursor_set_surface(seat->cursor, event->surface,
 			event->hotspot_x, event->hotspot_y);
 	}
+}
+
+static void seat_handle_request_set_shape(
+	struct wl_listener *listener, void *data) {
+	struct sweets_seat *seat =
+		wl_container_of(listener, seat, request_set_shape);
+	struct wlr_cursor_shape_manager_v1_request_set_shape_event *event =
+		data;
+	struct wlr_seat_client *focused =
+		seat->wlr_seat->pointer_state.focused_client;
+
+	if (seat->grab.mode != SWEETS_GRAB_NONE) {
+		return;
+	}
+	if (seat->cursor_hidden || focused != event->seat_client) {
+		return;
+	}
+	const char *name = wlr_cursor_shape_v1_name(event->shape);
+	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, name);
 }
 
 static void seat_handle_request_set_selection(
@@ -93,6 +113,22 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	seat->request_set_cursor.notify = seat_handle_request_set_cursor;
 	wl_signal_add(&seat->wlr_seat->events.request_set_cursor,
 		&seat->request_set_cursor);
+
+	struct wlr_cursor_shape_manager_v1 *cursor_shape =
+		wlr_cursor_shape_manager_v1_create(compositor->wl_display, 1);
+	if (cursor_shape == NULL) {
+		wlr_log(WLR_ERROR, "failed to create cursor_shape manager");
+		wl_list_remove(&seat->request_set_cursor.link);
+		wl_list_remove(&seat->new_input.link);
+		sweets_cursor_finish(seat);
+		wlr_seat_destroy(seat->wlr_seat);
+		free(seat);
+		return NULL;
+	}
+	seat->request_set_shape.notify = seat_handle_request_set_shape;
+	wl_signal_add(&cursor_shape->events.request_set_shape,
+		&seat->request_set_shape);
+
 	seat->request_set_selection.notify = seat_handle_request_set_selection;
 	wl_signal_add(&seat->wlr_seat->events.request_set_selection,
 		&seat->request_set_selection);
@@ -113,6 +149,7 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 
 	wl_list_remove(&seat->new_input.link);
 	wl_list_remove(&seat->request_set_cursor.link);
+	wl_list_remove(&seat->request_set_shape.link);
 	wl_list_remove(&seat->request_set_selection.link);
 
 	sweets_cursor_finish(seat);

@@ -109,6 +109,9 @@ struct sweets_config {
 
 	bool keyboard_numlock; // lock the numpad on by default
 
+	int cursor_size;    // xcursor size in logical pixels
+	char *cursor_theme; // owned xcursor theme name, NULL = backend default
+
 	bool pointer_follow_focus;
 	bool pointer_follow_workspace;
 	bool pointer_follow_new_window;

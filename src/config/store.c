@@ -11,6 +11,7 @@
 #define SWEETS_DEFAULT_MASTER 50
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_DEFAULT_REORDER_RATIO 0.1f
+#define SWEETS_DEFAULT_CURSOR_SIZE 24
 
 static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
@@ -38,6 +39,8 @@ struct sweets_config *sweets_config_new_base(void) {
 	memcpy(config->background, default_background,
 		sizeof(config->background));
 	config->keyboard_numlock = true;
+	config->cursor_size = SWEETS_DEFAULT_CURSOR_SIZE;
+	config->cursor_theme = NULL;
 	config->pointer_follow_focus = true;
 	config->pointer_follow_workspace = true;
 	config->pointer_follow_new_window = true;
@@ -107,6 +110,7 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->env_count; i++) {
 		env_finish(&config->envs[i]);
 	}
+	free(config->cursor_theme);
 	free(config->bindings);
 	free(config->monitors);
 	free(config->workspaces);

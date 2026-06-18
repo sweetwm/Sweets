@@ -65,6 +65,19 @@ sweets.keyboard({
     numlock = true, -- lock the numpad on by default
 })
 
+-- Cursor appearance. size is the xcursor size in logical pixels; theme is an
+-- installed xcursor theme name (omit to use the backend default theme).
+-- This sets the compositor cursor and exports XCURSOR_SIZE/XCURSOR_THEME for
+-- xcursor-based clients (XWayland, SDL, many native Wayland apps).
+-- GTK and most Electron/Chromium and Firefox apps read the cursor from
+-- GSettings instead, so to make them match run once (relaunch the apps after):
+--   gsettings set org.gnome.desktop.interface cursor-theme 'breeze_cursors'
+--   gsettings set org.gnome.desktop.interface cursor-size 24
+sweets.cursor({
+    size = 24, -- cursor size in logical pixels
+    -- theme = "Adwaita", -- installed xcursor theme name
+})
+
 -- Pointer follow behavior. The follow defaults match Sweets' keyboard-driven
 -- workflow; hide_when_following keeps the cursor invisible after an automatic
 -- warp until the next real pointer movement/button/scroll.
