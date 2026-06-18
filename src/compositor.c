@@ -23,6 +23,7 @@
 #include "ipc/ipc.h"
 #include "output.h"
 #include "scene/background.h"
+#include "session/idle.h"
 #include "session/session.h"
 #include "shell/close.h"
 #include "shell/decoration.h"
@@ -145,6 +146,10 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (compositor->seat == NULL) {
 		return false;
 	}
+	compositor->idle = sweets_idle_create(compositor);
+	if (compositor->idle == NULL) {
+		return false;
+	}
 
 	if (!sweets_xdg_shell_init(compositor)) {
 		return false;
@@ -210,6 +215,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 
 	sweets_ipc_destroy(compositor->ipc);
 	sweets_config_watch_stop(compositor);
+	sweets_idle_destroy(compositor->idle);
 
 	// Clients are gone; no new surfaces can arrive
 	sweets_xdg_shell_finish(compositor);

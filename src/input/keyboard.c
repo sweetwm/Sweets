@@ -13,6 +13,7 @@
 #include "diagnostics/log.h"
 #include "input/input.h"
 #include "input/keybindings.h"
+#include "session/idle.h"
 
 static void keyboard_apply_numlock(struct wlr_keyboard *wlr_keyboard, bool on) {
 	if (wlr_keyboard->keymap == NULL) {
@@ -52,6 +53,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard_key_event *event = data;
 	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 	struct wlr_seat *seat = keyboard->seat->wlr_seat;
+	sweets_idle_notify_activity(keyboard->seat);
 
 	bool handled = false;
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {

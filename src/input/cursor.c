@@ -20,6 +20,7 @@
 #include "input/grab.h"
 #include "input/input.h"
 #include "output.h"
+#include "session/idle.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -144,6 +145,7 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_motion);
 	struct wlr_pointer_motion_event *event = data;
+	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
 	wlr_cursor_move(seat->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
@@ -159,6 +161,7 @@ static void cursor_handle_motion_absolute(
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
+	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
 	wlr_cursor_warp_absolute(
 		seat->cursor, &event->pointer->base, event->x, event->y);
@@ -174,6 +177,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, seat, cursor_button);
 	struct wlr_pointer_button_event *event = data;
 	struct sweets_compositor *compositor = seat->compositor;
+	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
 	sweets_output_activate_at_cursor(compositor);
 
@@ -225,6 +229,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 static void cursor_handle_axis(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat = wl_container_of(listener, seat, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
+	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
 	sweets_output_activate_at_cursor(seat->compositor);
 	wlr_seat_pointer_notify_axis(seat->wlr_seat, event->time_msec,

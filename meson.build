@@ -104,6 +104,7 @@ executable(
 		'src/capture/screencapture.c',
 		'src/process/spawn.c',
 		'src/session/session.c',
+		'src/session/idle.c',
 		'src/scene/background.c',
 		'src/scene/border.c',
 		'src/scene/snapshot.c',
