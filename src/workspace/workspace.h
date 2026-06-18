@@ -9,9 +9,12 @@
 struct sweets_compositor;
 struct sweets_output;
 struct sweets_view;
+struct wlr_ext_workspace_handle_v1;
 
 struct sweets_workspace {
 	struct sweets_output *output;
+	struct wlr_ext_workspace_handle_v1 *ext_workspace;
+	int index;
 	struct wl_list views; // sweets_view.link
 };
 

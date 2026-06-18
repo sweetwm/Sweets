@@ -115,6 +115,7 @@ executable(
 		'src/util/list.c',
 		'src/workspace/workspace.c',
 		'src/workspace/navigation.c',
+		'src/workspace/ext_workspace.c',
 		'src/config/config.c',
 		'src/config/reload.c',
 		'src/config/store.c',

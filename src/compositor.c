@@ -33,6 +33,7 @@
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
 #include "shell/xdg_shell.h"
+#include "workspace/ext_workspace.h"
 
 // wl_compositor global version advertised to clients
 #define SWEETS_WLR_COMPOSITOR_VERSION 6
@@ -169,6 +170,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_foreign_toplevel_init(compositor)) {
 		return false;
 	}
+	if (!sweets_ext_workspace_init(compositor)) {
+		return false;
+	}
 	if (!sweets_screencapture_init(compositor)) {
 		return false;
 	}
@@ -239,6 +243,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_layer_shell_finish(compositor);
 	sweets_decoration_finish(compositor);
 	sweets_foreign_toplevel_finish(compositor);
+	sweets_ext_workspace_finish(compositor);
 	sweets_resize_transaction_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 

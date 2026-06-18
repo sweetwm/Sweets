@@ -8,6 +8,7 @@
 #include "workspace/workspace.h"
 
 struct sweets_compositor;
+struct wlr_ext_workspace_group_handle_v1;
 struct wlr_output;
 
 // Connected output with per-workspace state
@@ -18,6 +19,7 @@ struct sweets_output {
 	struct wlr_scene_output *scene_output;
 
 	struct sweets_workspace workspaces[SWEETS_WORKSPACE_COUNT];
+	struct wlr_ext_workspace_group_handle_v1 *ext_workspace_group;
 	int active_workspace;
 	double master_percent; // master-column width %, adjustable by resize
 

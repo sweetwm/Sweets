@@ -12,6 +12,7 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
+#include "workspace/ext_workspace.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
 
@@ -106,6 +107,7 @@ static int first_unshown_workspace(
 void sweets_workspace_init(struct sweets_output *output) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		output->workspaces[i].output = output;
+		output->workspaces[i].index = i;
 		wl_list_init(&output->workspaces[i].views);
 	}
 	int owned = first_owned_workspace(output);
@@ -207,6 +209,8 @@ void sweets_ws_show(struct sweets_compositor *compositor,
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
 		sweets_foreign_toplevel_update_state(view);
 	}
+	sweets_ext_workspace_update(&output->workspaces[old_index]);
+	sweets_ext_workspace_update(&output->workspaces[index]);
 }
 
 void sweets_ws_migrate_views(struct sweets_compositor *compositor,

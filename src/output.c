@@ -21,6 +21,7 @@
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
+#include "workspace/ext_workspace.h"
 #include "workspace/workspace.h"
 
 static const struct sweets_monitor_config *monitor_config_for(
@@ -212,6 +213,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 
 	// Close layer surfaces while the output is still valid
 	sweets_layer_close_output(output);
+	sweets_ext_workspace_output_destroy(output);
 
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->request_state.link);
@@ -258,6 +260,12 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	output->master_percent = compositor->config->master_percent;
 	sweets_workspace_init(output);
 	wl_list_init(&output->layer_surfaces);
+	if (!sweets_ext_workspace_output_create(output)) {
+		wlr_output->data = NULL;
+		free(output);
+		wl_display_terminate(compositor->wl_display);
+		return;
+	}
 
 	output->frame.notify = output_handle_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);
