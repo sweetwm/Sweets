@@ -102,6 +102,7 @@ executable(
 		'src/layout/gaps.c',
 		'src/layout/resize.c',
 		'src/capture/screencapture.c',
+		'src/process/spawn.c',
 		'src/session/session.c',
 		'src/scene/background.c',
 		'src/scene/border.c',

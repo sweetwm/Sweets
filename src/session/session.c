@@ -2,31 +2,13 @@
 
 #include <stdbool.h>
 #include <stdlib.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "process/spawn.h"
 
 #define SWEETS_SESSION_ENV_VARS                                                \
 	"WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"
-
-static void run_detached(const char *cmd) {
-	pid_t pid = fork();
-	if (pid < 0) {
-		wlr_log(WLR_ERROR, "fork failed for session command");
-		return;
-	}
-	if (pid == 0) {
-		setsid();
-		if (fork() == 0) {
-			execl("/bin/sh", "/bin/sh", "-c", cmd, (void *)NULL);
-			_exit(127);
-		}
-		_exit(0);
-	}
-	waitpid(pid, NULL, 0);
-}
 
 static bool session_managed(void) {
 	const char *flag = getenv("SWEETS_SESSION");
@@ -38,12 +20,13 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 		return;
 	}
 
-	run_detached("command -v dbus-update-activation-environment >/dev/null "
-		     "2>&1 && "
-		     "dbus-update-activation-environment "
-		     "--systemd " SWEETS_SESSION_ENV_VARS
-		     "; command -v systemctl >/dev/null 2>&1 && "
-		     "systemctl --user start --no-block sweets-session.target");
+	sweets_spawn_detached(
+		"command -v dbus-update-activation-environment >/dev/null "
+		"2>&1 && "
+		"dbus-update-activation-environment "
+		"--systemd " SWEETS_SESSION_ENV_VARS
+		"; command -v systemctl >/dev/null 2>&1 && "
+		"systemctl --user start --no-block sweets-session.target");
 	wlr_log(WLR_INFO,
 		"session integration: synced activation env, started "
 		"sweets-session.target (WAYLAND_DISPLAY=%s)",
@@ -55,6 +38,7 @@ void sweets_session_stop(struct sweets_compositor *compositor) {
 	if (!session_managed()) {
 		return;
 	}
-	run_detached("command -v systemctl >/dev/null 2>&1 && "
-		     "systemctl --user stop --no-block sweets-session.target");
+	sweets_spawn_detached(
+		"command -v systemctl >/dev/null 2>&1 && "
+		"systemctl --user stop --no-block sweets-session.target");
 }

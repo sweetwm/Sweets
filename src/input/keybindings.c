@@ -1,6 +1,4 @@
 #include <stddef.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
 
@@ -10,6 +8,7 @@
 #include "input/keybindings.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "process/spawn.h"
 #include "shell/display_mode.h"
 #include "shell/focus.h"
 #include "shell/move.h"
@@ -20,27 +19,6 @@
 #define SWEETS_BINDING_MODS                                                    \
 	(WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT |           \
 		WLR_MODIFIER_LOGO)
-
-// Spawn detached without leaving a zombie
-static void spawn(const char *cmd) {
-	if (cmd == NULL) {
-		return;
-	}
-	pid_t pid = fork();
-	if (pid < 0) {
-		wlr_log(WLR_ERROR, "fork failed for spawn");
-		return;
-	}
-	if (pid == 0) {
-		setsid();
-		if (fork() == 0) {
-			execl("/bin/sh", "/bin/sh", "-c", cmd, (void *)NULL);
-			_exit(127);
-		}
-		_exit(0);
-	}
-	waitpid(pid, NULL, 0);
-}
 
 static void reload_config(struct sweets_compositor *compositor) {
 	struct sweets_config *fresh = sweets_config_load(NULL);
@@ -73,7 +51,7 @@ static void run_action(struct sweets_compositor *compositor,
 	const struct sweets_keybinding *binding) {
 	switch (binding->action) {
 	case SWEETS_ACTION_SPAWN:
-		spawn(binding->spawn_command);
+		sweets_spawn_detached(binding->spawn_command);
 		break;
 	case SWEETS_ACTION_CLOSE:
 		sweets_view_close(sweets_view_focused(compositor));
