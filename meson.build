@@ -53,6 +53,7 @@ sweets_test_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
 wayland_scanner = find_program('wayland-scanner')
 protocols = [
 	'protocols/wlr-layer-shell-unstable-v1.xml',
+	'protocols/wlr-output-power-management-unstable-v1.xml',
 ]
 sweets_protocol_headers = []
 foreach xml : protocols
@@ -79,6 +80,7 @@ executable(
 		'src/main.c',
 		'src/compositor.c',
 		'src/output.c',
+		'src/output_power.c',
 		'src/input/seat.c',
 		'src/input/cursor.c',
 		'src/input/grab.c',

@@ -213,6 +213,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	if (compositor->active_output == output) {
 		compositor->active_output = NULL;
 	}
+	output->wlr_output->data = NULL;
 
 	// Re-home views only after this output left the list
 	migrate_views(output);
@@ -246,6 +247,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	}
 	output->compositor = compositor;
 	output->wlr_output = wlr_output;
+	wlr_output->data = output;
 	output->master_percent = compositor->config->master_percent;
 	sweets_workspace_init(output);
 	wl_list_init(&output->layer_surfaces);
@@ -308,4 +310,29 @@ bool sweets_output_reconfigure(
 	sweets_background_update(compositor);
 	sweets_layout_arrange(compositor);
 	return committed;
+}
+
+struct sweets_output *sweets_output_from_wlr(
+	struct sweets_compositor *compositor, struct wlr_output *wlr_output) {
+	if (wlr_output == NULL) {
+		return NULL;
+	}
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (output->wlr_output == wlr_output) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+bool sweets_output_set_enabled(struct sweets_compositor *compositor,
+	struct sweets_output *output, bool enabled) {
+	struct sweets_monitor_config *monitor = sweets_config_monitor_mut(
+		compositor->config, output->wlr_output->name);
+	if (monitor == NULL) {
+		return false;
+	}
+	sweets_monitor_config_set_enabled(monitor, enabled);
+	return sweets_output_reconfigure(compositor, output);
 }

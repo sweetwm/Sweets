@@ -8,6 +8,7 @@
 #include "workspace/workspace.h"
 
 struct sweets_compositor;
+struct wlr_output;
 
 // Connected output with per-workspace state
 struct sweets_output {
@@ -37,5 +38,11 @@ void sweets_output_apply_config(struct sweets_compositor *compositor);
 // Re-commit one output's configured state; returns whether the commit took
 bool sweets_output_reconfigure(
 	struct sweets_compositor *compositor, struct sweets_output *output);
+
+struct sweets_output *sweets_output_from_wlr(
+	struct sweets_compositor *compositor, struct wlr_output *wlr_output);
+
+bool sweets_output_set_enabled(struct sweets_compositor *compositor,
+	struct sweets_output *output, bool enabled);
 
 #endif

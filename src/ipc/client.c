@@ -29,7 +29,8 @@ int main(int argc, char *argv[]) {
 		fprintf(stderr,
 			"Usage: %s <command> [args...]\n"
 			"  e.g. %s version | config | outputs | output DP-1 | "
-			"output DP-1 scale 1.5 | views | workspace 2\n",
+			"output DP-1 scale 1.5 | output all power off | "
+			"views | workspace 2\n",
 			argv[0], argv[0]);
 		return 2;
 	}

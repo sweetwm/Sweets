@@ -22,6 +22,7 @@
 #include "input/input.h"
 #include "ipc/ipc.h"
 #include "output.h"
+#include "output_power.h"
 #include "scene/background.h"
 #include "session/idle.h"
 #include "session/session.h"
@@ -163,6 +164,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_screencapture_init(compositor)) {
 		return false;
 	}
+	if (!sweets_output_power_init(compositor)) {
+		return false;
+	}
 
 	compositor->sigint_source =
 		wl_event_loop_add_signal(compositor->event_loop, SIGINT,
@@ -216,6 +220,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_ipc_destroy(compositor->ipc);
 	sweets_config_watch_stop(compositor);
 	sweets_idle_destroy(compositor->idle);
+	sweets_output_power_finish(compositor);
 
 	// Clients are gone; no new surfaces can arrive
 	sweets_xdg_shell_finish(compositor);

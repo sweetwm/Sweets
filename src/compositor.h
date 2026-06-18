@@ -15,6 +15,7 @@ struct sweets_output;
 struct sweets_workspace;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
+struct wlr_output_power_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 
@@ -70,6 +71,10 @@ struct sweets_compositor {
 	struct wlr_screencopy_manager_v1 *screencopy_manager;
 	struct wlr_ext_image_copy_capture_manager_v1
 		*ext_image_copy_capture_manager;
+
+	struct wlr_output_power_manager_v1 *output_power_manager;
+	struct wl_listener output_power_set_mode;
+	struct wl_listener output_power_destroy;
 
 	struct sweets_seat *seat;
 	struct sweets_config *config;

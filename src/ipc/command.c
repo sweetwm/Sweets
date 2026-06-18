@@ -76,7 +76,17 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	if (strcmp(prop, "enabled") == 0) {
 		bool enabled;
 		if (!parse_bool_tok(strtok_r(NULL, " \t", save), &enabled)) {
-			fprintf(out, "ERR enabled must be true or false\n");
+			fprintf(out, "ERR enabled must be true, false, on, or "
+				     "off\n");
+			return false;
+		}
+		sweets_monitor_config_set_enabled(monitor, enabled);
+		return true;
+	}
+	if (strcmp(prop, "power") == 0) {
+		bool enabled;
+		if (!parse_bool_tok(strtok_r(NULL, " \t", save), &enabled)) {
+			fprintf(out, "ERR power must be on or off\n");
 			return false;
 		}
 		sweets_monitor_config_set_enabled(monitor, enabled);
@@ -146,6 +156,43 @@ static struct sweets_output *output_by_name(
 	return NULL;
 }
 
+static bool parse_output_power_arg(
+	const char *prop, char **save, bool *enabled, FILE *out) {
+	if (strcmp(prop, "power") != 0 && strcmp(prop, "enabled") != 0) {
+		fprintf(out, "ERR output all supports only power on/off\n");
+		return false;
+	}
+	if (!parse_bool_tok(strtok_r(NULL, " \t", save), enabled)) {
+		fprintf(out, "ERR %s must be on or off\n", prop);
+		return false;
+	}
+	return true;
+}
+
+static void cmd_output_all(struct sweets_compositor *compositor,
+	const char *prop, char **save, FILE *out) {
+	bool enabled;
+	if (!parse_output_power_arg(prop, save, &enabled, out)) {
+		return;
+	}
+
+	bool saw_output = false;
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		saw_output = true;
+		if (!sweets_output_set_enabled(compositor, output, enabled)) {
+			fprintf(out, "ERR %s: commit failed\n",
+				output->wlr_output->name);
+			return;
+		}
+	}
+	if (!saw_output) {
+		fprintf(out, "ERR no connected outputs\n");
+		return;
+	}
+	fprintf(out, "OK\n");
+}
+
 // "output <name>" queries one output; extra tokens set scale/mode/position
 static void cmd_output(struct sweets_compositor *compositor, const char *name,
 	char **save, FILE *out) {
@@ -156,6 +203,10 @@ static void cmd_output(struct sweets_compositor *compositor, const char *name,
 	const char *prop = strtok_r(NULL, " \t", save);
 	if (prop == NULL) {
 		sweets_ipc_query_output(compositor, name, out);
+		return;
+	}
+	if (strcmp(name, "all") == 0) {
+		cmd_output_all(compositor, prop, save, out);
 		return;
 	}
 	struct sweets_monitor_config *monitor =
