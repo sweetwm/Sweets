@@ -12,6 +12,8 @@
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_DEFAULT_REORDER_RATIO 0.1f
 #define SWEETS_DEFAULT_CURSOR_SIZE 24
+#define SWEETS_DEFAULT_REPEAT_RATE 25
+#define SWEETS_DEFAULT_REPEAT_DELAY 600
 
 static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
@@ -39,6 +41,8 @@ struct sweets_config *sweets_config_new_base(void) {
 	memcpy(config->background, default_background,
 		sizeof(config->background));
 	config->keyboard_numlock = true;
+	config->keyboard_repeat_rate = SWEETS_DEFAULT_REPEAT_RATE;
+	config->keyboard_repeat_delay = SWEETS_DEFAULT_REPEAT_DELAY;
 	config->cursor_size = SWEETS_DEFAULT_CURSOR_SIZE;
 	config->cursor_theme = NULL;
 	config->pointer_follow_focus = true;

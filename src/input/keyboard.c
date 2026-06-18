@@ -14,9 +14,6 @@
 #include "input/input.h"
 #include "input/keybindings.h"
 
-#define SWEETS_KEY_REPEAT_RATE 25
-#define SWEETS_KEY_REPEAT_DELAY 600
-
 static void keyboard_apply_numlock(struct wlr_keyboard *wlr_keyboard, bool on) {
 	if (wlr_keyboard->keymap == NULL) {
 		return;
@@ -117,10 +114,10 @@ void sweets_keyboard_create(
 	if (context != NULL) {
 		xkb_context_unref(context);
 	}
-	wlr_keyboard_set_repeat_info(
-		wlr_keyboard, SWEETS_KEY_REPEAT_RATE, SWEETS_KEY_REPEAT_DELAY);
-	keyboard_apply_numlock(
-		wlr_keyboard, seat->compositor->config->keyboard_numlock);
+	struct sweets_config *config = seat->compositor->config;
+	wlr_keyboard_set_repeat_info(wlr_keyboard, config->keyboard_repeat_rate,
+		config->keyboard_repeat_delay);
+	keyboard_apply_numlock(wlr_keyboard, config->keyboard_numlock);
 
 	keyboard->modifiers.notify = keyboard_handle_modifiers;
 	wl_signal_add(&wlr_keyboard->events.modifiers, &keyboard->modifiers);
@@ -140,10 +137,14 @@ void sweets_keyboard_apply_config(struct sweets_compositor *compositor) {
 	if (seat == NULL) {
 		return;
 	}
-	bool on = compositor->config->keyboard_numlock;
+	struct sweets_config *config = compositor->config;
 	struct sweets_keyboard *keyboard;
 	wl_list_for_each (keyboard, &seat->keyboards, link) {
-		keyboard_apply_numlock(keyboard->wlr_keyboard, on);
+		wlr_keyboard_set_repeat_info(keyboard->wlr_keyboard,
+			config->keyboard_repeat_rate,
+			config->keyboard_repeat_delay);
+		keyboard_apply_numlock(
+			keyboard->wlr_keyboard, config->keyboard_numlock);
 	}
 }
 

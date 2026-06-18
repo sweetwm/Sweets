@@ -13,6 +13,8 @@
 #define SWEETS_MAX_GAP 4096
 #define SWEETS_MAX_BORDER 64
 #define SWEETS_MAX_CURSOR_SIZE 256
+#define SWEETS_MAX_REPEAT_RATE 1000
+#define SWEETS_MAX_REPEAT_DELAY 10000
 
 static struct sweets_config *upvalue_config(lua_State *lua) {
 	return lua_touserdata(lua, lua_upvalueindex(1));
@@ -297,12 +299,31 @@ int sweets_lua_border(lua_State *lua) {
 int sweets_lua_keyboard(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"numlock", NULL};
+	const char *const allowed[] = {
+		"numlock", "repeat_rate", "repeat_delay", NULL};
 	validate_fields(lua, 1, "keyboard", allowed);
 
 	bool numlock;
 	if (get_optional_boolean(lua, 1, "numlock", &numlock)) {
 		config->keyboard_numlock = numlock;
+	}
+	int rate;
+	if (get_optional_integer(lua, 1, "repeat_rate", &rate)) {
+		if (rate < 0 || rate > SWEETS_MAX_REPEAT_RATE) {
+			return luaL_error(lua,
+				"repeat_rate must be between 0 and %d",
+				SWEETS_MAX_REPEAT_RATE);
+		}
+		config->keyboard_repeat_rate = rate;
+	}
+	int delay;
+	if (get_optional_integer(lua, 1, "repeat_delay", &delay)) {
+		if (delay < 0 || delay > SWEETS_MAX_REPEAT_DELAY) {
+			return luaL_error(lua,
+				"repeat_delay must be between 0 and %d",
+				SWEETS_MAX_REPEAT_DELAY);
+		}
+		config->keyboard_repeat_delay = delay;
 	}
 	return 0;
 }

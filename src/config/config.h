@@ -107,7 +107,9 @@ struct sweets_config {
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders
 
-	bool keyboard_numlock; // lock the numpad on by default
+	bool keyboard_numlock;	   // lock the numpad on by default
+	int keyboard_repeat_rate;  // key repeats per second (0 disables repeat)
+	int keyboard_repeat_delay; // ms held before repeat begins
 
 	int cursor_size;    // xcursor size in logical pixels
 	char *cursor_theme; // owned xcursor theme name, NULL = backend default

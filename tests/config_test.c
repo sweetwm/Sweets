@@ -80,7 +80,8 @@ static void test_separate_config_sections(void) {
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC' })\n"
-		"sweets.keyboard({ numlock = false })\n"
+		"sweets.keyboard({ numlock = false, repeat_rate = 50, "
+		"repeat_delay = 250 })\n"
 		"sweets.pointer({ follow_focus = false, "
 		"follow_workspace = true, follow_new_window = false, "
 		"hide_when_following = true })\n");
@@ -107,6 +108,8 @@ static void test_separate_config_sections(void) {
 	assert(close_enough(config->border_unfocused[2], 0xCC / 255.0f));
 	assert(close_enough(config->border_unfocused[3], 1.0f));
 	assert(!config->keyboard_numlock);
+	assert(config->keyboard_repeat_rate == 50);
+	assert(config->keyboard_repeat_delay == 250);
 	assert(!config->pointer_follow_focus);
 	assert(config->pointer_follow_workspace);
 	assert(!config->pointer_follow_new_window);
@@ -326,6 +329,11 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.pointer({ hide = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
+	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ repeat_rate = 99999 })\n") ==
+		NULL);
+	assert(load_source("sweets.keyboard({ repeat_delay = -1 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ repeat_rate = 1.5 })\n") == NULL);
 	assert(load_source("sweets.monitor('DP-1', { x = 0 })\n") == NULL);
 	assert(load_source("sweets.monitor('DP-1', { position = { 0 } })\n") ==
 		NULL);

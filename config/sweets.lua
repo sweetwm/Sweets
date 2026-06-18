@@ -61,8 +61,12 @@ sweets.border({
 
 -- Keyboard behavior. numlock locks the numpad on at startup so the keypad
 -- types digits without pressing Num Lock each session; set false to leave it off.
+-- repeat_rate is held-key repeats per second (higher = faster); repeat_delay is
+-- the ms held before repeating starts (lower = sooner)
 sweets.keyboard({
-    numlock = true, -- lock the numpad on by default
+    numlock = true,     -- lock the numpad on by default
+    repeat_rate = 25,   -- key repeats per second (0 disables repeat)
+    repeat_delay = 600, -- ms held before repeat begins
 })
 
 -- Cursor appearance. size is the xcursor size in logical pixels; theme is an
@@ -158,3 +162,34 @@ sweets.bind("MOD+Shift+Left", "move_left")   -- move the window left
 sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
 sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
 sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down
+
+-- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
+-- helper commands via "spawn", so the matching tool must be installed:
+--   volume/mute -> wpctl (PipeWire/WirePlumber); on PulseAudio use pactl instead
+--   brightness  -> brightnessctl
+--   playback    -> playerctl
+-- Volume: step 5%, capped at 100% so apps cannot be boosted past unity.
+sweets.bind("XF86AudioRaiseVolume", "spawn",
+    "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+")
+sweets.bind("XF86AudioLowerVolume", "spawn",
+    "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")
+sweets.bind("XF86AudioMute", "spawn",
+    "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle")
+sweets.bind("XF86AudioMicMute", "spawn",
+    "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle")
+-- PulseAudio equivalents if you do not run PipeWire:
+--   pactl set-sink-volume @DEFAULT_SINK@ +5%
+--   pactl set-sink-volume @DEFAULT_SINK@ -5%
+--   pactl set-sink-mute @DEFAULT_SINK@ toggle
+--   pactl set-source-mute @DEFAULT_SOURCE@ toggle
+
+-- Backlight brightness: step 5%.
+sweets.bind("XF86MonBrightnessUp", "spawn", "brightnessctl set 5%+")
+sweets.bind("XF86MonBrightnessDown", "spawn", "brightnessctl set 5%-")
+
+-- Media playback control.
+sweets.bind("XF86AudioPlay", "spawn", "playerctl play-pause")
+sweets.bind("XF86AudioPause", "spawn", "playerctl play-pause")
+sweets.bind("XF86AudioNext", "spawn", "playerctl next")
+sweets.bind("XF86AudioPrev", "spawn", "playerctl previous")
+sweets.bind("XF86AudioStop", "spawn", "playerctl stop")
