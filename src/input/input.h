@@ -70,4 +70,6 @@ void sweets_keyboard_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);
 
+void sweets_keyboard_apply_config(struct sweets_compositor *compositor);
+
 #endif

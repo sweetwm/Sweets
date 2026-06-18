@@ -293,6 +293,19 @@ int sweets_lua_border(lua_State *lua) {
 	return 0;
 }
 
+int sweets_lua_keyboard(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {"numlock", NULL};
+	validate_fields(lua, 1, "keyboard", allowed);
+
+	bool numlock;
+	if (get_optional_boolean(lua, 1, "numlock", &numlock)) {
+		config->keyboard_numlock = numlock;
+	}
+	return 0;
+}
+
 int sweets_lua_pointer(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);

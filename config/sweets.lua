@@ -59,6 +59,12 @@ sweets.border({
     unfocused = colors.gray,  -- color of the unfocused window border
 })
 
+-- Keyboard behavior. numlock locks the numpad on at startup so the keypad
+-- types digits without pressing Num Lock each session; set false to leave it off.
+sweets.keyboard({
+    numlock = true, -- lock the numpad on by default
+})
+
 -- Pointer follow behavior. The follow defaults match Sweets' keyboard-driven
 -- workflow; hide_when_following keeps the cursor invisible after an automatic
 -- warp until the next real pointer movement/button/scroll.

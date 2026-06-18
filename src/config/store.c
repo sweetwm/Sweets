@@ -37,6 +37,7 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->border_unfocused));
 	memcpy(config->background, default_background,
 		sizeof(config->background));
+	config->keyboard_numlock = true;
 	config->pointer_follow_focus = true;
 	config->pointer_follow_workspace = true;
 	config->pointer_follow_new_window = true;

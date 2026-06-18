@@ -57,6 +57,7 @@ static void reload_config(struct sweets_compositor *compositor) {
 	compositor->config = fresh;
 	sweets_output_apply_config(compositor);
 	sweets_workspace_apply_config(compositor);
+	sweets_keyboard_apply_config(compositor);
 	wlr_log(WLR_INFO, "config reloaded");
 }
 

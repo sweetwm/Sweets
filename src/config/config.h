@@ -107,6 +107,8 @@ struct sweets_config {
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders
 
+	bool keyboard_numlock; // lock the numpad on by default
+
 	bool pointer_follow_focus;
 	bool pointer_follow_workspace;
 	bool pointer_follow_new_window;

@@ -1,18 +1,42 @@
 #include <stdlib.h>
 #include <wayland-server-protocol.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon-names.h>
 #include <xkbcommon/xkbcommon.h>
 
 #include "compositor.h"
+#include "config/config.h"
 #include "diagnostics/log.h"
 #include "input/input.h"
 #include "input/keybindings.h"
 
 #define SWEETS_KEY_REPEAT_RATE 25
 #define SWEETS_KEY_REPEAT_DELAY 600
+
+static void keyboard_apply_numlock(struct wlr_keyboard *wlr_keyboard, bool on) {
+	if (wlr_keyboard->keymap == NULL) {
+		return;
+	}
+	xkb_mod_index_t num_idx = xkb_keymap_mod_get_index(
+		wlr_keyboard->keymap, XKB_MOD_NAME_NUM);
+	if (num_idx == XKB_MOD_INVALID) {
+		return;
+	}
+	xkb_mod_mask_t locked = wlr_keyboard->modifiers.locked;
+	if (on) {
+		locked |= (xkb_mod_mask_t)1 << num_idx;
+	} else {
+		locked &= ~((xkb_mod_mask_t)1 << num_idx);
+	}
+	wlr_keyboard_notify_modifiers(wlr_keyboard,
+		wlr_keyboard->modifiers.depressed,
+		wlr_keyboard->modifiers.latched, locked,
+		wlr_keyboard->modifiers.group);
+}
 
 static void keyboard_handle_modifiers(
 	struct wl_listener *listener, void *data) {
@@ -95,6 +119,8 @@ void sweets_keyboard_create(
 	}
 	wlr_keyboard_set_repeat_info(
 		wlr_keyboard, SWEETS_KEY_REPEAT_RATE, SWEETS_KEY_REPEAT_DELAY);
+	keyboard_apply_numlock(
+		wlr_keyboard, seat->compositor->config->keyboard_numlock);
 
 	keyboard->modifiers.notify = keyboard_handle_modifiers;
 	wl_signal_add(&wlr_keyboard->events.modifiers, &keyboard->modifiers);
@@ -107,6 +133,18 @@ void sweets_keyboard_create(
 	wl_list_insert(&seat->keyboards, &keyboard->link);
 
 	wlr_log(WLR_INFO, "new keyboard %s", device->name);
+}
+
+void sweets_keyboard_apply_config(struct sweets_compositor *compositor) {
+	struct sweets_seat *seat = compositor->seat;
+	if (seat == NULL) {
+		return;
+	}
+	bool on = compositor->config->keyboard_numlock;
+	struct sweets_keyboard *keyboard;
+	wl_list_for_each (keyboard, &seat->keyboards, link) {
+		keyboard_apply_numlock(keyboard->wlr_keyboard, on);
+	}
 }
 
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard) {
