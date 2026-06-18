@@ -11,6 +11,8 @@ struct sweets_config;
 struct sweets_ipc;
 struct sweets_output;
 struct sweets_workspace;
+struct wlr_screencopy_manager_v1;
+struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 
@@ -61,6 +63,11 @@ struct sweets_compositor {
 
 	struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager;
 	struct wl_listener new_toplevel_decoration;
+
+	// Screen-capture globals
+	struct wlr_screencopy_manager_v1 *screencopy_manager;
+	struct wlr_ext_image_copy_capture_manager_v1
+		*ext_image_copy_capture_manager;
 
 	struct sweets_seat *seat;
 	struct sweets_config *config;

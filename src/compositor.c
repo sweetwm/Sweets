@@ -15,6 +15,7 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 
+#include "capture/screencapture.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"
 #include "input/input.h"
@@ -147,6 +148,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 	if (!sweets_decoration_init(compositor)) {
+		return false;
+	}
+	if (!sweets_screencapture_init(compositor)) {
 		return false;
 	}
 
