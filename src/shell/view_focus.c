@@ -6,6 +6,7 @@
 #include "input/input.h"
 #include "output.h"
 #include "scene/border.h"
+#include "session/lock.h"
 #include "shell/close.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -18,6 +19,9 @@ void sweets_view_focus(struct sweets_view *view) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
+	if (sweets_session_lock_active(compositor)) {
+		return;
+	}
 	struct wlr_seat *seat = compositor->seat->wlr_seat;
 	struct wlr_surface *surface = view->xdg_toplevel->base->surface;
 	struct wlr_surface *prev = seat->keyboard_state.focused_surface;

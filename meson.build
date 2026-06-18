@@ -107,6 +107,7 @@ executable(
 		'src/process/spawn.c',
 		'src/session/session.c',
 		'src/session/idle.c',
+		'src/session/lock.c',
 		'src/scene/background.c',
 		'src/scene/border.c',
 		'src/scene/snapshot.c',

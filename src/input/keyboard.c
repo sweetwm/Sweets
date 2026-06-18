@@ -14,6 +14,7 @@
 #include "input/input.h"
 #include "input/keybindings.h"
 #include "session/idle.h"
+#include "session/lock.h"
 
 static void keyboard_apply_numlock(struct wlr_keyboard *wlr_keyboard, bool on) {
 	if (wlr_keyboard->keymap == NULL) {
@@ -56,7 +57,8 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	sweets_idle_notify_activity(keyboard->seat);
 
 	bool handled = false;
-	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+	if (!sweets_session_lock_active(keyboard->seat->compositor) &&
+		event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		uint32_t modifiers = wlr_keyboard_get_modifiers(wlr_keyboard);
 		// +8: libinput-to-xkb keycode offset
 		// Level-0 keysyms keep Shift in the modifier mask

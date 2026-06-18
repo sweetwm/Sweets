@@ -12,6 +12,7 @@
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "session/lock.h"
 #include "shell/layer_shell.h"
 #include "shell/popup.h"
 #include "shell/view.h"
@@ -99,6 +100,9 @@ static struct sweets_layer_surface *topmost_keyboard_layer(
 
 // Hand the keyboard to the topmost keyboard-interactive layer surface
 static void repair_keyboard_focus(struct sweets_compositor *compositor) {
+	if (sweets_session_lock_active(compositor)) {
+		return;
+	}
 	struct wlr_seat *seat = compositor->seat->wlr_seat;
 	struct sweets_layer_surface *layer = topmost_keyboard_layer(compositor);
 

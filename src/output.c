@@ -16,6 +16,7 @@
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
 #include "scene/background.h"
+#include "session/lock.h"
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
@@ -202,6 +203,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 		compositor->resize_workspace->output == output) {
 		sweets_resize_transaction_cancel(compositor);
 	}
+	sweets_session_lock_remove_output(compositor, output);
 
 	// Close layer surfaces while the output is still valid
 	sweets_layer_close_output(output);
@@ -279,6 +281,10 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	sweets_layer_arrange(output);
 	sweets_background_update(compositor);
 	sweets_workspace_apply_config(compositor);
+	if (!sweets_session_lock_add_output(compositor, output)) {
+		wl_display_terminate(compositor->wl_display);
+		return;
+	}
 
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);
 }
@@ -295,6 +301,7 @@ void sweets_output_apply_config(struct sweets_compositor *compositor) {
 	wl_list_for_each (output, &compositor->outputs, link) {
 		commit_configured_state(compositor, output->wlr_output);
 		place_output(compositor, output->wlr_output);
+		sweets_session_lock_reconfigure_output(compositor, output);
 		sweets_layer_arrange(output);
 	}
 	sweets_background_update(compositor);
@@ -306,6 +313,7 @@ bool sweets_output_reconfigure(
 	bool committed =
 		commit_configured_state(compositor, output->wlr_output);
 	place_output(compositor, output->wlr_output);
+	sweets_session_lock_reconfigure_output(compositor, output);
 	sweets_layer_arrange(output);
 	sweets_background_update(compositor);
 	sweets_layout_arrange(compositor);

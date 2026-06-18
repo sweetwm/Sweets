@@ -12,6 +12,7 @@ struct sweets_config_watcher;
 struct sweets_idle;
 struct sweets_ipc;
 struct sweets_output;
+struct sweets_session_lock;
 struct sweets_workspace;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
@@ -53,7 +54,8 @@ struct sweets_compositor {
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // tiled xdg toplevels
 	struct wlr_scene_tree *float_tree;  // floating toplevels, above tiled
-	struct wlr_scene_tree *fullscreen_tree; // covers all layers, topmost
+	struct wlr_scene_tree *fullscreen_tree;	  // covers all layers, topmost
+	struct wlr_scene_tree *session_lock_tree; // topmost lock covers
 
 	// Solid-color fill below everything for the empty desktop
 	struct wlr_scene_rect *background_rect;
@@ -81,6 +83,7 @@ struct sweets_compositor {
 	struct sweets_config_watcher *config_watcher;
 	struct sweets_ipc *ipc;
 	struct sweets_idle *idle;
+	struct sweets_session_lock *session_lock;
 
 	// Signal sources that terminate the event loop on SIGINT/SIGTERM
 	struct wl_event_source *sigint_source;

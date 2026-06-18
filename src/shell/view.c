@@ -13,6 +13,7 @@
 #include "layout/layout.h"
 #include "output.h"
 #include "scene/border.h"
+#include "session/lock.h"
 #include "shell/close.h"
 #include "shell/display_mode.h"
 #include "shell/popup.h"
@@ -60,8 +61,11 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 	if (view->workspace == NULL) {
 		sweets_view_assign_workspace(view->compositor, view);
 		sweets_layout_arrange(view->compositor);
-		sweets_view_focus(view);
-		if (view->compositor->config->pointer_follow_new_window) {
+		if (!sweets_session_lock_active(view->compositor)) {
+			sweets_view_focus(view);
+		}
+		if (!sweets_session_lock_active(view->compositor) &&
+			view->compositor->config->pointer_follow_new_window) {
 			sweets_cursor_warp_to_view_center(
 				view->compositor->seat, view);
 		}
@@ -97,7 +101,7 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	view->pending_dirty = false;
 	view->staged_dirty = false;
 
-	if (workspace != NULL) {
+	if (workspace != NULL && !sweets_session_lock_active(compositor)) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
@@ -124,8 +128,11 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		}
 		sweets_view_assign_workspace(view->compositor, view);
 		sweets_layout_arrange(view->compositor);
-		sweets_view_focus(view);
-		if (view->compositor->config->pointer_follow_new_window) {
+		if (!sweets_session_lock_active(view->compositor)) {
+			sweets_view_focus(view);
+		}
+		if (!sweets_session_lock_active(view->compositor) &&
+			view->compositor->config->pointer_follow_new_window) {
 			sweets_cursor_warp_to_view_center(
 				view->compositor->seat, view);
 		}

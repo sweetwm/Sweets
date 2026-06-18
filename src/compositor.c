@@ -25,6 +25,7 @@
 #include "output_power.h"
 #include "scene/background.h"
 #include "session/idle.h"
+#include "session/lock.h"
 #include "session/session.h"
 #include "shell/close.h"
 #include "shell/decoration.h"
@@ -142,6 +143,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	// Fullscreen toplevels sit above every layer to cover panels
 	compositor->fullscreen_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
+	compositor->session_lock_tree =
+		wlr_scene_tree_create(&compositor->scene->tree);
+	wlr_scene_node_set_enabled(&compositor->session_lock_tree->node, false);
 
 	compositor->seat = sweets_seat_create(compositor);
 	if (compositor->seat == NULL) {
@@ -165,6 +169,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 	if (!sweets_output_power_init(compositor)) {
+		return false;
+	}
+	if (!sweets_session_lock_init(compositor)) {
 		return false;
 	}
 
@@ -221,6 +228,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_config_watch_stop(compositor);
 	sweets_idle_destroy(compositor->idle);
 	sweets_output_power_finish(compositor);
+	sweets_session_lock_finish(compositor->session_lock);
 
 	// Clients are gone; no new surfaces can arrive
 	sweets_xdg_shell_finish(compositor);
