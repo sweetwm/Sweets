@@ -16,6 +16,7 @@
 #include "session/lock.h"
 #include "shell/close.h"
 #include "shell/display_mode.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/popup.h"
 #include "shell/resize_transaction.h"
 #include "shell/transaction.h"
@@ -73,6 +74,8 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 
 	const char *app_id = view->xdg_toplevel->app_id;
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 }
 
 static void view_handle_unmap(struct wl_listener *listener, void *data) {
@@ -94,6 +97,8 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
 	view->workspace = NULL;
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->revealed = false;
@@ -227,6 +232,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
 	wl_list_remove(&view->request_fullscreen.link);
+	sweets_foreign_toplevel_destroy(view);
 	sweets_transaction_destroy(view);
 
 	if (view->close_snapshot != NULL) {
@@ -262,6 +268,11 @@ void sweets_view_create(struct sweets_compositor *compositor,
 		view->scene_tree, xdg_toplevel->base);
 	xdg_toplevel->base->data = view->surface_tree;
 	sweets_border_create(view);
+	if (!sweets_foreign_toplevel_create(view)) {
+		wlr_scene_node_destroy(&view->scene_tree->node);
+		free(view);
+		return;
+	}
 
 	view->map.notify = view_handle_map;
 	wl_signal_add(&xdg_toplevel->base->surface->events.map, &view->map);

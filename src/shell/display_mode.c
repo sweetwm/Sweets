@@ -6,6 +6,7 @@
 #include "layout/layout.h"
 #include "scene/border.h"
 #include "shell/display_mode.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -73,6 +74,7 @@ void sweets_view_set_mode(
 	}
 
 	sweets_layout_arrange(compositor);
+	sweets_foreign_toplevel_update_state(view);
 }
 
 void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {

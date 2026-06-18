@@ -9,6 +9,7 @@
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -194,9 +195,18 @@ void sweets_ws_show(struct sweets_compositor *compositor,
 		sweets_resize_transaction_cancel(compositor);
 	}
 
-	sweets_ws_set_visible(output, output->active_workspace, false);
+	int old_index = output->active_workspace;
+	sweets_ws_set_visible(output, old_index, false);
 	output->active_workspace = index;
 	sweets_ws_set_visible(output, index, true);
+
+	struct sweets_view *view;
+	wl_list_for_each (view, &output->workspaces[old_index].views, link) {
+		sweets_foreign_toplevel_update_state(view);
+	}
+	wl_list_for_each (view, &output->workspaces[index].views, link) {
+		sweets_foreign_toplevel_update_state(view);
+	}
 }
 
 void sweets_ws_migrate_views(struct sweets_compositor *compositor,
@@ -209,6 +219,8 @@ void sweets_ws_migrate_views(struct sweets_compositor *compositor,
 		wl_list_remove(&view->link);
 		view->workspace = &dst->workspaces[index];
 		wl_list_insert(&dst->workspaces[index].views, &view->link);
+		sweets_foreign_toplevel_update_outputs(view);
+		sweets_foreign_toplevel_update_state(view);
 		wlr_scene_node_set_enabled(&view->scene_tree->node,
 			index == dst->active_workspace);
 	}
@@ -294,11 +306,15 @@ void sweets_view_assign_workspace(
 		view->workspace = NULL;
 		wl_list_init(&view->link);
 		wlr_scene_node_set_enabled(&view->scene_tree->node, false);
+		sweets_foreign_toplevel_update_outputs(view);
+		sweets_foreign_toplevel_update_state(view);
 		return;
 	}
 	struct sweets_workspace *workspace =
 		&output->workspaces[output->active_workspace];
 	view->workspace = workspace;
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 	// New windows either become master or append to the stack
 	if (compositor->config->new_window == SWEETS_NEW_WINDOW_STACK) {
 		wl_list_insert(workspace->views.prev, &view->link);

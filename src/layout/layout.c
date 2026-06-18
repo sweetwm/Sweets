@@ -12,6 +12,7 @@
 #include "layout/layout.h"
 #include "output.h"
 #include "scene/border.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -171,6 +172,8 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 
 	reorder_to_index(target, view, index);
 	view->workspace = target;
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	if (cross_output) {
 		// Keep keyboard actions and new windows on the drop monitor
@@ -202,6 +205,8 @@ void sweets_layout_rehome_floating(
 	wl_list_remove(&view->link);
 	wl_list_insert(target->views.prev, &view->link);
 	view->workspace = target;
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 	// Keep keyboard actions and new windows on the drop monitor
 	sweets_output_activate(compositor, output);
 }

@@ -29,6 +29,7 @@
 #include "session/session.h"
 #include "shell/close.h"
 #include "shell/decoration.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
 #include "shell/xdg_shell.h"
@@ -165,6 +166,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_decoration_init(compositor)) {
 		return false;
 	}
+	if (!sweets_foreign_toplevel_init(compositor)) {
+		return false;
+	}
 	if (!sweets_screencapture_init(compositor)) {
 		return false;
 	}
@@ -234,6 +238,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_xdg_shell_finish(compositor);
 	sweets_layer_shell_finish(compositor);
 	sweets_decoration_finish(compositor);
+	sweets_foreign_toplevel_finish(compositor);
 	sweets_resize_transaction_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 

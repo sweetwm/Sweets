@@ -5,6 +5,7 @@
 #include "layout/layout.h"
 #include "output.h"
 #include "shell/direction.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/move.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
@@ -36,6 +37,8 @@ static struct sweets_view *move_cross_monitor(
 		wl_list_insert(target->views.prev, &view->link);
 	}
 	view->workspace = target;
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 
 	sweets_output_activate(compositor, nout);

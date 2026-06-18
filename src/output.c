@@ -17,6 +17,7 @@
 #include "layout/layout.h"
 #include "scene/background.h"
 #include "session/lock.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
@@ -184,11 +185,15 @@ static void migrate_views(struct sweets_output *output) {
 				wlr_scene_node_set_enabled(
 					&view->scene_tree->node,
 					i == target->active_workspace);
+				sweets_foreign_toplevel_update_outputs(view);
+				sweets_foreign_toplevel_update_state(view);
 			} else {
 				view->workspace = NULL;
 				wl_list_init(&view->link);
 				wlr_scene_node_set_enabled(
 					&view->scene_tree->node, false);
+				sweets_foreign_toplevel_update_outputs(view);
+				sweets_foreign_toplevel_update_state(view);
 			}
 		}
 	}

@@ -5,6 +5,7 @@
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -124,6 +125,8 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	wl_list_remove(&view->link);
 	view->workspace = target;
 	wl_list_insert(&target->views, &view->link);
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
 
 	bool now_active = index == output->active_workspace;
 	wlr_scene_node_set_enabled(&view->scene_tree->node, now_active);

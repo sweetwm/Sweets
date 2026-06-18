@@ -10,6 +10,7 @@ struct sweets_compositor;
 struct sweets_workspace;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
+struct wlr_foreign_toplevel_handle_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 
@@ -27,6 +28,7 @@ struct sweets_view {
 	struct sweets_compositor *compositor;
 	struct sweets_workspace *workspace;
 	struct wlr_xdg_toplevel *xdg_toplevel;
+	struct wlr_foreign_toplevel_handle_v1 *foreign_toplevel;
 
 	// Scene layout
 	struct wlr_scene_tree *scene_tree;
@@ -68,6 +70,14 @@ struct sweets_view {
 	struct wl_listener request_move;
 	struct wl_listener request_resize;
 	struct wl_listener request_fullscreen;
+	struct wl_listener foreign_request_activate;
+	struct wl_listener foreign_request_maximize;
+	struct wl_listener foreign_request_minimize;
+	struct wl_listener foreign_request_fullscreen;
+	struct wl_listener foreign_request_close;
+	struct wl_listener foreign_destroy;
+	struct wl_listener foreign_set_title;
+	struct wl_listener foreign_set_app_id;
 	struct wl_event_source *transaction_timer;
 	struct wl_event_source *close_snapshot_timer;
 };

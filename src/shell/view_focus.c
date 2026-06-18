@@ -8,6 +8,7 @@
 #include "scene/border.h"
 #include "session/lock.h"
 #include "shell/close.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
@@ -53,6 +54,10 @@ void sweets_view_focus(struct sweets_view *view) {
 	if (!defer_border && view->revealed && !view->pending_dirty) {
 		sweets_border_set_focused(view, true);
 	}
+	if (prev_view != NULL) {
+		sweets_foreign_toplevel_update_state(prev_view);
+	}
+	sweets_foreign_toplevel_update_state(view);
 
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
 	if (keyboard != NULL) {

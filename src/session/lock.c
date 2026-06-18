@@ -14,6 +14,7 @@
 #include "compositor.h"
 #include "input/input.h"
 #include "output.h"
+#include "shell/foreign_toplevel.h"
 #include "shell/view.h"
 
 struct sweets_session_lock_output {
@@ -276,6 +277,7 @@ static void deactivate_focused_view(struct sweets_compositor *compositor) {
 	struct sweets_view *view = sweets_view_focused(compositor);
 	if (view != NULL) {
 		wlr_xdg_toplevel_set_activated(view->xdg_toplevel, false);
+		sweets_foreign_toplevel_update_state(view);
 	}
 	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);
 }

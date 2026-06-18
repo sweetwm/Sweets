@@ -90,6 +90,7 @@ executable(
 		'src/shell/popup.c',
 		'src/shell/view.c',
 		'src/shell/view_focus.c',
+		'src/shell/foreign_toplevel.c',
 		'src/shell/direction.c',
 		'src/shell/focus.c',
 		'src/shell/display_mode.c',
