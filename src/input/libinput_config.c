@@ -180,7 +180,7 @@ static void reset_device(struct libinput_device *device) {
 	}
 }
 
-static void apply_settings(struct libinput_device *device,
+void sweets_libinput_apply_settings(struct libinput_device *device,
 	const struct sweets_input_config *config) {
 	if (config->tap.configured) {
 		set_tap(device, config->tap.value);
@@ -262,11 +262,12 @@ void sweets_libinput_configure_device(
 
 	const struct sweets_config *config = seat->compositor->config;
 	reset_device(libinput_device);
-	apply_settings(libinput_device, &config->input);
+	sweets_libinput_apply_settings(libinput_device, &config->input);
 	for (size_t i = 0; i < config->input_rule_count; i++) {
 		const struct sweets_input_rule *rule = &config->input_rules[i];
 		if (rule_matches(libinput_device, rule)) {
-			apply_settings(libinput_device, &rule->settings);
+			sweets_libinput_apply_settings(
+				libinput_device, &rule->settings);
 		}
 	}
 }

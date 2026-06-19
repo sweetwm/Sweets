@@ -5,13 +5,13 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-#include <strings.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 
 #include "compositor.h"
 #include "input/input.h"
+#include "ipc/input_match.h"
 
 static const char *bool_str(bool value) {
 	return value ? "true" : "false";
@@ -36,19 +36,6 @@ static void print_quoted(FILE *out, const char *value) {
 		}
 	}
 	fputc('"', out);
-}
-
-static bool contains_casefold(const char *haystack, const char *needle) {
-	if (haystack == NULL || needle == NULL || needle[0] == '\0') {
-		return false;
-	}
-	size_t needle_len = strlen(needle);
-	for (const char *scan = haystack; *scan != '\0'; scan++) {
-		if (strncasecmp(scan, needle, needle_len) == 0) {
-			return true;
-		}
-	}
-	return false;
 }
 
 static struct libinput_device *libinput_handle(
@@ -260,34 +247,14 @@ void sweets_ipc_query_input(
 		return;
 	}
 
-	const char *kind = NULL;
-	struct wlr_input_device *found = NULL;
-	unsigned int matches = 0;
-
-	struct sweets_keyboard *keyboard;
-	wl_list_for_each (keyboard, &compositor->seat->keyboards, link) {
-		struct wlr_input_device *device = &keyboard->wlr_keyboard->base;
-		if (contains_casefold(device->name, match)) {
-			kind = "keyboard";
-			found = device;
-			matches++;
-		}
-	}
-
-	struct sweets_pointer *pointer;
-	wl_list_for_each (pointer, &compositor->seat->pointers, link) {
-		if (contains_casefold(pointer->device->name, match)) {
-			kind = "pointer";
-			found = pointer->device;
-			matches++;
-		}
-	}
-
-	if (matches == 0) {
+	struct sweets_ipc_input_match found = {0};
+	enum sweets_ipc_input_match_status status =
+		sweets_ipc_find_input(compositor, match, &found);
+	if (status == SWEETS_IPC_INPUT_MATCH_NONE) {
 		fprintf(out, "ERR no input matching '%s'\n", match);
 		return;
 	}
-	if (matches > 1) {
+	if (status == SWEETS_IPC_INPUT_MATCH_MULTIPLE) {
 		fprintf(out,
 			"ERR multiple inputs match '%s'; use a more specific "
 			"substring\n",
@@ -295,5 +262,6 @@ void sweets_ipc_query_input(
 		return;
 	}
 
-	print_input_detail(out, kind, found, libinput_handle(found));
+	print_input_detail(out, sweets_ipc_input_kind_name(found.kind),
+		found.device, libinput_handle(found.device));
 }

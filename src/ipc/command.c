@@ -4,6 +4,7 @@
 
 #include "compositor.h"
 #include "config/reload.h"
+#include "ipc/input_command.h"
 #include "ipc/ipc.h"
 #include "ipc/output_command.h"
 #include "ipc/query.h"
@@ -50,26 +51,6 @@ static void cmd_reload(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "OK\nconfig reloaded\n");
 }
 
-static void cmd_input(struct sweets_compositor *compositor, const char *arg,
-	const char *rest, FILE *out) {
-	if (arg == NULL) {
-		sweets_ipc_query_input(compositor, NULL, out);
-		return;
-	}
-	char match[512];
-	snprintf(match, sizeof(match), "%s", arg);
-	if (rest != NULL) {
-		while (*rest == ' ' || *rest == '\t') {
-			rest++;
-		}
-		if (*rest != '\0') {
-			size_t len = strlen(match);
-			snprintf(match + len, sizeof(match) - len, " %s", rest);
-		}
-	}
-	sweets_ipc_query_input(compositor, match, out);
-}
-
 char *sweets_ipc_dispatch(
 	struct sweets_compositor *compositor, const char *request) {
 	char *buf = NULL;
@@ -103,7 +84,7 @@ char *sweets_ipc_dispatch(
 	} else if (strcmp(cmd, "inputs") == 0) {
 		sweets_ipc_query_inputs(compositor, out);
 	} else if (strcmp(cmd, "input") == 0) {
-		cmd_input(compositor, arg, save, out);
+		sweets_ipc_cmd_input(compositor, arg, save, out);
 	} else if (strcmp(cmd, "config") == 0) {
 		sweets_ipc_query_config(compositor, out);
 	} else if (strcmp(cmd, "workspace") == 0) {
