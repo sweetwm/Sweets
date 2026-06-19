@@ -9,6 +9,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
@@ -109,6 +110,7 @@ static void repair_keyboard_focus(struct sweets_compositor *compositor) {
 	if (layer != NULL) {
 		struct wlr_surface *surface = layer->layer_surface->surface;
 		if (seat->keyboard_state.focused_surface == surface) {
+			sweets_ime_set_focus(compositor->seat, surface);
 			return;
 		}
 		struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
@@ -117,6 +119,7 @@ static void repair_keyboard_focus(struct sweets_compositor *compositor) {
 				keyboard->keycodes, keyboard->num_keycodes,
 				&keyboard->modifiers);
 		}
+		sweets_ime_set_focus(compositor->seat, surface);
 		return;
 	}
 
@@ -181,6 +184,9 @@ static void layer_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = surface->output;
 	struct sweets_compositor *compositor = surface->compositor;
 
+	if (surface->layer_surface->surface->data == surface->scene->tree) {
+		surface->layer_surface->surface->data = NULL;
+	}
 	wl_list_remove(&surface->map.link);
 	wl_list_remove(&surface->unmap.link);
 	wl_list_remove(&surface->commit.link);
@@ -236,6 +242,7 @@ static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 		wlr_layer_surface_v1_destroy(layer_surface);
 		return;
 	}
+	layer_surface->surface->data = surface->scene->tree;
 
 	surface->map.notify = layer_handle_map;
 	wl_signal_add(&layer_surface->surface->events.map, &surface->map);

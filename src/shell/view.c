@@ -9,6 +9,7 @@
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "input/grab.h"
+#include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
@@ -115,6 +116,7 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(
 				compositor->seat->wlr_seat);
+			sweets_ime_set_focus(compositor->seat, NULL);
 		}
 	}
 

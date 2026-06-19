@@ -12,6 +12,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "input/ime.h"
 #include "input/input.h"
 #include "output.h"
 #include "shell/foreign_toplevel.h"
@@ -60,6 +61,7 @@ static void focus_surface(
 	struct sweets_session_lock *lock, struct wlr_surface *surface) {
 	lock->focused = surface;
 	struct wlr_seat *seat = lock->compositor->seat->wlr_seat;
+	sweets_ime_set_focus(lock->compositor->seat, NULL);
 	if (surface == NULL) {
 		wlr_seat_keyboard_notify_clear_focus(seat);
 		return;
@@ -280,6 +282,7 @@ static void deactivate_focused_view(struct sweets_compositor *compositor) {
 		sweets_foreign_toplevel_update_state(view);
 	}
 	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);
+	sweets_ime_set_focus(compositor->seat, NULL);
 }
 
 static void manager_handle_new_lock(struct wl_listener *listener, void *data) {

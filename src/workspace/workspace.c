@@ -6,6 +6,7 @@
 
 #include "compositor.h"
 #include "config/config.h"
+#include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
@@ -176,6 +177,7 @@ void sweets_ws_focus(struct sweets_compositor *compositor,
 	} else {
 		wlr_seat_keyboard_notify_clear_focus(
 			compositor->seat->wlr_seat);
+		sweets_ime_set_focus(compositor->seat, NULL);
 	}
 }
 

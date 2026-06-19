@@ -5,6 +5,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 
 #include "compositor.h"
+#include "input/ime.h"
 #include "input/input.h"
 #include "output.h"
 #include "scene/border.h"
@@ -67,6 +68,7 @@ void sweets_view_focus(struct sweets_view *view) {
 			keyboard->keycodes, keyboard->num_keycodes,
 			&keyboard->modifiers);
 	}
+	sweets_ime_set_focus(compositor->seat, surface);
 }
 
 void sweets_view_focus_active(struct sweets_compositor *compositor) {
@@ -74,6 +76,7 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 	if (output == NULL) {
 		wlr_seat_keyboard_notify_clear_focus(
 			compositor->seat->wlr_seat);
+		sweets_ime_set_focus(compositor->seat, NULL);
 		return;
 	}
 	struct sweets_workspace *ws =
@@ -81,6 +84,7 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 	if (wl_list_empty(&ws->views)) {
 		wlr_seat_keyboard_notify_clear_focus(
 			compositor->seat->wlr_seat);
+		sweets_ime_set_focus(compositor->seat, NULL);
 		return;
 	}
 	struct sweets_view *top = wl_container_of(ws->views.next, top, link);

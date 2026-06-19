@@ -11,6 +11,7 @@
 #include "compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"
+#include "input/ime.h"
 #include "input/input.h"
 #include "input/keybindings.h"
 #include "input/shortcuts_inhibit.h"
@@ -45,6 +46,10 @@ static void keyboard_handle_modifiers(
 	struct wlr_seat *seat = keyboard->seat->wlr_seat;
 	// Route modifier state through this keyboard's slot on the seat
 	wlr_seat_set_keyboard(seat, keyboard->wlr_keyboard);
+	if (!sweets_session_lock_active(keyboard->seat->compositor) &&
+		sweets_ime_forward_modifiers(keyboard)) {
+		return;
+	}
 	wlr_seat_keyboard_notify_modifiers(
 		seat, &keyboard->wlr_keyboard->modifiers);
 }
@@ -78,8 +83,11 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 
 	if (!handled) {
 		wlr_seat_set_keyboard(seat, wlr_keyboard);
-		wlr_seat_keyboard_notify_key(
-			seat, event->time_msec, event->keycode, event->state);
+		if (sweets_session_lock_active(keyboard->seat->compositor) ||
+			!sweets_ime_forward_key(keyboard, event)) {
+			wlr_seat_keyboard_notify_key(seat, event->time_msec,
+				event->keycode, event->state);
+		}
 	}
 }
 

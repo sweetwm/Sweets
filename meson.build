@@ -84,6 +84,8 @@ executable(
 		'src/input/seat.c',
 		'src/input/cursor.c',
 		'src/input/grab.c',
+		'src/input/ime.c',
+		'src/input/ime_popup.c',
 		'src/input/keyboard.c',
 		'src/input/keybindings.c',
 		'src/input/pointer_constraints.c',
