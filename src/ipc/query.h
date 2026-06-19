@@ -14,5 +14,7 @@ void sweets_ipc_query_workspaces(
 void sweets_ipc_query_views(struct sweets_compositor *compositor, FILE *out);
 void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out);
 void sweets_ipc_query_inputs(struct sweets_compositor *compositor, FILE *out);
+void sweets_ipc_query_input(
+	struct sweets_compositor *compositor, const char *match, FILE *out);
 
 #endif
