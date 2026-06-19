@@ -20,6 +20,7 @@
 #include "config/reload.h"
 #include "diagnostics/timing.h"
 #include "input/input.h"
+#include "input/shortcuts_inhibit.h"
 #include "ipc/ipc.h"
 #include "output.h"
 #include "output_power.h"
@@ -173,6 +174,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_ext_workspace_init(compositor)) {
 		return false;
 	}
+	if (!sweets_shortcuts_inhibit_init(compositor)) {
+		return false;
+	}
 	if (!sweets_screencapture_init(compositor)) {
 		return false;
 	}
@@ -244,6 +248,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_decoration_finish(compositor);
 	sweets_foreign_toplevel_finish(compositor);
 	sweets_ext_workspace_finish(compositor);
+	sweets_shortcuts_inhibit_finish(compositor);
 	sweets_resize_transaction_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 

@@ -13,6 +13,7 @@
 #include "diagnostics/log.h"
 #include "input/input.h"
 #include "input/keybindings.h"
+#include "input/shortcuts_inhibit.h"
 #include "session/idle.h"
 #include "session/lock.h"
 
@@ -58,6 +59,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 
 	bool handled = false;
 	if (!sweets_session_lock_active(keyboard->seat->compositor) &&
+		!sweets_shortcuts_inhibited(keyboard->seat) &&
 		event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		uint32_t modifiers = wlr_keyboard_get_modifiers(wlr_keyboard);
 		// +8: libinput-to-xkb keycode offset

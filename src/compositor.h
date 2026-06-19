@@ -16,6 +16,7 @@ struct sweets_session_lock;
 struct sweets_workspace;
 struct wlr_ext_workspace_manager_v1;
 struct wlr_foreign_toplevel_manager_v1;
+struct wlr_keyboard_shortcuts_inhibit_manager_v1;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_output_power_manager_v1;
@@ -74,6 +75,10 @@ struct sweets_compositor {
 	struct wlr_foreign_toplevel_manager_v1 *foreign_toplevel_manager;
 	struct wlr_ext_workspace_manager_v1 *ext_workspace_manager;
 	struct wl_listener ext_workspace_commit;
+	struct wlr_keyboard_shortcuts_inhibit_manager_v1
+		*shortcuts_inhibit_manager;
+	struct wl_listener shortcuts_inhibit_new_inhibitor;
+	struct wl_listener shortcuts_inhibit_destroy;
 
 	// Screen-capture globals
 	struct wlr_screencopy_manager_v1 *screencopy_manager;

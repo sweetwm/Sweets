@@ -20,7 +20,8 @@ struct sweets_seat {
 	struct wlr_xcursor_manager *xcursor_manager;
 	bool cursor_hidden;
 
-	struct wl_list keyboards; // sweets_keyboard.link
+	struct wl_list keyboards;	     // sweets_keyboard.link
+	struct wl_list shortcuts_inhibitors; // sweets_shortcuts_inhibitor.link
 
 	struct sweets_grab grab; // active interactive move/resize, if any
 
