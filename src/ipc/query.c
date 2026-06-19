@@ -1,7 +1,11 @@
 #include "ipc/query.h"
 
+#include <libinput.h>
 #include <stdbool.h>
 #include <string.h>
+#include <wlr/backend/libinput.h>
+#include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
@@ -29,6 +33,27 @@ static void print_color(FILE *out, const char *key, const float color[4]) {
 	} else {
 		fprintf(out, "%s #%02X%02X%02X%02X\n", key, r, g, b, a);
 	}
+}
+
+static void print_quoted(FILE *out, const char *value) {
+	fputc('"', out);
+	if (value != NULL) {
+		for (const char *c = value; *c != '\0'; c++) {
+			if (*c == '"' || *c == '\\') {
+				fputc('\\', out);
+				fputc(*c, out);
+			} else if (*c == '\n') {
+				fputs("\\n", out);
+			} else if (*c == '\r') {
+				fputs("\\r", out);
+			} else if (*c == '\t') {
+				fputs("\\t", out);
+			} else {
+				fputc(*c, out);
+			}
+		}
+	}
+	fputc('"', out);
 }
 
 void sweets_ipc_query_outputs(struct sweets_compositor *compositor, FILE *out) {
@@ -150,4 +175,52 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 		bool_str(c->pointer_follow_new_window));
 	fprintf(out, "pointer_hide_when_following %s\n",
 		bool_str(c->pointer_hide_when_following));
+}
+
+static const char *pointer_type(struct wlr_input_device *device) {
+	if (!wlr_input_device_is_libinput(device)) {
+		return "pointer";
+	}
+	struct libinput_device *libinput_device =
+		wlr_libinput_get_device_handle(device);
+	if (libinput_device == NULL ||
+		!libinput_device_has_capability(
+			libinput_device, LIBINPUT_DEVICE_CAP_POINTER)) {
+		return "pointer";
+	}
+	return libinput_device_config_tap_get_finger_count(libinput_device) > 0
+		       ? "touchpad"
+		       : "mouse";
+}
+
+static void print_input_line(FILE *out, const char *kind, const char *name,
+	const char *type, bool libinput) {
+	fprintf(out, "input %s", kind);
+	if (type != NULL) {
+		fprintf(out, " type=%s", type);
+	}
+	fprintf(out, " libinput=%s name=", bool_str(libinput));
+	print_quoted(out, name);
+	fputc('\n', out);
+}
+
+void sweets_ipc_query_inputs(struct sweets_compositor *compositor, FILE *out) {
+	fprintf(out, "OK\n");
+	if (compositor->seat == NULL) {
+		return;
+	}
+
+	struct sweets_keyboard *keyboard;
+	wl_list_for_each (keyboard, &compositor->seat->keyboards, link) {
+		struct wlr_input_device *device = &keyboard->wlr_keyboard->base;
+		print_input_line(out, "keyboard", device->name, NULL,
+			wlr_input_device_is_libinput(device));
+	}
+
+	struct sweets_pointer *pointer;
+	wl_list_for_each (pointer, &compositor->seat->pointers, link) {
+		print_input_line(out, "pointer", pointer->device->name,
+			pointer_type(pointer->device),
+			wlr_input_device_is_libinput(pointer->device));
+	}
 }

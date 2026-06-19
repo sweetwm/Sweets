@@ -108,7 +108,7 @@ sweets.pointer({
 -- })
 -- Selectors: "pointer" matches all pointers; "touchpad" matches tapping-capable
 -- pointers; "mouse" matches non-touchpad pointers; "name:TEXT" matches a
--- case-insensitive device-name substring.
+-- case-insensitive device-name substring. Run `sweetsctl inputs` to list names.
 -- sweets.input("touchpad", {
 --     tap = true,
 --     natural_scroll = true,

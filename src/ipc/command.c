@@ -298,6 +298,8 @@ char *sweets_ipc_dispatch(
 		sweets_ipc_query_workspaces(compositor, out);
 	} else if (strcmp(cmd, "views") == 0) {
 		sweets_ipc_query_views(compositor, out);
+	} else if (strcmp(cmd, "inputs") == 0) {
+		sweets_ipc_query_inputs(compositor, out);
 	} else if (strcmp(cmd, "config") == 0) {
 		sweets_ipc_query_config(compositor, out);
 	} else if (strcmp(cmd, "workspace") == 0) {
