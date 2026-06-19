@@ -7,6 +7,7 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_text_input_v3.h>
+#include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/util/log.h>
 
 #include "compositor.h"
@@ -16,6 +17,18 @@
 static bool same_client(struct wl_resource *a, struct wl_resource *b) {
 	return a != NULL && b != NULL &&
 	       wl_resource_get_client(a) == wl_resource_get_client(b);
+}
+
+static bool keyboard_from_input_method(
+	struct sweets_keyboard *keyboard, struct wlr_input_method_v2 *method) {
+	if (keyboard == NULL || method == NULL) {
+		return false;
+	}
+	struct wlr_virtual_keyboard_v1 *virtual_keyboard =
+		wlr_input_device_get_virtual_keyboard(
+			&keyboard->wlr_keyboard->base);
+	return virtual_keyboard != NULL &&
+	       same_client(virtual_keyboard->resource, method->resource);
 }
 
 static bool text_input_matches_focus(
@@ -394,7 +407,8 @@ bool sweets_ime_forward_key(struct sweets_keyboard *keyboard,
 	}
 	struct sweets_ime *ime = keyboard->seat->ime;
 	if (ime->input_method == NULL ||
-		ime->input_method->keyboard_grab == NULL) {
+		ime->input_method->keyboard_grab == NULL ||
+		keyboard_from_input_method(keyboard, ime->input_method)) {
 		return false;
 	}
 	struct wlr_input_method_keyboard_grab_v2 *grab =
@@ -413,7 +427,8 @@ bool sweets_ime_forward_modifiers(struct sweets_keyboard *keyboard) {
 	}
 	struct sweets_ime *ime = keyboard->seat->ime;
 	if (ime->input_method == NULL ||
-		ime->input_method->keyboard_grab == NULL) {
+		ime->input_method->keyboard_grab == NULL ||
+		keyboard_from_input_method(keyboard, ime->input_method)) {
 		return false;
 	}
 	struct wlr_input_method_keyboard_grab_v2 *grab =

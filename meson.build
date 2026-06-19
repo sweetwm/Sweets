@@ -91,6 +91,7 @@ executable(
 		'src/input/pointer_constraints.c',
 		'src/input/selection.c',
 		'src/input/shortcuts_inhibit.c',
+		'src/input/virtual_keyboard.c',
 		'src/shell/xdg_shell.c',
 		'src/shell/popup.c',
 		'src/shell/view.c',
