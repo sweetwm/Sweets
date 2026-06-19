@@ -28,6 +28,7 @@
 #include "input/virtual_pointer.h"
 #include "ipc/ipc.h"
 #include "output.h"
+#include "output_gamma.h"
 #include "output_power.h"
 #include "scene/background.h"
 #include "session/idle.h"
@@ -135,6 +136,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	compositor->scene = wlr_scene_create();
 	compositor->scene_layout = wlr_scene_attach_output_layout(
 		compositor->scene, compositor->output_layout);
+	if (!sweets_output_gamma_init(compositor)) {
+		return false;
+	}
 
 	// Solid background fill sits below the layer trees
 	if (!sweets_background_create(compositor)) {
@@ -276,6 +280,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_virtual_pointer_finish(compositor);
 	sweets_ime_finish(compositor);
 	sweets_output_power_finish(compositor);
+	sweets_output_gamma_finish(compositor);
 	sweets_session_lock_finish(compositor->session_lock);
 
 	// Clients are gone; no new surfaces can arrive

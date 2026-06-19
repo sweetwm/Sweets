@@ -18,6 +18,7 @@ struct wlr_data_control_manager_v1;
 struct wlr_ext_data_control_manager_v1;
 struct wlr_ext_workspace_manager_v1;
 struct wlr_foreign_toplevel_manager_v1;
+struct wlr_gamma_control_manager_v1;
 struct wlr_input_method_manager_v2;
 struct wlr_keyboard_shortcuts_inhibit_manager_v1;
 struct wlr_primary_selection_v1_device_manager;
@@ -68,6 +69,7 @@ struct sweets_compositor {
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;
 	struct wlr_scene_output_layout *scene_layout;
+	struct wlr_gamma_control_manager_v1 *gamma_control_manager;
 
 	struct wl_list outputs; // sweets_output.link
 	struct sweets_output *active_output;
