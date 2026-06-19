@@ -1,6 +1,5 @@
 #include "shell/foreign_toplevel.h"
 
-#include <stddef.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -8,26 +7,14 @@
 
 #include "compositor.h"
 #include "output.h"
-#include "session/lock.h"
 #include "shell/display_mode.h"
 #include "shell/view.h"
-#include "workspace/workspace.h"
 
 static void foreign_handle_request_activate(
 	struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, foreign_request_activate);
-	if (view->workspace == NULL ||
-		sweets_session_lock_active(view->compositor)) {
-		return;
-	}
-	struct sweets_output *output = view->workspace->output;
-	ptrdiff_t index = view->workspace - output->workspaces;
-	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
-		return;
-	}
-	sweets_workspace_switch(view->compositor, output, (int)index);
-	sweets_view_focus(view);
+	sweets_view_request_activate(view);
 }
 
 static void foreign_handle_request_maximize(

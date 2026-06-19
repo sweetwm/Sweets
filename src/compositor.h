@@ -25,6 +25,7 @@ struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_output_power_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
+struct wlr_xdg_activation_v1;
 
 // Core compositor runtime
 struct sweets_compositor {
@@ -72,6 +73,9 @@ struct sweets_compositor {
 
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_xdg_toplevel;
+	struct wlr_xdg_activation_v1 *xdg_activation;
+	struct wl_listener xdg_activation_request;
+	struct wl_listener xdg_activation_destroy;
 
 	struct wlr_layer_shell_v1 *layer_shell;
 	struct wl_listener new_layer_surface;

@@ -1,3 +1,5 @@
+#include <stddef.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -110,6 +112,34 @@ struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 	return tree != NULL ? tree->node.data : NULL;
 }
 
+struct sweets_view *sweets_view_from_surface(
+	struct sweets_compositor *compositor, struct wlr_surface *surface) {
+	if (surface == NULL) {
+		return NULL;
+	}
+	struct wlr_surface *root = wlr_surface_get_root_surface(surface);
+	struct wlr_xdg_toplevel *toplevel =
+		wlr_xdg_toplevel_try_from_wlr_surface(root);
+	if (toplevel == NULL) {
+		return NULL;
+	}
+
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		for (size_t i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+			struct sweets_workspace *workspace =
+				&output->workspaces[i];
+			struct sweets_view *view;
+			wl_list_for_each (view, &workspace->views, link) {
+				if (view->xdg_toplevel == toplevel) {
+					return view;
+				}
+			}
+		}
+	}
+	return NULL;
+}
+
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 	struct wlr_surface *focused =
 		compositor->seat->wlr_seat->keyboard_state.focused_surface;
@@ -129,6 +159,21 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 		}
 	}
 	return NULL;
+}
+
+bool sweets_view_request_activate(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL ||
+		sweets_session_lock_active(view->compositor)) {
+		return false;
+	}
+	struct sweets_output *output = view->workspace->output;
+	ptrdiff_t index = view->workspace - output->workspaces;
+	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
+		return false;
+	}
+	sweets_workspace_switch(view->compositor, output, (int)index);
+	sweets_view_focus(view);
+	return true;
 }
 
 struct sweets_view *sweets_view_cycle_focus(

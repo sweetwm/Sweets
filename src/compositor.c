@@ -34,6 +34,7 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
 #include "shell/resize_transaction.h"
+#include "shell/xdg_activation.h"
 #include "shell/xdg_shell.h"
 #include "workspace/ext_workspace.h"
 
@@ -170,6 +171,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_xdg_shell_init(compositor)) {
 		return false;
 	}
+	if (!sweets_xdg_activation_init(compositor)) {
+		return false;
+	}
 	if (!sweets_layer_shell_init(compositor)) {
 		return false;
 	}
@@ -251,6 +255,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_session_lock_finish(compositor->session_lock);
 
 	// Clients are gone; no new surfaces can arrive
+	sweets_xdg_activation_finish(compositor);
 	sweets_xdg_shell_finish(compositor);
 	sweets_layer_shell_finish(compositor);
 	sweets_decoration_finish(compositor);

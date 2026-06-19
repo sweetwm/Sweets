@@ -98,8 +98,14 @@ struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 	double lx, double ly, struct wlr_surface **surface, double *sx,
 	double *sy);
 
+struct sweets_view *sweets_view_from_surface(
+	struct sweets_compositor *compositor, struct wlr_surface *surface);
+
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
+
+// Switch to a mapped view's workspace and focus it for external requests
+bool sweets_view_request_activate(struct sweets_view *view);
 
 // The most-recently-used view on a workspace (highest focus stamp), skipping
 // `except` and views being closed. NULL when the workspace has none
