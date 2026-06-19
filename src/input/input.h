@@ -10,6 +10,7 @@ struct sweets_compositor;
 struct sweets_output;
 struct sweets_view;
 struct wlr_input_device;
+struct wlr_pointer_constraint_v1;
 
 // The seat aggregates all input for one logical user
 struct sweets_seat {
@@ -22,6 +23,8 @@ struct sweets_seat {
 
 	struct wl_list keyboards;	     // sweets_keyboard.link
 	struct wl_list shortcuts_inhibitors; // sweets_shortcuts_inhibitor.link
+	struct wl_list pointer_constraints;  // sweets_pointer_constraint.link
+	struct wlr_pointer_constraint_v1 *active_pointer_constraint;
 
 	struct sweets_grab grab; // active interactive move/resize, if any
 

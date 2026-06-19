@@ -19,6 +19,7 @@
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
+#include "input/pointer_constraints.h"
 #include "output.h"
 #include "session/idle.h"
 #include "shell/view.h"
@@ -132,9 +133,11 @@ static void process_cursor_motion(
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
 		wlr_seat_pointer_clear_focus(seat->wlr_seat);
+		sweets_pointer_constraints_update_focus(seat);
 		return;
 	}
 	wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
+	sweets_pointer_constraints_update_focus(seat);
 	wlr_seat_pointer_notify_motion(seat->wlr_seat, time, sx, sy);
 	if (focus_hovered_view) {
 		focus_follows_mouse(seat, view);
@@ -147,8 +150,15 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_motion_event *event = data;
 	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
-	wlr_cursor_move(seat->cursor, &event->pointer->base, event->delta_x,
-		event->delta_y);
+	double dx = event->delta_x;
+	double dy = event->delta_y;
+	if (seat->grab.mode == SWEETS_GRAB_NONE &&
+		sweets_pointer_constraints_motion(seat, event->pointer,
+			event->time_msec, &dx, &dy, event->unaccel_dx,
+			event->unaccel_dy)) {
+		return;
+	}
+	wlr_cursor_move(seat->cursor, &event->pointer->base, dx, dy);
 	sweets_output_activate_at_cursor(seat->compositor);
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
@@ -163,8 +173,15 @@ static void cursor_handle_motion_absolute(
 	struct wlr_pointer_motion_absolute_event *event = data;
 	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
-	wlr_cursor_warp_absolute(
-		seat->cursor, &event->pointer->base, event->x, event->y);
+	double lx, ly;
+	wlr_cursor_absolute_to_layout_coords(seat->cursor,
+		&event->pointer->base, event->x, event->y, &lx, &ly);
+	if (seat->grab.mode == SWEETS_GRAB_NONE &&
+		sweets_pointer_constraints_absolute(
+			seat, event->pointer, &lx, &ly)) {
+		return;
+	}
+	wlr_cursor_warp_closest(seat->cursor, &event->pointer->base, lx, ly);
 	sweets_output_activate_at_cursor(seat->compositor);
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;

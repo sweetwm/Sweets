@@ -20,9 +20,11 @@ struct wlr_ext_workspace_manager_v1;
 struct wlr_foreign_toplevel_manager_v1;
 struct wlr_keyboard_shortcuts_inhibit_manager_v1;
 struct wlr_primary_selection_v1_device_manager;
+struct wlr_pointer_constraints_v1;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_output_power_manager_v1;
+struct wlr_relative_pointer_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 struct wlr_xdg_activation_v1;
@@ -43,6 +45,10 @@ struct sweets_compositor {
 	struct wlr_ext_data_control_manager_v1 *ext_data_control_manager;
 	struct wlr_primary_selection_v1_device_manager
 		*primary_selection_manager;
+	struct wlr_relative_pointer_manager_v1 *relative_pointer_manager;
+	struct wlr_pointer_constraints_v1 *pointer_constraints;
+	struct wl_listener pointer_constraints_new_constraint;
+	struct wl_listener pointer_constraints_destroy;
 
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;

@@ -103,6 +103,7 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	seat->compositor = compositor;
 	wl_list_init(&seat->keyboards);
 	wl_list_init(&seat->shortcuts_inhibitors);
+	wl_list_init(&seat->pointer_constraints);
 
 	seat->wlr_seat =
 		wlr_seat_create(compositor->wl_display, SWEETS_SEAT_NAME);

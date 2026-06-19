@@ -20,6 +20,7 @@
 #include "config/reload.h"
 #include "diagnostics/timing.h"
 #include "input/input.h"
+#include "input/pointer_constraints.h"
 #include "input/selection.h"
 #include "input/shortcuts_inhibit.h"
 #include "ipc/ipc.h"
@@ -167,6 +168,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (compositor->idle == NULL) {
 		return false;
 	}
+	if (!sweets_pointer_constraints_init(compositor)) {
+		return false;
+	}
 
 	if (!sweets_xdg_shell_init(compositor)) {
 		return false;
@@ -251,6 +255,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_ipc_destroy(compositor->ipc);
 	sweets_config_watch_stop(compositor);
 	sweets_idle_destroy(compositor->idle);
+	sweets_pointer_constraints_finish(compositor);
 	sweets_output_power_finish(compositor);
 	sweets_session_lock_finish(compositor->session_lock);
 
