@@ -6,6 +6,7 @@
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
 
@@ -63,6 +64,15 @@ static void seat_handle_request_set_selection(
 		wl_container_of(listener, seat, request_set_selection);
 	struct wlr_seat_request_set_selection_event *event = data;
 	wlr_seat_set_selection(seat->wlr_seat, event->source, event->serial);
+}
+
+static void seat_handle_request_set_primary_selection(
+	struct wl_listener *listener, void *data) {
+	struct sweets_seat *seat =
+		wl_container_of(listener, seat, request_set_primary_selection);
+	struct wlr_seat_request_set_primary_selection_event *event = data;
+	wlr_seat_set_primary_selection(
+		seat->wlr_seat, event->source, event->serial);
 }
 
 static void seat_handle_new_input(struct wl_listener *listener, void *data) {
@@ -134,6 +144,10 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	seat->request_set_selection.notify = seat_handle_request_set_selection;
 	wl_signal_add(&seat->wlr_seat->events.request_set_selection,
 		&seat->request_set_selection);
+	seat->request_set_primary_selection.notify =
+		seat_handle_request_set_primary_selection;
+	wl_signal_add(&seat->wlr_seat->events.request_set_primary_selection,
+		&seat->request_set_primary_selection);
 
 	sweets_seat_update_capabilities(seat);
 	return seat;
@@ -153,6 +167,7 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	wl_list_remove(&seat->request_set_cursor.link);
 	wl_list_remove(&seat->request_set_shape.link);
 	wl_list_remove(&seat->request_set_selection.link);
+	wl_list_remove(&seat->request_set_primary_selection.link);
 
 	sweets_cursor_finish(seat);
 	wlr_seat_destroy(seat->wlr_seat);

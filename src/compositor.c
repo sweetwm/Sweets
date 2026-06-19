@@ -20,6 +20,7 @@
 #include "config/reload.h"
 #include "diagnostics/timing.h"
 #include "input/input.h"
+#include "input/selection.h"
 #include "input/shortcuts_inhibit.h"
 #include "ipc/ipc.h"
 #include "output.h"
@@ -108,6 +109,13 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_subcompositor_create(compositor->wl_display);
 	compositor->data_device_manager =
 		wlr_data_device_manager_create(compositor->wl_display);
+	if (compositor->data_device_manager == NULL) {
+		wlr_log(WLR_ERROR, "failed to create data-device manager");
+		return false;
+	}
+	if (!sweets_selection_init(compositor)) {
+		return false;
+	}
 
 	wlr_viewporter_create(compositor->wl_display);
 	wlr_fractional_scale_manager_v1_create(compositor->wl_display, 1);

@@ -86,6 +86,7 @@ executable(
 		'src/input/grab.c',
 		'src/input/keyboard.c',
 		'src/input/keybindings.c',
+		'src/input/selection.c',
 		'src/input/shortcuts_inhibit.c',
 		'src/shell/xdg_shell.c',
 		'src/shell/popup.c',
