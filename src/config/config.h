@@ -85,6 +85,19 @@ struct sweets_input_config {
 	enum sweets_input_accel_profile accel_profile;
 };
 
+enum sweets_input_match_kind {
+	SWEETS_INPUT_MATCH_POINTER,
+	SWEETS_INPUT_MATCH_TOUCHPAD,
+	SWEETS_INPUT_MATCH_MOUSE,
+	SWEETS_INPUT_MATCH_NAME,
+};
+
+struct sweets_input_rule {
+	enum sweets_input_match_kind match;
+	char *name; // owned substring for SWEETS_INPUT_MATCH_NAME
+	struct sweets_input_config settings;
+};
+
 struct sweets_monitor_config {
 	char *name; // owned output name, for example "DP-4"
 
@@ -144,6 +157,9 @@ struct sweets_config {
 	bool pointer_follow_new_window;
 	bool pointer_hide_when_following;
 	struct sweets_input_config input;
+	struct sweets_input_rule *input_rules;
+	size_t input_rule_count;
+	size_t input_rule_capacity;
 
 	bool focus_cross_monitor; // directional focus crosses into the next
 				  // monitor when no in-workspace target exists
@@ -237,5 +253,8 @@ const struct sweets_env *sweets_config_find_env(
 
 // Apply configured environment entries to this process for future children
 bool sweets_config_apply_env(const struct sweets_config *config);
+
+bool sweets_config_add_input_rule(
+	struct sweets_config *config, struct sweets_input_rule rule);
 
 #endif

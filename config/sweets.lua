@@ -92,9 +92,9 @@ sweets.pointer({
     hide_when_following = false, -- keep the cursor visible after following
 })
 
--- Optional libinput pointer-device behavior. Unset fields keep libinput's
--- device defaults. These apply to physical libinput pointer devices and reapply
--- on hot reload.
+-- Optional libinput pointer-device behavior. Sweets resets configurable fields
+-- to libinput defaults, then applies the global block and matching selector
+-- blocks in order on startup and hot reload.
 -- sweets.input({
 --     tap = true,
 --     tap_drag = true,
@@ -105,6 +105,21 @@ sweets.pointer({
 --     disable_while_typing = true,
 --     accel_speed = 0.0,          -- -1.0 to 1.0
 --     accel_profile = "adaptive", -- adaptive | flat
+-- })
+-- Selectors: "pointer" matches all pointers; "touchpad" matches tapping-capable
+-- pointers; "mouse" matches non-touchpad pointers; "name:TEXT" matches a
+-- case-insensitive device-name substring.
+-- sweets.input("touchpad", {
+--     tap = true,
+--     natural_scroll = true,
+--     disable_while_typing = true,
+-- })
+-- sweets.input("mouse", {
+--     natural_scroll = false,
+--     accel_profile = "flat",
+-- })
+-- sweets.input("name:ELAN", {
+--     accel_speed = -0.25,
 -- })
 
 -- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.

@@ -70,6 +70,11 @@ static void env_finish(struct sweets_env *env) {
 	env->value = NULL;
 }
 
+static void input_rule_finish(struct sweets_input_rule *rule) {
+	free(rule->name);
+	rule->name = NULL;
+}
+
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {
 	for (size_t i = 0; i < config->binding_count; i++) {
@@ -114,10 +119,32 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->env_count; i++) {
 		env_finish(&config->envs[i]);
 	}
+	for (size_t i = 0; i < config->input_rule_count; i++) {
+		input_rule_finish(&config->input_rules[i]);
+	}
 	free(config->cursor_theme);
 	free(config->bindings);
 	free(config->monitors);
 	free(config->workspaces);
 	free(config->envs);
+	free(config->input_rules);
 	free(config);
+}
+
+bool sweets_config_add_input_rule(
+	struct sweets_config *config, struct sweets_input_rule rule) {
+	if (config->input_rule_count == config->input_rule_capacity) {
+		size_t cap = config->input_rule_capacity
+				     ? config->input_rule_capacity * 2
+				     : 4;
+		struct sweets_input_rule *grown =
+			realloc(config->input_rules, cap * sizeof(*grown));
+		if (grown == NULL) {
+			return false;
+		}
+		config->input_rules = grown;
+		config->input_rule_capacity = cap;
+	}
+	config->input_rules[config->input_rule_count++] = rule;
+	return true;
 }

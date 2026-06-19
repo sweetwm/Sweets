@@ -139,6 +139,49 @@ static void test_separate_config_sections(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_input_rules(void) {
+	struct sweets_config *config = load_source(
+		"sweets.input({ natural_scroll = false, accel_speed = 0.1 })\n"
+		"sweets.input('pointer', { middle_emulation = true })\n"
+		"sweets.input('touchpad', { tap = true, "
+		"disable_while_typing = true })\n"
+		"sweets.input('mouse', { natural_scroll = false, "
+		"accel_profile = 'flat' })\n"
+		"sweets.input('name:ELAN', { accel_speed = -0.25 })\n");
+	assert(config != NULL);
+	assert(config->input.natural_scroll.configured);
+	assert(!config->input.natural_scroll.value);
+	assert(config->input.has_accel_speed);
+	assert(close_enough((float)config->input.accel_speed, 0.1f));
+	assert(config->input_rule_count == 4);
+
+	const struct sweets_input_rule *pointer = &config->input_rules[0];
+	assert(pointer->match == SWEETS_INPUT_MATCH_POINTER);
+	assert(pointer->name == NULL);
+	assert(pointer->settings.middle_emulation.configured);
+	assert(pointer->settings.middle_emulation.value);
+
+	const struct sweets_input_rule *touchpad = &config->input_rules[1];
+	assert(touchpad->match == SWEETS_INPUT_MATCH_TOUCHPAD);
+	assert(touchpad->settings.tap.configured);
+	assert(touchpad->settings.tap.value);
+	assert(touchpad->settings.disable_while_typing.configured);
+	assert(touchpad->settings.disable_while_typing.value);
+
+	const struct sweets_input_rule *mouse = &config->input_rules[2];
+	assert(mouse->match == SWEETS_INPUT_MATCH_MOUSE);
+	assert(mouse->settings.natural_scroll.configured);
+	assert(!mouse->settings.natural_scroll.value);
+	assert(mouse->settings.accel_profile == SWEETS_INPUT_ACCEL_FLAT);
+
+	const struct sweets_input_rule *name = &config->input_rules[3];
+	assert(name->match == SWEETS_INPUT_MATCH_NAME);
+	assert(strcmp(name->name, "ELAN") == 0);
+	assert(name->settings.has_accel_speed);
+	assert(close_enough((float)name->settings.accel_speed, -0.25f));
+	sweets_config_destroy(config);
+}
+
 static void test_monitor_config(void) {
 	struct sweets_config *config = load_source("sweets.monitor('DP-4', {\n"
 						   "  position = { 0, 10 },\n"
@@ -355,6 +398,12 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.input({ accel_profile = 'fast' })\n") ==
 		NULL);
 	assert(load_source("sweets.input({ scroll = true })\n") == NULL);
+	assert(load_source("sweets.input('trackpad', { tap = true })\n") ==
+		NULL);
+	assert(load_source("sweets.input('', { tap = true })\n") == NULL);
+	assert(load_source("sweets.input('name:', { tap = true })\n") == NULL);
+	assert(load_source("sweets.input('mouse')\n") == NULL);
+	assert(load_source("sweets.input(4, { tap = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);
@@ -416,6 +465,7 @@ static void test_reorder_ratio_bounds(void) {
 
 int main(void) {
 	test_separate_config_sections();
+	test_input_rules();
 	test_defaults();
 	test_reorder_ratio_bounds();
 	test_monitor_config();
