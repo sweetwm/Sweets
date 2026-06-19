@@ -99,6 +99,7 @@ executable(
 		'src/shell/view_focus.c',
 		'src/shell/foreign_toplevel.c',
 		'src/shell/xdg_activation.c',
+		'src/shell/xdg_foreign.c',
 		'src/shell/direction.c',
 		'src/shell/focus.c',
 		'src/shell/display_mode.c',

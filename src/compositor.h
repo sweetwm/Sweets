@@ -32,6 +32,9 @@ struct wlr_text_input_manager_v3;
 struct wlr_virtual_keyboard_manager_v1;
 struct wlr_virtual_pointer_manager_v1;
 struct wlr_xdg_activation_v1;
+struct wlr_xdg_foreign_registry;
+struct wlr_xdg_foreign_v1;
+struct wlr_xdg_foreign_v2;
 
 // Core compositor runtime
 struct sweets_compositor {
@@ -94,6 +97,9 @@ struct sweets_compositor {
 	struct wlr_xdg_activation_v1 *xdg_activation;
 	struct wl_listener xdg_activation_request;
 	struct wl_listener xdg_activation_destroy;
+	struct wlr_xdg_foreign_registry *xdg_foreign_registry;
+	struct wlr_xdg_foreign_v1 *xdg_foreign_v1;
+	struct wlr_xdg_foreign_v2 *xdg_foreign_v2;
 
 	struct wlr_layer_shell_v1 *layer_shell;
 	struct wl_listener new_layer_surface;
