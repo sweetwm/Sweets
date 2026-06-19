@@ -23,6 +23,7 @@ struct sweets_seat {
 	bool cursor_hidden;
 
 	struct wl_list keyboards;	     // sweets_keyboard.link
+	struct wl_list pointers;	     // sweets_pointer.link
 	struct wl_list shortcuts_inhibitors; // sweets_shortcuts_inhibitor.link
 	struct wl_list pointer_constraints;  // sweets_pointer_constraint.link
 	struct wlr_pointer_constraint_v1 *active_pointer_constraint;
@@ -54,6 +55,14 @@ struct sweets_keyboard {
 	struct wl_listener destroy;
 };
 
+struct sweets_pointer {
+	struct wl_list link; // sweets_seat.pointers
+	struct sweets_seat *seat;
+	struct wlr_input_device *device;
+
+	struct wl_listener destroy;
+};
+
 // Create the seat: wlr_seat, cursor, xcursor theme, and the new_input listener
 struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor);
 
@@ -80,5 +89,7 @@ void sweets_keyboard_create(
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);
 
 void sweets_keyboard_apply_config(struct sweets_compositor *compositor);
+
+void sweets_libinput_apply_config(struct sweets_compositor *compositor);
 
 #endif

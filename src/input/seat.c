@@ -12,6 +12,7 @@
 
 #include "compositor.h"
 #include "input/input.h"
+#include "input/libinput_config.h"
 
 #define SWEETS_SEAT_NAME "seat0"
 
@@ -75,6 +76,38 @@ static void seat_handle_request_set_primary_selection(
 		seat->wlr_seat, event->source, event->serial);
 }
 
+static void pointer_destroy(struct sweets_pointer *pointer) {
+	wlr_cursor_detach_input_device(pointer->seat->cursor, pointer->device);
+	wl_list_remove(&pointer->destroy.link);
+	wl_list_remove(&pointer->link);
+	free(pointer);
+}
+
+static void pointer_handle_destroy(struct wl_listener *listener, void *data) {
+	struct sweets_pointer *pointer =
+		wl_container_of(listener, pointer, destroy);
+	pointer_destroy(pointer);
+}
+
+static void pointer_create(
+	struct sweets_seat *seat, struct wlr_input_device *device) {
+	struct sweets_pointer *pointer = calloc(1, sizeof(*pointer));
+	if (pointer == NULL) {
+		wlr_log(WLR_ERROR, "failed to allocate pointer");
+		return;
+	}
+	pointer->seat = seat;
+	pointer->device = device;
+
+	wlr_cursor_attach_input_device(seat->cursor, device);
+	sweets_libinput_configure_device(seat, device);
+
+	pointer->destroy.notify = pointer_handle_destroy;
+	wl_signal_add(&device->events.destroy, &pointer->destroy);
+	wl_list_insert(&seat->pointers, &pointer->link);
+	wlr_log(WLR_INFO, "new pointer %s", device->name);
+}
+
 static void seat_handle_new_input(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat = wl_container_of(listener, seat, new_input);
 	struct wlr_input_device *device = data;
@@ -84,7 +117,7 @@ static void seat_handle_new_input(struct wl_listener *listener, void *data) {
 		sweets_keyboard_create(seat, device);
 		break;
 	case WLR_INPUT_DEVICE_POINTER:
-		wlr_cursor_attach_input_device(seat->cursor, device);
+		pointer_create(seat, device);
 		break;
 	default:
 		// TODO: touch, tablet, switch devices
@@ -102,6 +135,7 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	}
 	seat->compositor = compositor;
 	wl_list_init(&seat->keyboards);
+	wl_list_init(&seat->pointers);
 	wl_list_init(&seat->shortcuts_inhibitors);
 	wl_list_init(&seat->pointer_constraints);
 
@@ -162,6 +196,10 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	struct sweets_keyboard *keyboard, *tmp;
 	wl_list_for_each_safe (keyboard, tmp, &seat->keyboards, link) {
 		sweets_keyboard_destroy(keyboard);
+	}
+	struct sweets_pointer *pointer, *pointer_tmp;
+	wl_list_for_each_safe (pointer, pointer_tmp, &seat->pointers, link) {
+		pointer_destroy(pointer);
 	}
 
 	wl_list_remove(&seat->new_input.link);

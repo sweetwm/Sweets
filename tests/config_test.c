@@ -84,7 +84,12 @@ static void test_separate_config_sections(void) {
 		"repeat_delay = 250 })\n"
 		"sweets.pointer({ follow_focus = false, "
 		"follow_workspace = true, follow_new_window = false, "
-		"hide_when_following = true })\n");
+		"hide_when_following = true })\n"
+		"sweets.input({ tap = true, tap_drag = false, "
+		"tap_drag_lock = true, natural_scroll = true, "
+		"left_handed = false, middle_emulation = true, "
+		"disable_while_typing = true, accel_speed = 0.25, "
+		"accel_profile = 'flat' })\n");
 	assert(config != NULL);
 	assert(config->mod_key == WLR_MODIFIER_ALT);
 	assert(config->workspace_mode == SWEETS_WORKSPACE_PER_MONITOR);
@@ -114,6 +119,23 @@ static void test_separate_config_sections(void) {
 	assert(config->pointer_follow_workspace);
 	assert(!config->pointer_follow_new_window);
 	assert(config->pointer_hide_when_following);
+	assert(config->input.tap.configured);
+	assert(config->input.tap.value);
+	assert(config->input.tap_drag.configured);
+	assert(!config->input.tap_drag.value);
+	assert(config->input.tap_drag_lock.configured);
+	assert(config->input.tap_drag_lock.value);
+	assert(config->input.natural_scroll.configured);
+	assert(config->input.natural_scroll.value);
+	assert(config->input.left_handed.configured);
+	assert(!config->input.left_handed.value);
+	assert(config->input.middle_emulation.configured);
+	assert(config->input.middle_emulation.value);
+	assert(config->input.disable_while_typing.configured);
+	assert(config->input.disable_while_typing.value);
+	assert(config->input.has_accel_speed);
+	assert(close_enough((float)config->input.accel_speed, 0.25f));
+	assert(config->input.accel_profile == SWEETS_INPUT_ACCEL_FLAT);
 	sweets_config_destroy(config);
 }
 
@@ -327,6 +349,12 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);
 	assert(load_source("sweets.pointer({ follow_focus = 1 })\n") == NULL);
 	assert(load_source("sweets.pointer({ hide = true })\n") == NULL);
+	assert(load_source("sweets.input({ tap = 1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_speed = -1.1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_speed = 1.1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_profile = 'fast' })\n") ==
+		NULL);
+	assert(load_source("sweets.input({ scroll = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);

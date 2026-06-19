@@ -39,6 +39,7 @@ wlroots = dependency('wlroots-0.20')
 wayland_server = dependency('wayland-server')
 xkbcommon = dependency('xkbcommon')
 lua = dependency('lua5.4')
+libinput = dependency('libinput')
 
 sweets_system_config_path = get_option('prefix') / get_option('datadir')
 sweets_system_config_path = sweets_system_config_path / 'sweets' / 'sweets.lua'
@@ -70,6 +71,7 @@ sweets_deps = [
 	wayland_server,
 	xkbcommon,
 	lua,
+	libinput,
 ]
 
 sweets_src_inc = include_directories('src')
@@ -89,6 +91,7 @@ executable(
 		'src/input/ime_popup.c',
 		'src/input/keyboard.c',
 		'src/input/keybindings.c',
+		'src/input/libinput_config.c',
 		'src/input/pointer_constraints.c',
 		'src/input/selection.c',
 		'src/input/shortcuts_inhibit.c',
@@ -131,6 +134,7 @@ executable(
 		'src/config/store.c',
 		'src/config/defaults.c',
 		'src/config/sections.c',
+		'src/config/input.c',
 		'src/config/env.c',
 		'src/config/monitor.c',
 		'src/config/workspace.c',
@@ -209,6 +213,7 @@ test_config = executable(
 		'src/config/store.c',
 		'src/config/defaults.c',
 		'src/config/sections.c',
+		'src/config/input.c',
 		'src/config/env.c',
 		'src/config/monitor.c',
 		'src/config/workspace.c',

@@ -267,6 +267,7 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 	sweets_workspace_apply_config(compositor);
 	sweets_keyboard_apply_config(compositor);
 	sweets_cursor_apply_config(compositor);
+	sweets_libinput_apply_config(compositor);
 	wlr_log(WLR_INFO, "config reloaded");
 	note_reload_attempt(compositor);
 	return true;

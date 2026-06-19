@@ -60,6 +60,31 @@ enum sweets_workspace_mode {
 	SWEETS_WORKSPACE_PER_MONITOR,
 };
 
+enum sweets_input_accel_profile {
+	SWEETS_INPUT_ACCEL_UNSET,
+	SWEETS_INPUT_ACCEL_ADAPTIVE,
+	SWEETS_INPUT_ACCEL_FLAT,
+};
+
+struct sweets_optional_bool {
+	bool configured;
+	bool value;
+};
+
+struct sweets_input_config {
+	struct sweets_optional_bool tap;
+	struct sweets_optional_bool tap_drag;
+	struct sweets_optional_bool tap_drag_lock;
+	struct sweets_optional_bool natural_scroll;
+	struct sweets_optional_bool left_handed;
+	struct sweets_optional_bool middle_emulation;
+	struct sweets_optional_bool disable_while_typing;
+
+	bool has_accel_speed;
+	double accel_speed;
+	enum sweets_input_accel_profile accel_profile;
+};
+
 struct sweets_monitor_config {
 	char *name; // owned output name, for example "DP-4"
 
@@ -118,6 +143,7 @@ struct sweets_config {
 	bool pointer_follow_workspace;
 	bool pointer_follow_new_window;
 	bool pointer_hide_when_following;
+	struct sweets_input_config input;
 
 	bool focus_cross_monitor; // directional focus crosses into the next
 				  // monitor when no in-workspace target exists

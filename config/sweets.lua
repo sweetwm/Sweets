@@ -92,6 +92,21 @@ sweets.pointer({
     hide_when_following = false, -- keep the cursor visible after following
 })
 
+-- Optional libinput pointer-device behavior. Unset fields keep libinput's
+-- device defaults. These apply to physical libinput pointer devices and reapply
+-- on hot reload.
+-- sweets.input({
+--     tap = true,
+--     tap_drag = true,
+--     tap_drag_lock = false,
+--     natural_scroll = true,
+--     left_handed = false,
+--     middle_emulation = false,
+--     disable_while_typing = true,
+--     accel_speed = 0.0,          -- -1.0 to 1.0
+--     accel_profile = "adaptive", -- adaptive | flat
+-- })
+
 -- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.
 -- Omit this section to use backend-preferred modes and automatic placement.
 -- sweets.monitor("DP-4", {
