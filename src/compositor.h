@@ -30,6 +30,7 @@ struct wlr_scene_tree;
 struct wlr_scene_rect;
 struct wlr_text_input_manager_v3;
 struct wlr_virtual_keyboard_manager_v1;
+struct wlr_virtual_pointer_manager_v1;
 struct wlr_xdg_activation_v1;
 
 // Core compositor runtime
@@ -57,6 +58,9 @@ struct sweets_compositor {
 	struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_manager;
 	struct wl_listener virtual_keyboard_new;
 	struct wl_listener virtual_keyboard_destroy;
+	struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager;
+	struct wl_listener virtual_pointer_new;
+	struct wl_listener virtual_pointer_destroy;
 
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;

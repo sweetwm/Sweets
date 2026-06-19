@@ -92,6 +92,7 @@ executable(
 		'src/input/selection.c',
 		'src/input/shortcuts_inhibit.c',
 		'src/input/virtual_keyboard.c',
+		'src/input/virtual_pointer.c',
 		'src/shell/xdg_shell.c',
 		'src/shell/popup.c',
 		'src/shell/view.c',

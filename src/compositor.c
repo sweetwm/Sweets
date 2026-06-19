@@ -25,6 +25,7 @@
 #include "input/selection.h"
 #include "input/shortcuts_inhibit.h"
 #include "input/virtual_keyboard.h"
+#include "input/virtual_pointer.h"
 #include "ipc/ipc.h"
 #include "output.h"
 #include "output_power.h"
@@ -179,6 +180,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_virtual_keyboard_init(compositor)) {
 		return false;
 	}
+	if (!sweets_virtual_pointer_init(compositor)) {
+		return false;
+	}
 
 	if (!sweets_xdg_shell_init(compositor)) {
 		return false;
@@ -265,6 +269,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_idle_destroy(compositor->idle);
 	sweets_pointer_constraints_finish(compositor);
 	sweets_virtual_keyboard_finish(compositor);
+	sweets_virtual_pointer_finish(compositor);
 	sweets_ime_finish(compositor);
 	sweets_output_power_finish(compositor);
 	sweets_session_lock_finish(compositor->session_lock);
