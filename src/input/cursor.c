@@ -407,6 +407,8 @@ bool sweets_cursor_init(struct sweets_seat *seat) {
 	seat->cursor_frame.notify = cursor_handle_frame;
 	wl_signal_add(&seat->cursor->events.frame, &seat->cursor_frame);
 
+	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
+
 	return true;
 }
 
