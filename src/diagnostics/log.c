@@ -182,15 +182,20 @@ static void emit(const char *level, const char *msg) {
 	write_log_file(line, line_len);
 }
 
-// wlroots already filtered by level; fmt carries the wlr_log "[file:line]"
-// prefix
 static void log_callback(
 	enum wlr_log_importance importance, const char *fmt, va_list args) {
 	char msg[2048];
 	vsnprintf(msg, sizeof(msg), fmt, args);
 	if (importance == WLR_ERROR) {
+		char connector[sizeof(g_drm_ebusy_log_limits[0].connector)];
+		bool ebusy = parse_drm_ebusy_connector(
+			msg, connector, sizeof(connector));
 		g_suppress_next_drm_atomic_flags = !should_emit_drm_ebusy(msg);
 		if (g_suppress_next_drm_atomic_flags) {
+			return;
+		}
+		if (ebusy) {
+			emit("WARN", msg);
 			return;
 		}
 	} else if (importance == WLR_DEBUG &&
