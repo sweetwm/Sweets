@@ -247,6 +247,12 @@ void sweets_ipc_query_inputs(struct sweets_compositor *compositor, FILE *out) {
 			wlr_input_device_is_libinput(tablet->device));
 	}
 
+	struct sweets_tablet_pad *tablet_pad;
+	wl_list_for_each (tablet_pad, &compositor->seat->tablet_pads, link) {
+		print_input_line(out, "tablet_pad", tablet_pad->device->name,
+			NULL, wlr_input_device_is_libinput(tablet_pad->device));
+	}
+
 	struct sweets_switch *input_switch;
 	wl_list_for_each (input_switch, &compositor->seat->switches, link) {
 		print_input_line(out, "switch", input_switch->device->name,

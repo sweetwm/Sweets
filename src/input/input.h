@@ -12,6 +12,13 @@ struct sweets_output;
 struct sweets_view;
 struct wlr_input_device;
 struct wlr_pointer_constraint_v1;
+struct wlr_surface;
+struct wlr_tablet_pad;
+struct wlr_tablet_tool;
+struct wlr_tablet_tool_axis_event;
+struct wlr_tablet_v2_tablet;
+struct wlr_tablet_v2_tablet_pad;
+struct wlr_tablet_v2_tablet_tool;
 
 // The seat aggregates all input for one logical user
 struct sweets_seat {
@@ -27,6 +34,7 @@ struct sweets_seat {
 	struct wl_list touches;		     // sweets_touch.link
 	struct wl_list touch_points;	     // sweets_touch_point.link
 	struct wl_list tablets;		     // sweets_tablet.link
+	struct wl_list tablet_pads;	     // sweets_tablet_pad.link
 	struct wl_list switches;	     // sweets_switch.link
 	struct wl_list shortcuts_inhibitors; // sweets_shortcuts_inhibitor.link
 	struct wl_list pointer_constraints;  // sweets_pointer_constraint.link
@@ -84,11 +92,43 @@ struct sweets_tablet {
 	struct wl_list link;
 	struct sweets_seat *seat;
 	struct wlr_input_device *device;
+	struct wlr_tablet_v2_tablet *tablet_v2;
+	struct wl_list tools; // sweets_tablet_tool.link
 
 	struct wl_listener axis;
 	struct wl_listener proximity;
 	struct wl_listener tip;
 	struct wl_listener button;
+	struct wl_listener destroy;
+};
+
+struct sweets_tablet_tool {
+	struct wl_list link;
+	struct sweets_tablet *tablet;
+	struct wlr_tablet_tool *wlr_tool;
+	struct wlr_tablet_v2_tablet_tool *tool_v2;
+	double x;
+	double y;
+	bool positioned;
+
+	struct wl_listener set_cursor;
+	struct wl_listener destroy;
+};
+
+struct sweets_tablet_pad {
+	struct wl_list link;
+	struct sweets_seat *seat;
+	struct sweets_tablet *tablet;
+	struct wlr_input_device *device;
+	struct wlr_tablet_pad *pad;
+	struct wlr_tablet_v2_tablet_pad *pad_v2;
+	struct wlr_surface *surface;
+
+	struct wl_listener attach;
+	struct wl_listener button;
+	struct wl_listener ring;
+	struct wl_listener strip;
+	struct wl_listener surface_destroy;
 	struct wl_listener destroy;
 };
 
@@ -132,6 +172,26 @@ void sweets_touch_destroy(struct sweets_touch *touch);
 void sweets_tablet_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_tablet_destroy(struct sweets_tablet *tablet);
+struct sweets_tablet_tool *sweets_tablet_tool_get(
+	struct sweets_tablet *tablet, struct wlr_tablet_tool *wlr_tool);
+void sweets_tablet_tools_destroy(struct sweets_tablet *tablet);
+bool sweets_tablet_tool_motion(struct sweets_tablet_tool *tool,
+	struct wlr_surface *surface, double sx, double sy,
+	struct sweets_view *view);
+bool sweets_tablet_tool_v2_active(struct sweets_tablet_tool *tool);
+void sweets_tablet_tool_proximity_out(struct sweets_tablet_tool *tool);
+void sweets_tablet_tool_notify_axes(struct sweets_tablet_tool *tool,
+	const struct wlr_tablet_tool_axis_event *event);
+void sweets_tablet_tool_notify_tip(struct sweets_tablet_tool *tool, bool down);
+void sweets_tablet_tool_notify_button(
+	struct sweets_tablet_tool *tool, uint32_t button, bool pressed);
+void sweets_tablet_pad_create(
+	struct sweets_seat *seat, struct wlr_input_device *device);
+void sweets_tablet_pad_destroy(struct sweets_tablet_pad *pad);
+void sweets_tablet_pads_attach_tablet(struct sweets_tablet *tablet);
+void sweets_tablet_pads_detach_tablet(struct sweets_tablet *tablet);
+void sweets_tablet_pads_set_surface(
+	struct sweets_tablet *tablet, struct wlr_surface *surface);
 void sweets_switch_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_switch_destroy(struct sweets_switch *input_switch);

@@ -99,6 +99,8 @@ executable(
 		'src/input/shortcuts_inhibit.c',
 		'src/input/switch.c',
 		'src/input/tablet.c',
+		'src/input/tablet_pad.c',
+		'src/input/tablet_tool.c',
 		'src/input/touch.c',
 		'src/input/virtual_keyboard.c',
 		'src/input/virtual_pointer.c',

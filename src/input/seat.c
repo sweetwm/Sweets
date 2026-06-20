@@ -128,6 +128,9 @@ static void seat_handle_new_input(struct wl_listener *listener, void *data) {
 	case WLR_INPUT_DEVICE_TABLET:
 		sweets_tablet_create(seat, device);
 		break;
+	case WLR_INPUT_DEVICE_TABLET_PAD:
+		sweets_tablet_pad_create(seat, device);
+		break;
 	case WLR_INPUT_DEVICE_SWITCH:
 		sweets_switch_create(seat, device);
 		break;
@@ -151,6 +154,7 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	wl_list_init(&seat->touches);
 	wl_list_init(&seat->touch_points);
 	wl_list_init(&seat->tablets);
+	wl_list_init(&seat->tablet_pads);
 	wl_list_init(&seat->switches);
 	wl_list_init(&seat->shortcuts_inhibitors);
 	wl_list_init(&seat->pointer_constraints);
@@ -224,6 +228,11 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	struct sweets_tablet *tablet, *tablet_tmp;
 	wl_list_for_each_safe (tablet, tablet_tmp, &seat->tablets, link) {
 		sweets_tablet_destroy(tablet);
+	}
+	struct sweets_tablet_pad *tablet_pad, *tablet_pad_tmp;
+	wl_list_for_each_safe (
+		tablet_pad, tablet_pad_tmp, &seat->tablet_pads, link) {
+		sweets_tablet_pad_destroy(tablet_pad);
 	}
 	struct sweets_switch *input_switch, *switch_tmp;
 	wl_list_for_each_safe (

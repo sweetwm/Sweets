@@ -11,6 +11,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
@@ -122,6 +123,12 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 	if (!sweets_selection_init(compositor)) {
+		return false;
+	}
+	compositor->tablet_manager =
+		wlr_tablet_v2_create(compositor->wl_display);
+	if (compositor->tablet_manager == NULL) {
+		wlr_log(WLR_ERROR, "failed to create tablet-v2 manager");
 		return false;
 	}
 

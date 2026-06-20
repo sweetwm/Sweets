@@ -33,6 +33,8 @@ const char *sweets_ipc_input_kind_name(enum sweets_ipc_input_kind kind) {
 		return "touch";
 	case SWEETS_IPC_INPUT_TABLET:
 		return "tablet";
+	case SWEETS_IPC_INPUT_TABLET_PAD:
+		return "tablet_pad";
 	case SWEETS_IPC_INPUT_SWITCH:
 		return "switch";
 	}
@@ -81,6 +83,15 @@ enum sweets_ipc_input_match_status sweets_ipc_find_input(
 		if (contains_casefold(tablet->device->name, substring)) {
 			match->kind = SWEETS_IPC_INPUT_TABLET;
 			match->device = tablet->device;
+			matches++;
+		}
+	}
+
+	struct sweets_tablet_pad *tablet_pad;
+	wl_list_for_each (tablet_pad, &compositor->seat->tablet_pads, link) {
+		if (contains_casefold(tablet_pad->device->name, substring)) {
+			match->kind = SWEETS_IPC_INPUT_TABLET_PAD;
+			match->device = tablet_pad->device;
 			matches++;
 		}
 	}
