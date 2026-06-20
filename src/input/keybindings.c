@@ -27,7 +27,8 @@ static void focus_and_follow(
 		return;
 	}
 	// Restore the pointer to where it last sat on this view, else center
-	if (view->cursor_saved) {
+	if (compositor->config->pointer_follow_focus_restore &&
+		view->cursor_saved) {
 		sweets_cursor_warp_to_view_offset(compositor->seat, view,
 			view->cursor_dx, view->cursor_dy);
 	} else {

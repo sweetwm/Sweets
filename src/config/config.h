@@ -165,6 +165,8 @@ struct sweets_config {
 	char *cursor_theme; // owned xcursor theme name, NULL = backend default
 
 	bool pointer_follow_focus;
+	bool pointer_follow_focus_restore; // restore last pointer spot vs
+					   // center
 	bool pointer_follow_workspace;
 	bool pointer_follow_new_window;
 	bool pointer_hide_when_following;

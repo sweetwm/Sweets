@@ -87,6 +87,7 @@ sweets.cursor({
 -- warp until the next real pointer movement/button/scroll.
 sweets.pointer({
     follow_focus = true,         -- follow the focused window
+    follow_focus_restore = true, -- restore the last pointer spot (false = center)
     follow_workspace = true,     -- follow the workspace the cursor is on
     follow_new_window = true,    -- follow new windows as they are opened
     hide_when_following = false, -- keep the cursor visible after following

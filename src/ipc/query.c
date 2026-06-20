@@ -144,6 +144,8 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 	print_color(out, "border_unfocused", c->border_unfocused);
 	fprintf(out, "pointer_follow_focus %s\n",
 		bool_str(c->pointer_follow_focus));
+	fprintf(out, "pointer_follow_focus_restore %s\n",
+		bool_str(c->pointer_follow_focus_restore));
 	fprintf(out, "pointer_follow_workspace %s\n",
 		bool_str(c->pointer_follow_workspace));
 	fprintf(out, "pointer_follow_new_window %s\n",

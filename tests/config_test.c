@@ -83,6 +83,7 @@ static void test_separate_config_sections(void) {
 		"sweets.keyboard({ numlock = false, repeat_rate = 50, "
 		"repeat_delay = 250 })\n"
 		"sweets.pointer({ follow_focus = false, "
+		"follow_focus_restore = false, "
 		"follow_workspace = true, follow_new_window = false, "
 		"hide_when_following = true })\n"
 		"sweets.input({ tap = true, tap_drag = false, "
@@ -116,6 +117,7 @@ static void test_separate_config_sections(void) {
 	assert(config->keyboard_repeat_rate == 50);
 	assert(config->keyboard_repeat_delay == 250);
 	assert(!config->pointer_follow_focus);
+	assert(!config->pointer_follow_focus_restore);
 	assert(config->pointer_follow_workspace);
 	assert(!config->pointer_follow_new_window);
 	assert(config->pointer_hide_when_following);
@@ -277,6 +279,7 @@ static void test_workspace_mode(void) {
 	assert(!defaults->workspace_move_follow);
 	assert(defaults->focus_cross_monitor);
 	assert(defaults->move_cross_monitor);
+	assert(defaults->pointer_follow_focus_restore);
 	sweets_config_destroy(defaults);
 
 	struct sweets_config *shared =

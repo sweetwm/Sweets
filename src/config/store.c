@@ -46,6 +46,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->cursor_size = SWEETS_DEFAULT_CURSOR_SIZE;
 	config->cursor_theme = NULL;
 	config->pointer_follow_focus = true;
+	config->pointer_follow_focus_restore = true;
 	config->pointer_follow_workspace = true;
 	config->pointer_follow_new_window = true;
 	config->pointer_hide_when_following = false;

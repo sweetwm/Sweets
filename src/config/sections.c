@@ -361,6 +361,7 @@ int sweets_lua_pointer(lua_State *lua) {
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {
 		"follow_focus",
+		"follow_focus_restore",
 		"follow_workspace",
 		"follow_new_window",
 		"hide_when_following",
@@ -371,6 +372,9 @@ int sweets_lua_pointer(lua_State *lua) {
 	bool value;
 	if (get_optional_boolean(lua, 1, "follow_focus", &value)) {
 		config->pointer_follow_focus = value;
+	}
+	if (get_optional_boolean(lua, 1, "follow_focus_restore", &value)) {
+		config->pointer_follow_focus_restore = value;
 	}
 	if (get_optional_boolean(lua, 1, "follow_workspace", &value)) {
 		config->pointer_follow_workspace = value;
