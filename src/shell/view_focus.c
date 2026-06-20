@@ -44,6 +44,17 @@ void sweets_view_focus(struct sweets_view *view) {
 			app_id != NULL ? app_id : "(none)", ws);
 	}
 	struct sweets_view *prev_view = sweets_view_focused(compositor);
+	// Remember where the pointer sat on the view we are leaving
+	if (prev_view != NULL && prev_view != view) {
+		double dx;
+		double dy;
+		if (sweets_cursor_view_offset(
+			    compositor->seat, prev_view, &dx, &dy)) {
+			prev_view->cursor_dx = dx;
+			prev_view->cursor_dy = dy;
+			prev_view->cursor_saved = true;
+		}
+	}
 	if (prev != NULL) {
 		// Deactivate the previously focused toplevel
 		struct wlr_xdg_toplevel *prev_toplevel =

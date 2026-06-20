@@ -45,6 +45,12 @@ struct sweets_view {
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 
+	// Pointer position to restore on refocus, relative to the view's box
+	// origin
+	bool cursor_saved;
+	double cursor_dx;
+	double cursor_dy;
+
 	bool revealed; // scene node shown (after first paint covering the slot)
 	bool close_requested;
 	bool transaction_waiting;

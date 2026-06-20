@@ -23,7 +23,14 @@
 
 static void focus_and_follow(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
-	if (compositor->config->pointer_follow_focus) {
+	if (view == NULL || !compositor->config->pointer_follow_focus) {
+		return;
+	}
+	// Restore the pointer to where it last sat on this view, else center
+	if (view->cursor_saved) {
+		sweets_cursor_warp_to_view_offset(compositor->seat, view,
+			view->cursor_dx, view->cursor_dy);
+	} else {
 		sweets_cursor_warp_to_view_center(compositor->seat, view);
 	}
 }
