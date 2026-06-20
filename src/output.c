@@ -12,6 +12,7 @@
 #include "compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"
+#include "diagnostics/output_commit.h"
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
@@ -131,14 +132,38 @@ static struct wlr_output_layout_output *place_output(
 		compositor->output_layout, wlr_output);
 }
 
+static void log_commit_report(struct sweets_output *output,
+	const struct sweets_output_commit_report *report) {
+	double duration_ms = (double)report->duration_us / 1000.0;
+	if (report->recovered) {
+		sweets_log_warn(
+			"output %s scene commit recovered after %llu failures "
+			"across %llu frames in %.3f ms",
+			output->wlr_output->name,
+			(unsigned long long)report->failure_count,
+			(unsigned long long)report->frame_count, duration_ms);
+		return;
+	}
+
+	sweets_log_warn("output %s scene commits: %llu failures across %llu "
+			"frames in %.3f ms",
+		output->wlr_output->name,
+		(unsigned long long)report->failure_count,
+		(unsigned long long)report->frame_count, duration_ms);
+}
+
 static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
 	struct wlr_scene_output *scene_output = output->scene_output;
 
-	wlr_scene_output_commit(scene_output, NULL);
-
 	struct timespec now;
+	bool committed = wlr_scene_output_commit(scene_output, NULL);
 	clock_gettime(CLOCK_MONOTONIC, &now);
+	struct sweets_output_commit_report report;
+	if (sweets_output_commit_record(
+		    &output->commit_diagnostics, committed, &now, &report)) {
+		log_commit_report(output, &report);
+	}
 	wlr_scene_output_send_frame_done(scene_output, &now);
 	sweets_trace_reveal("output=%s frame-done", output->wlr_output->name);
 

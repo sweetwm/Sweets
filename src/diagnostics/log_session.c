@@ -67,6 +67,14 @@ static bool append_decimal(const char **cursor, const char *end, size_t count) {
 	return true;
 }
 
+static bool consume_char(const char **cursor, const char *end, char expected) {
+	if (*cursor == end || **cursor != expected) {
+		return false;
+	}
+	(*cursor)++;
+	return true;
+}
+
 // Only Sweets-created regular session files are eligible for deletion
 static bool is_session_log_name(const char *name) {
 	static const char prefix[] = "sweets-";
@@ -81,11 +89,13 @@ static bool is_session_log_name(const char *name) {
 
 	const char *cursor = name + sizeof(prefix) - 1;
 	const char *end = name + name_len - suffix_len;
-	if (!append_decimal(&cursor, end, 8) || cursor == end ||
-		*cursor++ != 'T' || !append_decimal(&cursor, end, 6) ||
-		cursor == end || *cursor++ != '.' ||
-		!append_decimal(&cursor, end, 9) || cursor == end ||
-		*cursor++ != 'Z' || cursor == end || *cursor++ != '-') {
+	if (!append_decimal(&cursor, end, 8) ||
+		!consume_char(&cursor, end, 'T') ||
+		!append_decimal(&cursor, end, 6) ||
+		!consume_char(&cursor, end, '.') ||
+		!append_decimal(&cursor, end, 9) ||
+		!consume_char(&cursor, end, 'Z') ||
+		!consume_char(&cursor, end, '-')) {
 		return false;
 	}
 

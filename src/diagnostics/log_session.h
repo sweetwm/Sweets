@@ -3,9 +3,10 @@
 
 #include <limits.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #define SWEETS_LOG_SESSION_COUNT 10U
-#define SWEETS_LOG_SESSION_MAX_BYTES (20U * 1024U * 1024U)
+#define SWEETS_LOG_SESSION_MAX_BYTES ((size_t)20 * 1024U * 1024U)
 
 struct sweets_log_session {
 	int fd;

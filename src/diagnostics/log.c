@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -20,6 +21,21 @@ static size_t g_log_bytes;
 static bool g_log_size_limited;
 static bool g_log_limit_reported;
 
+#define SWEETS_DRM_EBUSY_LOG_LIMITS 8U
+#define SWEETS_DRM_EBUSY_LOG_INTERVAL_MS 1000L
+
+struct drm_ebusy_log_limit {
+	char connector[32];
+	struct timespec started_at;
+	uint64_t suppressed;
+};
+
+static struct drm_ebusy_log_limit
+	g_drm_ebusy_log_limits[SWEETS_DRM_EBUSY_LOG_LIMITS];
+static bool g_suppress_next_drm_atomic_flags;
+
+static void emit(const char *level, const char *msg);
+
 static const char *importance_str(enum wlr_log_importance importance) {
 	switch (importance) {
 	case WLR_ERROR:
@@ -31,6 +47,86 @@ static const char *importance_str(enum wlr_log_importance importance) {
 	default:
 		return "?";
 	}
+}
+
+static bool parse_drm_ebusy_connector(
+	const char *message, char *connector, size_t connector_len) {
+	static const char prefix[] = "connector ";
+	static const char suffix[] =
+		": Atomic commit failed: Device or resource busy";
+	const char *start = strstr(message, prefix);
+	if (start == NULL) {
+		return false;
+	}
+	start += sizeof(prefix) - 1;
+	const char *end = strstr(start, suffix);
+	if (end == NULL || end == start ||
+		(size_t)(end - start) >= connector_len) {
+		return false;
+	}
+
+	memcpy(connector, start, (size_t)(end - start));
+	connector[end - start] = '\0';
+	return true;
+}
+
+static bool is_drm_atomic_flags(const char *message) {
+	return strstr(message, "(Atomic commit flags:") != NULL;
+}
+
+static long elapsed_ms(
+	const struct timespec *start, const struct timespec *end) {
+	return (end->tv_sec - start->tv_sec) * 1000L +
+	       (end->tv_nsec - start->tv_nsec) / 1000000L;
+}
+
+// Keep the first DRM EBUSY error and periodically summarize repeats
+static bool should_emit_drm_ebusy(const char *message) {
+	char connector[sizeof(g_drm_ebusy_log_limits[0].connector)];
+	if (!parse_drm_ebusy_connector(message, connector, sizeof(connector))) {
+		return true;
+	}
+
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	struct drm_ebusy_log_limit *entry = NULL;
+	for (size_t index = 0; index < SWEETS_DRM_EBUSY_LOG_LIMITS; index++) {
+		struct drm_ebusy_log_limit *candidate =
+			&g_drm_ebusy_log_limits[index];
+		if (strcmp(candidate->connector, connector) == 0) {
+			entry = candidate;
+			break;
+		}
+		if (entry == NULL && candidate->connector[0] == '\0') {
+			entry = candidate;
+		}
+	}
+	if (entry == NULL) {
+		return true;
+	}
+	if (entry->connector[0] == '\0') {
+		snprintf(entry->connector, sizeof(entry->connector), "%s",
+			connector);
+		entry->started_at = now;
+		return true;
+	}
+	if (elapsed_ms(&entry->started_at, &now) <
+		SWEETS_DRM_EBUSY_LOG_INTERVAL_MS) {
+		entry->suppressed++;
+		return false;
+	}
+
+	if (entry->suppressed > 0) {
+		char summary[192];
+		snprintf(summary, sizeof(summary),
+			"suppressed %" PRIu64
+			" repeated DRM atomic-commit EBUSY errors for %s",
+			entry->suppressed, entry->connector);
+		emit("WARN", summary);
+	}
+	entry->started_at = now;
+	entry->suppressed = 0;
+	return true;
 }
 
 static void write_log_file(const char *line, size_t length) {
@@ -92,6 +188,17 @@ static void log_callback(
 	enum wlr_log_importance importance, const char *fmt, va_list args) {
 	char msg[2048];
 	vsnprintf(msg, sizeof(msg), fmt, args);
+	if (importance == WLR_ERROR) {
+		g_suppress_next_drm_atomic_flags = !should_emit_drm_ebusy(msg);
+		if (g_suppress_next_drm_atomic_flags) {
+			return;
+		}
+	} else if (importance == WLR_DEBUG &&
+		   g_suppress_next_drm_atomic_flags &&
+		   is_drm_atomic_flags(msg)) {
+		g_suppress_next_drm_atomic_flags = false;
+		return;
+	}
 	emit(importance_str(importance), msg);
 }
 

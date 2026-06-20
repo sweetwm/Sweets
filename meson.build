@@ -156,6 +156,7 @@ executable(
 		'src/ipc/socket_path.c',
 		'src/diagnostics/crash.c',
 		'src/diagnostics/log.c',
+		'src/diagnostics/output_commit.c',
 		'src/diagnostics/log_session.c',
 		'src/diagnostics/trace.c',
 	) + sweets_protocol_headers,
@@ -256,3 +257,13 @@ test_log_session = executable(
 	include_directories: sweets_src_inc,
 )
 test('log_session', test_log_session)
+
+test_output_commit = executable(
+	'test_output_commit',
+	files(
+		'tests/output_commit_test.c',
+		'src/diagnostics/output_commit.c',
+	),
+	include_directories: sweets_src_inc,
+)
+test('output_commit', test_output_commit)

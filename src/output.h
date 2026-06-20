@@ -2,9 +2,11 @@
 #define SWEETS_OUTPUT_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 
+#include "diagnostics/output_commit.h"
 #include "workspace/workspace.h"
 
 struct sweets_compositor;
@@ -25,6 +27,7 @@ struct sweets_output {
 
 	struct wl_list layer_surfaces; // sweets_layer_surface.link
 	struct wlr_box usable_area;    // full box minus exclusive layer zones
+	struct sweets_output_commit_diagnostics commit_diagnostics;
 
 	struct wl_listener frame;
 	struct wl_listener request_state;
