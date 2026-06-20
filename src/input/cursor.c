@@ -281,13 +281,9 @@ void sweets_cursor_warp_to_output_center(
 	hide_after_follow(seat);
 }
 
-void sweets_cursor_warp_to_view_center(
-	struct sweets_seat *seat, struct sweets_view *view) {
-	if (seat == NULL || seat->cursor == NULL || view == NULL ||
-		view->workspace == NULL) {
-		return;
-	}
-
+// Effective on-screen box of a view including borders, honoring pending
+// geometry
+static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	int x = view->scene_tree->node.x;
 	int y = view->scene_tree->node.y;
 	int width;
@@ -314,12 +310,76 @@ void sweets_cursor_warp_to_view_center(
 		}
 	}
 	if (width <= 0 || height <= 0) {
+		return false;
+	}
+	box->x = x;
+	box->y = y;
+	box->width = width;
+	box->height = height;
+	return true;
+}
+
+void sweets_cursor_warp_to_view_center(
+	struct sweets_seat *seat, struct sweets_view *view) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL ||
+		view->workspace == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	if (!view_effective_box(view, &box)) {
 		sweets_cursor_warp_to_output_center(
 			seat, view->workspace->output);
 		return;
 	}
-	if (!wlr_cursor_warp(
-		    seat->cursor, NULL, x + width / 2.0, y + height / 2.0)) {
+	if (!wlr_cursor_warp(seat->cursor, NULL, box.x + box.width / 2.0,
+		    box.y + box.height / 2.0)) {
+		return;
+	}
+	process_cursor_motion(seat, 0, false);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+	hide_after_follow(seat);
+}
+
+bool sweets_cursor_view_offset(struct sweets_seat *seat,
+	struct sweets_view *view, double *dx, double *dy) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL) {
+		return false;
+	}
+	struct wlr_box box;
+	if (!view_effective_box(view, &box)) {
+		return false;
+	}
+	double rx = seat->cursor->x - box.x;
+	double ry = seat->cursor->y - box.y;
+	// Only meaningful when the pointer is actually over the view
+	if (rx < 0 || ry < 0 || rx >= box.width || ry >= box.height) {
+		return false;
+	}
+	*dx = rx;
+	*dy = ry;
+	return true;
+}
+
+void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
+	struct sweets_view *view, double dx, double dy) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL ||
+		view->workspace == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	if (!view_effective_box(view, &box)) {
+		sweets_cursor_warp_to_output_center(
+			seat, view->workspace->output);
+		return;
+	}
+	// Clamp into the view in case it changed size while hidden
+	double x = box.x + dx;
+	double y = box.y + dy;
+	double max_x = box.x + box.width - 1;
+	double max_y = box.y + box.height - 1;
+	x = x < box.x ? box.x : (x > max_x ? max_x : x);
+	y = y < box.y ? box.y : (y > max_y ? max_y : y);
+	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
 	process_cursor_motion(seat, 0, false);

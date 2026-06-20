@@ -1,6 +1,7 @@
 #ifndef SWEETS_WORKSPACE_H
 #define SWEETS_WORKSPACE_H
 
+#include <stdbool.h>
 #include <wayland-server-core.h>
 
 // Workspaces 1..10, bound to MOD+1..9 and MOD+0
@@ -16,6 +17,11 @@ struct sweets_workspace {
 	struct wlr_ext_workspace_handle_v1 *ext_workspace;
 	int index;
 	struct wl_list views; // sweets_view.link
+	// Pointer position to restore on return, relative to the focused view
+	// origin
+	bool cursor_saved;
+	double cursor_dx;
+	double cursor_dy;
 };
 
 // Initialize an output's workspaces (all empty) and make the first one active

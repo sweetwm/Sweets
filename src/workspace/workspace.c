@@ -109,6 +109,7 @@ void sweets_workspace_init(struct sweets_output *output) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		output->workspaces[i].output = output;
 		output->workspaces[i].index = i;
+		output->workspaces[i].cursor_saved = false;
 		wl_list_init(&output->workspaces[i].views);
 	}
 	int owned = first_owned_workspace(output);

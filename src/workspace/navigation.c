@@ -13,13 +13,34 @@
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
 
-// Warp the pointer onto the workspace's MRU view, then move keyboard focus
+// Remember the pointer's offset within the focused view before leaving it
+static void save_cursor(struct sweets_compositor *compositor) {
+	struct sweets_view *focused = sweets_view_focused(compositor);
+	if (focused == NULL || focused->workspace == NULL) {
+		return;
+	}
+	struct sweets_workspace *workspace = focused->workspace;
+	double dx;
+	double dy;
+	workspace->cursor_saved =
+		sweets_cursor_view_offset(compositor->seat, focused, &dx, &dy);
+	if (workspace->cursor_saved) {
+		workspace->cursor_dx = dx;
+		workspace->cursor_dy = dy;
+	}
+}
+
+// Restore the saved pointer position, else center on the MRU view, then focus
 static void focus_switched(struct sweets_compositor *compositor,
 	struct sweets_output *output, int index) {
 	struct sweets_workspace *workspace = &output->workspaces[index];
 	struct sweets_view *target = sweets_view_workspace_mru(workspace, NULL);
 	if (compositor->config->pointer_follow_workspace) {
-		if (target != NULL) {
+		if (target != NULL && workspace->cursor_saved) {
+			sweets_cursor_warp_to_view_offset(compositor->seat,
+				target, workspace->cursor_dx,
+				workspace->cursor_dy);
+		} else if (target != NULL) {
 			sweets_cursor_warp_to_view_center(
 				compositor->seat, target);
 		} else {
@@ -78,6 +99,7 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 	}
 	sweets_trace_focus("workspace_switch output=%s index=%d active=%d",
 		output->wlr_output->name, index, output->active_workspace);
+	save_cursor(compositor);
 	if (compositor->config->workspace_mode == SWEETS_WORKSPACE_SHARED) {
 		switch_shared(compositor, output, index);
 	} else {

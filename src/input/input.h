@@ -160,6 +160,12 @@ void sweets_cursor_warp_to_view_center(
 	struct sweets_seat *seat, struct sweets_view *view);
 void sweets_cursor_warp_to_view_visible_center(
 	struct sweets_seat *seat, struct sweets_view *view);
+// Capture the pointer offset within a view; false if the pointer is off it
+bool sweets_cursor_view_offset(struct sweets_seat *seat,
+	struct sweets_view *view, double *dx, double *dy);
+// Restore the pointer to a saved offset within a view, clamped to its box
+void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
+	struct sweets_view *view, double dx, double dy);
 
 // Adopt a new keyboard device, implemented in input/keyboard.c
 void sweets_keyboard_create(
