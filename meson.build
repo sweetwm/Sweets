@@ -156,6 +156,7 @@ executable(
 		'src/ipc/socket_path.c',
 		'src/diagnostics/crash.c',
 		'src/diagnostics/log.c',
+		'src/diagnostics/log_session.c',
 		'src/diagnostics/trace.c',
 	) + sweets_protocol_headers,
 	include_directories: sweets_src_inc,
@@ -245,3 +246,13 @@ test_gaps = executable(
 	include_directories: sweets_src_inc,
 )
 test('gaps', test_gaps)
+
+test_log_session = executable(
+	'test_log_session',
+	files(
+		'tests/log_session_test.c',
+		'src/diagnostics/log_session.c',
+	),
+	include_directories: sweets_src_inc,
+)
+test('log_session', test_log_session)

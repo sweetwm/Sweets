@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -11,9 +12,13 @@
 #include <wlr/util/log.h>
 
 #include "diagnostics/log.h"
+#include "diagnostics/log_session.h"
 
 static int g_log_fd = -1;
 static enum wlr_log_importance g_level = WLR_INFO;
+static size_t g_log_bytes;
+static bool g_log_size_limited;
+static bool g_log_limit_reported;
 
 static const char *importance_str(enum wlr_log_importance importance) {
 	switch (importance) {
@@ -28,6 +33,35 @@ static const char *importance_str(enum wlr_log_importance importance) {
 	}
 }
 
+static void write_log_file(const char *line, size_t length) {
+	if (g_log_fd < 0 || g_log_limit_reported) {
+		return;
+	}
+	if (g_log_size_limited &&
+		length > SWEETS_LOG_SESSION_MAX_BYTES - g_log_bytes) {
+		fprintf(stderr, "sweets: session log reached its 20 MiB limit; "
+				"continuing on stderr only\n");
+		g_log_limit_reported = true;
+		return;
+	}
+
+	size_t total = 0;
+	while (total < length) {
+		ssize_t written = write(g_log_fd, line + total, length - total);
+		if (written > 0) {
+			total += (size_t)written;
+			continue;
+		}
+		if (written < 0 && errno == EINTR) {
+			continue;
+		}
+		break;
+	}
+	if (g_log_size_limited) {
+		g_log_bytes += total;
+	}
+}
+
 // Single sink: timestamp + level + message, to stderr and the log file
 static void emit(const char *level, const char *msg) {
 	struct timespec ts;
@@ -38,10 +72,18 @@ static void emit(const char *level, const char *msg) {
 	strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &tm);
 	long ms = ts.tv_nsec / 1000000;
 
-	fprintf(stderr, "%s.%03ld [%s] %s\n", stamp, ms, level, msg);
-	if (g_log_fd >= 0) {
-		dprintf(g_log_fd, "%s.%03ld [%s] %s\n", stamp, ms, level, msg);
+	char line[2176];
+	int length = snprintf(line, sizeof(line), "%s.%03ld [%s] %s\n", stamp,
+		ms, level, msg);
+	if (length < 0) {
+		return;
 	}
+	size_t line_len = (size_t)length;
+	if (line_len >= sizeof(line)) {
+		line_len = sizeof(line) - 1;
+	}
+	fwrite(line, 1, line_len, stderr);
+	write_log_file(line, line_len);
 }
 
 // wlroots already filtered by level; fmt carries the wlr_log "[file:line]"
@@ -66,7 +108,7 @@ void sweets_log_warn_impl(const char *fmt, ...) {
 	emit("WARN", msg);
 }
 
-// Best-effort `mkdir -p` of the parent directories of `path`
+// Best-effort `mkdir -p` of the parent directories of a custom log path
 static void make_parent_dirs(const char *path) {
 	char tmp[PATH_MAX];
 	if (strlen(path) >= sizeof(tmp)) {
@@ -82,31 +124,45 @@ static void make_parent_dirs(const char *path) {
 	}
 }
 
-static bool default_log_path(char *buf, size_t len) {
+static bool default_state_dir(char *buf, size_t len) {
 	const char *state = getenv("XDG_STATE_HOME");
 	if (state != NULL && state[0] != '\0') {
-		snprintf(buf, len, "%s/sweets/sweets.log", state);
-		return true;
+		return snprintf(buf, len, "%s", state) < (int)len;
 	}
 	const char *home = getenv("HOME");
 	if (home != NULL && home[0] != '\0') {
-		snprintf(buf, len, "%s/.local/state/sweets/sweets.log", home);
-		return true;
+		return snprintf(buf, len, "%s/.local/state", home) < (int)len;
 	}
 	return false;
 }
 
 void sweets_log_init(enum wlr_log_importance level, const char *path) {
 	g_level = level;
-	char buf[PATH_MAX];
-	if (path == NULL && default_log_path(buf, sizeof(buf))) {
-		path = buf;
-	}
-
-	if (path != NULL) {
+	if (path == NULL) {
+		char state_dir[PATH_MAX];
+		struct sweets_log_session session;
+		if (default_state_dir(state_dir, sizeof(state_dir)) &&
+			sweets_log_session_open(state_dir, &session)) {
+			g_log_fd = session.fd;
+			g_log_size_limited = true;
+			path = session.path;
+			if (!session.latest_updated) {
+				fprintf(stderr, "sweets: could not update "
+						"sweets.log alias\n");
+			}
+			if (!session.cleanup_complete) {
+				fprintf(stderr, "sweets: could not fully prune "
+						"old session logs\n");
+			}
+		} else {
+			fprintf(stderr,
+				"sweets: cannot open default session log\n");
+		}
+	} else {
 		make_parent_dirs(path);
-		g_log_fd = open(
-			path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+		g_log_fd = open(path,
+			O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW,
+			0600);
 		if (g_log_fd < 0) {
 			fprintf(stderr, "sweets: cannot open log file %s\n",
 				path);
@@ -128,4 +184,7 @@ void sweets_log_finish(void) {
 		close(g_log_fd);
 		g_log_fd = -1;
 	}
+	g_log_bytes = 0;
+	g_log_size_limited = false;
+	g_log_limit_reported = false;
 }
