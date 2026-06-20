@@ -15,8 +15,10 @@
 #include "input/ime.h"
 #include "input/input.h"
 #include "output.h"
+#include "scene/border.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view.h"
+#include "workspace/workspace.h"
 
 struct sweets_session_lock_output {
 	struct wl_list link; // sweets_session_lock.outputs
@@ -210,6 +212,21 @@ static void lock_handle_new_surface(struct wl_listener *listener, void *data) {
 	lock_output_reconfigure(lock_output);
 }
 
+// Restore focus to the window that held it before locking (workspace MRU)
+static void refocus_after_unlock(struct sweets_compositor *compositor) {
+	struct sweets_output *output = sweets_output_current(compositor);
+	if (output != NULL) {
+		struct sweets_workspace *ws =
+			&output->workspaces[output->active_workspace];
+		struct sweets_view *mru = sweets_view_workspace_mru(ws, NULL);
+		if (mru != NULL) {
+			sweets_view_focus(mru);
+			return;
+		}
+	}
+	sweets_view_focus_active(compositor);
+}
+
 static void lock_handle_unlock(struct wl_listener *listener, void *data) {
 	struct sweets_session_lock *lock =
 		wl_container_of(listener, lock, lock_unlock);
@@ -220,7 +237,7 @@ static void lock_handle_unlock(struct wl_listener *listener, void *data) {
 	lock->focused = NULL;
 	wlr_scene_node_set_enabled(
 		&lock->compositor->session_lock_tree->node, false);
-	sweets_view_focus_active(lock->compositor);
+	refocus_after_unlock(lock->compositor);
 }
 
 static void lock_handle_destroy(struct wl_listener *listener, void *data) {
@@ -279,6 +296,11 @@ static void deactivate_focused_view(struct sweets_compositor *compositor) {
 	struct sweets_view *view = sweets_view_focused(compositor);
 	if (view != NULL) {
 		wlr_xdg_toplevel_set_activated(view->xdg_toplevel, false);
+		// Drop the focused border now; on unlock keyboard focus is gone
+		// so sweets_view_focus has no prev view left to unhighlight
+		if (view->revealed) {
+			sweets_border_set_focused(view, false);
+		}
 		sweets_foreign_toplevel_update_state(view);
 	}
 	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);

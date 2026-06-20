@@ -186,7 +186,14 @@ bool sweets_view_request_activate(struct sweets_view *view) {
 	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
 		return false;
 	}
-	sweets_workspace_switch(view->compositor, output, (int)index);
+	// Only switch when the view is hidden; switching re-runs pointer-follow
+	// and would warp the cursor to the view center for an already-visible
+	// window (Electron apps activate the window the pointer is already on)
+	if (index != output->active_workspace) {
+		sweets_workspace_switch(view->compositor, output, (int)index);
+	} else {
+		sweets_output_activate(view->compositor, output);
+	}
 	sweets_view_focus(view);
 	return true;
 }
