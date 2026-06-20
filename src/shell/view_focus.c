@@ -5,6 +5,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 
 #include "compositor.h"
+#include "diagnostics/trace.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "output.h"
@@ -31,6 +32,16 @@ void sweets_view_focus(struct sweets_view *view) {
 	struct wlr_surface *prev = seat->keyboard_state.focused_surface;
 	if (prev == surface) {
 		return;
+	}
+	if (sweets_trace_focus_enabled()) {
+		const char *app_id = view->xdg_toplevel->app_id;
+		ptrdiff_t ws =
+			view->workspace != NULL
+				? view->workspace -
+					  view->workspace->output->workspaces
+				: -1;
+		sweets_trace_focus("view_focus app=%s workspace=%td",
+			app_id != NULL ? app_id : "(none)", ws);
 	}
 	struct sweets_view *prev_view = sweets_view_focused(compositor);
 	if (prev != NULL) {

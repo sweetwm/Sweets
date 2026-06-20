@@ -112,6 +112,10 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
 		if (workspace == active && focus_target != NULL) {
+			sweets_trace_focus("unmap refocus app=%s",
+				view->xdg_toplevel->app_id != NULL
+					? view->xdg_toplevel->app_id
+					: "(none)");
 			sweets_view_focus(focus_target);
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(

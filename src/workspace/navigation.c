@@ -1,7 +1,9 @@
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 
 #include "compositor.h"
 #include "config/config.h"
+#include "diagnostics/trace.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
@@ -74,6 +76,8 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 	if (output == NULL || index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
 		return;
 	}
+	sweets_trace_focus("workspace_switch output=%s index=%d active=%d",
+		output->wlr_output->name, index, output->active_workspace);
 	if (compositor->config->workspace_mode == SWEETS_WORKSPACE_SHARED) {
 		switch_shared(compositor, output, index);
 	} else {

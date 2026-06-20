@@ -6,6 +6,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "diagnostics/trace.h"
 #include "output.h"
 #include "shell/display_mode.h"
 #include "shell/view.h"
@@ -14,6 +15,9 @@ static void foreign_handle_request_activate(
 	struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, foreign_request_activate);
+	sweets_trace_focus("foreign_toplevel request_activate app=%s",
+		view->xdg_toplevel->app_id != NULL ? view->xdg_toplevel->app_id
+						   : "(none)");
 	sweets_view_request_activate(view);
 }
 

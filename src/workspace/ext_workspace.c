@@ -7,6 +7,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "diagnostics/trace.h"
 #include "output.h"
 #include "session/lock.h"
 #include "workspace/workspace.h"
@@ -36,6 +37,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 		struct sweets_workspace *workspace =
 			request->activate.workspace->data;
 		if (workspace != NULL) {
+			sweets_trace_focus(
+				"ext_workspace activate output=%s index=%d",
+				workspace->output->wlr_output->name,
+				workspace->index);
 			sweets_workspace_switch(compositor, workspace->output,
 				workspace->index);
 		}

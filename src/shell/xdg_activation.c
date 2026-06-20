@@ -6,6 +6,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
+#include "diagnostics/trace.h"
 #include "session/lock.h"
 #include "shell/view.h"
 
@@ -23,6 +24,9 @@ static void activation_handle_request(
 	if (view == NULL || !view->xdg_toplevel->base->surface->mapped) {
 		return;
 	}
+	sweets_trace_focus("xdg_activation request app=%s",
+		view->xdg_toplevel->app_id != NULL ? view->xdg_toplevel->app_id
+						   : "(none)");
 	sweets_view_request_activate(view);
 }
 

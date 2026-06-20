@@ -281,13 +281,14 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
 		int first_owned = first_owned_workspace(output);
-		bool active_pinned =
-			sweets_config_workspace_monitor(compositor->config,
-				output->active_workspace) != NULL;
-		if (first_owned >= 0 && !output_owns_workspace(output,
-						output->active_workspace)) {
+
+		struct sweets_output *active_owner = sweets_ws_owner_output(
+			compositor, output->active_workspace);
+		bool active_owned_by_other =
+			active_owner != NULL && active_owner != output;
+		if (first_owned >= 0 && active_owned_by_other) {
 			sweets_ws_show(compositor, output, first_owned);
-		} else if (first_owned < 0 && active_pinned) {
+		} else if (first_owned < 0 && active_owned_by_other) {
 			sweets_ws_show(compositor, output,
 				first_unowned_workspace(compositor));
 		}
@@ -297,10 +298,14 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 	}
 	sweets_layout_arrange(compositor);
 
-	struct sweets_output *current = sweets_output_current(compositor);
-	if (current != NULL) {
-		sweets_ws_focus(compositor,
-			&current->workspaces[current->active_workspace]);
+	if (sweets_view_focused(compositor) == NULL) {
+		struct sweets_output *current =
+			sweets_output_current(compositor);
+		if (current != NULL) {
+			sweets_ws_focus(compositor,
+				&current->workspaces[current
+						->active_workspace]);
+		}
 	}
 }
 
