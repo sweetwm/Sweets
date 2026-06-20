@@ -66,8 +66,11 @@ static void view_handle_map(struct wl_listener *listener, void *data) {
 		if (!sweets_session_lock_active(view->compositor)) {
 			sweets_view_focus(view);
 		}
+		// Skip the warp for the first window on an empty workspace
 		if (!sweets_session_lock_active(view->compositor) &&
-			view->compositor->config->pointer_follow_new_window) {
+			view->compositor->config->pointer_follow_new_window &&
+			view->workspace != NULL &&
+			wl_list_length(&view->workspace->views) > 1) {
 			sweets_cursor_warp_to_view_center(
 				view->compositor->seat, view);
 		}
@@ -142,8 +145,11 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		if (!sweets_session_lock_active(view->compositor)) {
 			sweets_view_focus(view);
 		}
+		// Skip the warp for the first window on an empty workspace
 		if (!sweets_session_lock_active(view->compositor) &&
-			view->compositor->config->pointer_follow_new_window) {
+			view->compositor->config->pointer_follow_new_window &&
+			view->workspace != NULL &&
+			wl_list_length(&view->workspace->views) > 1) {
 			sweets_cursor_warp_to_view_center(
 				view->compositor->seat, view);
 		}
