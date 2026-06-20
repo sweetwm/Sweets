@@ -29,6 +29,7 @@
 #include "ipc/ipc.h"
 #include "output.h"
 #include "output_gamma.h"
+#include "output_management.h"
 #include "output_power.h"
 #include "scene/background.h"
 #include "session/idle.h"
@@ -132,6 +133,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	// xdg-output: lets bars enumerate output geometry
 	wlr_xdg_output_manager_v1_create(
 		compositor->wl_display, compositor->output_layout);
+	if (!sweets_output_management_init(compositor)) {
+		return false;
+	}
 
 	compositor->scene = wlr_scene_create();
 	compositor->scene_layout = wlr_scene_attach_output_layout(
@@ -279,6 +283,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_virtual_keyboard_finish(compositor);
 	sweets_virtual_pointer_finish(compositor);
 	sweets_ime_finish(compositor);
+	sweets_output_management_finish(compositor);
 	sweets_output_power_finish(compositor);
 	sweets_output_gamma_finish(compositor);
 	sweets_session_lock_finish(compositor->session_lock);

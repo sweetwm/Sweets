@@ -41,6 +41,8 @@ void sweets_output_apply_config(struct sweets_compositor *compositor);
 bool sweets_output_reconfigure(
 	struct sweets_compositor *compositor, struct sweets_output *output);
 
+void sweets_output_refresh_layout(struct sweets_compositor *compositor);
+
 struct sweets_output *sweets_output_from_wlr(
 	struct sweets_compositor *compositor, struct wlr_output *wlr_output);
 

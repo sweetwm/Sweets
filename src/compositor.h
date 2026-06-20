@@ -26,6 +26,7 @@ struct wlr_pointer_constraints_v1;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
 struct wlr_output_power_manager_v1;
+struct wlr_output_manager_v1;
 struct wlr_relative_pointer_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
@@ -123,6 +124,9 @@ struct sweets_compositor {
 		*ext_image_copy_capture_manager;
 
 	struct wlr_output_power_manager_v1 *output_power_manager;
+	struct wlr_output_manager_v1 *output_manager;
+	struct wl_listener output_manager_apply;
+	struct wl_listener output_manager_test;
 	struct wl_listener output_power_set_mode;
 	struct wl_listener output_power_destroy;
 

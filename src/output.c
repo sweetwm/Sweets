@@ -15,6 +15,7 @@
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
+#include "output_management.h"
 #include "scene/background.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
@@ -158,7 +159,9 @@ static void output_handle_request_state(
 	struct sweets_output *output =
 		wl_container_of(listener, output, request_state);
 	const struct wlr_output_event_request_state *event = data;
-	wlr_output_commit_state(output->wlr_output, event->state);
+	if (wlr_output_commit_state(output->wlr_output, event->state)) {
+		sweets_output_management_publish(output->compositor);
+	}
 }
 
 // Move this output's views to another output, or detach them if it was the last
@@ -229,6 +232,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	free(output);
 	sweets_background_update(compositor);
 	sweets_layout_arrange(compositor);
+	sweets_output_management_publish(compositor);
 }
 
 static void server_handle_new_output(struct wl_listener *listener, void *data) {
@@ -300,6 +304,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	}
 
 	wlr_log(WLR_INFO, "new output %s", wlr_output->name);
+	sweets_output_management_publish(compositor);
 }
 
 void sweets_output_init(struct sweets_compositor *compositor) {
@@ -309,11 +314,9 @@ void sweets_output_init(struct sweets_compositor *compositor) {
 		&compositor->new_output);
 }
 
-void sweets_output_apply_config(struct sweets_compositor *compositor) {
+void sweets_output_refresh_layout(struct sweets_compositor *compositor) {
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
-		commit_configured_state(compositor, output->wlr_output);
-		place_output(compositor, output->wlr_output);
 		sweets_session_lock_reconfigure_output(compositor, output);
 		sweets_layer_arrange(output);
 	}
@@ -321,15 +324,23 @@ void sweets_output_apply_config(struct sweets_compositor *compositor) {
 	sweets_layout_arrange(compositor);
 }
 
+void sweets_output_apply_config(struct sweets_compositor *compositor) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		commit_configured_state(compositor, output->wlr_output);
+		place_output(compositor, output->wlr_output);
+	}
+	sweets_output_refresh_layout(compositor);
+	sweets_output_management_publish(compositor);
+}
+
 bool sweets_output_reconfigure(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
 	bool committed =
 		commit_configured_state(compositor, output->wlr_output);
 	place_output(compositor, output->wlr_output);
-	sweets_session_lock_reconfigure_output(compositor, output);
-	sweets_layer_arrange(output);
-	sweets_background_update(compositor);
-	sweets_layout_arrange(compositor);
+	sweets_output_refresh_layout(compositor);
+	sweets_output_management_publish(compositor);
 	return committed;
 }
 

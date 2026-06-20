@@ -83,6 +83,7 @@ executable(
 		'src/compositor.c',
 		'src/output.c',
 		'src/output_power.c',
+		'src/output_management.c',
 		'src/output_gamma.c',
 		'src/input/seat.c',
 		'src/input/cursor.c',
