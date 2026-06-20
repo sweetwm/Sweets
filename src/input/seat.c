@@ -21,6 +21,9 @@ void sweets_seat_update_capabilities(struct sweets_seat *seat) {
 	if (!wl_list_empty(&seat->keyboards)) {
 		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
 	}
+	if (!wl_list_empty(&seat->touches)) {
+		caps |= WL_SEAT_CAPABILITY_TOUCH;
+	}
 	// Always advertise pointer capability
 	caps |= WL_SEAT_CAPABILITY_POINTER;
 	wlr_seat_set_capabilities(seat->wlr_seat, caps);
@@ -119,8 +122,17 @@ static void seat_handle_new_input(struct wl_listener *listener, void *data) {
 	case WLR_INPUT_DEVICE_POINTER:
 		pointer_create(seat, device);
 		break;
+	case WLR_INPUT_DEVICE_TOUCH:
+		sweets_touch_create(seat, device);
+		break;
+	case WLR_INPUT_DEVICE_TABLET:
+		sweets_tablet_create(seat, device);
+		break;
+	case WLR_INPUT_DEVICE_SWITCH:
+		sweets_switch_create(seat, device);
+		break;
 	default:
-		// TODO: touch, tablet, switch devices
+		// TODO: tablet pad devices
 		break;
 	}
 
@@ -136,6 +148,10 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	seat->compositor = compositor;
 	wl_list_init(&seat->keyboards);
 	wl_list_init(&seat->pointers);
+	wl_list_init(&seat->touches);
+	wl_list_init(&seat->touch_points);
+	wl_list_init(&seat->tablets);
+	wl_list_init(&seat->switches);
 	wl_list_init(&seat->shortcuts_inhibitors);
 	wl_list_init(&seat->pointer_constraints);
 
@@ -200,6 +216,19 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	struct sweets_pointer *pointer, *pointer_tmp;
 	wl_list_for_each_safe (pointer, pointer_tmp, &seat->pointers, link) {
 		pointer_destroy(pointer);
+	}
+	struct sweets_touch *touch, *touch_tmp;
+	wl_list_for_each_safe (touch, touch_tmp, &seat->touches, link) {
+		sweets_touch_destroy(touch);
+	}
+	struct sweets_tablet *tablet, *tablet_tmp;
+	wl_list_for_each_safe (tablet, tablet_tmp, &seat->tablets, link) {
+		sweets_tablet_destroy(tablet);
+	}
+	struct sweets_switch *input_switch, *switch_tmp;
+	wl_list_for_each_safe (
+		input_switch, switch_tmp, &seat->switches, link) {
+		sweets_switch_destroy(input_switch);
 	}
 
 	wl_list_remove(&seat->new_input.link);

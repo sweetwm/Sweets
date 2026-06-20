@@ -122,6 +122,13 @@ sweets.pointer({
 --     accel_speed = -0.25,
 -- })
 
+-- Optional switch bindings. These run a shell command when libinput reports a
+-- hardware switch transition. Nothing happens unless you opt in. Selectors:
+--   lid:closed | lid:open | tablet_mode:on/off | keypad_slide:on/off
+-- sweets.bindswitch("lid:closed", "veila")
+-- sweets.bindswitch("lid:closed", "sweetsctl output all power off")
+-- sweets.bindswitch("lid:open", "sweetsctl output all power on")
+
 -- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.
 -- Omit this section to use backend-preferred modes and automatic placement.
 -- sweets.monitor("DP-4", {

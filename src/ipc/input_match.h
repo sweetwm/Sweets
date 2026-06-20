@@ -7,6 +7,9 @@ struct wlr_input_device;
 enum sweets_ipc_input_kind {
 	SWEETS_IPC_INPUT_KEYBOARD,
 	SWEETS_IPC_INPUT_POINTER,
+	SWEETS_IPC_INPUT_TOUCH,
+	SWEETS_IPC_INPUT_TABLET,
+	SWEETS_IPC_INPUT_SWITCH,
 };
 
 enum sweets_ipc_input_match_status {

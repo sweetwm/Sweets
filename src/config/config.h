@@ -98,6 +98,18 @@ struct sweets_input_rule {
 	struct sweets_input_config settings;
 };
 
+enum sweets_switch_type {
+	SWEETS_SWITCH_LID,
+	SWEETS_SWITCH_TABLET_MODE,
+	SWEETS_SWITCH_KEYPAD_SLIDE,
+};
+
+struct sweets_switch_binding {
+	enum sweets_switch_type type;
+	bool enabled;
+	char *command; // owned shell command
+};
+
 struct sweets_monitor_config {
 	char *name; // owned output name, for example "DP-4"
 
@@ -160,6 +172,9 @@ struct sweets_config {
 	struct sweets_input_rule *input_rules;
 	size_t input_rule_count;
 	size_t input_rule_capacity;
+	struct sweets_switch_binding *switch_bindings;
+	size_t switch_binding_count;
+	size_t switch_binding_capacity;
 
 	bool focus_cross_monitor; // directional focus crosses into the next
 				  // monitor when no in-workspace target exists
@@ -206,6 +221,8 @@ bool sweets_config_user_path(char *buf, size_t len);
 // Add or replace a binding, taking ownership of spawn_command
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);
+bool sweets_config_add_switch_binding(
+	struct sweets_config *config, struct sweets_switch_binding binding);
 
 bool sweets_config_add_monitor(
 	struct sweets_config *config, struct sweets_monitor_config monitor);

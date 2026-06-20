@@ -182,6 +182,24 @@ static void test_input_rules(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_switch_bindings(void) {
+	struct sweets_config *config = load_source(
+		"sweets.bindswitch('lid:closed', 'veila')\n"
+		"sweets.bindswitch('lid:open', 'sweetsctl output all power "
+		"on')\n"
+		"sweets.bindswitch('tablet_mode:on', 'notify-send tablet')\n");
+	assert(config != NULL);
+	assert(config->switch_binding_count == 3);
+	assert(config->switch_bindings[0].type == SWEETS_SWITCH_LID);
+	assert(config->switch_bindings[0].enabled);
+	assert(strcmp(config->switch_bindings[0].command, "veila") == 0);
+	assert(config->switch_bindings[1].type == SWEETS_SWITCH_LID);
+	assert(!config->switch_bindings[1].enabled);
+	assert(config->switch_bindings[2].type == SWEETS_SWITCH_TABLET_MODE);
+	assert(config->switch_bindings[2].enabled);
+	sweets_config_destroy(config);
+}
+
 static void test_monitor_config(void) {
 	struct sweets_config *config = load_source("sweets.monitor('DP-4', {\n"
 						   "  position = { 0, 10 },\n"
@@ -404,6 +422,13 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.input('name:', { tap = true })\n") == NULL);
 	assert(load_source("sweets.input('mouse')\n") == NULL);
 	assert(load_source("sweets.input(4, { tap = true })\n") == NULL);
+	assert(load_source("sweets.bindswitch('lid', 'veila')\n") == NULL);
+	assert(load_source("sweets.bindswitch('lid:sideways', 'veila')\n") ==
+		NULL);
+	assert(load_source("sweets.bindswitch('invalid:on', 'veila')\n") ==
+		NULL);
+	assert(load_source("sweets.bindswitch(42, 'veila')\n") == NULL);
+	assert(load_source("sweets.bindswitch('lid:closed', 42)\n") == NULL);
 	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);
@@ -466,6 +491,7 @@ static void test_reorder_ratio_bounds(void) {
 int main(void) {
 	test_separate_config_sections();
 	test_input_rules();
+	test_switch_bindings();
 	test_defaults();
 	test_reorder_ratio_bounds();
 	test_monitor_config();

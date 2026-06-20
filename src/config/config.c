@@ -116,6 +116,38 @@ static int l_bind(lua_State *lua) {
 	return 0;
 }
 
+// sweets.bindswitch("lid:closed", "veila")
+static int l_bindswitch(lua_State *lua) {
+	struct config_loader *loader = upvalue_loader(lua);
+	if (lua_type(lua, 1) != LUA_TSTRING) {
+		return luaL_error(lua, "switch selector must be a string");
+	}
+	if (lua_type(lua, 2) != LUA_TSTRING) {
+		return luaL_error(lua, "switch command must be a string");
+	}
+	const char *spec = lua_tostring(lua, 1);
+	struct sweets_switch_binding binding = {
+		.command = strdup(lua_tostring(lua, 2)),
+	};
+	if (binding.command == NULL) {
+		return luaL_error(lua, "out of memory adding switch binding");
+	}
+	if (!sweets_switch_binding_parse(
+		    spec, &binding.type, &binding.enabled)) {
+		free(binding.command);
+		return luaL_error(lua,
+			"invalid switch binding '%s' (use lid:closed, "
+			"lid:open, "
+			"tablet_mode:on/off, or keypad_slide:on/off)",
+			spec);
+	}
+	if (!sweets_config_add_switch_binding(loader->config, binding)) {
+		free(binding.command);
+		return luaL_error(lua, "out of memory adding switch binding");
+	}
+	return 0;
+}
+
 static bool finalize_bindings(struct config_loader *loader) {
 	struct sweets_config *config = loader->config;
 	for (size_t i = 0; i < loader->binding_count; i++) {
@@ -162,6 +194,9 @@ static void register_api(lua_State *lua, struct config_loader *loader) {
 	lua_pushlightuserdata(lua, loader);
 	lua_pushcclosure(lua, l_bind, 1);
 	lua_setfield(lua, -2, "bind");
+	lua_pushlightuserdata(lua, loader);
+	lua_pushcclosure(lua, l_bindswitch, 1);
+	lua_setfield(lua, -2, "bindswitch");
 	lua_setglobal(lua, "sweets");
 }
 

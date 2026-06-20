@@ -136,3 +136,44 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	}
 	return SWEETS_ACTION_NONE;
 }
+
+bool sweets_switch_binding_parse(const char *spec,
+	enum sweets_switch_type *type_out, bool *enabled_out) {
+	if (spec == NULL || type_out == NULL || enabled_out == NULL) {
+		return false;
+	}
+	const char *separator = strchr(spec, ':');
+	if (separator == NULL || separator == spec || separator[1] == '\0' ||
+		strchr(separator + 1, ':') != NULL) {
+		return false;
+	}
+
+	size_t type_len = (size_t)(separator - spec);
+	if (type_len == strlen("lid") &&
+		strncasecmp(spec, "lid", type_len) == 0) {
+		*type_out = SWEETS_SWITCH_LID;
+	} else if (type_len == strlen("tablet_mode") &&
+		   strncasecmp(spec, "tablet_mode", type_len) == 0) {
+		*type_out = SWEETS_SWITCH_TABLET_MODE;
+	} else if (type_len == strlen("keypad_slide") &&
+		   strncasecmp(spec, "keypad_slide", type_len) == 0) {
+		*type_out = SWEETS_SWITCH_KEYPAD_SLIDE;
+	} else {
+		return false;
+	}
+
+	const char *state = separator + 1;
+	if (strcasecmp(state, "on") == 0 ||
+		(*type_out == SWEETS_SWITCH_LID &&
+			strcasecmp(state, "closed") == 0)) {
+		*enabled_out = true;
+		return true;
+	}
+	if (strcasecmp(state, "off") == 0 ||
+		(*type_out == SWEETS_SWITCH_LID &&
+			strcasecmp(state, "open") == 0)) {
+		*enabled_out = false;
+		return true;
+	}
+	return false;
+}

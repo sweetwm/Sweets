@@ -24,7 +24,19 @@ static bool contains_casefold(const char *haystack, const char *needle) {
 }
 
 const char *sweets_ipc_input_kind_name(enum sweets_ipc_input_kind kind) {
-	return kind == SWEETS_IPC_INPUT_KEYBOARD ? "keyboard" : "pointer";
+	switch (kind) {
+	case SWEETS_IPC_INPUT_KEYBOARD:
+		return "keyboard";
+	case SWEETS_IPC_INPUT_POINTER:
+		return "pointer";
+	case SWEETS_IPC_INPUT_TOUCH:
+		return "touch";
+	case SWEETS_IPC_INPUT_TABLET:
+		return "tablet";
+	case SWEETS_IPC_INPUT_SWITCH:
+		return "switch";
+	}
+	return "unknown";
 }
 
 enum sweets_ipc_input_match_status sweets_ipc_find_input(
@@ -51,6 +63,33 @@ enum sweets_ipc_input_match_status sweets_ipc_find_input(
 		if (contains_casefold(pointer->device->name, substring)) {
 			match->kind = SWEETS_IPC_INPUT_POINTER;
 			match->device = pointer->device;
+			matches++;
+		}
+	}
+
+	struct sweets_touch *touch;
+	wl_list_for_each (touch, &compositor->seat->touches, link) {
+		if (contains_casefold(touch->device->name, substring)) {
+			match->kind = SWEETS_IPC_INPUT_TOUCH;
+			match->device = touch->device;
+			matches++;
+		}
+	}
+
+	struct sweets_tablet *tablet;
+	wl_list_for_each (tablet, &compositor->seat->tablets, link) {
+		if (contains_casefold(tablet->device->name, substring)) {
+			match->kind = SWEETS_IPC_INPUT_TABLET;
+			match->device = tablet->device;
+			matches++;
+		}
+	}
+
+	struct sweets_switch *input_switch;
+	wl_list_for_each (input_switch, &compositor->seat->switches, link) {
+		if (contains_casefold(input_switch->device->name, substring)) {
+			match->kind = SWEETS_IPC_INPUT_SWITCH;
+			match->device = input_switch->device;
 			matches++;
 		}
 	}

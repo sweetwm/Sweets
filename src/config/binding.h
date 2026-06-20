@@ -21,4 +21,8 @@ bool sweets_binding_parse(const char *spec, uint32_t mod_key,
 // Map an action name to its enum, or SWEETS_ACTION_NONE if unknown
 enum sweets_action sweets_action_from_name(const char *name);
 
+// Parse a switch spec like "lid:closed" or "tablet_mode:on"
+bool sweets_switch_binding_parse(
+	const char *spec, enum sweets_switch_type *type_out, bool *enabled_out);
+
 #endif

@@ -24,6 +24,10 @@ struct sweets_seat {
 
 	struct wl_list keyboards;	     // sweets_keyboard.link
 	struct wl_list pointers;	     // sweets_pointer.link
+	struct wl_list touches;		     // sweets_touch.link
+	struct wl_list touch_points;	     // sweets_touch_point.link
+	struct wl_list tablets;		     // sweets_tablet.link
+	struct wl_list switches;	     // sweets_switch.link
 	struct wl_list shortcuts_inhibitors; // sweets_shortcuts_inhibitor.link
 	struct wl_list pointer_constraints;  // sweets_pointer_constraint.link
 	struct wlr_pointer_constraint_v1 *active_pointer_constraint;
@@ -63,6 +67,40 @@ struct sweets_pointer {
 	struct wl_listener destroy;
 };
 
+struct sweets_touch {
+	struct wl_list link;
+	struct sweets_seat *seat;
+	struct wlr_input_device *device;
+
+	struct wl_listener down;
+	struct wl_listener up;
+	struct wl_listener motion;
+	struct wl_listener cancel;
+	struct wl_listener frame;
+	struct wl_listener destroy;
+};
+
+struct sweets_tablet {
+	struct wl_list link;
+	struct sweets_seat *seat;
+	struct wlr_input_device *device;
+
+	struct wl_listener axis;
+	struct wl_listener proximity;
+	struct wl_listener tip;
+	struct wl_listener button;
+	struct wl_listener destroy;
+};
+
+struct sweets_switch {
+	struct wl_list link;
+	struct sweets_seat *seat;
+	struct wlr_input_device *device;
+
+	struct wl_listener toggle;
+	struct wl_listener destroy;
+};
+
 // Create the seat: wlr_seat, cursor, xcursor theme, and the new_input listener
 struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor);
 
@@ -87,6 +125,16 @@ void sweets_cursor_warp_to_view_visible_center(
 void sweets_keyboard_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);
+
+void sweets_touch_create(
+	struct sweets_seat *seat, struct wlr_input_device *device);
+void sweets_touch_destroy(struct sweets_touch *touch);
+void sweets_tablet_create(
+	struct sweets_seat *seat, struct wlr_input_device *device);
+void sweets_tablet_destroy(struct sweets_tablet *tablet);
+void sweets_switch_create(
+	struct sweets_seat *seat, struct wlr_input_device *device);
+void sweets_switch_destroy(struct sweets_switch *input_switch);
 
 void sweets_keyboard_apply_config(struct sweets_compositor *compositor);
 
