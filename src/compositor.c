@@ -32,6 +32,7 @@
 #include "output_gamma.h"
 #include "output_management.h"
 #include "output_power.h"
+#include "process/startup.h"
 #include "scene/background.h"
 #include "session/idle.h"
 #include "session/lock.h"
@@ -267,6 +268,7 @@ bool sweets_compositor_start(struct sweets_compositor *compositor) {
 
 	// IPC is optional: a failure here must not stop the compositor
 	compositor->ipc = sweets_ipc_create(compositor);
+	sweets_startup_run(compositor->config);
 	return true;
 }
 

@@ -71,6 +71,11 @@ static void env_finish(struct sweets_env *env) {
 	env->value = NULL;
 }
 
+static void startup_command_finish(struct sweets_startup_command *command) {
+	free(command->command);
+	command->command = NULL;
+}
+
 static void input_rule_finish(struct sweets_input_rule *rule) {
 	free(rule->name);
 	rule->name = NULL;
@@ -125,6 +130,9 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->env_count; i++) {
 		env_finish(&config->envs[i]);
 	}
+	for (size_t i = 0; i < config->startup_command_count; i++) {
+		startup_command_finish(&config->startup_commands[i]);
+	}
 	for (size_t i = 0; i < config->input_rule_count; i++) {
 		input_rule_finish(&config->input_rules[i]);
 	}
@@ -136,9 +144,28 @@ void sweets_config_destroy(struct sweets_config *config) {
 	free(config->monitors);
 	free(config->workspaces);
 	free(config->envs);
+	free(config->startup_commands);
 	free(config->input_rules);
 	free(config->switch_bindings);
 	free(config);
+}
+
+bool sweets_config_add_startup_command(
+	struct sweets_config *config, struct sweets_startup_command command) {
+	if (config->startup_command_count == config->startup_command_capacity) {
+		size_t capacity = config->startup_command_capacity
+					  ? config->startup_command_capacity * 2
+					  : 4;
+		struct sweets_startup_command *grown = realloc(
+			config->startup_commands, capacity * sizeof(*grown));
+		if (grown == NULL) {
+			return false;
+		}
+		config->startup_commands = grown;
+		config->startup_command_capacity = capacity;
+	}
+	config->startup_commands[config->startup_command_count++] = command;
+	return true;
 }
 
 bool sweets_config_add_switch_binding(

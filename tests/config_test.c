@@ -272,6 +272,19 @@ static void test_env_config(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_exec_once_config(void) {
+	struct sweets_config *config =
+		load_source("sweets.exec_once('waybar')\n"
+			    "sweets.exec_once('veila')\n"
+			    "sweets.exec_once('awww-daemon')\n");
+	assert(config != NULL);
+	assert(config->startup_command_count == 3);
+	assert(strcmp(config->startup_commands[0].command, "waybar") == 0);
+	assert(strcmp(config->startup_commands[1].command, "veila") == 0);
+	assert(strcmp(config->startup_commands[2].command, "awww-daemon") == 0);
+	sweets_config_destroy(config);
+}
+
 static void test_workspace_mode(void) {
 	struct sweets_config *defaults = load_source("\n");
 	assert(defaults != NULL);
@@ -465,6 +478,8 @@ static void test_rejects_misplaced_and_invalid_fields(void) {
 	assert(load_source("sweets.env('GOOD', true)\n") == NULL);
 	assert(load_source("sweets.env('BAD\\0NAME', '1')\n") == NULL);
 	assert(load_source("sweets.env('GOOD', 'BAD\\0VALUE')\n") == NULL);
+	assert(load_source("sweets.exec_once('')\n") == NULL);
+	assert(load_source("sweets.exec_once(42)\n") == NULL);
 }
 
 static void test_defaults(void) {
@@ -500,6 +515,7 @@ int main(void) {
 	test_monitor_config();
 	test_workspace_config();
 	test_env_config();
+	test_exec_once_config();
 	test_workspace_mode();
 	test_bindings_replace_existing_keys();
 	test_explicit_config_uses_emergency_bindings_when_empty();

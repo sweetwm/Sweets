@@ -130,6 +130,13 @@ sweets.pointer({
 -- sweets.bindswitch("lid:closed", "sweetsctl output all power off")
 -- sweets.bindswitch("lid:open", "sweetsctl output all power on")
 
+-- Start programs once per Sweets session, after its Wayland and IPC sockets
+-- are ready. These do not run again when you reload sweets.lua. Choose either
+-- an XDG desktop autostart entry or exec_once for each program, not both.
+-- sweets.exec_once("waybar")
+-- sweets.exec_once("veilad")
+-- sweets.exec_once("awww-daemon")
+
 -- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.
 -- Omit this section to use backend-preferred modes and automatic placement.
 -- sweets.monitor("DP-4", {

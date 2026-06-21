@@ -142,6 +142,10 @@ struct sweets_env {
 	char *value; // owned value
 };
 
+struct sweets_startup_command {
+	char *command; // owned shell command
+};
+
 // Typed config consumed outside src/config/
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
@@ -205,6 +209,10 @@ struct sweets_config {
 	struct sweets_env *envs;
 	size_t env_count;
 	size_t env_capacity;
+
+	struct sweets_startup_command *startup_commands;
+	size_t startup_command_count;
+	size_t startup_command_capacity;
 };
 
 // Emergency C defaults used only when no Lua defaults are available
@@ -272,6 +280,10 @@ const struct sweets_env *sweets_config_find_env(
 
 // Apply configured environment entries to this process for future children
 bool sweets_config_apply_env(const struct sweets_config *config);
+
+// Add a command to run once after compositor startup, taking ownership
+bool sweets_config_add_startup_command(
+	struct sweets_config *config, struct sweets_startup_command command);
 
 bool sweets_config_add_input_rule(
 	struct sweets_config *config, struct sweets_input_rule rule);

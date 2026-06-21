@@ -14,5 +14,6 @@ int sweets_lua_input(lua_State *lua);
 int sweets_lua_monitor(lua_State *lua);
 int sweets_lua_workspace(lua_State *lua);
 int sweets_lua_env(lua_State *lua);
+int sweets_lua_exec_once(lua_State *lua);
 
 #endif
