@@ -31,6 +31,7 @@ struct sweets_xwayland_view {
 	struct wl_listener request_configure;
 	struct wl_listener request_activate;
 	struct wl_listener request_fullscreen;
+	struct wl_listener request_maximize;
 	struct wl_listener set_override_redirect;
 
 	// wl_surface events, connected only between associate and dissociate
@@ -153,6 +154,27 @@ static bool xwl_wants_float(struct wlr_xwayland_surface *xs) {
 		       hints->max_height == hints->min_height);
 }
 
+static void xwl_place_floating(struct sweets_xwayland_view *xwl) {
+	struct sweets_view *view = &xwl->base;
+	struct sweets_output *output = view->workspace->output;
+	// Managed views tag their xsurface->data; unmanaged parents stay NULL
+	struct sweets_view *parent = xwl->xsurface->parent != NULL
+					     ? xwl->xsurface->parent->data
+					     : NULL;
+	if (parent == NULL || parent->workspace == NULL) {
+		sweets_layout_center_floating(view, output);
+		return;
+	}
+	struct wlr_box pgeo = sweets_view_geometry(parent);
+	struct wlr_box anchor = {
+		.x = parent->scene_tree->node.x,
+		.y = parent->scene_tree->node.y,
+		.width = pgeo.width,
+		.height = pgeo.height,
+	};
+	sweets_layout_center_floating_on(view, output, anchor);
+}
+
 // --- lifecycle ---
 
 static void xwl_map(struct sweets_xwayland_view *xwl) {
@@ -162,6 +184,12 @@ static void xwl_map(struct sweets_xwayland_view *xwl) {
 		return;
 	}
 	xwl->mapped = true;
+
+	// Capture the client's requested initial state now: once we configure
+	// the window to its tile, wlroots re-derives these flags from its
+	// geometry
+	bool want_fullscreen = xs->fullscreen;
+	bool want_maximized = xs->maximized_horz && xs->maximized_vert;
 
 	view->surface_tree =
 		wlr_scene_subsurface_tree_create(view->scene_tree, xs->surface);
@@ -181,7 +209,7 @@ static void xwl_map(struct sweets_xwayland_view *xwl) {
 	sweets_view_map_common(view);
 
 	if (view->floating && view->workspace != NULL) {
-		sweets_layout_center_floating(view, view->workspace->output);
+		xwl_place_floating(xwl);
 		sweets_border_set_content(view, xs->width, xs->height);
 		int border = view->compositor->config->border_width;
 		wlr_xwayland_surface_configure(xs,
@@ -195,8 +223,11 @@ static void xwl_map(struct sweets_xwayland_view *xwl) {
 	sweets_border_set_focused(
 		view, sweets_view_focused(view->compositor) == view);
 
-	if (xs->fullscreen) {
+	// Honor a window mapped already asking to be fullscreen or maximized
+	if (want_fullscreen) {
 		sweets_view_set_fullscreen(view, true);
+	} else if (want_maximized) {
+		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
 	}
 }
 
@@ -315,6 +346,24 @@ static void handle_request_fullscreen(
 	sweets_view_set_fullscreen(&xwl->base, xwl->xsurface->fullscreen);
 }
 
+static void handle_request_maximize(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, request_maximize);
+	struct sweets_view *view = &xwl->base;
+	// Pre-map requests are honored at map; fullscreen owns the mode
+	// meanwhile
+	if (!xwl->mapped || view->mode == SWEETS_VIEW_FULLSCREEN) {
+		return;
+	}
+	struct wlr_xwayland_surface *xs = xwl->xsurface;
+	bool maximized = xs->maximized_horz && xs->maximized_vert;
+	if (maximized) {
+		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
+	} else if (view->mode == SWEETS_VIEW_MAXIMIZED) {
+		sweets_view_set_mode(view, SWEETS_VIEW_NORMAL);
+	}
+}
+
 static void handle_set_override_redirect(
 	struct wl_listener *listener, void *data) {
 	struct sweets_xwayland_view *xwl =
@@ -355,6 +404,7 @@ static void xwl_destroy(struct sweets_xwayland_view *xwl) {
 	wl_list_remove(&xwl->request_configure.link);
 	wl_list_remove(&xwl->request_activate.link);
 	wl_list_remove(&xwl->request_fullscreen.link);
+	wl_list_remove(&xwl->request_maximize.link);
 	wl_list_remove(&xwl->set_override_redirect.link);
 
 	xwl->xsurface->data = NULL;
@@ -409,6 +459,9 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	xwl->request_fullscreen.notify = handle_request_fullscreen;
 	wl_signal_add(
 		&xsurface->events.request_fullscreen, &xwl->request_fullscreen);
+	xwl->request_maximize.notify = handle_request_maximize;
+	wl_signal_add(
+		&xsurface->events.request_maximize, &xwl->request_maximize);
 	xwl->set_override_redirect.notify = handle_set_override_redirect;
 	wl_signal_add(&xsurface->events.set_override_redirect,
 		&xwl->set_override_redirect);

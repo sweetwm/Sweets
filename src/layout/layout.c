@@ -371,18 +371,39 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	sweets_layout_arrange(view->compositor);
 }
 
-void sweets_layout_center_floating(
-	struct sweets_view *view, struct sweets_output *output) {
+void sweets_layout_center_floating_on(struct sweets_view *view,
+	struct sweets_output *output, struct wlr_box anchor) {
 	struct wlr_box area;
 	wlr_output_layout_get_box(
 		view->compositor->output_layout, output->wlr_output, &area);
 	struct wlr_box geo = sweets_view_geometry(view);
 	int w = geo.width > 0 ? geo.width : area.width / 2;
 	int h = geo.height > 0 ? geo.height : area.height / 2;
-	int x = area.x + (area.width - w) / 2;
-	int y = area.y + (area.height - h) / 2;
+	int x = anchor.x + (anchor.width - w) / 2;
+	int y = anchor.y + (anchor.height - h) / 2;
+	// Keep the view on its output even when the anchor sits near an edge
+	if (x + w > area.x + area.width) {
+		x = area.x + area.width - w;
+	}
+	if (y + h > area.y + area.height) {
+		y = area.y + area.height - h;
+	}
+	if (x < area.x) {
+		x = area.x;
+	}
+	if (y < area.y) {
+		y = area.y;
+	}
 	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
+}
+
+void sweets_layout_center_floating(
+	struct sweets_view *view, struct sweets_output *output) {
+	struct wlr_box area;
+	wlr_output_layout_get_box(
+		view->compositor->output_layout, output->wlr_output, &area);
+	sweets_layout_center_floating_on(view, output, area);
 }
 
 void sweets_view_toggle_floating(struct sweets_view *view) {
