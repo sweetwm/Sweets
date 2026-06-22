@@ -1,7 +1,6 @@
 #include <stdlib.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 
 #include "compositor.h"
@@ -15,7 +14,7 @@
 static void view_center(struct sweets_view *view, int *cx, int *cy) {
 	int w, h;
 	if (view->floating) {
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		struct wlr_box geo = sweets_view_geometry(view);
 		w = geo.width;
 		h = geo.height;
 	} else {

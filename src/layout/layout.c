@@ -1,6 +1,5 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
@@ -377,7 +376,7 @@ void sweets_layout_center_floating(
 	struct wlr_box area;
 	wlr_output_layout_get_box(
 		view->compositor->output_layout, output->wlr_output, &area);
-	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	struct wlr_box geo = sweets_view_geometry(view);
 	int w = geo.width > 0 ? geo.width : area.width / 2;
 	int h = geo.height > 0 ? geo.height : area.height / 2;
 	int x = area.x + (area.width - w) / 2;
@@ -407,10 +406,7 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 
 		// Drop tiled edges so the client can pick its natural size
 		// again
-		if (view->xdg_toplevel->scheduled.tiled != WLR_EDGE_NONE) {
-			wlr_xdg_toplevel_set_tiled(
-				view->xdg_toplevel, WLR_EDGE_NONE);
-		}
+		sweets_view_set_tiled(view, WLR_EDGE_NONE);
 
 		sweets_layout_center_floating(view, view->workspace->output);
 	} else {

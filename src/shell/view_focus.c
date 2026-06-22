@@ -2,7 +2,6 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_xdg_shell.h>
 
 #include "compositor.h"
 #include "diagnostics/trace.h"
@@ -28,13 +27,13 @@ void sweets_view_focus(struct sweets_view *view) {
 		return;
 	}
 	struct wlr_seat *seat = compositor->seat->wlr_seat;
-	struct wlr_surface *surface = view->xdg_toplevel->base->surface;
+	struct wlr_surface *surface = view->surface;
 	struct wlr_surface *prev = seat->keyboard_state.focused_surface;
 	if (prev == surface) {
 		return;
 	}
 	if (sweets_trace_focus_enabled()) {
-		const char *app_id = view->xdg_toplevel->app_id;
+		const char *app_id = sweets_view_app_id(view);
 		ptrdiff_t ws =
 			view->workspace != NULL
 				? view->workspace -
@@ -55,18 +54,14 @@ void sweets_view_focus(struct sweets_view *view) {
 			prev_view->cursor_saved = true;
 		}
 	}
-	if (prev != NULL) {
-		// Deactivate the previously focused toplevel
-		struct wlr_xdg_toplevel *prev_toplevel =
-			wlr_xdg_toplevel_try_from_wlr_surface(prev);
-		if (prev_toplevel != NULL) {
-			wlr_xdg_toplevel_set_activated(prev_toplevel, false);
-		}
+	// Deactivate the previously focused view
+	if (prev_view != NULL && prev_view != view) {
+		sweets_view_set_activated(prev_view, false);
 	}
 
 	// Raise for stacking (floating overlap)
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
-	wlr_xdg_toplevel_set_activated(view->xdg_toplevel, true);
+	sweets_view_set_activated(view, true);
 	view->focus_stamp = ++compositor->focus_clock;
 
 	bool defer_border =
@@ -144,11 +139,6 @@ struct sweets_view *sweets_view_from_surface(
 		return NULL;
 	}
 	struct wlr_surface *root = wlr_surface_get_root_surface(surface);
-	struct wlr_xdg_toplevel *toplevel =
-		wlr_xdg_toplevel_try_from_wlr_surface(root);
-	if (toplevel == NULL) {
-		return NULL;
-	}
 
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
@@ -157,7 +147,7 @@ struct sweets_view *sweets_view_from_surface(
 				&output->workspaces[i];
 			struct sweets_view *view;
 			wl_list_for_each (view, &workspace->views, link) {
-				if (view->xdg_toplevel == toplevel) {
+				if (view->surface == root) {
 					return view;
 				}
 			}
@@ -179,7 +169,7 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 			&output->workspaces[output->active_workspace];
 		struct sweets_view *view;
 		wl_list_for_each (view, &ws->views, link) {
-			if (view->xdg_toplevel->base->surface == focused) {
+			if (view->surface == focused) {
 				return view;
 			}
 		}

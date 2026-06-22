@@ -1,6 +1,5 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
@@ -28,7 +27,7 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	sweets_border_set_content(view, content_w, content_h);
 
 	// Keep oversized client buffers inside their assigned slot
-	struct wlr_box window = view->xdg_toplevel->base->geometry;
+	struct wlr_box window = sweets_view_geometry(view);
 	struct wlr_box clip = {
 		.x = window.x,
 		.y = window.y,
@@ -90,9 +89,7 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	// Tiled edges make cell-based clients fill the configured slot
 	uint32_t tiled =
 		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
-	if (view->xdg_toplevel->scheduled.tiled != tiled) {
-		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
-	}
+	sweets_view_set_tiled(view, tiled);
 	view->staged_dirty = false;
 
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
@@ -115,8 +112,7 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		return;
 	}
 
-	uint32_t serial = wlr_xdg_toplevel_set_size(
-		view->xdg_toplevel, content_w, content_h);
+	uint32_t serial = sweets_view_configure(view, content_w, content_h);
 	sweets_trace_reveal("view=%p configure serial=%u pos=%d,%d size=%dx%d "
 			    "old=%dx%d revealed=%d",
 		(void *)view, serial, geo.x, geo.y, content_w, content_h,

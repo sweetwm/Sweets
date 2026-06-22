@@ -105,6 +105,7 @@ executable(
 		'src/input/virtual_keyboard.c',
 		'src/input/virtual_pointer.c',
 		'src/shell/xdg_shell.c',
+		'src/shell/xdg_view.c',
 		'src/shell/popup.c',
 		'src/shell/view.c',
 		'src/shell/view_focus.c',

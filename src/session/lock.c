@@ -7,7 +7,6 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_session_lock_v1.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
@@ -295,7 +294,7 @@ static bool create_outputs_for_lock(struct sweets_session_lock *lock) {
 static void deactivate_focused_view(struct sweets_compositor *compositor) {
 	struct sweets_view *view = sweets_view_focused(compositor);
 	if (view != NULL) {
-		wlr_xdg_toplevel_set_activated(view->xdg_toplevel, false);
+		sweets_view_set_activated(view, false);
 		// Drop the focused border now; on unlock keyboard focus is gone
 		// so sweets_view_focus has no prev view left to unhighlight
 		if (view->revealed) {

@@ -11,7 +11,6 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 
@@ -289,7 +288,7 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	int width;
 	int height;
 	if (view->floating) {
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		struct wlr_box geo = sweets_view_geometry(view);
 		width = geo.width;
 		height = geo.height;
 	} else {

@@ -1,7 +1,6 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xcursor_manager.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 
 #include "compositor.h"
@@ -17,7 +16,7 @@
 
 // Current outer box of a view in layout coordinates
 static struct wlr_box view_box(struct sweets_view *view) {
-	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	struct wlr_box geo = sweets_view_geometry(view);
 	return (struct wlr_box){
 		.x = view->scene_tree->node.x,
 		.y = view->scene_tree->node.y,
@@ -143,8 +142,7 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			seat->grab.edges, dx, dy, SWEETS_MIN_WINDOW_SIZE);
 		wlr_scene_node_set_position(
 			&view->scene_tree->node, box.x, box.y);
-		wlr_xdg_toplevel_set_size(
-			view->xdg_toplevel, box.width, box.height);
+		sweets_view_configure(view, box.width, box.height);
 	} else if (seat->compositor->resize_workspace != view->workspace) {
 		// Consume until release after lifecycle cancellation
 		return true;

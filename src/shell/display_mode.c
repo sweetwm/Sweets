@@ -1,5 +1,4 @@
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 
 #include "compositor.h"
@@ -19,7 +18,7 @@ void sweets_view_set_mode(
 	enum sweets_view_mode old = view->mode;
 
 	if (old == SWEETS_VIEW_NORMAL && view->floating) {
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		struct wlr_box geo = sweets_view_geometry(view);
 		view->saved_x = view->scene_tree->node.x;
 		view->saved_y = view->scene_tree->node.y;
 		view->saved_w = geo.width;
@@ -28,8 +27,8 @@ void sweets_view_set_mode(
 
 	// Fullscreen owns a protocol bit clients react to
 	if (old == SWEETS_VIEW_FULLSCREEN || mode == SWEETS_VIEW_FULLSCREEN) {
-		wlr_xdg_toplevel_set_fullscreen(
-			view->xdg_toplevel, mode == SWEETS_VIEW_FULLSCREEN);
+		sweets_view_notify_fullscreen(
+			view, mode == SWEETS_VIEW_FULLSCREEN);
 	}
 
 	view->mode = mode;
@@ -54,7 +53,7 @@ void sweets_view_set_mode(
 	// position, a tiled window re-tiles through arrange below
 	if (mode == SWEETS_VIEW_NORMAL && view->floating) {
 		if (view->saved_w > 0 && view->saved_h > 0) {
-			struct wlr_box geo = view->xdg_toplevel->base->geometry;
+			struct wlr_box geo = sweets_view_geometry(view);
 			struct wlr_box clip = {
 				.x = geo.x,
 				.y = geo.y,
@@ -63,8 +62,8 @@ void sweets_view_set_mode(
 			};
 			wlr_scene_subsurface_tree_set_clip(
 				&view->surface_tree->node, &clip);
-			wlr_xdg_toplevel_set_size(view->xdg_toplevel,
-				view->saved_w, view->saved_h);
+			sweets_view_configure(
+				view, view->saved_w, view->saved_h);
 
 			sweets_border_set_content(
 				view, view->saved_w, view->saved_h);
