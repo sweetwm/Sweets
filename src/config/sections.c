@@ -272,7 +272,8 @@ int sweets_lua_gaps(lua_State *lua) {
 int sweets_lua_border(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"width", "focused", "unfocused", NULL};
+	const char *const allowed[] = {
+		"width", "focused", "unfocused", "urgent", NULL};
 	validate_fields(lua, 1, "border", allowed);
 
 	int width;
@@ -292,6 +293,10 @@ int sweets_lua_border(lua_State *lua) {
 	if (unfocused != NULL &&
 		!parse_color(unfocused, config->border_unfocused)) {
 		return luaL_error(lua, "invalid unfocused border color");
+	}
+	const char *urgent = get_optional_string(lua, 1, "urgent");
+	if (urgent != NULL && !parse_color(urgent, config->border_urgent)) {
+		return luaL_error(lua, "invalid urgent border color");
 	}
 	return 0;
 }

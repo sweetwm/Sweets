@@ -1,7 +1,6 @@
 #include <stdlib.h>
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
 #include "compositor.h"
@@ -139,7 +138,7 @@ void sweets_view_close(struct sweets_view *view) {
 		}
 	}
 	view->close_requested = true;
-	wlr_xdg_toplevel_send_close(view->xdg_toplevel);
+	sweets_view_send_close(view);
 }
 
 // Layout changes must land before detached snapshots disappear

@@ -2,7 +2,6 @@
 
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
 #include "compositor.h"
@@ -21,12 +20,12 @@ static void activation_handle_request(
 
 	struct sweets_view *view =
 		sweets_view_from_surface(compositor, event->surface);
-	if (view == NULL || !view->xdg_toplevel->base->surface->mapped) {
+	if (view == NULL || view->surface == NULL || !view->surface->mapped) {
 		return;
 	}
+	const char *app_id = sweets_view_app_id(view);
 	sweets_trace_focus("xdg_activation request app=%s",
-		view->xdg_toplevel->app_id != NULL ? view->xdg_toplevel->app_id
-						   : "(none)");
+		app_id != NULL ? app_id : "(none)");
 	sweets_view_request_activate(view);
 }
 

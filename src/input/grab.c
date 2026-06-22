@@ -1,7 +1,6 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xcursor_manager.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 
 #include "compositor.h"
@@ -10,6 +9,7 @@
 #include "input/input.h"
 #include "layout/layout.h"
 #include "layout/resize.h"
+#include "scene/border.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
 
@@ -17,7 +17,7 @@
 
 // Current outer box of a view in layout coordinates
 static struct wlr_box view_box(struct sweets_view *view) {
-	struct wlr_box geo = view->xdg_toplevel->base->geometry;
+	struct wlr_box geo = sweets_view_geometry(view);
 	return (struct wlr_box){
 		.x = view->scene_tree->node.x,
 		.y = view->scene_tree->node.y,
@@ -67,7 +67,7 @@ void sweets_grab_begin_move(
 	seat->grab.edges = WLR_EDGE_NONE;
 
 	// Move anchor: by default recenter the window under the cursor on grab
-	int border = seat->compositor->config->border_width;
+	int border = sweets_border_width(view);
 	if (seat->compositor->config->drag_center_cursor && !view->floating) {
 		seat->grab.move_offset_x = -(box.width + 2 * border) / 2.0;
 		seat->grab.move_offset_y = -(box.height + 2 * border) / 2.0;
@@ -143,8 +143,13 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			seat->grab.edges, dx, dy, SWEETS_MIN_WINDOW_SIZE);
 		wlr_scene_node_set_position(
 			&view->scene_tree->node, box.x, box.y);
-		wlr_xdg_toplevel_set_size(
-			view->xdg_toplevel, box.width, box.height);
+		// xwayland needs the content origin; xdg ignores x/y
+		int border = sweets_border_width(view);
+		sweets_view_configure(
+			view, (struct wlr_box){.x = box.x + border,
+				      .y = box.y + border,
+				      .width = box.width,
+				      .height = box.height});
 	} else if (seat->compositor->resize_workspace != view->workspace) {
 		// Consume until release after lifecycle cancellation
 		return true;

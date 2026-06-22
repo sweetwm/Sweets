@@ -11,7 +11,6 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 
@@ -21,6 +20,7 @@
 #include "input/input.h"
 #include "input/pointer_constraints.h"
 #include "output.h"
+#include "scene/border.h"
 #include "session/idle.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -69,6 +69,10 @@ static bool keyboard_layer_focused(struct sweets_seat *seat) {
 static void focus_follows_mouse(
 	struct sweets_seat *seat, struct sweets_view *view) {
 	if (view == NULL || keyboard_layer_focused(seat)) {
+		return;
+	}
+	// Hovering a window that does not want focus must not steal it
+	if (!sweets_view_accepts_auto_focus(view)) {
 		return;
 	}
 	sweets_view_focus(view);
@@ -260,6 +264,14 @@ static void cursor_handle_frame(struct wl_listener *listener, void *data) {
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 }
 
+void sweets_cursor_refresh_focus(struct sweets_seat *seat) {
+	if (seat == NULL || seat->cursor == NULL) {
+		return;
+	}
+	process_cursor_motion(seat, 0, false);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+}
+
 void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output) {
 	if (seat == NULL || seat->cursor == NULL || output == NULL) {
@@ -289,11 +301,11 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	int width;
 	int height;
 	if (view->floating) {
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		struct wlr_box geo = sweets_view_geometry(view);
 		width = geo.width;
 		height = geo.height;
 	} else {
-		int border = view->compositor->config->border_width;
+		int border = sweets_border_width(view);
 		if (view->pending_dirty) {
 			x = view->pending_x;
 			y = view->pending_y;

@@ -34,6 +34,11 @@ static struct drm_ebusy_log_limit
 	g_drm_ebusy_log_limits[SWEETS_DRM_EBUSY_LOG_LIMITS];
 static bool g_suppress_next_drm_atomic_flags;
 
+#define SWEETS_XCB_BADWINDOW_INTERVAL_MS 1000L
+static struct timespec g_xcb_badwindow_started;
+static uint64_t g_xcb_badwindow_suppressed;
+static bool g_xcb_badwindow_seen;
+
 static void emit(const char *level, const char *msg);
 
 static const char *importance_str(enum wlr_log_importance importance) {
@@ -129,6 +134,40 @@ static bool should_emit_drm_ebusy(const char *message) {
 	return true;
 }
 
+// A BadWindow xcb error from XWayland's window manager racing client teardown
+static bool is_benign_xcb_error(const char *message) {
+	return strstr(message, "xcb error:") != NULL &&
+	       strstr(message, "code Window") != NULL;
+}
+
+// Keep the first benign xcb error per second and summarize the rest
+static bool should_emit_xcb_badwindow(void) {
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (!g_xcb_badwindow_seen) {
+		g_xcb_badwindow_seen = true;
+		g_xcb_badwindow_started = now;
+		g_xcb_badwindow_suppressed = 0;
+		return true;
+	}
+	if (elapsed_ms(&g_xcb_badwindow_started, &now) <
+		SWEETS_XCB_BADWINDOW_INTERVAL_MS) {
+		g_xcb_badwindow_suppressed++;
+		return false;
+	}
+	if (g_xcb_badwindow_suppressed > 0) {
+		char summary[160];
+		snprintf(summary, sizeof(summary),
+			"suppressed %" PRIu64
+			" more benign XWayland xcb BadWindow errors",
+			g_xcb_badwindow_suppressed);
+		emit("WARN", summary);
+	}
+	g_xcb_badwindow_started = now;
+	g_xcb_badwindow_suppressed = 0;
+	return true;
+}
+
 static void write_log_file(const char *line, size_t length) {
 	if (g_log_fd < 0 || g_log_limit_reported) {
 		return;
@@ -187,6 +226,13 @@ static void log_callback(
 	char msg[2048];
 	vsnprintf(msg, sizeof(msg), fmt, args);
 	if (importance == WLR_ERROR) {
+		// Downgrade and coalesce benign XWayland teardown-race errors
+		if (is_benign_xcb_error(msg)) {
+			if (should_emit_xcb_badwindow()) {
+				emit("WARN", msg);
+			}
+			return;
+		}
 		char connector[sizeof(g_drm_ebusy_log_limits[0].connector)];
 		bool ebusy = parse_drm_ebusy_connector(
 			msg, connector, sizeof(connector));
@@ -250,9 +296,10 @@ static bool default_state_dir(char *buf, size_t len) {
 
 void sweets_log_init(enum wlr_log_importance level, const char *path) {
 	g_level = level;
+	// session must outlive the block: path may point into session.path
+	struct sweets_log_session session;
 	if (path == NULL) {
 		char state_dir[PATH_MAX];
-		struct sweets_log_session session;
 		if (default_state_dir(state_dir, sizeof(state_dir)) &&
 			sweets_log_session_open(state_dir, &session)) {
 			g_log_fd = session.fd;

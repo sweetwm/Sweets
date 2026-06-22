@@ -150,9 +150,16 @@ void sweets_seat_destroy(struct sweets_seat *seat);
 // Refresh the advertised seat capabilities from the current device set
 void sweets_seat_update_capabilities(struct sweets_seat *seat);
 
+// Give keyboard focus to a raw surface (override-redirect X11 menus, etc.)
+// Pass NULL to clear focus. No-op while the session is locked
+void sweets_seat_focus_surface(
+	struct sweets_seat *seat, struct wlr_surface *surface);
+
 // Cursor wiring, implemented in input/cursor.c
 bool sweets_cursor_init(struct sweets_seat *seat);
 void sweets_cursor_finish(struct sweets_seat *seat);
+// Re-send pointer enter/motion to the surface under the cursor (no warp)
+void sweets_cursor_refresh_focus(struct sweets_seat *seat);
 void sweets_cursor_apply_config(struct sweets_compositor *compositor);
 void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output);

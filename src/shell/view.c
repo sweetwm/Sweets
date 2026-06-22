@@ -1,95 +1,104 @@
-#include <stdlib.h>
+#include <wayland-server-core.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
 #include "compositor.h"
 #include "config/config.h"
-#include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
-#include "input/grab.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
-#include "scene/border.h"
 #include "session/lock.h"
 #include "shell/close.h"
-#include "shell/display_mode.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/popup.h"
 #include "shell/resize_transaction.h"
 #include "shell/transaction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
-// View lifecycle and wlroots event listeners; finding views and focusing them
-// lives in view_focus.c
-
-static int frame_callback_count(struct wlr_surface *surface) {
-	int count = 0;
-	struct wl_list *list = &surface->current.frame_callback_list;
-	for (struct wl_list *link = list->next; link != list;
-		link = link->next) {
-		count++;
-	}
-	return count;
+struct wlr_box sweets_view_geometry(struct sweets_view *view) {
+	struct wlr_box geo = {0};
+	view->impl->get_geometry(view, &geo);
+	return geo;
 }
 
-static void trace_view(struct sweets_view *view, const char *event) {
-	if (!sweets_trace_reveal_enabled()) {
-		return;
-	}
-	struct wlr_xdg_surface *xdg_surface = view->xdg_toplevel->base;
-	struct wlr_surface *surface = xdg_surface->surface;
-	struct wlr_box geo = xdg_surface->geometry;
-	const char *app_id = view->xdg_toplevel->app_id;
-	sweets_trace_reveal(
-		"view=%p +%.1fms %s app=%s commits=%u initial=%d mapped=%d "
-		"revealed=%d pending=%d geo=%dx%d pending_slot=%dx%d "
-		"frame_callbacks=%d",
-		(void *)view, sweets_timer_elapsed_ms(&view->created_at), event,
-		app_id ? app_id : "(none)", view->commit_count,
-		xdg_surface->initial_commit, surface->mapped, view->revealed,
-		view->pending_dirty, geo.width, geo.height, view->pending_w,
-		view->pending_h, frame_callback_count(surface));
+const char *sweets_view_app_id(struct sweets_view *view) {
+	return view->impl->get_app_id(view);
 }
 
-static void view_handle_map(struct wl_listener *listener, void *data) {
-	struct sweets_view *view = wl_container_of(listener, view, map);
-	trace_view(view, "map");
+const char *sweets_view_title(struct sweets_view *view) {
+	return view->impl->get_title(view);
+}
+
+void sweets_view_set_activated(struct sweets_view *view, bool activated) {
+	view->impl->set_activated(view, activated);
+}
+
+void sweets_view_notify_fullscreen(struct sweets_view *view, bool fullscreen) {
+	view->impl->set_fullscreen(view, fullscreen);
+}
+
+void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges) {
+	view->impl->set_tiled(view, edges);
+}
+
+uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box) {
+	return view->impl->configure(view, box);
+}
+
+void sweets_view_send_close(struct sweets_view *view) {
+	view->impl->close(view);
+}
+
+enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view) {
+	if (view->impl->focus_intent != NULL) {
+		return view->impl->focus_intent(view);
+	}
+	return SWEETS_FOCUS_ALWAYS;
+}
+
+bool sweets_view_accepts_auto_focus(struct sweets_view *view) {
+	enum sweets_focus_intent intent = sweets_view_focus_intent(view);
+	return intent == SWEETS_FOCUS_ALWAYS || intent == SWEETS_FOCUS_LIKELY;
+}
+
+void sweets_view_map_common(struct sweets_view *view) {
+	struct sweets_compositor *compositor = view->compositor;
 
 	if (view->workspace == NULL) {
-		sweets_view_assign_workspace(view->compositor, view);
-		sweets_layout_arrange(view->compositor);
-		if (!sweets_session_lock_active(view->compositor)) {
+		sweets_view_assign_workspace(compositor, view);
+		sweets_layout_arrange(compositor);
+
+		bool auto_focus = !sweets_session_lock_active(compositor) &&
+				  sweets_view_accepts_auto_focus(view);
+		if (auto_focus) {
 			sweets_view_focus(view);
 		}
 		// Skip the warp for the first window on an empty workspace
-		if (!sweets_session_lock_active(view->compositor) &&
-			view->compositor->config->pointer_follow_new_window &&
+		if (auto_focus &&
+			compositor->config->pointer_follow_new_window &&
 			view->workspace != NULL &&
 			wl_list_length(&view->workspace->views) > 1) {
 			sweets_cursor_warp_to_view_center(
-				view->compositor->seat, view);
+				compositor->seat, view);
 		}
 	}
 
-	const char *app_id = view->xdg_toplevel->app_id;
+	const char *app_id = sweets_view_app_id(view);
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 }
 
-static void view_handle_unmap(struct wl_listener *listener, void *data) {
-	struct sweets_view *view = wl_container_of(listener, view, unmap);
+void sweets_view_unmap_common(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_workspace *workspace = view->workspace;
 	struct sweets_view *focus_target =
 		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
 				  : NULL;
-	trace_view(view, "unmap");
 
 	// Stop an in-flight drag before the view leaves the layout
 	if (view->workspace == compositor->resize_workspace) {
@@ -114,11 +123,11 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
-		if (workspace == active && focus_target != NULL) {
+		if (workspace == active && focus_target != NULL &&
+			sweets_view_accepts_auto_focus(focus_target)) {
+			const char *app_id = sweets_view_app_id(view);
 			sweets_trace_focus("unmap refocus app=%s",
-				view->xdg_toplevel->app_id != NULL
-					? view->xdg_toplevel->app_id
-					: "(none)");
+				app_id != NULL ? app_id : "(none)");
 			sweets_view_focus(focus_target);
 		} else if (workspace == active) {
 			wlr_seat_keyboard_notify_clear_focus(
@@ -129,180 +138,4 @@ static void view_handle_unmap(struct wl_listener *listener, void *data) {
 
 	sweets_layout_arrange(compositor);
 	sweets_close_snapshots_maybe_finish(compositor, workspace);
-}
-
-static void view_handle_commit(struct wl_listener *listener, void *data) {
-	struct sweets_view *view = wl_container_of(listener, view, commit);
-	view->commit_count++;
-	trace_view(view, "commit");
-
-	if (view->xdg_toplevel->base->initial_commit) {
-		if (view->compositor->resize_workspace != NULL) {
-			sweets_resize_transaction_cancel(view->compositor);
-		}
-		sweets_view_assign_workspace(view->compositor, view);
-		sweets_layout_arrange(view->compositor);
-		if (!sweets_session_lock_active(view->compositor)) {
-			sweets_view_focus(view);
-		}
-		// Skip the warp for the first window on an empty workspace
-		if (!sweets_session_lock_active(view->compositor) &&
-			view->compositor->config->pointer_follow_new_window &&
-			view->workspace != NULL &&
-			wl_list_length(&view->workspace->views) > 1) {
-			sweets_cursor_warp_to_view_center(
-				view->compositor->seat, view);
-		}
-		// Honor a client that mapped straight into fullscreen
-		if (view->xdg_toplevel->requested.fullscreen) {
-			sweets_view_set_fullscreen(view, true);
-		}
-		return;
-	}
-	if (sweets_resize_transaction_handle_commit(view)) {
-		return;
-	}
-
-	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
-		// Floating keeps its natural size: wrap the border around the
-		// committed buffer
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
-		sweets_border_set_content(view, geo.width, geo.height);
-		// Drop any transient clip left by leaving maximize once the
-		// resized buffer has arrived
-		wlr_scene_subsurface_tree_set_clip(
-			&view->surface_tree->node, NULL);
-		return;
-	}
-
-	struct wlr_box geo = view->xdg_toplevel->base->geometry;
-	if (view->pending_dirty && geo.width >= view->pending_w &&
-		geo.height >= view->pending_h) {
-		trace_view(view,
-			view->revealed ? "apply-pending" : "first-reveal");
-		if (!view->revealed &&
-			sweets_transaction_defer_first_reveal(view)) {
-			return;
-		}
-		sweets_transaction_apply_pending(view);
-		sweets_close_snapshots_maybe_finish(
-			view->compositor, view->workspace);
-	} else if (view->tile_w > 0 && view->tile_h > 0) {
-		// Keep the border pinned to the (current) slot
-		sweets_border_set_content(view, view->tile_w, view->tile_h);
-	}
-}
-
-static void view_handle_new_popup(struct wl_listener *listener, void *data) {
-	struct sweets_view *view = wl_container_of(listener, view, new_popup);
-	struct wlr_xdg_popup *xdg_popup = data;
-	struct wlr_output *output =
-		view->workspace != NULL ? view->workspace->output->wlr_output
-					: NULL;
-	sweets_popup_create(
-		view->compositor, xdg_popup, view->surface_tree, output);
-}
-
-static void view_handle_request_move(struct wl_listener *listener, void *data) {
-	struct sweets_view *view =
-		wl_container_of(listener, view, request_move);
-	sweets_grab_begin_move(view->compositor->seat, view);
-}
-
-static void view_handle_request_resize(
-	struct wl_listener *listener, void *data) {
-	struct sweets_view *view =
-		wl_container_of(listener, view, request_resize);
-	struct wlr_xdg_toplevel_resize_event *event = data;
-	sweets_grab_begin_resize(view->compositor->seat, view, event->edges);
-}
-
-static void view_handle_request_fullscreen(
-	struct wl_listener *listener, void *data) {
-	struct sweets_view *view =
-		wl_container_of(listener, view, request_fullscreen);
-	sweets_view_set_fullscreen(
-		view, view->xdg_toplevel->requested.fullscreen);
-}
-
-static void view_handle_destroy(struct wl_listener *listener, void *data) {
-	struct sweets_view *view = wl_container_of(listener, view, destroy);
-	trace_view(view, "destroy");
-	if (view->workspace == view->compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(view->compositor);
-	}
-	sweets_grab_cancel_view(view->compositor->seat, view);
-
-	if (view->workspace != NULL) {
-		wl_list_remove(&view->link);
-	}
-	wl_list_remove(&view->map.link);
-	wl_list_remove(&view->unmap.link);
-	wl_list_remove(&view->commit.link);
-	wl_list_remove(&view->destroy.link);
-	wl_list_remove(&view->new_popup.link);
-	wl_list_remove(&view->request_move.link);
-	wl_list_remove(&view->request_resize.link);
-	wl_list_remove(&view->request_fullscreen.link);
-	sweets_foreign_toplevel_destroy(view);
-	sweets_transaction_destroy(view);
-
-	if (view->close_snapshot != NULL) {
-		wlr_scene_node_destroy(&view->close_snapshot->node);
-		view->close_snapshot = NULL;
-	}
-	if (view->close_snapshot_timer != NULL) {
-		wl_event_source_remove(view->close_snapshot_timer);
-		view->close_snapshot_timer = NULL;
-	}
-	wlr_scene_node_destroy(&view->scene_tree->node);
-	free(view);
-}
-
-void sweets_view_create(struct sweets_compositor *compositor,
-	struct wlr_xdg_toplevel *xdg_toplevel) {
-	struct sweets_view *view = calloc(1, sizeof(*view));
-	if (view == NULL) {
-		wlr_log(WLR_ERROR, "failed to allocate view");
-		return;
-	}
-	view->compositor = compositor;
-	view->xdg_toplevel = xdg_toplevel;
-	view->stack_weight = 1.0;
-	sweets_timer_start(&view->created_at);
-	trace_view(view, "create");
-
-	view->scene_tree = wlr_scene_tree_create(compositor->normal_tree);
-	view->scene_tree->node.data = view;
-
-	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
-	view->surface_tree = wlr_scene_xdg_surface_create(
-		view->scene_tree, xdg_toplevel->base);
-	xdg_toplevel->base->data = view->surface_tree;
-	sweets_border_create(view);
-	if (!sweets_foreign_toplevel_create(view)) {
-		wlr_scene_node_destroy(&view->scene_tree->node);
-		free(view);
-		return;
-	}
-
-	view->map.notify = view_handle_map;
-	wl_signal_add(&xdg_toplevel->base->surface->events.map, &view->map);
-	view->unmap.notify = view_handle_unmap;
-	wl_signal_add(&xdg_toplevel->base->surface->events.unmap, &view->unmap);
-	view->commit.notify = view_handle_commit;
-	wl_signal_add(
-		&xdg_toplevel->base->surface->events.commit, &view->commit);
-	view->destroy.notify = view_handle_destroy;
-	wl_signal_add(&xdg_toplevel->events.destroy, &view->destroy);
-	view->new_popup.notify = view_handle_new_popup;
-	wl_signal_add(&xdg_toplevel->base->events.new_popup, &view->new_popup);
-	view->request_move.notify = view_handle_request_move;
-	wl_signal_add(&xdg_toplevel->events.request_move, &view->request_move);
-	view->request_resize.notify = view_handle_request_resize;
-	wl_signal_add(
-		&xdg_toplevel->events.request_resize, &view->request_resize);
-	view->request_fullscreen.notify = view_handle_request_fullscreen;
-	wl_signal_add(&xdg_toplevel->events.request_fullscreen,
-		&view->request_fullscreen);
 }

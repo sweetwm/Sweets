@@ -3,8 +3,8 @@
 #include <wlr/util/log.h>
 
 #include "compositor.h"
-#include "shell/view.h"
 #include "shell/xdg_shell.h"
+#include "shell/xdg_view.h"
 
 #define SWEETS_XDG_SHELL_VERSION 6
 
@@ -12,7 +12,7 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	struct sweets_compositor *compositor =
 		wl_container_of(listener, compositor, new_xdg_toplevel);
 	struct wlr_xdg_toplevel *xdg_toplevel = data;
-	sweets_view_create(compositor, xdg_toplevel);
+	sweets_xdg_view_create(compositor, xdg_toplevel);
 }
 
 bool sweets_xdg_shell_init(struct sweets_compositor *compositor) {

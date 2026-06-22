@@ -5,7 +5,6 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_xdg_shell.h>
 
 #include "compositor.h"
 #include "config/binding.h"
@@ -113,10 +112,8 @@ void sweets_ipc_query_views(struct sweets_compositor *compositor, FILE *out) {
 			struct sweets_view *view;
 			wl_list_for_each (
 				view, &output->workspaces[i].views, link) {
-				const char *app_id = view->xdg_toplevel->app_id;
-				bool is_focused =
-					view->xdg_toplevel->base->surface ==
-					focused;
+				const char *app_id = sweets_view_app_id(view);
+				bool is_focused = view->surface == focused;
 				fprintf(out, "view %s ws=%d %s%s%s\n",
 					output->wlr_output->name, i + 1,
 					app_id ? app_id : "(no app-id)",

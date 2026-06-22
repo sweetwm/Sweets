@@ -6,6 +6,7 @@
 local colors = {
     magenta = "#C27AFF",
     gray = "#333338",
+    red = "#F7768E",
     background = "#12121c",
 }
 
@@ -57,6 +58,7 @@ sweets.border({
     width = 2,                -- window border width in pixels
     focused = colors.magenta, -- color of the focused window border
     unfocused = colors.gray,  -- color of the unfocused window border
+    urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
 -- Keyboard behavior. numlock locks the numpad on at startup so the keypad

@@ -2,6 +2,7 @@
 #define SWEETS_LAYOUT_H
 
 #include <stdint.h>
+#include <wlr/util/box.h>
 
 struct sweets_compositor;
 struct sweets_config;
@@ -51,6 +52,9 @@ void sweets_layout_rehome_floating(
 // Center a floating view on `output`, in that output's layout coords, and raise
 void sweets_layout_center_floating(
 	struct sweets_view *view, struct sweets_output *output);
+
+void sweets_layout_center_floating_on(struct sweets_view *view,
+	struct sweets_output *output, struct wlr_box anchor);
 
 // Flip a view between tiled and floating, then re-arrange
 void sweets_view_toggle_floating(struct sweets_view *view);

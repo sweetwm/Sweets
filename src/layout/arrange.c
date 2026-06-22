@@ -1,6 +1,5 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
@@ -28,7 +27,7 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	sweets_border_set_content(view, content_w, content_h);
 
 	// Keep oversized client buffers inside their assigned slot
-	struct wlr_box window = view->xdg_toplevel->base->geometry;
+	struct wlr_box window = sweets_view_geometry(view);
 	struct wlr_box clip = {
 		.x = window.x,
 		.y = window.y,
@@ -61,9 +60,7 @@ void sweets_layout_stage_geometry(
 static void apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
 
-	int border = view->mode == SWEETS_VIEW_FULLSCREEN
-			     ? 0
-			     : compositor->config->border_width;
+	int border = sweets_border_width(view);
 	int min = 2 * border + 1;
 	if (geo.width < min) {
 		geo.width = min;
@@ -73,6 +70,37 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	}
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
+
+	if (view->type == SWEETS_VIEW_XWAYLAND &&
+		compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
+		!view->floating && view->mode == SWEETS_VIEW_NORMAL &&
+		view->workspace == compositor->resize_workspace) {
+		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
+						    WLR_EDGE_LEFT |
+						    WLR_EDGE_RIGHT);
+		view->staged_dirty = false;
+		sweets_resize_transaction_stage(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
+	if (view->type == SWEETS_VIEW_XWAYLAND) {
+		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
+						    WLR_EDGE_LEFT |
+						    WLR_EDGE_RIGHT);
+		view->staged_dirty = false;
+		view->pending_dirty = false;
+		struct wlr_box content = {
+			.x = geo.x + border,
+			.y = geo.y + border,
+			.width = content_w,
+			.height = content_h,
+		};
+		sweets_view_configure(view, content);
+		sweets_layout_commit_geometry(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
 
 	if (defer_visible && view->revealed) {
 		view->pending_dirty = false;
@@ -90,9 +118,7 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	// Tiled edges make cell-based clients fill the configured slot
 	uint32_t tiled =
 		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
-	if (view->xdg_toplevel->scheduled.tiled != tiled) {
-		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
-	}
+	sweets_view_set_tiled(view, tiled);
 	view->staged_dirty = false;
 
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
@@ -115,8 +141,13 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		return;
 	}
 
-	uint32_t serial = wlr_xdg_toplevel_set_size(
-		view->xdg_toplevel, content_w, content_h);
+	struct wlr_box content = {
+		.x = geo.x + border,
+		.y = geo.y + border,
+		.width = content_w,
+		.height = content_h,
+	};
+	uint32_t serial = sweets_view_configure(view, content);
 	sweets_trace_reveal("view=%p configure serial=%u pos=%d,%d size=%dx%d "
 			    "old=%dx%d revealed=%d",
 		(void *)view, serial, geo.x, geo.y, content_w, content_h,
@@ -233,6 +264,9 @@ static void arrange_output(
 	int stack_y = area.y + gaps.outer;
 	bool defer_visible = false;
 	wl_list_for_each (view, views, link) {
+		if (view->type == SWEETS_VIEW_XWAYLAND) {
+			continue;
+		}
 		if (!view_skips_tiling(compositor, view) && !view->revealed) {
 			defer_visible = true;
 			break;

@@ -5,9 +5,11 @@
 #include <stdint.h>
 #include <time.h>
 #include <wayland-server-core.h>
+#include <wlr/util/box.h>
 
 struct sweets_compositor;
 struct sweets_workspace;
+struct sweets_view;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
 struct wlr_foreign_toplevel_handle_v1;
@@ -22,11 +24,39 @@ enum sweets_view_mode {
 	SWEETS_VIEW_MAXIMIZED,	// usable area minus outer gaps, keeps borders
 };
 
-// A mapped XDG toplevel window
+// Which shell backs a view; selects the configure/reveal path
+enum sweets_view_type {
+	SWEETS_VIEW_XDG,
+	SWEETS_VIEW_XWAYLAND,
+};
+
+enum sweets_focus_intent {
+	SWEETS_FOCUS_NEVER,    // No Input model: never accepts keyboard focus
+	SWEETS_FOCUS_UNLIKELY, // Globally Active, not a normal/dialog window
+	SWEETS_FOCUS_LIKELY,   // Globally Active normal/dialog window
+	SWEETS_FOCUS_ALWAYS,   // Passive/Local model, or any non-X11 client
+};
+
+struct sweets_view_impl {
+	void (*get_geometry)(struct sweets_view *view, struct wlr_box *geo);
+	const char *(*get_app_id)(struct sweets_view *view);
+	const char *(*get_title)(struct sweets_view *view);
+	void (*set_activated)(struct sweets_view *view, bool activated);
+	void (*set_fullscreen)(struct sweets_view *view, bool fullscreen);
+	void (*set_tiled)(struct sweets_view *view, uint32_t edges);
+	uint32_t (*configure)(struct sweets_view *view, struct wlr_box box);
+	void (*close)(struct sweets_view *view);
+	// Optional: keyboard-focus willingness. NULL means SWEETS_FOCUS_ALWAYS
+	enum sweets_focus_intent (*focus_intent)(struct sweets_view *view);
+};
+
 struct sweets_view {
 	struct wl_list link; // sweets_workspace.views
 	struct sweets_compositor *compositor;
 	struct sweets_workspace *workspace;
+	const struct sweets_view_impl *impl;
+	enum sweets_view_type type;
+	struct wlr_surface *surface; // backing toplevel surface
 	struct wlr_xdg_toplevel *xdg_toplevel;
 	struct wlr_foreign_toplevel_handle_v1 *foreign_toplevel;
 
@@ -45,13 +75,14 @@ struct sweets_view {
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 
-	// Pointer position to restore on refocus, relative to the view's box
-	// origin
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;
 
 	bool revealed; // scene node shown (after first paint covering the slot)
+	bool urgent; // client is demanding attention (drawn with urgent border)
+	bool undecorated; // client asked for no server border (X11 _MOTIF
+			  // hints)
 	bool close_requested;
 	bool transaction_waiting;
 	uint32_t transaction_commits;
@@ -88,9 +119,26 @@ struct sweets_view {
 	struct wl_event_source *close_snapshot_timer;
 };
 
-// Adopt a freshly created toplevel and wire lifecycle
-void sweets_view_create(struct sweets_compositor *compositor,
-	struct wlr_xdg_toplevel *xdg_toplevel);
+struct wlr_box sweets_view_geometry(struct sweets_view *view);
+const char *sweets_view_app_id(struct sweets_view *view);
+const char *sweets_view_title(struct sweets_view *view);
+void sweets_view_set_activated(struct sweets_view *view, bool activated);
+void sweets_view_notify_fullscreen(struct sweets_view *view, bool fullscreen);
+void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges);
+uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box);
+void sweets_view_send_close(struct sweets_view *view);
+
+// Keyboard-focus willingness; defaults to SWEETS_FOCUS_ALWAYS
+enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view);
+// True if the view should be focused automatically (on map, hover, refocus)
+bool sweets_view_accepts_auto_focus(struct sweets_view *view);
+
+// Mark a view as demanding attention (or clear it); recolors the border. The
+// focused view is never urgent
+void sweets_view_set_urgent(struct sweets_view *view, bool urgent);
+
+void sweets_view_map_common(struct sweets_view *view);
+void sweets_view_unmap_common(struct sweets_view *view);
 
 // Raise, activate, and give keyboard focus to a view
 void sweets_view_focus(struct sweets_view *view);
@@ -98,8 +146,6 @@ void sweets_view_focus(struct sweets_view *view);
 // Keyboard focus
 void sweets_view_focus_active(struct sweets_compositor *compositor);
 
-// Topmost view at layout coords
-// Also returns the surface-local coords when found
 struct sweets_view *sweets_view_at(struct sweets_compositor *compositor,
 	double lx, double ly, struct wlr_surface **surface, double *sx,
 	double *sy);
@@ -113,8 +159,6 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 // Switch to a mapped view's workspace and focus it for external requests
 bool sweets_view_request_activate(struct sweets_view *view);
 
-// The most-recently-used view on a workspace (highest focus stamp), skipping
-// `except` and views being closed. NULL when the workspace has none
 struct sweets_view *sweets_view_workspace_mru(
 	struct sweets_workspace *workspace, struct sweets_view *except);
 

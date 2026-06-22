@@ -1,12 +1,11 @@
 #include <stdlib.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 
 #include "compositor.h"
-#include "config/config.h"
 #include "output.h"
+#include "scene/border.h"
 #include "shell/direction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -15,11 +14,11 @@
 static void view_center(struct sweets_view *view, int *cx, int *cy) {
 	int w, h;
 	if (view->floating) {
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
+		struct wlr_box geo = sweets_view_geometry(view);
 		w = geo.width;
 		h = geo.height;
 	} else {
-		int border = view->compositor->config->border_width;
+		int border = sweets_border_width(view);
 		w = view->tile_w + 2 * border;
 		h = view->tile_h + 2 * border;
 	}
