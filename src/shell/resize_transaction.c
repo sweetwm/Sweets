@@ -69,7 +69,8 @@ static void set_workspace_resizing(
 	struct sweets_workspace *workspace, bool resizing) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->floating && view->revealed) {
+		if (!view->floating && view->revealed &&
+			view->xdg_toplevel != NULL) {
 			wlr_xdg_toplevel_set_resizing(
 				view->xdg_toplevel, resizing);
 		}
@@ -78,10 +79,12 @@ static void set_workspace_resizing(
 
 bool sweets_resize_transaction_begin(struct sweets_view *view) {
 	if (view->floating) {
-		uint32_t tiled = WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
-				 WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
-		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
-		wlr_xdg_toplevel_set_resizing(view->xdg_toplevel, true);
+		if (view->xdg_toplevel != NULL) {
+			uint32_t tiled = WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
+					 WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
+			wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
+			wlr_xdg_toplevel_set_resizing(view->xdg_toplevel, true);
+		}
 		return true;
 	}
 
@@ -275,7 +278,7 @@ void sweets_resize_transaction_commit(struct sweets_compositor *compositor,
 	bool waiting = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->resize_pending) {
+		if (!view->resize_pending || view->xdg_toplevel == NULL) {
 			continue;
 		}
 		if (view->pending_w != view->tile_w ||
@@ -339,8 +342,12 @@ bool sweets_resize_transaction_handle_commit(struct sweets_view *view) {
 
 void sweets_resize_transaction_end(struct sweets_view *view) {
 	if (view->floating) {
-		wlr_xdg_toplevel_set_resizing(view->xdg_toplevel, false);
-		wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, WLR_EDGE_NONE);
+		if (view->xdg_toplevel != NULL) {
+			wlr_xdg_toplevel_set_resizing(
+				view->xdg_toplevel, false);
+			wlr_xdg_toplevel_set_tiled(
+				view->xdg_toplevel, WLR_EDGE_NONE);
+		}
 		return;
 	}
 
@@ -378,7 +385,7 @@ void sweets_resize_transaction_cancel(struct sweets_compositor *compositor) {
 		view->resize_target_dirty = false;
 		view->resize_pending = false;
 		view->resize_waiting = false;
-		if (!view->floating) {
+		if (!view->floating && view->xdg_toplevel != NULL) {
 			wlr_xdg_toplevel_set_resizing(
 				view->xdg_toplevel, false);
 		}
