@@ -1,5 +1,7 @@
+#include <math.h>
 #include <stdlib.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
@@ -10,6 +12,7 @@
 #include "diagnostics/timing.h"
 #include "input/grab.h"
 #include "layout/layout.h"
+#include "output.h"
 #include "scene/border.h"
 #include "shell/display_mode.h"
 #include "shell/resize_transaction.h"
@@ -164,6 +167,19 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 	xwl_unmap(xwl);
 }
 
+static bool view_on_fractional_output(struct sweets_view *view) {
+	if (view->workspace == NULL || view->workspace->output == NULL) {
+		return false;
+	}
+	float scale = view->workspace->output->wlr_output->scale;
+	return scale != truncf(scale);
+}
+
+static void force_full_redraw(struct sweets_view *view) {
+	wlr_scene_node_set_enabled(&view->surface_tree->node, false);
+	wlr_scene_node_set_enabled(&view->surface_tree->node, true);
+}
+
 static void handle_commit(struct wl_listener *listener, void *data) {
 	struct sweets_xwayland_view *xwl =
 		wl_container_of(listener, xwl, commit);
@@ -173,13 +189,20 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	}
 	struct wlr_xwayland_surface *xs = xwl->xsurface;
 
+	if (view->surface_tree != NULL && view_on_fractional_output(view)) {
+		force_full_redraw(view);
+	}
+
 	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
-		// Wrap the border around the natural buffer
 		sweets_border_set_content(view, xs->width, xs->height);
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
 	} else if (view->tile_w > 0 && view->tile_h > 0) {
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
+		if (xs->width <= view->tile_w && xs->height <= view->tile_h) {
+			wlr_scene_subsurface_tree_set_clip(
+				&view->surface_tree->node, NULL);
+		}
 	}
 }
 

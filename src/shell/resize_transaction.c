@@ -155,7 +155,8 @@ static bool capture_workspace(struct sweets_compositor *compositor,
 
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->floating || !view->revealed) {
+		if (view->floating || !view->revealed ||
+			view->type == SWEETS_VIEW_XWAYLAND) {
 			continue;
 		}
 		if (sweets_scene_snapshot(&view->scene_tree->node, snapshot) ==
@@ -167,7 +168,8 @@ static bool capture_workspace(struct sweets_compositor *compositor,
 
 	compositor->resize_snapshot = snapshot;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->floating && view->revealed) {
+		if (!view->floating && view->revealed &&
+			view->type != SWEETS_VIEW_XWAYLAND) {
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
 		}
