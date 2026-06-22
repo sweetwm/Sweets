@@ -250,9 +250,10 @@ static bool default_state_dir(char *buf, size_t len) {
 
 void sweets_log_init(enum wlr_log_importance level, const char *path) {
 	g_level = level;
+	// session must outlive the block: path may point into session.path
+	struct sweets_log_session session;
 	if (path == NULL) {
 		char state_dir[PATH_MAX];
-		struct sweets_log_session session;
 		if (default_state_dir(state_dir, sizeof(state_dir)) &&
 			sweets_log_session_open(state_dir, &session)) {
 			g_log_fd = session.fd;

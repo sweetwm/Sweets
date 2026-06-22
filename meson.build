@@ -74,6 +74,29 @@ sweets_deps = [
 	libinput,
 ]
 
+# XWayland is built only when wlroots ships it and the xcb deps are present.
+# Lazy, always-on: the Xwayland server spawns on the first X11 client.
+xwayland_files = []
+wlroots_has_xwayland = wlroots.get_variable(
+	'have_xwayland',
+	default_value: 'false',
+) == 'true'
+if wlroots_has_xwayland
+	xcb = dependency('xcb', required: false)
+	xcb_icccm = dependency('xcb-icccm', required: false)
+	xcb_ewmh = dependency('xcb-ewmh', required: false)
+	if xcb.found() and xcb_icccm.found() and xcb_ewmh.found()
+		sweets_deps += [xcb, xcb_icccm, xcb_ewmh]
+		add_project_arguments('-DSWEETS_HAS_XWAYLAND', language: 'c')
+		xwayland_files = files('src/shell/xwayland/server.c')
+		message('XWayland support enabled')
+	else
+		message('XWayland disabled: xcb/xcb-icccm/xcb-ewmh missing')
+	endif
+else
+	message('XWayland disabled: wlroots built without it')
+endif
+
 sweets_src_inc = include_directories('src')
 
 executable(
@@ -162,7 +185,7 @@ executable(
 		'src/diagnostics/output_commit.c',
 		'src/diagnostics/log_session.c',
 		'src/diagnostics/trace.c',
-	) + sweets_protocol_headers,
+	) + sweets_protocol_headers + xwayland_files,
 	include_directories: sweets_src_inc,
 	dependencies: sweets_deps,
 	c_args: [sweets_system_config_define],

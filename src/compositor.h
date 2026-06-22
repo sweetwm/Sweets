@@ -12,6 +12,7 @@ struct sweets_config_watcher;
 struct sweets_idle;
 struct sweets_ipc;
 struct sweets_output;
+struct sweets_xwayland;
 struct sweets_session_lock;
 struct sweets_workspace;
 struct wlr_data_control_manager_v1;
@@ -111,6 +112,9 @@ struct sweets_compositor {
 
 	struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager;
 	struct wl_listener new_toplevel_decoration;
+
+	// NULL unless built with XWayland and the server was created
+	struct sweets_xwayland *xwayland;
 
 	struct wlr_foreign_toplevel_manager_v1 *foreign_toplevel_manager;
 	struct wlr_ext_workspace_manager_v1 *ext_workspace_manager;

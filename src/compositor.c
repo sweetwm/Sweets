@@ -45,6 +45,9 @@
 #include "shell/xdg_activation.h"
 #include "shell/xdg_foreign.h"
 #include "shell/xdg_shell.h"
+#ifdef SWEETS_HAS_XWAYLAND
+#include "shell/xwayland/server.h"
+#endif
 #include "workspace/ext_workspace.h"
 
 // wl_compositor global version advertised to clients
@@ -234,6 +237,10 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_session_lock_init(compositor)) {
 		return false;
 	}
+#ifdef SWEETS_HAS_XWAYLAND
+	// Optional: an XWayland failure must not stop the compositor
+	sweets_xwayland_init(compositor);
+#endif
 
 	compositor->sigint_source =
 		wl_event_loop_add_signal(compositor->event_loop, SIGINT,
@@ -282,6 +289,11 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	}
 
 	sweets_session_stop(compositor);
+
+#ifdef SWEETS_HAS_XWAYLAND
+	// Destroy the X server before its clients are torn down
+	sweets_xwayland_finish(compositor);
+#endif
 
 	wl_display_destroy_clients(compositor->wl_display);
 
