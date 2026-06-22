@@ -92,6 +92,7 @@ if wlroots_has_xwayland
 			'src/shell/xwayland/server.c',
 			'src/shell/xwayland/unmanaged.c',
 			'src/shell/xwayland/view.c',
+			'src/shell/xwayland/view_ops.c',
 		)
 		message('XWayland support enabled')
 	else

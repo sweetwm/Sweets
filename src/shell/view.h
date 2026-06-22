@@ -80,6 +80,7 @@ struct sweets_view {
 	double cursor_dy;
 
 	bool revealed; // scene node shown (after first paint covering the slot)
+	bool urgent; // client is demanding attention (drawn with urgent border)
 	bool close_requested;
 	bool transaction_waiting;
 	uint32_t transaction_commits;
@@ -129,6 +130,10 @@ void sweets_view_send_close(struct sweets_view *view);
 enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view);
 // True if the view should be focused automatically (on map, hover, refocus)
 bool sweets_view_accepts_auto_focus(struct sweets_view *view);
+
+// Mark a view as demanding attention (or clear it); recolors the border. The
+// focused view is never urgent
+void sweets_view_set_urgent(struct sweets_view *view, bool urgent);
 
 void sweets_view_map_common(struct sweets_view *view);
 void sweets_view_unmap_common(struct sweets_view *view);

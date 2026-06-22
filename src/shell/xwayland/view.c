@@ -2,9 +2,9 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
-#include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 #include <wlr/xwayland.h>
+#include <xcb/xcb_icccm.h>
 
 #include "compositor.h"
 #include "config/config.h"
@@ -18,120 +18,11 @@
 #include "shell/xwayland/server.h"
 #include "shell/xwayland/unmanaged.h"
 #include "shell/xwayland/view.h"
+#include "shell/xwayland/view_internal.h"
 #include "workspace/workspace.h"
-
-struct sweets_xwayland_view {
-	struct sweets_view base;
-	struct wlr_xwayland_surface *xsurface;
-	bool mapped;
-
-	struct wl_listener associate;
-	struct wl_listener dissociate;
-	struct wl_listener destroy;
-	struct wl_listener request_configure;
-	struct wl_listener request_activate;
-	struct wl_listener request_fullscreen;
-	struct wl_listener request_maximize;
-	struct wl_listener set_override_redirect;
-
-	// wl_surface events, connected only between associate and dissociate
-	struct wl_listener map;
-	struct wl_listener unmap;
-	struct wl_listener commit;
-};
-
-static struct sweets_xwayland_view *xwl_from_view(struct sweets_view *view) {
-	struct sweets_xwayland_view *xwl = wl_container_of(view, xwl, base);
-	return xwl;
-}
 
 static void xwl_destroy(struct sweets_xwayland_view *xwl);
 static void handle_destroy(struct wl_listener *listener, void *data);
-
-// --- sweets_view_impl ---
-
-static void xwl_get_geometry(struct sweets_view *view, struct wlr_box *geo) {
-	struct wlr_xwayland_surface *xs = xwl_from_view(view)->xsurface;
-	// X surfaces have no CSD inset; the whole surface is content
-	geo->x = 0;
-	geo->y = 0;
-	geo->width = xs->width;
-	geo->height = xs->height;
-}
-
-static const char *xwl_get_app_id(struct sweets_view *view) {
-	struct wlr_xwayland_surface *xs = xwl_from_view(view)->xsurface;
-	// WM_CLASS instance is the lowercase app identifier
-	return xs->instance != NULL ? xs->instance : xs->class;
-}
-
-static const char *xwl_get_title(struct sweets_view *view) {
-	return xwl_from_view(view)->xsurface->title;
-}
-
-static void xwl_set_activated(struct sweets_view *view, bool activated) {
-	wlr_xwayland_surface_activate(xwl_from_view(view)->xsurface, activated);
-	// Push SetInputFocus now so Xwayland does not emit a stray FocusOut for
-	// the just-activated window before our X11 messages land
-	sweets_xwayland_flush(view->compositor);
-}
-
-// Keyboard-focus willingness from the ICCCM input model (see view.h)
-static enum sweets_focus_intent xwl_focus_intent(struct sweets_view *view) {
-	struct wlr_xwayland_surface *xs = xwl_from_view(view)->xsurface;
-	switch (wlr_xwayland_surface_icccm_input_model(xs)) {
-	case WLR_ICCCM_INPUT_MODEL_PASSIVE:
-	case WLR_ICCCM_INPUT_MODEL_LOCAL:
-		return SWEETS_FOCUS_ALWAYS;
-	case WLR_ICCCM_INPUT_MODEL_GLOBAL:
-		// Globally-active: assume normal/dialog windows want focus
-		return wlr_xwayland_surface_has_window_type(
-			       xs, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NORMAL) ||
-				       wlr_xwayland_surface_has_window_type(xs,
-					       WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG)
-			       ? SWEETS_FOCUS_LIKELY
-			       : SWEETS_FOCUS_UNLIKELY;
-	case WLR_ICCCM_INPUT_MODEL_NONE:
-		return SWEETS_FOCUS_NEVER;
-	}
-	return SWEETS_FOCUS_ALWAYS;
-}
-
-static void xwl_set_fullscreen(struct sweets_view *view, bool fullscreen) {
-	wlr_xwayland_surface_set_fullscreen(
-		xwl_from_view(view)->xsurface, fullscreen);
-}
-
-static void xwl_set_tiled(struct sweets_view *view, uint32_t edges) {
-	// X11 has no tiled state; maximized is the closest fit
-	bool tiled = edges != WLR_EDGE_NONE;
-	wlr_xwayland_surface_set_maximized(
-		xwl_from_view(view)->xsurface, tiled, tiled);
-}
-
-static uint32_t xwl_configure(struct sweets_view *view, struct wlr_box box) {
-	struct wlr_xwayland_surface *xs = xwl_from_view(view)->xsurface;
-	// Immediate and position-carrying; no serial to return
-	wlr_xwayland_surface_configure(xs, (int16_t)box.x, (int16_t)box.y,
-		(uint16_t)box.width, (uint16_t)box.height);
-	return 0;
-}
-
-static void xwl_close(struct sweets_view *view) {
-	wlr_xwayland_surface_close(xwl_from_view(view)->xsurface);
-}
-
-static const struct sweets_view_impl sweets_xwayland_view_impl = {
-	.get_geometry = xwl_get_geometry,
-	.get_app_id = xwl_get_app_id,
-	.get_title = xwl_get_title,
-	.set_activated = xwl_set_activated,
-	.set_fullscreen = xwl_set_fullscreen,
-	.set_tiled = xwl_set_tiled,
-	.configure = xwl_configure,
-	.close = xwl_close,
-	.focus_intent = xwl_focus_intent,
-};
 
 // Dialogs, transients, and fixed-size windows float instead of tiling
 static bool xwl_wants_float(struct wlr_xwayland_surface *xs) {
@@ -173,6 +64,16 @@ static void xwl_place_floating(struct sweets_xwayland_view *xwl) {
 		.height = pgeo.height,
 	};
 	sweets_layout_center_floating_on(view, output, anchor);
+}
+
+// Attention from either the ICCCM WM_HINTS urgency flag or the EWMH
+// _NET_WM_STATE_DEMANDS_ATTENTION state
+static void xwl_update_urgency(struct sweets_xwayland_view *xwl) {
+	struct wlr_xwayland_surface *xs = xwl->xsurface;
+	bool urgent = xs->demands_attention ||
+		      (xs->hints != NULL &&
+			      (xs->hints->flags & XCB_ICCCM_WM_HINT_X_URGENCY));
+	sweets_view_set_urgent(&xwl->base, urgent);
 }
 
 // --- lifecycle ---
@@ -229,6 +130,9 @@ static void xwl_map(struct sweets_xwayland_view *xwl) {
 	} else if (want_maximized) {
 		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
 	}
+
+	// A window may map already demanding attention without taking focus
+	xwl_update_urgency(xwl);
 }
 
 static void handle_map(struct wl_listener *listener, void *data) {
@@ -364,6 +268,23 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void handle_request_demands_attention(
+	struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, request_demands_attention);
+	if (xwl->mapped) {
+		xwl_update_urgency(xwl);
+	}
+}
+
+static void handle_set_hints(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, set_hints);
+	if (xwl->mapped) {
+		xwl_update_urgency(xwl);
+	}
+}
+
 static void handle_set_override_redirect(
 	struct wl_listener *listener, void *data) {
 	struct sweets_xwayland_view *xwl =
@@ -405,6 +326,8 @@ static void xwl_destroy(struct sweets_xwayland_view *xwl) {
 	wl_list_remove(&xwl->request_activate.link);
 	wl_list_remove(&xwl->request_fullscreen.link);
 	wl_list_remove(&xwl->request_maximize.link);
+	wl_list_remove(&xwl->request_demands_attention.link);
+	wl_list_remove(&xwl->set_hints.link);
 	wl_list_remove(&xwl->set_override_redirect.link);
 
 	xwl->xsurface->data = NULL;
@@ -462,6 +385,12 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	xwl->request_maximize.notify = handle_request_maximize;
 	wl_signal_add(
 		&xsurface->events.request_maximize, &xwl->request_maximize);
+	xwl->request_demands_attention.notify =
+		handle_request_demands_attention;
+	wl_signal_add(&xsurface->events.request_demands_attention,
+		&xwl->request_demands_attention);
+	xwl->set_hints.notify = handle_set_hints;
+	wl_signal_add(&xsurface->events.set_hints, &xwl->set_hints);
 	xwl->set_override_redirect.notify = handle_set_override_redirect;
 	wl_signal_add(&xsurface->events.set_override_redirect,
 		&xwl->set_override_redirect);

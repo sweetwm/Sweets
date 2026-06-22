@@ -65,9 +65,11 @@ void sweets_border_set_content(
 }
 
 void sweets_border_set_focused(struct sweets_view *view, bool focused) {
-	const float *color =
-		focused ? view->compositor->config->border_focused
-			: view->compositor->config->border_unfocused;
+	const struct sweets_config *config = view->compositor->config;
+	// Focused wins; an unfocused window demanding attention shows urgent
+	const float *color = focused	    ? config->border_focused
+			     : view->urgent ? config->border_urgent
+					    : config->border_unfocused;
 	for (int i = 0; i < 4; i++) {
 		wlr_scene_rect_set_color(view->border[i], color);
 	}

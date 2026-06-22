@@ -79,7 +79,7 @@ static void test_separate_config_sections(void) {
 		"reorder_ratio = 0.6 })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
-		"unfocused = 'AABBCC' })\n"
+		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
 		"sweets.keyboard({ numlock = false, repeat_rate = 50, "
 		"repeat_delay = 250 })\n"
 		"sweets.pointer({ follow_focus = false, "
@@ -113,6 +113,10 @@ static void test_separate_config_sections(void) {
 	assert(close_enough(config->border_unfocused[1], 0xBB / 255.0f));
 	assert(close_enough(config->border_unfocused[2], 0xCC / 255.0f));
 	assert(close_enough(config->border_unfocused[3], 1.0f));
+	assert(close_enough(config->border_urgent[0], 1.0f));
+	assert(close_enough(config->border_urgent[1], 0.0f));
+	assert(close_enough(config->border_urgent[2], 0.0f));
+	assert(close_enough(config->border_urgent[3], 1.0f));
 	assert(!config->keyboard_numlock);
 	assert(config->keyboard_repeat_rate == 50);
 	assert(config->keyboard_repeat_delay == 250);

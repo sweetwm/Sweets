@@ -160,6 +160,8 @@ struct sweets_config {
 	int border_width;	 // window border thickness in pixels (0 = off)
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders
+	float border_urgent[4];	   // RGBA of an unfocused window demanding
+				   // attention
 
 	bool keyboard_numlock;	   // lock the numpad on by default
 	int keyboard_repeat_rate;  // key repeats per second (0 disables repeat)

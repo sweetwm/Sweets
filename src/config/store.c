@@ -17,6 +17,8 @@
 
 static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
+// #f7768e: a warm red so an attention-seeking window stands out
+static const float default_border_urgent[4] = {0.969f, 0.463f, 0.557f, 1.0f};
 
 // #12121c
 static const float default_background[4] = {
@@ -38,6 +40,8 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->border_focused));
 	memcpy(config->border_unfocused, default_border_unfocused,
 		sizeof(config->border_unfocused));
+	memcpy(config->border_urgent, default_border_urgent,
+		sizeof(config->border_urgent));
 	memcpy(config->background, default_background,
 		sizeof(config->background));
 	config->keyboard_numlock = true;

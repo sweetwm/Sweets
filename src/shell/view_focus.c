@@ -68,6 +68,7 @@ void sweets_view_focus(struct sweets_view *view) {
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 	sweets_view_set_activated(view, true);
 	view->focus_stamp = ++compositor->focus_clock;
+	view->urgent = false; // attention is satisfied once focused
 
 	bool defer_border =
 		sweets_close_snapshots_active(compositor, view->workspace);
@@ -91,6 +92,21 @@ void sweets_view_focus(struct sweets_view *view) {
 			&keyboard->modifiers);
 	}
 	sweets_ime_set_focus(compositor->seat, surface);
+}
+
+void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
+	if (view == NULL || view->urgent == urgent) {
+		return;
+	}
+	// The focused window already has the user's attention
+	if (urgent && sweets_view_focused(view->compositor) == view) {
+		return;
+	}
+	view->urgent = urgent;
+	// Recolor only matters while the (unfocused) border is visible
+	if (view->revealed) {
+		sweets_border_set_focused(view, false);
+	}
 }
 
 void sweets_view_focus_active(struct sweets_compositor *compositor) {
