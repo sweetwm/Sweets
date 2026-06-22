@@ -53,17 +53,32 @@ void sweets_view_send_close(struct sweets_view *view) {
 	view->impl->close(view);
 }
 
+enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view) {
+	if (view->impl->focus_intent != NULL) {
+		return view->impl->focus_intent(view);
+	}
+	return SWEETS_FOCUS_ALWAYS;
+}
+
+bool sweets_view_accepts_auto_focus(struct sweets_view *view) {
+	enum sweets_focus_intent intent = sweets_view_focus_intent(view);
+	return intent == SWEETS_FOCUS_ALWAYS || intent == SWEETS_FOCUS_LIKELY;
+}
+
 void sweets_view_map_common(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 
 	if (view->workspace == NULL) {
 		sweets_view_assign_workspace(compositor, view);
 		sweets_layout_arrange(compositor);
-		if (!sweets_session_lock_active(compositor)) {
+
+		bool auto_focus = !sweets_session_lock_active(compositor) &&
+				  sweets_view_accepts_auto_focus(view);
+		if (auto_focus) {
 			sweets_view_focus(view);
 		}
 		// Skip the warp for the first window on an empty workspace
-		if (!sweets_session_lock_active(compositor) &&
+		if (auto_focus &&
 			compositor->config->pointer_follow_new_window &&
 			view->workspace != NULL &&
 			wl_list_length(&view->workspace->views) > 1) {
@@ -108,7 +123,8 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 		struct sweets_output *output = workspace->output;
 		struct sweets_workspace *active =
 			&output->workspaces[output->active_workspace];
-		if (workspace == active && focus_target != NULL) {
+		if (workspace == active && focus_target != NULL &&
+			sweets_view_accepts_auto_focus(focus_target)) {
 			const char *app_id = sweets_view_app_id(view);
 			sweets_trace_focus("unmap refocus app=%s",
 				app_id != NULL ? app_id : "(none)");

@@ -70,6 +70,10 @@ static void focus_follows_mouse(
 	if (view == NULL || keyboard_layer_focused(seat)) {
 		return;
 	}
+	// Hovering a window that does not want focus must not steal it
+	if (!sweets_view_accepts_auto_focus(view)) {
+		return;
+	}
 	sweets_view_focus(view);
 }
 

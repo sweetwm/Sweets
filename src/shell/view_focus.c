@@ -26,6 +26,11 @@ void sweets_view_focus(struct sweets_view *view) {
 	if (sweets_session_lock_active(compositor)) {
 		return;
 	}
+	// X11 No Input windows never take keyboard focus; leave focus where it
+	// is
+	if (sweets_view_focus_intent(view) == SWEETS_FOCUS_NEVER) {
+		return;
+	}
 	struct wlr_seat *seat = compositor->seat->wlr_seat;
 	struct wlr_surface *surface = view->surface;
 	struct wlr_surface *prev = seat->keyboard_state.focused_surface;

@@ -30,6 +30,13 @@ enum sweets_view_type {
 	SWEETS_VIEW_XWAYLAND,
 };
 
+enum sweets_focus_intent {
+	SWEETS_FOCUS_NEVER,    // No Input model: never accepts keyboard focus
+	SWEETS_FOCUS_UNLIKELY, // Globally Active, not a normal/dialog window
+	SWEETS_FOCUS_LIKELY,   // Globally Active normal/dialog window
+	SWEETS_FOCUS_ALWAYS,   // Passive/Local model, or any non-X11 client
+};
+
 struct sweets_view_impl {
 	void (*get_geometry)(struct sweets_view *view, struct wlr_box *geo);
 	const char *(*get_app_id)(struct sweets_view *view);
@@ -37,11 +44,10 @@ struct sweets_view_impl {
 	void (*set_activated)(struct sweets_view *view, bool activated);
 	void (*set_fullscreen)(struct sweets_view *view, bool fullscreen);
 	void (*set_tiled)(struct sweets_view *view, uint32_t edges);
-	// Configure to a content box in layout coords. xdg uses width/height
-	// (it positions via the scene); xwayland needs x/y too. Returns a
-	// configure serial when meaningful
 	uint32_t (*configure)(struct sweets_view *view, struct wlr_box box);
 	void (*close)(struct sweets_view *view);
+	// Optional: keyboard-focus willingness. NULL means SWEETS_FOCUS_ALWAYS
+	enum sweets_focus_intent (*focus_intent)(struct sweets_view *view);
 };
 
 struct sweets_view {
@@ -118,6 +124,11 @@ void sweets_view_notify_fullscreen(struct sweets_view *view, bool fullscreen);
 void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges);
 uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box);
 void sweets_view_send_close(struct sweets_view *view);
+
+// Keyboard-focus willingness; defaults to SWEETS_FOCUS_ALWAYS
+enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view);
+// True if the view should be focused automatically (on map, hover, refocus)
+bool sweets_view_accepts_auto_focus(struct sweets_view *view);
 
 void sweets_view_map_common(struct sweets_view *view);
 void sweets_view_unmap_common(struct sweets_view *view);

@@ -183,11 +183,23 @@ static void handle_set_geometry(struct wl_listener *listener, void *data) {
 static void handle_request_activate(struct wl_listener *listener, void *data) {
 	struct sweets_xwayland_unmanaged *unmanaged =
 		wl_container_of(listener, unmanaged, request_activate);
+	struct sweets_compositor *compositor = unmanaged->compositor;
 	struct wlr_xwayland_surface *xs = unmanaged->xsurface;
-	if (xs->surface != NULL && xs->surface->mapped) {
-		sweets_seat_focus_surface(
-			unmanaged->compositor->seat, xs->surface);
+	if (xs->surface == NULL || !xs->surface->mapped) {
+		return;
 	}
+	// Deny cross-client focus steal: only honor the request when no other X
+	// client currently holds focus (same-pid activations stay allowed)
+	struct wlr_surface *focused =
+		compositor->seat->wlr_seat->keyboard_state.focused_surface;
+	if (focused != NULL) {
+		struct wlr_xwayland_surface *fs =
+			wlr_xwayland_surface_try_from_wlr_surface(focused);
+		if (fs != NULL && fs->pid != xs->pid) {
+			return;
+		}
+	}
+	sweets_seat_focus_surface(compositor->seat, xs->surface);
 }
 
 static void handle_set_override_redirect(

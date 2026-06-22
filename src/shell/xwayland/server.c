@@ -3,6 +3,7 @@
 #include <wlr/util/log.h>
 #include <wlr/xcursor.h>
 #include <wlr/xwayland.h>
+#include <xcb/xcb.h>
 
 #include "compositor.h"
 #include "input/input.h"
@@ -93,4 +94,16 @@ void sweets_xwayland_finish(struct sweets_compositor *compositor) {
 	free(xwayland);
 	compositor->xwayland = NULL;
 	unsetenv("DISPLAY");
+}
+
+void sweets_xwayland_flush(struct sweets_compositor *compositor) {
+	struct sweets_xwayland *xwayland = compositor->xwayland;
+	if (xwayland == NULL) {
+		return;
+	}
+	xcb_connection_t *xcb =
+		wlr_xwayland_get_xwm_connection(xwayland->wlr_xwayland);
+	if (xcb != NULL) {
+		xcb_flush(xcb);
+	}
 }

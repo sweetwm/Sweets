@@ -15,6 +15,7 @@
 #include "shell/display_mode.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
+#include "shell/xwayland/server.h"
 #include "shell/xwayland/unmanaged.h"
 #include "shell/xwayland/view.h"
 #include "workspace/workspace.h"
@@ -69,6 +70,30 @@ static const char *xwl_get_title(struct sweets_view *view) {
 
 static void xwl_set_activated(struct sweets_view *view, bool activated) {
 	wlr_xwayland_surface_activate(xwl_from_view(view)->xsurface, activated);
+	// Push SetInputFocus now so Xwayland does not emit a stray FocusOut for
+	// the just-activated window before our X11 messages land
+	sweets_xwayland_flush(view->compositor);
+}
+
+// Keyboard-focus willingness from the ICCCM input model (see view.h)
+static enum sweets_focus_intent xwl_focus_intent(struct sweets_view *view) {
+	struct wlr_xwayland_surface *xs = xwl_from_view(view)->xsurface;
+	switch (wlr_xwayland_surface_icccm_input_model(xs)) {
+	case WLR_ICCCM_INPUT_MODEL_PASSIVE:
+	case WLR_ICCCM_INPUT_MODEL_LOCAL:
+		return SWEETS_FOCUS_ALWAYS;
+	case WLR_ICCCM_INPUT_MODEL_GLOBAL:
+		// Globally-active: assume normal/dialog windows want focus
+		return wlr_xwayland_surface_has_window_type(
+			       xs, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_NORMAL) ||
+				       wlr_xwayland_surface_has_window_type(xs,
+					       WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG)
+			       ? SWEETS_FOCUS_LIKELY
+			       : SWEETS_FOCUS_UNLIKELY;
+	case WLR_ICCCM_INPUT_MODEL_NONE:
+		return SWEETS_FOCUS_NEVER;
+	}
+	return SWEETS_FOCUS_ALWAYS;
 }
 
 static void xwl_set_fullscreen(struct sweets_view *view, bool fullscreen) {
@@ -104,6 +129,7 @@ static const struct sweets_view_impl sweets_xwayland_view_impl = {
 	.set_tiled = xwl_set_tiled,
 	.configure = xwl_configure,
 	.close = xwl_close,
+	.focus_intent = xwl_focus_intent,
 };
 
 // Dialogs, transients, and fixed-size windows float instead of tiling

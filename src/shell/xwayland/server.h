@@ -9,4 +9,7 @@ bool sweets_xwayland_init(struct sweets_compositor *compositor);
 
 void sweets_xwayland_finish(struct sweets_compositor *compositor);
 
+// Flush queued X11 protocol messages immediately (FocusOut race mitigation)
+void sweets_xwayland_flush(struct sweets_compositor *compositor);
+
 #endif
