@@ -14,6 +14,7 @@
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
+#include "scene/border.h"
 #include "scene/snapshot.h"
 #include "shell/close.h"
 #include "shell/view.h"
@@ -155,8 +156,7 @@ static bool capture_workspace(struct sweets_compositor *compositor,
 
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->floating || !view->revealed ||
-			view->type == SWEETS_VIEW_XWAYLAND) {
+		if (view->floating || !view->revealed) {
 			continue;
 		}
 		if (sweets_scene_snapshot(&view->scene_tree->node, snapshot) ==
@@ -168,8 +168,7 @@ static bool capture_workspace(struct sweets_compositor *compositor,
 
 	compositor->resize_snapshot = snapshot;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->floating && view->revealed &&
-			view->type != SWEETS_VIEW_XWAYLAND) {
+		if (!view->floating && view->revealed) {
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
 		}
@@ -280,20 +279,29 @@ void sweets_resize_transaction_commit(struct sweets_compositor *compositor,
 	bool waiting = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->resize_pending || view->xdg_toplevel == NULL) {
+		if (!view->resize_pending) {
 			continue;
 		}
-		if (view->pending_w != view->tile_w ||
-			view->pending_h != view->tile_h) {
+		if (view->pending_w == view->tile_w &&
+			view->pending_h == view->tile_h) {
+			view->resize_waiting = false;
+			continue;
+		}
+		if (view->xdg_toplevel != NULL) {
 			view->resize_serial =
 				wlr_xdg_toplevel_set_size(view->xdg_toplevel,
 					view->pending_w, view->pending_h);
-			view->resize_waiting = true;
-			waiting = true;
-			send_hidden_frame_done(view);
 		} else {
-			view->resize_waiting = false;
+			int border = sweets_border_width(view);
+			sweets_view_configure(view,
+				(struct wlr_box){.x = view->pending_x + border,
+					.y = view->pending_y + border,
+					.width = view->pending_w,
+					.height = view->pending_h});
 		}
+		view->resize_waiting = true;
+		waiting = true;
+		send_hidden_frame_done(view);
 	}
 
 	sweets_trace_reveal("resize-transaction commit workspace=%p waiting=%d",
@@ -323,13 +331,22 @@ bool sweets_resize_transaction_handle_commit(struct sweets_view *view) {
 		return false;
 	}
 
-	// Keep hidden clients rendering until they match the requested size
 	if (view->resize_waiting) {
-		struct wlr_xdg_surface *surface = view->xdg_toplevel->base;
-		struct wlr_box geometry = surface->geometry;
-		if (surface->current.configure_serial == view->resize_serial &&
-			geometry.width >= view->pending_w &&
-			geometry.height >= view->pending_h) {
+		bool reached;
+		if (view->xdg_toplevel != NULL) {
+			struct wlr_xdg_surface *surface =
+				view->xdg_toplevel->base;
+			struct wlr_box geometry = surface->geometry;
+			reached = surface->current.configure_serial ==
+					  view->resize_serial &&
+				  geometry.width >= view->pending_w &&
+				  geometry.height >= view->pending_h;
+		} else {
+			struct wlr_box geometry = sweets_view_geometry(view);
+			reached = geometry.width >= view->pending_w &&
+				  geometry.height >= view->pending_h;
+		}
+		if (reached) {
 			view->resize_waiting = false;
 		} else {
 			send_hidden_frame_done(view);

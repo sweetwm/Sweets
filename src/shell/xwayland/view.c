@@ -189,6 +189,10 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	}
 	struct wlr_xwayland_surface *xs = xwl->xsurface;
 
+	if (sweets_resize_transaction_handle_commit(view)) {
+		return;
+	}
+
 	if (view->surface_tree != NULL && view_on_fractional_output(view)) {
 		force_full_redraw(view);
 	}

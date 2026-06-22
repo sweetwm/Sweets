@@ -71,6 +71,19 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
 
+	if (view->type == SWEETS_VIEW_XWAYLAND &&
+		compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
+		!view->floating && view->mode == SWEETS_VIEW_NORMAL &&
+		view->workspace == compositor->resize_workspace) {
+		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
+						    WLR_EDGE_LEFT |
+						    WLR_EDGE_RIGHT);
+		view->staged_dirty = false;
+		sweets_resize_transaction_stage(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
 	if (view->type == SWEETS_VIEW_XWAYLAND) {
 		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
 						    WLR_EDGE_LEFT |
