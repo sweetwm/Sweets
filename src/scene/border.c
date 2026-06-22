@@ -12,6 +12,14 @@ enum {
 	BORDER_RIGHT,
 };
 
+int sweets_border_width(struct sweets_view *view) {
+	// Fullscreen and explicitly undecorated windows draw edge to edge
+	if (view->mode == SWEETS_VIEW_FULLSCREEN || view->undecorated) {
+		return 0;
+	}
+	return view->compositor->config->border_width;
+}
+
 void sweets_border_create(struct sweets_view *view) {
 	const float *color = view->compositor->config->border_unfocused;
 	for (int i = 0; i < 4; i++) {
@@ -29,10 +37,7 @@ void sweets_border_create(struct sweets_view *view) {
 // Border rects wrap the client content box
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h) {
-	// Fullscreen windows draw edge to edge with no border
-	int width = view->mode == SWEETS_VIEW_FULLSCREEN
-			    ? 0
-			    : view->compositor->config->border_width;
+	int width = sweets_border_width(view);
 
 	bool enabled = width > 0;
 	for (int i = 0; i < 4; i++) {

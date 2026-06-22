@@ -24,7 +24,7 @@
 
 // Outer box of the slot a tiled view currently occupies, in layout coords
 static struct wlr_box tiled_view_box(struct sweets_view *view) {
-	int border = view->compositor->config->border_width;
+	int border = sweets_border_width(view);
 	return (struct wlr_box){
 		.x = view->scene_tree->node.x,
 		.y = view->scene_tree->node.y,

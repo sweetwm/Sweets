@@ -20,6 +20,7 @@
 #include "input/input.h"
 #include "input/pointer_constraints.h"
 #include "output.h"
+#include "scene/border.h"
 #include "session/idle.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -304,7 +305,7 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 		width = geo.width;
 		height = geo.height;
 	} else {
-		int border = view->compositor->config->border_width;
+		int border = sweets_border_width(view);
 		if (view->pending_dirty) {
 			x = view->pending_x;
 			y = view->pending_y;

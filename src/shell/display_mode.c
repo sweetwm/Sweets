@@ -2,7 +2,6 @@
 #include <wlr/util/box.h>
 
 #include "compositor.h"
-#include "config/config.h"
 #include "layout/layout.h"
 #include "scene/border.h"
 #include "shell/display_mode.h"
@@ -64,7 +63,7 @@ void sweets_view_set_mode(
 			wlr_scene_subsurface_tree_set_clip(
 				&view->surface_tree->node, &clip);
 			// xwayland needs the content origin; xdg ignores x/y
-			int border = compositor->config->border_width;
+			int border = sweets_border_width(view);
 			sweets_view_configure(view,
 				(struct wlr_box){.x = view->saved_x + border,
 					.y = view->saved_y + border,

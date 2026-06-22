@@ -60,9 +60,7 @@ void sweets_layout_stage_geometry(
 static void apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
 
-	int border = view->mode == SWEETS_VIEW_FULLSCREEN
-			     ? 0
-			     : compositor->config->border_width;
+	int border = sweets_border_width(view);
 	int min = 2 * border + 1;
 	if (geo.width < min) {
 		geo.width = min;

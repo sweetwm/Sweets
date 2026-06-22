@@ -81,6 +81,8 @@ struct sweets_view {
 
 	bool revealed; // scene node shown (after first paint covering the slot)
 	bool urgent; // client is demanding attention (drawn with urgent border)
+	bool undecorated; // client asked for no server border (X11 _MOTIF
+			  // hints)
 	bool close_requested;
 	bool transaction_waiting;
 	uint32_t transaction_commits;

@@ -7,7 +7,6 @@
 #include <xcb/xcb_icccm.h>
 
 #include "compositor.h"
-#include "config/config.h"
 #include "diagnostics/timing.h"
 #include "input/grab.h"
 #include "layout/layout.h"
@@ -91,6 +90,10 @@ static void xwl_map(struct sweets_xwayland_view *xwl) {
 	// geometry
 	bool want_fullscreen = xs->fullscreen;
 	bool want_maximized = xs->maximized_horz && xs->maximized_vert;
+	// Respect a _MOTIF no-border request before the layout sizes the slot
+	view->undecorated =
+		(xs->decorations &
+			WLR_XWAYLAND_SURFACE_DECORATIONS_NO_BORDER) != 0;
 
 	view->surface_tree =
 		wlr_scene_subsurface_tree_create(view->scene_tree, xs->surface);
@@ -112,7 +115,7 @@ static void xwl_map(struct sweets_xwayland_view *xwl) {
 	if (view->floating && view->workspace != NULL) {
 		xwl_place_floating(xwl);
 		sweets_border_set_content(view, xs->width, xs->height);
-		int border = view->compositor->config->border_width;
+		int border = sweets_border_width(view);
 		wlr_xwayland_surface_configure(xs,
 			(int16_t)(view->scene_tree->node.x + border),
 			(int16_t)(view->scene_tree->node.y + border), xs->width,
@@ -222,7 +225,7 @@ static void handle_request_configure(struct wl_listener *listener, void *data) {
 	}
 	// Honor floating move/resize; tiled geometry is owned by the layout
 	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
-		int border = view->compositor->config->border_width;
+		int border = sweets_border_width(view);
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			event->x - border, event->y - border);
 		wlr_xwayland_surface_configure(
@@ -285,6 +288,26 @@ static void handle_set_hints(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void handle_set_decorations(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, set_decorations);
+	struct sweets_view *view = &xwl->base;
+	struct wlr_xwayland_surface *xs = xwl->xsurface;
+	bool undecorated =
+		(xs->decorations &
+			WLR_XWAYLAND_SURFACE_DECORATIONS_NO_BORDER) != 0;
+	if (!xwl->mapped || view->undecorated == undecorated) {
+		return;
+	}
+	view->undecorated = undecorated;
+	// The slot inset changed: re-tile, or redraw a floating window's border
+	if (view->floating) {
+		sweets_border_set_content(view, xs->width, xs->height);
+	} else {
+		sweets_layout_arrange(view->compositor);
+	}
+}
+
 static void handle_set_override_redirect(
 	struct wl_listener *listener, void *data) {
 	struct sweets_xwayland_view *xwl =
@@ -328,6 +351,7 @@ static void xwl_destroy(struct sweets_xwayland_view *xwl) {
 	wl_list_remove(&xwl->request_maximize.link);
 	wl_list_remove(&xwl->request_demands_attention.link);
 	wl_list_remove(&xwl->set_hints.link);
+	wl_list_remove(&xwl->set_decorations.link);
 	wl_list_remove(&xwl->set_override_redirect.link);
 
 	xwl->xsurface->data = NULL;
@@ -391,6 +415,8 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 		&xwl->request_demands_attention);
 	xwl->set_hints.notify = handle_set_hints;
 	wl_signal_add(&xsurface->events.set_hints, &xwl->set_hints);
+	xwl->set_decorations.notify = handle_set_decorations;
+	wl_signal_add(&xsurface->events.set_decorations, &xwl->set_decorations);
 	xwl->set_override_redirect.notify = handle_set_override_redirect;
 	wl_signal_add(&xsurface->events.set_override_redirect,
 		&xwl->set_override_redirect);

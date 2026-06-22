@@ -4,8 +4,8 @@
 #include <wlr/util/box.h>
 
 #include "compositor.h"
-#include "config/config.h"
 #include "output.h"
+#include "scene/border.h"
 #include "shell/direction.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
@@ -18,7 +18,7 @@ static void view_center(struct sweets_view *view, int *cx, int *cy) {
 		w = geo.width;
 		h = geo.height;
 	} else {
-		int border = view->compositor->config->border_width;
+		int border = sweets_border_width(view);
 		w = view->tile_w + 2 * border;
 		h = view->tile_h + 2 * border;
 	}

@@ -24,6 +24,7 @@ struct sweets_xwayland_view {
 	struct wl_listener request_maximize;
 	struct wl_listener request_demands_attention;
 	struct wl_listener set_hints;
+	struct wl_listener set_decorations;
 	struct wl_listener set_override_redirect;
 
 	// wl_surface events, connected only between associate and dissociate
