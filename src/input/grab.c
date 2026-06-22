@@ -142,7 +142,13 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			seat->grab.edges, dx, dy, SWEETS_MIN_WINDOW_SIZE);
 		wlr_scene_node_set_position(
 			&view->scene_tree->node, box.x, box.y);
-		sweets_view_configure(view, box.width, box.height);
+		// xwayland needs the content origin; xdg ignores x/y
+		int border = view->compositor->config->border_width;
+		sweets_view_configure(
+			view, (struct wlr_box){.x = box.x + border,
+				      .y = box.y + border,
+				      .width = box.width,
+				      .height = box.height});
 	} else if (seat->compositor->resize_workspace != view->workspace) {
 		// Consume until release after lifecycle cancellation
 		return true;

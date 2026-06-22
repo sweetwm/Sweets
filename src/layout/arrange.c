@@ -73,6 +73,24 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
 
+	if (view->type == SWEETS_VIEW_XWAYLAND) {
+		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
+						    WLR_EDGE_LEFT |
+						    WLR_EDGE_RIGHT);
+		view->staged_dirty = false;
+		view->pending_dirty = false;
+		struct wlr_box content = {
+			.x = geo.x + border,
+			.y = geo.y + border,
+			.width = content_w,
+			.height = content_h,
+		};
+		sweets_view_configure(view, content);
+		sweets_layout_commit_geometry(
+			view, geo.x, geo.y, content_w, content_h);
+		return;
+	}
+
 	if (defer_visible && view->revealed) {
 		view->pending_dirty = false;
 		view->staged_x = geo.x;
@@ -112,7 +130,13 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		return;
 	}
 
-	uint32_t serial = sweets_view_configure(view, content_w, content_h);
+	struct wlr_box content = {
+		.x = geo.x + border,
+		.y = geo.y + border,
+		.width = content_w,
+		.height = content_h,
+	};
+	uint32_t serial = sweets_view_configure(view, content);
 	sweets_trace_reveal("view=%p configure serial=%u pos=%d,%d size=%dx%d "
 			    "old=%dx%d revealed=%d",
 		(void *)view, serial, geo.x, geo.y, content_w, content_h,

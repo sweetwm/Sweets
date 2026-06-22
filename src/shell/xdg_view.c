@@ -10,7 +10,6 @@
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "input/grab.h"
-#include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output.h"
@@ -53,8 +52,10 @@ static void xdg_set_tiled(struct sweets_view *view, uint32_t edges) {
 	}
 }
 
-static uint32_t xdg_configure(struct sweets_view *view, int width, int height) {
-	return wlr_xdg_toplevel_set_size(view->xdg_toplevel, width, height);
+static uint32_t xdg_configure(struct sweets_view *view, struct wlr_box box) {
+	// xdg positions via the scene graph, so only the size is sent
+	return wlr_xdg_toplevel_set_size(
+		view->xdg_toplevel, box.width, box.height);
 }
 
 static void xdg_close(struct sweets_view *view) {
@@ -104,76 +105,13 @@ static void trace_view(struct sweets_view *view, const char *event) {
 static void view_handle_map(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, map);
 	trace_view(view, "map");
-
-	if (view->workspace == NULL) {
-		sweets_view_assign_workspace(view->compositor, view);
-		sweets_layout_arrange(view->compositor);
-		if (!sweets_session_lock_active(view->compositor)) {
-			sweets_view_focus(view);
-		}
-		// Skip the warp for the first window on an empty workspace
-		if (!sweets_session_lock_active(view->compositor) &&
-			view->compositor->config->pointer_follow_new_window &&
-			view->workspace != NULL &&
-			wl_list_length(&view->workspace->views) > 1) {
-			sweets_cursor_warp_to_view_center(
-				view->compositor->seat, view);
-		}
-	}
-
-	const char *app_id = view->xdg_toplevel->app_id;
-	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
-	sweets_foreign_toplevel_update_outputs(view);
-	sweets_foreign_toplevel_update_state(view);
+	sweets_view_map_common(view);
 }
 
 static void view_handle_unmap(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, unmap);
-	struct sweets_compositor *compositor = view->compositor;
-	struct sweets_workspace *workspace = view->workspace;
-	struct sweets_view *focus_target =
-		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
-				  : NULL;
 	trace_view(view, "unmap");
-
-	// Stop an in-flight drag before the view leaves the layout
-	if (view->workspace == compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
-	sweets_grab_cancel_view(compositor->seat, view);
-	sweets_close_snapshot_detach(view, workspace);
-
-	wl_list_remove(&view->link);
-	wl_list_init(&view->link);
-	view->workspace = NULL;
-	sweets_foreign_toplevel_update_outputs(view);
-	sweets_foreign_toplevel_update_state(view);
-
-	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
-	view->revealed = false;
-	sweets_transaction_cancel(view);
-	view->pending_dirty = false;
-	view->staged_dirty = false;
-
-	if (workspace != NULL && !sweets_session_lock_active(compositor)) {
-		struct sweets_output *output = workspace->output;
-		struct sweets_workspace *active =
-			&output->workspaces[output->active_workspace];
-		if (workspace == active && focus_target != NULL) {
-			sweets_trace_focus("unmap refocus app=%s",
-				view->xdg_toplevel->app_id != NULL
-					? view->xdg_toplevel->app_id
-					: "(none)");
-			sweets_view_focus(focus_target);
-		} else if (workspace == active) {
-			wlr_seat_keyboard_notify_clear_focus(
-				compositor->seat->wlr_seat);
-			sweets_ime_set_focus(compositor->seat, NULL);
-		}
-	}
-
-	sweets_layout_arrange(compositor);
-	sweets_close_snapshots_maybe_finish(compositor, workspace);
+	sweets_view_unmap_common(view);
 }
 
 static void view_handle_commit(struct wl_listener *listener, void *data) {
@@ -313,6 +251,7 @@ void sweets_xdg_view_create(struct sweets_compositor *compositor,
 	}
 	view->compositor = compositor;
 	view->impl = &sweets_xdg_view_impl;
+	view->type = SWEETS_VIEW_XDG;
 	view->xdg_toplevel = xdg_toplevel;
 	view->surface = xdg_toplevel->base->surface;
 	view->stack_weight = 1.0;

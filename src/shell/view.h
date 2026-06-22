@@ -5,12 +5,12 @@
 #include <stdint.h>
 #include <time.h>
 #include <wayland-server-core.h>
+#include <wlr/util/box.h>
 
 struct sweets_compositor;
 struct sweets_workspace;
 struct sweets_view;
 struct wlr_surface;
-struct wlr_box;
 struct wlr_xdg_toplevel;
 struct wlr_foreign_toplevel_handle_v1;
 struct wlr_scene_tree;
@@ -24,6 +24,12 @@ enum sweets_view_mode {
 	SWEETS_VIEW_MAXIMIZED,	// usable area minus outer gaps, keeps borders
 };
 
+// Which shell backs a view; selects the configure/reveal path
+enum sweets_view_type {
+	SWEETS_VIEW_XDG,
+	SWEETS_VIEW_XWAYLAND,
+};
+
 struct sweets_view_impl {
 	void (*get_geometry)(struct sweets_view *view, struct wlr_box *geo);
 	const char *(*get_app_id)(struct sweets_view *view);
@@ -31,8 +37,10 @@ struct sweets_view_impl {
 	void (*set_activated)(struct sweets_view *view, bool activated);
 	void (*set_fullscreen)(struct sweets_view *view, bool fullscreen);
 	void (*set_tiled)(struct sweets_view *view, uint32_t edges);
-	// Ask the client to resize; returns a configure serial when meaningful
-	uint32_t (*configure)(struct sweets_view *view, int width, int height);
+	// Configure to a content box in layout coords. xdg uses width/height
+	// (it positions via the scene); xwayland needs x/y too. Returns a
+	// configure serial when meaningful
+	uint32_t (*configure)(struct sweets_view *view, struct wlr_box box);
 	void (*close)(struct sweets_view *view);
 };
 
@@ -41,6 +49,7 @@ struct sweets_view {
 	struct sweets_compositor *compositor;
 	struct sweets_workspace *workspace;
 	const struct sweets_view_impl *impl;
+	enum sweets_view_type type;
 	struct wlr_surface *surface; // backing toplevel surface
 	struct wlr_xdg_toplevel *xdg_toplevel;
 	struct wlr_foreign_toplevel_handle_v1 *foreign_toplevel;
@@ -107,8 +116,11 @@ const char *sweets_view_title(struct sweets_view *view);
 void sweets_view_set_activated(struct sweets_view *view, bool activated);
 void sweets_view_notify_fullscreen(struct sweets_view *view, bool fullscreen);
 void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges);
-uint32_t sweets_view_configure(struct sweets_view *view, int width, int height);
+uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box);
 void sweets_view_send_close(struct sweets_view *view);
+
+void sweets_view_map_common(struct sweets_view *view);
+void sweets_view_unmap_common(struct sweets_view *view);
 
 // Raise, activate, and give keyboard focus to a view
 void sweets_view_focus(struct sweets_view *view);

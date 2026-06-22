@@ -18,8 +18,12 @@ void sweets_border_create(struct sweets_view *view) {
 		view->border[i] =
 			wlr_scene_rect_create(view->scene_tree, 0, 0, color);
 	}
-	int width = view->compositor->config->border_width;
-	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
+
+	if (view->surface_tree != NULL) {
+		int width = view->compositor->config->border_width;
+		wlr_scene_node_set_position(
+			&view->surface_tree->node, width, width);
+	}
 }
 
 // Border rects wrap the client content box

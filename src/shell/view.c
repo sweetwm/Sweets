@@ -1,6 +1,23 @@
+#include <wayland-server-core.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_seat.h>
 #include <wlr/util/box.h>
+#include <wlr/util/log.h>
 
+#include "compositor.h"
+#include "config/config.h"
+#include "diagnostics/trace.h"
+#include "input/ime.h"
+#include "input/input.h"
+#include "layout/layout.h"
+#include "output.h"
+#include "session/lock.h"
+#include "shell/close.h"
+#include "shell/foreign_toplevel.h"
+#include "shell/resize_transaction.h"
+#include "shell/transaction.h"
 #include "shell/view.h"
+#include "workspace/workspace.h"
 
 struct wlr_box sweets_view_geometry(struct sweets_view *view) {
 	struct wlr_box geo = {0};
@@ -28,11 +45,81 @@ void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges) {
 	view->impl->set_tiled(view, edges);
 }
 
-uint32_t sweets_view_configure(
-	struct sweets_view *view, int width, int height) {
-	return view->impl->configure(view, width, height);
+uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box) {
+	return view->impl->configure(view, box);
 }
 
 void sweets_view_send_close(struct sweets_view *view) {
 	view->impl->close(view);
+}
+
+void sweets_view_map_common(struct sweets_view *view) {
+	struct sweets_compositor *compositor = view->compositor;
+
+	if (view->workspace == NULL) {
+		sweets_view_assign_workspace(compositor, view);
+		sweets_layout_arrange(compositor);
+		if (!sweets_session_lock_active(compositor)) {
+			sweets_view_focus(view);
+		}
+		// Skip the warp for the first window on an empty workspace
+		if (!sweets_session_lock_active(compositor) &&
+			compositor->config->pointer_follow_new_window &&
+			view->workspace != NULL &&
+			wl_list_length(&view->workspace->views) > 1) {
+			sweets_cursor_warp_to_view_center(
+				compositor->seat, view);
+		}
+	}
+
+	const char *app_id = sweets_view_app_id(view);
+	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
+}
+
+void sweets_view_unmap_common(struct sweets_view *view) {
+	struct sweets_compositor *compositor = view->compositor;
+	struct sweets_workspace *workspace = view->workspace;
+	struct sweets_view *focus_target =
+		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
+				  : NULL;
+
+	// Stop an in-flight drag before the view leaves the layout
+	if (view->workspace == compositor->resize_workspace) {
+		sweets_resize_transaction_cancel(compositor);
+	}
+	sweets_grab_cancel_view(compositor->seat, view);
+	sweets_close_snapshot_detach(view, workspace);
+
+	wl_list_remove(&view->link);
+	wl_list_init(&view->link);
+	view->workspace = NULL;
+	sweets_foreign_toplevel_update_outputs(view);
+	sweets_foreign_toplevel_update_state(view);
+
+	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
+	view->revealed = false;
+	sweets_transaction_cancel(view);
+	view->pending_dirty = false;
+	view->staged_dirty = false;
+
+	if (workspace != NULL && !sweets_session_lock_active(compositor)) {
+		struct sweets_output *output = workspace->output;
+		struct sweets_workspace *active =
+			&output->workspaces[output->active_workspace];
+		if (workspace == active && focus_target != NULL) {
+			const char *app_id = sweets_view_app_id(view);
+			sweets_trace_focus("unmap refocus app=%s",
+				app_id != NULL ? app_id : "(none)");
+			sweets_view_focus(focus_target);
+		} else if (workspace == active) {
+			wlr_seat_keyboard_notify_clear_focus(
+				compositor->seat->wlr_seat);
+			sweets_ime_set_focus(compositor->seat, NULL);
+		}
+	}
+
+	sweets_layout_arrange(compositor);
+	sweets_close_snapshots_maybe_finish(compositor, workspace);
 }

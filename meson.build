@@ -88,7 +88,10 @@ if wlroots_has_xwayland
 	if xcb.found() and xcb_icccm.found() and xcb_ewmh.found()
 		sweets_deps += [xcb, xcb_icccm, xcb_ewmh]
 		add_project_arguments('-DSWEETS_HAS_XWAYLAND', language: 'c')
-		xwayland_files = files('src/shell/xwayland/server.c')
+		xwayland_files = files(
+			'src/shell/xwayland/server.c',
+			'src/shell/xwayland/view.c',
+		)
 		message('XWayland support enabled')
 	else
 		message('XWayland disabled: xcb/xcb-icccm/xcb-ewmh missing')
