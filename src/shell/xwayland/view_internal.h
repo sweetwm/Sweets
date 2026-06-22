@@ -42,4 +42,39 @@ static inline struct sweets_xwayland_view *xwl_from_view(
 // X11 view operations table, defined in view_ops.c
 extern const struct sweets_view_impl sweets_xwayland_view_impl;
 
+bool sweets_xwayland_view_wants_float(struct wlr_xwayland_surface *xs);
+void sweets_xwayland_view_update_urgency(struct sweets_xwayland_view *xwl);
+void sweets_xwayland_view_associate(struct sweets_xwayland_view *xwl);
+void sweets_xwayland_view_map(struct sweets_xwayland_view *xwl);
+void sweets_xwayland_view_unmap(struct sweets_xwayland_view *xwl);
+void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl);
+
+void sweets_xwayland_view_handle_associate(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_dissociate(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_destroy(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_map(struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_unmap(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_commit(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_request_configure(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_request_activate(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_request_fullscreen(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_request_maximize(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_request_demands_attention(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_set_hints(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_set_decorations(
+	struct wl_listener *listener, void *data);
+void sweets_xwayland_view_handle_set_override_redirect(
+	struct wl_listener *listener, void *data);
+
 #endif

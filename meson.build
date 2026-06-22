@@ -88,10 +88,12 @@ if wlroots_has_xwayland
 	if xcb.found() and xcb_icccm.found() and xcb_ewmh.found()
 		sweets_deps += [xcb, xcb_icccm, xcb_ewmh]
 		add_project_arguments('-DSWEETS_HAS_XWAYLAND', language: 'c')
-		xwayland_files = files(
+			xwayland_files = files(
 			'src/shell/xwayland/server.c',
 			'src/shell/xwayland/unmanaged.c',
 			'src/shell/xwayland/view.c',
+			'src/shell/xwayland/surface.c',
+			'src/shell/xwayland/requests.c',
 			'src/shell/xwayland/view_ops.c',
 		)
 		message('XWayland support enabled')
@@ -147,6 +149,7 @@ executable(
 		'src/shell/view/close.c',
 		'src/shell/view/transaction.c',
 		'src/shell/view/resize_transaction.c',
+		'src/shell/view/resize_round.c',
 		'src/shell/layer_shell.c',
 		'src/shell/xdg/decoration.c',
 		'src/layout/arrange.c',
