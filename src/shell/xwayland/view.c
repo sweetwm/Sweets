@@ -8,11 +8,11 @@
 #include <wlr/xwayland.h>
 #include <xcb/xcb_icccm.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "diagnostics/timing.h"
 #include "input/grab.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "shell/display_mode.h"
 #include "shell/resize_transaction.h"

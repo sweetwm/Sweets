@@ -5,7 +5,7 @@
 #include <wlr/util/log.h>
 #include <wlr/xwayland.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 #include "shell/view.h"
 #include "shell/xwayland/unmanaged.h"

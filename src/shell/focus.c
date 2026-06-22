@@ -1,8 +1,8 @@
 #include <wayland-server-core.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
-#include "output.h"
+#include "output/output.h"
 #include "shell/direction.h"
 #include "shell/focus.h"
 #include "shell/view.h"

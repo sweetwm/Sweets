@@ -2,13 +2,13 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "config/reload.h"
 #include "input/input.h"
 #include "input/keybindings.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "process/spawn.h"
 #include "shell/display_mode.h"
 #include "shell/focus.h"

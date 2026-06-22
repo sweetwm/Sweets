@@ -8,7 +8,7 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
 

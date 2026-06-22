@@ -3,11 +3,11 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "input/ime.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "session/lock.h"
 #include "shell/close.h"

@@ -1,4 +1,4 @@
-#include "compositor.h"
+#include "compositor/compositor.h"
 
 #include <signal.h>
 #include <stdlib.h>
@@ -28,10 +28,10 @@
 #include "input/virtual_keyboard.h"
 #include "input/virtual_pointer.h"
 #include "ipc/ipc.h"
-#include "output.h"
-#include "output_gamma.h"
-#include "output_management.h"
-#include "output_power.h"
+#include "output/gamma.h"
+#include "output/management.h"
+#include "output/output.h"
+#include "output/power.h"
 #include "process/startup.h"
 #include "scene/background.h"
 #include "session/idle.h"

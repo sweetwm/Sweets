@@ -9,9 +9,9 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "workspace/workspace.h"
 
 void sweets_ime_raise_popup_tree(struct sweets_ime *ime) {

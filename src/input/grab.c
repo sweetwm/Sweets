@@ -3,7 +3,7 @@
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/util/edges.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
@@ -54,9 +54,7 @@ void sweets_grab_begin_move(
 	}
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
-	// Tiled windows drag freely, then drop into the slot under the cursor
-	// (reorder, re-home across monitors); floating keep the dropped
-	// position but still re-home membership to the drop monitor
+
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 
 	seat->grab.mode = SWEETS_GRAB_MOVE;
@@ -66,7 +64,6 @@ void sweets_grab_begin_move(
 	seat->grab.start_box = box;
 	seat->grab.edges = WLR_EDGE_NONE;
 
-	// Move anchor: by default recenter the window under the cursor on grab
 	int border = sweets_border_width(view);
 	if (seat->compositor->config->drag_center_cursor && !view->floating) {
 		seat->grab.move_offset_x = -(box.width + 2 * border) / 2.0;
@@ -81,7 +78,6 @@ void sweets_grab_begin_move(
 		sweets_layout_arrange(seat->compositor);
 	}
 
-	// Apply the anchor now so the window jumps on grab, before any motion
 	wlr_scene_node_set_position(&view->scene_tree->node,
 		(int)(seat->cursor->x + seat->grab.move_offset_x),
 		(int)(seat->cursor->y + seat->grab.move_offset_y));
@@ -134,7 +130,6 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 	int dy = (int)(seat->cursor->y - seat->grab.start_y);
 
 	if (seat->grab.mode == SWEETS_GRAB_MOVE) {
-		// Hold the grab anchor (centered or preserved) under the cursor
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			(int)(seat->cursor->x + seat->grab.move_offset_x),
 			(int)(seat->cursor->y + seat->grab.move_offset_y));
@@ -151,10 +146,8 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 				      .width = box.width,
 				      .height = box.height});
 	} else if (seat->compositor->resize_workspace != view->workspace) {
-		// Consume until release after lifecycle cancellation
 		return true;
 	} else {
-		// Tiled resize adjusts the split and stack weights
 		sweets_layout_resize_split(
 			view, seat->grab.edges, seat->grab.start_master, dx);
 		sweets_layout_resize_stack(view, seat->grab.edges,
@@ -165,7 +158,6 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 }
 
 void sweets_grab_end(struct sweets_seat *seat) {
-	// Drop moved tiled windows into the target slot
 	struct sweets_view *view = seat->grab.view;
 	bool resizing = seat->grab.mode == SWEETS_GRAB_RESIZE && view != NULL;
 	bool moving = seat->grab.mode == SWEETS_GRAB_MOVE && view != NULL;
@@ -173,7 +165,6 @@ void sweets_grab_end(struct sweets_seat *seat) {
 	bool floating_move = moving && view->floating;
 	double drop_x = seat->cursor->x;
 	double drop_y = seat->cursor->y;
-	// Pre-drag center: the side the window came from sets the entry edge
 	double origin_x =
 		seat->grab.start_box.x + seat->grab.start_box.width / 2.0;
 	double origin_y =

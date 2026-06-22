@@ -7,7 +7,7 @@
 #include <wayland-server-core.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "ipc/ipc.h"
 #include "ipc/socket_path.h"
 

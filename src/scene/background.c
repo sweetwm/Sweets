@@ -4,11 +4,10 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 
 bool sweets_background_create(struct sweets_compositor *compositor) {
-	// Lowest node in the scene so wallpaper/layer clients sit on top
 	compositor->background_rect = wlr_scene_rect_create(
 		&compositor->scene->tree, 0, 0, compositor->config->background);
 	return compositor->background_rect != NULL;

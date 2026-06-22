@@ -10,10 +10,10 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/ime.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view.h"

@@ -6,7 +6,7 @@
 #include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 
 struct sweets_idle_inhibitor {

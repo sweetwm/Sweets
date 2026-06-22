@@ -7,7 +7,7 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 
 static bool contains_casefold(const char *haystack, const char *needle) {

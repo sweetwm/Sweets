@@ -2,7 +2,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "shell/xdg_shell.h"
 #include "shell/xdg_view.h"
 

@@ -13,10 +13,10 @@
 #include <wayland-server-core.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "workspace/workspace.h"
 
 #define SWEETS_RELOAD_DEBOUNCE_MS 75

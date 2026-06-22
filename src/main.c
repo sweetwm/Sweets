@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "diagnostics/crash.h"
 #include "diagnostics/log.h"
 #include "diagnostics/timing.h"
@@ -22,7 +22,6 @@ static void usage(const char *argv0) {
 }
 
 int main(int argc, char *argv[]) {
-	// Install crash handlers first so early failures dump a backtrace
 	sweets_crash_handler_init();
 
 	enum wlr_log_importance log_level = WLR_INFO;
@@ -52,7 +51,6 @@ int main(int argc, char *argv[]) {
 	sweets_log_init(log_level, log_path);
 	wlr_log(WLR_INFO, "Sweets %s starting", SWEETS_VERSION);
 
-	// A disconnecting IPC client must never take down the compositor
 	signal(SIGPIPE, SIG_IGN);
 
 	struct sweets_compositor compositor = {0};

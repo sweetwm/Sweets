@@ -3,8 +3,8 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
-#include "compositor.h"
-#include "output.h"
+#include "compositor/compositor.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "shell/direction.h"
 #include "shell/view.h"

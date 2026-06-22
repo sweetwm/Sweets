@@ -2,7 +2,7 @@
 #include <wlr/types/wlr_switch.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
 #include "process/spawn.h"

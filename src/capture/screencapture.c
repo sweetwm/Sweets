@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 
 // Protocol versions advertised to clients
 #define SWEETS_EXT_IMAGE_COPY_CAPTURE_VERSION 1

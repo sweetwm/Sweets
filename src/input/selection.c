@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 
 bool sweets_selection_init(struct sweets_compositor *compositor) {
 	compositor->data_control_manager =

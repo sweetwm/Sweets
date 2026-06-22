@@ -4,13 +4,13 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "session/lock.h"
 #include "shell/close.h"
 #include "shell/foreign_toplevel.h"

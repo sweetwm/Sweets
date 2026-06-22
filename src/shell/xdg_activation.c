@@ -4,7 +4,7 @@
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "session/lock.h"
 #include "shell/view.h"

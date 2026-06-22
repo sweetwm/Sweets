@@ -1,12 +1,12 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
 #include "input/input.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"

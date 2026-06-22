@@ -5,7 +5,7 @@
 #include <wlr/xwayland.h>
 #include <xcb/xcb.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 #include "shell/xwayland/server.h"
 #include "shell/xwayland/unmanaged.h"

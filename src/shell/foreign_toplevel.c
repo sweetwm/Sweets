@@ -5,9 +5,9 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "diagnostics/trace.h"
-#include "output.h"
+#include "output/output.h"
 #include "shell/display_mode.h"
 #include "shell/view.h"
 

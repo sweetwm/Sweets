@@ -3,14 +3,14 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
 #include "input/grab.h"
 #include "input/input.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "shell/close.h"
 #include "shell/resize_transaction.h"
@@ -174,8 +174,6 @@ int sweets_layout_master_width(const struct sweets_config *config,
 		     master_percent / 100.0);
 }
 
-// A window being interactively moved leaves the tiling so the rest reflow to
-// fill the gap; it floats under the cursor until dropped
 static bool view_move_dragged(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	struct sweets_seat *seat = compositor->seat;
@@ -189,7 +187,6 @@ static bool view_skips_tiling(
 	       view_move_dragged(compositor, view);
 }
 
-// Box a mode-overriding view covers; false when the view tiles normally
 static bool special_box(struct sweets_output *output, struct sweets_view *view,
 	struct wlr_box *out) {
 	struct sweets_compositor *compositor = output->compositor;

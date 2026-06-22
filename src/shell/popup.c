@@ -5,7 +5,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "shell/popup.h"
 
 // A scene-graph popup

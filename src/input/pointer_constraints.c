@@ -12,7 +12,7 @@
 #include <wlr/util/log.h>
 #include <wlr/util/region.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 #include "shell/view.h"
 

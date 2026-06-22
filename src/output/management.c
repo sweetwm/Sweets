@@ -1,4 +1,4 @@
-#include "output_management.h"
+#include "output/management.h"
 
 #include <stdlib.h>
 #include <wlr/backend.h>
@@ -6,9 +6,9 @@
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
-#include "output.h"
+#include "output/output.h"
 
 static bool head_state_valid(const struct wlr_output_head_v1_state *state) {
 	if (!state->enabled) {

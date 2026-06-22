@@ -7,10 +7,10 @@
 #include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "session/idle.h"
 #include "shell/view.h"
 

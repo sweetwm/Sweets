@@ -10,7 +10,7 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "input/libinput_config.h"

@@ -1,4 +1,4 @@
-#include "output.h"
+#include "output/output.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -9,14 +9,14 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"
 #include "diagnostics/output_commit.h"
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
-#include "output_management.h"
+#include "output/management.h"
 #include "scene/background.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"

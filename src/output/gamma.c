@@ -1,10 +1,10 @@
-#include "output_gamma.h"
+#include "output/gamma.h"
 
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 
 bool sweets_output_gamma_init(struct sweets_compositor *compositor) {
 	compositor->gamma_control_manager =

@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 
 struct sweets_shortcuts_inhibitor {

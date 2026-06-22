@@ -3,11 +3,11 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "scene/snapshot.h"
 #include "shell/close.h"

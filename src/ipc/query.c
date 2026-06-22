@@ -6,11 +6,11 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_seat.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/binding.h"
 #include "config/config.h"
 #include "input/input.h"
-#include "output.h"
+#include "output/output.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 

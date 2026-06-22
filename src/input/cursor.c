@@ -14,12 +14,12 @@
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
 #include "input/pointer_constraints.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "session/idle.h"
 #include "shell/view.h"
@@ -293,8 +293,6 @@ void sweets_cursor_warp_to_output_center(
 	hide_after_follow(seat);
 }
 
-// Effective on-screen box of a view including borders, honoring pending
-// geometry
 static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	int x = view->scene_tree->node.x;
 	int y = view->scene_tree->node.y;

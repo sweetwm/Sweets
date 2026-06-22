@@ -7,7 +7,7 @@
 #include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 
 static void handle_surface_destroy(struct wl_listener *listener, void *data);

@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_xdg_foreign_v2.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 
 bool sweets_xdg_foreign_init(struct sweets_compositor *compositor) {
 	compositor->xdg_foreign_registry =

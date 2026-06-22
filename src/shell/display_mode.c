@@ -1,7 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "scene/border.h"
 #include "shell/display_mode.h"

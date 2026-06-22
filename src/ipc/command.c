@@ -2,17 +2,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/reload.h"
 #include "ipc/input_command.h"
 #include "ipc/ipc.h"
 #include "ipc/output_command.h"
 #include "ipc/query.h"
-#include "output.h"
+#include "output/output.h"
 #include "shell/view.h"
 #include "workspace/workspace.h"
 
-// "workspace <1-9>": switch the current output to that workspace
 static void cmd_workspace(
 	struct sweets_compositor *compositor, const char *arg, FILE *out) {
 	if (arg == NULL) {

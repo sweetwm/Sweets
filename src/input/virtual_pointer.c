@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_virtual_pointer_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 
 static void handle_new_virtual_pointer(

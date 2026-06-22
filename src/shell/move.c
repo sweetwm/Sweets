@@ -1,9 +1,9 @@
 #include <wlr/types/wlr_scene.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "shell/direction.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/move.h"

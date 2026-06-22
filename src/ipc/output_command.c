@@ -7,10 +7,10 @@
 #include <string.h>
 #include <wlr/types/wlr_output.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "ipc/query.h"
-#include "output.h"
+#include "output/output.h"
 
 static bool parse_int_tok(const char *tok, int *value) {
 	if (tok == NULL) {

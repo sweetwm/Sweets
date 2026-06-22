@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "process/spawn.h"
 
 #define SWEETS_SESSION_ENV_VARS                                                \

@@ -1,12 +1,12 @@
-#include "output_power.h"
+#include "output/power.h"
 
 #include <stdbool.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_power_management_v1.h>
 #include <wlr/util/log.h>
 
-#include "compositor.h"
-#include "output.h"
+#include "compositor/compositor.h"
+#include "output/output.h"
 
 static void output_power_handle_set_mode(
 	struct wl_listener *listener, void *data) {

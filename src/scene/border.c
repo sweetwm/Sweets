@@ -1,6 +1,6 @@
 #include <wlr/types/wlr_scene.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "scene/border.h"
 #include "shell/view.h"

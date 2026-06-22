@@ -3,13 +3,13 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
-#include "output.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view.h"
@@ -59,20 +59,12 @@ static bool drop_past(
 	return pos > boundary;
 }
 
-// Tiled insertion index for a drop at (x, y), counting tiled views in `ws`
-// while skipping `dragged`: 0 is master, the tiled count is the stack tail.
-// The master/stack divider comes from the layout geometry (not the dragged
-// window's slot), so dragging the master itself can still target any stack row
 static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 	double origin_x, double origin_y, struct sweets_view *dragged,
 	float ratio) {
 	struct sweets_output *output = ws->output;
 	struct sweets_config *config = output->compositor->config;
 
-	// `count` includes the dragged view: the drop targets the layout as if
-	// it is reinserted (the N-window split). For count > 1 the master width
-	// is independent of count, so this still matches the live drag reflow,
-	// which tiles the other N-1 windows
 	int count = 0;
 	int others = 0; // non-dragged tiled views
 	struct sweets_view *view;
@@ -103,12 +95,6 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 									 : 0;
 	}
 
-	// Stack column: insert by vertical position. Skip the first non-dragged
-	// view (the current/future master, which owns index 0) and count the
-	// remaining stack slots the drop lands past. A drag from within the
-	// stack uses the configurable entry-edge ratio, a master or
-	// cross-output drop has no vertical entry edge, so it places by slot
-	// midpoint for direct "drop where you point" control
 	bool from_stack = origin_x >= divider;
 	int past = 0;
 	bool first = true;
@@ -131,7 +117,6 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 	return 1 + past; // index 0 is the master; the stack starts at 1
 }
 
-// Move `view` to tiled position `target` within `ws`; link order drives tiling
 static void reorder_to_index(
 	struct sweets_workspace *ws, struct sweets_view *view, int target) {
 	wl_list_remove(&view->link);
@@ -157,7 +142,6 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 	}
 	struct sweets_compositor *compositor = view->compositor;
 
-	// Land on the output under the drop point; off-screen drops stay put
 	struct sweets_output *output = output_at_point(compositor, x, y);
 	if (output == NULL) {
 		output = view->workspace->output;
@@ -175,7 +159,6 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 	sweets_foreign_toplevel_update_state(view);
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	if (cross_output) {
-		// Keep keyboard actions and new windows on the drop monitor
 		sweets_output_activate(compositor, output);
 	}
 	sweets_layout_arrange(compositor);
@@ -188,7 +171,6 @@ void sweets_layout_rehome_floating(
 	}
 	struct sweets_compositor *compositor = view->compositor;
 
-	// Off-screen drops keep the current home; otherwise follow the cursor
 	struct sweets_output *output = output_at_point(compositor, x, y);
 	if (output == NULL) {
 		return;
@@ -199,18 +181,14 @@ void sweets_layout_rehome_floating(
 		return;
 	}
 
-	// Re-home membership so it tracks the monitor it now sits on; keep the
-	// dropped scene position. Order among floating views is layout-neutral
 	wl_list_remove(&view->link);
 	wl_list_insert(target->views.prev, &view->link);
 	view->workspace = target;
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
-	// Keep keyboard actions and new windows on the drop monitor
 	sweets_output_activate(compositor, output);
 }
 
-// Count tiled views and report the first tiled view
 static int tiled_views(
 	struct sweets_workspace *ws, struct sweets_view **master_out) {
 	int n = 0;
@@ -408,7 +386,7 @@ void sweets_layout_center_floating(
 
 void sweets_view_toggle_floating(struct sweets_view *view) {
 	if (view->mode != SWEETS_VIEW_NORMAL) {
-		return; // fullscreen/maximize own the scene parent; exit first
+		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
 	view->floating = !view->floating;
@@ -418,24 +396,16 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 			       : compositor->normal_tree);
 
 	if (view->floating && view->workspace != NULL) {
-		// A deferred tiled resize no longer applies once floating
 		view->pending_dirty = false;
 		sweets_border_set_focused(
 			view, sweets_view_focused(compositor) == view);
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
 
-		// Drop tiled edges so the client can pick its natural size
-		// again
 		sweets_view_set_tiled(view, WLR_EDGE_NONE);
 
 		sweets_layout_center_floating(view, view->workspace->output);
 	} else {
-		// Re-entering tiling: the client shrank to its natural size
-		// while floating (set_tiled NONE), so the cached slot size is
-		// stale. Zero it so arrange re-sizes the client to fill the
-		// slot instead of taking the immediate-reposition path and
-		// leaving a small buffer in the corner
 		view->tile_w = 0;
 		view->tile_h = 0;
 	}

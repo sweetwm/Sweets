@@ -9,7 +9,7 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 
-#include "compositor.h"
+#include "compositor/compositor.h"
 #include "input/input.h"
 #include "ipc/input_match.h"
 
