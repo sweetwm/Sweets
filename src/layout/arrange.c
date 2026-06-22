@@ -251,6 +251,9 @@ static void arrange_output(
 	int stack_y = area.y + gaps.outer;
 	bool defer_visible = false;
 	wl_list_for_each (view, views, link) {
+		if (view->type == SWEETS_VIEW_XWAYLAND) {
+			continue;
+		}
 		if (!view_skips_tiling(compositor, view) && !view->revealed) {
 			defer_visible = true;
 			break;
