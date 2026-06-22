@@ -3,8 +3,8 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "shell/xdg_shell.h"
-#include "shell/xdg_view.h"
+#include "shell/xdg/shell.h"
+#include "shell/xdg/view.h"
 
 #define SWEETS_XDG_SHELL_VERSION 6
 

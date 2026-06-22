@@ -11,7 +11,7 @@
 #include "config/config.h"
 #include "input/input.h"
 #include "output/output.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 static const char *bool_str(bool value) {

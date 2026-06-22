@@ -6,7 +6,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "shell/popup.h"
+#include "shell/xdg/popup.h"
 
 // A scene-graph popup
 struct sweets_popup {

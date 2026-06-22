@@ -8,8 +8,8 @@
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/resize_transaction.h"
-#include "shell/view.h"
+#include "shell/view/resize_transaction.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
 

@@ -2,7 +2,7 @@
 #include <wlr/util/edges.h>
 #include <wlr/xwayland.h>
 
-#include "shell/view.h"
+#include "shell/view/view.h"
 #include "shell/xwayland/server.h"
 #include "shell/xwayland/view_internal.h"
 

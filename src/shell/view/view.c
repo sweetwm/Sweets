@@ -12,11 +12,11 @@
 #include "layout/layout.h"
 #include "output/output.h"
 #include "session/lock.h"
-#include "shell/close.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/resize_transaction.h"
-#include "shell/transaction.h"
-#include "shell/view.h"
+#include "shell/view/close.h"
+#include "shell/view/resize_transaction.h"
+#include "shell/view/transaction.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 struct wlr_box sweets_view_geometry(struct sweets_view *view) {

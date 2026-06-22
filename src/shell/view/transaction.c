@@ -1,4 +1,4 @@
-#include "shell/transaction.h"
+#include "shell/view/transaction.h"
 
 #include <string.h>
 #include <time.h>
@@ -13,8 +13,8 @@
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
 #include "scene/border.h"
-#include "shell/close.h"
-#include "shell/view.h"
+#include "shell/view/close.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 #define SWEETS_FIRST_REVEAL_FAST_MS 20.0

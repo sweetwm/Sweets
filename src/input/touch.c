@@ -7,7 +7,7 @@
 
 #include "input/input.h"
 #include "session/idle.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 struct sweets_touch_point {
 	struct wl_list link;

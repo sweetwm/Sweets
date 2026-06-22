@@ -4,7 +4,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "shell/decoration.h"
+#include "shell/xdg/decoration.h"
 
 // Per-decoration state
 struct sweets_decoration {

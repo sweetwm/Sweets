@@ -3,9 +3,9 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "output/output.h"
-#include "shell/direction.h"
-#include "shell/focus.h"
-#include "shell/view.h"
+#include "shell/navigation/direction.h"
+#include "shell/navigation/focus.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 // Restore the last-focused window on the neighbor when it is a sensible

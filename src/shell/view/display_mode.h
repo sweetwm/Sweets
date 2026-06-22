@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 void sweets_view_set_mode(struct sweets_view *view, enum sweets_view_mode mode);
 void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen);

@@ -12,7 +12,7 @@
 #include "input/input.h"
 #include "output/output.h"
 #include "session/idle.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 static void pointer_motion(struct sweets_tablet *tablet, uint32_t time,
 	struct wlr_surface *surface, double sx, double sy,

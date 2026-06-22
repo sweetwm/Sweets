@@ -3,7 +3,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "scene/border.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 enum {
 	BORDER_TOP,

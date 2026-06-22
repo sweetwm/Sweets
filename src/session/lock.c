@@ -16,7 +16,7 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 struct sweets_session_lock_output {

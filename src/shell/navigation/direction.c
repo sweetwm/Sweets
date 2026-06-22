@@ -6,8 +6,8 @@
 #include "compositor/compositor.h"
 #include "output/output.h"
 #include "scene/border.h"
-#include "shell/direction.h"
-#include "shell/view.h"
+#include "shell/navigation/direction.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 // Center of a view's on-screen box in layout coords

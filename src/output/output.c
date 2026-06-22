@@ -21,8 +21,8 @@
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
-#include "shell/resize_transaction.h"
-#include "shell/view.h"
+#include "shell/view/resize_transaction.h"
+#include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
 #include "workspace/workspace.h"
 

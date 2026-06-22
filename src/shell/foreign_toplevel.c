@@ -8,8 +8,8 @@
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "output/output.h"
-#include "shell/display_mode.h"
-#include "shell/view.h"
+#include "shell/view/display_mode.h"
+#include "shell/view/view.h"
 
 static void foreign_handle_request_activate(
 	struct wl_listener *listener, void *data) {

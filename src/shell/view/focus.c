@@ -10,9 +10,9 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/lock.h"
-#include "shell/close.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/view.h"
+#include "shell/view/close.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 // Finding views and giving them keyboard focus; the view lifecycle and its

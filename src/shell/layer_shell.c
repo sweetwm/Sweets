@@ -15,8 +15,8 @@
 #include "output/output.h"
 #include "session/lock.h"
 #include "shell/layer_shell.h"
-#include "shell/popup.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
+#include "shell/xdg/popup.h"
 #include "workspace/workspace.h"
 
 // A layer-shell surface (panel, wallpaper, notification, launcher, ...)

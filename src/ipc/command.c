@@ -9,7 +9,7 @@
 #include "ipc/output_command.h"
 #include "ipc/query.h"
 #include "output/output.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 static void cmd_workspace(

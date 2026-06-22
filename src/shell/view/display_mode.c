@@ -4,9 +4,9 @@
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "scene/border.h"
-#include "shell/display_mode.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/view.h"
+#include "shell/view/display_mode.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 void sweets_view_set_mode(

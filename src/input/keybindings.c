@@ -10,10 +10,10 @@
 #include "layout/layout.h"
 #include "output/output.h"
 #include "process/spawn.h"
-#include "shell/display_mode.h"
-#include "shell/focus.h"
-#include "shell/move.h"
-#include "shell/view.h"
+#include "shell/navigation/focus.h"
+#include "shell/navigation/move.h"
+#include "shell/view/display_mode.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 // Modifiers that matter for matching; lock keys (Caps/Num) are ignored

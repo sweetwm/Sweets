@@ -3,7 +3,7 @@
 
 #include <wayland-server-core.h>
 
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 struct wlr_xwayland_surface;
 

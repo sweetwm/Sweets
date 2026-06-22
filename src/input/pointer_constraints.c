@@ -14,7 +14,7 @@
 
 #include "compositor/compositor.h"
 #include "input/input.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 struct sweets_pointer_constraint {
 	struct wl_list link; // sweets_seat.pointer_constraints

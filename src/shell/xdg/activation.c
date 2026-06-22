@@ -1,4 +1,4 @@
-#include "shell/xdg_activation.h"
+#include "shell/xdg/activation.h"
 
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
@@ -7,7 +7,7 @@
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "session/lock.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 static void activation_handle_request(
 	struct wl_listener *listener, void *data) {

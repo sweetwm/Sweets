@@ -9,7 +9,7 @@
 
 #include "compositor/compositor.h"
 #include "input/input.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 
 static void tablet_tool_destroy(struct sweets_tablet_tool *tool) {
 	if (tool->tool_v2->focused_surface != NULL) {

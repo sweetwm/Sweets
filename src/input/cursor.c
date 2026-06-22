@@ -22,7 +22,7 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/idle.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 struct visible_bounds {

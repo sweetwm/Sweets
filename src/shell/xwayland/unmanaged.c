@@ -7,7 +7,7 @@
 
 #include "compositor/compositor.h"
 #include "input/input.h"
-#include "shell/view.h"
+#include "shell/view/view.h"
 #include "shell/xwayland/unmanaged.h"
 #include "shell/xwayland/view.h"
 

@@ -1,4 +1,4 @@
-#include "shell/resize_transaction.h"
+#include "shell/view/resize_transaction.h"
 
 #include <time.h>
 #include <wayland-server-core.h>
@@ -16,8 +16,8 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "scene/snapshot.h"
-#include "shell/close.h"
-#include "shell/view.h"
+#include "shell/view/close.h"
+#include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 #define SWEETS_RESIZE_TIMEOUT_MS 200

@@ -10,8 +10,8 @@
 #include "layout/layout.h"
 #include "layout/resize.h"
 #include "scene/border.h"
-#include "shell/resize_transaction.h"
-#include "shell/view.h"
+#include "shell/view/resize_transaction.h"
+#include "shell/view/view.h"
 
 #define SWEETS_MIN_WINDOW_SIZE 32
 
