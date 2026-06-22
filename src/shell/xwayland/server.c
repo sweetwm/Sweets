@@ -7,6 +7,7 @@
 #include "compositor.h"
 #include "input/input.h"
 #include "shell/xwayland/server.h"
+#include "shell/xwayland/unmanaged.h"
 #include "shell/xwayland/view.h"
 
 struct sweets_xwayland {
@@ -44,12 +45,11 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
 	struct wlr_xwayland_surface *xsurface = data;
 
 	if (xsurface->override_redirect) {
-		// TODO: adopt as an unmanaged (override-redirect) surface
-		wlr_log(WLR_DEBUG,
-			"xwayland override-redirect surface (unhandled)");
+		sweets_xwayland_unmanaged_create(
+			xwayland->compositor, xsurface, false);
 		return;
 	}
-	sweets_xwayland_view_create(xwayland->compositor, xsurface);
+	sweets_xwayland_view_create(xwayland->compositor, xsurface, false);
 }
 
 bool sweets_xwayland_init(struct sweets_compositor *compositor) {

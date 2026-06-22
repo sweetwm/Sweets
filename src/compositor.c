@@ -69,6 +69,7 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	compositor->event_loop =
 		wl_display_get_event_loop(compositor->wl_display);
 	wl_list_init(&compositor->close_snapshots);
+	wl_list_init(&compositor->unmanaged_surfaces);
 
 	// Load config first; a missing or broken file falls back to defaults
 	compositor->config = sweets_config_load(NULL);
@@ -178,6 +179,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_scene_tree_create(&compositor->scene->tree);
 	// Fullscreen toplevels sit above every layer to cover panels
 	compositor->fullscreen_tree =
+		wlr_scene_tree_create(&compositor->scene->tree);
+	// Override-redirect X11 surfaces sit above fullscreen, below the lock
+	compositor->unmanaged_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->session_lock_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);

@@ -259,6 +259,14 @@ static void cursor_handle_frame(struct wl_listener *listener, void *data) {
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 }
 
+void sweets_cursor_refresh_focus(struct sweets_seat *seat) {
+	if (seat == NULL || seat->cursor == NULL) {
+		return;
+	}
+	process_cursor_motion(seat, 0, false);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+}
+
 void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output) {
 	if (seat == NULL || seat->cursor == NULL || output == NULL) {

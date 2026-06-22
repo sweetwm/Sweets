@@ -90,6 +90,7 @@ if wlroots_has_xwayland
 		add_project_arguments('-DSWEETS_HAS_XWAYLAND', language: 'c')
 		xwayland_files = files(
 			'src/shell/xwayland/server.c',
+			'src/shell/xwayland/unmanaged.c',
 			'src/shell/xwayland/view.c',
 		)
 		message('XWayland support enabled')

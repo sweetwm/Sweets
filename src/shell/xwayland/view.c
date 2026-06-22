@@ -15,6 +15,7 @@
 #include "shell/display_mode.h"
 #include "shell/resize_transaction.h"
 #include "shell/view.h"
+#include "shell/xwayland/unmanaged.h"
 #include "shell/xwayland/view.h"
 #include "workspace/workspace.h"
 
@@ -41,6 +42,9 @@ static struct sweets_xwayland_view *xwl_from_view(struct sweets_view *view) {
 	struct sweets_xwayland_view *xwl = wl_container_of(view, xwl, base);
 	return xwl;
 }
+
+static void xwl_destroy(struct sweets_xwayland_view *xwl);
+static void handle_destroy(struct wl_listener *listener, void *data);
 
 // --- sweets_view_impl ---
 
@@ -125,8 +129,7 @@ static bool xwl_wants_float(struct wlr_xwayland_surface *xs) {
 
 // --- lifecycle ---
 
-static void handle_map(struct wl_listener *listener, void *data) {
-	struct sweets_xwayland_view *xwl = wl_container_of(listener, xwl, map);
+static void xwl_map(struct sweets_xwayland_view *xwl) {
 	struct sweets_view *view = &xwl->base;
 	struct wlr_xwayland_surface *xs = xwl->xsurface;
 	if (xwl->mapped) {
@@ -171,9 +174,12 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	}
 }
 
-static void handle_unmap(struct wl_listener *listener, void *data) {
-	struct sweets_xwayland_view *xwl =
-		wl_container_of(listener, xwl, unmap);
+static void handle_map(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl = wl_container_of(listener, xwl, map);
+	xwl_map(xwl);
+}
+
+static void xwl_unmap(struct sweets_xwayland_view *xwl) {
 	struct sweets_view *view = &xwl->base;
 	if (!xwl->mapped) {
 		return;
@@ -186,6 +192,12 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 		wlr_scene_node_destroy(&view->surface_tree->node);
 		view->surface_tree = NULL;
 	}
+}
+
+static void handle_unmap(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, unmap);
+	xwl_unmap(xwl);
 }
 
 static void handle_commit(struct wl_listener *listener, void *data) {
@@ -207,9 +219,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	}
 }
 
-static void handle_associate(struct wl_listener *listener, void *data) {
-	struct sweets_xwayland_view *xwl =
-		wl_container_of(listener, xwl, associate);
+static void xwl_associate(struct sweets_xwayland_view *xwl) {
 	struct wlr_xwayland_surface *xs = xwl->xsurface;
 
 	xwl->base.surface = xs->surface;
@@ -219,6 +229,12 @@ static void handle_associate(struct wl_listener *listener, void *data) {
 	wl_signal_add(&xs->surface->events.unmap, &xwl->unmap);
 	xwl->commit.notify = handle_commit;
 	wl_signal_add(&xs->surface->events.commit, &xwl->commit);
+}
+
+static void handle_associate(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, associate);
+	xwl_associate(xwl);
 }
 
 static void handle_dissociate(struct wl_listener *listener, void *data) {
@@ -275,13 +291,23 @@ static void handle_request_fullscreen(
 
 static void handle_set_override_redirect(
 	struct wl_listener *listener, void *data) {
-	// TODO: convert to/from an unmanaged surface
-	wlr_log(WLR_DEBUG, "xwayland set_override_redirect (unhandled)");
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, set_override_redirect);
+	struct sweets_compositor *compositor = xwl->base.compositor;
+	struct wlr_xwayland_surface *xs = xwl->xsurface;
+
+	// Tear down the managed representation and adopt the surface as
+	// unmanaged on the same xsurface; xwl_destroy nulls xsurface->data
+	bool mapped = xs->surface != NULL && xs->surface->mapped;
+	if (mapped) {
+		xwl_unmap(xwl);
+	}
+	xwl_destroy(xwl);
+	// xwl is freed here on
+	sweets_xwayland_unmanaged_create(compositor, xs, mapped);
 }
 
-static void handle_destroy(struct wl_listener *listener, void *data) {
-	struct sweets_xwayland_view *xwl =
-		wl_container_of(listener, xwl, destroy);
+static void xwl_destroy(struct sweets_xwayland_view *xwl) {
 	struct sweets_view *view = &xwl->base;
 
 	if (view->workspace == view->compositor->resize_workspace) {
@@ -310,8 +336,14 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	free(xwl);
 }
 
+static void handle_destroy(struct wl_listener *listener, void *data) {
+	struct sweets_xwayland_view *xwl =
+		wl_container_of(listener, xwl, destroy);
+	xwl_destroy(xwl);
+}
+
 void sweets_xwayland_view_create(struct sweets_compositor *compositor,
-	struct wlr_xwayland_surface *xsurface) {
+	struct wlr_xwayland_surface *xsurface, bool mapped) {
 	struct sweets_xwayland_view *xwl = calloc(1, sizeof(*xwl));
 	if (xwl == NULL) {
 		wlr_log(WLR_ERROR, "failed to allocate xwayland view");
@@ -354,4 +386,13 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	xwl->set_override_redirect.notify = handle_set_override_redirect;
 	wl_signal_add(&xsurface->events.set_override_redirect,
 		&xwl->set_override_redirect);
+
+	// On an override-redirect transition the surface is already associated
+	// (and possibly mapped); replay those steps the normal flow would emit
+	if (xsurface->surface != NULL) {
+		xwl_associate(xwl);
+	}
+	if (mapped) {
+		xwl_map(xwl);
+	}
 }

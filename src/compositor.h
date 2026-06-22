@@ -92,7 +92,10 @@ struct sweets_compositor {
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // tiled xdg toplevels
 	struct wlr_scene_tree *float_tree;  // floating toplevels, above tiled
-	struct wlr_scene_tree *fullscreen_tree;	  // covers all layers, topmost
+	struct wlr_scene_tree *fullscreen_tree; // covers all layers, topmost
+	// Override-redirect X11 surfaces (menus, tooltips); above fullscreen,
+	// below the session lock
+	struct wlr_scene_tree *unmanaged_tree;
 	struct wlr_scene_tree *session_lock_tree; // topmost lock covers
 
 	// Solid-color fill below everything for the empty desktop
@@ -115,6 +118,8 @@ struct sweets_compositor {
 
 	// NULL unless built with XWayland and the server was created
 	struct sweets_xwayland *xwayland;
+	// Override-redirect X11 surfaces (sweets_xwayland_unmanaged.link)
+	struct wl_list unmanaged_surfaces;
 
 	struct wlr_foreign_toplevel_manager_v1 *foreign_toplevel_manager;
 	struct wlr_ext_workspace_manager_v1 *ext_workspace_manager;
