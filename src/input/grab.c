@@ -145,6 +145,10 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 				      .y = box.y + border,
 				      .width = box.width,
 				      .height = box.height});
+		// Drive the border from the requested size so it tracks the
+		// cursor smoothly; clients that quantize their buffer (foot's
+		// cell grid) would otherwise jitter it on every commit
+		sweets_border_set_content(view, box.width, box.height);
 	} else if (seat->compositor->resize_workspace != view->workspace) {
 		return true;
 	} else {

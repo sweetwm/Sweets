@@ -137,10 +137,19 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	}
 
 	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
-		// Floating keeps its natural size: wrap the border around the
-		// committed buffer
-		struct wlr_box geo = view->xdg_toplevel->base->geometry;
-		sweets_border_set_content(view, geo.width, geo.height);
+		// During an interactive resize the grab drives the border from
+		// the requested size; honoring a client's quantized commit here
+		// (foot's cell grid) would make the border jitter
+		struct sweets_seat *seat = view->compositor->seat;
+		bool interactive_resize =
+			seat->grab.mode == SWEETS_GRAB_RESIZE &&
+			seat->grab.view == view;
+		if (!interactive_resize) {
+			// Floating keeps its natural size: wrap the border
+			// around the committed buffer
+			struct wlr_box geo = view->xdg_toplevel->base->geometry;
+			sweets_border_set_content(view, geo.width, geo.height);
+		}
 		// Drop any transient clip left by leaving maximize once the
 		// resized buffer has arrived
 		wlr_scene_subsurface_tree_set_clip(
