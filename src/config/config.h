@@ -146,6 +146,24 @@ struct sweets_startup_command {
 	char *command; // owned shell command
 };
 
+enum sweets_rule_backend {
+	SWEETS_RULE_ANY,
+	SWEETS_RULE_XDG,
+	SWEETS_RULE_XWAYLAND
+};
+struct sweets_view_rule {
+	char *app_id;
+	char *title;
+	char *monitor;
+	enum sweets_rule_backend backend;
+	bool has_workspace;
+	int workspace;
+	bool has_floating;
+	bool floating;
+	bool has_focus;
+	bool focus;
+};
+
 // Typed config consumed outside src/config/
 struct sweets_config {
 	uint32_t mod_key; // expands the "MOD" token in binding specs
@@ -220,6 +238,9 @@ struct sweets_config {
 	struct sweets_startup_command *startup_commands;
 	size_t startup_command_count;
 	size_t startup_command_capacity;
+	struct sweets_view_rule *view_rules;
+	size_t view_rule_count;
+	size_t view_rule_capacity;
 };
 
 // Emergency C defaults used only when no Lua defaults are available
@@ -294,5 +315,7 @@ bool sweets_config_add_startup_command(
 
 bool sweets_config_add_input_rule(
 	struct sweets_config *config, struct sweets_input_rule rule);
+bool sweets_config_add_view_rule(
+	struct sweets_config *config, struct sweets_view_rule rule);
 
 #endif

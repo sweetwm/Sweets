@@ -97,5 +97,23 @@ int main(void) {
 	assert(load_source("sweets.env('GOOD', 'BAD\\0VALUE')\n") == NULL);
 	assert(load_source("sweets.exec_once('')\n") == NULL);
 	assert(load_source("sweets.exec_once(42)\n") == NULL);
+	assert(load_source("sweets.rule('foo')\n") == NULL);
+	assert(load_source("sweets.rule({})\n") == NULL);
+	assert(load_source("sweets.rule({ monitor = 'DP-1' })\n") == NULL);
+	assert(load_source("sweets.rule({ workspace = 2 })\n") == NULL);
+	assert(load_source("sweets.rule({ backend = 'wayland' })\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 42 })\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = '' })\n") == NULL);
+	assert(load_source("sweets.rule({ title = '' })\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', monitor = '' })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', workspace = 0 })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', workspace = 11 })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', floating = 1 })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', focus = 'yes' })\n") ==
+		NULL);
 	return 0;
 }

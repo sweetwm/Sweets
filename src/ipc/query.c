@@ -113,12 +113,17 @@ void sweets_ipc_query_views(struct sweets_compositor *compositor, FILE *out) {
 			wl_list_for_each (
 				view, &output->workspaces[i].views, link) {
 				const char *app_id = sweets_view_app_id(view);
+				const char *title = sweets_view_title(view);
 				bool is_focused = view->surface == focused;
-				fprintf(out, "view %s ws=%d %s%s%s\n",
+				// title is quoted and last since it may contain
+				// spaces
+				fprintf(out,
+					"view %s ws=%d %s%s%s title=\"%s\"\n",
 					output->wlr_output->name, i + 1,
 					app_id ? app_id : "(no app-id)",
 					view->floating ? " floating" : "",
-					is_focused ? " focused" : "");
+					is_focused ? " focused" : "",
+					title ? title : "");
 			}
 		}
 	}

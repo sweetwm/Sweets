@@ -313,6 +313,12 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 void sweets_view_assign_workspace(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	struct sweets_output *output = sweets_output_current(compositor);
+	sweets_view_assign_workspace_on(compositor, view, output,
+		output != NULL ? output->active_workspace : 0);
+}
+
+void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
+	struct sweets_view *view, struct sweets_output *output, int index) {
 	if (output == NULL) {
 		// No outputs yet: keep the view detached but safely unlinked
 		view->workspace = NULL;
@@ -322,8 +328,7 @@ void sweets_view_assign_workspace(
 		sweets_foreign_toplevel_update_state(view);
 		return;
 	}
-	struct sweets_workspace *workspace =
-		&output->workspaces[output->active_workspace];
+	struct sweets_workspace *workspace = &output->workspaces[index];
 	view->workspace = workspace;
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);

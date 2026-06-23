@@ -89,6 +89,11 @@ static void switch_binding_finish(struct sweets_switch_binding *binding) {
 	free(binding->command);
 	binding->command = NULL;
 }
+static void view_rule_finish(struct sweets_view_rule *rule) {
+	free(rule->app_id);
+	free(rule->title);
+	free(rule->monitor);
+}
 
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {
@@ -143,6 +148,9 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->switch_binding_count; i++) {
 		switch_binding_finish(&config->switch_bindings[i]);
 	}
+	for (size_t i = 0; i < config->view_rule_count; i++) {
+		view_rule_finish(&config->view_rules[i]);
+	}
 	free(config->cursor_theme);
 	free(config->keyboard_rules);
 	free(config->keyboard_model);
@@ -156,6 +164,7 @@ void sweets_config_destroy(struct sweets_config *config) {
 	free(config->startup_commands);
 	free(config->input_rules);
 	free(config->switch_bindings);
+	free(config->view_rules);
 	free(config);
 }
 
@@ -210,5 +219,23 @@ bool sweets_config_add_input_rule(
 		config->input_rule_capacity = cap;
 	}
 	config->input_rules[config->input_rule_count++] = rule;
+	return true;
+}
+
+bool sweets_config_add_view_rule(
+	struct sweets_config *config, struct sweets_view_rule rule) {
+	if (config->view_rule_count == config->view_rule_capacity) {
+		size_t cap = config->view_rule_capacity
+				     ? config->view_rule_capacity * 2
+				     : 4;
+		struct sweets_view_rule *grown =
+			realloc(config->view_rules, cap * sizeof(*grown));
+		if (grown == NULL) {
+			return false;
+		}
+		config->view_rules = grown;
+		config->view_rule_capacity = cap;
+	}
+	config->view_rules[config->view_rule_count++] = rule;
 	return true;
 }

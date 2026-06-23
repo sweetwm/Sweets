@@ -1,0 +1,120 @@
+#include <lauxlib.h>
+#include <lua.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "config/config.h"
+#include "config/lua_sections.h"
+#include "workspace/workspace.h"
+
+static struct sweets_config *config_from(lua_State *lua) {
+	return lua_touserdata(lua, lua_upvalueindex(1));
+}
+
+static void check_string(lua_State *lua, const char *field) {
+	lua_getfield(lua, 1, field);
+	if (!lua_isnil(lua, -1)) {
+		if (lua_type(lua, -1) != LUA_TSTRING) {
+			luaL_error(lua, "%s must be a string", field);
+		}
+		if (lua_tostring(lua, -1)[0] == '\0') {
+			luaL_error(lua, "%s cannot be empty", field);
+		}
+	}
+	lua_pop(lua, 1);
+}
+
+static char *dup_string(lua_State *lua, const char *field, bool *oom) {
+	lua_getfield(lua, 1, field);
+	char *copy = NULL;
+	if (!lua_isnil(lua, -1)) {
+		copy = strdup(lua_tostring(lua, -1));
+		if (copy == NULL) {
+			*oom = true;
+		}
+	}
+	lua_pop(lua, 1);
+	return copy;
+}
+
+static void read_optional_bool(
+	lua_State *lua, const char *field, bool *has, bool *value) {
+	lua_getfield(lua, 1, field);
+	if (!lua_isnil(lua, -1)) {
+		if (!lua_isboolean(lua, -1)) {
+			luaL_error(lua, "%s must be a boolean", field);
+		}
+		*has = true;
+		*value = lua_toboolean(lua, -1);
+	}
+	lua_pop(lua, 1);
+}
+
+static enum sweets_rule_backend read_backend(lua_State *lua) {
+	enum sweets_rule_backend backend = SWEETS_RULE_ANY;
+	lua_getfield(lua, 1, "backend");
+	if (!lua_isnil(lua, -1)) {
+		const char *value = luaL_checkstring(lua, -1);
+		if (strcmp(value, "xdg") == 0) {
+			backend = SWEETS_RULE_XDG;
+		} else if (strcmp(value, "xwayland") == 0) {
+			backend = SWEETS_RULE_XWAYLAND;
+		} else {
+			luaL_error(lua, "backend must be xdg or xwayland");
+		}
+	}
+	lua_pop(lua, 1);
+	return backend;
+}
+
+static void read_workspace(lua_State *lua, bool *has, int *value) {
+	lua_getfield(lua, 1, "workspace");
+	if (!lua_isnil(lua, -1)) {
+		lua_Integer n = luaL_checkinteger(lua, -1);
+		if (n < 1 || n > SWEETS_WORKSPACE_COUNT) {
+			luaL_error(lua, "workspace must be between 1 and %d",
+				SWEETS_WORKSPACE_COUNT);
+		}
+		*has = true;
+		*value = (int)n - 1;
+	}
+	lua_pop(lua, 1);
+}
+
+int sweets_lua_rule(lua_State *lua) {
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	struct sweets_view_rule rule = {
+		.backend = SWEETS_RULE_ANY, .workspace = -1};
+	rule.backend = read_backend(lua);
+	read_workspace(lua, &rule.has_workspace, &rule.workspace);
+	read_optional_bool(lua, "floating", &rule.has_floating, &rule.floating);
+	read_optional_bool(lua, "focus", &rule.has_focus, &rule.focus);
+	check_string(lua, "app_id");
+	check_string(lua, "title");
+	check_string(lua, "monitor");
+
+	bool oom = false;
+	rule.app_id = dup_string(lua, "app_id", &oom);
+	rule.title = dup_string(lua, "title", &oom);
+	rule.monitor = dup_string(lua, "monitor", &oom);
+	if (oom) {
+		free(rule.app_id);
+		free(rule.title);
+		free(rule.monitor);
+		return luaL_error(lua, "out of memory setting rule string");
+	}
+	if (rule.app_id == NULL && rule.title == NULL &&
+		rule.backend == SWEETS_RULE_ANY) {
+		free(rule.app_id);
+		free(rule.title);
+		free(rule.monitor);
+		return luaL_error(lua, "rule needs app_id, title, or backend");
+	}
+	if (!sweets_config_add_view_rule(config_from(lua), rule)) {
+		free(rule.app_id);
+		free(rule.title);
+		free(rule.monitor);
+		return luaL_error(lua, "out of memory adding rule");
+	}
+	return 0;
+}

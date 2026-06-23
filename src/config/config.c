@@ -193,6 +193,7 @@ static void register_api(lua_State *lua, struct config_loader *loader) {
 	set_config_api(lua, "workspace", sweets_lua_workspace, loader->config);
 	set_config_api(lua, "env", sweets_lua_env, loader->config);
 	set_config_api(lua, "exec_once", sweets_lua_exec_once, loader->config);
+	set_config_api(lua, "rule", sweets_lua_rule, loader->config);
 	lua_pushlightuserdata(lua, loader);
 	lua_pushcclosure(lua, l_bind, 1);
 	lua_setfield(lua, -2, "bind");

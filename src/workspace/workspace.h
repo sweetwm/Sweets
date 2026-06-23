@@ -44,6 +44,8 @@ void sweets_output_activate_at_cursor(struct sweets_compositor *compositor);
 // Place a freshly mapped view on the current output's active workspace
 void sweets_view_assign_workspace(
 	struct sweets_compositor *compositor, struct sweets_view *view);
+void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
+	struct sweets_view *view, struct sweets_output *output, int index);
 
 // Show workspace `index` on `output`, hiding the previous one and moving focus
 void sweets_workspace_switch(struct sweets_compositor *compositor,

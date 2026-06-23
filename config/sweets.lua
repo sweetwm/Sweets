@@ -163,6 +163,14 @@ sweets.pointer({
 -- sweets.workspace(2, { monitor = "DP-2" })
 -- sweets.workspace(3, { monitor = "DP-1" })
 
+-- Window rules match exact app_id/title values. They apply in order; later
+-- matching fields override earlier ones. backend is xdg or xwayland. A rule
+-- targeting a hidden workspace or other monitor follows the window there.
+-- focus = false suppresses auto-focus; focus alone cannot force it.
+-- sweets.rule({ app_id = "org.wezfurlong.wezterm", workspace = 2 })
+-- sweets.rule({ title = "Picture-in-Picture", floating = true, focus = false })
+-- sweets.rule({ backend = "xwayland", app_id = "steam", monitor = "DP-1" })
+
 -- Optional application environment. Future commands launched by Sweets inherit
 -- these values; duplicate names keep the last value.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")

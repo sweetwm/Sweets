@@ -295,6 +295,58 @@ static void test_exec_once_config(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_view_rules(void) {
+	struct sweets_config *config = load_source(
+		"sweets.rule({ app_id = 'wezterm', workspace = 2 })\n"
+		"sweets.rule({ title = 'Picture-in-Picture', floating = true, "
+		"focus = false })\n"
+		"sweets.rule({ backend = 'xwayland', app_id = 'steam', "
+		"monitor = 'DP-1' })\n"
+		"sweets.rule({ backend = 'xdg' })\n"
+		"sweets.rule({ app_id = 'mpv', floating = false, "
+		"workspace = 10 })\n");
+	assert(config != NULL);
+	assert(config->view_rule_count == 5);
+
+	const struct sweets_view_rule *wez = &config->view_rules[0];
+	assert(strcmp(wez->app_id, "wezterm") == 0);
+	assert(wez->title == NULL);
+	assert(wez->monitor == NULL);
+	assert(wez->backend == SWEETS_RULE_ANY);
+	assert(wez->has_workspace);
+	assert(wez->workspace == 1); // 1-based 2 stored 0-based
+	assert(!wez->has_floating);
+	assert(!wez->has_focus);
+
+	const struct sweets_view_rule *pip = &config->view_rules[1];
+	assert(pip->app_id == NULL);
+	assert(strcmp(pip->title, "Picture-in-Picture") == 0);
+	assert(pip->has_floating);
+	assert(pip->floating);
+	assert(pip->has_focus);
+	assert(!pip->focus);
+	assert(!pip->has_workspace);
+
+	const struct sweets_view_rule *steam = &config->view_rules[2];
+	assert(steam->backend == SWEETS_RULE_XWAYLAND);
+	assert(strcmp(steam->app_id, "steam") == 0);
+	assert(strcmp(steam->monitor, "DP-1") == 0);
+	assert(!steam->has_workspace);
+
+	const struct sweets_view_rule *xdg = &config->view_rules[3];
+	assert(xdg->backend == SWEETS_RULE_XDG);
+	assert(xdg->app_id == NULL);
+	assert(xdg->title == NULL);
+	assert(xdg->monitor == NULL);
+
+	const struct sweets_view_rule *mpv = &config->view_rules[4];
+	assert(mpv->has_floating);
+	assert(!mpv->floating);
+	assert(mpv->has_workspace);
+	assert(mpv->workspace == 9); // 1-based 10 stored 0-based
+	sweets_config_destroy(config);
+}
+
 static void test_workspace_mode(void) {
 	struct sweets_config *defaults = load_source("\n");
 	assert(defaults != NULL);
@@ -452,6 +504,7 @@ int main(void) {
 	test_workspace_config();
 	test_env_config();
 	test_exec_once_config();
+	test_view_rules();
 	test_workspace_mode();
 	test_bindings_replace_existing_keys();
 	test_explicit_config_uses_emergency_bindings_when_empty();
