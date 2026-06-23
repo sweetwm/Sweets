@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#include "config/config.h"
+
 struct sweets_view;
 struct sweets_output;
 
@@ -16,6 +18,8 @@ struct sweets_view_rule_result {
 	bool focus;
 	bool has_size;
 	double width, height; // > 1 pixels, 0 < v <= 1 fraction of the output
+	bool has_anchor;
+	enum sweets_window_anchor anchor;
 };
 
 struct sweets_view_rule_result sweets_view_rules_resolve(

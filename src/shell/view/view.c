@@ -76,6 +76,10 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		rule.has_workspace
 			? rule.workspace
 			: (output != NULL ? output->active_workspace : 0);
+	// Anchor must be set before any placement so floating paths honor it
+	if (rule.has_anchor) {
+		view->anchor = rule.anchor;
+	}
 	sweets_view_assign_workspace_on(compositor, view, output, workspace);
 	sweets_layout_arrange(compositor);
 	if (rule.has_floating && rule.floating != view->floating) {

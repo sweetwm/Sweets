@@ -60,6 +60,10 @@ struct sweets_view_rule_result sweets_view_rules_resolve(
 			result.width = rule->width;
 			result.height = rule->height;
 		}
+		if (rule->has_anchor) {
+			result.has_anchor = true;
+			result.anchor = rule->anchor;
+		}
 	}
 	return result;
 }

@@ -110,6 +110,45 @@ static void read_size(lua_State *lua, bool *has, double *w, double *h) {
 	lua_pop(lua, 1);
 }
 
+static const struct {
+	const char *name;
+	enum sweets_window_anchor anchor;
+} anchor_names[] = {
+	{"center", SWEETS_ANCHOR_CENTER},
+	{"top-left", SWEETS_ANCHOR_TOP_LEFT},
+	{"top", SWEETS_ANCHOR_TOP},
+	{"top-right", SWEETS_ANCHOR_TOP_RIGHT},
+	{"left", SWEETS_ANCHOR_LEFT},
+	{"right", SWEETS_ANCHOR_RIGHT},
+	{"bottom-left", SWEETS_ANCHOR_BOTTOM_LEFT},
+	{"bottom", SWEETS_ANCHOR_BOTTOM},
+	{"bottom-right", SWEETS_ANCHOR_BOTTOM_RIGHT},
+};
+
+// position = "<anchor>", one of the 9 grid positions
+static void read_position(
+	lua_State *lua, bool *has, enum sweets_window_anchor *anchor) {
+	lua_getfield(lua, 1, "position");
+	if (lua_isnil(lua, -1)) {
+		lua_pop(lua, 1);
+		return;
+	}
+	if (lua_type(lua, -1) != LUA_TSTRING) {
+		luaL_error(lua, "position must be a string");
+	}
+	const char *value = lua_tostring(lua, -1);
+	for (size_t i = 0; i < sizeof(anchor_names) / sizeof(anchor_names[0]);
+		i++) {
+		if (strcmp(value, anchor_names[i].name) == 0) {
+			*has = true;
+			*anchor = anchor_names[i].anchor;
+			lua_pop(lua, 1);
+			return;
+		}
+	}
+	luaL_error(lua, "position '%s' is not a valid anchor", value);
+}
+
 int sweets_lua_rule(lua_State *lua) {
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	struct sweets_view_rule rule = {
@@ -119,6 +158,7 @@ int sweets_lua_rule(lua_State *lua) {
 	read_optional_bool(lua, "floating", &rule.has_floating, &rule.floating);
 	read_optional_bool(lua, "focus", &rule.has_focus, &rule.focus);
 	read_size(lua, &rule.has_size, &rule.width, &rule.height);
+	read_position(lua, &rule.has_anchor, &rule.anchor);
 	check_string(lua, "app_id");
 	check_string(lua, "title");
 	check_string(lua, "monitor");

@@ -374,6 +374,61 @@ static void place_centered(struct sweets_view *view,
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 }
 
+static int anchor_x(
+	enum sweets_window_anchor a, struct wlr_box area, int w, int margin) {
+	switch (a) {
+	case SWEETS_ANCHOR_TOP_LEFT:
+	case SWEETS_ANCHOR_LEFT:
+	case SWEETS_ANCHOR_BOTTOM_LEFT:
+		return area.x + margin;
+	case SWEETS_ANCHOR_TOP_RIGHT:
+	case SWEETS_ANCHOR_RIGHT:
+	case SWEETS_ANCHOR_BOTTOM_RIGHT:
+		return area.x + area.width - w - margin;
+	default:
+		return area.x + (area.width - w) / 2;
+	}
+}
+
+static int anchor_y(
+	enum sweets_window_anchor a, struct wlr_box area, int h, int margin) {
+	switch (a) {
+	case SWEETS_ANCHOR_TOP_LEFT:
+	case SWEETS_ANCHOR_TOP:
+	case SWEETS_ANCHOR_TOP_RIGHT:
+		return area.y + margin;
+	case SWEETS_ANCHOR_BOTTOM_LEFT:
+	case SWEETS_ANCHOR_BOTTOM:
+	case SWEETS_ANCHOR_BOTTOM_RIGHT:
+		return area.y + area.height - h - margin;
+	default:
+		return area.y + (area.height - h) / 2;
+	}
+}
+
+// Place a w x h view at view->anchor within `area`, clamped to it. CENTER (the
+// default) matches plain centering; corners/edges inset by the outer gap
+static void place_anchored(
+	struct sweets_view *view, struct wlr_box area, int w, int h) {
+	int margin = view->compositor->config->gap_outer;
+	int x = anchor_x(view->anchor, area, w, margin);
+	int y = anchor_y(view->anchor, area, h, margin);
+	if (x + w > area.x + area.width) {
+		x = area.x + area.width - w;
+	}
+	if (y + h > area.y + area.height) {
+		y = area.y + area.height - h;
+	}
+	if (x < area.x) {
+		x = area.x;
+	}
+	if (y < area.y) {
+		y = area.y;
+	}
+	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
+	wlr_scene_node_raise_to_top(&view->scene_tree->node);
+}
+
 void sweets_layout_center_floating_on(struct sweets_view *view,
 	struct sweets_output *output, struct wlr_box anchor) {
 	struct wlr_box area;
@@ -397,7 +452,7 @@ static void apply_floating_size(struct sweets_view *view, int w, int h) {
 	if (h > area.height) {
 		h = area.height;
 	}
-	place_centered(view, output, area, w, h);
+	place_anchored(view, area, w, h);
 
 	// xwayland needs the content origin; xdg ignores x/y
 	int border = sweets_border_width(view);
@@ -445,7 +500,10 @@ void sweets_layout_center_floating(
 	struct wlr_box area;
 	wlr_output_layout_get_box(
 		view->compositor->output_layout, output->wlr_output, &area);
-	sweets_layout_center_floating_on(view, output, area);
+	struct wlr_box geo = sweets_view_geometry(view);
+	int w = geo.width > 0 ? geo.width : area.width / 2;
+	int h = geo.height > 0 ? geo.height : area.height / 2;
+	place_anchored(view, area, w, h);
 }
 
 void sweets_view_toggle_floating(struct sweets_view *view) {

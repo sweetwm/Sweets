@@ -7,6 +7,8 @@
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 
+#include "config/config.h" // enum sweets_window_anchor
+
 struct sweets_compositor;
 struct sweets_workspace;
 struct sweets_view;
@@ -66,8 +68,9 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_rect *border[4];
 
-	bool floating;		    // skipped by the tiler; positioned freely
-	enum sweets_view_mode mode; // normal, fullscreen, or maximized
+	bool floating; // skipped by the tiler; positioned freely
+	enum sweets_window_anchor anchor; // floating placement; CENTER default
+	enum sweets_view_mode mode;	  // normal, fullscreen, or maximized
 	int saved_x, saved_y, saved_w,
 		saved_h;     // floating geometry to restore
 			     // when leaving fullscreen/maximize

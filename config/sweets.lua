@@ -168,12 +168,14 @@ sweets.pointer({
 -- targeting a hidden workspace or other monitor follows the window there.
 -- focus = false suppresses auto-focus; focus alone cannot force it. size is
 -- { width, height } for floating windows: each value is pixels when > 1 or a
--- fraction of the output when <= 1.
+-- fraction of the output when <= 1. position anchors a floating window to one
+-- of: center, top-left, top, top-right, left, right, bottom-left, bottom,
+-- bottom-right.
 -- sweets.rule({ app_id = "org.wezfurlong.wezterm", workspace = 2 })
 -- sweets.rule({ title = "Picture-in-Picture", floating = true, focus = false })
 -- sweets.rule({ backend = "xwayland", app_id = "steam", monitor = "DP-1" })
 -- sweets.rule({ app_id = "org.gnome.Nautilus", floating = true, size = { 900, 700 } })
--- sweets.rule({ app_id = "mpv", floating = true, size = { 0.5, 0.5 } })
+-- sweets.rule({ app_id = "mpv", floating = true, size = { 0.5, 0.5 }, position = "top-right" })
 
 -- Optional application environment. Future commands launched by Sweets inherit
 -- these values; duplicate names keep the last value.

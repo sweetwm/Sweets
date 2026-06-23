@@ -308,9 +308,11 @@ static void test_view_rules(void) {
 		"sweets.rule({ app_id = 'nautilus', floating = true, "
 		"size = { 900, 700 } })\n"
 		"sweets.rule({ app_id = 'half', floating = true, "
-		"size = { 0.5, 0.25 } })\n");
+		"size = { 0.5, 0.25 } })\n"
+		"sweets.rule({ app_id = 'pip', floating = true, "
+		"size = { 480, 270 }, position = 'top-right' })\n");
 	assert(config != NULL);
-	assert(config->view_rule_count == 7);
+	assert(config->view_rule_count == 8);
 
 	const struct sweets_view_rule *wez = &config->view_rules[0];
 	assert(strcmp(wez->app_id, "wezterm") == 0);
@@ -359,6 +361,11 @@ static void test_view_rules(void) {
 	assert(half->has_size);
 	assert(close_enough((float)half->width, 0.5f));
 	assert(close_enough((float)half->height, 0.25f));
+	assert(!half->has_anchor);
+
+	const struct sweets_view_rule *corner = &config->view_rules[7];
+	assert(corner->has_anchor);
+	assert(corner->anchor == SWEETS_ANCHOR_TOP_RIGHT);
 	sweets_config_destroy(config);
 }
 

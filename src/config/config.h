@@ -154,6 +154,18 @@ enum sweets_rule_backend {
 	SWEETS_RULE_XDG,
 	SWEETS_RULE_XWAYLAND
 };
+// Where a floating window anchors on its output; CENTER is the default
+enum sweets_window_anchor {
+	SWEETS_ANCHOR_CENTER,
+	SWEETS_ANCHOR_TOP_LEFT,
+	SWEETS_ANCHOR_TOP,
+	SWEETS_ANCHOR_TOP_RIGHT,
+	SWEETS_ANCHOR_LEFT,
+	SWEETS_ANCHOR_RIGHT,
+	SWEETS_ANCHOR_BOTTOM_LEFT,
+	SWEETS_ANCHOR_BOTTOM,
+	SWEETS_ANCHOR_BOTTOM_RIGHT
+};
 struct sweets_view_rule {
 	char *app_id;
 	char *title;
@@ -168,6 +180,8 @@ struct sweets_view_rule {
 	bool has_size; // custom open size, floating windows only
 	// > 1 is pixels, 0 < v <= 1 is a fraction of the output
 	double width, height;
+	bool has_anchor; // open position, floating windows only
+	enum sweets_window_anchor anchor;
 };
 
 // Typed config consumed outside src/config/
