@@ -61,6 +61,7 @@ struct sweets_keyboard {
 	struct wl_list link; // sweets_seat.keyboards
 	struct sweets_seat *seat;
 	struct wlr_keyboard *wlr_keyboard;
+	bool is_virtual;
 
 	struct wl_listener modifiers;
 	struct wl_listener key;

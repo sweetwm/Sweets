@@ -69,6 +69,12 @@ sweets.keyboard({
     numlock = true,     -- lock the numpad on by default
     repeat_rate = 25,   -- key repeats per second (0 disables repeat)
     repeat_delay = 600, -- ms held before repeat begins
+    -- XKB names. Omit any field to use the system XKB default for it.
+    -- layout = "us,lv", -- comma-separated layouts for layout switching
+    -- variant = ",apostrophe",
+    -- options = "grp:alt_shift_toggle,caps:escape",
+    -- model = "pc105",
+    -- rules = "evdev",
 })
 
 -- Cursor appearance. size is the xcursor size in logical pixels; theme is an

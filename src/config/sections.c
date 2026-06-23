@@ -108,6 +108,32 @@ static bool get_optional_boolean(
 	return true;
 }
 
+static bool set_keyboard_name(lua_State *lua, int index, const char *field,
+	char **destination, bool allow_empty) {
+	int type = lua_getfield(lua, index, field);
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return true;
+	}
+	if (type != LUA_TSTRING) {
+		luaL_error(lua, "%s must be a string", field);
+	}
+	size_t length = 0;
+	const char *value = lua_tolstring(lua, -1, &length);
+	if ((!allow_empty && length == 0) ||
+		memchr(value, '\0', length) != NULL) {
+		luaL_error(lua, "%s must be a non-empty string", field);
+	}
+	char *owned = strndup(value, length);
+	lua_pop(lua, 1);
+	if (owned == NULL) {
+		luaL_error(lua, "out of memory setting keyboard %s", field);
+	}
+	free(*destination);
+	*destination = owned;
+	return true;
+}
+
 static int hex_nibble(char c) {
 	if (c >= '0' && c <= '9') {
 		return c - '0';
@@ -304,8 +330,8 @@ int sweets_lua_border(lua_State *lua) {
 int sweets_lua_keyboard(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {
-		"numlock", "repeat_rate", "repeat_delay", NULL};
+	const char *const allowed[] = {"numlock", "repeat_rate", "repeat_delay",
+		"rules", "model", "layout", "variant", "options", NULL};
 	validate_fields(lua, 1, "keyboard", allowed);
 
 	bool numlock;
@@ -330,6 +356,11 @@ int sweets_lua_keyboard(lua_State *lua) {
 		}
 		config->keyboard_repeat_delay = delay;
 	}
+	set_keyboard_name(lua, 1, "rules", &config->keyboard_rules, false);
+	set_keyboard_name(lua, 1, "model", &config->keyboard_model, false);
+	set_keyboard_name(lua, 1, "layout", &config->keyboard_layout, false);
+	set_keyboard_name(lua, 1, "variant", &config->keyboard_variant, true);
+	set_keyboard_name(lua, 1, "options", &config->keyboard_options, true);
 	return 0;
 }
 

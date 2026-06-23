@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon-names.h>
 #include <xkbcommon/xkbcommon.h>
@@ -37,6 +38,36 @@ static void keyboard_apply_numlock(struct wlr_keyboard *wlr_keyboard, bool on) {
 		wlr_keyboard->modifiers.depressed,
 		wlr_keyboard->modifiers.latched, locked,
 		wlr_keyboard->modifiers.group);
+}
+
+static struct xkb_keymap *keyboard_compile_keymap(
+	const struct sweets_config *config) {
+	struct xkb_rule_names names = {
+		.rules = config->keyboard_rules,
+		.model = config->keyboard_model,
+		.layout = config->keyboard_layout,
+		.variant = config->keyboard_variant,
+		.options = config->keyboard_options,
+	};
+	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	if (context == NULL) {
+		return NULL;
+	}
+	struct xkb_keymap *keymap = xkb_keymap_new_from_names(
+		context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	xkb_context_unref(context);
+	return keymap;
+}
+
+static void keyboard_apply_config(struct sweets_keyboard *keyboard,
+	const struct sweets_config *config, struct xkb_keymap *keymap) {
+	if (keymap != NULL) {
+		wlr_keyboard_set_keymap(keyboard->wlr_keyboard, keymap);
+	}
+	wlr_keyboard_set_repeat_info(keyboard->wlr_keyboard,
+		config->keyboard_repeat_rate, config->keyboard_repeat_delay);
+	keyboard_apply_numlock(
+		keyboard->wlr_keyboard, config->keyboard_numlock);
 }
 
 static void keyboard_handle_modifiers(
@@ -109,29 +140,22 @@ void sweets_keyboard_create(
 	}
 	keyboard->seat = seat;
 	keyboard->wlr_keyboard = wlr_keyboard;
+	keyboard->is_virtual =
+		wlr_input_device_get_virtual_keyboard(device) != NULL;
 
-	// Compile the default xkb keymap from environment variables
-	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	struct xkb_keymap *keymap = NULL;
-	if (context != NULL) {
-		keymap = xkb_keymap_new_from_names(
-			context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	}
-	if (keymap != NULL) {
-		wlr_keyboard_set_keymap(wlr_keyboard, keymap);
-		xkb_keymap_unref(keymap);
-	} else {
-		// Recoverable: keep the backend's default keymap
-		sweets_log_warn("failed to compile xkb keymap; "
-				"keeping backend default");
-	}
-	if (context != NULL) {
-		xkb_context_unref(context);
-	}
 	struct sweets_config *config = seat->compositor->config;
-	wlr_keyboard_set_repeat_info(wlr_keyboard, config->keyboard_repeat_rate,
-		config->keyboard_repeat_delay);
-	keyboard_apply_numlock(wlr_keyboard, config->keyboard_numlock);
+	if (!keyboard->is_virtual) {
+		struct xkb_keymap *keymap = keyboard_compile_keymap(config);
+		if (keymap != NULL) {
+			keyboard_apply_config(keyboard, config, keymap);
+			xkb_keymap_unref(keymap);
+		} else {
+			// Recoverable: keep the backend's default keymap
+			sweets_log_warn(
+				"failed to compile configured XKB keymap; "
+				"keeping backend default");
+		}
+	}
 
 	keyboard->modifiers.notify = keyboard_handle_modifiers;
 	wl_signal_add(&wlr_keyboard->events.modifiers, &keyboard->modifiers);
@@ -152,13 +176,20 @@ void sweets_keyboard_apply_config(struct sweets_compositor *compositor) {
 		return;
 	}
 	struct sweets_config *config = compositor->config;
+	struct xkb_keymap *keymap = keyboard_compile_keymap(config);
+	if (keymap == NULL) {
+		sweets_log_warn("failed to compile configured XKB keymap; "
+				"keeping existing keymaps");
+	}
 	struct sweets_keyboard *keyboard;
 	wl_list_for_each (keyboard, &seat->keyboards, link) {
-		wlr_keyboard_set_repeat_info(keyboard->wlr_keyboard,
-			config->keyboard_repeat_rate,
-			config->keyboard_repeat_delay);
-		keyboard_apply_numlock(
-			keyboard->wlr_keyboard, config->keyboard_numlock);
+		if (keyboard->is_virtual) {
+			continue;
+		}
+		keyboard_apply_config(keyboard, config, keymap);
+	}
+	if (keymap != NULL) {
+		xkb_keymap_unref(keymap);
 	}
 }
 

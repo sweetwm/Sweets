@@ -166,6 +166,11 @@ struct sweets_config {
 	bool keyboard_numlock;	   // lock the numpad on by default
 	int keyboard_repeat_rate;  // key repeats per second (0 disables repeat)
 	int keyboard_repeat_delay; // ms held before repeat begins
+	char *keyboard_rules;	   // owned XKB rules name, NULL = XKB default
+	char *keyboard_model;	   // owned XKB model name, NULL = XKB default
+	char *keyboard_layout;	   // owned XKB layout name, NULL = XKB default
+	char *keyboard_variant;	   // owned XKB variant name, NULL = XKB default
+	char *keyboard_options;	   // owned XKB options, NULL = XKB default
 
 	int cursor_size;    // xcursor size in logical pixels
 	char *cursor_theme; // owned xcursor theme name, NULL = backend default

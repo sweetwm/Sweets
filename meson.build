@@ -273,6 +273,27 @@ test_config = executable(
 )
 test('config', test_config)
 
+test_config_validation = executable(
+	'test_config_validation',
+	files(
+		'tests/config_validation_test.c',
+		'src/config/config.c',
+		'src/config/store.c',
+		'src/config/defaults.c',
+		'src/config/sections.c',
+		'src/config/input.c',
+		'src/config/env.c',
+		'src/config/exec.c',
+		'src/config/monitor.c',
+		'src/config/workspace.c',
+		'src/config/binding.c',
+	),
+	include_directories: sweets_src_inc,
+	dependencies: [wlroots, xkbcommon, lua],
+	c_args: [sweets_test_config_define],
+)
+test('config_validation', test_config_validation)
+
 test_gaps = executable(
 	'test_gaps',
 	files(

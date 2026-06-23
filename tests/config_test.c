@@ -81,7 +81,8 @@ static void test_separate_config_sections(void) {
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
 		"sweets.keyboard({ numlock = false, repeat_rate = 50, "
-		"repeat_delay = 250 })\n"
+		"repeat_delay = 250, rules = 'evdev', model = 'pc105', "
+		"layout = 'us', variant = '', options = 'caps:escape' })\n"
 		"sweets.pointer({ follow_focus = false, "
 		"follow_focus_restore = false, "
 		"follow_workspace = true, follow_new_window = false, "
@@ -120,6 +121,11 @@ static void test_separate_config_sections(void) {
 	assert(!config->keyboard_numlock);
 	assert(config->keyboard_repeat_rate == 50);
 	assert(config->keyboard_repeat_delay == 250);
+	assert(strcmp(config->keyboard_rules, "evdev") == 0);
+	assert(strcmp(config->keyboard_model, "pc105") == 0);
+	assert(strcmp(config->keyboard_layout, "us") == 0);
+	assert(strcmp(config->keyboard_variant, "") == 0);
+	assert(strcmp(config->keyboard_options, "caps:escape") == 0);
 	assert(!config->pointer_follow_focus);
 	assert(!config->pointer_follow_focus_restore);
 	assert(config->pointer_follow_workspace);
@@ -412,80 +418,6 @@ static void test_layered_default_and_user_config(void) {
 	unsetenv("XDG_CONFIG_HOME");
 }
 
-static void test_rejects_misplaced_and_invalid_fields(void) {
-	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
-	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
-	assert(load_source("sweets.gaps({ smart = 1 })\n") == NULL);
-	assert(load_source("sweets.gaps({ inner = -1 })\n") == NULL);
-	assert(load_source("sweets.gaps({ outer = 4097 })\n") == NULL);
-	assert(load_source("sweets.border({ border_focused = '#ffffff' })\n") ==
-		NULL);
-	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
-	assert(load_source("sweets.layout({ master = 0 })\n") == NULL);
-	assert(load_source("sweets.layout({ reorder_ratio = 0.05 })\n") ==
-		NULL);
-	assert(load_source("sweets.layout({ reorder_ratio = 1.5 })\n") == NULL);
-	assert(load_source("sweets.layout({ reorder_ratio = 'half' })\n") ==
-		NULL);
-	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);
-	assert(load_source("sweets.pointer({ follow_focus = 1 })\n") == NULL);
-	assert(load_source("sweets.pointer({ hide = true })\n") == NULL);
-	assert(load_source("sweets.input({ tap = 1 })\n") == NULL);
-	assert(load_source("sweets.input({ accel_speed = -1.1 })\n") == NULL);
-	assert(load_source("sweets.input({ accel_speed = 1.1 })\n") == NULL);
-	assert(load_source("sweets.input({ accel_profile = 'fast' })\n") ==
-		NULL);
-	assert(load_source("sweets.input({ scroll = true })\n") == NULL);
-	assert(load_source("sweets.input('trackpad', { tap = true })\n") ==
-		NULL);
-	assert(load_source("sweets.input('', { tap = true })\n") == NULL);
-	assert(load_source("sweets.input('name:', { tap = true })\n") == NULL);
-	assert(load_source("sweets.input('mouse')\n") == NULL);
-	assert(load_source("sweets.input(4, { tap = true })\n") == NULL);
-	assert(load_source("sweets.bindswitch('lid', 'veila')\n") == NULL);
-	assert(load_source("sweets.bindswitch('lid:sideways', 'veila')\n") ==
-		NULL);
-	assert(load_source("sweets.bindswitch('invalid:on', 'veila')\n") ==
-		NULL);
-	assert(load_source("sweets.bindswitch(42, 'veila')\n") == NULL);
-	assert(load_source("sweets.bindswitch('lid:closed', 42)\n") == NULL);
-	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
-	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
-	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);
-	assert(load_source("sweets.keyboard({ repeat_rate = 99999 })\n") ==
-		NULL);
-	assert(load_source("sweets.keyboard({ repeat_delay = -1 })\n") == NULL);
-	assert(load_source("sweets.keyboard({ repeat_rate = 1.5 })\n") == NULL);
-	assert(load_source("sweets.monitor('DP-1', { x = 0 })\n") == NULL);
-	assert(load_source("sweets.monitor('DP-1', { position = { 0 } })\n") ==
-		NULL);
-	assert(load_source("sweets.monitor('DP-1', { scale = 0 })\n") == NULL);
-	assert(load_source(
-		       "sweets.monitor('DP-1', { mode = { 0, 1440 } })\n") ==
-		NULL);
-	assert(load_source("sweets.monitor('DP-1', { refresh_hz = 60 })\n") ==
-		NULL);
-	assert(load_source("sweets.monitor('DP-1', { transform = 'sideways' "
-			   "})\n") == NULL);
-	assert(load_source("sweets.monitor('DP-1', { enabled = 1 })\n") ==
-		NULL);
-	assert(load_source("sweets.workspace(0, { monitor = 'DP-1' })\n") ==
-		NULL);
-	assert(load_source("sweets.workspace(11, { monitor = 'DP-1' })\n") ==
-		NULL);
-	assert(load_source("sweets.workspace(1, { output = 'DP-1' })\n") ==
-		NULL);
-	assert(load_source("sweets.workspace(1, { monitor = 42 })\n") == NULL);
-	assert(load_source("sweets.env('', '1')\n") == NULL);
-	assert(load_source("sweets.env('BAD=NAME', '1')\n") == NULL);
-	assert(load_source("sweets.env(42, '1')\n") == NULL);
-	assert(load_source("sweets.env('GOOD', true)\n") == NULL);
-	assert(load_source("sweets.env('BAD\\0NAME', '1')\n") == NULL);
-	assert(load_source("sweets.env('GOOD', 'BAD\\0VALUE')\n") == NULL);
-	assert(load_source("sweets.exec_once('')\n") == NULL);
-	assert(load_source("sweets.exec_once(42)\n") == NULL);
-}
-
 static void test_defaults(void) {
 	struct sweets_config *config = sweets_config_default();
 	assert(config != NULL);
@@ -524,6 +456,5 @@ int main(void) {
 	test_bindings_replace_existing_keys();
 	test_explicit_config_uses_emergency_bindings_when_empty();
 	test_layered_default_and_user_config();
-	test_rejects_misplaced_and_invalid_fields();
 	return 0;
 }

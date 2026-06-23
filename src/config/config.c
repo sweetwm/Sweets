@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon.h>
 
 #include "config/binding.h"
 #include "config/config.h"
@@ -245,6 +246,30 @@ static bool ensure_emergency_bindings(struct sweets_config *config) {
 	return sweets_config_add_emergency_bindings(config);
 }
 
+static bool validate_keyboard_keymap(const struct sweets_config *config) {
+	struct xkb_rule_names names = {
+		.rules = config->keyboard_rules,
+		.model = config->keyboard_model,
+		.layout = config->keyboard_layout,
+		.variant = config->keyboard_variant,
+		.options = config->keyboard_options,
+	};
+	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	if (context == NULL) {
+		wlr_log(WLR_ERROR, "failed to create XKB context");
+		return false;
+	}
+	struct xkb_keymap *keymap = xkb_keymap_new_from_names(
+		context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	xkb_context_unref(context);
+	if (keymap == NULL) {
+		wlr_log(WLR_ERROR, "failed to compile configured XKB keymap");
+		return false;
+	}
+	xkb_keymap_unref(keymap);
+	return true;
+}
+
 static struct sweets_config *load_explicit_config(const char *path) {
 	if (access(path, R_OK) != 0) {
 		wlr_log(WLR_INFO, "no config at %s; using emergency defaults",
@@ -261,7 +286,8 @@ static struct sweets_config *load_explicit_config(const char *path) {
 	};
 
 	if (!load_lua_file(&loader, path) || !finalize_bindings(&loader) ||
-		!ensure_emergency_bindings(config)) {
+		!ensure_emergency_bindings(config) ||
+		!validate_keyboard_keymap(config)) {
 		loader_finish(&loader);
 		sweets_config_destroy(config);
 		return NULL;
@@ -307,7 +333,8 @@ static struct sweets_config *load_layered_config(void) {
 		wlr_log(WLR_INFO, "no user config at %s", buf);
 	}
 
-	if (!finalize_bindings(&loader) || !ensure_emergency_bindings(config)) {
+	if (!finalize_bindings(&loader) || !ensure_emergency_bindings(config) ||
+		!validate_keyboard_keymap(config)) {
 		loader_finish(&loader);
 		sweets_config_destroy(config);
 		return NULL;

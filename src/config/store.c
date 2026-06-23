@@ -144,6 +144,11 @@ void sweets_config_destroy(struct sweets_config *config) {
 		switch_binding_finish(&config->switch_bindings[i]);
 	}
 	free(config->cursor_theme);
+	free(config->keyboard_rules);
+	free(config->keyboard_model);
+	free(config->keyboard_layout);
+	free(config->keyboard_variant);
+	free(config->keyboard_options);
 	free(config->bindings);
 	free(config->monitors);
 	free(config->workspaces);

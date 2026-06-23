@@ -1,0 +1,101 @@
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#include "config/config.h"
+
+static struct sweets_config *load_source(const char *source) {
+	char path[] = "/tmp/sweets-config-validation-test-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	FILE *file = fdopen(fd, "w");
+	assert(file != NULL);
+	assert(fputs(source, file) >= 0);
+	assert(fclose(file) == 0);
+
+	struct sweets_config *config = sweets_config_load(path);
+	assert(unlink(path) == 0);
+	return config;
+}
+
+int main(void) {
+	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
+	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
+	assert(load_source("sweets.gaps({ smart = 1 })\n") == NULL);
+	assert(load_source("sweets.gaps({ inner = -1 })\n") == NULL);
+	assert(load_source("sweets.gaps({ outer = 4097 })\n") == NULL);
+	assert(load_source("sweets.border({ border_focused = '#ffffff' })\n") ==
+		NULL);
+	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
+	assert(load_source("sweets.layout({ master = 0 })\n") == NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 0.05 })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 1.5 })\n") == NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 'half' })\n") ==
+		NULL);
+	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);
+	assert(load_source("sweets.pointer({ follow_focus = 1 })\n") == NULL);
+	assert(load_source("sweets.pointer({ hide = true })\n") == NULL);
+	assert(load_source("sweets.input({ tap = 1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_speed = -1.1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_speed = 1.1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_profile = 'fast' })\n") ==
+		NULL);
+	assert(load_source("sweets.input({ scroll = true })\n") == NULL);
+	assert(load_source("sweets.input('trackpad', { tap = true })\n") ==
+		NULL);
+	assert(load_source("sweets.input('', { tap = true })\n") == NULL);
+	assert(load_source("sweets.input('name:', { tap = true })\n") == NULL);
+	assert(load_source("sweets.input('mouse')\n") == NULL);
+	assert(load_source("sweets.input(4, { tap = true })\n") == NULL);
+	assert(load_source("sweets.bindswitch('lid', 'veila')\n") == NULL);
+	assert(load_source("sweets.bindswitch('lid:sideways', 'veila')\n") ==
+		NULL);
+	assert(load_source("sweets.bindswitch('invalid:on', 'veila')\n") ==
+		NULL);
+	assert(load_source("sweets.bindswitch(42, 'veila')\n") == NULL);
+	assert(load_source("sweets.bindswitch('lid:closed', 42)\n") == NULL);
+	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
+	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ repeat_rate = 99999 })\n") ==
+		NULL);
+	assert(load_source("sweets.keyboard({ repeat_delay = -1 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ repeat_rate = 1.5 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ layout = 42 })\n") == NULL);
+	assert(load_source("sweets.keyboard({ layout = '' })\n") == NULL);
+	assert(load_source("sweets.keyboard({ layout = 'u\\0s' })\n") == NULL);
+	assert(load_source("sweets.keyboard({ layout = 'not-a-layout' })\n") ==
+		NULL);
+	assert(load_source("sweets.keyboard({ options = 42 })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { x = 0 })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { position = { 0 } })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { scale = 0 })\n") == NULL);
+	assert(load_source(
+		       "sweets.monitor('DP-1', { mode = { 0, 1440 } })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { refresh_hz = 60 })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { transform = 'sideways' "
+			   "})\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { enabled = 1 })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(0, { monitor = 'DP-1' })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(11, { monitor = 'DP-1' })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(1, { output = 'DP-1' })\n") ==
+		NULL);
+	assert(load_source("sweets.workspace(1, { monitor = 42 })\n") == NULL);
+	assert(load_source("sweets.env('', '1')\n") == NULL);
+	assert(load_source("sweets.env('BAD=NAME', '1')\n") == NULL);
+	assert(load_source("sweets.env(42, '1')\n") == NULL);
+	assert(load_source("sweets.env('GOOD', true)\n") == NULL);
+	assert(load_source("sweets.env('BAD\\0NAME', '1')\n") == NULL);
+	assert(load_source("sweets.env('GOOD', 'BAD\\0VALUE')\n") == NULL);
+	assert(load_source("sweets.exec_once('')\n") == NULL);
+	assert(load_source("sweets.exec_once(42)\n") == NULL);
+	return 0;
+}
