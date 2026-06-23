@@ -171,12 +171,14 @@ sweets.pointer({
 -- fraction of the output when <= 1. position places a floating window: an
 -- anchor name (center, top-left, top, top-right, left, right, bottom-left,
 -- bottom, bottom-right) or { x, y } top-left coords (px > 1, fraction <= 1).
+-- maximized = true opens the window maximized.
 -- sweets.rule({ app_id = "org.wezfurlong.wezterm", workspace = 2 })
 -- sweets.rule({ title = "Picture-in-Picture", floating = true, focus = false })
 -- sweets.rule({ backend = "xwayland", app_id = "steam", monitor = "DP-1" })
 -- sweets.rule({ app_id = "org.gnome.Nautilus", floating = true, size = { 900, 700 } })
 -- sweets.rule({ app_id = "mpv", floating = true, size = { 0.5, 0.5 }, position = "top-right" })
 -- sweets.rule({ app_id = "scratch", floating = true, position = { 0.1, 0.1 } })
+-- sweets.rule({ app_id = "org.gimp.GIMP", maximized = true })
 
 -- Optional application environment. Future commands launched by Sweets inherit
 -- these values; duplicate names keep the last value.

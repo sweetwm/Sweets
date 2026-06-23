@@ -186,6 +186,8 @@ int sweets_lua_rule(lua_State *lua) {
 	read_optional_bool(lua, "focus", &rule.has_focus, &rule.focus);
 	read_size(lua, &rule.has_size, &rule.width, &rule.height);
 	read_position(lua, &rule);
+	read_optional_bool(
+		lua, "maximized", &rule.has_maximized, &rule.maximized);
 	check_string(lua, "app_id");
 	check_string(lua, "title");
 	check_string(lua, "monitor");

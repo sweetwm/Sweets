@@ -139,5 +139,8 @@ int main(void) {
 	assert(load_source(
 		       "sweets.rule({ app_id = 'x', position = { 0, 99999 } "
 		       "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', maximized = 1 })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ maximized = true })\n") == NULL);
 	return 0;
 }

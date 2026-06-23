@@ -15,6 +15,7 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/rules.h"
 #include "shell/view/close.h"
+#include "shell/view/display_mode.h"
 #include "shell/view/resize_transaction.h"
 #include "shell/view/transaction.h"
 #include "shell/view/view.h"
@@ -121,6 +122,11 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		view->workspace != NULL &&
 		wl_list_length(&view->workspace->views) > 1) {
 		sweets_cursor_warp_to_view_center(compositor->seat, view);
+	}
+
+	// Maximize last; any size/position becomes the restore geometry
+	if (rule.has_maximized && rule.maximized) {
+		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
 	}
 }
 

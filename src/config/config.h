@@ -186,6 +186,8 @@ struct sweets_view_rule {
 	bool has_coords;
 	// top-left; > 1 is pixels, 0 <= v <= 1 is a fraction of the output
 	double coords_x, coords_y;
+	bool has_maximized; // open the window maximized
+	bool maximized;
 };
 
 // Typed config consumed outside src/config/

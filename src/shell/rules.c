@@ -69,6 +69,10 @@ struct sweets_view_rule_result sweets_view_rules_resolve(
 			result.coords_x = rule->coords_x;
 			result.coords_y = rule->coords_y;
 		}
+		if (rule->has_maximized) {
+			result.has_maximized = true;
+			result.maximized = rule->maximized;
+		}
 	}
 	return result;
 }

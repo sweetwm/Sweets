@@ -22,6 +22,8 @@ struct sweets_view_rule_result {
 	enum sweets_window_anchor anchor;
 	bool has_coords;
 	double coords_x, coords_y;
+	bool has_maximized;
+	bool maximized;
 };
 
 struct sweets_view_rule_result sweets_view_rules_resolve(
