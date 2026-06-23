@@ -188,6 +188,11 @@ int sweets_lua_rule(lua_State *lua) {
 	read_position(lua, &rule);
 	read_optional_bool(
 		lua, "maximized", &rule.has_maximized, &rule.maximized);
+	read_optional_bool(
+		lua, "fullscreen", &rule.has_fullscreen, &rule.fullscreen);
+	if (rule.maximized && rule.fullscreen) {
+		luaL_error(lua, "maximized and fullscreen cannot both be true");
+	}
 	check_string(lua, "app_id");
 	check_string(lua, "title");
 	check_string(lua, "monitor");

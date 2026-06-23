@@ -24,6 +24,8 @@ struct sweets_view_rule_result {
 	double coords_x, coords_y;
 	bool has_maximized;
 	bool maximized;
+	bool has_fullscreen;
+	bool fullscreen;
 };
 
 struct sweets_view_rule_result sweets_view_rules_resolve(

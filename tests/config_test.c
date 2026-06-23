@@ -313,9 +313,10 @@ static void test_view_rules(void) {
 		"size = { 480, 270 }, position = 'top-right' })\n"
 		"sweets.rule({ app_id = 'coords', floating = true, "
 		"position = { 100, 0.25 } })\n"
-		"sweets.rule({ app_id = 'gimp', maximized = true })\n");
+		"sweets.rule({ app_id = 'gimp', maximized = true })\n"
+		"sweets.rule({ app_id = 'mpv-full', fullscreen = true })\n");
 	assert(config != NULL);
-	assert(config->view_rule_count == 10);
+	assert(config->view_rule_count == 11);
 
 	const struct sweets_view_rule *wez = &config->view_rules[0];
 	assert(strcmp(wez->app_id, "wezterm") == 0);
@@ -381,6 +382,12 @@ static void test_view_rules(void) {
 	const struct sweets_view_rule *gimp = &config->view_rules[9];
 	assert(gimp->has_maximized);
 	assert(gimp->maximized);
+	assert(!gimp->has_fullscreen);
+
+	const struct sweets_view_rule *full = &config->view_rules[10];
+	assert(full->has_fullscreen);
+	assert(full->fullscreen);
+	assert(!full->has_maximized);
 	sweets_config_destroy(config);
 }
 

@@ -124,8 +124,11 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		sweets_cursor_warp_to_view_center(compositor->seat, view);
 	}
 
-	// Maximize last; any size/position becomes the restore geometry
-	if (rule.has_maximized && rule.maximized) {
+	// Apply a fullscreen/maximize mode last; any size/position becomes the
+	// restore geometry
+	if (rule.has_fullscreen && rule.fullscreen) {
+		sweets_view_set_fullscreen(view, true);
+	} else if (rule.has_maximized && rule.maximized) {
 		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
 	}
 }

@@ -142,5 +142,9 @@ int main(void) {
 	assert(load_source("sweets.rule({ app_id = 'x', maximized = 1 })\n") ==
 		NULL);
 	assert(load_source("sweets.rule({ maximized = true })\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', fullscreen = 1 })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', maximized = true, "
+			   "fullscreen = true })\n") == NULL);
 	return 0;
 }

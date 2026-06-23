@@ -188,6 +188,8 @@ struct sweets_view_rule {
 	double coords_x, coords_y;
 	bool has_maximized; // open the window maximized
 	bool maximized;
+	bool has_fullscreen; // open the window fullscreen
+	bool fullscreen;
 };
 
 // Typed config consumed outside src/config/

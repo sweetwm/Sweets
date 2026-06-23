@@ -73,6 +73,10 @@ struct sweets_view_rule_result sweets_view_rules_resolve(
 			result.has_maximized = true;
 			result.maximized = rule->maximized;
 		}
+		if (rule->has_fullscreen) {
+			result.has_fullscreen = true;
+			result.fullscreen = rule->fullscreen;
+		}
 	}
 	return result;
 }
