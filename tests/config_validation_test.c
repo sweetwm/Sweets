@@ -132,5 +132,12 @@ int main(void) {
 			   "})\n") == NULL);
 	assert(load_source("sweets.rule({ app_id = 'x', position = 42 })\n") ==
 		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', position = { 100 } "
+			   "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', position = { -1, 0 } "
+			   "})\n") == NULL);
+	assert(load_source(
+		       "sweets.rule({ app_id = 'x', position = { 0, 99999 } "
+		       "})\n") == NULL);
 	return 0;
 }

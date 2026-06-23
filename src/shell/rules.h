@@ -20,6 +20,8 @@ struct sweets_view_rule_result {
 	double width, height; // > 1 pixels, 0 < v <= 1 fraction of the output
 	bool has_anchor;
 	enum sweets_window_anchor anchor;
+	bool has_coords;
+	double coords_x, coords_y;
 };
 
 struct sweets_view_rule_result sweets_view_rules_resolve(

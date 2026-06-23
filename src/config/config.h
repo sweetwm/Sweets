@@ -180,8 +180,12 @@ struct sweets_view_rule {
 	bool has_size; // custom open size, floating windows only
 	// > 1 is pixels, 0 < v <= 1 is a fraction of the output
 	double width, height;
-	bool has_anchor; // open position, floating windows only
+	// open position, floating windows only: an anchor or { x, y } coords
+	bool has_anchor;
 	enum sweets_window_anchor anchor;
+	bool has_coords;
+	// top-left; > 1 is pixels, 0 <= v <= 1 is a fraction of the output
+	double coords_x, coords_y;
 };
 
 // Typed config consumed outside src/config/

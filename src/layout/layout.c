@@ -406,13 +406,27 @@ static int anchor_y(
 	}
 }
 
-// Place a w x h view at view->anchor within `area`, clamped to it. CENTER (the
-// default) matches plain centering; corners/edges inset by the outer gap
+// Resolve a coordinate: > 1 is pixels from the area origin, 0 <= v <= 1 is a
+// fraction of `extent`
+static int resolve_coord(double v, int origin, int extent) {
+	double px = v <= 1.0 ? v * extent : v;
+	return origin + (int)(px + 0.5);
+}
+
+// Place a w x h view at its rule position (explicit coords or anchor) within
+// `area`, clamped to it. CENTER anchor (the default) matches plain centering
 static void place_anchored(
 	struct sweets_view *view, struct wlr_box area, int w, int h) {
 	int margin = view->compositor->config->gap_outer;
-	int x = anchor_x(view->anchor, area, w, margin);
-	int y = anchor_y(view->anchor, area, h, margin);
+	int x;
+	int y;
+	if (view->has_coords) {
+		x = resolve_coord(view->coords_x, area.x, area.width);
+		y = resolve_coord(view->coords_y, area.y, area.height);
+	} else {
+		x = anchor_x(view->anchor, area, w, margin);
+		y = anchor_y(view->anchor, area, h, margin);
+	}
 	if (x + w > area.x + area.width) {
 		x = area.x + area.width - w;
 	}

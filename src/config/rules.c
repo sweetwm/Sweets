@@ -125,28 +125,55 @@ static const struct {
 	{"bottom-right", SWEETS_ANCHOR_BOTTOM_RIGHT},
 };
 
-// position = "<anchor>", one of the 9 grid positions
-static void read_position(
-	lua_State *lua, bool *has, enum sweets_window_anchor *anchor) {
+static void read_position_anchor(
+	lua_State *lua, struct sweets_view_rule *rule, const char *value) {
+	for (size_t i = 0; i < sizeof(anchor_names) / sizeof(anchor_names[0]);
+		i++) {
+		if (strcmp(value, anchor_names[i].name) == 0) {
+			rule->has_anchor = true;
+			rule->anchor = anchor_names[i].anchor;
+			return;
+		}
+	}
+	luaL_error(lua, "position '%s' is not a valid anchor", value);
+}
+
+static void read_position_coords(
+	lua_State *lua, struct sweets_view_rule *rule) {
+	lua_rawgeti(lua, -1, 1);
+	lua_rawgeti(lua, -2, 2);
+	lua_Number x = luaL_checknumber(lua, -2);
+	lua_Number y = luaL_checknumber(lua, -1);
+	lua_pop(lua, 2);
+	if (x < 0 || x > SWEETS_MAX_MODE_SIZE || y < 0 ||
+		y > SWEETS_MAX_MODE_SIZE) {
+		luaL_error(lua,
+			"position coords must be >= 0 and <= %d (<= 1 is a "
+			"fraction)",
+			SWEETS_MAX_MODE_SIZE);
+	}
+	rule->has_coords = true;
+	rule->coords_x = x;
+	rule->coords_y = y;
+}
+
+// position is either an anchor string ("top-right") or { x, y } coordinates
+static void read_position(lua_State *lua, struct sweets_view_rule *rule) {
 	lua_getfield(lua, 1, "position");
 	if (lua_isnil(lua, -1)) {
 		lua_pop(lua, 1);
 		return;
 	}
-	if (lua_type(lua, -1) != LUA_TSTRING) {
-		luaL_error(lua, "position must be a string");
+	int type = lua_type(lua, -1);
+	if (type == LUA_TSTRING) {
+		read_position_anchor(lua, rule, lua_tostring(lua, -1));
+	} else if (type == LUA_TTABLE) {
+		read_position_coords(lua, rule);
+	} else {
+		luaL_error(lua,
+			"position must be an anchor string or { x, y } table");
 	}
-	const char *value = lua_tostring(lua, -1);
-	for (size_t i = 0; i < sizeof(anchor_names) / sizeof(anchor_names[0]);
-		i++) {
-		if (strcmp(value, anchor_names[i].name) == 0) {
-			*has = true;
-			*anchor = anchor_names[i].anchor;
-			lua_pop(lua, 1);
-			return;
-		}
-	}
-	luaL_error(lua, "position '%s' is not a valid anchor", value);
+	lua_pop(lua, 1);
 }
 
 int sweets_lua_rule(lua_State *lua) {
@@ -158,7 +185,7 @@ int sweets_lua_rule(lua_State *lua) {
 	read_optional_bool(lua, "floating", &rule.has_floating, &rule.floating);
 	read_optional_bool(lua, "focus", &rule.has_focus, &rule.focus);
 	read_size(lua, &rule.has_size, &rule.width, &rule.height);
-	read_position(lua, &rule.has_anchor, &rule.anchor);
+	read_position(lua, &rule);
 	check_string(lua, "app_id");
 	check_string(lua, "title");
 	check_string(lua, "monitor");

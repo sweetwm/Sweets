@@ -70,7 +70,9 @@ struct sweets_view {
 
 	bool floating; // skipped by the tiler; positioned freely
 	enum sweets_window_anchor anchor; // floating placement; CENTER default
-	enum sweets_view_mode mode;	  // normal, fullscreen, or maximized
+	bool has_coords; // floating placement uses coords, not the anchor
+	double coords_x, coords_y;  // top-left; > 1 px, 0 <= v <= 1 fraction
+	enum sweets_view_mode mode; // normal, fullscreen, or maximized
 	int saved_x, saved_y, saved_w,
 		saved_h;     // floating geometry to restore
 			     // when leaving fullscreen/maximize
