@@ -115,5 +115,16 @@ int main(void) {
 		NULL);
 	assert(load_source("sweets.rule({ app_id = 'x', focus = 'yes' })\n") ==
 		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = 900 })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = { 900 } })\n") ==
+		NULL);
+	assert(load_source(
+		       "sweets.rule({ app_id = 'x', size = { 0, 700 } })\n") ==
+		NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = { 900, 99999 } "
+			   "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = { 'a', 'b' } "
+			   "})\n") == NULL);
 	return 0;
 }

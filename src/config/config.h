@@ -11,6 +11,9 @@
 #define SWEETS_REORDER_RATIO_MIN 0.1
 #define SWEETS_REORDER_RATIO_MAX 0.9
 
+// Largest pixel dimension a mode or window-rule size may request
+#define SWEETS_MAX_MODE_SIZE 32767
+
 // Action a keybinding triggers; dispatched in input/keybindings.c (no Lua on
 // the input path)
 enum sweets_action {
@@ -162,6 +165,8 @@ struct sweets_view_rule {
 	bool floating;
 	bool has_focus;
 	bool focus;
+	bool has_size; // custom open size, floating windows only
+	int width, height;
 };
 
 // Typed config consumed outside src/config/

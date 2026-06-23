@@ -81,6 +81,32 @@ static void read_workspace(lua_State *lua, bool *has, int *value) {
 	lua_pop(lua, 1);
 }
 
+// size = { width, height }, pixels; mirrors monitor's mode = { w, h }
+static void read_size(lua_State *lua, bool *has, int *w, int *h) {
+	lua_getfield(lua, 1, "size");
+	if (lua_isnil(lua, -1)) {
+		lua_pop(lua, 1);
+		return;
+	}
+	if (lua_type(lua, -1) != LUA_TTABLE) {
+		luaL_error(lua, "size must be a table");
+	}
+	lua_rawgeti(lua, -1, 1);
+	lua_rawgeti(lua, -2, 2);
+	lua_Integer width = luaL_checkinteger(lua, -2);
+	lua_Integer height = luaL_checkinteger(lua, -1);
+	lua_pop(lua, 2);
+	if (width < 1 || width > SWEETS_MAX_MODE_SIZE || height < 1 ||
+		height > SWEETS_MAX_MODE_SIZE) {
+		luaL_error(lua, "size must be between 1 and %d",
+			SWEETS_MAX_MODE_SIZE);
+	}
+	*has = true;
+	*w = (int)width;
+	*h = (int)height;
+	lua_pop(lua, 1);
+}
+
 int sweets_lua_rule(lua_State *lua) {
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	struct sweets_view_rule rule = {
@@ -89,6 +115,7 @@ int sweets_lua_rule(lua_State *lua) {
 	read_workspace(lua, &rule.has_workspace, &rule.workspace);
 	read_optional_bool(lua, "floating", &rule.has_floating, &rule.floating);
 	read_optional_bool(lua, "focus", &rule.has_focus, &rule.focus);
+	read_size(lua, &rule.has_size, &rule.width, &rule.height);
 	check_string(lua, "app_id");
 	check_string(lua, "title");
 	check_string(lua, "monitor");

@@ -81,6 +81,11 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 	if (rule.has_floating && rule.floating != view->floating) {
 		sweets_view_toggle_floating(view);
 	}
+	// Custom open size applies to floating windows only
+	if (rule.has_size && view->floating && view->workspace != NULL) {
+		sweets_layout_apply_floating_size(
+			view, rule.width, rule.height);
+	}
 
 	bool redirected = rule.output != NULL || rule.has_workspace;
 	if (redirected && output != NULL && view->workspace != NULL) {

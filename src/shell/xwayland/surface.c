@@ -68,7 +68,7 @@ void sweets_xwayland_view_map(struct sweets_xwayland_view *xwl) {
 	}
 	sweets_view_map_common(view);
 
-	if (view->floating && view->workspace != NULL) {
+	if (view->floating && view->workspace != NULL && view->saved_w == 0) {
 		xwl_place_floating(xwl);
 		sweets_border_set_content(view, xs->width, xs->height);
 		int border = sweets_border_width(view);

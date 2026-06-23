@@ -304,9 +304,11 @@ static void test_view_rules(void) {
 		"monitor = 'DP-1' })\n"
 		"sweets.rule({ backend = 'xdg' })\n"
 		"sweets.rule({ app_id = 'mpv', floating = false, "
-		"workspace = 10 })\n");
+		"workspace = 10 })\n"
+		"sweets.rule({ app_id = 'nautilus', floating = true, "
+		"size = { 900, 700 } })\n");
 	assert(config != NULL);
-	assert(config->view_rule_count == 5);
+	assert(config->view_rule_count == 6);
 
 	const struct sweets_view_rule *wez = &config->view_rules[0];
 	assert(strcmp(wez->app_id, "wezterm") == 0);
@@ -344,6 +346,12 @@ static void test_view_rules(void) {
 	assert(!mpv->floating);
 	assert(mpv->has_workspace);
 	assert(mpv->workspace == 9); // 1-based 10 stored 0-based
+	assert(!mpv->has_size);
+
+	const struct sweets_view_rule *nautilus = &config->view_rules[5];
+	assert(nautilus->has_size);
+	assert(nautilus->width == 900);
+	assert(nautilus->height == 700);
 	sweets_config_destroy(config);
 }
 

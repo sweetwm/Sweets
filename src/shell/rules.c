@@ -55,6 +55,11 @@ struct sweets_view_rule_result sweets_view_rules_resolve(
 			result.has_focus = true;
 			result.focus = rule->focus;
 		}
+		if (rule->has_size) {
+			result.has_size = true;
+			result.width = rule->width;
+			result.height = rule->height;
+		}
 	}
 	return result;
 }
