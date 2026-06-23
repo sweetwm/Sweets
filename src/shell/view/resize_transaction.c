@@ -2,7 +2,6 @@
 
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
-#include <wlr/util/edges.h>
 
 #include "compositor/compositor.h"
 #include "input/grab.h"
@@ -48,9 +47,6 @@ void sweets_resize_set_workspace_resizing(
 bool sweets_resize_transaction_begin(struct sweets_view *view) {
 	if (view->floating) {
 		if (view->xdg_toplevel != NULL) {
-			uint32_t tiled = WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
-					 WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
-			wlr_xdg_toplevel_set_tiled(view->xdg_toplevel, tiled);
 			wlr_xdg_toplevel_set_resizing(view->xdg_toplevel, true);
 		}
 		return true;
@@ -90,8 +86,6 @@ void sweets_resize_transaction_end(struct sweets_view *view) {
 		if (view->xdg_toplevel != NULL) {
 			wlr_xdg_toplevel_set_resizing(
 				view->xdg_toplevel, false);
-			wlr_xdg_toplevel_set_tiled(
-				view->xdg_toplevel, WLR_EDGE_NONE);
 		}
 		return;
 	}

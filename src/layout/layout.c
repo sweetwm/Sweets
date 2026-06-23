@@ -349,14 +349,12 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	sweets_layout_arrange(view->compositor);
 }
 
-void sweets_layout_center_floating_on(struct sweets_view *view,
-	struct sweets_output *output, struct wlr_box anchor) {
+// Center a w x h view within anchor, clamped to the output's bounds
+static void place_centered(struct sweets_view *view,
+	struct sweets_output *output, struct wlr_box anchor, int w, int h) {
 	struct wlr_box area;
 	wlr_output_layout_get_box(
 		view->compositor->output_layout, output->wlr_output, &area);
-	struct wlr_box geo = sweets_view_geometry(view);
-	int w = geo.width > 0 ? geo.width : area.width / 2;
-	int h = geo.height > 0 ? geo.height : area.height / 2;
 	int x = anchor.x + (anchor.width - w) / 2;
 	int y = anchor.y + (anchor.height - h) / 2;
 	// Keep the view on its output even when the anchor sits near an edge
@@ -376,6 +374,43 @@ void sweets_layout_center_floating_on(struct sweets_view *view,
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 }
 
+void sweets_layout_center_floating_on(struct sweets_view *view,
+	struct sweets_output *output, struct wlr_box anchor) {
+	struct wlr_box area;
+	wlr_output_layout_get_box(
+		view->compositor->output_layout, output->wlr_output, &area);
+	struct wlr_box geo = sweets_view_geometry(view);
+	int w = geo.width > 0 ? geo.width : area.width / 2;
+	int h = geo.height > 0 ? geo.height : area.height / 2;
+	place_centered(view, output, anchor, w, h);
+}
+
+static void restore_floating_size(struct sweets_view *view) {
+	struct sweets_output *output = view->workspace->output;
+	struct wlr_box area;
+	wlr_output_layout_get_box(
+		view->compositor->output_layout, output->wlr_output, &area);
+	place_centered(view, output, area, view->saved_w, view->saved_h);
+
+	struct wlr_box geo = sweets_view_geometry(view);
+	struct wlr_box clip = {
+		.x = geo.x,
+		.y = geo.y,
+		.width = view->saved_w,
+		.height = view->saved_h,
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+
+	// xwayland needs the content origin; xdg ignores x/y
+	int border = sweets_border_width(view);
+	sweets_view_configure(
+		view, (struct wlr_box){.x = view->scene_tree->node.x + border,
+			      .y = view->scene_tree->node.y + border,
+			      .width = view->saved_w,
+			      .height = view->saved_h});
+	sweets_border_set_content(view, view->saved_w, view->saved_h);
+}
+
 void sweets_layout_center_floating(
 	struct sweets_view *view, struct sweets_output *output) {
 	struct wlr_box area;
@@ -389,6 +424,16 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
+
+	// Remember the floating geometry before leaving
+	if (view->floating) {
+		struct wlr_box geo = sweets_view_geometry(view);
+		view->saved_x = view->scene_tree->node.x;
+		view->saved_y = view->scene_tree->node.y;
+		view->saved_w = geo.width;
+		view->saved_h = geo.height;
+	}
+
 	view->floating = !view->floating;
 
 	wlr_scene_node_reparent(&view->scene_tree->node,
@@ -399,12 +444,16 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		view->pending_dirty = false;
 		sweets_border_set_focused(
 			view, sweets_view_focused(compositor) == view);
-		wlr_scene_subsurface_tree_set_clip(
-			&view->surface_tree->node, NULL);
-
 		sweets_view_set_tiled(view, WLR_EDGE_NONE);
 
-		sweets_layout_center_floating(view, view->workspace->output);
+		if (view->saved_w > 0 && view->saved_h > 0) {
+			restore_floating_size(view);
+		} else {
+			wlr_scene_subsurface_tree_set_clip(
+				&view->surface_tree->node, NULL);
+			sweets_layout_center_floating(
+				view, view->workspace->output);
+		}
 	} else {
 		view->tile_w = 0;
 		view->tile_h = 0;
