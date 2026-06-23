@@ -81,8 +81,9 @@ static void read_workspace(lua_State *lua, bool *has, int *value) {
 	lua_pop(lua, 1);
 }
 
-// size = { width, height }, pixels; mirrors monitor's mode = { w, h }
-static void read_size(lua_State *lua, bool *has, int *w, int *h) {
+// size = { width, height }; a value > 1 is pixels, 0 < v <= 1 is a fraction of
+// the output. Mirrors monitor's mode = { w, h } table shape
+static void read_size(lua_State *lua, bool *has, double *w, double *h) {
 	lua_getfield(lua, 1, "size");
 	if (lua_isnil(lua, -1)) {
 		lua_pop(lua, 1);
@@ -93,17 +94,19 @@ static void read_size(lua_State *lua, bool *has, int *w, int *h) {
 	}
 	lua_rawgeti(lua, -1, 1);
 	lua_rawgeti(lua, -2, 2);
-	lua_Integer width = luaL_checkinteger(lua, -2);
-	lua_Integer height = luaL_checkinteger(lua, -1);
+	lua_Number width = luaL_checknumber(lua, -2);
+	lua_Number height = luaL_checknumber(lua, -1);
 	lua_pop(lua, 2);
-	if (width < 1 || width > SWEETS_MAX_MODE_SIZE || height < 1 ||
+	if (width <= 0 || width > SWEETS_MAX_MODE_SIZE || height <= 0 ||
 		height > SWEETS_MAX_MODE_SIZE) {
-		luaL_error(lua, "size must be between 1 and %d",
+		luaL_error(lua,
+			"size values must be > 0 and <= %d (<= 1 is a "
+			"fraction)",
 			SWEETS_MAX_MODE_SIZE);
 	}
 	*has = true;
-	*w = (int)width;
-	*h = (int)height;
+	*w = (double)width;
+	*h = (double)height;
 	lua_pop(lua, 1);
 }
 

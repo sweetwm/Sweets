@@ -385,7 +385,7 @@ void sweets_layout_center_floating_on(struct sweets_view *view,
 	place_centered(view, output, anchor, w, h);
 }
 
-void sweets_layout_apply_floating_size(struct sweets_view *view, int w, int h) {
+static void apply_floating_size(struct sweets_view *view, int w, int h) {
 	struct sweets_output *output = view->workspace->output;
 	struct wlr_box area;
 	wlr_output_layout_get_box(
@@ -411,6 +411,23 @@ void sweets_layout_apply_floating_size(struct sweets_view *view, int w, int h) {
 	view->saved_h = h;
 }
 
+// Resolve a rule size dimension: > 1 is pixels, 0 < v <= 1 is a fraction of
+// `extent`. Never smaller than 1px
+static int resolve_rule_dim(double value, int extent) {
+	double px = value <= 1.0 ? value * extent : value;
+	int rounded = (int)(px + 0.5);
+	return rounded < 1 ? 1 : rounded;
+}
+
+void sweets_layout_apply_floating_rule_size(
+	struct sweets_view *view, double w, double h) {
+	struct wlr_box area;
+	wlr_output_layout_get_box(view->compositor->output_layout,
+		view->workspace->output->wlr_output, &area);
+	apply_floating_size(view, resolve_rule_dim(w, area.width),
+		resolve_rule_dim(h, area.height));
+}
+
 static void restore_floating_size(struct sweets_view *view) {
 	struct wlr_box geo = sweets_view_geometry(view);
 	struct wlr_box clip = {
@@ -420,7 +437,7 @@ static void restore_floating_size(struct sweets_view *view) {
 		.height = view->saved_h,
 	};
 	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
-	sweets_layout_apply_floating_size(view, view->saved_w, view->saved_h);
+	apply_floating_size(view, view->saved_w, view->saved_h);
 }
 
 void sweets_layout_center_floating(

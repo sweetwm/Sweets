@@ -15,7 +15,7 @@ struct sweets_view_rule_result {
 	bool has_focus;
 	bool focus;
 	bool has_size;
-	int width, height;
+	double width, height; // > 1 pixels, 0 < v <= 1 fraction of the output
 };
 
 struct sweets_view_rule_result sweets_view_rules_resolve(

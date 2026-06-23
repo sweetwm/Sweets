@@ -166,7 +166,8 @@ struct sweets_view_rule {
 	bool has_focus;
 	bool focus;
 	bool has_size; // custom open size, floating windows only
-	int width, height;
+	// > 1 is pixels, 0 < v <= 1 is a fraction of the output
+	double width, height;
 };
 
 // Typed config consumed outside src/config/

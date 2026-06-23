@@ -306,9 +306,11 @@ static void test_view_rules(void) {
 		"sweets.rule({ app_id = 'mpv', floating = false, "
 		"workspace = 10 })\n"
 		"sweets.rule({ app_id = 'nautilus', floating = true, "
-		"size = { 900, 700 } })\n");
+		"size = { 900, 700 } })\n"
+		"sweets.rule({ app_id = 'half', floating = true, "
+		"size = { 0.5, 0.25 } })\n");
 	assert(config != NULL);
-	assert(config->view_rule_count == 6);
+	assert(config->view_rule_count == 7);
 
 	const struct sweets_view_rule *wez = &config->view_rules[0];
 	assert(strcmp(wez->app_id, "wezterm") == 0);
@@ -350,8 +352,13 @@ static void test_view_rules(void) {
 
 	const struct sweets_view_rule *nautilus = &config->view_rules[5];
 	assert(nautilus->has_size);
-	assert(nautilus->width == 900);
-	assert(nautilus->height == 700);
+	assert(close_enough((float)nautilus->width, 900.0f));
+	assert(close_enough((float)nautilus->height, 700.0f));
+
+	const struct sweets_view_rule *half = &config->view_rules[6];
+	assert(half->has_size);
+	assert(close_enough((float)half->width, 0.5f));
+	assert(close_enough((float)half->height, 0.25f));
 	sweets_config_destroy(config);
 }
 
