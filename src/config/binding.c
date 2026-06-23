@@ -175,6 +175,18 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "workspace_move") == 0) {
 		return SWEETS_ACTION_WORKSPACE_MOVE;
 	}
+	if (strcasecmp(name, "resize_grow") == 0) {
+		return SWEETS_ACTION_RESIZE_GROW;
+	}
+	if (strcasecmp(name, "resize_shrink") == 0) {
+		return SWEETS_ACTION_RESIZE_SHRINK;
+	}
+	if (strcasecmp(name, "resize_grow_vertical") == 0) {
+		return SWEETS_ACTION_RESIZE_GROW_VERTICAL;
+	}
+	if (strcasecmp(name, "resize_shrink_vertical") == 0) {
+		return SWEETS_ACTION_RESIZE_SHRINK_VERTICAL;
+	}
 	return SWEETS_ACTION_NONE;
 }
 

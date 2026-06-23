@@ -482,6 +482,25 @@ static void test_key_sequences(void) {
 		       "sweets.bind('MOD+b f', 'spawn', 'firefox')\n") == NULL);
 }
 
+static void test_resize_actions(void) {
+	struct sweets_config *config = load_source(
+		"sweets.bind('MOD+equal', 'resize_grow')\n"
+		"sweets.bind('MOD+minus', 'resize_shrink')\n"
+		"sweets.bind('MOD+Shift+equal', 'resize_grow_vertical')\n"
+		"sweets.bind('MOD+Shift+minus', 'resize_shrink_vertical')\n");
+	assert(config != NULL);
+	uint32_t mod = WLR_MODIFIER_LOGO;
+	assert(bound_action(config, mod, XKB_KEY_equal) ==
+		SWEETS_ACTION_RESIZE_GROW);
+	assert(bound_action(config, mod, XKB_KEY_minus) ==
+		SWEETS_ACTION_RESIZE_SHRINK);
+	assert(bound_action(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_equal) ==
+		SWEETS_ACTION_RESIZE_GROW_VERTICAL);
+	assert(bound_action(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_minus) ==
+		SWEETS_ACTION_RESIZE_SHRINK_VERTICAL);
+	sweets_config_destroy(config);
+}
+
 static void test_explicit_config_uses_emergency_bindings_when_empty(void) {
 	uint32_t mod = WLR_MODIFIER_LOGO;
 	uint32_t shift = mod | WLR_MODIFIER_SHIFT;
@@ -582,6 +601,7 @@ int main(void) {
 	test_workspace_mode();
 	test_bindings_replace_existing_keys();
 	test_key_sequences();
+	test_resize_actions();
 	test_explicit_config_uses_emergency_bindings_when_empty();
 	test_layered_default_and_user_config();
 	return 0;

@@ -155,6 +155,7 @@ executable(
 		'src/shell/xdg/decoration.c',
 		'src/layout/arrange.c',
 		'src/layout/layout.c',
+		'src/layout/keyboard_resize.c',
 		'src/layout/gaps.c',
 		'src/layout/resize.c',
 		'src/capture/screencapture.c',

@@ -8,6 +8,7 @@
 #include "config/reload.h"
 #include "input/input.h"
 #include "input/keybindings.h"
+#include "layout/keyboard_resize.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "process/spawn.h"
@@ -149,6 +150,18 @@ static void run_action(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_WORKSPACE_MOVE:
 		sweets_workspace_move_view(compositor,
 			sweets_view_focused(compositor), binding->arg);
+		break;
+	case SWEETS_ACTION_RESIZE_GROW:
+		sweets_layout_resize_focused(compositor, false, true);
+		break;
+	case SWEETS_ACTION_RESIZE_SHRINK:
+		sweets_layout_resize_focused(compositor, false, false);
+		break;
+	case SWEETS_ACTION_RESIZE_GROW_VERTICAL:
+		sweets_layout_resize_focused(compositor, true, true);
+		break;
+	case SWEETS_ACTION_RESIZE_SHRINK_VERTICAL:
+		sweets_layout_resize_focused(compositor, true, false);
 		break;
 	case SWEETS_ACTION_NONE:
 		break;

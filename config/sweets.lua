@@ -198,7 +198,18 @@ sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 sweets.bind("MOD+f", "fullscreen")          -- toggle fullscreen mode
 sweets.bind("MOD+Shift+f", "maximize")      -- toggle maximize (full usable area)
 
--- Browser chords: press and release MOD+b, then press the final key.
+-- Resize the focused tiled window. =/- change the master/stack width; Shift
+-- changes the focused stack window's height. Keypad equivalents are included.
+sweets.bind("MOD+equal", "resize_grow")
+sweets.bind("MOD+minus", "resize_shrink")
+sweets.bind("MOD+Shift+equal", "resize_grow_vertical")
+sweets.bind("MOD+Shift+minus", "resize_shrink_vertical")
+sweets.bind("MOD+KP_Add", "resize_grow")
+sweets.bind("MOD+KP_Subtract", "resize_shrink")
+sweets.bind("MOD+Shift+KP_Add", "resize_grow_vertical")
+sweets.bind("MOD+Shift+KP_Subtract", "resize_shrink_vertical")
+
+-- Browser chords: press and release MOD+b, then press the final key (XMonad / Emacs / Vim)-style
 sweets.bind("MOD+b f", "spawn", "firefox")
 sweets.bind("MOD+b c", "spawn", "chromium")
 

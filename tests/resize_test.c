@@ -28,5 +28,19 @@ int main(void) {
 	assert(clamp.width == 32);
 	assert(clamp.x + clamp.width == start.x + start.width);
 
+	assert(sweets_resize_master_percent(50.0, true, true) == 55.0);
+	assert(sweets_resize_master_percent(50.0, false, true) == 45.0);
+	assert(sweets_resize_master_percent(10.0, false, true) == 10.0);
+	assert(sweets_resize_master_percent(90.0, true, true) == 90.0);
+
+	double self = 1.0;
+	double neighbor = 1.0;
+	assert(sweets_resize_stack_pair(&self, &neighbor, true));
+	assert(self == 1.1 && neighbor == 0.9);
+	assert(sweets_resize_stack_pair(&self, &neighbor, false));
+	assert(self == 1.0 && neighbor == 1.0);
+	neighbor = 0.1;
+	assert(!sweets_resize_stack_pair(&self, &neighbor, true));
+
 	return 0;
 }

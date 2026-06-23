@@ -1,0 +1,78 @@
+#include "layout/keyboard_resize.h"
+
+#include <wayland-server-core.h>
+#include <wlr/util/edges.h>
+
+#include "compositor/compositor.h"
+#include "layout/layout.h"
+#include "layout/resize.h"
+#include "output/output.h"
+#include "shell/view/view.h"
+#include "workspace/workspace.h"
+
+static int tiled_view_count(
+	struct sweets_workspace *workspace, struct sweets_view **master_out) {
+	int count = 0;
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->floating || view->mode != SWEETS_VIEW_NORMAL) {
+			continue;
+		}
+		if (count == 0) {
+			*master_out = view;
+		}
+		count++;
+	}
+	return count;
+}
+
+static bool resize_horizontal(struct sweets_view *view, bool grow) {
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *workspace =
+		&output->workspaces[output->active_workspace];
+	struct sweets_view *master = NULL;
+	if (tiled_view_count(workspace, &master) < 2) {
+		return false;
+	}
+
+	double next = sweets_resize_master_percent(
+		output->master_percent, view == master, grow);
+	if (next == output->master_percent) {
+		return false;
+	}
+	output->master_percent = next;
+	return true;
+}
+
+static bool resize_vertical(struct sweets_view *view, bool grow) {
+	struct sweets_view *neighbor =
+		sweets_layout_stack_neighbor(view, WLR_EDGE_TOP);
+	if (neighbor == NULL) {
+		neighbor = sweets_layout_stack_neighbor(view, WLR_EDGE_BOTTOM);
+	}
+	return neighbor != NULL && sweets_resize_stack_pair(&view->stack_weight,
+					   &neighbor->stack_weight, grow);
+}
+
+bool sweets_layout_resize_focused(
+	struct sweets_compositor *compositor, bool vertical, bool grow) {
+	if (compositor == NULL || compositor->resize_workspace != NULL) {
+		return false;
+	}
+	struct sweets_view *view = sweets_view_focused(compositor);
+	if (view == NULL || view->floating ||
+		view->mode != SWEETS_VIEW_NORMAL || view->workspace == NULL) {
+		return false;
+	}
+	struct sweets_output *output = view->workspace->output;
+	if (view->workspace != &output->workspaces[output->active_workspace]) {
+		return false;
+	}
+
+	bool changed = vertical ? resize_vertical(view, grow)
+				: resize_horizontal(view, grow);
+	if (changed) {
+		sweets_layout_arrange(compositor);
+	}
+	return changed;
+}

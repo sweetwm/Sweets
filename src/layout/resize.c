@@ -2,6 +2,12 @@
 
 #include "layout/resize.h"
 
+#define SWEETS_KEYBOARD_MASTER_STEP 5.0
+#define SWEETS_KEYBOARD_MASTER_MIN 10.0
+#define SWEETS_KEYBOARD_MASTER_MAX 90.0
+#define SWEETS_KEYBOARD_STACK_STEP 0.1
+#define SWEETS_KEYBOARD_STACK_MIN 0.1
+
 struct wlr_box sweets_resize_box(
 	struct wlr_box start, uint32_t edges, int dx, int dy, int min) {
 	struct wlr_box box = start;
@@ -35,4 +41,37 @@ struct wlr_box sweets_resize_box(
 	}
 
 	return box;
+}
+
+double sweets_resize_master_percent(
+	double percent, bool focused_master, bool grow) {
+	double delta = focused_master == grow ? SWEETS_KEYBOARD_MASTER_STEP
+					      : -SWEETS_KEYBOARD_MASTER_STEP;
+	double next = percent + delta;
+	if (next < SWEETS_KEYBOARD_MASTER_MIN) {
+		return SWEETS_KEYBOARD_MASTER_MIN;
+	}
+	if (next > SWEETS_KEYBOARD_MASTER_MAX) {
+		return SWEETS_KEYBOARD_MASTER_MAX;
+	}
+	return next;
+}
+
+bool sweets_resize_stack_pair(
+	double *self_weight, double *neighbor_weight, bool grow) {
+	if (self_weight == NULL || neighbor_weight == NULL) {
+		return false;
+	}
+	double *donor = grow ? neighbor_weight : self_weight;
+	double *recipient = grow ? self_weight : neighbor_weight;
+	double transfer = *donor - SWEETS_KEYBOARD_STACK_MIN;
+	if (transfer <= 0.0) {
+		return false;
+	}
+	if (transfer > SWEETS_KEYBOARD_STACK_STEP) {
+		transfer = SWEETS_KEYBOARD_STACK_STEP;
+	}
+	*donor -= transfer;
+	*recipient += transfer;
+	return true;
 }
