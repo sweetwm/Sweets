@@ -310,13 +310,6 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 	}
 }
 
-void sweets_view_assign_workspace(
-	struct sweets_compositor *compositor, struct sweets_view *view) {
-	struct sweets_output *output = sweets_output_current(compositor);
-	sweets_view_assign_workspace_on(compositor, view, output,
-		output != NULL ? output->active_workspace : 0);
-}
-
 void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct sweets_output *output, int index) {
 	if (output == NULL) {

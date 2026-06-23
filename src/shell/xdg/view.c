@@ -123,19 +123,9 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		if (view->compositor->resize_workspace != NULL) {
 			sweets_resize_transaction_cancel(view->compositor);
 		}
-		sweets_view_assign_workspace(view->compositor, view);
-		sweets_layout_arrange(view->compositor);
-		if (!sweets_session_lock_active(view->compositor)) {
-			sweets_view_focus(view);
-		}
-		// Skip the warp for the first window on an empty workspace
-		if (!sweets_session_lock_active(view->compositor) &&
-			view->compositor->config->pointer_follow_new_window &&
-			view->workspace != NULL &&
-			wl_list_length(&view->workspace->views) > 1) {
-			sweets_cursor_warp_to_view_center(
-				view->compositor->seat, view);
-		}
+		// Resolve window rules and place the view before its first
+		// buffer
+		sweets_view_place_mapped(view);
 		// Honor a client that mapped straight into fullscreen
 		if (view->xdg_toplevel->requested.fullscreen) {
 			sweets_view_set_fullscreen(view, true);
@@ -155,6 +145,17 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		// resized buffer has arrived
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
+		// A window floated on map (window rule) has no real size until
+		// its first buffer; center and reveal it once that size arrives
+		if (!view->revealed && view->workspace != NULL) {
+			sweets_layout_center_floating(
+				view, view->workspace->output);
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, true);
+			view->revealed = true;
+			sweets_border_set_focused(view,
+				sweets_view_focused(view->compositor) == view);
+		}
 		return;
 	}
 

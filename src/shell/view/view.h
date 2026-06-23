@@ -140,6 +140,8 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent);
 void sweets_view_map_common(struct sweets_view *view);
 void sweets_view_unmap_common(struct sweets_view *view);
 
+void sweets_view_place_mapped(struct sweets_view *view);
+
 // Raise, activate, and give keyboard focus to a view
 void sweets_view_focus(struct sweets_view *view);
 

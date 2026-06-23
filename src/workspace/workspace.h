@@ -41,9 +41,7 @@ void sweets_output_activate(
 // Real pointer input makes the output under the cursor active
 void sweets_output_activate_at_cursor(struct sweets_compositor *compositor);
 
-// Place a freshly mapped view on the current output's active workspace
-void sweets_view_assign_workspace(
-	struct sweets_compositor *compositor, struct sweets_view *view);
+// Place a freshly mapped view on `output`'s workspace `index`
 void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct sweets_output *output, int index);
 

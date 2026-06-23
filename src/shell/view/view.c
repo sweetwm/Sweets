@@ -66,58 +66,52 @@ bool sweets_view_accepts_auto_focus(struct sweets_view *view) {
 	return intent == SWEETS_FOCUS_ALWAYS || intent == SWEETS_FOCUS_LIKELY;
 }
 
-void sweets_view_map_common(struct sweets_view *view) {
+void sweets_view_place_mapped(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
+	struct sweets_view_rule_result rule = sweets_view_rules_resolve(view);
+	struct sweets_output *output =
+		rule.output != NULL ? rule.output
+				    : sweets_output_current(compositor);
+	int workspace =
+		rule.has_workspace
+			? rule.workspace
+			: (output != NULL ? output->active_workspace : 0);
+	sweets_view_assign_workspace_on(compositor, view, output, workspace);
+	sweets_layout_arrange(compositor);
+	if (rule.has_floating && rule.floating != view->floating) {
+		sweets_view_toggle_floating(view);
+	}
 
+	bool redirected = rule.output != NULL || rule.has_workspace;
+	if (redirected && output != NULL && view->workspace != NULL) {
+		bool hidden = view->workspace !=
+			      &output->workspaces[output->active_workspace];
+		if (hidden) {
+			sweets_workspace_switch(compositor, output, workspace);
+		} else if (output != compositor->active_output) {
+			sweets_output_activate(compositor, output);
+		}
+	}
+
+	bool auto_focus = !sweets_session_lock_active(compositor) &&
+			  sweets_view_accepts_auto_focus(view);
+	if (rule.has_focus) {
+		auto_focus = rule.focus && auto_focus;
+	}
+	if (auto_focus) {
+		sweets_view_focus(view);
+	}
+
+	if (auto_focus && compositor->config->pointer_follow_new_window &&
+		view->workspace != NULL &&
+		wl_list_length(&view->workspace->views) > 1) {
+		sweets_cursor_warp_to_view_center(compositor->seat, view);
+	}
+}
+
+void sweets_view_map_common(struct sweets_view *view) {
 	if (view->workspace == NULL) {
-		struct sweets_view_rule_result rule =
-			sweets_view_rules_resolve(view);
-		struct sweets_output *output =
-			rule.output != NULL ? rule.output
-					    : sweets_output_current(compositor);
-		int workspace =
-			rule.has_workspace
-				? rule.workspace
-				: (output != NULL ? output->active_workspace
-						  : 0);
-		sweets_view_assign_workspace_on(
-			compositor, view, output, workspace);
-		sweets_layout_arrange(compositor);
-		if (rule.has_floating && rule.floating != view->floating) {
-			sweets_view_toggle_floating(view);
-		}
-
-		// A rule may place the view on a hidden workspace or another
-		// output; follow it so we never focus an off-screen window
-		bool redirected = rule.output != NULL || rule.has_workspace;
-		if (redirected && output != NULL && view->workspace != NULL) {
-			bool hidden =
-				view->workspace !=
-				&output->workspaces[output->active_workspace];
-			if (hidden) {
-				sweets_workspace_switch(
-					compositor, output, workspace);
-			} else if (output != compositor->active_output) {
-				sweets_output_activate(compositor, output);
-			}
-		}
-
-		bool auto_focus = !sweets_session_lock_active(compositor) &&
-				  sweets_view_accepts_auto_focus(view);
-		if (rule.has_focus) {
-			auto_focus = rule.focus && auto_focus;
-		}
-		if (auto_focus) {
-			sweets_view_focus(view);
-		}
-		// Skip the warp for the first window on an empty workspace
-		if (auto_focus &&
-			compositor->config->pointer_follow_new_window &&
-			view->workspace != NULL &&
-			wl_list_length(&view->workspace->views) > 1) {
-			sweets_cursor_warp_to_view_center(
-				compositor->seat, view);
-		}
+		sweets_view_place_mapped(view);
 	}
 
 	const char *app_id = sweets_view_app_id(view);
