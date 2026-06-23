@@ -545,7 +545,9 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		view->pending_dirty = false;
 		sweets_border_set_focused(
 			view, sweets_view_focused(compositor) == view);
-		sweets_view_set_tiled(view, WLR_EDGE_NONE);
+		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
+						    WLR_EDGE_LEFT |
+						    WLR_EDGE_RIGHT);
 
 		if (view->saved_w > 0 && view->saved_h > 0) {
 			restore_floating_size(view);
