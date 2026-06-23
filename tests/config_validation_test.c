@@ -56,6 +56,8 @@ int main(void) {
 		NULL);
 	assert(load_source("sweets.bindswitch(42, 'veila')\n") == NULL);
 	assert(load_source("sweets.bindswitch('lid:closed', 42)\n") == NULL);
+	assert(load_source("sweets.bind('a b c d e f g h i', 'close')\n") ==
+		NULL);
 	assert(load_source("sweets.keyboard({ numlock = 1 })\n") == NULL);
 	assert(load_source("sweets.keyboard({ numpad = true })\n") == NULL);
 	assert(load_source("sweets.keyboard({ repeat_rate = -1 })\n") == NULL);

@@ -64,8 +64,17 @@ struct sweets_config *sweets_config_new_base(void) {
 }
 
 static void binding_finish(struct sweets_keybinding *binding) {
+	free(binding->sequence);
+	binding->sequence = NULL;
+	binding->sequence_length = 0;
 	free(binding->spawn_command);
 	binding->spawn_command = NULL;
+}
+
+static bool sequence_matches(const struct sweets_keybinding *left,
+	const struct sweets_keybinding *right, size_t length) {
+	return memcmp(left->sequence, right->sequence,
+		       length * sizeof(*left->sequence)) == 0;
 }
 
 static void env_finish(struct sweets_env *env) {
@@ -97,14 +106,24 @@ static void view_rule_finish(struct sweets_view_rule *rule) {
 
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {
+	if (binding.sequence == NULL || binding.sequence_length == 0) {
+		return false;
+	}
 	for (size_t i = 0; i < config->binding_count; i++) {
 		struct sweets_keybinding *existing = &config->bindings[i];
-		if (existing->modifiers == binding.modifiers &&
-			existing->keysym == binding.keysym) {
+		size_t shared =
+			existing->sequence_length < binding.sequence_length
+				? existing->sequence_length
+				: binding.sequence_length;
+		if (!sequence_matches(existing, &binding, shared)) {
+			continue;
+		}
+		if (existing->sequence_length == binding.sequence_length) {
 			binding_finish(existing);
 			*existing = binding;
 			return true;
 		}
+		return false;
 	}
 
 	if (config->binding_count == config->binding_capacity) {

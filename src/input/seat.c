@@ -13,6 +13,7 @@
 #include "compositor/compositor.h"
 #include "input/ime.h"
 #include "input/input.h"
+#include "input/keybindings.h"
 #include "input/libinput_config.h"
 #include "session/lock.h"
 
@@ -192,8 +193,14 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 		return NULL;
 	}
 	seat->wlr_seat->data = seat;
+	if (!sweets_keybindings_init(seat)) {
+		wlr_seat_destroy(seat->wlr_seat);
+		free(seat);
+		return NULL;
+	}
 
 	if (!sweets_cursor_init(seat)) {
+		sweets_keybindings_finish(seat);
 		wlr_seat_destroy(seat->wlr_seat);
 		free(seat);
 		return NULL;
@@ -213,6 +220,7 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 		wl_list_remove(&seat->request_set_cursor.link);
 		wl_list_remove(&seat->new_input.link);
 		sweets_cursor_finish(seat);
+		sweets_keybindings_finish(seat);
 		wlr_seat_destroy(seat->wlr_seat);
 		free(seat);
 		return NULL;
@@ -272,6 +280,7 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	wl_list_remove(&seat->request_set_primary_selection.link);
 
 	sweets_cursor_finish(seat);
+	sweets_keybindings_finish(seat);
 	wlr_seat_destroy(seat->wlr_seat);
 	free(seat);
 }

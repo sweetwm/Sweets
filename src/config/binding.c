@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -71,6 +72,46 @@ bool sweets_binding_parse(const char *spec, uint32_t mod_key,
 	}
 	*modifiers_out = modifiers;
 	*keysym_out = keysym;
+	return true;
+}
+
+bool sweets_binding_parse_sequence(const char *spec, uint32_t mod_key,
+	struct sweets_key_combo **sequence_out, size_t *sequence_length_out) {
+	if (spec == NULL || sequence_out == NULL ||
+		sequence_length_out == NULL) {
+		return false;
+	}
+
+	char *copy = strdup(spec);
+	if (copy == NULL) {
+		return false;
+	}
+	struct sweets_key_combo parsed[SWEETS_MAX_KEY_SEQUENCE_STEPS];
+	size_t count = 0;
+	char *save = NULL;
+	for (char *combo = strtok_r(copy, " \t\r\n", &save); combo != NULL;
+		combo = strtok_r(NULL, " \t\r\n", &save)) {
+		if (count == SWEETS_MAX_KEY_SEQUENCE_STEPS ||
+			!sweets_binding_parse(combo, mod_key,
+				&parsed[count].modifiers,
+				&parsed[count].keysym)) {
+			free(copy);
+			return false;
+		}
+		count++;
+	}
+	free(copy);
+	if (count == 0) {
+		return false;
+	}
+
+	struct sweets_key_combo *sequence = malloc(count * sizeof(*sequence));
+	if (sequence == NULL) {
+		return false;
+	}
+	memcpy(sequence, parsed, count * sizeof(*sequence));
+	*sequence_out = sequence;
+	*sequence_length_out = count;
 	return true;
 }
 

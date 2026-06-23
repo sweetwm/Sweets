@@ -14,6 +14,9 @@
 // Largest pixel dimension a mode or window-rule size may request
 #define SWEETS_MAX_MODE_SIZE 32767
 
+// A binding can be a short key sequence, such as "MOD+b f"
+#define SWEETS_MAX_KEY_SEQUENCE_STEPS 8
+
 // Action a keybinding triggers; dispatched in input/keybindings.c (no Lua on
 // the input path)
 enum sweets_action {
@@ -39,9 +42,14 @@ enum sweets_action {
 	SWEETS_ACTION_WORKSPACE_MOVE,
 };
 
-struct sweets_keybinding {
+struct sweets_key_combo {
 	uint32_t modifiers; // wlr modifier mask
 	xkb_keysym_t keysym;
+};
+
+struct sweets_keybinding {
+	struct sweets_key_combo *sequence; // owned, at least one combo
+	size_t sequence_length;
 	enum sweets_action action;
 	char *spawn_command; // owned; SPAWN only
 	int arg;	     // 0-based workspace index for switch/move
@@ -284,7 +292,7 @@ const char *sweets_config_system_path(void);
 
 bool sweets_config_user_path(char *buf, size_t len);
 
-// Add or replace a binding, taking ownership of spawn_command
+// Add or replace a binding, taking ownership of its sequence and command
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding);
 bool sweets_config_add_switch_binding(

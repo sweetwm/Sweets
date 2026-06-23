@@ -71,6 +71,7 @@ static bool loader_add_binding(
 static bool add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {
 	if (!sweets_config_add_binding(config, binding)) {
+		free(binding.sequence);
 		free(binding.spawn_command);
 		return false;
 	}
@@ -158,14 +159,19 @@ static bool finalize_bindings(struct config_loader *loader) {
 			.spawn_command = pending->spawn_command,
 			.arg = pending->arg,
 		};
-		if (!sweets_binding_parse(pending->spec, config->mod_key,
-			    &binding.modifiers, &binding.keysym)) {
+		if (!sweets_binding_parse_sequence(pending->spec,
+			    config->mod_key, &binding.sequence,
+			    &binding.sequence_length)) {
 			wlr_log(WLR_ERROR, "invalid binding '%s'",
 				pending->spec);
 			return false;
 		}
 		pending->spawn_command = NULL;
 		if (!add_binding(config, binding)) {
+			wlr_log(WLR_ERROR,
+				"failed to add binding '%s' (out of memory or "
+				"ambiguous key sequence)",
+				pending->spec);
 			return false;
 		}
 	}

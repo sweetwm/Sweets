@@ -188,8 +188,8 @@ sweets.pointer({
 -- sweets.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
 -- sweets.env("GTK_IM_MODULE", "fcitx")
 
--- Keybindings. Spec is "MOD+Shift+Key"; the action is a name, with an optional
--- third argument (a command for "spawn", a workspace number for "workspace").
+-- Keybindings. A spec can be a key or a whitespace-separated sequence; the
+-- action has an optional third argument (a spawn command or workspace number).
 sweets.bind("MOD+Return", "spawn", "foot")  -- spawn a terminal
 sweets.bind("MOD+q", "close")               -- close the focused window
 sweets.bind("MOD+Shift+q", "quit")          -- quit the compositor
@@ -197,6 +197,10 @@ sweets.bind("MOD+Shift+r", "reload")        -- reload the configuration
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 sweets.bind("MOD+f", "fullscreen")          -- toggle fullscreen mode
 sweets.bind("MOD+Shift+f", "maximize")      -- toggle maximize (full usable area)
+
+-- Browser chords: press and release MOD+b, then press the final key.
+sweets.bind("MOD+b f", "spawn", "firefox")
+sweets.bind("MOD+b c", "spawn", "chromium")
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
 for i = 1, 9 do

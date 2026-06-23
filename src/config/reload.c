@@ -16,6 +16,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
+#include "input/keybindings.h"
 #include "output/output.h"
 #include "workspace/workspace.h"
 
@@ -263,6 +264,7 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 	}
 	sweets_config_destroy(compositor->config);
 	compositor->config = fresh;
+	sweets_keybindings_reset(compositor);
 	sweets_output_apply_config(compositor);
 	sweets_workspace_apply_config(compositor);
 	sweets_keyboard_apply_config(compositor);

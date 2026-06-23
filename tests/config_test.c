@@ -417,9 +417,11 @@ static void test_workspace_mode(void) {
 static const struct sweets_keybinding *bound_binding(
 	const struct sweets_config *config, uint32_t mods, xkb_keysym_t sym) {
 	for (size_t i = 0; i < config->binding_count; i++) {
-		if (config->bindings[i].modifiers == mods &&
-			config->bindings[i].keysym == sym) {
-			return &config->bindings[i];
+		const struct sweets_keybinding *binding = &config->bindings[i];
+		if (binding->sequence_length == 1 &&
+			binding->sequence[0].modifiers == mods &&
+			binding->sequence[0].keysym == sym) {
+			return binding;
 		}
 	}
 	return NULL;
@@ -450,6 +452,34 @@ static void test_bindings_replace_existing_keys(void) {
 	assert(binding->action == SWEETS_ACTION_SPAWN);
 	assert(strcmp(binding->spawn_command, "alacritty") == 0);
 	sweets_config_destroy(config);
+}
+
+static void test_key_sequences(void) {
+	struct sweets_config *config =
+		load_source("sweets.bind('MOD+b f', 'spawn', 'firefox')\n"
+			    "sweets.bind('MOD+b c', 'spawn', 'chromium')\n"
+			    "sweets.bind('MOD+space t', 'spawn', 'foot')\n");
+	assert(config != NULL);
+	assert(config->binding_count == 3);
+
+	const struct sweets_keybinding *firefox = &config->bindings[0];
+	assert(firefox->sequence_length == 2);
+	assert(firefox->sequence[0].modifiers == WLR_MODIFIER_LOGO);
+	assert(firefox->sequence[0].keysym == XKB_KEY_b);
+	assert(firefox->sequence[1].modifiers == 0);
+	assert(firefox->sequence[1].keysym == XKB_KEY_f);
+	assert(firefox->action == SWEETS_ACTION_SPAWN);
+	assert(strcmp(firefox->spawn_command, "firefox") == 0);
+
+	const struct sweets_keybinding *chromium = &config->bindings[1];
+	assert(chromium->sequence_length == 2);
+	assert(chromium->sequence[1].keysym == XKB_KEY_c);
+	assert(strcmp(chromium->spawn_command, "chromium") == 0);
+	sweets_config_destroy(config);
+
+	assert(load_source(
+		       "sweets.bind('MOD+b', 'close')\n"
+		       "sweets.bind('MOD+b f', 'spawn', 'firefox')\n") == NULL);
 }
 
 static void test_explicit_config_uses_emergency_bindings_when_empty(void) {
@@ -551,6 +581,7 @@ int main(void) {
 	test_view_rules();
 	test_workspace_mode();
 	test_bindings_replace_existing_keys();
+	test_key_sequences();
 	test_explicit_config_uses_emergency_bindings_when_empty();
 	test_layered_default_and_user_config();
 	return 0;

@@ -2,8 +2,12 @@
 #define SWEETS_INPUT_H
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <wayland-server-core.h>
+#include <xkbcommon/xkbcommon.h>
 
+#include "config/config.h"
 #include "input/grab.h"
 
 struct sweets_compositor;
@@ -42,6 +46,13 @@ struct sweets_seat {
 	struct sweets_ime *ime;
 
 	struct sweets_grab grab; // active interactive move/resize, if any
+
+	struct {
+		uint32_t modifiers[SWEETS_MAX_KEY_SEQUENCE_STEPS];
+		xkb_keysym_t keysyms[SWEETS_MAX_KEY_SEQUENCE_STEPS];
+		size_t length;
+		struct wl_event_source *timer;
+	} key_sequence;
 
 	struct wl_listener new_input;
 
@@ -179,6 +190,11 @@ void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 void sweets_keyboard_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);
+
+// Key-sequence state is owned by the seat and shared by all keyboards
+bool sweets_keybindings_init(struct sweets_seat *seat);
+void sweets_keybindings_finish(struct sweets_seat *seat);
+void sweets_keybindings_reset(struct sweets_compositor *compositor);
 
 void sweets_touch_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
