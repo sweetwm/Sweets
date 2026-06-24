@@ -28,7 +28,8 @@ int main(int argc, char *argv[]) {
 	if (argc < 2) {
 		fprintf(stderr,
 			"Usage: %s <command> [args...]\n"
-			"  e.g. %s version | config | outputs | output DP-1 | "
+			"  e.g. %s version | config | config-error | "
+			"outputs | output DP-1 | "
 			"output DP-1 scale 1.5 | output all power off | "
 			"inputs | input ELAN | input ELAN accel_speed -0.25 | "
 			"views | workspace 2\n",

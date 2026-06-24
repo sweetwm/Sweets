@@ -156,3 +156,21 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "pointer_hide_when_following %s\n",
 		bool_str(c->pointer_hide_when_following));
 }
+
+// Last config load/reload failure, so bars can surface it without the log
+void sweets_ipc_query_config_error(
+	struct sweets_compositor *compositor, FILE *out) {
+	const struct sweets_config_error *e = &compositor->config_error;
+	fprintf(out, "OK\n");
+	fprintf(out, "error %s\n", bool_str(e->set));
+	if (!e->set) {
+		return;
+	}
+	if (e->path != NULL) {
+		fprintf(out, "file %s\n", e->path);
+	}
+	if (e->line > 0) {
+		fprintf(out, "line %d\n", e->line);
+	}
+	fprintf(out, "message %s\n", e->message != NULL ? e->message : "");
+}

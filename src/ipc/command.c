@@ -86,6 +86,8 @@ char *sweets_ipc_dispatch(
 		sweets_ipc_cmd_input(compositor, arg, save, out);
 	} else if (strcmp(cmd, "config") == 0) {
 		sweets_ipc_query_config(compositor, out);
+	} else if (strcmp(cmd, "config-error") == 0) {
+		sweets_ipc_query_config_error(compositor, out);
 	} else if (strcmp(cmd, "workspace") == 0) {
 		cmd_workspace(compositor, arg, out);
 	} else if (strcmp(cmd, "focus") == 0) {
