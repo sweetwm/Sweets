@@ -10,6 +10,7 @@
 #include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "util/list.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 // Hand the window to the neighbor monitor's active workspace, landing it on the
@@ -54,7 +55,9 @@ struct sweets_view *sweets_view_move_direction(
 	}
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *ws =
-		&output->workspaces[output->active_workspace];
+		view->workspace->special
+			? view->workspace
+			: &output->workspaces[output->active_workspace];
 	if (view->workspace != ws) {
 		return NULL;
 	}
@@ -68,6 +71,9 @@ struct sweets_view *sweets_view_move_direction(
 		return view;
 	}
 	if (compositor->config->move_cross_monitor) {
+		if (view->workspace->special) {
+			return NULL;
+		}
 		return move_cross_monitor(compositor, view, output, dx, dy);
 	}
 	return NULL;

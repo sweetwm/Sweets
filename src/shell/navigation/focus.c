@@ -6,6 +6,7 @@
 #include "shell/navigation/direction.h"
 #include "shell/navigation/focus.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 // Restore the last-focused window on the neighbor when it is a sensible
@@ -41,6 +42,26 @@ static struct sweets_view *cross_monitor_landing(
 
 struct sweets_view *sweets_view_focus_direction(
 	struct sweets_compositor *compositor, int dx, int dy) {
+	if (sweets_special_workspace_visible(compositor)) {
+		struct sweets_workspace *special =
+			sweets_special_workspace(compositor);
+		struct sweets_view *current = sweets_view_focused(compositor);
+		if (current == NULL || current->workspace != special) {
+			struct sweets_view *front =
+				sweets_view_workspace_mru(special, NULL);
+			if (front != NULL) {
+				sweets_view_focus(front);
+			}
+			return front;
+		}
+		struct sweets_view *best =
+			sweets_directional_neighbor(special, current, dx, dy);
+		if (best != NULL) {
+			sweets_view_focus(best);
+		}
+		return best;
+	}
+
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		return NULL;
