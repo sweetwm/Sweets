@@ -228,17 +228,21 @@ bool sweets_config_user_path(char *buf, size_t len) {
 	return false;
 }
 
-static bool load_lua_file(struct config_loader *loader, const char *path) {
+static bool load_lua_file(struct config_loader *loader, const char *path,
+	struct sweets_config_error *error) {
 	lua_State *lua = luaL_newstate();
 	if (lua == NULL) {
+		sweets_config_error_set(
+			error, NULL, "out of memory loading Lua");
 		return false;
 	}
 	luaL_openlibs(lua);
 	register_api(lua, loader);
 
 	if (luaL_dofile(lua, path) != LUA_OK) {
-		wlr_log(WLR_ERROR, "config error in %s: %s", path,
-			lua_tostring(lua, -1));
+		const char *message = lua_tostring(lua, -1);
+		wlr_log(WLR_ERROR, "config error in %s: %s", path, message);
+		sweets_config_error_set(error, path, message);
 		lua_close(lua);
 		return false;
 	}
@@ -278,7 +282,8 @@ static bool validate_keyboard_keymap(const struct sweets_config *config) {
 	return true;
 }
 
-static struct sweets_config *load_explicit_config(const char *path) {
+static struct sweets_config *load_explicit_config(
+	const char *path, struct sweets_config_error *error) {
 	if (access(path, R_OK) != 0) {
 		wlr_log(WLR_INFO, "no config at %s; using emergency defaults",
 			path);
@@ -287,15 +292,22 @@ static struct sweets_config *load_explicit_config(const char *path) {
 
 	struct sweets_config *config = sweets_config_new_base();
 	if (config == NULL) {
+		sweets_config_error_set(error, NULL, "out of memory");
 		return NULL;
 	}
 	struct config_loader loader = {
 		.config = config,
 	};
 
-	if (!load_lua_file(&loader, path) || !finalize_bindings(&loader) ||
-		!ensure_emergency_bindings(config) ||
+	if (!load_lua_file(&loader, path, error)) {
+		loader_finish(&loader);
+		sweets_config_destroy(config);
+		return NULL;
+	}
+	if (!finalize_bindings(&loader) || !ensure_emergency_bindings(config) ||
 		!validate_keyboard_keymap(config)) {
+		sweets_config_error_set(
+			error, path, "invalid key binding or keyboard layout");
 		loader_finish(&loader);
 		sweets_config_destroy(config);
 		return NULL;
@@ -305,9 +317,11 @@ static struct sweets_config *load_explicit_config(const char *path) {
 	return config;
 }
 
-static struct sweets_config *load_layered_config(void) {
+static struct sweets_config *load_layered_config(
+	struct sweets_config_error *error) {
 	struct sweets_config *config = sweets_config_new_base();
 	if (config == NULL) {
+		sweets_config_error_set(error, NULL, "out of memory");
 		return NULL;
 	}
 	struct config_loader loader = {
@@ -316,7 +330,7 @@ static struct sweets_config *load_layered_config(void) {
 
 	const char *system_path = sweets_config_system_path();
 	if (access(system_path, R_OK) == 0) {
-		if (!load_lua_file(&loader, system_path)) {
+		if (!load_lua_file(&loader, system_path, error)) {
 			loader_finish(&loader);
 			sweets_config_destroy(config);
 			return NULL;
@@ -331,7 +345,7 @@ static struct sweets_config *load_layered_config(void) {
 		wlr_log(WLR_INFO,
 			"no HOME/XDG_CONFIG_HOME; skipping user config");
 	} else if (access(buf, R_OK) == 0) {
-		if (!load_lua_file(&loader, buf)) {
+		if (!load_lua_file(&loader, buf, error)) {
 			loader_finish(&loader);
 			sweets_config_destroy(config);
 			return NULL;
@@ -343,6 +357,8 @@ static struct sweets_config *load_layered_config(void) {
 
 	if (!finalize_bindings(&loader) || !ensure_emergency_bindings(config) ||
 		!validate_keyboard_keymap(config)) {
+		sweets_config_error_set(
+			error, NULL, "invalid key binding or keyboard layout");
 		loader_finish(&loader);
 		sweets_config_destroy(config);
 		return NULL;
@@ -351,9 +367,14 @@ static struct sweets_config *load_layered_config(void) {
 	return config;
 }
 
-struct sweets_config *sweets_config_load(const char *path) {
+struct sweets_config *sweets_config_load_report(
+	const char *path, struct sweets_config_error *error) {
 	if (path != NULL) {
-		return load_explicit_config(path);
+		return load_explicit_config(path, error);
 	}
-	return load_layered_config();
+	return load_layered_config(error);
+}
+
+struct sweets_config *sweets_config_load(const char *path) {
+	return sweets_config_load_report(path, NULL);
 }

@@ -173,6 +173,7 @@ executable(
 		'src/workspace/special.c',
 		'src/workspace/ext_workspace.c',
 		'src/config/config.c',
+		'src/config/error.c',
 		'src/config/reload.c',
 		'src/config/store.c',
 		'src/config/defaults.c',
@@ -261,6 +262,7 @@ test_config = executable(
 	files(
 		'tests/config_test.c',
 		'src/config/config.c',
+		'src/config/error.c',
 		'src/config/store.c',
 		'src/config/defaults.c',
 		'src/config/sections.c',
@@ -283,6 +285,7 @@ test_config_validation = executable(
 	files(
 		'tests/config_validation_test.c',
 		'src/config/config.c',
+		'src/config/error.c',
 		'src/config/store.c',
 		'src/config/defaults.c',
 		'src/config/sections.c',

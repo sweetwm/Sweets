@@ -250,7 +250,8 @@ static void note_reload_attempt(struct sweets_compositor *compositor) {
 }
 
 bool sweets_config_reload(struct sweets_compositor *compositor) {
-	struct sweets_config *fresh = sweets_config_load(NULL);
+	struct sweets_config *fresh =
+		sweets_config_load_report(NULL, &compositor->config_error);
 	if (fresh == NULL) {
 		wlr_log(WLR_ERROR, "config reload failed; keeping current");
 		note_reload_attempt(compositor);
@@ -258,6 +259,8 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 	}
 	if (!sweets_config_apply_env(fresh)) {
 		wlr_log(WLR_ERROR, "config env apply failed; keeping current");
+		sweets_config_error_set(&compositor->config_error, NULL,
+			"failed to apply configured environment");
 		sweets_config_destroy(fresh);
 		note_reload_attempt(compositor);
 		return false;
@@ -270,6 +273,7 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 	sweets_keyboard_apply_config(compositor);
 	sweets_cursor_apply_config(compositor);
 	sweets_libinput_apply_config(compositor);
+	sweets_config_error_clear(&compositor->config_error);
 	wlr_log(WLR_INFO, "config reloaded");
 	note_reload_attempt(compositor);
 	return true;

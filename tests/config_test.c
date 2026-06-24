@@ -611,6 +611,58 @@ static void test_reorder_ratio_bounds(void) {
 	sweets_config_destroy(high);
 }
 
+// Load source through the reporting path, returning the captured error
+static struct sweets_config *load_source_report(
+	const char *source, struct sweets_config_error *error) {
+	char path[] = "/tmp/sweets-config-err-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	FILE *file = fdopen(fd, "w");
+	assert(file != NULL);
+	assert(fputs(source, file) >= 0);
+	assert(fclose(file) == 0);
+
+	struct sweets_config *config = sweets_config_load_report(path, error);
+	assert(unlink(path) == 0);
+	return config;
+}
+
+static void test_config_error_report(void) {
+	// A syntax error is captured with the offending line
+	struct sweets_config_error error = {0};
+	struct sweets_config *broken = load_source_report(
+		"sweets.general({\n  mod_key = 'SUPER'\n  bad =\n", &error);
+	assert(broken == NULL);
+	assert(error.set);
+	assert(error.message != NULL);
+	assert(error.line == 3);
+
+	// A bad value raised via luaL_error is captured the same way
+	struct sweets_config_error value_error = {0};
+	struct sweets_config *bad_value = load_source_report(
+		"sweets.general({ background = 'nothex' })\n", &value_error);
+	assert(bad_value == NULL);
+	assert(value_error.set);
+	assert(strstr(value_error.message, "background") != NULL);
+	assert(value_error.line == 1);
+
+	// Setting a new error frees the old one; clearing resets to unset
+	assert(sweets_config_error_set(&error, "/tmp/x", "/tmp/x:7: boom"));
+	assert(error.line == 7);
+	sweets_config_error_clear(&error);
+	assert(!error.set);
+	assert(error.message == NULL);
+	sweets_config_error_clear(&value_error);
+
+	// A valid config leaves the error struct untouched (caller clears)
+	struct sweets_config_error ok_error = {0};
+	struct sweets_config *good =
+		load_source_report("sweets.gaps({ inner = 4 })\n", &ok_error);
+	assert(good != NULL);
+	assert(!ok_error.set);
+	sweets_config_destroy(good);
+}
+
 int main(void) {
 	test_separate_config_sections();
 	test_input_rules();
@@ -629,5 +681,6 @@ int main(void) {
 	test_special_actions();
 	test_explicit_config_uses_emergency_bindings_when_empty();
 	test_layered_default_and_user_config();
+	test_config_error_report();
 	return 0;
 }

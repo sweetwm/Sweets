@@ -73,9 +73,13 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	wl_list_init(&compositor->unmanaged_surfaces);
 
 	// Load config first; a missing or broken file falls back to defaults
-	compositor->config = sweets_config_load(NULL);
+	// while the failure is retained for later display
+	compositor->config =
+		sweets_config_load_report(NULL, &compositor->config_error);
 	if (compositor->config == NULL) {
 		compositor->config = sweets_config_default();
+	} else {
+		sweets_config_error_clear(&compositor->config_error);
 	}
 	if (compositor->config == NULL) {
 		wlr_log(WLR_ERROR, "failed to build config");
@@ -357,4 +361,5 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	wl_display_destroy(compositor->wl_display);
 
 	sweets_config_destroy(compositor->config);
+	sweets_config_error_clear(&compositor->config_error);
 }

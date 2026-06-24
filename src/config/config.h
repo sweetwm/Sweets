@@ -7,6 +7,8 @@
 #include <wayland-server-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include "config/error.h"
+
 // Drag-drop reorder threshold bounds
 #define SWEETS_REORDER_RATIO_MIN 0.1
 #define SWEETS_REORDER_RATIO_MAX 0.9
@@ -292,6 +294,11 @@ struct sweets_config *sweets_config_default(void);
 // Load `path` directly, or system defaults plus user config when NULL
 // Missing files fall back to emergency defaults, parse errors return NULL
 struct sweets_config *sweets_config_load(const char *path);
+
+// Same as sweets_config_load, but records the failure reason into `error`
+// (nullable) on a NULL return; leaves `error` untouched on success
+struct sweets_config *sweets_config_load_report(
+	const char *path, struct sweets_config_error *error);
 
 void sweets_config_destroy(struct sweets_config *config);
 
