@@ -161,6 +161,7 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
 	view->workspace = NULL;
+	view->scratchpad = false;
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 

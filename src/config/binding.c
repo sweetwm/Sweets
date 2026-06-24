@@ -161,6 +161,12 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "toggle_floating") == 0) {
 		return SWEETS_ACTION_TOGGLE_FLOATING;
 	}
+	if (strcasecmp(name, "scratchpad_toggle") == 0) {
+		return SWEETS_ACTION_SCRATCHPAD_TOGGLE;
+	}
+	if (strcasecmp(name, "scratchpad_move") == 0) {
+		return SWEETS_ACTION_SCRATCHPAD_MOVE;
+	}
 	if (strcasecmp(name, "fullscreen") == 0 ||
 		strcasecmp(name, "toggle_fullscreen") == 0) {
 		return SWEETS_ACTION_TOGGLE_FULLSCREEN;

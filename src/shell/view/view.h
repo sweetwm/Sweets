@@ -68,7 +68,8 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_rect *border[4];
 
-	bool floating; // skipped by the tiler; positioned freely
+	bool floating;	 // skipped by the tiler; positioned freely
+	bool scratchpad; // belongs to the scratchpad pool
 	enum sweets_window_anchor anchor; // floating placement; CENTER default
 	bool has_coords; // floating placement uses coords, not the anchor
 	double coords_x, coords_y;  // top-left; > 1 px, 0 <= v <= 1 fraction

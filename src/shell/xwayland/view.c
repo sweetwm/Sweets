@@ -18,9 +18,7 @@ void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl) {
 		sweets_resize_transaction_cancel(view->compositor);
 	}
 	sweets_grab_cancel_view(view->compositor->seat, view);
-	if (view->workspace != NULL) {
-		wl_list_remove(&view->link);
-	}
+	wl_list_remove(&view->link);
 	// dissociate normally ran first; clean up surface listeners otherwise
 	if (view->surface != NULL) {
 		wl_list_remove(&xwl->map.link);
@@ -63,6 +61,7 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	view->impl = &sweets_xwayland_view_impl;
 	view->type = SWEETS_VIEW_XWAYLAND;
 	view->stack_weight = 1.0;
+	wl_list_init(&view->link);
 	xwl->xsurface = xsurface;
 	xsurface->data = view;
 	sweets_timer_start(&view->created_at);
