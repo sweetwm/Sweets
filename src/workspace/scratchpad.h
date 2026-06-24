@@ -35,8 +35,6 @@ void sweets_scratchpad_output_destroyed(
 
 bool sweets_scratchpad_visible(const struct sweets_compositor *compositor);
 bool sweets_scratchpad_contains(const struct sweets_view *view);
-bool sweets_scratchpad_has_pending_layout(
-	const struct sweets_compositor *compositor);
 struct sweets_output *sweets_scratchpad_output(
 	struct sweets_compositor *compositor);
 struct sweets_view *sweets_scratchpad_view_from_surface(

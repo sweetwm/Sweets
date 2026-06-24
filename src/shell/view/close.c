@@ -13,7 +13,6 @@
 #include "shell/view/close.h"
 #include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
-#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 #define SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS 250
@@ -144,6 +143,10 @@ void sweets_view_close(struct sweets_view *view) {
 
 // Layout changes must land before detached snapshots disappear
 static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return false;
+	}
+
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->pending_dirty || view->transaction_waiting ||
@@ -152,14 +155,6 @@ static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
 		}
 	}
 	return false;
-}
-
-static bool close_layout_has_pending(struct sweets_compositor *compositor,
-	struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
-		return sweets_scratchpad_has_pending_layout(compositor);
-	}
-	return workspace_has_pending_layout(workspace);
 }
 
 void sweets_close_snapshot_detach(
@@ -204,8 +199,7 @@ void sweets_close_snapshot_detach(
 
 void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
-	if (compositor == NULL ||
-		close_layout_has_pending(compositor, workspace)) {
+	if (compositor == NULL || workspace_has_pending_layout(workspace)) {
 		return;
 	}
 
@@ -228,7 +222,7 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 
 bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
-	if (compositor == NULL) {
+	if (compositor == NULL || workspace == NULL) {
 		return false;
 	}
 
