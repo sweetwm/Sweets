@@ -105,6 +105,22 @@ bool sweets_scratchpad_contains(const struct sweets_view *view) {
 	return view != NULL && view->scratchpad;
 }
 
+bool sweets_scratchpad_has_pending_layout(
+	const struct sweets_compositor *compositor) {
+	struct sweets_scratchpad *scratchpad = state(compositor);
+	if (scratchpad == NULL) {
+		return false;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &scratchpad->views, link) {
+		if (view->pending_dirty || view->transaction_waiting ||
+			view->staged_dirty) {
+			return true;
+		}
+	}
+	return false;
+}
+
 struct sweets_output *sweets_scratchpad_output(
 	struct sweets_compositor *compositor) {
 	struct sweets_scratchpad *scratchpad = state(compositor);
