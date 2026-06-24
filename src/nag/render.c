@@ -120,12 +120,12 @@ static void text_free(struct nag_text *text) {
 	g_object_unref(text->hint);
 }
 
-int sweets_nag_content_height(struct sweets_nag *nag, int logical_width) {
+int sweets_nag_content_height(struct sweets_nag_bar *bar, int logical_width) {
 	cairo_surface_t *probe =
 		cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
 	cairo_t *cairo = cairo_create(probe);
 	struct nag_text text;
-	text_build(cairo, nag, logical_width, &text);
+	text_build(cairo, bar->nag, logical_width, &text);
 	int height = text.total_h;
 	text_free(&text);
 	cairo_destroy(cairo);
@@ -133,15 +133,16 @@ int sweets_nag_content_height(struct sweets_nag *nag, int logical_width) {
 	return height;
 }
 
-bool sweets_nag_render(struct sweets_nag *nag) {
-	int scale = nag->scale > 0 ? nag->scale : 1;
-	int buffer_w = nag->width * scale;
-	int buffer_h = nag->height * scale;
+bool sweets_nag_render(struct sweets_nag_bar *bar) {
+	int scale = bar->scale > 0 ? bar->scale : 1;
+	int buffer_w = bar->width * scale;
+	int buffer_h = bar->height * scale;
 	if (buffer_w < 1 || buffer_h < 1) {
 		return false;
 	}
 
-	struct nag_buffer *buffer = create_buffer(nag->shm, buffer_w, buffer_h);
+	struct nag_buffer *buffer =
+		create_buffer(bar->nag->shm, buffer_w, buffer_h);
 	if (buffer == NULL) {
 		return false;
 	}
@@ -155,11 +156,11 @@ bool sweets_nag_render(struct sweets_nag *nag) {
 	cairo_set_source_rgb(cairo, BG[0], BG[1], BG[2]);
 	cairo_paint(cairo);
 	cairo_set_source_rgb(cairo, ACCENT[0], ACCENT[1], ACCENT[2]);
-	cairo_rectangle(cairo, 0, 0, NAG_ACCENT, nag->height);
+	cairo_rectangle(cairo, 0, 0, NAG_ACCENT, bar->height);
 	cairo_fill(cairo);
 
 	struct nag_text text;
-	text_build(cairo, nag, nag->width, &text);
+	text_build(cairo, bar->nag, bar->width, &text);
 	int x = NAG_PAD + NAG_ACCENT;
 	int y = NAG_PAD;
 	cairo_set_source_rgb(cairo, 1.0, 1.0, 1.0);
@@ -178,9 +179,9 @@ bool sweets_nag_render(struct sweets_nag *nag) {
 	cairo_destroy(cairo);
 	cairo_surface_destroy(surface);
 
-	wl_surface_set_buffer_scale(nag->surface, scale);
-	wl_surface_attach(nag->surface, buffer->wl_buffer, 0, 0);
-	wl_surface_damage_buffer(nag->surface, 0, 0, buffer_w, buffer_h);
-	wl_surface_commit(nag->surface);
+	wl_surface_set_buffer_scale(bar->surface, scale);
+	wl_surface_attach(bar->surface, buffer->wl_buffer, 0, 0);
+	wl_surface_damage_buffer(bar->surface, 0, 0, buffer_w, buffer_h);
+	wl_surface_commit(bar->surface);
 	return true;
 }

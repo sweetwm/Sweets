@@ -47,7 +47,10 @@ static char *read_all_stdin(void) {
 }
 
 static void nag_finish(struct sweets_nag *nag) {
-	sweets_nag_surface_destroy(nag);
+	struct sweets_nag_bar *bar, *tmp;
+	wl_list_for_each_safe (bar, tmp, &nag->bars, link) {
+		sweets_nag_bar_destroy(bar);
+	}
 	sweets_nag_registry_finish(nag);
 	if (nag->display != NULL) {
 		wl_display_disconnect(nag->display);
@@ -58,9 +61,9 @@ static void nag_finish(struct sweets_nag *nag) {
 int main(void) {
 	struct sweets_nag nag = {
 		.title = "Sweets configuration error",
-		.scale = 1,
 		.running = true,
 	};
+	wl_list_init(&nag.bars);
 
 	nag.message = read_all_stdin();
 	if (nag.message == NULL || nag.message[0] == '\0') {
@@ -89,8 +92,10 @@ int main(void) {
 		return 1;
 	}
 
-	if (!sweets_nag_surface_create(&nag)) {
-		fprintf(stderr, "sweets-nag: failed to create surface\n");
+	// Build a bar on every output the registry advertised
+	sweets_nag_materialize_all(&nag);
+	if (wl_list_empty(&nag.bars)) {
+		fprintf(stderr, "sweets-nag: no outputs to show on\n");
 		nag_finish(&nag);
 		return 1;
 	}

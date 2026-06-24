@@ -73,11 +73,24 @@ static void registry_global(void *data, struct wl_registry *registry,
 		nag->seat =
 			wl_registry_bind(registry, name, &wl_seat_interface, 1);
 		wl_seat_add_listener(nag->seat, &seat_listener, nag);
+	} else if (strcmp(interface, wl_output_interface.name) == 0) {
+		struct wl_output *output = wl_registry_bind(
+			registry, name, &wl_output_interface, 1);
+		if (output == NULL) {
+			return;
+		}
+		struct sweets_nag_bar *bar =
+			sweets_nag_add_output(nag, output, name);
+		if (bar != NULL && nag->ready) {
+			sweets_nag_bar_materialize(bar);
+		}
 	}
 }
 
 static void registry_remove(
 	void *data, struct wl_registry *registry, uint32_t name) {
+	struct sweets_nag *nag = data;
+	sweets_nag_remove_output(nag, name);
 }
 
 static const struct wl_registry_listener registry_listener = {
