@@ -9,7 +9,6 @@
 #define SWEETS_DEFAULT_GAP_INNER 8
 #define SWEETS_DEFAULT_GAP_OUTER 8
 #define SWEETS_DEFAULT_MASTER 50
-#define SWEETS_DEFAULT_SCRATCHPAD_OPACITY 0.65f
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_DEFAULT_REORDER_RATIO 0.1f
 #define SWEETS_DEFAULT_CURSOR_SIZE 24
@@ -36,8 +35,6 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->smart_gaps = false;
 	config->master_percent = SWEETS_DEFAULT_MASTER;
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
-	config->scratchpad_master_percent = SWEETS_DEFAULT_MASTER;
-	config->scratchpad_opacity = SWEETS_DEFAULT_SCRATCHPAD_OPACITY;
 	config->border_width = SWEETS_DEFAULT_BORDER;
 	memcpy(config->border_focused, default_border_focused,
 		sizeof(config->border_focused));

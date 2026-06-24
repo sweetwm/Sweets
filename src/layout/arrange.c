@@ -216,7 +216,7 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 
 static void arrange_views(struct sweets_compositor *compositor,
 	struct sweets_output *output, struct wl_list *views,
-	double master_percent, bool commit_resize) {
+	bool commit_resize) {
 
 	// Fullscreen and maximized views bypass tiling and cover their box
 	struct sweets_view *view;
@@ -252,7 +252,7 @@ static void arrange_views(struct sweets_compositor *compositor,
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(compositor->config, (size_t)count);
 	int master_w = sweets_layout_master_width(
-		compositor->config, area.width, count, master_percent);
+		compositor->config, area.width, count, output->master_percent);
 	int stack_w = area.width - 2 * gaps.outer - gaps.inner - master_w;
 	int stack_h =
 		area.height - 2 * gaps.outer - gaps.inner * (stack_count - 1);
@@ -310,8 +310,7 @@ static void arrange_views(struct sweets_compositor *compositor,
 static void arrange_output(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
 	arrange_views(compositor, output,
-		&output->workspaces[output->active_workspace].views,
-		output->master_percent, true);
+		&output->workspaces[output->active_workspace].views, true);
 }
 
 void sweets_layout_arrange_scratchpad(struct sweets_compositor *compositor,
@@ -319,8 +318,7 @@ void sweets_layout_arrange_scratchpad(struct sweets_compositor *compositor,
 	if (output == NULL || views == NULL) {
 		return;
 	}
-	arrange_views(compositor, output, views,
-		compositor->config->scratchpad_master_percent, false);
+	arrange_views(compositor, output, views, false);
 }
 
 void sweets_layout_arrange(struct sweets_compositor *compositor) {

@@ -264,31 +264,6 @@ int sweets_lua_layout(lua_State *lua) {
 	return 0;
 }
 
-int sweets_lua_scratchpad(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
-	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"opacity", "master", NULL};
-	validate_fields(lua, 1, "scratchpad", allowed);
-
-	double opacity;
-	if (get_optional_number(lua, 1, "opacity", &opacity)) {
-		if (opacity < 0.0 || opacity > 1.0) {
-			return luaL_error(
-				lua, "opacity must be between 0 and 1");
-		}
-		config->scratchpad_opacity = (float)opacity;
-	}
-	int master;
-	if (get_optional_integer(lua, 1, "master", &master)) {
-		if (master < 1 || master > 99) {
-			return luaL_error(
-				lua, "master must be between 1 and 99");
-		}
-		config->scratchpad_master_percent = master;
-	}
-	return 0;
-}
-
 int sweets_lua_gaps(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
