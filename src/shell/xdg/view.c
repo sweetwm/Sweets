@@ -226,7 +226,9 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	}
 	sweets_grab_cancel_view(view->compositor->seat, view);
 
-	wl_list_remove(&view->link);
+	if (view->workspace != NULL) {
+		wl_list_remove(&view->link);
+	}
 	wl_list_remove(&view->map.link);
 	wl_list_remove(&view->unmap.link);
 	wl_list_remove(&view->commit.link);
@@ -263,7 +265,6 @@ void sweets_xdg_view_create(struct sweets_compositor *compositor,
 	view->xdg_toplevel = xdg_toplevel;
 	view->surface = xdg_toplevel->base->surface;
 	view->stack_weight = 1.0;
-	wl_list_init(&view->link);
 	sweets_timer_start(&view->created_at);
 	trace_view(view, "create");
 

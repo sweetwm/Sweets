@@ -195,8 +195,6 @@ sweets.bind("MOD+q", "close")               -- close the focused window
 sweets.bind("MOD+Shift+q", "quit")          -- quit the compositor
 sweets.bind("MOD+Shift+r", "reload")        -- reload the configuration
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
-sweets.bind("MOD+s", "scratchpad_toggle")   -- show or hide the scratchpad
-sweets.bind("MOD+Shift+s", "scratchpad_move") -- send focused window there
 sweets.bind("MOD+f", "fullscreen")          -- toggle fullscreen mode
 sweets.bind("MOD+Shift+f", "maximize")      -- toggle maximize (full usable area)
 

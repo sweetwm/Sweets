@@ -16,7 +16,6 @@
 #include "shell/navigation/move.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/view.h"
-#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 // Modifiers that matter for matching; lock keys (Caps/Num) are ignored
@@ -138,12 +137,6 @@ static void run_action(struct sweets_compositor *compositor,
 		}
 		break;
 	}
-	case SWEETS_ACTION_SCRATCHPAD_TOGGLE:
-		sweets_scratchpad_toggle(compositor);
-		break;
-	case SWEETS_ACTION_SCRATCHPAD_MOVE:
-		sweets_scratchpad_move_focused(compositor);
-		break;
 	case SWEETS_ACTION_TOGGLE_FULLSCREEN:
 		sweets_view_toggle_fullscreen(sweets_view_focused(compositor));
 		break;

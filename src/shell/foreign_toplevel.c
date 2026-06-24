@@ -200,6 +200,6 @@ void sweets_foreign_toplevel_update_state(struct sweets_view *view) {
 		view->foreign_toplevel, view->mode == SWEETS_VIEW_FULLSCREEN);
 	wlr_foreign_toplevel_handle_v1_set_maximized(
 		view->foreign_toplevel, view->mode == SWEETS_VIEW_MAXIMIZED);
-	wlr_foreign_toplevel_handle_v1_set_minimized(view->foreign_toplevel,
-		view->scratchpad && view->workspace == NULL);
+	wlr_foreign_toplevel_handle_v1_set_minimized(
+		view->foreign_toplevel, false);
 }

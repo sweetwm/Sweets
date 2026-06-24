@@ -68,7 +68,6 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 	compositor->event_loop =
 		wl_display_get_event_loop(compositor->wl_display);
-	wl_list_init(&compositor->scratchpad_views);
 	wl_list_init(&compositor->close_snapshots);
 	wl_list_init(&compositor->unmanaged_surfaces);
 
