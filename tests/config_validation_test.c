@@ -29,6 +29,13 @@ int main(void) {
 		NULL);
 	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
 	assert(load_source("sweets.layout({ master = 0 })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ dim = 0.5 })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ opacity = -0.1 })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ opacity = 1.1 })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ opacity = 'dim' })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ master = 0 })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ master = 100 })\n") == NULL);
+	assert(load_source("sweets.scratchpad({ master = 50.5 })\n") == NULL);
 	assert(load_source("sweets.layout({ reorder_ratio = 0.05 })\n") ==
 		NULL);
 	assert(load_source("sweets.layout({ reorder_ratio = 1.5 })\n") == NULL);

@@ -77,6 +77,7 @@ static void test_separate_config_sections(void) {
 		"drag_center_cursor = false })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6 })\n"
+		"sweets.scratchpad({ opacity = 0.4, master = 62 })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
@@ -104,6 +105,8 @@ static void test_separate_config_sections(void) {
 	assert(config->smart_gaps);
 	assert(config->master_percent == 60);
 	assert(close_enough(config->reorder_ratio, 0.6f));
+	assert(config->scratchpad_master_percent == 62);
+	assert(close_enough(config->scratchpad_opacity, 0.4f));
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
 	assert(config->border_width == 4);
 	assert(close_enough(config->border_focused[0], 0x11 / 255.0f));
@@ -580,6 +583,8 @@ static void test_defaults(void) {
 	struct sweets_config *config = sweets_config_default();
 	assert(config != NULL);
 	assert(close_enough(config->reorder_ratio, 0.1f));
+	assert(config->scratchpad_master_percent == 50);
+	assert(close_enough(config->scratchpad_opacity, 0.65f));
 	assert(config->drag_center_cursor);
 	assert(config->keyboard_numlock);
 	sweets_config_destroy(config);

@@ -5,6 +5,7 @@
 
 int sweets_lua_general(lua_State *lua);
 int sweets_lua_layout(lua_State *lua);
+int sweets_lua_scratchpad(lua_State *lua);
 int sweets_lua_gaps(lua_State *lua);
 int sweets_lua_border(lua_State *lua);
 int sweets_lua_keyboard(lua_State *lua);

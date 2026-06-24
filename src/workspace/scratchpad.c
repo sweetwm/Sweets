@@ -27,7 +27,7 @@ struct sweets_scratchpad {
 	bool visible;
 };
 
-static const float overlay_color[4] = {0.0f, 0.0f, 0.0f, 0.65f};
+static const float overlay_color[4] = {0.0f, 0.0f, 0.0f, 1.0f};
 
 static struct sweets_scratchpad *state(
 	const struct sweets_compositor *compositor) {
@@ -114,7 +114,13 @@ struct sweets_output *sweets_scratchpad_output(
 
 void sweets_scratchpad_update(struct sweets_compositor *compositor) {
 	struct sweets_scratchpad *scratchpad = state(compositor);
-	if (scratchpad == NULL || scratchpad->output == NULL) {
+	if (scratchpad == NULL) {
+		return;
+	}
+	const float color[4] = {
+		0.0f, 0.0f, 0.0f, compositor->config->scratchpad_opacity};
+	wlr_scene_rect_set_color(scratchpad->overlay, color);
+	if (scratchpad->output == NULL) {
 		return;
 	}
 	struct wlr_box box;

@@ -45,6 +45,12 @@ sweets.layout({
     reorder_ratio = 0.1,
 })
 
+-- Shared scratchpad overlay. It uses the master/stack tiler and global gaps.
+sweets.scratchpad({
+    opacity = 0.65, -- dimmer opacity: 0 = clear, 1 = opaque
+    master = 50,    -- scratchpad master column width percentage
+})
+
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
 -- exactly one tiled window is visible (dwm-style)
 sweets.gaps({

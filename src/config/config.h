@@ -214,6 +214,8 @@ struct sweets_config {
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
 	float reorder_ratio; // drag-drop
+	int scratchpad_master_percent;
+	float scratchpad_opacity;
 
 	float background[4]; // RGBA of the empty-desktop background color
 
