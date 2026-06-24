@@ -5,19 +5,19 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
 	uint32_t serial, uint32_t width, uint32_t height) {
 	struct sweets_nag *nag = data;
 	zwlr_layer_surface_v1_ack_configure(surface, serial);
-	nag->width = (int)width;
 	nag->configured = true;
+	if (width > 0) {
+		nag->width = (int)width;
+	}
+	if (nag->width <= 0) {
+		return; // no usable width yet; wait for a sized configure
+	}
 
-	// Height depends on wrapped text at the configured width; request the
-	// fitted height first, then paint once the compositor confirms it
 	int desired = sweets_nag_content_height(nag, nag->width);
-	if ((int)height != desired) {
+	if (desired != nag->height) {
 		nag->height = desired;
 		zwlr_layer_surface_v1_set_size(surface, 0, (uint32_t)desired);
-		wl_surface_commit(nag->surface);
-		return;
 	}
-	nag->height = (int)height;
 	sweets_nag_render(nag);
 }
 

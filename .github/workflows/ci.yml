@@ -9,7 +9,7 @@ env:
   PACMAN_DEPS: >-
     base-devel git meson ninja pkgconf clang
     wayland wayland-protocols wlroots0.20
-    libxkbcommon pixman lua
+    libxkbcommon pixman lua cairo pango
 
 jobs:
   format:

@@ -10,6 +10,7 @@
 #include "input/keybindings.h"
 #include "layout/keyboard_resize.h"
 #include "layout/layout.h"
+#include "notify/config_error.h"
 #include "output/output.h"
 #include "process/spawn.h"
 #include "shell/navigation/focus.h"
@@ -90,6 +91,9 @@ static void run_action(struct sweets_compositor *compositor,
 		break;
 	case SWEETS_ACTION_RELOAD:
 		sweets_config_reload(compositor);
+		break;
+	case SWEETS_ACTION_DISMISS_ERROR:
+		sweets_config_error_notify_dismiss(compositor);
 		break;
 	case SWEETS_ACTION_FOCUS_NEXT:
 		focus_and_follow(

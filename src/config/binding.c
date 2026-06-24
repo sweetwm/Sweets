@@ -128,6 +128,9 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "reload") == 0) {
 		return SWEETS_ACTION_RELOAD;
 	}
+	if (strcasecmp(name, "dismiss_error") == 0) {
+		return SWEETS_ACTION_DISMISS_ERROR;
+	}
 	if (strcasecmp(name, "focus_next") == 0) {
 		return SWEETS_ACTION_FOCUS_NEXT;
 	}

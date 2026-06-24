@@ -28,6 +28,7 @@
 #include "input/virtual_keyboard.h"
 #include "input/virtual_pointer.h"
 #include "ipc/ipc.h"
+#include "notify/config_error.h"
 #include "output/gamma.h"
 #include "output/management.h"
 #include "output/output.h"
@@ -288,6 +289,8 @@ bool sweets_compositor_start(struct sweets_compositor *compositor) {
 	// IPC is optional: a failure here must not stop the compositor
 	compositor->ipc = sweets_ipc_create(compositor);
 	sweets_startup_run(compositor->config);
+	// Socket and WAYLAND_DISPLAY are up: surface any startup config error
+	sweets_config_error_notify(compositor);
 	return true;
 }
 
@@ -362,4 +365,5 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 
 	sweets_config_destroy(compositor->config);
 	sweets_config_error_clear(&compositor->config_error);
+	sweets_config_error_notify_finish(compositor);
 }
