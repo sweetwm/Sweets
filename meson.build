@@ -232,6 +232,47 @@ executable(
 	install: true,
 )
 
+# Standalone config-error nag bar
+wayland_client = dependency('wayland-client')
+cairo = dependency('cairo')
+pangocairo = dependency('pangocairo')
+wayland_protocols = dependency('wayland-protocols')
+wl_protocol_dir = wayland_protocols.get_variable('pkgdatadir')
+
+nag_protocols = [
+	wl_protocol_dir / 'stable' / 'xdg-shell' / 'xdg-shell.xml',
+	'protocols/wlr-layer-shell-unstable-v1.xml',
+]
+nag_protocol_src = []
+foreach xml : nag_protocols
+	nag_protocol_src += custom_target(
+		xml.underscorify() + '_client_h',
+		input: xml,
+		output: '@BASENAME@-client-protocol.h',
+		command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+	)
+	nag_protocol_src += custom_target(
+		xml.underscorify() + '_private_c',
+		input: xml,
+		output: '@BASENAME@-protocol.c',
+		command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+	)
+endforeach
+
+executable(
+	'sweets-nag',
+	files(
+		'src/nag/main.c',
+		'src/nag/registry.c',
+		'src/nag/surface.c',
+		'src/nag/render.c',
+	) + nag_protocol_src,
+	include_directories: include_directories('src/nag'),
+	dependencies: [wayland_client, cairo, pangocairo],
+	c_args: ['-D_GNU_SOURCE'], # memfd_create
+	install: true,
+)
+
 # Unit tests for pure logic. resize.c is self-contained (no compositor state),
 # so it links without the rest of the tree; wlroots supplies only headers here.
 test_resize = executable(
