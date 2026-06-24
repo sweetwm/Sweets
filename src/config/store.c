@@ -24,6 +24,9 @@ static const float default_border_urgent[4] = {0.969f, 0.463f, 0.557f, 1.0f};
 static const float default_background[4] = {
 	0.070588f, 0.070588f, 0.109804f, 1.0f};
 
+// #000000a6
+static const float default_special_dim[4] = {0.0f, 0.0f, 0.0f, 0.65098f};
+
 struct sweets_config *sweets_config_new_base(void) {
 	struct sweets_config *config = calloc(1, sizeof(*config));
 	if (config == NULL) {
@@ -44,6 +47,8 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->border_urgent));
 	memcpy(config->background, default_background,
 		sizeof(config->background));
+	memcpy(config->special_dim, default_special_dim,
+		sizeof(config->special_dim));
 	config->keyboard_numlock = true;
 	config->keyboard_repeat_rate = SWEETS_DEFAULT_REPEAT_RATE;
 	config->keyboard_repeat_delay = SWEETS_DEFAULT_REPEAT_DELAY;

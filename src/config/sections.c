@@ -264,6 +264,19 @@ int sweets_lua_layout(lua_State *lua) {
 	return 0;
 }
 
+int sweets_lua_special(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {"dim", NULL};
+	validate_fields(lua, 1, "special", allowed);
+
+	const char *dim = get_optional_string(lua, 1, "dim");
+	if (dim != NULL && !parse_color(dim, config->special_dim)) {
+		return luaL_error(lua, "invalid special dim color");
+	}
+	return 0;
+}
+
 int sweets_lua_gaps(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);

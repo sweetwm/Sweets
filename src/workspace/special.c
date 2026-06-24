@@ -17,16 +17,11 @@
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
 
-#define SWEETS_SPECIAL_DIM_OPACITY 0.65f
-
 struct sweets_special_workspace {
 	struct sweets_workspace workspace;
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_rect *dimmer;
 };
-
-static const float dimmer_color[4] = {
-	0.0f, 0.0f, 0.0f, SWEETS_SPECIAL_DIM_OPACITY};
 
 static struct sweets_special_workspace *state(
 	const struct sweets_compositor *compositor) {
@@ -71,8 +66,8 @@ bool sweets_special_workspace_init(struct sweets_compositor *compositor) {
 		free(special);
 		return false;
 	}
-	special->dimmer =
-		wlr_scene_rect_create(special->tree, 0, 0, dimmer_color);
+	special->dimmer = wlr_scene_rect_create(
+		special->tree, 0, 0, compositor->config->special_dim);
 	workspace->normal_tree = wlr_scene_tree_create(special->tree);
 	workspace->float_tree = wlr_scene_tree_create(special->tree);
 	if (special->dimmer == NULL || workspace->normal_tree == NULL ||
@@ -117,6 +112,8 @@ void sweets_special_workspace_update(struct sweets_compositor *compositor) {
 	struct wlr_box box;
 	wlr_output_layout_get_box(compositor->output_layout,
 		special->workspace.output->wlr_output, &box);
+	wlr_scene_rect_set_color(
+		special->dimmer, compositor->config->special_dim);
 	wlr_scene_node_set_position(&special->dimmer->node, box.x, box.y);
 	wlr_scene_rect_set_size(special->dimmer, box.width, box.height);
 }

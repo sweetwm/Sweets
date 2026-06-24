@@ -135,6 +135,7 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "OK\n");
 	fprintf(out, "mod_key %s\n", sweets_modifier_name(c->mod_key));
 	print_color(out, "background", c->background);
+	print_color(out, "special_dim", c->special_dim);
 	fprintf(out, "gap_inner %d\n", c->gap_inner);
 	fprintf(out, "gap_outer %d\n", c->gap_outer);
 	fprintf(out, "smart_gaps %s\n", bool_str(c->smart_gaps));

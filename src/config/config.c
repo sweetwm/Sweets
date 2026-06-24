@@ -188,6 +188,7 @@ static void set_config_api(lua_State *lua, const char *name, lua_CFunction fn,
 static void register_api(lua_State *lua, struct config_loader *loader) {
 	lua_newtable(lua);
 	set_config_api(lua, "general", sweets_lua_general, loader->config);
+	set_config_api(lua, "special", sweets_lua_special, loader->config);
 	set_config_api(lua, "layout", sweets_lua_layout, loader->config);
 	set_config_api(lua, "gaps", sweets_lua_gaps, loader->config);
 	set_config_api(lua, "border", sweets_lua_border, loader->config);

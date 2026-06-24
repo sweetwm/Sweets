@@ -75,6 +75,7 @@ static void test_separate_config_sections(void) {
 		"focus_cross_monitor = false, "
 		"move_cross_monitor = false, "
 		"drag_center_cursor = false })\n"
+		"sweets.special({ dim = '#01020380' })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6 })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
@@ -99,6 +100,10 @@ static void test_separate_config_sections(void) {
 	assert(!config->focus_cross_monitor);
 	assert(!config->move_cross_monitor);
 	assert(!config->drag_center_cursor);
+	assert(close_enough(config->special_dim[0], 0x01 / 255.0f));
+	assert(close_enough(config->special_dim[1], 0x02 / 255.0f));
+	assert(close_enough(config->special_dim[2], 0x03 / 255.0f));
+	assert(close_enough(config->special_dim[3], 0x80 / 255.0f));
 	assert(config->gap_inner == 6);
 	assert(config->gap_outer == 12);
 	assert(config->smart_gaps);

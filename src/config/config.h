@@ -215,7 +215,8 @@ struct sweets_config {
 	int master_percent;
 	float reorder_ratio; // drag-drop
 
-	float background[4]; // RGBA of the empty-desktop background color
+	float background[4];  // RGBA of the empty-desktop background color
+	float special_dim[4]; // RGBA of the special workspace dimmer
 
 	int border_width;	 // window border thickness in pixels (0 = off)
 	float border_focused[4]; // RGBA of the focused window's border

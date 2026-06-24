@@ -8,6 +8,7 @@ local colors = {
     gray = "#333338",
     red = "#F7768E",
     background = "#12121c",
+    dim = "#000000A6",
 }
 
 -- General settings. mod_key expands the "MOD" token used in bindings below.
@@ -32,6 +33,11 @@ sweets.general({
     -- When a MOD+drag starts, recenter the window under the cursor so it
     -- follows balanced under the pointer
     drag_center_cursor = true,
+})
+
+-- Private special workspace overlay visuals. Alpha controls dim strength.
+sweets.special({
+    dim = colors.dim, -- dimmer color behind special windows, #RRGGBB[AA]
 })
 
 -- Master-stack layout. master is the master column width percentage.
