@@ -197,6 +197,20 @@ void sweets_close_snapshot_detach(
 		(void *)snapshot, (void *)workspace);
 }
 
+void sweets_view_snapshot_vacated_slot(
+	struct sweets_view *view, struct sweets_workspace *workspace) {
+	if (view == NULL || !view->revealed || view->close_snapshot != NULL) {
+		return;
+	}
+
+	view->close_snapshot = sweets_scene_snapshot(
+		&view->scene_tree->node, view->scene_tree->node.parent);
+	if (view->close_snapshot == NULL) {
+		return;
+	}
+	sweets_close_snapshot_detach(view, workspace);
+}
+
 void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
 	if (compositor == NULL || workspace_has_pending_layout(workspace)) {

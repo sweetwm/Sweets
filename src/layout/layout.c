@@ -12,6 +12,7 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/foreign_toplevel.h"
+#include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -546,6 +547,10 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		view->saved_h = geo.height;
 	}
 
+	if (!view->floating) {
+		sweets_view_snapshot_vacated_slot(view, view->workspace);
+	}
+
 	view->floating = !view->floating;
 
 	wlr_scene_node_reparent(&view->scene_tree->node,
@@ -574,4 +579,6 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	}
 
 	sweets_layout_arrange(compositor);
+
+	sweets_close_snapshots_maybe_finish(compositor, view->workspace);
 }
