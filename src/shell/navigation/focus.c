@@ -6,7 +6,6 @@
 #include "shell/navigation/direction.h"
 #include "shell/navigation/focus.h"
 #include "shell/view/view.h"
-#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 // Restore the last-focused window on the neighbor when it is a sensible
@@ -42,10 +41,6 @@ static struct sweets_view *cross_monitor_landing(
 
 struct sweets_view *sweets_view_focus_direction(
 	struct sweets_compositor *compositor, int dx, int dy) {
-	if (sweets_scratchpad_visible(compositor)) {
-		return sweets_scratchpad_cycle_focus(
-			compositor, dx + dy > 0 ? +1 : -1);
-	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		return NULL;

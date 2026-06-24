@@ -521,7 +521,7 @@ void sweets_layout_center_floating(
 }
 
 void sweets_view_toggle_floating(struct sweets_view *view) {
-	if (view->scratchpad || view->mode != SWEETS_VIEW_NORMAL) {
+	if (view->mode != SWEETS_VIEW_NORMAL) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;

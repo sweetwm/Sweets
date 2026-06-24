@@ -8,14 +8,9 @@ struct sweets_compositor;
 struct sweets_config;
 struct sweets_view;
 struct sweets_output;
-struct wl_list;
 
 // Re-tile all non-floating views on every output
 void sweets_layout_arrange(struct sweets_compositor *compositor);
-
-// Tile views in a special workspace without changing normal outputs
-void sweets_layout_arrange_scratchpad(struct sweets_compositor *compositor,
-	struct sweets_output *output, struct wl_list *views);
 
 int sweets_layout_master_width(const struct sweets_config *config,
 	int usable_width, int tiled_count, double master_percent);

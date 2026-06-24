@@ -15,7 +15,6 @@
 #include "shell/view/close.h"
 #include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
-#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 static void apply_scene_geometry(struct sweets_view *view, int x, int y,
@@ -214,9 +213,10 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 	return false;
 }
 
-static void arrange_views(struct sweets_compositor *compositor,
-	struct sweets_output *output, struct wl_list *views,
-	bool commit_resize) {
+static void arrange_output(
+	struct sweets_compositor *compositor, struct sweets_output *output) {
+	struct wl_list *views =
+		&output->workspaces[output->active_workspace].views;
 
 	// Fullscreen and maximized views bypass tiling and cover their box
 	struct sweets_view *view;
@@ -300,25 +300,10 @@ static void arrange_views(struct sweets_compositor *compositor,
 		apply_geometry(compositor, view, geo, defer_visible);
 		index++;
 	}
-	if (commit_resize &&
-		compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
+	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
 		sweets_resize_transaction_commit(compositor,
 			&output->workspaces[output->active_workspace]);
 	}
-}
-
-static void arrange_output(
-	struct sweets_compositor *compositor, struct sweets_output *output) {
-	arrange_views(compositor, output,
-		&output->workspaces[output->active_workspace].views, true);
-}
-
-void sweets_layout_arrange_scratchpad(struct sweets_compositor *compositor,
-	struct sweets_output *output, struct wl_list *views) {
-	if (output == NULL || views == NULL) {
-		return;
-	}
-	arrange_views(compositor, output, views, false);
 }
 
 void sweets_layout_arrange(struct sweets_compositor *compositor) {
@@ -326,5 +311,4 @@ void sweets_layout_arrange(struct sweets_compositor *compositor) {
 	wl_list_for_each (output, &compositor->outputs, link) {
 		arrange_output(compositor, output);
 	}
-	sweets_scratchpad_arrange(compositor);
 }

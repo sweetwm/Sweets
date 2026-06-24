@@ -19,7 +19,6 @@
 #include "shell/view/resize_transaction.h"
 #include "shell/view/transaction.h"
 #include "shell/view/view.h"
-#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 struct wlr_box sweets_view_geometry(struct sweets_view *view) {
@@ -148,7 +147,6 @@ void sweets_view_map_common(struct sweets_view *view) {
 void sweets_view_unmap_common(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_workspace *workspace = view->workspace;
-	bool was_scratchpad = view->scratchpad;
 	struct sweets_view *focus_target =
 		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
 				  : NULL;
@@ -192,7 +190,4 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 
 	sweets_layout_arrange(compositor);
 	sweets_close_snapshots_maybe_finish(compositor, workspace);
-	if (was_scratchpad) {
-		sweets_scratchpad_view_unmapped(compositor);
-	}
 }

@@ -13,7 +13,6 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
 #include "shell/view/view.h"
-#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 // Finding views and giving them keyboard focus; the view lifecycle and its
@@ -25,9 +24,6 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 	struct sweets_compositor *compositor = view->compositor;
 	if (sweets_session_lock_active(compositor)) {
-		return;
-	}
-	if (sweets_scratchpad_visible(compositor) && !view->scratchpad) {
 		return;
 	}
 	// X11 No Input windows never take keyboard focus; leave focus where it
@@ -114,10 +110,6 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 }
 
 void sweets_view_focus_active(struct sweets_compositor *compositor) {
-	if (sweets_scratchpad_visible(compositor)) {
-		sweets_scratchpad_cycle_focus(compositor, +1);
-		return;
-	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		wlr_seat_keyboard_notify_clear_focus(
@@ -168,11 +160,6 @@ struct sweets_view *sweets_view_from_surface(
 		return NULL;
 	}
 	struct wlr_surface *root = wlr_surface_get_root_surface(surface);
-	struct sweets_view *scratchpad =
-		sweets_scratchpad_view_from_surface(compositor, root);
-	if (scratchpad != NULL) {
-		return scratchpad;
-	}
 
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
@@ -196,11 +183,6 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 	if (focused == NULL) {
 		return NULL;
 	}
-	struct sweets_view *scratchpad =
-		sweets_scratchpad_view_from_surface(compositor, focused);
-	if (scratchpad != NULL) {
-		return scratchpad;
-	}
 	// Only views on a visible (active) workspace can hold focus
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
@@ -217,17 +199,8 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 }
 
 bool sweets_view_request_activate(struct sweets_view *view) {
-	if (view == NULL || sweets_session_lock_active(view->compositor)) {
-		return false;
-	}
-	if (view->scratchpad) {
-		if (!sweets_scratchpad_visible(view->compositor)) {
-			sweets_scratchpad_toggle(view->compositor);
-		}
-		sweets_view_focus(view);
-		return true;
-	}
-	if (view->workspace == NULL) {
+	if (view == NULL || view->workspace == NULL ||
+		sweets_session_lock_active(view->compositor)) {
 		return false;
 	}
 	struct sweets_output *output = view->workspace->output;
@@ -249,9 +222,6 @@ bool sweets_view_request_activate(struct sweets_view *view) {
 
 struct sweets_view *sweets_view_cycle_focus(
 	struct sweets_compositor *compositor, int dir) {
-	if (sweets_scratchpad_visible(compositor)) {
-		return sweets_scratchpad_cycle_focus(compositor, dir);
-	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		return NULL;

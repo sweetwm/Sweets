@@ -11,8 +11,7 @@
 
 void sweets_view_set_mode(
 	struct sweets_view *view, enum sweets_view_mode mode) {
-	if (view == NULL || view->workspace == NULL || view->scratchpad ||
-		view->mode == mode) {
+	if (view == NULL || view->workspace == NULL || view->mode == mode) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
