@@ -17,9 +17,6 @@ void sweets_scratchpad_finish(struct sweets_compositor *compositor);
 // Move the focused view into the shared scratchpad workspace
 void sweets_scratchpad_move_focused(struct sweets_compositor *compositor);
 
-// Attach a newly mapped view while the scratchpad is visible
-void sweets_scratchpad_place_view(struct sweets_view *view);
-
 // Show or hide the complete scratchpad workspace
 void sweets_scratchpad_toggle(struct sweets_compositor *compositor);
 

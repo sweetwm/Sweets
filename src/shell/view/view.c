@@ -70,10 +70,6 @@ bool sweets_view_accepts_auto_focus(struct sweets_view *view) {
 
 void sweets_view_place_mapped(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
-	if (sweets_scratchpad_visible(compositor)) {
-		sweets_scratchpad_place_view(view);
-		return;
-	}
 	struct sweets_view_rule_result rule = sweets_view_rules_resolve(view);
 	struct sweets_output *output =
 		rule.output != NULL ? rule.output
@@ -139,7 +135,7 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 }
 
 void sweets_view_map_common(struct sweets_view *view) {
-	if (view->workspace == NULL && !view->scratchpad) {
+	if (view->workspace == NULL) {
 		sweets_view_place_mapped(view);
 	}
 
