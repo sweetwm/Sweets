@@ -16,6 +16,7 @@
 #include "shell/navigation/move.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 // Modifiers that matter for matching; lock keys (Caps/Num) are ignored
@@ -150,6 +151,12 @@ static void run_action(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_WORKSPACE_MOVE:
 		sweets_workspace_move_view(compositor,
 			sweets_view_focused(compositor), binding->arg);
+		break;
+	case SWEETS_ACTION_SPECIAL_TOGGLE:
+		sweets_special_workspace_toggle(compositor);
+		break;
+	case SWEETS_ACTION_SPECIAL_MOVE:
+		sweets_special_workspace_move_focused(compositor);
 		break;
 	case SWEETS_ACTION_RESIZE_GROW:
 		sweets_layout_resize_focused(compositor, false, true);

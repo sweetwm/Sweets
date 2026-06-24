@@ -71,7 +71,7 @@ static bool prepare_round(struct sweets_workspace *workspace) {
 static bool capture_workspace(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
 	struct wlr_scene_tree *snapshot =
-		wlr_scene_tree_create(compositor->normal_tree);
+		wlr_scene_tree_create(sweets_workspace_normal_tree(workspace));
 	if (snapshot == NULL) {
 		return false;
 	}

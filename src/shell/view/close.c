@@ -39,7 +39,7 @@ static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
 }
 
 static void sync_workspace_focus_borders(struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
+	if (workspace == NULL || workspace->output == NULL) {
 		return;
 	}
 
@@ -61,7 +61,7 @@ static void finish_detached_snapshot(struct close_snapshot *snapshot) {
 }
 
 static void follow_final_focused_view(struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
+	if (workspace == NULL || workspace->output == NULL) {
 		return;
 	}
 	struct sweets_compositor *compositor = workspace->output->compositor;

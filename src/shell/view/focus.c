@@ -13,6 +13,7 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 // Finding views and giving them keyboard focus; the view lifecycle and its
@@ -39,11 +40,13 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 	if (sweets_trace_focus_enabled()) {
 		const char *app_id = sweets_view_app_id(view);
-		ptrdiff_t ws =
-			view->workspace != NULL
-				? view->workspace -
-					  view->workspace->output->workspaces
-				: -1;
+		ptrdiff_t ws = -1;
+		if (view->workspace != NULL) {
+			ws = view->workspace->special
+				     ? -2
+				     : view->workspace - view->workspace->output
+								 ->workspaces;
+		}
 		sweets_trace_focus("view_focus app=%s workspace=%td",
 			app_id != NULL ? app_id : "(none)", ws);
 	}
@@ -110,6 +113,13 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 }
 
 void sweets_view_focus_active(struct sweets_compositor *compositor) {
+	if (sweets_special_workspace_visible(compositor)) {
+		struct sweets_view *view =
+			sweets_special_workspace_cycle_focus(compositor, +1);
+		if (view != NULL) {
+			return;
+		}
+	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		wlr_seat_keyboard_notify_clear_focus(
@@ -159,6 +169,11 @@ struct sweets_view *sweets_view_from_surface(
 	if (surface == NULL) {
 		return NULL;
 	}
+	struct sweets_view *special =
+		sweets_special_workspace_view_from_surface(compositor, surface);
+	if (special != NULL) {
+		return special;
+	}
 	struct wlr_surface *root = wlr_surface_get_root_surface(surface);
 
 	struct sweets_output *output;
@@ -183,6 +198,11 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 	if (focused == NULL) {
 		return NULL;
 	}
+	struct sweets_view *special =
+		sweets_special_workspace_view_from_surface(compositor, focused);
+	if (special != NULL) {
+		return special;
+	}
 	// Only views on a visible (active) workspace can hold focus
 	struct sweets_output *output;
 	wl_list_for_each (output, &compositor->outputs, link) {
@@ -203,6 +223,16 @@ bool sweets_view_request_activate(struct sweets_view *view) {
 		sweets_session_lock_active(view->compositor)) {
 		return false;
 	}
+	if (view->workspace->special) {
+		if (!sweets_special_workspace_visible(view->compositor)) {
+			sweets_special_workspace_toggle(view->compositor);
+		}
+		if (!sweets_special_workspace_visible(view->compositor)) {
+			return false;
+		}
+		sweets_view_focus(view);
+		return true;
+	}
 	struct sweets_output *output = view->workspace->output;
 	ptrdiff_t index = view->workspace - output->workspaces;
 	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
@@ -222,6 +252,9 @@ bool sweets_view_request_activate(struct sweets_view *view) {
 
 struct sweets_view *sweets_view_cycle_focus(
 	struct sweets_compositor *compositor, int dir) {
+	if (sweets_special_workspace_visible(compositor)) {
+		return sweets_special_workspace_cycle_focus(compositor, dir);
+	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
 		return NULL;

@@ -12,6 +12,7 @@ struct sweets_config_watcher;
 struct sweets_idle;
 struct sweets_ipc;
 struct sweets_output;
+struct sweets_special_workspace;
 struct sweets_xwayland;
 struct sweets_session_lock;
 struct sweets_workspace;
@@ -77,6 +78,7 @@ struct sweets_compositor {
 
 	struct wl_list outputs; // sweets_output.link
 	struct sweets_output *active_output;
+	struct sweets_special_workspace *special_workspace;
 	struct wl_list close_snapshots;
 	struct wl_listener new_output;
 

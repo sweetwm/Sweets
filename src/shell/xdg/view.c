@@ -190,8 +190,9 @@ static void view_handle_new_popup(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, new_popup);
 	struct wlr_xdg_popup *xdg_popup = data;
 	struct wlr_output *output =
-		view->workspace != NULL ? view->workspace->output->wlr_output
-					: NULL;
+		view->workspace != NULL && view->workspace->output != NULL
+			? view->workspace->output->wlr_output
+			: NULL;
 	sweets_popup_create(
 		view->compositor, xdg_popup, view->surface_tree, output);
 }

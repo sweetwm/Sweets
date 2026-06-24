@@ -49,6 +49,7 @@
 #include "shell/xwayland/server.h"
 #endif
 #include "workspace/ext_workspace.h"
+#include "workspace/special.h"
 
 // wl_compositor global version advertised to clients
 #define SWEETS_WLR_COMPOSITOR_VERSION 6
@@ -177,6 +178,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[3] =
 		wlr_scene_tree_create(&compositor->scene->tree);
+	if (!sweets_special_workspace_init(compositor)) {
+		return false;
+	}
 	// Fullscreen toplevels sit above every layer to cover panels
 	compositor->fullscreen_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
@@ -321,6 +325,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_decoration_finish(compositor);
 	sweets_foreign_toplevel_finish(compositor);
 	sweets_ext_workspace_finish(compositor);
+	sweets_special_workspace_finish(compositor);
 	sweets_shortcuts_inhibit_finish(compositor);
 	sweets_resize_transaction_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);

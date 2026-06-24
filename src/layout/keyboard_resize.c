@@ -29,18 +29,21 @@ static int tiled_view_count(
 static bool resize_horizontal(struct sweets_view *view, bool grow) {
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *workspace =
-		&output->workspaces[output->active_workspace];
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
 	struct sweets_view *master = NULL;
 	if (tiled_view_count(workspace, &master) < 2) {
 		return false;
 	}
 
 	double next = sweets_resize_master_percent(
-		output->master_percent, view == master, grow);
-	if (next == output->master_percent) {
+		sweets_workspace_master_percent(workspace), view == master,
+		grow);
+	if (next == sweets_workspace_master_percent(workspace)) {
 		return false;
 	}
-	output->master_percent = next;
+	sweets_workspace_set_master_percent(workspace, next);
 	return true;
 }
 
@@ -65,7 +68,11 @@ bool sweets_layout_resize_focused(
 		return false;
 	}
 	struct sweets_output *output = view->workspace->output;
-	if (view->workspace != &output->workspaces[output->active_workspace]) {
+	struct sweets_workspace *active =
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
+	if (view->workspace != active) {
 		return false;
 	}
 

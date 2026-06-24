@@ -44,8 +44,10 @@ void sweets_view_set_mode(
 	struct wlr_scene_tree *parent =
 		mode == SWEETS_VIEW_FULLSCREEN
 			? compositor->fullscreen_tree
-			: (view->floating ? compositor->float_tree
-					  : compositor->normal_tree);
+			: (view->floating ? sweets_workspace_float_tree(
+						    view->workspace)
+					  : sweets_workspace_normal_tree(
+						    view->workspace));
 	wlr_scene_node_reparent(&view->scene_tree->node, parent);
 	wlr_scene_node_raise_to_top(&view->scene_tree->node);
 

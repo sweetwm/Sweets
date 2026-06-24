@@ -197,6 +197,8 @@ sweets.bind("MOD+Shift+r", "reload")        -- reload the configuration
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 sweets.bind("MOD+f", "fullscreen")          -- toggle fullscreen mode
 sweets.bind("MOD+Shift+f", "maximize")      -- toggle maximize (full usable area)
+sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspace
+sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Resize the focused tiled window. =/- change the master/stack width; Shift
 -- changes the focused stack window's height. Keypad equivalents are included.

@@ -85,7 +85,7 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(config, (size_t)count);
 	int master_w = sweets_layout_master_width(
-		config, area.width, count, output->master_percent);
+		config, area.width, count, sweets_workspace_master_percent(ws));
 	double master_x = area.x + gaps.outer;
 	double divider = master_x + master_w; // master/stack column boundary
 
@@ -147,7 +147,9 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 		output = view->workspace->output;
 	}
 	struct sweets_workspace *target =
-		&output->workspaces[output->active_workspace];
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
 
 	int index = drop_target_index(target, x, y, origin_x, origin_y, view,
 		compositor->config->reorder_ratio);
@@ -167,6 +169,9 @@ void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
 void sweets_layout_rehome_floating(
 	struct sweets_view *view, double x, double y) {
 	if (!view->floating || view->workspace == NULL) {
+		return;
+	}
+	if (view->workspace->special) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
@@ -209,7 +214,7 @@ double sweets_layout_master_percent(struct sweets_view *view) {
 	if (view->workspace == NULL) {
 		return 0.0;
 	}
-	return view->workspace->output->master_percent;
+	return sweets_workspace_master_percent(view->workspace);
 }
 
 void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
@@ -219,7 +224,9 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 	}
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *ws =
-		&output->workspaces[output->active_workspace];
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
 	if (view->workspace != ws) {
 		return;
 	}
@@ -254,7 +261,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 	if (percent > SWEETS_MASTER_MAX) {
 		percent = SWEETS_MASTER_MAX;
 	}
-	output->master_percent = percent;
+	sweets_workspace_set_master_percent(ws, percent);
 	sweets_layout_arrange(view->compositor);
 }
 
@@ -265,7 +272,9 @@ struct sweets_view *sweets_layout_stack_neighbor(
 	}
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *ws =
-		&output->workspaces[output->active_workspace];
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
 	if (view->workspace != ws) {
 		return NULL;
 	}
@@ -309,7 +318,9 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	}
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *ws =
-		&output->workspaces[output->active_workspace];
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
 
 	int count = 0;
 	double stack_weight = 0.0;
@@ -521,7 +532,7 @@ void sweets_layout_center_floating(
 }
 
 void sweets_view_toggle_floating(struct sweets_view *view) {
-	if (view->mode != SWEETS_VIEW_NORMAL) {
+	if (view->workspace == NULL || view->mode != SWEETS_VIEW_NORMAL) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
@@ -538,8 +549,8 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	view->floating = !view->floating;
 
 	wlr_scene_node_reparent(&view->scene_tree->node,
-		view->floating ? compositor->float_tree
-			       : compositor->normal_tree);
+		view->floating ? sweets_workspace_float_tree(view->workspace)
+			       : sweets_workspace_normal_tree(view->workspace));
 
 	if (view->floating && view->workspace != NULL) {
 		view->pending_dirty = false;

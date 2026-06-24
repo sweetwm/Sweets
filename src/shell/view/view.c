@@ -19,6 +19,7 @@
 #include "shell/view/resize_transaction.h"
 #include "shell/view/transaction.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 struct wlr_box sweets_view_geometry(struct sweets_view *view) {
@@ -77,6 +78,7 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		rule.has_workspace
 			? rule.workspace
 			: (output != NULL ? output->active_workspace : 0);
+	bool redirected = rule.output != NULL || rule.has_workspace;
 	// Position must be set before any placement so floating paths honor it
 	if (rule.has_anchor) {
 		view->anchor = rule.anchor;
@@ -87,7 +89,12 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		view->coords_x = rule.coords_x;
 		view->coords_y = rule.coords_y;
 	}
-	sweets_view_assign_workspace_on(compositor, view, output, workspace);
+	if (!redirected && sweets_special_workspace_visible(compositor)) {
+		sweets_special_workspace_assign_view(view);
+	} else {
+		sweets_view_assign_workspace_on(
+			compositor, view, output, workspace);
+	}
 	sweets_layout_arrange(compositor);
 	if (rule.has_floating && rule.floating != view->floating) {
 		sweets_view_toggle_floating(view);
@@ -98,7 +105,6 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 			view, rule.width, rule.height);
 	}
 
-	bool redirected = rule.output != NULL || rule.has_workspace;
 	if (redirected && output != NULL && view->workspace != NULL) {
 		bool hidden = view->workspace !=
 			      &output->workspaces[output->active_workspace];
@@ -147,6 +153,7 @@ void sweets_view_map_common(struct sweets_view *view) {
 void sweets_view_unmap_common(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_workspace *workspace = view->workspace;
+	bool was_visible = sweets_workspace_is_visible(workspace);
 	struct sweets_view *focus_target =
 		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
 				  : NULL;
@@ -170,17 +177,15 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	view->pending_dirty = false;
 	view->staged_dirty = false;
 
-	if (workspace != NULL && !sweets_session_lock_active(compositor)) {
-		struct sweets_output *output = workspace->output;
-		struct sweets_workspace *active =
-			&output->workspaces[output->active_workspace];
-		if (workspace == active && focus_target != NULL &&
+	if (workspace != NULL && was_visible &&
+		!sweets_session_lock_active(compositor)) {
+		if (focus_target != NULL &&
 			sweets_view_accepts_auto_focus(focus_target)) {
 			const char *app_id = sweets_view_app_id(view);
 			sweets_trace_focus("unmap refocus app=%s",
 				app_id != NULL ? app_id : "(none)");
 			sweets_view_focus(focus_target);
-		} else if (workspace == active) {
+		} else {
 			wlr_seat_keyboard_notify_clear_focus(
 				compositor->seat->wlr_seat);
 			sweets_ime_set_focus(compositor->seat, NULL);
@@ -188,5 +193,6 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	}
 
 	sweets_layout_arrange(compositor);
+	sweets_special_workspace_view_unmapped(compositor, workspace);
 	sweets_close_snapshots_maybe_finish(compositor, workspace);
 }

@@ -109,6 +109,9 @@ void sweets_workspace_init(struct sweets_output *output) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		output->workspaces[i].output = output;
 		output->workspaces[i].index = i;
+		output->workspaces[i].master_percent = output->master_percent;
+		output->workspaces[i].normal_tree = NULL;
+		output->workspaces[i].float_tree = NULL;
 		output->workspaces[i].cursor_saved = false;
 		wl_list_init(&output->workspaces[i].views);
 	}
@@ -157,6 +160,78 @@ struct sweets_output *sweets_output_current(
 	}
 	struct sweets_output *output;
 	return wl_container_of(compositor->outputs.next, output, link);
+}
+
+bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
+	if (workspace == NULL || workspace->output == NULL) {
+		return false;
+	}
+	if (workspace->special) {
+		return workspace->visible;
+	}
+	return workspace->index == workspace->output->active_workspace;
+}
+
+double sweets_workspace_master_percent(
+	const struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return 0.0;
+	}
+	if (workspace->special) {
+		return workspace->master_percent;
+	}
+	return workspace->output != NULL ? workspace->output->master_percent
+					 : 0.0;
+}
+
+void sweets_workspace_set_master_percent(
+	struct sweets_workspace *workspace, double percent) {
+	if (workspace == NULL) {
+		return;
+	}
+	if (workspace->special) {
+		workspace->master_percent = percent;
+	} else if (workspace->output != NULL) {
+		workspace->output->master_percent = percent;
+	}
+}
+
+struct wlr_scene_tree *sweets_workspace_normal_tree(
+	struct sweets_workspace *workspace) {
+	if (workspace != NULL && workspace->normal_tree != NULL) {
+		return workspace->normal_tree;
+	}
+	return workspace != NULL && workspace->output != NULL
+		       ? workspace->output->compositor->normal_tree
+		       : NULL;
+}
+
+struct wlr_scene_tree *sweets_workspace_float_tree(
+	struct sweets_workspace *workspace) {
+	if (workspace != NULL && workspace->float_tree != NULL) {
+		return workspace->float_tree;
+	}
+	return workspace != NULL && workspace->output != NULL
+		       ? workspace->output->compositor->float_tree
+		       : NULL;
+}
+
+void sweets_workspace_reparent_view(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL) {
+		return;
+	}
+	struct wlr_scene_tree *parent =
+		view->floating ? sweets_workspace_float_tree(view->workspace)
+			       : sweets_workspace_normal_tree(view->workspace);
+	if (parent != NULL) {
+		wlr_scene_node_reparent(&view->scene_tree->node, parent);
+	}
+}
+
+struct sweets_workspace *sweets_output_active_workspace(
+	struct sweets_output *output) {
+	return output != NULL ? &output->workspaces[output->active_workspace]
+			      : NULL;
 }
 
 void sweets_output_activate(
@@ -323,6 +398,7 @@ void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
 	}
 	struct sweets_workspace *workspace = &output->workspaces[index];
 	view->workspace = workspace;
+	sweets_workspace_reparent_view(view);
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 	// New windows either become master or append to the stack

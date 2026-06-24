@@ -11,12 +11,18 @@ struct sweets_compositor;
 struct sweets_output;
 struct sweets_view;
 struct wlr_ext_workspace_handle_v1;
+struct wlr_scene_tree;
 
 struct sweets_workspace {
 	struct sweets_output *output;
 	struct wlr_ext_workspace_handle_v1 *ext_workspace;
 	int index;
 	struct wl_list views; // sweets_view.link
+	bool special;
+	bool visible;
+	double master_percent;
+	struct wlr_scene_tree *normal_tree;
+	struct wlr_scene_tree *float_tree;
 	// Pointer position to restore on return, relative to the focused view
 	// origin
 	bool cursor_saved;
@@ -52,5 +58,18 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 // Move `view` to workspace `index` on its own output
 void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	struct sweets_view *view, int index);
+
+bool sweets_workspace_is_visible(const struct sweets_workspace *workspace);
+double sweets_workspace_master_percent(
+	const struct sweets_workspace *workspace);
+void sweets_workspace_set_master_percent(
+	struct sweets_workspace *workspace, double percent);
+struct wlr_scene_tree *sweets_workspace_normal_tree(
+	struct sweets_workspace *workspace);
+struct wlr_scene_tree *sweets_workspace_float_tree(
+	struct sweets_workspace *workspace);
+void sweets_workspace_reparent_view(struct sweets_view *view);
+struct sweets_workspace *sweets_output_active_workspace(
+	struct sweets_output *output);
 
 #endif

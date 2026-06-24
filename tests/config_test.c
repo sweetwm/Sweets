@@ -501,6 +501,25 @@ static void test_resize_actions(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_special_actions(void) {
+	struct sweets_config *config =
+		load_source("sweets.bind('MOD+s', 'special_toggle')\n"
+			    "sweets.bind('MOD+Shift+s', 'special_move')\n"
+			    "sweets.bind('MOD+x', 'scratchpad_toggle')\n"
+			    "sweets.bind('MOD+Shift+x', 'scratchpad_move')\n");
+	assert(config != NULL);
+	uint32_t mod = WLR_MODIFIER_LOGO;
+	assert(bound_action(config, mod, XKB_KEY_s) ==
+		SWEETS_ACTION_SPECIAL_TOGGLE);
+	assert(bound_action(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_s) ==
+		SWEETS_ACTION_SPECIAL_MOVE);
+	assert(bound_action(config, mod, XKB_KEY_x) ==
+		SWEETS_ACTION_SPECIAL_TOGGLE);
+	assert(bound_action(config, mod | WLR_MODIFIER_SHIFT, XKB_KEY_x) ==
+		SWEETS_ACTION_SPECIAL_MOVE);
+	sweets_config_destroy(config);
+}
+
 static void test_explicit_config_uses_emergency_bindings_when_empty(void) {
 	uint32_t mod = WLR_MODIFIER_LOGO;
 	uint32_t shift = mod | WLR_MODIFIER_SHIFT;
@@ -602,6 +621,7 @@ int main(void) {
 	test_bindings_replace_existing_keys();
 	test_key_sequences();
 	test_resize_actions();
+	test_special_actions();
 	test_explicit_config_uses_emergency_bindings_when_empty();
 	test_layered_default_and_user_config();
 	return 0;

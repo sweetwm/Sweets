@@ -15,6 +15,7 @@
 #include "shell/view/close.h"
 #include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 static void apply_scene_geometry(struct sweets_view *view, int x, int y,
@@ -213,10 +214,13 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 	return false;
 }
 
-static void arrange_output(
-	struct sweets_compositor *compositor, struct sweets_output *output) {
-	struct wl_list *views =
-		&output->workspaces[output->active_workspace].views;
+void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
+	struct sweets_output *output, struct sweets_workspace *workspace,
+	bool commit_resize) {
+	if (output == NULL || workspace == NULL) {
+		return;
+	}
+	struct wl_list *views = &workspace->views;
 
 	// Fullscreen and maximized views bypass tiling and cover their box
 	struct sweets_view *view;
@@ -251,8 +255,8 @@ static void arrange_output(
 	int stack_count = count - 1;
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(compositor->config, (size_t)count);
-	int master_w = sweets_layout_master_width(
-		compositor->config, area.width, count, output->master_percent);
+	int master_w = sweets_layout_master_width(compositor->config,
+		area.width, count, sweets_workspace_master_percent(workspace));
 	int stack_w = area.width - 2 * gaps.outer - gaps.inner - master_w;
 	int stack_h =
 		area.height - 2 * gaps.outer - gaps.inner * (stack_count - 1);
@@ -301,9 +305,14 @@ static void arrange_output(
 		index++;
 	}
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
-		sweets_resize_transaction_commit(compositor,
-			&output->workspaces[output->active_workspace]);
+		sweets_resize_transaction_commit(compositor, workspace);
 	}
+}
+
+static void arrange_output(
+	struct sweets_compositor *compositor, struct sweets_output *output) {
+	sweets_layout_arrange_workspace(compositor, output,
+		&output->workspaces[output->active_workspace], true);
 }
 
 void sweets_layout_arrange(struct sweets_compositor *compositor) {
@@ -311,4 +320,5 @@ void sweets_layout_arrange(struct sweets_compositor *compositor) {
 	wl_list_for_each (output, &compositor->outputs, link) {
 		arrange_output(compositor, output);
 	}
+	sweets_special_workspace_arrange(compositor);
 }

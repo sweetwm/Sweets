@@ -23,6 +23,7 @@
 #include "scene/border.h"
 #include "session/idle.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 struct visible_bounds {
@@ -133,6 +134,10 @@ static void process_cursor_motion(
 	struct wlr_surface *surface = NULL;
 	struct sweets_view *view = sweets_view_at(seat->compositor,
 		seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+	if (sweets_special_workspace_visible(seat->compositor) &&
+		(view == NULL || !sweets_special_workspace_contains(view))) {
+		surface = NULL;
+	}
 	if (surface == NULL) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
@@ -219,6 +224,11 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		struct wlr_surface *surface = NULL;
 		struct sweets_view *view = sweets_view_at(compositor,
 			seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+		if (sweets_special_workspace_visible(compositor) &&
+			(view == NULL ||
+				!sweets_special_workspace_contains(view))) {
+			return;
+		}
 
 		uint32_t mod = compositor->config->mod_key;
 		struct wlr_keyboard *keyboard =

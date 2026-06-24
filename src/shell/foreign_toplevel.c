@@ -175,8 +175,9 @@ void sweets_foreign_toplevel_update_outputs(struct sweets_view *view) {
 		return;
 	}
 	struct wlr_output *active =
-		view->workspace != NULL ? view->workspace->output->wlr_output
-					: NULL;
+		view->workspace != NULL && view->workspace->output != NULL
+			? view->workspace->output->wlr_output
+			: NULL;
 	struct sweets_output *output;
 	wl_list_for_each (output, &view->compositor->outputs, link) {
 		if (output->wlr_output == active) {
