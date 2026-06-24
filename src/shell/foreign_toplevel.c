@@ -10,6 +10,7 @@
 #include "output/output.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/view.h"
+#include "workspace/scratchpad.h"
 
 static void foreign_handle_request_activate(
 	struct wl_listener *listener, void *data) {
@@ -174,9 +175,16 @@ void sweets_foreign_toplevel_update_outputs(struct sweets_view *view) {
 	if (view->foreign_toplevel == NULL) {
 		return;
 	}
+	struct sweets_output *scratchpad_output =
+		sweets_scratchpad_output(view->compositor);
 	struct wlr_output *active =
-		view->workspace != NULL ? view->workspace->output->wlr_output
-					: NULL;
+		view->scratchpad
+			? (scratchpad_output != NULL
+					  ? scratchpad_output->wlr_output
+					  : NULL)
+			: (view->workspace != NULL
+					  ? view->workspace->output->wlr_output
+					  : NULL);
 	struct sweets_output *output;
 	wl_list_for_each (output, &view->compositor->outputs, link) {
 		if (output->wlr_output == active) {
@@ -201,5 +209,6 @@ void sweets_foreign_toplevel_update_state(struct sweets_view *view) {
 	wlr_foreign_toplevel_handle_v1_set_maximized(
 		view->foreign_toplevel, view->mode == SWEETS_VIEW_MAXIMIZED);
 	wlr_foreign_toplevel_handle_v1_set_minimized(view->foreign_toplevel,
-		view->scratchpad && view->workspace == NULL);
+		view->scratchpad &&
+			!sweets_scratchpad_visible(view->compositor));
 }

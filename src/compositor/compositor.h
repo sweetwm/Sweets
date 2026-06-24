@@ -14,6 +14,7 @@ struct sweets_ipc;
 struct sweets_output;
 struct sweets_xwayland;
 struct sweets_session_lock;
+struct sweets_scratchpad;
 struct sweets_workspace;
 struct wlr_data_control_manager_v1;
 struct wlr_ext_data_control_manager_v1;
@@ -77,7 +78,7 @@ struct sweets_compositor {
 
 	struct wl_list outputs; // sweets_output.link
 	struct sweets_output *active_output;
-	struct wl_list scratchpad_views; // hidden sweets_view.link
+	struct sweets_scratchpad *scratchpad;
 	struct wl_list close_snapshots;
 	struct wl_listener new_output;
 

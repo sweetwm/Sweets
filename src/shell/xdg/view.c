@@ -23,6 +23,7 @@
 #include "shell/view/view.h"
 #include "shell/xdg/popup.h"
 #include "shell/xdg/view.h"
+#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 static void xdg_get_geometry(struct sweets_view *view, struct wlr_box *geo) {
@@ -189,9 +190,16 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 static void view_handle_new_popup(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, new_popup);
 	struct wlr_xdg_popup *xdg_popup = data;
+	struct sweets_output *scratchpad_output =
+		sweets_scratchpad_output(view->compositor);
 	struct wlr_output *output =
-		view->workspace != NULL ? view->workspace->output->wlr_output
-					: NULL;
+		view->scratchpad
+			? (scratchpad_output != NULL
+					  ? scratchpad_output->wlr_output
+					  : NULL)
+			: (view->workspace != NULL
+					  ? view->workspace->output->wlr_output
+					  : NULL);
 	sweets_popup_create(
 		view->compositor, xdg_popup, view->surface_tree, output);
 }
@@ -226,7 +234,11 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	}
 	sweets_grab_cancel_view(view->compositor->seat, view);
 
+	bool was_scratchpad = view->scratchpad;
 	wl_list_remove(&view->link);
+	if (was_scratchpad) {
+		sweets_scratchpad_view_unmapped(view->compositor);
+	}
 	wl_list_remove(&view->map.link);
 	wl_list_remove(&view->unmap.link);
 	wl_list_remove(&view->commit.link);

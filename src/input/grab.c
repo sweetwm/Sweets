@@ -49,7 +49,8 @@ static const char *resize_cursor_name(uint32_t edges) {
 
 void sweets_grab_begin_move(
 	struct sweets_seat *seat, struct sweets_view *view) {
-	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
+	if (view == NULL || view->scratchpad ||
+		seat->grab.mode != SWEETS_GRAB_NONE) {
 		return;
 	}
 	sweets_view_focus(view);
@@ -85,7 +86,8 @@ void sweets_grab_begin_move(
 
 void sweets_grab_begin_resize(
 	struct sweets_seat *seat, struct sweets_view *view, uint32_t edges) {
-	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
+	if (view == NULL || view->scratchpad ||
+		seat->grab.mode != SWEETS_GRAB_NONE) {
 		return;
 	}
 	sweets_view_focus(view);

@@ -23,6 +23,7 @@
 #include "scene/border.h"
 #include "session/idle.h"
 #include "shell/view/view.h"
+#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 struct visible_bounds {
@@ -133,6 +134,10 @@ static void process_cursor_motion(
 	struct wlr_surface *surface = NULL;
 	struct sweets_view *view = sweets_view_at(seat->compositor,
 		seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+	if (sweets_scratchpad_visible(seat->compositor) &&
+		(view == NULL || !sweets_scratchpad_contains(view))) {
+		surface = NULL;
+	}
 	if (surface == NULL) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
@@ -219,6 +224,10 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		struct wlr_surface *surface = NULL;
 		struct sweets_view *view = sweets_view_at(compositor,
 			seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
+		if (sweets_scratchpad_visible(compositor) &&
+			(view == NULL || !sweets_scratchpad_contains(view))) {
+			return;
+		}
 
 		uint32_t mod = compositor->config->mod_key;
 		struct wlr_keyboard *keyboard =
@@ -331,14 +340,15 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 
 void sweets_cursor_warp_to_view_center(
 	struct sweets_seat *seat, struct sweets_view *view) {
-	if (seat == NULL || seat->cursor == NULL || view == NULL ||
-		view->workspace == NULL) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL) {
 		return;
 	}
 	struct wlr_box box;
 	if (!view_effective_box(view, &box)) {
-		sweets_cursor_warp_to_output_center(
-			seat, view->workspace->output);
+		if (view->workspace != NULL) {
+			sweets_cursor_warp_to_output_center(
+				seat, view->workspace->output);
+		}
 		return;
 	}
 	if (!wlr_cursor_warp(seat->cursor, NULL, box.x + box.width / 2.0,
@@ -372,14 +382,15 @@ bool sweets_cursor_view_offset(struct sweets_seat *seat,
 
 void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 	struct sweets_view *view, double dx, double dy) {
-	if (seat == NULL || seat->cursor == NULL || view == NULL ||
-		view->workspace == NULL) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL) {
 		return;
 	}
 	struct wlr_box box;
 	if (!view_effective_box(view, &box)) {
-		sweets_cursor_warp_to_output_center(
-			seat, view->workspace->output);
+		if (view->workspace != NULL) {
+			sweets_cursor_warp_to_output_center(
+				seat, view->workspace->output);
+		}
 		return;
 	}
 	// Clamp into the view in case it changed size while hidden
@@ -399,8 +410,7 @@ void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 
 void sweets_cursor_warp_to_view_visible_center(
 	struct sweets_seat *seat, struct sweets_view *view) {
-	if (seat == NULL || seat->cursor == NULL || view == NULL ||
-		view->workspace == NULL) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL) {
 		return;
 	}
 
@@ -415,8 +425,10 @@ void sweets_cursor_warp_to_view_visible_center(
 		&view->surface_tree->node, collect_visible_bounds, &bounds);
 	if (!bounds.found || bounds.max_x <= bounds.min_x ||
 		bounds.max_y <= bounds.min_y) {
-		sweets_cursor_warp_to_output_center(
-			seat, view->workspace->output);
+		if (view->workspace != NULL) {
+			sweets_cursor_warp_to_output_center(
+				seat, view->workspace->output);
+		}
 		return;
 	}
 

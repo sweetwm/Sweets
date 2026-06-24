@@ -24,6 +24,7 @@
 #include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
+#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 
 static const struct sweets_monitor_config *monitor_config_for(
@@ -251,8 +252,10 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 
 	// Re-home views only after this output left the list
 	migrate_views(output);
+	sweets_scratchpad_output_destroyed(compositor, output);
 	free(output);
 	sweets_background_update(compositor);
+	sweets_scratchpad_update(compositor);
 	sweets_layout_arrange(compositor);
 	sweets_output_management_publish(compositor);
 }
@@ -343,6 +346,7 @@ void sweets_output_refresh_layout(struct sweets_compositor *compositor) {
 		sweets_layer_arrange(output);
 	}
 	sweets_background_update(compositor);
+	sweets_scratchpad_update(compositor);
 	sweets_layout_arrange(compositor);
 }
 

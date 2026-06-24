@@ -45,6 +45,7 @@
 #include "shell/xdg/decoration.h"
 #include "shell/xdg/foreign.h"
 #include "shell/xdg/shell.h"
+#include "workspace/scratchpad.h"
 #ifdef SWEETS_HAS_XWAYLAND
 #include "shell/xwayland/server.h"
 #endif
@@ -68,7 +69,6 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 	compositor->event_loop =
 		wl_display_get_event_loop(compositor->wl_display);
-	wl_list_init(&compositor->scratchpad_views);
 	wl_list_init(&compositor->close_snapshots);
 	wl_list_init(&compositor->unmanaged_surfaces);
 
@@ -181,6 +181,10 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	// Fullscreen toplevels sit above every layer to cover panels
 	compositor->fullscreen_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
+	if (!sweets_scratchpad_init(compositor)) {
+		wlr_log(WLR_ERROR, "failed to create scratchpad scene");
+		return false;
+	}
 	// Override-redirect X11 surfaces sit above fullscreen, below the lock
 	compositor->unmanaged_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
@@ -323,6 +327,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_foreign_toplevel_finish(compositor);
 	sweets_ext_workspace_finish(compositor);
 	sweets_shortcuts_inhibit_finish(compositor);
+	sweets_scratchpad_finish(compositor);
 	sweets_resize_transaction_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 
