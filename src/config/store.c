@@ -27,6 +27,11 @@ static const float default_background[4] = {
 // #000000a6
 static const float default_special_dim[4] = {0.0f, 0.0f, 0.0f, 0.65098f};
 
+// Config-error bar palette: dark red ground, bright red stripe, white text
+static const float default_notify_background[4] = {0.42f, 0.07f, 0.07f, 1.0f};
+static const float default_notify_text[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static const float default_notify_accent[4] = {0.93f, 0.27f, 0.27f, 1.0f};
+
 struct sweets_config *sweets_config_new_base(void) {
 	struct sweets_config *config = calloc(1, sizeof(*config));
 	if (config == NULL) {
@@ -49,6 +54,13 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->background));
 	memcpy(config->special_dim, default_special_dim,
 		sizeof(config->special_dim));
+	memcpy(config->notify_background, default_notify_background,
+		sizeof(config->notify_background));
+	memcpy(config->notify_text, default_notify_text,
+		sizeof(config->notify_text));
+	memcpy(config->notify_accent, default_notify_accent,
+		sizeof(config->notify_accent));
+	config->notify_font = NULL;
 	config->keyboard_numlock = true;
 	config->keyboard_repeat_rate = SWEETS_DEFAULT_REPEAT_RATE;
 	config->keyboard_repeat_delay = SWEETS_DEFAULT_REPEAT_DELAY;
@@ -176,6 +188,7 @@ void sweets_config_destroy(struct sweets_config *config) {
 		view_rule_finish(&config->view_rules[i]);
 	}
 	free(config->cursor_theme);
+	free(config->notify_font);
 	free(config->keyboard_rules);
 	free(config->keyboard_model);
 	free(config->keyboard_layout);

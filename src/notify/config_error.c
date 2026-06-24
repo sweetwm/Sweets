@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -47,6 +48,44 @@ static bool write_all(int fd, const char *data, size_t len) {
 	return true;
 }
 
+static void color_hex(char buf[10], const float c[4]) {
+	int r = (int)(c[0] * 255.0f + 0.5f);
+	int g = (int)(c[1] * 255.0f + 0.5f);
+	int b = (int)(c[2] * 255.0f + 0.5f);
+	int a = (int)(c[3] * 255.0f + 0.5f);
+	if (a >= 255) {
+		snprintf(buf, 10, "#%02X%02X%02X", r, g, b);
+	} else {
+		snprintf(buf, 10, "#%02X%02X%02X%02X", r, g, b, a);
+	}
+}
+
+static void exec_nag(const struct sweets_config *config) {
+	char bg[10];
+	char text[10];
+	char accent[10];
+	color_hex(bg, config->notify_background);
+	color_hex(text, config->notify_text);
+	color_hex(accent, config->notify_accent);
+
+	char *argv[12];
+	size_t n = 0;
+	argv[n++] = (char *)SWEETS_NAG_BINARY;
+	argv[n++] = "--bg";
+	argv[n++] = bg;
+	argv[n++] = "--text";
+	argv[n++] = text;
+	argv[n++] = "--accent";
+	argv[n++] = accent;
+	if (config->notify_font != NULL && config->notify_font[0] != '\0') {
+		argv[n++] = "--font";
+		argv[n++] = config->notify_font;
+	}
+	argv[n] = NULL;
+	execvp(SWEETS_NAG_BINARY, argv);
+	_exit(127);
+}
+
 static void spawn_nag(struct sweets_compositor *compositor, const char *text) {
 	int fds[2];
 	if (pipe(fds) != 0) {
@@ -69,8 +108,7 @@ static void spawn_nag(struct sweets_compositor *compositor, const char *text) {
 			dup2(fds[0], STDIN_FILENO);
 			close(fds[0]);
 		}
-		execlp(SWEETS_NAG_BINARY, SWEETS_NAG_BINARY, (char *)NULL);
-		_exit(127);
+		exec_nag(compositor->config);
 	}
 	close(fds[0]);
 	write_all(fds[1], text, strlen(text));

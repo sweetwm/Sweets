@@ -340,6 +340,39 @@ int sweets_lua_border(lua_State *lua) {
 	return 0;
 }
 
+int sweets_lua_notify(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {
+		"background", "text", "accent", "font", NULL};
+	validate_fields(lua, 1, "notify", allowed);
+
+	const char *background = get_optional_string(lua, 1, "background");
+	if (background != NULL &&
+		!parse_color(background, config->notify_background)) {
+		return luaL_error(lua, "invalid notify background color");
+	}
+	const char *text = get_optional_string(lua, 1, "text");
+	if (text != NULL && !parse_color(text, config->notify_text)) {
+		return luaL_error(lua, "invalid notify text color");
+	}
+	const char *accent = get_optional_string(lua, 1, "accent");
+	if (accent != NULL && !parse_color(accent, config->notify_accent)) {
+		return luaL_error(lua, "invalid notify accent color");
+	}
+	const char *font = get_optional_string(lua, 1, "font");
+	if (font != NULL) {
+		char *owned = strdup(font);
+		if (owned == NULL) {
+			return luaL_error(
+				lua, "out of memory setting notify font");
+		}
+		free(config->notify_font);
+		config->notify_font = owned;
+	}
+	return 0;
+}
+
 int sweets_lua_keyboard(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);

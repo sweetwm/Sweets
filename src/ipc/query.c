@@ -155,6 +155,11 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 		bool_str(c->pointer_follow_new_window));
 	fprintf(out, "pointer_hide_when_following %s\n",
 		bool_str(c->pointer_hide_when_following));
+	print_color(out, "notify_background", c->notify_background);
+	print_color(out, "notify_text", c->notify_text);
+	print_color(out, "notify_accent", c->notify_accent);
+	fprintf(out, "notify_font %s\n",
+		c->notify_font != NULL ? c->notify_font : "(default)");
 }
 
 // Last config load/reload failure, so bars can surface it without the log

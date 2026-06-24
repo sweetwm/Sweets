@@ -9,6 +9,14 @@ struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
 struct sweets_nag;
 
+struct sweets_nag_style {
+	double bg[4];	  // bar background, straight RGBA
+	double accent[4]; // left stripe
+	double text[4];	  // title and message text
+	const char
+		*font; // pango font description, NULL = default; points at argv
+};
+
 // One error bar pinned to a single output
 struct sweets_nag_bar {
 	struct wl_list link; // sweets_nag.bars
@@ -28,6 +36,7 @@ struct sweets_nag_bar {
 struct sweets_nag {
 	char *message;	   // owned body text read from stdin
 	const char *title; // static heading
+	struct sweets_nag_style style;
 
 	struct wl_display *display;
 	struct wl_registry *registry;

@@ -192,6 +192,7 @@ static void register_api(lua_State *lua, struct config_loader *loader) {
 	set_config_api(lua, "layout", sweets_lua_layout, loader->config);
 	set_config_api(lua, "gaps", sweets_lua_gaps, loader->config);
 	set_config_api(lua, "border", sweets_lua_border, loader->config);
+	set_config_api(lua, "notify", sweets_lua_notify, loader->config);
 	set_config_api(lua, "keyboard", sweets_lua_keyboard, loader->config);
 	set_config_api(lua, "cursor", sweets_lua_cursor, loader->config);
 	set_config_api(lua, "pointer", sweets_lua_pointer, loader->config);

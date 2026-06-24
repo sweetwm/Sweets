@@ -8,6 +8,7 @@ int sweets_lua_special(lua_State *lua);
 int sweets_lua_layout(lua_State *lua);
 int sweets_lua_gaps(lua_State *lua);
 int sweets_lua_border(lua_State *lua);
+int sweets_lua_notify(lua_State *lua);
 int sweets_lua_keyboard(lua_State *lua);
 int sweets_lua_cursor(lua_State *lua);
 int sweets_lua_pointer(lua_State *lua);

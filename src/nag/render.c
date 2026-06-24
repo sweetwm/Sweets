@@ -9,10 +9,8 @@
 #define NAG_PAD 14   // logical edge padding
 #define NAG_GAP 6    // logical spacing between text blocks
 #define NAG_ACCENT 4 // logical width of the left accent stripe
-
-// Error-bar palette
-static const double BG[3] = {0.42, 0.07, 0.07};
-static const double ACCENT[3] = {0.93, 0.27, 0.27};
+#define NAG_DEFAULT_FONT "Monospace 10"
+#define NAG_HINT_ALPHA 0.7 // hint text is the message color, dimmed
 
 // A shm buffer that frees itself once the compositor releases it
 struct nag_buffer {
@@ -82,12 +80,10 @@ struct nag_text {
 	int total_h;
 };
 
-static PangoLayout *make_layout(
-	cairo_t *cairo, const char *font, int wrap, const char *text) {
+static PangoLayout *make_layout(cairo_t *cairo,
+	const PangoFontDescription *desc, int wrap, const char *text) {
 	PangoLayout *layout = pango_cairo_create_layout(cairo);
-	PangoFontDescription *desc = pango_font_description_from_string(font);
-	pango_layout_set_font_description(layout, desc);
-	pango_font_description_free(desc);
+	pango_layout_set_font_description(layout, desc); // copies desc
 	pango_layout_set_width(layout, wrap);
 	pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
 	pango_layout_set_text(layout, text, -1);
@@ -102,10 +98,18 @@ static void text_build(cairo_t *cairo, struct sweets_nag *nag,
 	}
 	int wrap = content_w * PANGO_SCALE;
 
-	out->title = make_layout(cairo, "Sans Bold 11", wrap, nag->title);
-	out->message = make_layout(cairo, "Monospace 10", wrap, nag->message);
-	out->hint =
-		make_layout(cairo, "Sans 9", wrap, "Click the bar to dismiss");
+	const char *font =
+		nag->style.font != NULL ? nag->style.font : NAG_DEFAULT_FONT;
+	PangoFontDescription *base = pango_font_description_from_string(font);
+	PangoFontDescription *bold = pango_font_description_copy(base);
+	pango_font_description_set_weight(bold, PANGO_WEIGHT_BOLD);
+
+	out->title = make_layout(cairo, bold, wrap, nag->title);
+	out->message = make_layout(cairo, base, wrap, nag->message);
+	out->hint = make_layout(cairo, base, wrap, "Click the bar to dismiss");
+
+	pango_font_description_free(bold);
+	pango_font_description_free(base);
 
 	pango_layout_get_pixel_size(out->title, NULL, &out->title_h);
 	pango_layout_get_pixel_size(out->message, NULL, &out->message_h);
@@ -153,9 +157,12 @@ bool sweets_nag_render(struct sweets_nag_bar *bar) {
 	cairo_t *cairo = cairo_create(surface);
 	cairo_scale(cairo, scale, scale); // draw in logical coordinates
 
-	cairo_set_source_rgb(cairo, BG[0], BG[1], BG[2]);
+	const struct sweets_nag_style *st = &bar->nag->style;
+	cairo_set_source_rgba(
+		cairo, st->bg[0], st->bg[1], st->bg[2], st->bg[3]);
 	cairo_paint(cairo);
-	cairo_set_source_rgb(cairo, ACCENT[0], ACCENT[1], ACCENT[2]);
+	cairo_set_source_rgba(cairo, st->accent[0], st->accent[1],
+		st->accent[2], st->accent[3]);
 	cairo_rectangle(cairo, 0, 0, NAG_ACCENT, bar->height);
 	cairo_fill(cairo);
 
@@ -163,15 +170,16 @@ bool sweets_nag_render(struct sweets_nag_bar *bar) {
 	text_build(cairo, bar->nag, bar->width, &text);
 	int x = NAG_PAD + NAG_ACCENT;
 	int y = NAG_PAD;
-	cairo_set_source_rgb(cairo, 1.0, 1.0, 1.0);
+	cairo_set_source_rgba(
+		cairo, st->text[0], st->text[1], st->text[2], st->text[3]);
 	cairo_move_to(cairo, x, y);
 	pango_cairo_show_layout(cairo, text.title);
 	y += text.title_h + NAG_GAP;
-	cairo_set_source_rgb(cairo, 0.96, 0.92, 0.92);
 	cairo_move_to(cairo, x, y);
 	pango_cairo_show_layout(cairo, text.message);
 	y += text.message_h + NAG_GAP;
-	cairo_set_source_rgba(cairo, 1.0, 1.0, 1.0, 0.7);
+	cairo_set_source_rgba(cairo, st->text[0], st->text[1], st->text[2],
+		st->text[3] * NAG_HINT_ALPHA);
 	cairo_move_to(cairo, x, y);
 	pango_cairo_show_layout(cairo, text.hint);
 	text_free(&text);

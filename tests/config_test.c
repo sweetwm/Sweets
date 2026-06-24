@@ -611,6 +611,30 @@ static void test_reorder_ratio_bounds(void) {
 	sweets_config_destroy(high);
 }
 
+static void test_notify_config(void) {
+	struct sweets_config *config = load_source(
+		"sweets.notify({ background = '#11223344', text = '#FFEEDD', "
+		"accent = '#0A0B0C', font = 'JetBrains Mono 11' })\n");
+	assert(config != NULL);
+	assert(close_enough(config->notify_background[0], 0x11 / 255.0f));
+	assert(close_enough(config->notify_background[3], 0x44 / 255.0f));
+	assert(close_enough(config->notify_text[0], 0xFF / 255.0f));
+	assert(close_enough(config->notify_text[2], 0xDD / 255.0f));
+	assert(close_enough(config->notify_accent[1], 0x0B / 255.0f));
+	assert(strcmp(config->notify_font, "JetBrains Mono 11") == 0);
+	sweets_config_destroy(config);
+
+	struct sweets_config *partial =
+		load_source("sweets.notify({ accent = '#FF0000' })\n");
+	assert(partial != NULL);
+	assert(close_enough(partial->notify_accent[0], 1.0f));
+	assert(partial->notify_font == NULL);
+	sweets_config_destroy(partial);
+
+	assert(load_source("sweets.notify({ background = 'nothex' })\n") ==
+		NULL);
+}
+
 // Load source through the reporting path, returning the captured error
 static struct sweets_config *load_source_report(
 	const char *source, struct sweets_config_error *error) {
@@ -682,5 +706,6 @@ int main(void) {
 	test_explicit_config_uses_emergency_bindings_when_empty();
 	test_layered_default_and_user_config();
 	test_config_error_report();
+	test_notify_config();
 	return 0;
 }

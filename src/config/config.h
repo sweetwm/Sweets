@@ -221,6 +221,11 @@ struct sweets_config {
 	float background[4];  // RGBA of the empty-desktop background color
 	float special_dim[4]; // RGBA of the special workspace dimmer
 
+	float notify_background[4]; // RGBA of the config-error bar background
+	float notify_text[4];	    // RGBA of the config-error bar text
+	float notify_accent[4]; // RGBA of the config-error bar accent stripe
+	char *notify_font; // owned pango font description, NULL = bar default
+
 	int border_width;	 // window border thickness in pixels (0 = off)
 	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders

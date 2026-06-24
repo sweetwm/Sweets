@@ -6,7 +6,70 @@
 
 #include "nag.h"
 
-// Read all of stdin into an owned string, trimming trailing whitespace
+static int hex_nibble(char c) {
+	if (c >= '0' && c <= '9') {
+		return c - '0';
+	}
+	if (c >= 'a' && c <= 'f') {
+		return c - 'a' + 10;
+	}
+	if (c >= 'A' && c <= 'F') {
+		return c - 'A' + 10;
+	}
+	return -1;
+}
+
+static void parse_hex_color(const char *spec, double out[4]) {
+	if (spec == NULL) {
+		return;
+	}
+	if (spec[0] == '#') {
+		spec++;
+	}
+	size_t len = strlen(spec);
+	if (len != 6 && len != 8) {
+		return;
+	}
+	int channels[4] = {0, 0, 0, 255};
+	for (size_t i = 0; i < len; i += 2) {
+		int hi = hex_nibble(spec[i]);
+		int lo = hex_nibble(spec[i + 1]);
+		if (hi < 0 || lo < 0) {
+			return;
+		}
+		channels[i / 2] = hi * 16 + lo;
+	}
+	for (int i = 0; i < 4; i++) {
+		out[i] = channels[i] / 255.0;
+	}
+}
+
+static void style_defaults(struct sweets_nag_style *style) {
+	const double bg[4] = {0.42, 0.07, 0.07, 1.0};
+	const double accent[4] = {0.93, 0.27, 0.27, 1.0};
+	const double text[4] = {1.0, 1.0, 1.0, 1.0};
+	for (int i = 0; i < 4; i++) {
+		style->bg[i] = bg[i];
+		style->accent[i] = accent[i];
+		style->text[i] = text[i];
+	}
+	style->font = NULL;
+}
+
+static void parse_args(struct sweets_nag *nag, int argc, char **argv) {
+	for (int i = 1; i + 1 < argc; i++) {
+		if (strcmp(argv[i], "--bg") == 0) {
+			parse_hex_color(argv[++i], nag->style.bg);
+		} else if (strcmp(argv[i], "--text") == 0) {
+			parse_hex_color(argv[++i], nag->style.text);
+		} else if (strcmp(argv[i], "--accent") == 0) {
+			parse_hex_color(argv[++i], nag->style.accent);
+		} else if (strcmp(argv[i], "--font") == 0) {
+			nag->style.font = argv[++i];
+		}
+	}
+}
+
 static char *read_all_stdin(void) {
 	size_t cap = 4096;
 	size_t len = 0;
@@ -58,12 +121,14 @@ static void nag_finish(struct sweets_nag *nag) {
 	free(nag->message);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
 	struct sweets_nag nag = {
 		.title = "Sweets configuration error",
 		.running = true,
 	};
 	wl_list_init(&nag.bars);
+	style_defaults(&nag.style);
+	parse_args(&nag, argc, argv);
 
 	nag.message = read_all_stdin();
 	if (nag.message == NULL || nag.message[0] == '\0') {

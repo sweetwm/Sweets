@@ -67,6 +67,16 @@ sweets.border({
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
+-- Config-error bar styling. The bar shows on every monitor when sweets.lua
+-- fails to load or reload. Omit this section to keep the default red look.
+-- font is a Pango description ("Family [Style] Size"); colors are #RRGGBB[AA].
+-- sweets.notify({
+--     background = "#420F0F", -- bar background
+--     text = "#FFFFFF",       -- title and message text
+--     accent = "#ED4545",     -- left accent stripe
+--     font = "Monospace 10",  -- message font; the title is the same, bolded
+-- })
+
 -- Keyboard behavior. numlock locks the numpad on at startup so the keypad
 -- types digits without pressing Num Lock each session; set false to leave it off.
 -- repeat_rate is held-key repeats per second (higher = faster); repeat_delay is
