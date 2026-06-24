@@ -174,22 +174,14 @@ static void hide(struct sweets_compositor *compositor) {
 	}
 }
 
-void sweets_scratchpad_move_focused(struct sweets_compositor *compositor) {
-	struct sweets_view *view = sweets_view_focused(compositor);
-	if (view == NULL || view->scratchpad || view->workspace == NULL) {
+void sweets_scratchpad_place_view(struct sweets_view *view) {
+	if (view == NULL || view->scratchpad) {
 		return;
 	}
-	struct sweets_workspace *workspace = view->workspace;
-	if (workspace == compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
-	if (view->mode != SWEETS_VIEW_NORMAL) {
+	struct sweets_compositor *compositor = view->compositor;
+	if (view->workspace != NULL && view->mode != SWEETS_VIEW_NORMAL) {
 		sweets_view_set_mode(view, SWEETS_VIEW_NORMAL);
 	}
-
-	sweets_view_set_activated(view, false);
-	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);
-	sweets_ime_set_focus(compositor->seat, NULL);
 	wl_list_remove(&view->link);
 	view->workspace = NULL;
 	view->scratchpad = true;
@@ -202,14 +194,31 @@ void sweets_scratchpad_move_focused(struct sweets_compositor *compositor) {
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 	sweets_layout_arrange(compositor);
-
 	if (sweets_scratchpad_visible(compositor)) {
 		sweets_view_focus(view);
 		if (compositor->config->pointer_follow_focus) {
 			sweets_cursor_warp_to_view_center(
 				compositor->seat, view);
 		}
-	} else {
+	}
+}
+
+void sweets_scratchpad_move_focused(struct sweets_compositor *compositor) {
+	struct sweets_view *view = sweets_view_focused(compositor);
+	if (view == NULL || view->scratchpad || view->workspace == NULL) {
+		return;
+	}
+	struct sweets_workspace *workspace = view->workspace;
+	if (workspace == compositor->resize_workspace) {
+		sweets_resize_transaction_cancel(compositor);
+	}
+
+	sweets_view_set_activated(view, false);
+	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);
+	sweets_ime_set_focus(compositor->seat, NULL);
+	sweets_scratchpad_place_view(view);
+
+	if (!sweets_scratchpad_visible(compositor)) {
 		sweets_ws_focus(compositor, workspace);
 	}
 }
