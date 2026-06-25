@@ -9,6 +9,7 @@
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_tablet_v2.h>
@@ -145,6 +146,13 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 
 	wlr_viewporter_create(compositor->wl_display);
 	wlr_fractional_scale_manager_v1_create(compositor->wl_display, 1);
+	// presentation-time: scene graph sends feedback automatically
+	if (!wlr_presentation_create(
+		    compositor->wl_display, compositor->backend, 2)) {
+		wlr_log(WLR_ERROR,
+			"failed to create presentation-time manager");
+		return false;
+	}
 
 	compositor->output_layout =
 		wlr_output_layout_create(compositor->wl_display);
