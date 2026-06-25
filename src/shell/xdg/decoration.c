@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <wlr/types/wlr_server_decoration.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
@@ -87,6 +88,17 @@ bool sweets_decoration_init(struct sweets_compositor *compositor) {
 	wl_signal_add(&compositor->xdg_decoration_manager->events
 			      .new_toplevel_decoration,
 		&compositor->new_toplevel_decoration);
+
+	// KDE server-decoration
+	struct wlr_server_decoration_manager *kde_decoration =
+		wlr_server_decoration_manager_create(compositor->wl_display);
+	if (kde_decoration == NULL) {
+		wlr_log(WLR_ERROR,
+			"failed to create server-decoration manager");
+		return false;
+	}
+	wlr_server_decoration_manager_set_default_mode(
+		kde_decoration, WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
 	return true;
 }
 
