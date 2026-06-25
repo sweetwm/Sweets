@@ -35,6 +35,7 @@ struct wlr_output_manager_v1;
 struct wlr_relative_pointer_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
+struct wlr_tearing_control_manager_v1;
 struct wlr_text_input_manager_v3;
 struct wlr_tablet_manager_v2;
 struct wlr_virtual_keyboard_manager_v1;
@@ -73,6 +74,7 @@ struct sweets_compositor {
 	struct wl_listener virtual_pointer_new;
 	struct wl_listener virtual_pointer_destroy;
 	struct wlr_tablet_manager_v2 *tablet_manager;
+	struct wlr_tearing_control_manager_v1 *tearing_manager;
 
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;

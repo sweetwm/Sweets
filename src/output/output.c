@@ -17,6 +17,7 @@
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
 #include "output/management.h"
+#include "output/tearing.h"
 #include "scene/background.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
@@ -182,12 +183,33 @@ static void log_commit_report(struct sweets_output *output,
 		(unsigned long long)report->frame_count, duration_ms);
 }
 
+static bool commit_output_frame(struct sweets_output *output) {
+	struct wlr_scene_output *scene_output = output->scene_output;
+	if (sweets_output_wants_tearing(output)) {
+		struct wlr_output_state state;
+		wlr_output_state_init(&state);
+		if (wlr_scene_output_build_state(scene_output, &state, NULL)) {
+			state.tearing_page_flip = true;
+			if (!wlr_output_test_state(
+				    output->wlr_output, &state)) {
+				state.tearing_page_flip = false;
+			}
+			bool committed = wlr_output_commit_state(
+				output->wlr_output, &state);
+			wlr_output_state_finish(&state);
+			return committed;
+		}
+		wlr_output_state_finish(&state);
+	}
+	return wlr_scene_output_commit(scene_output, NULL);
+}
+
 static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
 	struct wlr_scene_output *scene_output = output->scene_output;
 
 	struct timespec now;
-	bool committed = wlr_scene_output_commit(scene_output, NULL);
+	bool committed = commit_output_frame(output);
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	struct sweets_output_commit_report report;
 	if (sweets_output_commit_record(

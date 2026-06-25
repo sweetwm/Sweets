@@ -265,6 +265,8 @@ struct sweets_config {
 	enum sweets_workspace_mode workspace_mode;
 	bool workspace_move_follow; // follow a window moved to another
 				    // workspace
+	bool allow_tearing; // permit tearing page-flips for fullscreen windows
+			    // that request async presentation (VRR/gaming)
 
 	struct sweets_keybinding *bindings;
 	size_t binding_count;

@@ -34,6 +34,7 @@
 #include "output/management.h"
 #include "output/output.h"
 #include "output/power.h"
+#include "output/tearing.h"
 #include "process/startup.h"
 #include "scene/background.h"
 #include "session/idle.h"
@@ -151,6 +152,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		    compositor->wl_display, compositor->backend, 2)) {
 		wlr_log(WLR_ERROR,
 			"failed to create presentation-time manager");
+		return false;
+	}
+	if (!sweets_tearing_init(compositor)) {
 		return false;
 	}
 

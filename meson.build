@@ -115,6 +115,7 @@ executable(
 		'src/output/power.c',
 		'src/output/management.c',
 		'src/output/gamma.c',
+		'src/output/tearing.c',
 		'src/input/seat.c',
 		'src/input/cursor.c',
 		'src/input/grab.c',
