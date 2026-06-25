@@ -10,6 +10,10 @@
 #define SWEETS_SESSION_ENV_VARS                                                \
 	"WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"
 
+#define SWEETS_SESSION_PORTAL_UNITS                                            \
+	"xdg-desktop-portal.service xdg-desktop-portal-gtk.service "           \
+	"xdg-desktop-portal-wlr.service"
+
 static bool session_managed(void) {
 	const char *flag = getenv("SWEETS_SESSION");
 	return flag != NULL && flag[0] == '1' && flag[1] == '\0';
@@ -26,10 +30,13 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 		"dbus-update-activation-environment "
 		"--systemd " SWEETS_SESSION_ENV_VARS
 		"; command -v systemctl >/dev/null 2>&1 && "
-		"systemctl --user start --no-block sweets-session.target");
+		"systemctl --user start --no-block sweets-session.target "
+		"&& systemctl --user try-restart "
+		"--no-block " SWEETS_SESSION_PORTAL_UNITS);
 	wlr_log(WLR_INFO,
 		"session integration: synced activation env, started "
-		"sweets-session.target (WAYLAND_DISPLAY=%s)",
+		"sweets-session.target, refreshed portals "
+		"(WAYLAND_DISPLAY=%s)",
 		compositor->socket);
 }
 
