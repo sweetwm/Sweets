@@ -8,6 +8,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
@@ -156,6 +157,16 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 	if (!sweets_tearing_init(compositor)) {
 		return false;
+	}
+
+	int drm_fd = wlr_renderer_get_drm_fd(compositor->renderer);
+	if (drm_fd >= 0 && compositor->renderer->features.timeline &&
+		compositor->backend->features.timeline) {
+		if (wlr_linux_drm_syncobj_manager_v1_create(
+			    compositor->wl_display, 1, drm_fd) == NULL) {
+			wlr_log(WLR_ERROR,
+				"failed to create linux-drm-syncobj manager");
+		}
 	}
 
 	compositor->output_layout =
