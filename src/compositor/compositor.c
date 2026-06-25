@@ -173,13 +173,16 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 
 	int drm_fd = wlr_renderer_get_drm_fd(compositor->renderer);
-	if (drm_fd >= 0 && compositor->renderer->features.timeline &&
+	if (compositor->config->explicit_sync && drm_fd >= 0 &&
+		compositor->renderer->features.timeline &&
 		compositor->backend->features.timeline) {
 		if (wlr_linux_drm_syncobj_manager_v1_create(
 			    compositor->wl_display, 1, drm_fd) == NULL) {
 			wlr_log(WLR_ERROR,
 				"failed to create linux-drm-syncobj manager");
 		}
+	} else if (!compositor->config->explicit_sync) {
+		wlr_log(WLR_INFO, "explicit sync disabled by config");
 	}
 
 	compositor->output_layout =

@@ -267,6 +267,9 @@ struct sweets_config {
 				    // workspace
 	bool allow_tearing; // permit tearing page-flips for fullscreen windows
 			    // that request async presentation (VRR/gaming)
+	bool explicit_sync; // advertise linux-drm-syncobj when the GPU supports
+			    // it; off works around flaky driver page-flip
+			    // timing
 
 	struct sweets_keybinding *bindings;
 	size_t binding_count;

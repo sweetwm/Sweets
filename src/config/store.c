@@ -78,6 +78,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->workspace_mode = SWEETS_WORKSPACE_SHARED;
 	config->workspace_move_follow = false;
 	config->allow_tearing = false;
+	config->explicit_sync = true;
 	return config;
 }
 

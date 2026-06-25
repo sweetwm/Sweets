@@ -179,7 +179,7 @@ int sweets_lua_general(lua_State *lua) {
 	const char *const allowed[] = {"mod_key", "background",
 		"workspace_mode", "workspace_move_follow",
 		"focus_cross_monitor", "move_cross_monitor",
-		"drag_center_cursor", "allow_tearing", NULL};
+		"drag_center_cursor", "allow_tearing", "explicit_sync", NULL};
 	validate_fields(lua, 1, "general", allowed);
 
 	const char *mod_key = get_optional_string(lua, 1, "mod_key");
@@ -225,6 +225,10 @@ int sweets_lua_general(lua_State *lua) {
 	bool tearing;
 	if (get_optional_boolean(lua, 1, "allow_tearing", &tearing)) {
 		config->allow_tearing = tearing;
+	}
+	bool explicit_sync;
+	if (get_optional_boolean(lua, 1, "explicit_sync", &explicit_sync)) {
+		config->explicit_sync = explicit_sync;
 	}
 	return 0;
 }

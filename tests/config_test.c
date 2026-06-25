@@ -75,7 +75,8 @@ static void test_separate_config_sections(void) {
 		"focus_cross_monitor = false, "
 		"move_cross_monitor = false, "
 		"drag_center_cursor = false, "
-		"allow_tearing = true })\n"
+		"allow_tearing = true, "
+		"explicit_sync = false })\n"
 		"sweets.special({ dim = '#01020380' })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6 })\n"
@@ -102,6 +103,7 @@ static void test_separate_config_sections(void) {
 	assert(!config->move_cross_monitor);
 	assert(!config->drag_center_cursor);
 	assert(config->allow_tearing);
+	assert(!config->explicit_sync);
 	assert(close_enough(config->special_dim[0], 0x01 / 255.0f));
 	assert(close_enough(config->special_dim[1], 0x02 / 255.0f));
 	assert(close_enough(config->special_dim[2], 0x03 / 255.0f));
@@ -407,6 +409,7 @@ static void test_workspace_mode(void) {
 	assert(defaults->move_cross_monitor);
 	assert(defaults->pointer_follow_focus_restore);
 	assert(!defaults->allow_tearing);
+	assert(defaults->explicit_sync);
 	sweets_config_destroy(defaults);
 
 	struct sweets_config *shared =
