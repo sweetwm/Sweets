@@ -1,5 +1,6 @@
 #include "shell/foreign_toplevel.h"
 
+#include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
 #include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_xdg_shell.h>
@@ -66,10 +67,27 @@ static void foreign_sync_title(struct sweets_view *view) {
 	}
 }
 
+static void foreign_ext_sync(struct sweets_view *view) {
+	if (view->ext_foreign_toplevel == NULL) {
+		return;
+	}
+	struct wlr_ext_foreign_toplevel_handle_v1_state state = {
+		.title = view->xdg_toplevel->title != NULL
+				 ? view->xdg_toplevel->title
+				 : "",
+		.app_id = view->xdg_toplevel->app_id != NULL
+				  ? view->xdg_toplevel->app_id
+				  : "",
+	};
+	wlr_ext_foreign_toplevel_handle_v1_update_state(
+		view->ext_foreign_toplevel, &state);
+}
+
 static void foreign_handle_set_title(struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, foreign_set_title);
 	foreign_sync_title(view);
+	foreign_ext_sync(view);
 }
 
 static void foreign_sync_app_id(struct sweets_view *view) {
@@ -87,6 +105,15 @@ static void foreign_handle_set_app_id(
 	struct sweets_view *view =
 		wl_container_of(listener, view, foreign_set_app_id);
 	foreign_sync_app_id(view);
+	foreign_ext_sync(view);
+}
+
+static void foreign_ext_handle_destroy(
+	struct wl_listener *listener, void *data) {
+	struct sweets_view *view =
+		wl_container_of(listener, view, ext_foreign_destroy);
+	wl_list_remove(&view->ext_foreign_destroy.link);
+	view->ext_foreign_toplevel = NULL;
 }
 
 static void foreign_handle_destroy(struct wl_listener *listener, void *data) {
@@ -111,11 +138,20 @@ bool sweets_foreign_toplevel_init(struct sweets_compositor *compositor) {
 		wlr_log(WLR_ERROR, "failed to create foreign toplevel manager");
 		return false;
 	}
+	compositor->ext_foreign_toplevel_list =
+		wlr_ext_foreign_toplevel_list_v1_create(
+			compositor->wl_display, 1);
+	if (compositor->ext_foreign_toplevel_list == NULL) {
+		wlr_log(WLR_ERROR,
+			"failed to create ext-foreign-toplevel-list manager");
+		return false;
+	}
 	return true;
 }
 
 void sweets_foreign_toplevel_finish(struct sweets_compositor *compositor) {
 	compositor->foreign_toplevel_manager = NULL;
+	compositor->ext_foreign_toplevel_list = NULL;
 }
 
 bool sweets_foreign_toplevel_create(struct sweets_view *view) {
@@ -161,12 +197,39 @@ bool sweets_foreign_toplevel_create(struct sweets_view *view) {
 	foreign_sync_app_id(view);
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
+
+	if (view->compositor->ext_foreign_toplevel_list != NULL) {
+		struct wlr_ext_foreign_toplevel_handle_v1_state state = {
+			.title = view->xdg_toplevel->title != NULL
+					 ? view->xdg_toplevel->title
+					 : "",
+			.app_id = view->xdg_toplevel->app_id != NULL
+					  ? view->xdg_toplevel->app_id
+					  : "",
+		};
+		view->ext_foreign_toplevel =
+			wlr_ext_foreign_toplevel_handle_v1_create(
+				view->compositor->ext_foreign_toplevel_list,
+				&state);
+		if (view->ext_foreign_toplevel != NULL) {
+			view->ext_foreign_toplevel->data = view;
+			view->ext_foreign_destroy.notify =
+				foreign_ext_handle_destroy;
+			wl_signal_add(
+				&view->ext_foreign_toplevel->events.destroy,
+				&view->ext_foreign_destroy);
+		}
+	}
 	return true;
 }
 
 void sweets_foreign_toplevel_destroy(struct sweets_view *view) {
 	if (view->foreign_toplevel != NULL) {
 		wlr_foreign_toplevel_handle_v1_destroy(view->foreign_toplevel);
+	}
+	if (view->ext_foreign_toplevel != NULL) {
+		wlr_ext_foreign_toplevel_handle_v1_destroy(
+			view->ext_foreign_toplevel);
 	}
 }
 

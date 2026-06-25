@@ -15,6 +15,7 @@ struct sweets_view;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
 struct wlr_foreign_toplevel_handle_v1;
+struct wlr_ext_foreign_toplevel_handle_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 
@@ -61,6 +62,7 @@ struct sweets_view {
 	struct wlr_surface *surface; // backing toplevel surface
 	struct wlr_xdg_toplevel *xdg_toplevel;
 	struct wlr_foreign_toplevel_handle_v1 *foreign_toplevel;
+	struct wlr_ext_foreign_toplevel_handle_v1 *ext_foreign_toplevel;
 
 	// Scene layout
 	struct wlr_scene_tree *scene_tree;
@@ -120,6 +122,7 @@ struct sweets_view {
 	struct wl_listener foreign_destroy;
 	struct wl_listener foreign_set_title;
 	struct wl_listener foreign_set_app_id;
+	struct wl_listener ext_foreign_destroy;
 	struct wl_event_source *transaction_timer;
 	struct wl_event_source *close_snapshot_timer;
 };
