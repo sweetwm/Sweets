@@ -5,6 +5,7 @@
 #include <wlr/backend.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
@@ -12,6 +13,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_tablet_v2.h>
 #include <wlr/types/wlr_viewporter.h>
@@ -148,6 +150,17 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 
 	wlr_viewporter_create(compositor->wl_display);
 	wlr_fractional_scale_manager_v1_create(compositor->wl_display, 1);
+	if (wlr_single_pixel_buffer_manager_v1_create(compositor->wl_display) ==
+		NULL) {
+		wlr_log(WLR_ERROR,
+			"failed to create single-pixel-buffer manager");
+		return false;
+	}
+	// alpha-modifier: scene graph applies per-surface opacity automatically
+	if (wlr_alpha_modifier_v1_create(compositor->wl_display) == NULL) {
+		wlr_log(WLR_ERROR, "failed to create alpha-modifier manager");
+		return false;
+	}
 	// presentation-time: scene graph sends feedback automatically
 	if (!wlr_presentation_create(
 		    compositor->wl_display, compositor->backend, 2)) {
