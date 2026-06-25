@@ -87,6 +87,17 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 		sweets_monitor_config_set_enabled(monitor, enabled);
 		return true;
 	}
+	if (strcmp(prop, "adaptive_sync") == 0) {
+		bool enabled;
+		if (!parse_bool_tok(strtok_r(NULL, " \t", save), &enabled)) {
+			fprintf(out,
+				"ERR adaptive_sync must be true, false, on, "
+				"or off\n");
+			return false;
+		}
+		sweets_monitor_config_set_adaptive_sync(monitor, enabled);
+		return true;
+	}
 	if (strcmp(prop, "transform") == 0) {
 		const char *value = strtok_r(NULL, " \t", save);
 		enum wl_output_transform transform;

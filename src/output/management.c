@@ -80,6 +80,8 @@ static void remember_head_state(struct sweets_compositor *compositor,
 	}
 	sweets_monitor_config_set_scale(monitor, state->scale);
 	sweets_monitor_config_set_transform(monitor, state->transform);
+	sweets_monitor_config_set_adaptive_sync(
+		monitor, state->adaptive_sync_enabled);
 	if (state->mode != NULL) {
 		sweets_monitor_config_set_mode(monitor, state->mode->width,
 			state->mode->height, state->mode->refresh);

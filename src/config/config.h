@@ -9,18 +9,13 @@
 
 #include "config/error.h"
 
-// Drag-drop reorder threshold bounds
 #define SWEETS_REORDER_RATIO_MIN 0.1
 #define SWEETS_REORDER_RATIO_MAX 0.9
 
-// Largest pixel dimension a mode or window-rule size may request
 #define SWEETS_MAX_MODE_SIZE 32767
 
-// A binding can be a short key sequence, such as "MOD+b f"
 #define SWEETS_MAX_KEY_SEQUENCE_STEPS 8
 
-// Action a keybinding triggers; dispatched in input/keybindings.c (no Lua on
-// the input path)
 enum sweets_action {
 	SWEETS_ACTION_NONE,
 	SWEETS_ACTION_SPAWN,
@@ -64,7 +59,6 @@ struct sweets_keybinding {
 	int arg;	     // 0-based workspace index for switch/move
 };
 
-// Where a newly mapped window lands in the layout order
 enum sweets_new_window {
 	SWEETS_NEW_WINDOW_MASTER, // becomes the master (dwm-style: default)
 	SWEETS_NEW_WINDOW_STACK,  // appended to the stack: master stays put
@@ -73,8 +67,6 @@ enum sweets_new_window {
 
 // How workspaces relate to monitors
 enum sweets_workspace_mode {
-	// Global: each workspace is shown on one monitor; switching to a
-	// workspace already visible elsewhere jumps focus to that monitor
 	SWEETS_WORKSPACE_SHARED,
 	// dwm-style: every monitor owns an independent set of workspaces
 	SWEETS_WORKSPACE_PER_MONITOR,
@@ -150,6 +142,10 @@ struct sweets_monitor_config {
 
 	bool has_enabled;
 	bool enabled; // false powers the output off (DPMS-style)
+
+	bool has_adaptive_sync;
+	bool adaptive_sync; // variable refresh rate (VRR), if the output
+			    // supports it
 };
 
 struct sweets_workspace_config {
@@ -171,7 +167,7 @@ enum sweets_rule_backend {
 	SWEETS_RULE_XDG,
 	SWEETS_RULE_XWAYLAND
 };
-// Where a floating window anchors on its output; CENTER is the default
+
 enum sweets_window_anchor {
 	SWEETS_ANCHOR_CENTER,
 	SWEETS_ANCHOR_TOP_LEFT,
@@ -294,15 +290,10 @@ struct sweets_config {
 	size_t view_rule_capacity;
 };
 
-// Emergency C defaults used only when no Lua defaults are available
 struct sweets_config *sweets_config_default(void);
 
-// Load `path` directly, or system defaults plus user config when NULL
-// Missing files fall back to emergency defaults, parse errors return NULL
 struct sweets_config *sweets_config_load(const char *path);
 
-// Same as sweets_config_load, but records the failure reason into `error`
-// (nullable) on a NULL return; leaves `error` untouched on success
 struct sweets_config *sweets_config_load_report(
 	const char *path, struct sweets_config_error *error);
 
@@ -324,8 +315,6 @@ bool sweets_config_add_monitor(
 const struct sweets_monitor_config *sweets_config_find_monitor(
 	const struct sweets_config *config, const char *name);
 
-// Get the monitor config for `name`, creating a blank entry if none exists
-// Returns NULL on allocation failure
 struct sweets_monitor_config *sweets_config_monitor_mut(
 	struct sweets_config *config, const char *name);
 
@@ -342,9 +331,9 @@ bool sweets_monitor_config_set_transform(struct sweets_monitor_config *monitor,
 
 bool sweets_monitor_config_set_enabled(
 	struct sweets_monitor_config *monitor, bool enabled);
+bool sweets_monitor_config_set_adaptive_sync(
+	struct sweets_monitor_config *monitor, bool enabled);
 
-// Output transform name ("normal"/"90"/"flipped-180"...) to enum, false if
-// unknown
 bool sweets_transform_from_name(
 	const char *name, enum wl_output_transform *transform);
 
@@ -362,10 +351,8 @@ bool sweets_config_add_env(struct sweets_config *config, struct sweets_env env);
 const struct sweets_env *sweets_config_find_env(
 	const struct sweets_config *config, const char *name);
 
-// Apply configured environment entries to this process for future children
 bool sweets_config_apply_env(const struct sweets_config *config);
 
-// Add a command to run once after compositor startup, taking ownership
 bool sweets_config_add_startup_command(
 	struct sweets_config *config, struct sweets_startup_command command);
 

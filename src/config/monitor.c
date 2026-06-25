@@ -163,6 +163,21 @@ static void read_enabled(
 	lua_pop(lua, 1);
 }
 
+static void read_adaptive_sync(
+	lua_State *lua, int index, struct sweets_monitor_config *monitor) {
+	int type = lua_getfield(lua, index, "adaptive_sync");
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return;
+	}
+	if (type != LUA_TBOOLEAN) {
+		luaL_error(lua, "adaptive_sync must be a boolean");
+	}
+	monitor->adaptive_sync = lua_toboolean(lua, -1);
+	monitor->has_adaptive_sync = true;
+	lua_pop(lua, 1);
+}
+
 bool sweets_config_add_monitor(
 	struct sweets_config *config, struct sweets_monitor_config monitor) {
 	for (size_t i = 0; i < config->monitor_count; i++) {
@@ -272,6 +287,13 @@ bool sweets_monitor_config_set_enabled(
 	return true;
 }
 
+bool sweets_monitor_config_set_adaptive_sync(
+	struct sweets_monitor_config *monitor, bool enabled) {
+	monitor->adaptive_sync = enabled;
+	monitor->has_adaptive_sync = true;
+	return true;
+}
+
 static const struct {
 	const char *name;
 	enum wl_output_transform transform;
@@ -323,6 +345,7 @@ int sweets_lua_monitor(lua_State *lua) {
 		"refresh_hz",
 		"transform",
 		"enabled",
+		"adaptive_sync",
 		NULL,
 	};
 	validate_fields(lua, 2, "monitor", allowed);
@@ -334,6 +357,7 @@ int sweets_lua_monitor(lua_State *lua) {
 	read_scale(lua, 2, &monitor);
 	read_transform(lua, 2, &monitor);
 	read_enabled(lua, 2, &monitor);
+	read_adaptive_sync(lua, 2, &monitor);
 	if (monitor.refresh_mhz > 0 && !monitor.has_mode) {
 		return luaL_error(lua, "refresh_hz requires mode");
 	}

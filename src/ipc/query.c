@@ -74,6 +74,9 @@ void sweets_ipc_query_output(
 		fprintf(out, "scale %.2f\n", output->wlr_output->scale);
 		fprintf(out, "transform %s\n",
 			sweets_transform_name(output->wlr_output->transform));
+		fprintf(out, "adaptive_sync %s\n",
+			bool_str(output->wlr_output->adaptive_sync_status ==
+				 WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED));
 		fprintf(out, "usable %d,%d %dx%d\n", usable.x, usable.y,
 			usable.width, usable.height);
 		fprintf(out, "active_workspace %d\n",

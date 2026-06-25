@@ -89,30 +89,59 @@ static void set_configured_mode(struct wlr_output_state *state,
 	}
 }
 
+static void build_output_state(struct wlr_output_state *state,
+	struct wlr_output *wlr_output,
+	const struct sweets_monitor_config *monitor, bool allow_adaptive_sync) {
+	bool enable =
+		monitor == NULL || !monitor->has_enabled || monitor->enabled;
+	wlr_output_state_set_enabled(state, enable);
+	if (!enable) {
+		return;
+	}
+	set_configured_mode(state, wlr_output, monitor);
+	if (monitor != NULL && monitor->has_scale) {
+		wlr_output_state_set_scale(state, monitor->scale);
+	}
+	if (monitor != NULL && monitor->has_transform) {
+		wlr_output_state_set_transform(state, monitor->transform);
+	}
+	if (allow_adaptive_sync && monitor != NULL &&
+		monitor->has_adaptive_sync &&
+		wlr_output->adaptive_sync_supported) {
+		wlr_output_state_set_adaptive_sync_enabled(
+			state, monitor->adaptive_sync);
+	}
+}
+
 static bool commit_configured_state(
 	struct sweets_compositor *compositor, struct wlr_output *wlr_output) {
 	const struct sweets_monitor_config *monitor =
 		monitor_config_for(compositor, wlr_output);
 
-	bool enable =
-		monitor == NULL || !monitor->has_enabled || monitor->enabled;
+	bool want_adaptive_sync = monitor != NULL &&
+				  monitor->has_adaptive_sync &&
+				  monitor->adaptive_sync;
+	if (want_adaptive_sync && !wlr_output->adaptive_sync_supported) {
+		sweets_log_warn("output %s does not support adaptive sync",
+			wlr_output->name);
+	}
 
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, enable);
-	// Mode/scale/transform only apply to an enabled output
-	if (enable) {
-		set_configured_mode(&state, wlr_output, monitor);
-		if (monitor != NULL && monitor->has_scale) {
-			wlr_output_state_set_scale(&state, monitor->scale);
-		}
-		if (monitor != NULL && monitor->has_transform) {
-			wlr_output_state_set_transform(
-				&state, monitor->transform);
-		}
-	}
+	build_output_state(&state, wlr_output, monitor, true);
 	bool committed = wlr_output_commit_state(wlr_output, &state);
 	wlr_output_state_finish(&state);
+
+	if (!committed && monitor != NULL && monitor->has_adaptive_sync &&
+		wlr_output->adaptive_sync_supported) {
+		sweets_log_warn(
+			"output %s rejected adaptive sync; retrying without",
+			wlr_output->name);
+		wlr_output_state_init(&state);
+		build_output_state(&state, wlr_output, monitor, false);
+		committed = wlr_output_commit_state(wlr_output, &state);
+		wlr_output_state_finish(&state);
+	}
 	if (!committed) {
 		wlr_log(WLR_ERROR, "failed to commit state for output %s",
 			wlr_output->name);
