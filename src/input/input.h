@@ -11,6 +11,7 @@
 #include "input/grab.h"
 
 struct sweets_compositor;
+struct sweets_gestures;
 struct sweets_ime;
 struct sweets_output;
 struct sweets_view;
@@ -43,6 +44,8 @@ struct sweets_seat {
 	struct wl_list shortcuts_inhibitors; // sweets_shortcuts_inhibitor.link
 	struct wl_list pointer_constraints;  // sweets_pointer_constraint.link
 	struct wlr_pointer_constraint_v1 *active_pointer_constraint;
+	struct sweets_gestures
+		*gestures; // touchpad swipe/pinch/hold forwarding
 	struct sweets_ime *ime;
 
 	struct sweets_grab grab; // active interactive move/resize, if any

@@ -11,6 +11,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
+#include "input/gestures.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "input/keybindings.h"
@@ -206,6 +207,10 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 		return NULL;
 	}
 
+	if (!sweets_gestures_init(seat)) {
+		wlr_log(WLR_ERROR, "pointer gestures disabled");
+	}
+
 	seat->new_input.notify = seat_handle_new_input;
 	wl_signal_add(&compositor->backend->events.new_input, &seat->new_input);
 
@@ -279,6 +284,7 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	wl_list_remove(&seat->request_set_selection.link);
 	wl_list_remove(&seat->request_set_primary_selection.link);
 
+	sweets_gestures_finish(seat);
 	sweets_cursor_finish(seat);
 	sweets_keybindings_finish(seat);
 	wlr_seat_destroy(seat->wlr_seat);
