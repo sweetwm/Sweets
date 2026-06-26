@@ -31,6 +31,14 @@ void sweets_view_set_mode(
 			view, mode == SWEETS_VIEW_FULLSCREEN);
 	}
 
+	// Leaving fullscreen/maximize: keep occluding siblings until this
+	// window has shrunk back, so a transparent client does not flash over
+	// them
+	if ((old == SWEETS_VIEW_FULLSCREEN || old == SWEETS_VIEW_MAXIMIZED) &&
+		mode == SWEETS_VIEW_NORMAL) {
+		view->vacating_cover = true;
+	}
+
 	view->mode = mode;
 	// A deferred tiled relayout no longer applies, and the cached slot size
 	// is now stale (a floating buffer bypasses the tiler), so force a

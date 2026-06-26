@@ -67,11 +67,31 @@ static void restore(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	view->minimized = false;
 	bool visible = sweets_workspace_is_visible(view->workspace);
+	bool tiled = !view->floating && view->mode == SWEETS_VIEW_NORMAL;
 
-	view->revealed = true;
-	wlr_scene_node_set_enabled(&view->scene_tree->node, visible);
 	sweets_foreign_toplevel_update_state(view);
-	sweets_layout_arrange(compositor);
+
+	if (tiled) {
+		// Stay unrevealed so arrange reveals this window and stages its
+		// siblings; the window already owns a buffer, so the
+		// matching-slot case reveals immediately without waiting on a
+		// client commit. If it did reveal now, mirror the spawn reveal:
+		// clip the staged siblings into their new slots in the same
+		// frame (so a transparent restored window never flashes dark
+		// over a sibling that has not shrunk yet), then arrange again
+		// to send their real resizes
+		sweets_layout_arrange(compositor);
+		if (view->revealed) {
+			sweets_transaction_apply_staged_layout(view);
+			sweets_layout_arrange(compositor);
+		}
+	} else {
+		// Floating/maximized/fullscreen do not free a tiled slot;
+		// reveal directly
+		view->revealed = true;
+		wlr_scene_node_set_enabled(&view->scene_tree->node, visible);
+		sweets_layout_arrange(compositor);
+	}
 
 	if (visible && !sweets_session_lock_active(compositor) &&
 		sweets_view_accepts_auto_focus(view)) {

@@ -88,6 +88,9 @@ struct sweets_view {
 
 	bool revealed; // scene node shown (after first paint covering the slot)
 	bool minimized; // hidden from layout and focus; restorable via taskbar
+	bool vacating_cover; // leaving fullscreen/maximize; still covers until
+			     // it shrinks back, so keep occluding siblings
+			     // meanwhile
 	bool urgent; // client is demanding attention (drawn with urgent border)
 	bool undecorated; // client asked for no server border (X11 _MOTIF
 			  // hints)

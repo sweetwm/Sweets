@@ -89,7 +89,7 @@ static int handle_timeout(void *data) {
 }
 
 // Reveal siblings and the new view in the same visible frame
-static void apply_staged_workspace_layout(struct sweets_view *revealing) {
+void sweets_transaction_apply_staged_layout(struct sweets_view *revealing) {
 	if (revealing->workspace == NULL) {
 		return;
 	}
@@ -189,7 +189,7 @@ void sweets_transaction_apply_pending(struct sweets_view *view) {
 		return;
 	}
 	if (first_reveal) {
-		apply_staged_workspace_layout(view);
+		sweets_transaction_apply_staged_layout(view);
 	}
 	sweets_layout_commit_geometry(view, view->pending_x, view->pending_y,
 		view->pending_w, view->pending_h);
@@ -199,6 +199,8 @@ void sweets_transaction_apply_pending(struct sweets_view *view) {
 		sync_visible_focus_borders(view);
 		sweets_layout_arrange(view->compositor);
 	}
+	// A cover that just grew or shrank changes which siblings are occluded
+	sweets_layout_apply_occlusion(view->workspace);
 }
 
 void sweets_transaction_cancel(struct sweets_view *view) {
