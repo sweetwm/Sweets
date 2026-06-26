@@ -172,6 +172,13 @@ enum sweets_action sweets_action_from_name(const char *name) {
 		strcasecmp(name, "toggle_maximize") == 0) {
 		return SWEETS_ACTION_TOGGLE_MAXIMIZE;
 	}
+	if (strcasecmp(name, "minimize") == 0) {
+		return SWEETS_ACTION_MINIMIZE;
+	}
+	if (strcasecmp(name, "unminimize") == 0 ||
+		strcasecmp(name, "restore") == 0) {
+		return SWEETS_ACTION_UNMINIMIZE;
+	}
 	if (strcasecmp(name, "workspace") == 0) {
 		return SWEETS_ACTION_WORKSPACE_SWITCH;
 	}

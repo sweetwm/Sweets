@@ -16,6 +16,7 @@
 #include "shell/navigation/focus.h"
 #include "shell/navigation/move.h"
 #include "shell/view/display_mode.h"
+#include "shell/view/minimize.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
@@ -147,6 +148,13 @@ static void run_action(struct sweets_compositor *compositor,
 		break;
 	case SWEETS_ACTION_TOGGLE_MAXIMIZE:
 		sweets_view_toggle_maximize(sweets_view_focused(compositor));
+		break;
+	case SWEETS_ACTION_MINIMIZE:
+		sweets_view_set_minimized(
+			sweets_view_focused(compositor), true);
+		break;
+	case SWEETS_ACTION_UNMINIMIZE:
+		sweets_view_restore_last_minimized(compositor);
 		break;
 	case SWEETS_ACTION_WORKSPACE_SWITCH:
 		sweets_workspace_switch(compositor,

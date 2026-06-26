@@ -12,6 +12,7 @@
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
+#include "shell/view/minimize.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
@@ -129,13 +130,20 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 	}
 	struct sweets_workspace *ws =
 		&output->workspaces[output->active_workspace];
-	if (wl_list_empty(&ws->views)) {
+	struct sweets_view *top = NULL;
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (!view->minimized) {
+			top = view;
+			break;
+		}
+	}
+	if (top == NULL) {
 		wlr_seat_keyboard_notify_clear_focus(
 			compositor->seat->wlr_seat);
 		sweets_ime_set_focus(compositor->seat, NULL);
 		return;
 	}
-	struct sweets_view *top = wl_container_of(ws->views.next, top, link);
 	sweets_view_focus(top);
 }
 
@@ -223,6 +231,10 @@ bool sweets_view_request_activate(struct sweets_view *view) {
 		sweets_session_lock_active(view->compositor)) {
 		return false;
 	}
+	// Restore a minimized window before switching to and focusing it
+	if (view->minimized) {
+		sweets_view_set_minimized(view, false);
+	}
 	if (view->workspace->special) {
 		if (!sweets_special_workspace_visible(view->compositor)) {
 			sweets_special_workspace_toggle(view->compositor);
@@ -265,17 +277,29 @@ struct sweets_view *sweets_view_cycle_focus(
 		return NULL;
 	}
 	struct sweets_view *current = sweets_view_focused(compositor);
-	struct wl_list *target;
-	if (current == NULL || current->workspace->output != output) {
-		target = list->next;
-	} else if (dir > 0) {
-		target = current->link.next == list ? list->next
-						    : current->link.next;
-	} else {
-		target = current->link.prev == list ? list->prev
-						    : current->link.prev;
+	struct wl_list *start =
+		(current == NULL || current->workspace->output != output)
+			? list
+			: &current->link;
+	// Step over minimized windows so cycling never lands on a hidden one
+	struct wl_list *target = start;
+	for (size_t i = 0; i < (size_t)wl_list_length(list); i++) {
+		target = dir > 0 ? target->next : target->prev;
+		if (target == list) {
+			target = dir > 0 ? list->next : list->prev;
+		}
+		struct sweets_view *cand = wl_container_of(target, cand, link);
+		if (!cand->minimized) {
+			break;
+		}
+	}
+	if (target == list || target == start) {
+		return NULL;
 	}
 	struct sweets_view *next = wl_container_of(target, next, link);
+	if (next->minimized) {
+		return NULL;
+	}
 	sweets_view_focus(next);
 	return next;
 }
@@ -285,7 +309,8 @@ struct sweets_view *sweets_view_workspace_mru(
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view == except || view->close_requested) {
+		if (view == except || view->close_requested ||
+			view->minimized) {
 			continue;
 		}
 		if (best == NULL || view->focus_stamp > best->focus_stamp) {

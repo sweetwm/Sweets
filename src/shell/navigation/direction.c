@@ -37,7 +37,7 @@ struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 	long best_cost = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
-		if (view == current || view->floating) {
+		if (view == current || view->floating || view->minimized) {
 			continue;
 		}
 		int cx, cy;
@@ -126,7 +126,7 @@ struct sweets_view *sweets_entry_target(
 	int best_cross = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
-		if (view->floating) {
+		if (view->floating || view->minimized) {
 			continue;
 		}
 		int cx, cy;
@@ -148,7 +148,7 @@ bool sweets_is_frontier(
 	int depth = entry_depth(view, dx, dy);
 	struct sweets_view *other;
 	wl_list_for_each (other, &ws->views, link) {
-		if (other == view || other->floating) {
+		if (other == view || other->floating || other->minimized) {
 			continue;
 		}
 		if (entry_depth(other, dx, dy) < depth) {

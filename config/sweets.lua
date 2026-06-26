@@ -214,6 +214,8 @@ sweets.bind("MOD+Shift+e", "dismiss_error") -- hide the config-error bar
 sweets.bind("MOD+space", "toggle_floating") -- toggle floating mode
 sweets.bind("MOD+f", "fullscreen")          -- toggle fullscreen mode
 sweets.bind("MOD+Shift+f", "maximize")      -- toggle maximize (full usable area)
+sweets.bind("MOD+m", "minimize")            -- minimize the focused window
+sweets.bind("MOD+Shift+m", "unminimize")    -- restore the last minimized window
 sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspace
 sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 

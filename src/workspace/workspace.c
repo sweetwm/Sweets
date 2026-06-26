@@ -261,7 +261,8 @@ void sweets_ws_set_visible(
 	struct sweets_output *output, int index, bool visible) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
-		wlr_scene_node_set_enabled(&view->scene_tree->node, visible);
+		wlr_scene_node_set_enabled(
+			&view->scene_tree->node, visible && !view->minimized);
 	}
 }
 
@@ -304,7 +305,7 @@ void sweets_ws_migrate_views(struct sweets_compositor *compositor,
 		sweets_foreign_toplevel_update_outputs(view);
 		sweets_foreign_toplevel_update_state(view);
 		wlr_scene_node_set_enabled(&view->scene_tree->node,
-			index == dst->active_workspace);
+			index == dst->active_workspace && !view->minimized);
 	}
 }
 

@@ -151,7 +151,8 @@ void sweets_special_workspace_assign_view(struct sweets_view *view) {
 	} else {
 		wl_list_insert(&workspace->views, &view->link);
 	}
-	wlr_scene_node_set_enabled(&view->scene_tree->node, workspace->visible);
+	wlr_scene_node_set_enabled(&view->scene_tree->node,
+		workspace->visible && !view->minimized);
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 }

@@ -177,7 +177,8 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	view->pending_dirty = false;
 	view->staged_dirty = false;
 
-	if (workspace != NULL && was_visible &&
+	// A minimized window never holds focus, so closing it must not refocus
+	if (workspace != NULL && was_visible && !view->minimized &&
 		!sweets_session_lock_active(compositor)) {
 		if (focus_target != NULL &&
 			sweets_view_accepts_auto_focus(focus_target)) {

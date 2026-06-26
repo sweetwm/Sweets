@@ -136,6 +136,11 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
+	// A minimized window stays hidden regardless of client commits
+	if (view->minimized) {
+		return;
+	}
+
 	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
 		// During an interactive resize the grab drives the border from
 		// the requested size; honoring a client's quantized commit here

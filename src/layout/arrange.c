@@ -184,7 +184,8 @@ static bool view_move_dragged(
 
 static bool view_skips_tiling(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
-	return view->floating || view->mode != SWEETS_VIEW_NORMAL ||
+	return view->minimized || view->floating ||
+	       view->mode != SWEETS_VIEW_NORMAL ||
 	       view_move_dragged(compositor, view);
 }
 
@@ -226,7 +227,7 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
 		struct wlr_box box;
-		if (special_box(output, view, &box)) {
+		if (!view->minimized && special_box(output, view, &box)) {
 			apply_geometry(compositor, view, box, false);
 		}
 	}

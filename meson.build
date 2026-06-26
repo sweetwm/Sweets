@@ -148,6 +148,7 @@ executable(
 		'src/shell/navigation/direction.c',
 		'src/shell/navigation/focus.c',
 		'src/shell/view/display_mode.c',
+		'src/shell/view/minimize.c',
 		'src/shell/navigation/move.c',
 		'src/shell/view/close.c',
 		'src/shell/view/transaction.c',

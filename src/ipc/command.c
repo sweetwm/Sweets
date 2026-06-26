@@ -9,6 +9,7 @@
 #include "ipc/output_command.h"
 #include "ipc/query.h"
 #include "output/output.h"
+#include "shell/view/minimize.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -94,6 +95,13 @@ char *sweets_ipc_dispatch(
 		cmd_focus(compositor, arg, out);
 	} else if (strcmp(cmd, "close") == 0) {
 		sweets_view_close(sweets_view_focused(compositor));
+		fprintf(out, "OK\n");
+	} else if (strcmp(cmd, "minimize") == 0) {
+		sweets_view_set_minimized(
+			sweets_view_focused(compositor), true);
+		fprintf(out, "OK\n");
+	} else if (strcmp(cmd, "unminimize") == 0) {
+		sweets_view_restore_last_minimized(compositor);
 		fprintf(out, "OK\n");
 
 	} else if (strcmp(cmd, "reload") == 0) {

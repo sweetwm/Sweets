@@ -10,6 +10,7 @@
 #include "diagnostics/trace.h"
 #include "output/output.h"
 #include "shell/view/display_mode.h"
+#include "shell/view/minimize.h"
 #include "shell/view/view.h"
 
 static void foreign_handle_request_activate(
@@ -38,9 +39,8 @@ static void foreign_handle_request_minimize(
 	struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, foreign_request_minimize);
-	// Sweets has no minimized state yet; immediately report the truth
-	wlr_foreign_toplevel_handle_v1_set_minimized(
-		view->foreign_toplevel, false);
+	struct wlr_foreign_toplevel_handle_v1_minimized_event *event = data;
+	sweets_view_set_minimized(view, event->minimized);
 }
 
 static void foreign_handle_request_fullscreen(
@@ -265,5 +265,5 @@ void sweets_foreign_toplevel_update_state(struct sweets_view *view) {
 	wlr_foreign_toplevel_handle_v1_set_maximized(
 		view->foreign_toplevel, view->mode == SWEETS_VIEW_MAXIMIZED);
 	wlr_foreign_toplevel_handle_v1_set_minimized(
-		view->foreign_toplevel, false);
+		view->foreign_toplevel, view->minimized);
 }
