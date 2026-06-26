@@ -167,8 +167,12 @@ static void apply_round(struct sweets_compositor *compositor) {
 			sweets_resize_set_workspace_resizing(workspace, false);
 		}
 		sweets_resize_transaction_commit(compositor, workspace);
-	} else if (compositor->resize_ending ||
-		   compositor->seat->grab.mode != SWEETS_GRAB_RESIZE) {
+	}
+
+	if (!compositor->resize_transaction_active &&
+		!sweets_resize_has_queued_targets(workspace) &&
+		(compositor->resize_ending ||
+			compositor->seat->grab.mode != SWEETS_GRAB_RESIZE)) {
 		if (compositor->resize_ending) {
 			sweets_resize_set_workspace_resizing(workspace, false);
 		}
