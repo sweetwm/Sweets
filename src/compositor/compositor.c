@@ -98,8 +98,8 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_log(WLR_ERROR, "config hot reload disabled");
 	}
 
-	compositor->backend =
-		wlr_backend_autocreate(compositor->event_loop, NULL);
+	compositor->backend = wlr_backend_autocreate(
+		compositor->event_loop, &compositor->session);
 	if (!compositor->backend) {
 		wlr_log(WLR_ERROR, "failed to create backend");
 		return false;

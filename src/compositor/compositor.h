@@ -9,6 +9,7 @@
 
 #include "config/error.h"
 
+struct wlr_session;
 struct sweets_seat;
 struct sweets_config;
 struct sweets_config_watcher;
@@ -52,6 +53,7 @@ struct sweets_compositor {
 	struct wl_event_loop *event_loop;
 
 	struct wlr_backend *backend;
+	struct wlr_session *session; // NULL on nested/headless backends
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 

@@ -1,11 +1,13 @@
 #include <stdlib.h>
 #include <wayland-server-protocol.h>
+#include <wlr/backend/session.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_virtual_keyboard_v1.h>
 #include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon-names.h>
 #include <xkbcommon/xkbcommon.h>
 
@@ -92,6 +94,28 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard *wlr_keyboard = keyboard->wlr_keyboard;
 	struct wlr_seat *seat = keyboard->seat->wlr_seat;
 	sweets_idle_notify_activity(keyboard->seat);
+
+	// TTY switching via Ctrl+Alt+Fn — always handled, even under lock
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		uint32_t keycode = event->keycode + 8;
+		const xkb_keysym_t *syms;
+		int nsyms = xkb_state_key_get_syms(
+			wlr_keyboard->xkb_state, keycode, &syms);
+		for (int i = 0; i < nsyms; i++) {
+			if (syms[i] >= XKB_KEY_XF86Switch_VT_1 &&
+				syms[i] <= XKB_KEY_XF86Switch_VT_12) {
+				struct wlr_session *session =
+					keyboard->seat->compositor->session;
+				if (session != NULL) {
+					unsigned vt = syms[i] -
+						      XKB_KEY_XF86Switch_VT_1 +
+						      1;
+					wlr_session_change_vt(session, vt);
+				}
+				return;
+			}
+		}
+	}
 
 	bool handled = false;
 	if (!sweets_session_lock_active(keyboard->seat->compositor) &&
