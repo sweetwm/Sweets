@@ -9,6 +9,7 @@
 #include "output/output.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
+#include "shell/view/close.h"
 #include "shell/view/minimize.h"
 #include "shell/view/resize_transaction.h"
 #include "shell/view/transaction.h"
@@ -38,7 +39,13 @@ static void minimize(
 	}
 	sweets_grab_cancel_view(compositor->seat, view);
 
+	struct sweets_workspace *workspace = view->workspace;
+	bool tiled = !view->floating && view->mode == SWEETS_VIEW_NORMAL;
+
 	view->minimized = true;
+	if (tiled) {
+		sweets_view_snapshot_vacated_slot(view, workspace);
+	}
 	sweets_view_set_activated(view, false);
 	sweets_transaction_cancel(view);
 	view->pending_dirty = false;
@@ -50,6 +57,9 @@ static void minimize(
 		refocus_after_minimize(compositor, view);
 	}
 	sweets_layout_arrange(compositor);
+	if (tiled) {
+		sweets_close_snapshots_maybe_finish(compositor, workspace);
+	}
 	sweets_foreign_toplevel_update_state(view);
 }
 
