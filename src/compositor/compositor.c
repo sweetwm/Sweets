@@ -21,6 +21,7 @@
 #include <wlr/util/log.h>
 
 #include "capture/screencapture.h"
+#include "capture/toplevel_capture.h"
 #include "config/config.h"
 #include "config/reload.h"
 #include "diagnostics/timing.h"
@@ -281,6 +282,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 	if (!sweets_screencapture_init(compositor)) {
+		return false;
+	}
+	if (!sweets_toplevel_capture_init(compositor)) {
 		return false;
 	}
 	if (!sweets_output_power_init(compositor)) {

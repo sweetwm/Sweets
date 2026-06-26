@@ -32,6 +32,7 @@ struct wlr_primary_selection_v1_device_manager;
 struct wlr_pointer_constraints_v1;
 struct wlr_screencopy_manager_v1;
 struct wlr_ext_image_copy_capture_manager_v1;
+struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1;
 struct wlr_output_power_manager_v1;
 struct wlr_output_manager_v1;
 struct wlr_relative_pointer_manager_v1;
@@ -144,6 +145,11 @@ struct sweets_compositor {
 	struct wlr_screencopy_manager_v1 *screencopy_manager;
 	struct wlr_ext_image_copy_capture_manager_v1
 		*ext_image_copy_capture_manager;
+	// Per-window capture (window-only screen sharing)
+	struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1
+		*foreign_toplevel_capture_manager;
+	struct wl_listener foreign_toplevel_capture_request;
+	struct wl_listener foreign_toplevel_capture_manager_destroy;
 
 	struct wlr_output_power_manager_v1 *output_power_manager;
 	struct wlr_output_manager_v1 *output_manager;

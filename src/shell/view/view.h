@@ -16,8 +16,10 @@ struct wlr_surface;
 struct wlr_xdg_toplevel;
 struct wlr_foreign_toplevel_handle_v1;
 struct wlr_ext_foreign_toplevel_handle_v1;
+struct wlr_scene;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
+struct wlr_ext_image_capture_source_v1;
 
 // How a view is displayed; the three modes are mutually exclusive
 enum sweets_view_mode {
@@ -69,6 +71,11 @@ struct sweets_view {
 	struct wlr_scene_tree *surface_tree;
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_rect *border[4];
+
+	// Per-window capture
+	struct wlr_scene *capture_scene;
+	struct wlr_ext_image_capture_source_v1 *capture_source;
+	struct wl_listener capture_source_destroy;
 
 	bool floating; // skipped by the tiler; positioned freely
 	enum sweets_window_anchor anchor; // floating placement; CENTER default

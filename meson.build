@@ -162,6 +162,7 @@ executable(
 		'src/layout/gaps.c',
 		'src/layout/resize.c',
 		'src/capture/screencapture.c',
+		'src/capture/toplevel_capture.c',
 		'src/notify/config_error.c',
 		'src/process/spawn.c',
 		'src/process/startup.c',

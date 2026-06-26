@@ -5,6 +5,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "capture/toplevel_capture.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"
@@ -244,6 +245,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->request_resize.link);
 	wl_list_remove(&view->request_fullscreen.link);
 	sweets_foreign_toplevel_destroy(view);
+	sweets_view_capture_finish(view);
 	sweets_transaction_destroy(view);
 
 	if (view->close_snapshot != NULL) {
