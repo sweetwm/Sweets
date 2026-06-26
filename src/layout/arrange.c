@@ -369,8 +369,12 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 		return;
 	}
 	arrange_tiled(compositor, output, workspace, commit_resize);
-	// Occlude after geometry is staged so cover settle state is current
-	sweets_layout_apply_occlusion(workspace);
+	// Resize transaction owns node visibility while active; skip occlusion
+	// to avoid re-enabling live views that capture_workspace just hid
+	if (compositor->resize_workspace != workspace ||
+		!compositor->resize_transaction_active) {
+		sweets_layout_apply_occlusion(workspace);
+	}
 }
 
 static void arrange_output(
