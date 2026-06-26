@@ -6,8 +6,13 @@
 struct sweets_compositor;
 struct sweets_output;
 struct sweets_session_lock;
+struct wl_global;
 
 bool sweets_session_lock_init(struct sweets_compositor *compositor);
+
+// The session-lock manager's Wayland global, or NULL if unavailable
+struct wl_global *sweets_session_lock_global(
+	const struct sweets_compositor *compositor);
 
 void sweets_session_lock_finish(struct sweets_session_lock *lock);
 

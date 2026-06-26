@@ -36,6 +36,7 @@ struct wlr_ext_foreign_toplevel_image_capture_source_manager_v1;
 struct wlr_output_power_manager_v1;
 struct wlr_output_manager_v1;
 struct wlr_relative_pointer_manager_v1;
+struct wlr_security_context_manager_v1;
 struct wlr_scene_tree;
 struct wlr_scene_rect;
 struct wlr_tearing_control_manager_v1;
@@ -150,6 +151,9 @@ struct sweets_compositor {
 		*foreign_toplevel_capture_manager;
 	struct wl_listener foreign_toplevel_capture_request;
 	struct wl_listener foreign_toplevel_capture_manager_destroy;
+
+	// Sandbox identity for sandboxed clients; pairs with a global filter
+	struct wlr_security_context_manager_v1 *security_context_manager;
 
 	struct wlr_output_power_manager_v1 *output_power_manager;
 	struct wlr_output_manager_v1 *output_manager;

@@ -111,6 +111,7 @@ executable(
 	files(
 		'src/main.c',
 		'src/compositor/compositor.c',
+		'src/compositor/security_context.c',
 		'src/output/output.c',
 		'src/output/power.c',
 		'src/output/management.c',

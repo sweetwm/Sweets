@@ -22,6 +22,7 @@
 
 #include "capture/screencapture.h"
 #include "capture/toplevel_capture.h"
+#include "compositor/security_context.h"
 #include "config/config.h"
 #include "config/reload.h"
 #include "diagnostics/timing.h"
@@ -297,6 +298,11 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	// Optional: an XWayland failure must not stop the compositor
 	sweets_xwayland_init(compositor);
 #endif
+
+	// Last: the global filter references every privileged global above
+	if (!sweets_security_context_init(compositor)) {
+		return false;
+	}
 
 	compositor->sigint_source =
 		wl_event_loop_add_signal(compositor->event_loop, SIGINT,

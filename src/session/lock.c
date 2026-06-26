@@ -395,6 +395,15 @@ bool sweets_session_lock_active(const struct sweets_compositor *compositor) {
 	       compositor->session_lock->locked;
 }
 
+struct wl_global *sweets_session_lock_global(
+	const struct sweets_compositor *compositor) {
+	if (compositor == NULL || compositor->session_lock == NULL ||
+		compositor->session_lock->manager == NULL) {
+		return NULL;
+	}
+	return compositor->session_lock->manager->global;
+}
+
 bool sweets_session_lock_add_output(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
 	if (!sweets_session_lock_active(compositor)) {

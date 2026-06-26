@@ -3,6 +3,7 @@
 #include <wlr/util/log.h>
 #include <wlr/xcursor.h>
 #include <wlr/xwayland.h>
+#include <wlr/xwayland/shell.h>
 #include <xcb/xcb.h>
 
 #include "compositor/compositor.h"
@@ -106,4 +107,24 @@ void sweets_xwayland_flush(struct sweets_compositor *compositor) {
 	if (xcb != NULL) {
 		xcb_flush(xcb);
 	}
+}
+
+struct wl_global *sweets_xwayland_shell_global(
+	const struct sweets_compositor *compositor) {
+	if (compositor->xwayland == NULL ||
+		compositor->xwayland->wlr_xwayland->shell_v1 == NULL) {
+		return NULL;
+	}
+	return compositor->xwayland->wlr_xwayland->shell_v1->global;
+}
+
+bool sweets_xwayland_is_server_client(
+	const struct sweets_compositor *compositor,
+	const struct wl_client *client) {
+	// Server is NULL until Xwayland lazily starts; no client matches then
+	if (compositor->xwayland == NULL ||
+		compositor->xwayland->wlr_xwayland->server == NULL) {
+		return false;
+	}
+	return client == compositor->xwayland->wlr_xwayland->server->client;
 }
