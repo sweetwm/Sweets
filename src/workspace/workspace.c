@@ -110,6 +110,7 @@ void sweets_workspace_init(struct sweets_output *output) {
 		output->workspaces[i].output = output;
 		output->workspaces[i].index = i;
 		output->workspaces[i].master_percent = output->master_percent;
+		output->workspaces[i].layout = SWEETS_LAYOUT_TILE;
 		output->workspaces[i].normal_tree = NULL;
 		output->workspaces[i].float_tree = NULL;
 		output->workspaces[i].cursor_saved = false;

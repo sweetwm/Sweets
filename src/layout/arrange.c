@@ -7,9 +7,11 @@
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
+#include "layout/arrange_internal.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
 #include "layout/occlusion.h"
+#include "layout/registry.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/view/close.h"
@@ -58,7 +60,7 @@ void sweets_layout_stage_geometry(
 	apply_scene_geometry(view, x, y, content_w, content_h, false, false);
 }
 
-static void apply_geometry(struct sweets_compositor *compositor,
+void sweets_arrange_apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo) {
 
 	int border = sweets_border_width(view);
@@ -118,7 +120,7 @@ static bool view_move_dragged(
 	       seat->grab.view == view;
 }
 
-static bool view_skips_tiling(
+bool sweets_arrange_view_skips_tiling(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	return view->minimized || view->floating ||
 	       view->mode != SWEETS_VIEW_NORMAL ||
@@ -151,80 +153,15 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 	return false;
 }
 
-static void arrange_tiled(struct sweets_compositor *compositor,
+// Fullscreen and maximized views bypass tiling and cover their box
+static void arrange_special_views(struct sweets_compositor *compositor,
 	struct sweets_output *output, struct sweets_workspace *workspace) {
-	struct wl_list *views = &workspace->views;
-
-	// Fullscreen and maximized views bypass tiling and cover their box
 	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
+	wl_list_for_each (view, &workspace->views, link) {
 		struct wlr_box box;
 		if (!view->minimized && special_box(output, view, &box)) {
-			apply_geometry(compositor, view, box);
+			sweets_arrange_apply_geometry(compositor, view, box);
 		}
-	}
-
-	// Tile inside the area left by exclusive layer surfaces
-	struct wlr_box area = output->usable_area;
-	if (area.width <= 0 || area.height <= 0) {
-		return;
-	}
-
-	int count = 0;
-	double stack_weight = 0.0;
-	wl_list_for_each (view, views, link) {
-		if (view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		if (count > 0) {
-			stack_weight += view->stack_weight;
-		}
-		count++;
-	}
-	if (count == 0) {
-		return;
-	}
-
-	int stack_count = count - 1;
-	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(compositor->config, (size_t)count);
-	int master_w = sweets_layout_master_width(compositor->config,
-		area.width, count, sweets_workspace_master_percent(workspace));
-	int stack_w = area.width - 2 * gaps.outer - gaps.inner - master_w;
-	int stack_h =
-		area.height - 2 * gaps.outer - gaps.inner * (stack_count - 1);
-
-	int index = 0;
-	int stack_y = area.y + gaps.outer;
-	wl_list_for_each (view, views, link) {
-		if (view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		struct wlr_box geo;
-		if (index == 0) {
-			geo.x = area.x + gaps.outer;
-			geo.y = area.y + gaps.outer;
-			geo.width = master_w;
-			geo.height = area.height - 2 * gaps.outer;
-		} else {
-			int si = index - 1;
-			geo.x = area.x + gaps.outer + master_w + gaps.inner;
-			geo.y = stack_y;
-			geo.width = stack_w;
-
-			if (si == stack_count - 1) {
-				geo.height =
-					(area.y + area.height - gaps.outer) -
-					stack_y;
-			} else {
-				geo.height = (int)((double)stack_h *
-						   view->stack_weight /
-						   stack_weight);
-			}
-			stack_y += geo.height + gaps.inner;
-		}
-		apply_geometry(compositor, view, geo);
-		index++;
 	}
 }
 
@@ -233,7 +170,20 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 	if (output == NULL || workspace == NULL) {
 		return;
 	}
-	arrange_tiled(compositor, output, workspace);
+	arrange_special_views(compositor, output, workspace);
+
+	// Tile inside the area left by exclusive layer surfaces
+	struct wlr_box area = output->usable_area;
+	if (area.width > 0 && area.height > 0) {
+		struct sweets_arrange_ctx ctx = {
+			.compositor = compositor,
+			.output = output,
+			.workspace = workspace,
+			.area = area,
+		};
+		sweets_layout_get_arrange(workspace->layout)(&ctx);
+	}
+
 	sweets_layout_apply_occlusion(workspace);
 }
 

@@ -158,6 +158,8 @@ executable(
 		'src/shell/layer_shell.c',
 		'src/shell/xdg/decoration.c',
 		'src/layout/arrange.c',
+		'src/layout/registry.c',
+		'src/layout/tile.c',
 		'src/layout/occlusion.c',
 		'src/layout/layout.c',
 		'src/layout/keyboard_resize.c',

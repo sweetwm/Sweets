@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <wayland-server-core.h>
 
+#include "layout/registry.h"
+
 // Workspaces 1..10, bound to MOD+1..9 and MOD+0
 #define SWEETS_WORKSPACE_COUNT 10
 
@@ -21,6 +23,7 @@ struct sweets_workspace {
 	bool special;
 	bool visible;
 	double master_percent;
+	enum sweets_layout_kind layout;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
 	// Pointer position to restore on return, relative to the focused view
