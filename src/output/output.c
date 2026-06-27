@@ -15,6 +15,7 @@
 #include "diagnostics/output_commit.h"
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
+#include "input/grab.h"
 #include "layout/layout.h"
 #include "output/management.h"
 #include "output/tearing.h"
@@ -22,7 +23,6 @@
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
 #include "workspace/special.h"
@@ -282,10 +282,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, output, destroy);
 	struct sweets_compositor *compositor = output->compositor;
 
-	if (compositor->resize_workspace != NULL &&
-		compositor->resize_workspace->output == output) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 	sweets_session_lock_remove_output(compositor, output);
 
 	// Close layer surfaces while the output is still valid

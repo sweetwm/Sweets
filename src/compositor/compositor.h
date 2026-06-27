@@ -92,12 +92,11 @@ struct sweets_compositor {
 	struct wl_list close_snapshots;
 	struct wl_listener new_output;
 
-	// One coalesced tiled pointer-resize round at a time
-	struct sweets_workspace *resize_workspace;
-	struct wlr_scene_tree *resize_snapshot;
-	struct wl_event_source *resize_timer;
-	bool resize_transaction_active;
-	bool resize_ending;
+	// Atomic layout transaction (see transaction_engine.c). Covers discrete
+	// relayouts and continuous pointer resize (queued rounds)
+	struct wl_list txn_views; // sweets_view.txn_link
+	struct wl_event_source *txn_timer;
+	bool txn_active; // a round is in flight, waiting for client buffers
 
 	// Low to high: background, bottom, normal, float, top, overlay
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)

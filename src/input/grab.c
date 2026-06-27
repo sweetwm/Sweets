@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 
 #include "compositor/compositor.h"
@@ -10,10 +11,36 @@
 #include "layout/layout.h"
 #include "layout/resize.h"
 #include "scene/border.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
+#include "workspace/workspace.h"
 
 #define SWEETS_MIN_WINDOW_SIZE 32
+
+static void set_workspace_resizing(
+	struct sweets_workspace *workspace, bool resizing) {
+	if (workspace == NULL) {
+		return;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (!view->floating && view->revealed &&
+			view->xdg_toplevel != NULL) {
+			wlr_xdg_toplevel_set_resizing(
+				view->xdg_toplevel, resizing);
+		}
+	}
+}
+
+static void set_view_resizing(struct sweets_view *view, bool resizing) {
+	if (view->floating) {
+		if (view->xdg_toplevel != NULL) {
+			wlr_xdg_toplevel_set_resizing(
+				view->xdg_toplevel, resizing);
+		}
+	} else {
+		set_workspace_resizing(view->workspace, resizing);
+	}
+}
 
 // Current outer box of a view in layout coordinates
 static struct wlr_box view_box(struct sweets_view *view) {
@@ -100,9 +127,11 @@ void sweets_grab_begin_resize(
 				 ? WLR_EDGE_TOP
 				 : WLR_EDGE_BOTTOM;
 	}
-	if (!sweets_resize_transaction_begin(view)) {
+	// Tiled resize needs a master/stack boundary to drag
+	if (!view->floating && view->workspace == NULL) {
 		return;
 	}
+	set_view_resizing(view, true);
 
 	seat->grab.mode = SWEETS_GRAB_RESIZE;
 	seat->grab.view = view;
@@ -149,8 +178,6 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		// cursor smoothly; clients that quantize their buffer (foot's
 		// cell grid) would otherwise jitter it on every commit
 		sweets_border_set_content(view, box.width, box.height);
-	} else if (seat->compositor->resize_workspace != view->workspace) {
-		return true;
 	} else {
 		sweets_layout_resize_split(
 			view, seat->grab.edges, seat->grab.start_master, dx);
@@ -179,7 +206,11 @@ void sweets_grab_end(struct sweets_seat *seat) {
 	seat->grab.edges = WLR_EDGE_NONE;
 
 	if (resizing) {
-		sweets_resize_transaction_end(view);
+		set_view_resizing(view, false);
+		// Flush the final size through the layout transaction
+		if (!view->floating && view->workspace != NULL) {
+			sweets_layout_arrange(seat->compositor);
+		}
 	}
 	if (tiled_move) {
 		sweets_layout_drop_view(
@@ -192,9 +223,21 @@ void sweets_grab_end(struct sweets_seat *seat) {
 void sweets_grab_cancel_view(
 	struct sweets_seat *seat, struct sweets_view *view) {
 	if (seat->grab.view == view) {
-		if (seat->grab.mode == SWEETS_GRAB_RESIZE) {
-			sweets_resize_transaction_cancel(seat->compositor);
-		}
 		sweets_grab_end(seat);
 	}
+}
+
+void sweets_resize_grab_abort(struct sweets_compositor *compositor) {
+	struct sweets_seat *seat = compositor->seat;
+	if (seat == NULL || seat->grab.mode != SWEETS_GRAB_RESIZE) {
+		return;
+	}
+	// Clear the resizing hint and drop the grab; the disrupting caller
+	// re-arranges, so the in-flight round settles on its own
+	if (seat->grab.view != NULL) {
+		set_view_resizing(seat->grab.view, false);
+	}
+	seat->grab.mode = SWEETS_GRAB_NONE;
+	seat->grab.view = NULL;
+	seat->grab.edges = WLR_EDGE_NONE;
 }

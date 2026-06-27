@@ -70,6 +70,8 @@ struct sweets_view {
 	struct wlr_scene_tree *scene_tree;
 	struct wlr_scene_tree *surface_tree;
 	struct wlr_scene_tree *close_snapshot;
+	struct wlr_scene_tree
+		*saved_buffer; // frozen content during a transaction
 	struct wlr_scene_rect *border[4];
 
 	// Per-window capture
@@ -102,18 +104,18 @@ struct sweets_view {
 	bool undecorated; // client asked for no server border (X11 _MOTIF
 			  // hints)
 	bool close_requested;
-	bool transaction_waiting;
-	uint32_t transaction_commits;
-	bool staged_dirty;
-	int staged_x, staged_y, staged_w, staged_h;
-	bool pending_dirty;
-	int pending_x, pending_y, pending_w, pending_h;
-	bool resize_target_dirty;
-	int resize_target_x, resize_target_y;
-	int resize_target_w, resize_target_h;
-	bool resize_pending;
-	bool resize_waiting;
-	uint32_t resize_serial;
+	bool pending_dirty; // configured for a new size, awaiting the buffer
+	int pending_x, pending_y, pending_w, pending_h; // target slot/content
+	// Layout transaction membership (see transaction_engine.c)
+	struct wl_list txn_link; // sweets_compositor.txn_views
+	bool txn_member;	 // in the transaction (this or a queued round)
+	bool txn_in_round;   // participating in the round currently in flight
+	bool txn_configured; // configure already sent for the round target
+	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
+	uint32_t txn_serial; // serial of the staged configure
+	// Target queued while a round is in flight (continuous pointer resize)
+	bool txn_next_dirty;
+	int txn_next_x, txn_next_y, txn_next_w, txn_next_h;
 	uint32_t commit_count;
 	struct timespec created_at;
 
@@ -134,7 +136,6 @@ struct sweets_view {
 	struct wl_listener foreign_set_title;
 	struct wl_listener foreign_set_app_id;
 	struct wl_listener ext_foreign_destroy;
-	struct wl_event_source *transaction_timer;
 	struct wl_event_source *close_snapshot_timer;
 };
 
@@ -146,6 +147,10 @@ void sweets_view_notify_fullscreen(struct sweets_view *view, bool fullscreen);
 void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges);
 uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box);
 void sweets_view_send_close(struct sweets_view *view);
+
+// Send frame-done to a (possibly hidden) view's surfaces so a frozen client
+// keeps committing while the transaction waits. Returns true if any was sent
+bool sweets_view_send_frame_done(struct sweets_view *view);
 
 // Keyboard-focus willingness; defaults to SWEETS_FOCUS_ALWAYS
 enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view);

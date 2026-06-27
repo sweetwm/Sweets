@@ -6,12 +6,12 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "input/grab.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
 #include "workspace/workspace.h"
@@ -271,10 +271,7 @@ void sweets_ws_show(struct sweets_compositor *compositor,
 	if (index == output->active_workspace) {
 		return;
 	}
-	if (compositor->resize_workspace != NULL &&
-		compositor->resize_workspace->output == output) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 
 	int old_index = output->active_workspace;
 	sweets_ws_set_visible(output, old_index, false);
@@ -295,10 +292,8 @@ void sweets_ws_show(struct sweets_compositor *compositor,
 void sweets_ws_migrate_views(struct sweets_compositor *compositor,
 	struct sweets_output *src, struct sweets_output *dst, int index) {
 	struct sweets_view *view, *tmp;
+	sweets_resize_grab_abort(compositor);
 	wl_list_for_each_safe (view, tmp, &src->workspaces[index].views, link) {
-		if (compositor->resize_workspace == view->workspace) {
-			sweets_resize_transaction_cancel(compositor);
-		}
 		wl_list_remove(&view->link);
 		view->workspace = &dst->workspaces[index];
 		wl_list_insert(&dst->workspaces[index].views, &view->link);

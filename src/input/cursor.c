@@ -314,16 +314,13 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 		height = geo.height;
 	} else {
 		int border = sweets_border_width(view);
-		if (view->pending_dirty) {
+		if (view->pending_dirty || view->txn_member) {
+			// Transaction members carry their future slot in
+			// pending_*
 			x = view->pending_x;
 			y = view->pending_y;
 			width = view->pending_w + 2 * border;
 			height = view->pending_h + 2 * border;
-		} else if (view->staged_dirty) {
-			x = view->staged_x;
-			y = view->staged_y;
-			width = view->staged_w + 2 * border;
-			height = view->staged_h + 2 * border;
 		} else {
 			width = view->tile_w + 2 * border;
 			height = view->tile_h + 2 * border;

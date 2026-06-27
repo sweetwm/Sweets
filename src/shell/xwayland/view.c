@@ -7,16 +7,14 @@
 #include "diagnostics/timing.h"
 #include "input/grab.h"
 #include "scene/border.h"
-#include "shell/view/resize_transaction.h"
+#include "shell/view/saved_buffer.h"
 #include "shell/xwayland/view.h"
 #include "shell/xwayland/view_internal.h"
 
 void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl) {
 	struct sweets_view *view = &xwl->base;
 
-	if (view->workspace == view->compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(view->compositor);
-	}
+	sweets_resize_grab_abort(view->compositor);
 	sweets_grab_cancel_view(view->compositor->seat, view);
 	if (view->workspace != NULL) {
 		wl_list_remove(&view->link);
@@ -40,6 +38,7 @@ void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl) {
 	wl_list_remove(&xwl->set_override_redirect.link);
 
 	xwl->xsurface->data = NULL;
+	sweets_view_remove_saved_buffer(view);
 	wlr_scene_node_destroy(&view->scene_tree->node);
 	free(xwl);
 }

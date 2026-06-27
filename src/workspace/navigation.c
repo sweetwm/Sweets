@@ -4,11 +4,11 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
+#include "input/grab.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
@@ -141,9 +141,7 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	if (view->workspace == target) {
 		return;
 	}
-	if (compositor->resize_workspace == view->workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 
 	bool was_active =
 		view->workspace ==

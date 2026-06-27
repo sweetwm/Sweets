@@ -19,8 +19,8 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
-#include "shell/view/resize_transaction.h"
-#include "shell/view/transaction.h"
+#include "shell/view/saved_buffer.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "shell/xdg/popup.h"
 #include "shell/xdg/view.h"
@@ -121,9 +121,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	trace_view(view, "commit");
 
 	if (view->xdg_toplevel->base->initial_commit) {
-		if (view->compositor->resize_workspace != NULL) {
-			sweets_resize_transaction_cancel(view->compositor);
-		}
+		// A new window ends any in-progress interactive resize
+		sweets_resize_grab_abort(view->compositor);
 		// Resolve window rules and place the view before its first
 		// buffer
 		sweets_view_place_mapped(view);
@@ -131,9 +130,6 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		if (view->xdg_toplevel->requested.fullscreen) {
 			sweets_view_set_fullscreen(view, true);
 		}
-		return;
-	}
-	if (sweets_resize_transaction_handle_commit(view)) {
 		return;
 	}
 
@@ -174,20 +170,11 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	struct wlr_box geo = view->xdg_toplevel->base->geometry;
-	if (view->pending_dirty && geo.width >= view->pending_w &&
-		geo.height >= view->pending_h) {
-		trace_view(view,
-			view->revealed ? "apply-pending" : "first-reveal");
-		if (!view->revealed &&
-			sweets_transaction_defer_first_reveal(view)) {
-			return;
-		}
-		sweets_transaction_apply_pending(view);
-		sweets_close_snapshots_maybe_finish(
-			view->compositor, view->workspace);
-	} else if (view->tile_w > 0 && view->tile_h > 0) {
-		// Keep the border pinned to the (current) slot
+	if (sweets_txn_notify_ready(view)) {
+		return;
+	}
+	if (view->tile_w > 0 && view->tile_h > 0) {
+		// Keep the border pinned to the current slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
 	}
 }
@@ -228,9 +215,6 @@ static void view_handle_request_fullscreen(
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
-	if (view->workspace == view->compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(view->compositor);
-	}
 	sweets_grab_cancel_view(view->compositor->seat, view);
 
 	if (view->workspace != NULL) {
@@ -246,8 +230,9 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->request_fullscreen.link);
 	sweets_foreign_toplevel_destroy(view);
 	sweets_view_capture_finish(view);
-	sweets_transaction_destroy(view);
+	sweets_txn_forget_view(view);
 
+	sweets_view_remove_saved_buffer(view);
 	if (view->close_snapshot != NULL) {
 		wlr_scene_node_destroy(&view->close_snapshot->node);
 		view->close_snapshot = NULL;
