@@ -99,6 +99,11 @@ struct sweets_compositor {
 	bool resize_transaction_active;
 	bool resize_ending;
 
+	// Atomic layout transaction (see transaction_engine.c)
+	struct wl_list txn_views; // sweets_view.txn_link
+	struct wl_event_source *txn_timer;
+	bool txn_active; // committed and waiting for client buffers
+
 	// Low to high: background, bottom, normal, float, top, overlay
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];

@@ -23,8 +23,7 @@ static bool workspace_ready_for_resize(struct sweets_workspace *workspace) {
 	wl_list_for_each (view, &workspace->views, link) {
 		if (!view->floating &&
 			(!view->revealed || view->pending_dirty ||
-				view->staged_dirty ||
-				view->transaction_waiting ||
+				view->txn_member ||
 				view->close_snapshot != NULL)) {
 			return false;
 		}

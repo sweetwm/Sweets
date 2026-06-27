@@ -149,8 +149,7 @@ static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
 
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->pending_dirty || view->transaction_waiting ||
-			view->staged_dirty) {
+		if (view->pending_dirty || view->txn_member) {
 			return true;
 		}
 	}

@@ -153,7 +153,7 @@ executable(
 		'src/shell/navigation/move.c',
 		'src/shell/view/close.c',
 		'src/shell/view/saved_buffer.c',
-		'src/shell/view/transaction.c',
+		'src/shell/view/transaction_engine.c',
 		'src/shell/view/resize_transaction.c',
 		'src/shell/view/resize_round.c',
 		'src/shell/layer_shell.c',

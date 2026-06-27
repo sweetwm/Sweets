@@ -1,4 +1,6 @@
+#include <time.h>
 #include <wayland-server-core.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/box.h>
@@ -17,7 +19,7 @@
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/resize_transaction.h"
-#include "shell/view/transaction.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
@@ -50,6 +52,36 @@ void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges) {
 
 uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box) {
 	return view->impl->configure(view, box);
+}
+
+struct frame_done_data {
+	struct timespec when;
+	bool sent;
+};
+
+static void send_frame_done_iterator(
+	struct wlr_scene_buffer *scene_buffer, int sx, int sy, void *data) {
+	struct frame_done_data *frame = data;
+	struct wlr_scene_surface *scene_surface =
+		wlr_scene_surface_try_from_buffer(scene_buffer);
+	if (scene_surface == NULL ||
+		wl_list_empty(
+			&scene_surface->surface->current.frame_callback_list)) {
+		return;
+	}
+	wlr_surface_send_frame_done(scene_surface->surface, &frame->when);
+	frame->sent = true;
+}
+
+bool sweets_view_send_frame_done(struct sweets_view *view) {
+	if (view->surface_tree == NULL) {
+		return false;
+	}
+	struct frame_done_data frame = {0};
+	clock_gettime(CLOCK_MONOTONIC, &frame.when);
+	wlr_scene_node_for_each_buffer(
+		&view->surface_tree->node, send_frame_done_iterator, &frame);
+	return frame.sent;
 }
 
 void sweets_view_send_close(struct sweets_view *view) {
@@ -173,9 +205,7 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->revealed = false;
-	sweets_transaction_cancel(view);
-	view->pending_dirty = false;
-	view->staged_dirty = false;
+	sweets_txn_forget_view(view);
 
 	// A minimized window never holds focus, so closing it must not refocus
 	if (workspace != NULL && was_visible && !view->minimized &&

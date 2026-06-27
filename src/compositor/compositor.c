@@ -49,6 +49,7 @@
 #include "shell/layer_shell.h"
 #include "shell/view/close.h"
 #include "shell/view/resize_transaction.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/xdg/activation.h"
 #include "shell/xdg/decoration.h"
 #include "shell/xdg/foreign.h"
@@ -78,6 +79,7 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	compositor->event_loop =
 		wl_display_get_event_loop(compositor->wl_display);
 	wl_list_init(&compositor->close_snapshots);
+	wl_list_init(&compositor->txn_views);
 	wl_list_init(&compositor->unmanaged_surfaces);
 
 	// Load config first; a missing or broken file falls back to defaults
@@ -384,6 +386,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_special_workspace_finish(compositor);
 	sweets_shortcuts_inhibit_finish(compositor);
 	sweets_resize_transaction_destroy(compositor);
+	sweets_txn_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 
 	// Tear down input before the backend destroys its devices

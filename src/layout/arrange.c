@@ -5,7 +5,6 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "diagnostics/trace.h"
 #include "input/grab.h"
 #include "input/input.h"
 #include "layout/gaps.h"
@@ -14,6 +13,7 @@
 #include "scene/border.h"
 #include "shell/view/close.h"
 #include "shell/view/resize_transaction.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
@@ -59,7 +59,7 @@ void sweets_layout_stage_geometry(
 }
 
 static void apply_geometry(struct sweets_compositor *compositor,
-	struct sweets_view *view, struct wlr_box geo, bool defer_visible) {
+	struct sweets_view *view, struct wlr_box geo) {
 
 	int border = sweets_border_width(view);
 	int min = 2 * border + 1;
@@ -79,7 +79,6 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
 						    WLR_EDGE_LEFT |
 						    WLR_EDGE_RIGHT);
-		view->staged_dirty = false;
 		sweets_resize_transaction_stage(
 			view, geo.x, geo.y, content_w, content_h);
 		return;
@@ -89,7 +88,6 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
 						    WLR_EDGE_LEFT |
 						    WLR_EDGE_RIGHT);
-		view->staged_dirty = false;
 		view->pending_dirty = false;
 		struct wlr_box content = {
 			.x = geo.x + border,
@@ -103,24 +101,10 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		return;
 	}
 
-	if (defer_visible && view->revealed) {
-		view->pending_dirty = false;
-		view->staged_x = geo.x;
-		view->staged_y = geo.y;
-		view->staged_w = content_w;
-		view->staged_h = content_h;
-		view->staged_dirty = true;
-		sweets_trace_reveal(
-			"view=%p defer-visible-layout pos=%d,%d size=%dx%d",
-			(void *)view, geo.x, geo.y, content_w, content_h);
-		return;
-	}
-
 	// Tiled edges make cell-based clients fill the configured slot
 	uint32_t tiled =
 		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
 	sweets_view_set_tiled(view, tiled);
-	view->staged_dirty = false;
 
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
 		!view->floating && view->mode == SWEETS_VIEW_NORMAL) {
@@ -129,39 +113,10 @@ static void apply_geometry(struct sweets_compositor *compositor,
 		return;
 	}
 
-	if (content_w == view->tile_w && content_h == view->tile_h) {
-		// Reposition immediately when no new client buffer is needed
-		sweets_trace_reveal(
-			"view=%p layout-immediate pos=%d,%d size=%dx%d "
-			"revealed=%d",
-			(void *)view, geo.x, geo.y, content_w, content_h,
-			view->revealed);
-		view->pending_dirty = false;
-		sweets_layout_commit_geometry(
-			view, geo.x, geo.y, content_w, content_h);
-		return;
-	}
-
-	struct wlr_box content = {
-		.x = geo.x + border,
-		.y = geo.y + border,
-		.width = content_w,
-		.height = content_h,
-	};
-	uint32_t serial = sweets_view_configure(view, content);
-	sweets_trace_reveal("view=%p configure serial=%u pos=%d,%d size=%dx%d "
-			    "old=%dx%d revealed=%d",
-		(void *)view, serial, geo.x, geo.y, content_w, content_h,
-		view->tile_w, view->tile_h, view->revealed);
-
-	// Discrete relayouts wait for the configured client size
-	view->pending_x = geo.x;
-	view->pending_y = geo.y;
-	view->pending_w = content_w;
-	view->pending_h = content_h;
-	view->pending_dirty = true;
-	sweets_trace_reveal("view=%p pending-slot pos=%d,%d size=%dx%d",
-		(void *)view, geo.x, geo.y, content_w, content_h);
+	// Hand the target slot to the layout transaction; it freezes,
+	// configures, and reveals every view together once the clients have
+	// caught up
+	sweets_txn_stage(view, geo.x, geo.y, content_w, content_h);
 }
 
 int sweets_layout_master_width(const struct sweets_config *config,
@@ -280,7 +235,7 @@ static void arrange_tiled(struct sweets_compositor *compositor,
 	wl_list_for_each (view, views, link) {
 		struct wlr_box box;
 		if (!view->minimized && special_box(output, view, &box)) {
-			apply_geometry(compositor, view, box, false);
+			apply_geometry(compositor, view, box);
 		}
 	}
 
@@ -316,17 +271,6 @@ static void arrange_tiled(struct sweets_compositor *compositor,
 
 	int index = 0;
 	int stack_y = area.y + gaps.outer;
-	bool defer_visible = false;
-	wl_list_for_each (view, views, link) {
-		if (view->type == SWEETS_VIEW_XWAYLAND) {
-			continue;
-		}
-		if (!view_skips_tiling(compositor, view) && !view->revealed) {
-			defer_visible = true;
-			break;
-		}
-	}
-
 	wl_list_for_each (view, views, link) {
 		if (view_skips_tiling(compositor, view)) {
 			continue;
@@ -354,7 +298,7 @@ static void arrange_tiled(struct sweets_compositor *compositor,
 			}
 			stack_y += geo.height + gaps.inner;
 		}
-		apply_geometry(compositor, view, geo, defer_visible);
+		apply_geometry(compositor, view, geo);
 		index++;
 	}
 	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
@@ -389,4 +333,6 @@ void sweets_layout_arrange(struct sweets_compositor *compositor) {
 		arrange_output(compositor, output);
 	}
 	sweets_special_workspace_arrange(compositor);
+	// Every staged slot from this relayout applies together
+	sweets_txn_commit(compositor);
 }
