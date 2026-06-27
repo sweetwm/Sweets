@@ -64,6 +64,13 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 			!view->revealed) {
 			continue;
 		}
+		// Mid-relayout: leave the old frame in place (live or frozen)
+		// and let the transaction set final visibility when geometry
+		// lands, otherwise toggling on stale slots flashes on a layout
+		// switch
+		if (view->txn_member) {
+			continue;
+		}
 		bool occluded = cover != NULL && view != cover &&
 				(fullscreen != NULL || !view->floating);
 		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);

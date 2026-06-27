@@ -178,6 +178,8 @@ void sweets_layout_set_kind(
 	if (ws == NULL || ws->layout == kind) {
 		return;
 	}
+	// The transaction holds the old frame and occlusion skips mid-relayout
+	// views, so the swap lands without flashing the hidden/resized slots
 	ws->layout = kind;
 	sweets_layout_arrange(compositor);
 }
