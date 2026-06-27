@@ -1,12 +1,10 @@
-#include <wlr/types/wlr_scene.h>
-
+#include "shell/navigation/move.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/navigation/direction.h"
-#include "shell/navigation/move.h"
 #include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "util/list.h"
@@ -40,7 +38,6 @@ static struct sweets_view *move_cross_monitor(
 	view->workspace = target;
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
-	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 
 	sweets_output_activate(compositor, nout);
 	sweets_layout_arrange(compositor);
