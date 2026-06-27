@@ -4,6 +4,8 @@
 #include <wlr/util/edges.h>
 
 #include "compositor/compositor.h"
+#include "input/grab.h"
+#include "input/input.h"
 #include "layout/layout.h"
 #include "layout/resize.h"
 #include "output/output.h"
@@ -59,7 +61,9 @@ static bool resize_vertical(struct sweets_view *view, bool grow) {
 
 bool sweets_layout_resize_focused(
 	struct sweets_compositor *compositor, bool vertical, bool grow) {
-	if (compositor == NULL || compositor->resize_workspace != NULL) {
+	// A pointer-resize drag owns the layout; keyboard resize stays out
+	if (compositor == NULL ||
+		compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
 		return false;
 	}
 	struct sweets_view *view = sweets_view_focused(compositor);

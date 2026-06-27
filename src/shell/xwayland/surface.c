@@ -11,7 +11,7 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/view/display_mode.h"
-#include "shell/view/resize_transaction.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "shell/xwayland/view_internal.h"
 #include "workspace/workspace.h"
@@ -140,7 +140,7 @@ void sweets_xwayland_view_handle_commit(
 	}
 	struct wlr_xwayland_surface *xs = xwl->xsurface;
 
-	if (sweets_resize_transaction_handle_commit(view)) {
+	if (sweets_txn_notify_ready(view)) {
 		return;
 	}
 	if (view->surface_tree != NULL && view_on_fractional_output(view)) {

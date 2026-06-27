@@ -48,7 +48,6 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
 #include "shell/view/close.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/xdg/activation.h"
 #include "shell/xdg/decoration.h"
@@ -385,7 +384,6 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_ext_workspace_finish(compositor);
 	sweets_special_workspace_finish(compositor);
 	sweets_shortcuts_inhibit_finish(compositor);
-	sweets_resize_transaction_destroy(compositor);
 	sweets_txn_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 

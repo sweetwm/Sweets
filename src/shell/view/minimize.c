@@ -11,7 +11,6 @@
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
 #include "shell/view/minimize.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
@@ -34,9 +33,7 @@ static void minimize(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	bool was_focused = sweets_view_focused(compositor) == view;
 
-	if (view->workspace == compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 	sweets_grab_cancel_view(compositor->seat, view);
 
 	struct sweets_workspace *workspace = view->workspace;

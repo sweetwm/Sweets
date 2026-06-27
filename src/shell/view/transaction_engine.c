@@ -29,14 +29,44 @@ static bool settled_in_slot(struct sweets_view *view) {
 	       view->pending_h == view->tile_h;
 }
 
+static bool target_differs(
+	struct sweets_view *view, int x, int y, int w, int h) {
+	return x != view->pending_x || y != view->pending_y ||
+	       w != view->pending_w || h != view->pending_h;
+}
+
+static void join(struct sweets_view *view) {
+	view->txn_member = true;
+	view->txn_in_round = false;
+	view->txn_configured = false;
+	view->txn_ready = false;
+	view->txn_next_dirty = false;
+	wl_list_insert(&view->compositor->txn_views, &view->txn_link);
+}
+
 void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
-	bool changed = x != view->pending_x || y != view->pending_y ||
-		       w != view->pending_w || h != view->pending_h;
+	struct sweets_compositor *compositor = view->compositor;
+
+	// While a round is in flight, never disturb its configured targets;
+	// queue the latest target for the next round (continuous pointer
+	// resize)
+	if (compositor->txn_active) {
+		if (!view->txn_member) {
+			join(view);
+		}
+		view->txn_next_dirty = target_differs(view, x, y, w, h);
+		view->txn_next_x = x;
+		view->txn_next_y = y;
+		view->txn_next_w = w;
+		view->txn_next_h = h;
+		return;
+	}
+
+	bool changed = target_differs(view, x, y, w, h);
 	view->pending_x = x;
 	view->pending_y = y;
 	view->pending_w = w;
 	view->pending_h = h;
-	// A fresh target invalidates a prior configure/ready in the same round
 	if (changed) {
 		view->txn_configured = false;
 		view->txn_ready = false;
@@ -47,10 +77,7 @@ void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 	if (settled_in_slot(view)) {
 		return;
 	}
-	view->txn_member = true;
-	view->txn_configured = false;
-	view->txn_ready = false;
-	wl_list_insert(&view->compositor->txn_views, &view->txn_link);
+	join(view);
 }
 
 static void send_configure(struct sweets_view *view) {
@@ -89,15 +116,37 @@ static void txn_apply(struct sweets_compositor *compositor) {
 	struct sweets_workspace *workspaces[SWEETS_TXN_MAX_WORKSPACES];
 	int workspace_count = 0;
 
-	struct sweets_view *view, *tmp;
-	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
+	// Land every view in this round in the same frame
+	struct sweets_view *view;
+	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+		if (!view->txn_in_round) {
+			continue;
+		}
 		add_workspace(workspaces, &workspace_count, view->workspace);
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = false;
+		view->txn_in_round = false;
 		view->txn_configured = false;
 		view->txn_ready = false;
 		sweets_view_remove_saved_buffer(view);
+	}
+	// Resolve membership before settling: promote queued targets
+	// (continuous resize) and drop settled members, so close-snapshot
+	// finishing sees an accurate "no pending layout" and does not wait out
+	// its timeout
+	struct sweets_view *tmp;
+	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
+		if (view->txn_next_dirty) {
+			view->pending_x = view->txn_next_x;
+			view->pending_y = view->txn_next_y;
+			view->pending_w = view->txn_next_w;
+			view->pending_h = view->txn_next_h;
+			view->txn_next_dirty = false;
+			view->txn_configured = false;
+			view->txn_ready = false;
+			continue;
+		}
 		wl_list_remove(&view->txn_link);
 		view->txn_member = false;
 	}
@@ -109,25 +158,21 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		sweets_close_snapshots_maybe_finish(compositor, workspaces[i]);
 	}
 	sweets_trace_reveal("txn apply workspaces=%d", workspace_count);
+
+	// Anything still queued starts the next round
+	if (!wl_list_empty(&compositor->txn_views)) {
+		sweets_txn_commit(compositor);
+	}
 }
 
-static bool all_ready(struct sweets_compositor *compositor) {
+static bool round_ready(struct sweets_compositor *compositor) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
-		if (!view->txn_ready) {
+		if (view->txn_in_round && !view->txn_ready) {
 			return false;
 		}
 	}
 	return true;
-}
-
-static void txn_maybe_apply(struct sweets_compositor *compositor) {
-	if (!compositor->txn_active) {
-		return;
-	}
-	if (all_ready(compositor)) {
-		txn_apply(compositor);
-	}
 }
 
 static int handle_timeout(void *data) {
@@ -138,28 +183,28 @@ static int handle_timeout(void *data) {
 }
 
 void sweets_txn_commit(struct sweets_compositor *compositor) {
-	if (wl_list_empty(&compositor->txn_views)) {
+	// A round in flight owns the cycle; it re-commits queued targets on
+	// apply
+	if (compositor->txn_active || wl_list_empty(&compositor->txn_views)) {
 		return;
 	}
 
 	size_t waiting = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+		view->txn_in_round = true;
+		view->txn_ready = false;
 		if (!needs_resize(view)) {
-			// Position-only or already-sized: hold the move until
-			// apply
+			// Position-only: hold the move until apply, no client
+			// wait
 			view->txn_ready = true;
 			view->pending_dirty = false;
 			continue;
 		}
-		if (view->txn_ready) {
-			continue;
+		if (view->revealed && !sweets_view_has_saved_buffer(view)) {
+			sweets_view_save_buffer(view);
 		}
 		if (!view->txn_configured) {
-			if (view->revealed &&
-				!sweets_view_has_saved_buffer(view)) {
-				sweets_view_save_buffer(view);
-			}
 			send_configure(view);
 			sweets_view_send_frame_done(view);
 		}
@@ -202,7 +247,7 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 	if (!compositor->txn_active || !view->txn_member) {
 		return false;
 	}
-	if (!view->txn_ready) {
+	if (view->txn_in_round && !view->txn_ready) {
 		if (reached_target(view)) {
 			view->txn_ready = true;
 			view->pending_dirty = false;
@@ -211,8 +256,10 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 			// lands
 			sweets_view_send_frame_done(view);
 		}
+		if (round_ready(compositor)) {
+			txn_apply(compositor);
+		}
 	}
-	txn_maybe_apply(compositor);
 	return true;
 }
 
@@ -222,13 +269,17 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
+	bool was_in_round = view->txn_in_round;
 	wl_list_remove(&view->txn_link);
 	view->txn_member = false;
+	view->txn_in_round = false;
 	view->txn_configured = false;
 	view->txn_ready = false;
+	view->txn_next_dirty = false;
 	view->pending_dirty = false;
 	sweets_view_remove_saved_buffer(view);
 
+	// Removing the last waiter must not strand the round
 	if (compositor->txn_active && wl_list_empty(&compositor->txn_views)) {
 		if (compositor->txn_timer != NULL) {
 			wl_event_source_timer_update(compositor->txn_timer, -1);
@@ -236,7 +287,9 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 		compositor->txn_active = false;
 		return;
 	}
-	txn_maybe_apply(compositor);
+	if (was_in_round && compositor->txn_active && round_ready(compositor)) {
+		txn_apply(compositor);
+	}
 }
 
 void sweets_txn_destroy(struct sweets_compositor *compositor) {
@@ -244,8 +297,10 @@ void sweets_txn_destroy(struct sweets_compositor *compositor) {
 	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
 		wl_list_remove(&view->txn_link);
 		view->txn_member = false;
+		view->txn_in_round = false;
 		view->txn_configured = false;
 		view->txn_ready = false;
+		view->txn_next_dirty = false;
 		view->pending_dirty = false;
 	}
 	if (compositor->txn_timer != NULL) {

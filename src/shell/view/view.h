@@ -108,16 +108,14 @@ struct sweets_view {
 	int pending_x, pending_y, pending_w, pending_h; // target slot/content
 	// Layout transaction membership (see transaction_engine.c)
 	struct wl_list txn_link; // sweets_compositor.txn_views
-	bool txn_member;	 // currently part of the layout transaction
-	bool txn_configured; // configure already sent for the current target
-	bool txn_ready;	     // target satisfied (buffer landed or no resize)
+	bool txn_member;	 // in the transaction (this or a queued round)
+	bool txn_in_round;   // participating in the round currently in flight
+	bool txn_configured; // configure already sent for the round target
+	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
 	uint32_t txn_serial; // serial of the staged configure
-	bool resize_target_dirty;
-	int resize_target_x, resize_target_y;
-	int resize_target_w, resize_target_h;
-	bool resize_pending;
-	bool resize_waiting;
-	uint32_t resize_serial;
+	// Target queued while a round is in flight (continuous pointer resize)
+	bool txn_next_dirty;
+	int txn_next_x, txn_next_y, txn_next_w, txn_next_h;
 	uint32_t commit_count;
 	struct timespec created_at;
 

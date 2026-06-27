@@ -6,12 +6,12 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "input/grab.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
@@ -124,8 +124,8 @@ void sweets_special_workspace_arrange(struct sweets_compositor *compositor) {
 		special->workspace.output == NULL) {
 		return;
 	}
-	sweets_layout_arrange_workspace(compositor, special->workspace.output,
-		&special->workspace, false);
+	sweets_layout_arrange_workspace(
+		compositor, special->workspace.output, &special->workspace);
 }
 
 void sweets_special_workspace_assign_view(struct sweets_view *view) {
@@ -190,9 +190,7 @@ static void hide(struct sweets_compositor *compositor) {
 	if (special == NULL) {
 		return;
 	}
-	if (compositor->resize_workspace == &special->workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 	clear_special_focus(compositor);
 	special->workspace.visible = false;
 	wlr_scene_node_set_enabled(&special->tree->node, false);
@@ -222,9 +220,7 @@ void sweets_special_workspace_move_focused(
 		return;
 	}
 	struct sweets_workspace *source = view->workspace;
-	if (source == compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 
 	sweets_view_set_activated(view, false);
 	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);

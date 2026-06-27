@@ -14,8 +14,7 @@ struct sweets_workspace;
 void sweets_layout_arrange(struct sweets_compositor *compositor);
 
 void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
-	struct sweets_output *output, struct sweets_workspace *workspace,
-	bool commit_resize);
+	struct sweets_output *output, struct sweets_workspace *workspace);
 
 // Hide windows a maximized/fullscreen view covers (kept in step with its real
 // geometry); also called from the commit path when a cover settles or shrinks

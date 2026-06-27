@@ -6,6 +6,7 @@
 
 struct sweets_seat;
 struct sweets_view;
+struct sweets_compositor;
 
 enum sweets_grab_mode {
 	SWEETS_GRAB_NONE,
@@ -42,5 +43,9 @@ void sweets_grab_end(struct sweets_seat *seat);
 // Cancel the grab if it targets `view`
 void sweets_grab_cancel_view(
 	struct sweets_seat *seat, struct sweets_view *view);
+
+// Abort an in-flight interactive resize when a layout change disrupts it
+// (workspace switch, output removal, a view leaving). No-op if not resizing
+void sweets_resize_grab_abort(struct sweets_compositor *compositor);
 
 #endif

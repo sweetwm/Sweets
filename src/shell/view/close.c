@@ -6,12 +6,12 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
+#include "input/grab.h"
 #include "input/input.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "scene/snapshot.h"
 #include "shell/view/close.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -106,9 +106,7 @@ void sweets_view_close(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	if (view->workspace == view->compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(view->compositor);
-	}
+	sweets_resize_grab_abort(view->compositor);
 	if (!view->close_requested && view->revealed &&
 		view->close_snapshot == NULL) {
 		// Snapshot into the view's own layer

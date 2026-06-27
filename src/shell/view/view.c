@@ -9,6 +9,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
+#include "input/grab.h"
 #include "input/ime.h"
 #include "input/input.h"
 #include "layout/layout.h"
@@ -18,7 +19,6 @@
 #include "shell/rules.h"
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
@@ -60,27 +60,23 @@ struct frame_done_data {
 };
 
 static void send_frame_done_iterator(
-	struct wlr_scene_buffer *scene_buffer, int sx, int sy, void *data) {
+	struct wlr_surface *surface, int sx, int sy, void *data) {
 	struct frame_done_data *frame = data;
-	struct wlr_scene_surface *scene_surface =
-		wlr_scene_surface_try_from_buffer(scene_buffer);
-	if (scene_surface == NULL ||
-		wl_list_empty(
-			&scene_surface->surface->current.frame_callback_list)) {
+	if (wl_list_empty(&surface->current.frame_callback_list)) {
 		return;
 	}
-	wlr_surface_send_frame_done(scene_surface->surface, &frame->when);
+	wlr_surface_send_frame_done(surface, &frame->when);
 	frame->sent = true;
 }
 
 bool sweets_view_send_frame_done(struct sweets_view *view) {
-	if (view->surface_tree == NULL) {
+	if (view->surface == NULL) {
 		return false;
 	}
 	struct frame_done_data frame = {0};
 	clock_gettime(CLOCK_MONOTONIC, &frame.when);
-	wlr_scene_node_for_each_buffer(
-		&view->surface_tree->node, send_frame_done_iterator, &frame);
+	wlr_surface_for_each_surface(
+		view->surface, send_frame_done_iterator, &frame);
 	return frame.sent;
 }
 
@@ -191,9 +187,7 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 				  : NULL;
 
 	// Stop an in-flight drag before the view leaves the layout
-	if (view->workspace == compositor->resize_workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 	sweets_grab_cancel_view(compositor->seat, view);
 	sweets_close_snapshot_detach(view, workspace);
 

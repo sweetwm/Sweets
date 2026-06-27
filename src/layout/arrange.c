@@ -12,7 +12,6 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/view/close.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
@@ -72,18 +71,6 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	int content_w = geo.width - 2 * border;
 	int content_h = geo.height - 2 * border;
 
-	if (view->type == SWEETS_VIEW_XWAYLAND &&
-		compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
-		!view->floating && view->mode == SWEETS_VIEW_NORMAL &&
-		view->workspace == compositor->resize_workspace) {
-		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
-						    WLR_EDGE_LEFT |
-						    WLR_EDGE_RIGHT);
-		sweets_resize_transaction_stage(
-			view, geo.x, geo.y, content_w, content_h);
-		return;
-	}
-
 	if (view->type == SWEETS_VIEW_XWAYLAND) {
 		sweets_view_set_tiled(view, WLR_EDGE_TOP | WLR_EDGE_BOTTOM |
 						    WLR_EDGE_LEFT |
@@ -105,13 +92,6 @@ static void apply_geometry(struct sweets_compositor *compositor,
 	uint32_t tiled =
 		WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT;
 	sweets_view_set_tiled(view, tiled);
-
-	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE &&
-		!view->floating && view->mode == SWEETS_VIEW_NORMAL) {
-		sweets_resize_transaction_stage(
-			view, geo.x, geo.y, content_w, content_h);
-		return;
-	}
 
 	// Hand the target slot to the layout transaction; it freezes,
 	// configures, and reveals every view together once the clients have
@@ -226,8 +206,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 }
 
 static void arrange_tiled(struct sweets_compositor *compositor,
-	struct sweets_output *output, struct sweets_workspace *workspace,
-	bool commit_resize) {
+	struct sweets_output *output, struct sweets_workspace *workspace) {
 	struct wl_list *views = &workspace->views;
 
 	// Fullscreen and maximized views bypass tiling and cover their box
@@ -301,30 +280,21 @@ static void arrange_tiled(struct sweets_compositor *compositor,
 		apply_geometry(compositor, view, geo);
 		index++;
 	}
-	if (compositor->seat->grab.mode == SWEETS_GRAB_RESIZE) {
-		sweets_resize_transaction_commit(compositor, workspace);
-	}
 }
 
 void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
-	struct sweets_output *output, struct sweets_workspace *workspace,
-	bool commit_resize) {
+	struct sweets_output *output, struct sweets_workspace *workspace) {
 	if (output == NULL || workspace == NULL) {
 		return;
 	}
-	arrange_tiled(compositor, output, workspace, commit_resize);
-	// Resize transaction owns node visibility while active; skip occlusion
-	// to avoid re-enabling live views that capture_workspace just hid
-	if (compositor->resize_workspace != workspace ||
-		!compositor->resize_transaction_active) {
-		sweets_layout_apply_occlusion(workspace);
-	}
+	arrange_tiled(compositor, output, workspace);
+	sweets_layout_apply_occlusion(workspace);
 }
 
 static void arrange_output(
 	struct sweets_compositor *compositor, struct sweets_output *output) {
 	sweets_layout_arrange_workspace(compositor, output,
-		&output->workspaces[output->active_workspace], true);
+		&output->workspaces[output->active_workspace]);
 }
 
 void sweets_layout_arrange(struct sweets_compositor *compositor) {

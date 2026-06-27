@@ -1,11 +1,11 @@
 #include "shell/navigation/move.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "input/grab.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/navigation/direction.h"
-#include "shell/view/resize_transaction.h"
 #include "shell/view/view.h"
 #include "util/list.h"
 #include "workspace/special.h"
@@ -25,9 +25,7 @@ static struct sweets_view *move_cross_monitor(
 	struct sweets_workspace *target =
 		&nout->workspaces[nout->active_workspace];
 
-	if (compositor->resize_workspace == view->workspace) {
-		sweets_resize_transaction_cancel(compositor);
-	}
+	sweets_resize_grab_abort(compositor);
 
 	wl_list_remove(&view->link);
 	if (dx > 0 || dy > 0) {
