@@ -11,6 +11,7 @@
 #include "layout/layout.h"
 #include "layout/resize.h"
 #include "scene/border.h"
+#include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -102,6 +103,7 @@ void sweets_grab_begin_move(
 	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "grabbing");
 
 	if (!view->floating) {
+		sweets_view_snapshot_vacated_slot(view, view->workspace);
 		sweets_layout_arrange(seat->compositor);
 	}
 
