@@ -54,6 +54,7 @@
 #include "shell/xdg/decoration.h"
 #include "shell/xdg/foreign.h"
 #include "shell/xdg/shell.h"
+#include "shell/xdg/toplevel_icon.h"
 #ifdef SWEETS_HAS_XWAYLAND
 #include "shell/xwayland/server.h"
 #endif
@@ -267,6 +268,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_xdg_activation_init(compositor)) {
 		return false;
 	}
+	if (!sweets_xdg_toplevel_icon_init(compositor)) {
+		return false;
+	}
 	if (!sweets_xdg_foreign_init(compositor)) {
 		return false;
 	}
@@ -376,6 +380,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_session_lock_finish(compositor->session_lock);
 
 	sweets_xdg_activation_finish(compositor);
+	sweets_xdg_toplevel_icon_finish(compositor);
 	sweets_xdg_foreign_finish(compositor);
 	sweets_xdg_shell_finish(compositor);
 	sweets_layer_shell_finish(compositor);

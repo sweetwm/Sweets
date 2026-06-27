@@ -145,6 +145,7 @@ executable(
 		'src/shell/foreign_toplevel.c',
 		'src/shell/rules.c',
 		'src/shell/xdg/activation.c',
+		'src/shell/xdg/toplevel_icon.c',
 		'src/shell/xdg/foreign.c',
 		'src/shell/navigation/direction.c',
 		'src/shell/navigation/focus.c',

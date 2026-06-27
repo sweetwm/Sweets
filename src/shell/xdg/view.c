@@ -242,7 +242,17 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 		view->close_snapshot_timer = NULL;
 	}
 	wlr_scene_node_destroy(&view->scene_tree->node);
+	free(view->icon_name);
 	free(view);
+}
+
+struct sweets_view *sweets_xdg_view_from_toplevel(
+	struct wlr_xdg_toplevel *toplevel) {
+	struct wlr_scene_tree *surface_tree = toplevel->base->data;
+	if (surface_tree == NULL || surface_tree->node.parent == NULL) {
+		return NULL;
+	}
+	return surface_tree->node.parent->node.data;
 }
 
 void sweets_xdg_view_create(struct sweets_compositor *compositor,

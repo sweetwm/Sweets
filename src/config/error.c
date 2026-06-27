@@ -3,8 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Lua errors read "chunkname:line: message"; pull the line when chunkname is
-// the known config path (file paths here carry no colon of their own)
 static int parse_error_line(const char *message, const char *path) {
 	if (message == NULL || path == NULL) {
 		return 0;

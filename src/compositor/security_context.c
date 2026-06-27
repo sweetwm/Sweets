@@ -64,8 +64,6 @@ static bool filter_global(const struct wl_client *client,
 	if (!is_privileged(compositor, global)) {
 		return true;
 	}
-	// A sandboxed client carries a security context; deny it the privileged
-	// global, otherwise allow
 	return wlr_security_context_manager_v1_lookup_client(
 		       compositor->security_context_manager,
 		       (struct wl_client *)client) == NULL;

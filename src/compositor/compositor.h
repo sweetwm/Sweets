@@ -45,6 +45,7 @@ struct wlr_tablet_manager_v2;
 struct wlr_virtual_keyboard_manager_v1;
 struct wlr_virtual_pointer_manager_v1;
 struct wlr_xdg_activation_v1;
+struct wlr_xdg_toplevel_icon_manager_v1;
 struct wlr_xdg_foreign_registry;
 struct wlr_xdg_foreign_v1;
 struct wlr_xdg_foreign_v2;
@@ -118,6 +119,9 @@ struct sweets_compositor {
 	struct wlr_xdg_activation_v1 *xdg_activation;
 	struct wl_listener xdg_activation_request;
 	struct wl_listener xdg_activation_destroy;
+	struct wlr_xdg_toplevel_icon_manager_v1 *xdg_toplevel_icon_manager;
+	struct wl_listener xdg_toplevel_icon_set;
+	struct wl_listener xdg_toplevel_icon_destroy;
 	struct wlr_xdg_foreign_registry *xdg_foreign_registry;
 	struct wlr_xdg_foreign_v1 *xdg_foreign_v1;
 	struct wlr_xdg_foreign_v2 *xdg_foreign_v2;

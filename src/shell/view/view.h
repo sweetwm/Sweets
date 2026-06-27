@@ -104,6 +104,7 @@ struct sweets_view {
 	bool undecorated; // client asked for no server border (X11 _MOTIF
 			  // hints)
 	bool close_requested;
+	char *icon_name;    // xdg-toplevel-icon themed name override, or NULL
 	bool pending_dirty; // configured for a new size, awaiting the buffer
 	int pending_x, pending_y, pending_w, pending_h; // target slot/content
 	// Layout transaction membership (see transaction_engine.c)

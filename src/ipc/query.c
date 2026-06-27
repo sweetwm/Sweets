@@ -121,12 +121,16 @@ void sweets_ipc_query_views(struct sweets_compositor *compositor, FILE *out) {
 				// title is quoted and last since it may contain
 				// spaces
 				fprintf(out,
-					"view %s ws=%d %s%s%s%s title=\"%s\"\n",
+					"view %s ws=%d %s%s%s%s%s%s%s "
+					"title=\"%s\"\n",
 					output->wlr_output->name, i + 1,
 					app_id ? app_id : "(no app-id)",
 					view->floating ? " floating" : "",
 					view->minimized ? " minimized" : "",
 					is_focused ? " focused" : "",
+					view->icon_name ? " icon=\"" : "",
+					view->icon_name ? view->icon_name : "",
+					view->icon_name ? "\"" : "",
 					title ? title : "");
 			}
 		}
