@@ -80,6 +80,7 @@ struct sweets_compositor {
 	struct wl_listener virtual_pointer_destroy;
 	struct wlr_tablet_manager_v2 *tablet_manager;
 	struct wlr_tearing_control_manager_v1 *tearing_manager;
+	struct wlr_content_type_manager_v1 *content_type_manager;
 
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;

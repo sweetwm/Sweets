@@ -7,6 +7,7 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_content_type_v1.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
@@ -174,6 +175,12 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_tearing_init(compositor)) {
 		return false;
 	}
+	compositor->content_type_manager =
+		wlr_content_type_manager_v1_create(compositor->wl_display, 1);
+	if (compositor->content_type_manager == NULL) {
+		wlr_log(WLR_ERROR, "failed to create content-type manager");
+		return false;
+	}
 
 	int drm_fd = wlr_renderer_get_drm_fd(compositor->renderer);
 	if (compositor->config->explicit_sync && drm_fd >= 0 &&
@@ -210,15 +217,12 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 
-	// Stacking order, low to high; layer_trees indices match
-	// zwlr_layer_shell_v1_layer (0=background..3=overlay)
 	compositor->layer_trees[0] =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[1] =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->normal_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
-	// Floating toplevels sit above tiled ones but below the top layer
 	compositor->float_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[2] =
@@ -228,10 +232,8 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!sweets_special_workspace_init(compositor)) {
 		return false;
 	}
-	// Fullscreen toplevels sit above every layer to cover panels
 	compositor->fullscreen_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
-	// Override-redirect X11 surfaces sit above fullscreen, below the lock
 	compositor->unmanaged_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->session_lock_tree =
@@ -336,7 +338,6 @@ bool sweets_compositor_start(struct sweets_compositor *compositor) {
 
 	sweets_session_start(compositor);
 
-	// IPC is optional: a failure here must not stop the compositor
 	compositor->ipc = sweets_ipc_create(compositor);
 	sweets_startup_run(compositor->config);
 	// Socket and WAYLAND_DISPLAY are up: surface any startup config error
@@ -374,7 +375,6 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_output_gamma_finish(compositor);
 	sweets_session_lock_finish(compositor->session_lock);
 
-	// Clients are gone; no new surfaces can arrive
 	sweets_xdg_activation_finish(compositor);
 	sweets_xdg_foreign_finish(compositor);
 	sweets_xdg_shell_finish(compositor);
@@ -387,7 +387,6 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_txn_destroy(compositor);
 	sweets_close_snapshots_destroy_all(compositor);
 
-	// Tear down input before the backend destroys its devices
 	sweets_seat_destroy(compositor->seat);
 
 	if (compositor->sigint_source) {
@@ -410,7 +409,6 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 		wlr_renderer_destroy(compositor->renderer);
 	}
 
-	// Frees remaining display-owned globals
 	wl_display_destroy(compositor->wl_display);
 
 	sweets_config_destroy(compositor->config);

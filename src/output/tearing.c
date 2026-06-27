@@ -1,5 +1,6 @@
 #include "output/tearing.h"
 
+#include <wlr/types/wlr_content_type_v1.h>
 #include <wlr/types/wlr_tearing_control_v1.h>
 #include <wlr/util/log.h>
 
@@ -37,12 +38,16 @@ bool sweets_output_wants_tearing(struct sweets_output *output) {
 		!compositor->config->allow_tearing) {
 		return false;
 	}
-	// Tearing only pays off for a fullscreen window driving the scanout
 	struct sweets_view *view = fullscreen_view(output);
 	if (view == NULL || view->surface == NULL) {
 		return false;
 	}
-	return wlr_tearing_control_manager_v1_surface_hint_from_surface(
-		       compositor->tearing_manager, view->surface) ==
-	       WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+	if (wlr_tearing_control_manager_v1_surface_hint_from_surface(
+		    compositor->tearing_manager, view->surface) ==
+		WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC) {
+		return true;
+	}
+	return compositor->content_type_manager != NULL &&
+	       wlr_surface_get_content_type_v1(compositor->content_type_manager,
+		       view->surface) == WP_CONTENT_TYPE_V1_TYPE_GAME;
 }
