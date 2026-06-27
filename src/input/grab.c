@@ -12,6 +12,7 @@
 #include "layout/resize.h"
 #include "scene/border.h"
 #include "shell/view/close.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -75,6 +76,21 @@ static const char *resize_cursor_name(uint32_t edges) {
 	}
 }
 
+static bool drag_needs_vacated_cover(struct sweets_view *dragged) {
+	struct sweets_workspace *workspace = dragged->workspace;
+	if (workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view != dragged && !view->floating && !view->minimized &&
+			view->mode == SWEETS_VIEW_NORMAL) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void sweets_grab_begin_move(
 	struct sweets_seat *seat, struct sweets_view *view) {
 	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
@@ -103,8 +119,17 @@ void sweets_grab_begin_move(
 	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "grabbing");
 
 	if (!view->floating) {
-		sweets_view_snapshot_vacated_slot(view, view->workspace);
+		struct sweets_workspace *workspace = view->workspace;
+		bool cover_vacated_slot = drag_needs_vacated_cover(view);
+		if (cover_vacated_slot) {
+			sweets_view_snapshot_vacated_slot(view, workspace);
+		}
 		sweets_layout_arrange(seat->compositor);
+		sweets_txn_forget_view(view);
+		if (cover_vacated_slot) {
+			sweets_close_snapshots_maybe_finish(
+				seat->compositor, workspace);
+		}
 	}
 
 	wlr_scene_node_set_position(&view->scene_tree->node,
