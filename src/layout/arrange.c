@@ -9,6 +9,7 @@
 #include "input/input.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
+#include "layout/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/view/close.h"
@@ -148,61 +149,6 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 		return true;
 	}
 	return false;
-}
-
-// A view is "settled big" once its cover-sized buffer has actually landed
-static bool cover_settled(struct sweets_view *view) {
-	return view->revealed && !view->pending_dirty;
-}
-
-// A transparent maximized/fullscreen window composites over whatever it covers,
-// doubling the alpha and darkening the scene. Hide the covered windows so only
-// the wallpaper shows through. The hide/show stays in step with the cover's
-// real geometry: a window growing into cover hides siblings only once its big
-// buffer lands, and one shrinking out of cover keeps them hidden until it has
-// shrunk back. Otherwise the transparent window briefly overlaps still-visible
-// siblings and flashes dark. Visible workspaces only
-void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
-	if (!sweets_workspace_is_visible(workspace)) {
-		return;
-	}
-	struct sweets_view *view;
-	// A window that finished shrinking back is no longer a cover
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->vacating_cover && view->mode == SWEETS_VIEW_NORMAL &&
-			!view->pending_dirty) {
-			view->vacating_cover = false;
-		}
-	}
-
-	struct sweets_view *fullscreen = NULL;
-	struct sweets_view *other = NULL; // settled maximized or still vacating
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->minimized) {
-			continue;
-		}
-		if (view->mode == SWEETS_VIEW_FULLSCREEN &&
-			cover_settled(view)) {
-			fullscreen = view;
-		} else if ((view->mode == SWEETS_VIEW_MAXIMIZED &&
-				   cover_settled(view)) ||
-			   view->vacating_cover) {
-			other = view;
-		}
-	}
-	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
-
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->minimized || view->close_requested ||
-			!view->revealed) {
-			continue;
-		}
-		// Fullscreen covers every sibling; a maximized window covers
-		// the tiled views but not the floating ones stacked above it
-		bool occluded = cover != NULL && view != cover &&
-				(fullscreen != NULL || !view->floating);
-		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);
-	}
 }
 
 static void arrange_tiled(struct sweets_compositor *compositor,
