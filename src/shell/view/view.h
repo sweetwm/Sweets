@@ -70,6 +70,8 @@ struct sweets_view {
 	struct wlr_scene_tree *scene_tree;
 	struct wlr_scene_tree *surface_tree;
 	struct wlr_scene_tree *close_snapshot;
+	struct wlr_scene_tree
+		*saved_buffer; // frozen content during a transaction
 	struct wlr_scene_rect *border[4];
 
 	// Per-window capture

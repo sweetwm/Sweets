@@ -20,6 +20,7 @@
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/resize_transaction.h"
+#include "shell/view/saved_buffer.h"
 #include "shell/view/transaction.h"
 #include "shell/view/view.h"
 #include "shell/xdg/popup.h"
@@ -248,6 +249,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	sweets_view_capture_finish(view);
 	sweets_transaction_destroy(view);
 
+	sweets_view_remove_saved_buffer(view);
 	if (view->close_snapshot != NULL) {
 		wlr_scene_node_destroy(&view->close_snapshot->node);
 		view->close_snapshot = NULL;
