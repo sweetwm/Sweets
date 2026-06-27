@@ -110,6 +110,15 @@ static int l_bind(lua_State *lua) {
 	} else if (action == SWEETS_ACTION_WORKSPACE_SWITCH ||
 		   action == SWEETS_ACTION_WORKSPACE_MOVE) {
 		binding.arg = (int)luaL_checkinteger(lua, 3) - 1;
+	} else if (action == SWEETS_ACTION_LAYOUT_SET) {
+		enum sweets_layout_kind kind;
+		if (!sweets_layout_kind_from_name(
+			    luaL_checkstring(lua, 3), &kind)) {
+			pending_binding_finish(&binding);
+			return luaL_error(lua, "unknown layout '%s'",
+				luaL_checkstring(lua, 3));
+		}
+		binding.arg = (int)kind;
 	}
 
 	if (!loader_add_binding(loader, binding)) {

@@ -1,24 +1,51 @@
 #include "layout/registry.h"
 
 #include <stddef.h>
+#include <strings.h>
 
-#include "layout/tile.h"
-
-struct layout_desc {
+// Naming/order only; the arrange-fn dispatch lives in arrange.c so this stays
+// free of layout/compositor dependencies and links into the config tests
+struct layout_name {
 	enum sweets_layout_kind kind;
-	sweets_layout_arrange_fn arrange;
+	const char *name;
 };
 
-static const struct layout_desc layouts[] = {
-	{SWEETS_LAYOUT_TILE, sweets_layout_tile_arrange},
+static const struct layout_name layout_names[] = {
+	{SWEETS_LAYOUT_TILE, "tile"},
+	{SWEETS_LAYOUT_MONOCLE, "monocle"},
 };
 
-sweets_layout_arrange_fn sweets_layout_get_arrange(
-	enum sweets_layout_kind kind) {
-	for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++) {
-		if (layouts[i].kind == kind) {
-			return layouts[i].arrange;
+static const size_t layout_count =
+	sizeof(layout_names) / sizeof(layout_names[0]);
+
+const char *sweets_layout_kind_name(enum sweets_layout_kind kind) {
+	for (size_t i = 0; i < layout_count; i++) {
+		if (layout_names[i].kind == kind) {
+			return layout_names[i].name;
 		}
 	}
-	return sweets_layout_tile_arrange;
+	return layout_names[0].name;
+}
+
+bool sweets_layout_kind_from_name(
+	const char *name, enum sweets_layout_kind *out) {
+	if (name == NULL) {
+		return false;
+	}
+	for (size_t i = 0; i < layout_count; i++) {
+		if (strcasecmp(name, layout_names[i].name) == 0) {
+			*out = layout_names[i].kind;
+			return true;
+		}
+	}
+	return false;
+}
+
+enum sweets_layout_kind sweets_layout_kind_next(enum sweets_layout_kind kind) {
+	for (size_t i = 0; i < layout_count; i++) {
+		if (layout_names[i].kind == kind) {
+			return layout_names[(i + 1) % layout_count].kind;
+		}
+	}
+	return layout_names[0].kind;
 }

@@ -182,6 +182,13 @@ static void run_action(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_RESIZE_SHRINK_VERTICAL:
 		sweets_layout_resize_focused(compositor, true, false);
 		break;
+	case SWEETS_ACTION_LAYOUT_SET:
+		sweets_layout_set_kind(
+			compositor, (enum sweets_layout_kind)binding->arg);
+		break;
+	case SWEETS_ACTION_LAYOUT_CYCLE:
+		sweets_layout_cycle_kind(compositor);
+		break;
 	case SWEETS_ACTION_NONE:
 		break;
 	}

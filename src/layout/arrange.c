@@ -10,8 +10,10 @@
 #include "layout/arrange_internal.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
+#include "layout/monocle.h"
 #include "layout/occlusion.h"
 #include "layout/registry.h"
+#include "layout/tile.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/view/close.h"
@@ -151,6 +153,41 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 		return true;
 	}
 	return false;
+}
+
+sweets_layout_arrange_fn sweets_layout_get_arrange(
+	enum sweets_layout_kind kind) {
+	switch (kind) {
+	case SWEETS_LAYOUT_MONOCLE:
+		return sweets_layout_monocle_arrange;
+	case SWEETS_LAYOUT_TILE:
+		break;
+	}
+	return sweets_layout_tile_arrange;
+}
+
+static struct sweets_workspace *active_layout_target(
+	struct sweets_compositor *compositor) {
+	struct sweets_output *output = sweets_output_current(compositor);
+	return output != NULL ? sweets_output_active_workspace(output) : NULL;
+}
+
+void sweets_layout_set_kind(
+	struct sweets_compositor *compositor, enum sweets_layout_kind kind) {
+	struct sweets_workspace *ws = active_layout_target(compositor);
+	if (ws == NULL || ws->layout == kind) {
+		return;
+	}
+	ws->layout = kind;
+	sweets_layout_arrange(compositor);
+}
+
+void sweets_layout_cycle_kind(struct sweets_compositor *compositor) {
+	struct sweets_workspace *ws = active_layout_target(compositor);
+	if (ws == NULL) {
+		return;
+	}
+	sweets_layout_set_kind(compositor, sweets_layout_kind_next(ws->layout));
 }
 
 // Fullscreen and maximized views bypass tiling and cover their box

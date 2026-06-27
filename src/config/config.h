@@ -8,6 +8,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "config/error.h"
+#include "layout/registry.h"
 
 #define SWEETS_REORDER_RATIO_MIN 0.1
 #define SWEETS_REORDER_RATIO_MAX 0.9
@@ -46,6 +47,8 @@ enum sweets_action {
 	SWEETS_ACTION_RESIZE_SHRINK,
 	SWEETS_ACTION_RESIZE_GROW_VERTICAL,
 	SWEETS_ACTION_RESIZE_SHRINK_VERTICAL,
+	SWEETS_ACTION_LAYOUT_SET,
+	SWEETS_ACTION_LAYOUT_CYCLE,
 };
 
 struct sweets_key_combo {
@@ -215,6 +218,8 @@ struct sweets_config {
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
 	float reorder_ratio; // drag-drop
+	enum sweets_layout_kind
+		default_layout; // layout new workspaces start in
 
 	float background[4];  // RGBA of the empty-desktop background color
 	float special_dim[4]; // RGBA of the special workspace dimmer

@@ -228,7 +228,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != ws) {
+	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_TILE) {
 		return;
 	}
 
@@ -276,7 +276,7 @@ struct sweets_view *sweets_layout_stack_neighbor(
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != ws) {
+	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_TILE) {
 		return NULL;
 	}
 

@@ -40,7 +40,7 @@ sweets.special({
     dim = colors.dim, -- dimmer color behind special windows, #RRGGBB[AA]
 })
 
--- Master-stack layout. master is the master column width percentage.
+-- Tiling layout. master is the master column width percentage (tile layout).
 sweets.layout({
     master = 50,
     -- Where new windows open: "master" (becomes master, dwm-style) or
@@ -49,6 +49,10 @@ sweets.layout({
     -- How far (0.1-0.9) you must drag a tiled window across a neighbor before
     -- a MOD+left-drag drop reorders past it. Lower = reorder sooner
     reorder_ratio = 0.1,
+    -- Layout new workspaces start in: "tile" (master/stack) or "monocle"
+    -- (one window fills the area; switch focus to cycle). Per-workspace at
+    -- runtime via the "layout"/"cycle_layout" actions below
+    default = "tile",
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
@@ -218,6 +222,12 @@ sweets.bind("MOD+m", "minimize")            -- minimize the focused window
 sweets.bind("MOD+Shift+m", "unminimize")    -- restore the last minimized window
 sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspace
 sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
+
+-- Layout of the active workspace. cycle_layout steps through the layouts;
+-- "layout" sets one directly ("tile" or "monocle")
+sweets.bind("MOD+w", "cycle_layout")        -- switch to the next layout
+-- sweets.bind("MOD+t", "layout", "tile")
+-- sweets.bind("MOD+Shift+w", "layout", "monocle")
 
 -- Resize the focused tiled window. =/- change the master/stack width; Shift
 -- changes the focused stack window's height. Keypad equivalents are included.
