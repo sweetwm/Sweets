@@ -208,11 +208,11 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		// cell grid) would otherwise jitter it on every commit
 		sweets_border_set_content(view, box.width, box.height);
 	} else {
-		sweets_layout_resize_split(
-			view, seat->grab.edges, seat->grab.start_master, dx);
+		sweets_layout_resize_split(view, seat->grab.edges,
+			seat->grab.start_master, dx, dy);
 		sweets_layout_resize_stack(view, seat->grab.edges,
 			seat->grab.start_weight, seat->grab.start_weight_other,
-			dy);
+			dx, dy);
 	}
 	return true;
 }

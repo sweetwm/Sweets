@@ -6,6 +6,7 @@
 #include "compositor/compositor.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
+#include "layout/resize.h"
 #include "output/output.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
@@ -38,9 +39,25 @@ double sweets_layout_master_percent(struct sweets_view *view) {
 	return sweets_workspace_master_percent(view->workspace);
 }
 
-// TODO: pointer split drag assumes left master; make orientation-aware
+// Whether the stack runs along X for `ws` (top/bottom master)
+static bool stack_horizontal(struct sweets_workspace *ws) {
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(
+		ws->master_position, &horizontal, &master_low);
+	return !horizontal;
+}
+
+// Edge of a tiled view that faces the master/stack divider
+static uint32_t divider_edge(bool horizontal, bool toward_high) {
+	if (horizontal) {
+		return toward_high ? WLR_EDGE_RIGHT : WLR_EDGE_LEFT;
+	}
+	return toward_high ? WLR_EDGE_BOTTOM : WLR_EDGE_TOP;
+}
+
 void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
-	double start_percent, int dx) {
+	double start_percent, int dx, int dy) {
 	if (view->floating || view->workspace == NULL) {
 		return;
 	}
@@ -58,23 +75,32 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		return; // no master/stack boundary to drag
 	}
 
-	// Boundary-facing edges move the split
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(
+		ws->master_position, &horizontal, &master_low);
+
+	uint32_t master_edge = divider_edge(horizontal, master_low);
+	uint32_t stack_edge = divider_edge(horizontal, !master_low);
 	if (view == master) {
-		if (!(edges & WLR_EDGE_RIGHT)) {
+		if (!(edges & master_edge)) {
 			return;
 		}
-	} else if (!(edges & WLR_EDGE_LEFT)) {
+	} else if (!(edges & stack_edge)) {
 		return;
 	}
 
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(view->compositor->config, 2);
-	int span = output->usable_area.width - 2 * gaps.outer - gaps.inner;
+	int usable = horizontal ? output->usable_area.width
+				: output->usable_area.height;
+	int span = usable - 2 * gaps.outer - gaps.inner;
 	if (span < 1) {
 		return;
 	}
 
-	double percent = start_percent + (double)dx * 100.0 / span;
+	int delta = sweets_resize_split_delta(horizontal, master_low, dx, dy);
+	double percent = start_percent + (double)delta * 100.0 / span;
 	if (percent < SWEETS_MASTER_MIN) {
 		percent = SWEETS_MASTER_MIN;
 	}
@@ -99,7 +125,9 @@ struct sweets_view *sweets_layout_stack_neighbor(
 		return NULL;
 	}
 
-	bool want_above = edges & WLR_EDGE_TOP;
+	uint32_t prev_edge =
+		stack_horizontal(ws) ? WLR_EDGE_LEFT : WLR_EDGE_TOP;
+	bool want_above = edges & prev_edge;
 	struct sweets_view *prev = NULL; // previous non-floating view
 	int index = 0;			 // position among non-floating views
 	bool seen = false;
@@ -130,7 +158,7 @@ struct sweets_view *sweets_layout_stack_neighbor(
 }
 
 void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
-	double start_self, double start_other, int dy) {
+	double start_self, double start_other, int dx, int dy) {
 	struct sweets_view *neighbor =
 		sweets_layout_stack_neighbor(view, edges);
 	if (neighbor == NULL) {
@@ -141,6 +169,7 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
+	bool horizontal = stack_horizontal(ws);
 
 	int count = 0;
 	double stack_weight = 0.0;
@@ -157,14 +186,20 @@ void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
 	int stack_count = count - 1;
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(view->compositor->config, (size_t)count);
-	int stack_h = output->usable_area.height - 2 * gaps.outer -
-		      gaps.inner * (stack_count - 1);
-	if (stack_h < 1 || stack_weight <= 0.0) {
+
+	int cross = horizontal ? output->usable_area.width
+			       : output->usable_area.height;
+	int stack_span =
+		cross - 2 * gaps.outer - gaps.inner * (stack_count - 1);
+	if (stack_span < 1 || stack_weight <= 0.0) {
 		return;
 	}
 
-	double dw = (double)dy * stack_weight / stack_h;
-	if (edges & WLR_EDGE_TOP) {
+	int cross_delta = sweets_resize_stack_delta(horizontal, dx, dy);
+	double dw = (double)cross_delta * stack_weight / stack_span;
+	// Dragging the lower-cross edge inverts the transfer direction
+	uint32_t low_edge = horizontal ? WLR_EDGE_LEFT : WLR_EDGE_TOP;
+	if (edges & low_edge) {
 		dw = -dw;
 	}
 	double pair = start_self + start_other;
