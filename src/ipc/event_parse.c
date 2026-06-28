@@ -12,11 +12,13 @@ static const struct {
 	{"view", SWEETS_IPC_EVENT_VIEW},
 	{"workspace", SWEETS_IPC_EVENT_WORKSPACE},
 	{"layout", SWEETS_IPC_EVENT_LAYOUT},
+	{"title", SWEETS_IPC_EVENT_TITLE},
 };
 
 const uint32_t sweets_ipc_event_all =
 	SWEETS_IPC_EVENT_FOCUS | SWEETS_IPC_EVENT_VIEW |
-	SWEETS_IPC_EVENT_WORKSPACE | SWEETS_IPC_EVENT_LAYOUT;
+	SWEETS_IPC_EVENT_WORKSPACE | SWEETS_IPC_EVENT_LAYOUT |
+	SWEETS_IPC_EVENT_TITLE;
 
 const char *sweets_ipc_event_label(enum sweets_ipc_event event) {
 	for (size_t i = 0; i < sizeof(event_names) / sizeof(event_names[0]);

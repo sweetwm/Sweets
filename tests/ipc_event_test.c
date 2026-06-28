@@ -20,6 +20,15 @@ static void test_all_expands(void) {
 	uint32_t mask = 0;
 	assert(sweets_ipc_event_parse_subscribe("subscribe all", &mask) == 1);
 	assert(mask == sweets_ipc_event_all);
+	// "all" must cover every named bit, including title
+	assert((mask & SWEETS_IPC_EVENT_TITLE) != 0);
+}
+
+static void test_title_event(void) {
+	uint32_t mask = 0;
+	assert(sweets_ipc_event_parse_subscribe(
+		       "subscribe focus title", &mask) == 1);
+	assert(mask == (SWEETS_IPC_EVENT_FOCUS | SWEETS_IPC_EVENT_TITLE));
 }
 
 static void test_trailing_newline_and_tabs(void) {
@@ -57,6 +66,7 @@ int main(void) {
 	test_single_event();
 	test_multiple_events();
 	test_all_expands();
+	test_title_event();
 	test_trailing_newline_and_tabs();
 	test_not_a_subscribe();
 	test_rejects_bad_subscribe();

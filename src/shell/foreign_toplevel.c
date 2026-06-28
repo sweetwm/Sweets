@@ -8,6 +8,7 @@
 
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
+#include "ipc/event.h"
 #include "output/output.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/minimize.h"
@@ -88,6 +89,7 @@ static void foreign_handle_set_title(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, view, foreign_set_title);
 	foreign_sync_title(view);
 	foreign_ext_sync(view);
+	sweets_ipc_emit(view->compositor, SWEETS_IPC_EVENT_TITLE);
 }
 
 static void foreign_sync_app_id(struct sweets_view *view) {

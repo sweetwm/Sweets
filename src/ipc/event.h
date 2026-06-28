@@ -12,6 +12,7 @@ enum sweets_ipc_event {
 	SWEETS_IPC_EVENT_VIEW = 1 << 1,	     // window mapped/unmapped/minimized
 	SWEETS_IPC_EVENT_WORKSPACE = 1 << 2, // active workspace changed
 	SWEETS_IPC_EVENT_LAYOUT = 1 << 3,    // a workspace layout changed
+	SWEETS_IPC_EVENT_TITLE = 1 << 4,     // a window's title changed
 };
 
 int sweets_ipc_event_parse_subscribe(const char *request, uint32_t *mask_out);
