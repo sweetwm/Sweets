@@ -75,3 +75,13 @@ bool sweets_resize_stack_pair(
 	*recipient += transfer;
 	return true;
 }
+
+int sweets_resize_split_delta(
+	bool horizontal, bool master_low, int dx, int dy) {
+	int delta = horizontal ? dx : dy;
+	return master_low ? delta : -delta;
+}
+
+int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy) {
+	return stack_horizontal ? dx : dy;
+}

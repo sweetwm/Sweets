@@ -236,8 +236,8 @@ int sweets_lua_general(lua_State *lua) {
 int sweets_lua_layout(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {
-		"master", "new_window", "reorder_ratio", "default", NULL};
+	const char *const allowed[] = {"master", "new_window", "reorder_ratio",
+		"default", "master_position", NULL};
 	validate_fields(lua, 1, "layout", allowed);
 
 	int master;
@@ -275,6 +275,15 @@ int sweets_lua_layout(lua_State *lua) {
 			default_layout, &config->default_layout)) {
 		return luaL_error(lua,
 			"invalid layout default (use \"tile\" or \"monocle\")");
+	}
+	const char *master_position =
+		get_optional_string(lua, 1, "master_position");
+	if (master_position != NULL &&
+		!sweets_master_position_from_name(
+			master_position, &config->default_master_position)) {
+		return luaL_error(lua,
+			"invalid master_position (use \"left\", \"right\", "
+			"\"top\", or \"bottom\")");
 	}
 	return 0;
 }

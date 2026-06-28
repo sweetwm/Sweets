@@ -26,15 +26,24 @@ static void view_center(struct sweets_view *view, int *cx, int *cy) {
 	*cy = view->scene_tree->node.y + h / 2;
 }
 
+static long direction_cost(
+	int cur_cx, int cur_cy, int cx, int cy, int dx, int dy) {
+	int along = (cx - cur_cx) * dx + (cy - cur_cy) * dy;
+	if (along <= 0) {
+		return -1;
+	}
+	long cross = dx != 0 ? labs(cy - cur_cy) : labs(cx - cur_cx);
+	return (long)along + cross;
+}
+
 struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 	struct sweets_view *current, int dx, int dy) {
 	int cur_cx, cur_cy;
 	view_center(current, &cur_cx, &cur_cy);
 
 	struct sweets_view *best = NULL;
-	int best_along = 0;
-	uint32_t best_stamp = 0;
 	long best_cost = 0;
+	uint32_t best_stamp = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
 		if (view == current || view->floating || view->minimized) {
@@ -42,24 +51,15 @@ struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 		}
 		int cx, cy;
 		view_center(view, &cx, &cy);
-		int along = (cx - cur_cx) * dx + (cy - cur_cy) * dy;
-		if (along <= 0) {
+		long cost = direction_cost(cur_cx, cur_cy, cx, cy, dx, dy);
+		if (cost < 0) {
 			continue;
 		}
-		if (dx != 0) {
-			if (best == NULL || along < best_along ||
-				(along == best_along &&
-					view->focus_stamp > best_stamp)) {
-				best = view;
-				best_along = along;
-				best_stamp = view->focus_stamp;
-			}
-		} else {
-			long cost = (long)along + labs(cx - cur_cx);
-			if (best == NULL || cost < best_cost) {
-				best = view;
-				best_cost = cost;
-			}
+		if (best == NULL || cost < best_cost ||
+			(cost == best_cost && view->focus_stamp > best_stamp)) {
+			best = view;
+			best_cost = cost;
+			best_stamp = view->focus_stamp;
 		}
 	}
 	return best;

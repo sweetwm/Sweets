@@ -18,6 +18,21 @@ static const struct layout_name layout_names[] = {
 static const size_t layout_count =
 	sizeof(layout_names) / sizeof(layout_names[0]);
 
+struct master_position_name {
+	enum sweets_master_position pos;
+	const char *name;
+};
+
+static const struct master_position_name master_position_names[] = {
+	{SWEETS_MASTER_LEFT, "left"},
+	{SWEETS_MASTER_RIGHT, "right"},
+	{SWEETS_MASTER_TOP, "top"},
+	{SWEETS_MASTER_BOTTOM, "bottom"},
+};
+
+static const size_t master_position_count =
+	sizeof(master_position_names) / sizeof(master_position_names[0]);
+
 const char *sweets_layout_kind_name(enum sweets_layout_kind kind) {
 	for (size_t i = 0; i < layout_count; i++) {
 		if (layout_names[i].kind == kind) {
@@ -48,4 +63,46 @@ enum sweets_layout_kind sweets_layout_kind_next(enum sweets_layout_kind kind) {
 		}
 	}
 	return layout_names[0].kind;
+}
+
+const char *sweets_master_position_name(enum sweets_master_position pos) {
+	for (size_t i = 0; i < master_position_count; i++) {
+		if (master_position_names[i].pos == pos) {
+			return master_position_names[i].name;
+		}
+	}
+	return master_position_names[0].name;
+}
+
+bool sweets_master_position_from_name(
+	const char *name, enum sweets_master_position *out) {
+	if (name == NULL) {
+		return false;
+	}
+	for (size_t i = 0; i < master_position_count; i++) {
+		if (strcasecmp(name, master_position_names[i].name) == 0) {
+			*out = master_position_names[i].pos;
+			return true;
+		}
+	}
+	return false;
+}
+
+enum sweets_master_position sweets_master_position_next(
+	enum sweets_master_position pos) {
+	for (size_t i = 0; i < master_position_count; i++) {
+		if (master_position_names[i].pos == pos) {
+			return master_position_names[(i + 1) %
+						     master_position_count]
+				.pos;
+		}
+	}
+	return master_position_names[0].pos;
+}
+
+void sweets_master_position_axes(enum sweets_master_position pos,
+	bool *horizontal_split, bool *master_low) {
+	*horizontal_split =
+		pos == SWEETS_MASTER_LEFT || pos == SWEETS_MASTER_RIGHT;
+	*master_low = pos == SWEETS_MASTER_LEFT || pos == SWEETS_MASTER_TOP;
 }

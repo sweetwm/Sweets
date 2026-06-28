@@ -53,6 +53,10 @@ sweets.layout({
     -- (one window fills the area; switch focus to cycle). Per-workspace at
     -- runtime via the "layout"/"cycle_layout" actions below
     default = "tile",
+    -- Which side the master area sits on: "left" (default), "right", "top",
+    -- or "bottom". Per-workspace at runtime via the "master_position"/
+    -- "cycle_master_position" actions below
+    master_position = "left",
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
@@ -225,9 +229,17 @@ sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
 -- "layout" sets one directly ("tile" or "monocle")
-sweets.bind("MOD+w", "cycle_layout")        -- switch to the next layout
+sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
+
+-- Which side the master area sits on. cycle_master_position rotates through
+-- left/right/top/bottom; "master_position" sets one directly
+sweets.bind("MOD+i", "cycle_master_position")
+-- sweets.bind("MOD+Shift+Left", "master_position", "left")
+-- sweets.bind("MOD+Shift+Right", "master_position", "right")
+-- sweets.bind("MOD+Shift+Up", "master_position", "top")
+-- sweets.bind("MOD+Shift+Down", "master_position", "bottom")
 
 -- Resize the focused tiled window. =/- change the master/stack width; Shift
 -- changes the focused stack window's height. Keypad equivalents are included.

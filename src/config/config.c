@@ -119,6 +119,15 @@ static int l_bind(lua_State *lua) {
 				luaL_checkstring(lua, 3));
 		}
 		binding.arg = (int)kind;
+	} else if (action == SWEETS_ACTION_MASTER_POSITION_SET) {
+		enum sweets_master_position pos;
+		if (!sweets_master_position_from_name(
+			    luaL_checkstring(lua, 3), &pos)) {
+			pending_binding_finish(&binding);
+			return luaL_error(lua, "unknown master position '%s'",
+				luaL_checkstring(lua, 3));
+		}
+		binding.arg = (int)pos;
 	}
 
 	if (!loader_add_binding(loader, binding)) {

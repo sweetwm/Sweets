@@ -211,6 +211,12 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "cycle_layout") == 0) {
 		return SWEETS_ACTION_LAYOUT_CYCLE;
 	}
+	if (strcasecmp(name, "master_position") == 0) {
+		return SWEETS_ACTION_MASTER_POSITION_SET;
+	}
+	if (strcasecmp(name, "cycle_master_position") == 0) {
+		return SWEETS_ACTION_MASTER_POSITION_CYCLE;
+	}
 	return SWEETS_ACTION_NONE;
 }
 

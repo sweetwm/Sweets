@@ -12,6 +12,7 @@
 #include "input/input.h"
 #include "output/output.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
 #include "workspace/workspace.h"
 
 static const char *bool_str(bool value) {
@@ -98,12 +99,27 @@ void sweets_ipc_query_workspaces(
 			if (count == 0 && i != output->active_workspace) {
 				continue;
 			}
-			fprintf(out, "workspace %s %d windows=%d layout=%s%s\n",
+			fprintf(out,
+				"workspace %s %d windows=%d layout=%s "
+				"master=%s%s\n",
 				output->wlr_output->name, i + 1, count,
 				sweets_layout_kind_name(
 					output->workspaces[i].layout),
+				sweets_master_position_name(
+					output->workspaces[i].master_position),
 				i == output->active_workspace ? " active" : "");
 		}
+	}
+
+	struct sweets_workspace *special = sweets_special_workspace(compositor);
+	if (special != NULL) {
+		fprintf(out, "special windows=%d layout=%s master=%s%s\n",
+			wl_list_length(&special->views),
+			sweets_layout_kind_name(special->layout),
+			sweets_master_position_name(special->master_position),
+			sweets_special_workspace_visible(compositor)
+				? " visible"
+				: "");
 	}
 }
 

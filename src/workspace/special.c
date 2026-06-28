@@ -60,6 +60,8 @@ bool sweets_special_workspace_init(struct sweets_compositor *compositor) {
 	workspace->special = true;
 	workspace->master_percent = compositor->config->master_percent;
 	workspace->layout = compositor->config->default_layout;
+	workspace->master_position =
+		compositor->config->default_master_position;
 	wl_list_init(&workspace->views);
 
 	special->tree = wlr_scene_tree_create(&compositor->scene->tree);
