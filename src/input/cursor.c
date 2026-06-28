@@ -22,9 +22,13 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/idle.h"
+#include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
+
+#define SWEETS_CSD_CLOSE_TOP_BAND 72.0
+#define SWEETS_CSD_CLOSE_EDGE_BAND 128.0
 
 struct visible_bounds {
 	struct sweets_view *view;
@@ -77,6 +81,24 @@ static void focus_follows_mouse(
 		return;
 	}
 	sweets_view_focus(view);
+}
+
+static bool close_candidate_click(
+	struct sweets_view *view, double sx, double sy) {
+	if (view == NULL || view->workspace == NULL || view->floating ||
+		view->minimized || view->mode != SWEETS_VIEW_NORMAL ||
+		!sweets_workspace_is_visible(view->workspace)) {
+		return false;
+	}
+	if (sy < 0.0 || sy > SWEETS_CSD_CLOSE_TOP_BAND) {
+		return false;
+	}
+	struct wlr_box geo = sweets_view_geometry(view);
+	if (geo.width <= 0) {
+		return false;
+	}
+	return sx <= SWEETS_CSD_CLOSE_EDGE_BAND ||
+	       sx >= (double)geo.width - SWEETS_CSD_CLOSE_EDGE_BAND;
 }
 
 static void collect_visible_bounds(
@@ -247,6 +269,11 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 					seat, view, WLR_EDGE_NONE);
 				return;
 			}
+		}
+
+		if (event->button == BTN_LEFT &&
+			close_candidate_click(view, sx, sy)) {
+			sweets_view_prepare_close_snapshot(view);
 		}
 
 		// Plain press: click-to-focus

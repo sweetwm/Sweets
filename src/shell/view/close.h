@@ -9,6 +9,7 @@ struct sweets_workspace;
 
 void sweets_close_snapshot_detach(
 	struct sweets_view *view, struct sweets_workspace *workspace);
+void sweets_view_prepare_close_snapshot(struct sweets_view *view);
 void sweets_view_snapshot_vacated_slot(
 	struct sweets_view *view, struct sweets_workspace *workspace);
 void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,

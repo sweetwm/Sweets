@@ -192,6 +192,10 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	// Stop an in-flight drag before the view leaves the layout
 	sweets_resize_grab_abort(compositor);
 	sweets_grab_cancel_view(compositor->seat, view);
+	if (!view->close_requested && was_visible && !view->floating &&
+		!view->minimized && view->mode == SWEETS_VIEW_NORMAL) {
+		sweets_view_snapshot_vacated_slot(view, workspace);
+	}
 	sweets_close_snapshot_detach(view, workspace);
 
 	wl_list_remove(&view->link);

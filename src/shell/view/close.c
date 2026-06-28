@@ -16,6 +16,7 @@
 #include "workspace/workspace.h"
 
 #define SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS 250
+#define SWEETS_CLOSE_CANDIDATE_TIMEOUT_MS 750
 #define SWEETS_CLOSE_SETTLE_TIMEOUT_MS 180
 
 // Detached snapshots outlive the closing view while layout settles
@@ -102,37 +103,60 @@ static int handle_close_snapshot_timeout(void *data) {
 	return 0;
 }
 
+static bool arm_view_snapshot_timer(struct sweets_view *view, int timeout_ms) {
+	if (view->close_snapshot_timer == NULL) {
+		view->close_snapshot_timer =
+			wl_event_loop_add_timer(view->compositor->event_loop,
+				handle_close_snapshot_timeout, view);
+	}
+	if (view->close_snapshot_timer == NULL) {
+		wlr_log(WLR_ERROR, "failed to create close snapshot timer");
+		clear_close_snapshot(view, true);
+		return false;
+	}
+	wl_event_source_timer_update(view->close_snapshot_timer, timeout_ms);
+	return true;
+}
+
+void sweets_view_prepare_close_snapshot(struct sweets_view *view) {
+	if (view == NULL || view->close_requested || !view->revealed ||
+		!view->scene_tree->node.enabled ||
+		view->close_snapshot != NULL) {
+		return;
+	}
+	view->close_snapshot = sweets_scene_snapshot(
+		&view->scene_tree->node, view->scene_tree->node.parent);
+	if (view->close_snapshot == NULL) {
+		return;
+	}
+	wlr_scene_node_set_enabled(&view->close_snapshot->node, false);
+	if (arm_view_snapshot_timer(view, SWEETS_CLOSE_CANDIDATE_TIMEOUT_MS)) {
+		sweets_trace_reveal("view=%p close-candidate", (void *)view);
+	}
+}
+
 void sweets_view_close(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
 	sweets_resize_grab_abort(view->compositor);
 	if (!view->close_requested && view->revealed &&
-		view->close_snapshot == NULL) {
-		// Snapshot into the view's own layer
-		view->close_snapshot = sweets_scene_snapshot(
-			&view->scene_tree->node, view->scene_tree->node.parent);
+		view->scene_tree->node.enabled) {
+		if (view->close_snapshot == NULL) {
+			// Snapshot into the view's own layer
+			view->close_snapshot =
+				sweets_scene_snapshot(&view->scene_tree->node,
+					view->scene_tree->node.parent);
+		}
 		if (view->close_snapshot != NULL) {
+			wlr_scene_node_set_enabled(
+				&view->close_snapshot->node, true);
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
 			sweets_trace_reveal(
 				"view=%p close-snapshot", (void *)view);
-			if (view->close_snapshot_timer == NULL) {
-				view->close_snapshot_timer =
-					wl_event_loop_add_timer(
-						view->compositor->event_loop,
-						handle_close_snapshot_timeout,
-						view);
-			}
-			if (view->close_snapshot_timer == NULL) {
-				wlr_log(WLR_ERROR, "failed to create close "
-						   "snapshot timer");
-				clear_close_snapshot(view, true);
-			} else {
-				wl_event_source_timer_update(
-					view->close_snapshot_timer,
-					SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS);
-			}
+			arm_view_snapshot_timer(
+				view, SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS);
 		}
 	}
 	view->close_requested = true;
@@ -178,6 +202,7 @@ void sweets_close_snapshot_detach(
 	snapshot->workspace = workspace;
 	snapshot->tree = view->close_snapshot;
 	view->close_snapshot = NULL;
+	wlr_scene_node_set_enabled(&snapshot->tree->node, true);
 	wl_list_insert(&view->compositor->close_snapshots, &snapshot->link);
 
 	snapshot->timer = wl_event_loop_add_timer(view->compositor->event_loop,
@@ -196,7 +221,9 @@ void sweets_close_snapshot_detach(
 
 void sweets_view_snapshot_vacated_slot(
 	struct sweets_view *view, struct sweets_workspace *workspace) {
-	if (view == NULL || !view->revealed || view->close_snapshot != NULL) {
+	if (view == NULL || workspace == NULL || !view->revealed ||
+		!view->scene_tree->node.enabled ||
+		view->close_snapshot != NULL) {
 		return;
 	}
 
