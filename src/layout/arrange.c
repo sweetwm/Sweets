@@ -169,6 +169,10 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 
 static struct sweets_workspace *active_layout_target(
 	struct sweets_compositor *compositor) {
+	struct sweets_view *focused = sweets_view_focused(compositor);
+	if (focused != NULL && sweets_special_workspace_contains(focused)) {
+		return focused->workspace;
+	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	return output != NULL ? sweets_output_active_workspace(output) : NULL;
 }
@@ -179,8 +183,6 @@ void sweets_layout_set_kind(
 	if (ws == NULL || ws->layout == kind) {
 		return;
 	}
-	// The transaction holds the old frame and occlusion skips mid-relayout
-	// views, so the swap lands without flashing the hidden/resized slots
 	ws->layout = kind;
 	sweets_layout_arrange(compositor);
 	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_LAYOUT);
