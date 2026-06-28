@@ -1,9 +1,6 @@
 #ifndef SWEETS_LAYOUT_H
 #define SWEETS_LAYOUT_H
 
-#include <stdint.h>
-#include <wlr/util/box.h>
-
 #include "layout/registry.h"
 
 struct sweets_compositor;
@@ -26,34 +23,6 @@ void sweets_layout_commit_geometry(
 
 void sweets_layout_stage_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);
-
-double sweets_layout_master_percent(struct sweets_view *view);
-
-struct sweets_view *sweets_layout_stack_neighbor(
-	struct sweets_view *view, uint32_t edges);
-
-void sweets_layout_resize_split(
-	struct sweets_view *view, uint32_t edges, double start_percent, int dx);
-
-void sweets_layout_resize_stack(struct sweets_view *view, uint32_t edges,
-	double start_self, double start_other, int dy);
-
-void sweets_layout_drop_view(struct sweets_view *view, double x, double y,
-	double origin_x, double origin_y);
-
-void sweets_layout_rehome_floating(
-	struct sweets_view *view, double x, double y);
-
-void sweets_layout_center_floating(
-	struct sweets_view *view, struct sweets_output *output);
-
-void sweets_layout_center_floating_on(struct sweets_view *view,
-	struct sweets_output *output, struct wlr_box anchor);
-
-void sweets_layout_apply_floating_rule_size(
-	struct sweets_view *view, double w, double h);
-
-void sweets_view_toggle_floating(struct sweets_view *view);
 
 void sweets_layout_set_kind(
 	struct sweets_compositor *compositor, enum sweets_layout_kind kind);

@@ -8,6 +8,7 @@
 #include "config/reload.h"
 #include "input/input.h"
 #include "input/keybindings.h"
+#include "layout/floating.h"
 #include "layout/keyboard_resize.h"
 #include "layout/layout.h"
 #include "notify/config_error.h"

@@ -7,7 +7,7 @@
 #include <wlr/xwayland.h>
 
 #include "compositor/compositor.h"
-#include "layout/layout.h"
+#include "layout/floating.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/view/display_mode.h"

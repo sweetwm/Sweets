@@ -13,6 +13,7 @@
 #include "input/ime.h"
 #include "input/input.h"
 #include "ipc/event.h"
+#include "layout/floating.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "session/lock.h"

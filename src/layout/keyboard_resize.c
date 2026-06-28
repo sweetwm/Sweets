@@ -8,6 +8,7 @@
 #include "input/input.h"
 #include "layout/layout.h"
 #include "layout/resize.h"
+#include "layout/tile_resize.h"
 #include "output/output.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
