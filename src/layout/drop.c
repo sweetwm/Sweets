@@ -48,6 +48,21 @@ static bool drop_past(
 	return pos > boundary;
 }
 
+// Mirror of drop_past toward the low-coordinate side
+static bool drop_before(
+	double pos, double origin, double start, double length, float ratio) {
+	bool from_high = origin > start + length / 2.0;
+	double boundary = from_high ? start + (1.0 - (double)ratio) * length
+				    : start + (double)ratio * length;
+	return pos < boundary;
+}
+
+static bool drop_toward_stack(double pos, double origin, double start,
+	double length, float ratio, bool stack_high) {
+	return stack_high ? drop_past(pos, origin, start, length, ratio)
+			  : drop_before(pos, origin, start, length, ratio);
+}
+
 static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 	double origin_x, double origin_y, struct sweets_view *dragged,
 	float ratio) {
@@ -70,22 +85,40 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 		return 0; // empty target: the drop becomes the only window
 	}
 
-	// TODO: drop hit-testing assumes left master; make orientation-aware
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(
+		ws->master_position, &horizontal, &master_low);
+
 	struct wlr_box area = output->usable_area;
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(config, (size_t)count);
-	int master_w = sweets_layout_master_extent(
-		config, area.width, count, sweets_workspace_master_percent(ws));
-	double master_x = area.x + gaps.outer;
-	double divider = master_x + master_w; // master/stack column boundary
+	int primary_usable = horizontal ? area.width : area.height;
+	int master_ext = sweets_layout_master_extent(config, primary_usable,
+		count, sweets_workspace_master_percent(ws));
+	int stack_ext =
+		primary_usable - 2 * gaps.outer - gaps.inner - master_ext;
 
-	if (x < divider) {
-		// Master column: keep master or push onto the stack top
-		return drop_past(x, origin_x, master_x, master_w, ratio) ? 1
-									 : 0;
+	double drop_p = horizontal ? x : y;
+	double drop_c = horizontal ? y : x;
+	double origin_p = horizontal ? origin_x : origin_y;
+	double origin_c = horizontal ? origin_y : origin_x;
+
+	double p0 = (horizontal ? area.x : area.y) + gaps.outer;
+	double master_lo = master_low ? p0 : p0 + stack_ext + gaps.inner;
+	double divider = master_low ? master_lo + master_ext : p0 + stack_ext;
+
+	bool drop_in_master = master_low ? drop_p < divider : drop_p > divider;
+	if (drop_in_master) {
+		// Keep master, or displace it onto the top of the stack
+		return drop_toward_stack(drop_p, origin_p, master_lo,
+			       master_ext, ratio, master_low)
+			       ? 1
+			       : 0;
 	}
 
-	bool from_stack = origin_x >= divider;
+	bool from_stack =
+		master_low ? origin_p >= divider : origin_p <= divider;
 	int past = 0;
 	bool first = true;
 	wl_list_for_each (view, &ws->views, link) {
@@ -97,9 +130,11 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 			continue;
 		}
 		struct wlr_box box = tiled_view_box(view);
-		bool below = from_stack ? drop_past(y, origin_y, box.y,
-						  box.height, ratio)
-					: y > box.y + box.height / 2.0;
+		double box_c = horizontal ? box.y : box.x;
+		double box_c_len = horizontal ? box.height : box.width;
+		bool below = from_stack ? drop_past(drop_c, origin_c, box_c,
+						  box_c_len, ratio)
+					: drop_c > box_c + box_c_len / 2.0;
 		if (below) {
 			past++;
 		}
