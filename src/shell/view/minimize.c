@@ -68,12 +68,8 @@ static void restore(
 	sweets_foreign_toplevel_update_state(view);
 
 	if (tiled) {
-		// Stay unrevealed; the layout transaction reveals this window
-		// and its resized siblings together in one frame
 		sweets_layout_arrange(compositor);
 	} else {
-		// Floating/maximized/fullscreen do not free a tiled slot;
-		// reveal directly
 		view->revealed = true;
 		wlr_scene_node_set_enabled(&view->scene_tree->node, visible);
 		sweets_layout_arrange(compositor);
@@ -98,13 +94,8 @@ void sweets_view_set_minimized(struct sweets_view *view, bool minimized) {
 	sweets_ipc_emit(view->compositor, SWEETS_IPC_EVENT_VIEW);
 }
 
-bool sweets_view_restore_last_minimized(struct sweets_compositor *compositor) {
-	struct sweets_output *output = sweets_output_current(compositor);
-	if (output == NULL) {
-		return false;
-	}
-	struct sweets_workspace *workspace =
-		&output->workspaces[output->active_workspace];
+static struct sweets_view *last_minimized_in(
+	struct sweets_workspace *workspace) {
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
@@ -115,6 +106,25 @@ bool sweets_view_restore_last_minimized(struct sweets_compositor *compositor) {
 			best = view;
 		}
 	}
+	return best;
+}
+
+bool sweets_view_restore_last_minimized(struct sweets_compositor *compositor) {
+	struct sweets_workspace *workspace = NULL;
+	if (sweets_special_workspace_visible(compositor)) {
+		workspace = sweets_special_workspace(compositor);
+	} else {
+		struct sweets_output *output =
+			sweets_output_current(compositor);
+		if (output != NULL) {
+			workspace =
+				&output->workspaces[output->active_workspace];
+		}
+	}
+	if (workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *best = last_minimized_in(workspace);
 	if (best == NULL) {
 		return false;
 	}
