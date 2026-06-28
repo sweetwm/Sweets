@@ -51,6 +51,14 @@ struct sweets_seat {
 	struct sweets_grab grab; // active interactive move/resize, if any
 
 	struct {
+		bool active;
+		struct wlr_scene_tree *icons; // drag icon surfaces, topmost
+		struct wl_listener request_start;
+		struct wl_listener start;
+		struct wl_listener destroy; // on wlr_drag, only while active
+	} drag;
+
+	struct {
 		uint32_t modifiers[SWEETS_MAX_KEY_SEQUENCE_STEPS];
 		xkb_keysym_t keysyms[SWEETS_MAX_KEY_SEQUENCE_STEPS];
 		size_t length;
@@ -70,6 +78,10 @@ struct sweets_seat {
 	struct wl_listener request_set_selection;
 	struct wl_listener request_set_primary_selection;
 };
+
+void sweets_drag_init(struct sweets_seat *seat);
+void sweets_drag_finish(struct sweets_seat *seat);
+void sweets_drag_icons_move(struct sweets_seat *seat, double x, double y);
 
 struct sweets_keyboard {
 	struct wl_list link; // sweets_seat.keyboards

@@ -82,6 +82,7 @@ static void handle_motion(struct wl_listener *listener, void *data) {
 
 	double lx, ly;
 	touch_coords(touch->seat, event->touch, event->x, event->y, &lx, &ly);
+	sweets_drag_icons_move(touch->seat, lx, ly);
 	wlr_seat_touch_notify_motion(touch->seat->wlr_seat, event->time_msec,
 		event->touch_id, lx - point->offset_x, ly - point->offset_y);
 }

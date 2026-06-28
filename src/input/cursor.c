@@ -161,8 +161,11 @@ static void process_cursor_motion(
 		surface = NULL;
 	}
 	if (surface == NULL) {
-		wlr_cursor_set_xcursor(
-			seat->cursor, seat->xcursor_manager, "default");
+		// During a drag the icon owns the cursor, don't reset it
+		if (!seat->drag.active) {
+			wlr_cursor_set_xcursor(
+				seat->cursor, seat->xcursor_manager, "default");
+		}
 		wlr_seat_pointer_clear_focus(seat->wlr_seat);
 		sweets_pointer_constraints_update_focus(seat);
 		return;
@@ -170,7 +173,8 @@ static void process_cursor_motion(
 	wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
 	sweets_pointer_constraints_update_focus(seat);
 	wlr_seat_pointer_notify_motion(seat->wlr_seat, time, sx, sy);
-	if (focus_hovered_view) {
+	// Keyboard focus must not change mid-drag (focus enter is suppressed)
+	if (focus_hovered_view && !seat->drag.active) {
 		focus_follows_mouse(seat, view);
 	}
 }
@@ -191,6 +195,7 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	}
 	wlr_cursor_move(seat->cursor, &event->pointer->base, dx, dy);
 	sweets_output_activate_at_cursor(seat->compositor);
+	sweets_drag_icons_move(seat, seat->cursor->x, seat->cursor->y);
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
@@ -214,6 +219,7 @@ static void cursor_handle_motion_absolute(
 	}
 	wlr_cursor_warp_closest(seat->cursor, &event->pointer->base, lx, ly);
 	sweets_output_activate_at_cursor(seat->compositor);
+	sweets_drag_icons_move(seat, seat->cursor->x, seat->cursor->y);
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}

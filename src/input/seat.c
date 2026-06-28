@@ -242,6 +242,8 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	wl_signal_add(&seat->wlr_seat->events.request_set_primary_selection,
 		&seat->request_set_primary_selection);
 
+	sweets_drag_init(seat);
+
 	sweets_seat_update_capabilities(seat);
 	return seat;
 }
@@ -284,6 +286,7 @@ void sweets_seat_destroy(struct sweets_seat *seat) {
 	wl_list_remove(&seat->request_set_selection.link);
 	wl_list_remove(&seat->request_set_primary_selection.link);
 
+	sweets_drag_finish(seat);
 	sweets_gestures_finish(seat);
 	sweets_cursor_finish(seat);
 	sweets_keybindings_finish(seat);

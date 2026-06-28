@@ -119,6 +119,7 @@ executable(
 		'src/output/tearing.c',
 		'src/input/seat.c',
 		'src/input/cursor.c',
+		'src/input/drag.c',
 		'src/input/gestures.c',
 		'src/input/grab.c',
 		'src/input/ime.c',
