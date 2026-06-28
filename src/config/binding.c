@@ -205,6 +205,12 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "resize_shrink_vertical") == 0) {
 		return SWEETS_ACTION_RESIZE_SHRINK_VERTICAL;
 	}
+	if (strcasecmp(name, "layout") == 0) {
+		return SWEETS_ACTION_LAYOUT_SET;
+	}
+	if (strcasecmp(name, "cycle_layout") == 0) {
+		return SWEETS_ACTION_LAYOUT_CYCLE;
+	}
 	return SWEETS_ACTION_NONE;
 }
 

@@ -158,6 +158,9 @@ executable(
 		'src/shell/layer_shell.c',
 		'src/shell/xdg/decoration.c',
 		'src/layout/arrange.c',
+		'src/layout/registry.c',
+		'src/layout/tile.c',
+		'src/layout/monocle.c',
 		'src/layout/occlusion.c',
 		'src/layout/layout.c',
 		'src/layout/keyboard_resize.c',
@@ -321,6 +324,7 @@ test_config = executable(
 		'src/config/workspace.c',
 		'src/config/binding.c',
 		'src/config/rules.c',
+		'src/layout/registry.c',
 	),
 	include_directories: sweets_src_inc,
 	dependencies: [wlroots, xkbcommon, lua],
@@ -344,6 +348,7 @@ test_config_validation = executable(
 		'src/config/workspace.c',
 		'src/config/binding.c',
 		'src/config/rules.c',
+		'src/layout/registry.c',
 	),
 	include_directories: sweets_src_inc,
 	dependencies: [wlroots, xkbcommon, lua],
@@ -360,6 +365,17 @@ test_gaps = executable(
 	include_directories: sweets_src_inc,
 )
 test('gaps', test_gaps)
+
+# registry.c is naming/order only, self-contained (no compositor state)
+test_layout_registry = executable(
+	'test_layout_registry',
+	files(
+		'tests/layout_registry_test.c',
+		'src/layout/registry.c',
+	),
+	include_directories: sweets_src_inc,
+)
+test('layout_registry', test_layout_registry)
 
 test_log_session = executable(
 	'test_log_session',

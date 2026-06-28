@@ -13,6 +13,7 @@
 #include "scene/border.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -228,7 +229,7 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != ws) {
+	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_TILE) {
 		return;
 	}
 
@@ -276,7 +277,7 @@ struct sweets_view *sweets_layout_stack_neighbor(
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != ws) {
+	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_TILE) {
 		return NULL;
 	}
 
@@ -537,6 +538,7 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
+	bool to_floating = !view->floating;
 
 	// Remember the floating geometry before leaving
 	if (view->floating) {
@@ -547,7 +549,7 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 		view->saved_h = geo.height;
 	}
 
-	if (!view->floating) {
+	if (to_floating) {
 		sweets_view_snapshot_vacated_slot(view, view->workspace);
 	}
 
@@ -579,6 +581,9 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	}
 
 	sweets_layout_arrange(compositor);
+	if (to_floating) {
+		sweets_txn_forget_view(view);
+	}
 
 	sweets_close_snapshots_maybe_finish(compositor, view->workspace);
 }

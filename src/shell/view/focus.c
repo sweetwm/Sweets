@@ -7,6 +7,7 @@
 #include "diagnostics/trace.h"
 #include "input/ime.h"
 #include "input/input.h"
+#include "layout/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/lock.h"
@@ -16,9 +17,6 @@
 #include "shell/view/view.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
-
-// Finding views and giving them keyboard focus; the view lifecycle and its
-// wlroots event listeners live in view.c
 
 void sweets_view_focus(struct sweets_view *view) {
 	if (view == NULL) {
@@ -96,18 +94,21 @@ void sweets_view_focus(struct sweets_view *view) {
 			&keyboard->modifiers);
 	}
 	sweets_ime_set_focus(compositor->seat, surface);
+
+	if (view->workspace != NULL &&
+		view->workspace->layout == SWEETS_LAYOUT_MONOCLE) {
+		sweets_layout_apply_occlusion(view->workspace);
+	}
 }
 
 void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 	if (view == NULL || view->urgent == urgent) {
 		return;
 	}
-	// The focused window already has the user's attention
 	if (urgent && sweets_view_focused(view->compositor) == view) {
 		return;
 	}
 	view->urgent = urgent;
-	// Recolor only matters while the (unfocused) border is visible
 	if (view->revealed) {
 		sweets_border_set_focused(view, false);
 	}

@@ -34,6 +34,9 @@ int main(void) {
 	assert(load_source("sweets.layout({ reorder_ratio = 1.5 })\n") == NULL);
 	assert(load_source("sweets.layout({ reorder_ratio = 'half' })\n") ==
 		NULL);
+	assert(load_source("sweets.layout({ default = 'spiral' })\n") == NULL);
+	assert(load_source("sweets.bind('MOD+m', 'layout', 'spiral')\n") ==
+		NULL);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);

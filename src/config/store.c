@@ -43,6 +43,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->smart_gaps = false;
 	config->master_percent = SWEETS_DEFAULT_MASTER;
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
+	config->default_layout = SWEETS_LAYOUT_TILE;
 	config->border_width = SWEETS_DEFAULT_BORDER;
 	memcpy(config->border_focused, default_border_focused,
 		sizeof(config->border_focused));

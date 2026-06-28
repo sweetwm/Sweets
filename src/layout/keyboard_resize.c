@@ -76,7 +76,7 @@ bool sweets_layout_resize_focused(
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != active) {
+	if (view->workspace != active || active->layout != SWEETS_LAYOUT_TILE) {
 		return false;
 	}
 

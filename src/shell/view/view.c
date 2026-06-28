@@ -123,9 +123,12 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		sweets_view_assign_workspace_on(
 			compositor, view, output, workspace);
 	}
-	sweets_layout_arrange(compositor);
-	if (rule.has_floating && rule.floating != view->floating) {
+	bool toggle_floating =
+		rule.has_floating && rule.floating != view->floating;
+	if (toggle_floating) {
 		sweets_view_toggle_floating(view);
+	} else {
+		sweets_layout_arrange(compositor);
 	}
 	// Custom open size applies to floating windows only
 	if (rule.has_size && view->floating && view->workspace != NULL) {
