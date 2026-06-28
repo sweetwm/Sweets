@@ -6,6 +6,7 @@
 #include "diagnostics/trace.h"
 #include "input/grab.h"
 #include "input/input.h"
+#include "ipc/event.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
@@ -105,6 +106,7 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 	} else {
 		switch_per_monitor(compositor, output, index);
 	}
+	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_WORKSPACE);
 }
 
 // Output that should host workspace `index` when a window is moved onto it

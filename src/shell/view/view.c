@@ -12,6 +12,7 @@
 #include "input/grab.h"
 #include "input/ime.h"
 #include "input/input.h"
+#include "ipc/event.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "session/lock.h"
@@ -179,6 +180,8 @@ void sweets_view_map_common(struct sweets_view *view) {
 	wlr_log(WLR_INFO, "view mapped: %s", app_id ? app_id : "(no app-id)");
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
+
+	sweets_ipc_emit(view->compositor, SWEETS_IPC_EVENT_VIEW);
 }
 
 void sweets_view_unmap_common(struct sweets_view *view) {
@@ -227,4 +230,6 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	sweets_layout_arrange(compositor);
 	sweets_special_workspace_view_unmapped(compositor, workspace);
 	sweets_close_snapshots_maybe_finish(compositor, workspace);
+
+	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_VIEW);
 }

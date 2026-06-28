@@ -7,6 +7,7 @@
 #include "diagnostics/trace.h"
 #include "input/ime.h"
 #include "input/input.h"
+#include "ipc/event.h"
 #include "layout/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
@@ -99,6 +100,8 @@ void sweets_view_focus(struct sweets_view *view) {
 		view->workspace->layout == SWEETS_LAYOUT_MONOCLE) {
 		sweets_layout_apply_occlusion(view->workspace);
 	}
+
+	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_FOCUS);
 }
 
 void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {

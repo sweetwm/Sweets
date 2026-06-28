@@ -196,6 +196,8 @@ executable(
 		'src/config/binding.c',
 		'src/config/rules.c',
 		'src/ipc/ipc.c',
+		'src/ipc/event.c',
+		'src/ipc/event_parse.c',
 		'src/ipc/command.c',
 		'src/ipc/input_command.c',
 		'src/ipc/input_match.c',
@@ -376,6 +378,16 @@ test_layout_registry = executable(
 	include_directories: sweets_src_inc,
 )
 test('layout_registry', test_layout_registry)
+
+test_ipc_event = executable(
+	'test_ipc_event',
+	files(
+		'tests/ipc_event_test.c',
+		'src/ipc/event_parse.c',
+	),
+	include_directories: sweets_src_inc,
+)
+test('ipc_event', test_ipc_event)
 
 test_log_session = executable(
 	'test_log_session',

@@ -368,6 +368,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	wl_display_destroy_clients(compositor->wl_display);
 
 	sweets_ipc_destroy(compositor->ipc);
+	compositor->ipc = NULL;
 	sweets_config_watch_stop(compositor);
 	sweets_idle_destroy(compositor->idle);
 	sweets_pointer_constraints_finish(compositor);

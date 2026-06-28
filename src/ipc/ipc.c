@@ -8,6 +8,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
+#include "ipc/event.h"
 #include "ipc/ipc.h"
 #include "ipc/socket_path.h"
 
@@ -63,6 +64,26 @@ static int handle_client(int fd, uint32_t mask, void *data) {
 	}
 	request[n] = '\0';
 
+	uint32_t event_mask = 0;
+	int sub = sweets_ipc_event_parse_subscribe(request, &event_mask);
+	if (sub != 0) {
+		if (sub < 0) {
+			const char *err = "ERR subscribe requires known events "
+					  "(focus view workspace layout all)\n";
+			send_all(fd, err, strlen(err));
+			client_destroy(client);
+			return 0;
+		}
+		send_all(fd, "OK\n", strlen("OK\n"));
+		struct sweets_ipc *ipc = client->ipc;
+		wl_event_source_remove(client->source);
+		free(client);
+		if (!sweets_ipc_subscribe(ipc, fd, event_mask)) {
+			close(fd);
+		}
+		return 0;
+	}
+
 	char *response = sweets_ipc_dispatch(client->ipc->compositor, request);
 	if (response != NULL) {
 		send_all(fd, response, strlen(response));
@@ -105,6 +126,7 @@ struct sweets_ipc *sweets_ipc_create(struct sweets_compositor *compositor) {
 	}
 	ipc->compositor = compositor;
 	ipc->fd = -1;
+	wl_list_init(&ipc->subscribers);
 
 	if (!sweets_ipc_socket_path(
 		    ipc->path, sizeof(ipc->path), compositor->socket)) {
@@ -168,6 +190,7 @@ void sweets_ipc_destroy(struct sweets_ipc *ipc) {
 	if (ipc == NULL) {
 		return;
 	}
+	sweets_ipc_subscribers_destroy(ipc);
 	if (ipc->source != NULL) {
 		wl_event_source_remove(ipc->source);
 	}

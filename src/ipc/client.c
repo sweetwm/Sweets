@@ -32,7 +32,8 @@ int main(int argc, char *argv[]) {
 			"outputs | output DP-1 | "
 			"output DP-1 scale 1.5 | output all power off | "
 			"inputs | input ELAN | input ELAN accel_speed -0.25 | "
-			"views | workspace 2\n",
+			"views | workspace 2 | "
+			"subscribe focus view workspace layout\n",
 			argv[0], argv[0]);
 		return 2;
 	}
@@ -99,9 +100,9 @@ int main(int argc, char *argv[]) {
 			first = false;
 		}
 		fwrite(response, 1, (size_t)n, stdout);
+		fflush(stdout);
 	}
 	close(fd);
 
-	// Exit non-zero when the compositor reported an error
 	return is_error ? 1 : 0;
 }

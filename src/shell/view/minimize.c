@@ -5,6 +5,7 @@
 #include "input/grab.h"
 #include "input/ime.h"
 #include "input/input.h"
+#include "ipc/event.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "session/lock.h"
@@ -94,6 +95,7 @@ void sweets_view_set_minimized(struct sweets_view *view, bool minimized) {
 	} else {
 		restore(view->compositor, view);
 	}
+	sweets_ipc_emit(view->compositor, SWEETS_IPC_EVENT_VIEW);
 }
 
 bool sweets_view_restore_last_minimized(struct sweets_compositor *compositor) {

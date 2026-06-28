@@ -7,6 +7,7 @@
 #include "config/config.h"
 #include "input/grab.h"
 #include "input/input.h"
+#include "ipc/event.h"
 #include "layout/arrange_internal.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
@@ -182,6 +183,7 @@ void sweets_layout_set_kind(
 	// views, so the swap lands without flashing the hidden/resized slots
 	ws->layout = kind;
 	sweets_layout_arrange(compositor);
+	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_LAYOUT);
 }
 
 void sweets_layout_cycle_kind(struct sweets_compositor *compositor) {

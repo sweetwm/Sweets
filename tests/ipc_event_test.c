@@ -1,0 +1,65 @@
+#include <assert.h>
+
+#include "ipc/event_internal.h"
+
+static void test_single_event(void) {
+	uint32_t mask = 0;
+	assert(sweets_ipc_event_parse_subscribe("subscribe focus", &mask) == 1);
+	assert(mask == SWEETS_IPC_EVENT_FOCUS);
+}
+
+static void test_multiple_events(void) {
+	uint32_t mask = 0;
+	assert(sweets_ipc_event_parse_subscribe(
+		       "subscribe view workspace layout", &mask) == 1);
+	assert(mask == (SWEETS_IPC_EVENT_VIEW | SWEETS_IPC_EVENT_WORKSPACE |
+			       SWEETS_IPC_EVENT_LAYOUT));
+}
+
+static void test_all_expands(void) {
+	uint32_t mask = 0;
+	assert(sweets_ipc_event_parse_subscribe("subscribe all", &mask) == 1);
+	assert(mask == sweets_ipc_event_all);
+}
+
+static void test_trailing_newline_and_tabs(void) {
+	uint32_t mask = 0;
+	assert(sweets_ipc_event_parse_subscribe(
+		       "subscribe\tfocus\tview\n", &mask) == 1);
+	assert(mask == (SWEETS_IPC_EVENT_FOCUS | SWEETS_IPC_EVENT_VIEW));
+}
+
+static void test_not_a_subscribe(void) {
+	uint32_t mask = 0xABCD;
+	// A non-subscribe line is not our concern
+	assert(sweets_ipc_event_parse_subscribe("views", &mask) == 0);
+	assert(sweets_ipc_event_parse_subscribe("", &mask) == 0);
+	assert(mask == 0xABCD);
+}
+
+static void test_rejects_bad_subscribe(void) {
+	uint32_t mask = 0;
+	// Unknown event name rejects the whole request
+	assert(sweets_ipc_event_parse_subscribe("subscribe bogus", &mask) ==
+		-1);
+	assert(sweets_ipc_event_parse_subscribe(
+		       "subscribe focus bogus", &mask) == -1);
+	// subscribe with no events is rejected
+	assert(sweets_ipc_event_parse_subscribe("subscribe", &mask) == -1);
+}
+
+static void test_labels_round_trip(void) {
+	assert(sweets_ipc_event_label(SWEETS_IPC_EVENT_FOCUS)[0] == 'f');
+	assert(sweets_ipc_event_label(SWEETS_IPC_EVENT_WORKSPACE)[0] == 'w');
+}
+
+int main(void) {
+	test_single_event();
+	test_multiple_events();
+	test_all_expands();
+	test_trailing_newline_and_tabs();
+	test_not_a_subscribe();
+	test_rejects_bad_subscribe();
+	test_labels_round_trip();
+	return 0;
+}
