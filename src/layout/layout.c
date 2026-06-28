@@ -83,10 +83,11 @@ static int drop_target_index(struct sweets_workspace *ws, double x, double y,
 		return 0; // empty target: the drop becomes the only window
 	}
 
+	// TODO: drop hit-testing assumes left master; make orientation-aware
 	struct wlr_box area = output->usable_area;
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(config, (size_t)count);
-	int master_w = sweets_layout_master_width(
+	int master_w = sweets_layout_master_extent(
 		config, area.width, count, sweets_workspace_master_percent(ws));
 	double master_x = area.x + gaps.outer;
 	double divider = master_x + master_w; // master/stack column boundary
@@ -219,6 +220,7 @@ double sweets_layout_master_percent(struct sweets_view *view) {
 	return sweets_workspace_master_percent(view->workspace);
 }
 
+// TODO: pointer split drag assumes left master; make orientation-aware
 void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 	double start_percent, int dx) {
 	if (view->floating || view->workspace == NULL) {

@@ -10,6 +10,14 @@ enum sweets_layout_kind {
 	SWEETS_LAYOUT_MONOCLE,
 };
 
+// Where the master area sits; the stack fills the rest
+enum sweets_master_position {
+	SWEETS_MASTER_LEFT,
+	SWEETS_MASTER_RIGHT,
+	SWEETS_MASTER_TOP,
+	SWEETS_MASTER_BOTTOM,
+};
+
 typedef void (*sweets_layout_arrange_fn)(struct sweets_arrange_ctx *ctx);
 
 sweets_layout_arrange_fn sweets_layout_get_arrange(
@@ -21,5 +29,16 @@ bool sweets_layout_kind_from_name(
 	const char *name, enum sweets_layout_kind *out);
 
 enum sweets_layout_kind sweets_layout_kind_next(enum sweets_layout_kind kind);
+
+const char *sweets_master_position_name(enum sweets_master_position pos);
+
+bool sweets_master_position_from_name(
+	const char *name, enum sweets_master_position *out);
+
+enum sweets_master_position sweets_master_position_next(
+	enum sweets_master_position pos);
+
+void sweets_master_position_axes(enum sweets_master_position pos,
+	bool *horizontal_split, bool *master_low);
 
 #endif

@@ -98,10 +98,14 @@ void sweets_ipc_query_workspaces(
 			if (count == 0 && i != output->active_workspace) {
 				continue;
 			}
-			fprintf(out, "workspace %s %d windows=%d layout=%s%s\n",
+			fprintf(out,
+				"workspace %s %d windows=%d layout=%s "
+				"master=%s%s\n",
 				output->wlr_output->name, i + 1, count,
 				sweets_layout_kind_name(
 					output->workspaces[i].layout),
+				sweets_master_position_name(
+					output->workspaces[i].master_position),
 				i == output->active_workspace ? " active" : "");
 		}
 	}

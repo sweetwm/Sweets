@@ -28,7 +28,8 @@ static int tiled_view_count(
 	return count;
 }
 
-static bool resize_horizontal(struct sweets_view *view, bool grow) {
+// Resize the master/stack split (master grows by master_percent)
+static bool resize_master(struct sweets_view *view, bool grow) {
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *workspace =
 		view->workspace->special
@@ -49,7 +50,7 @@ static bool resize_horizontal(struct sweets_view *view, bool grow) {
 	return true;
 }
 
-static bool resize_vertical(struct sweets_view *view, bool grow) {
+static bool resize_stack(struct sweets_view *view, bool grow) {
 	struct sweets_view *neighbor =
 		sweets_layout_stack_neighbor(view, WLR_EDGE_TOP);
 	if (neighbor == NULL) {
@@ -80,8 +81,15 @@ bool sweets_layout_resize_focused(
 		return false;
 	}
 
-	bool changed = vertical ? resize_vertical(view, grow)
-				: resize_horizontal(view, grow);
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(
+		active->master_position, &horizontal, &master_low);
+	bool split_vertical = !horizontal;
+	bool target_master = vertical == split_vertical;
+
+	bool changed = target_master ? resize_master(view, grow)
+				     : resize_stack(view, grow);
 	if (changed) {
 		sweets_layout_arrange(compositor);
 	}

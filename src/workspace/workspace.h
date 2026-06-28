@@ -24,6 +24,7 @@ struct sweets_workspace {
 	bool visible;
 	double master_percent;
 	enum sweets_layout_kind layout;
+	enum sweets_master_position master_position;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
 	// Pointer position to restore on return, relative to the focused view

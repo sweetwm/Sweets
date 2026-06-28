@@ -112,6 +112,8 @@ void sweets_workspace_init(struct sweets_output *output) {
 		output->workspaces[i].master_percent = output->master_percent;
 		output->workspaces[i].layout =
 			output->compositor->config->default_layout;
+		output->workspaces[i].master_position =
+			output->compositor->config->default_master_position;
 		output->workspaces[i].normal_tree = NULL;
 		output->workspaces[i].float_tree = NULL;
 		output->workspaces[i].cursor_saved = false;

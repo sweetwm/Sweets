@@ -105,14 +105,14 @@ void sweets_arrange_apply_geometry(struct sweets_compositor *compositor,
 	sweets_txn_stage(view, geo.x, geo.y, content_w, content_h);
 }
 
-int sweets_layout_master_width(const struct sweets_config *config,
-	int usable_width, int tiled_count, double master_percent) {
+int sweets_layout_master_extent(const struct sweets_config *config,
+	int usable_span, int tiled_count, double master_percent) {
 	struct sweets_resolved_gaps gaps =
 		sweets_gaps_resolve(config, (size_t)tiled_count);
 	if (tiled_count <= 1) {
-		return usable_width - 2 * gaps.outer;
+		return usable_span - 2 * gaps.outer;
 	}
-	return (int)((usable_width - 2 * gaps.outer - gaps.inner) *
+	return (int)((usable_span - 2 * gaps.outer - gaps.inner) *
 		     master_percent / 100.0);
 }
 
@@ -192,6 +192,28 @@ void sweets_layout_cycle_kind(struct sweets_compositor *compositor) {
 		return;
 	}
 	sweets_layout_set_kind(compositor, sweets_layout_kind_next(ws->layout));
+}
+
+void sweets_layout_set_master_position(struct sweets_compositor *compositor,
+	enum sweets_master_position position) {
+	struct sweets_workspace *ws = active_layout_target(compositor);
+	if (ws == NULL || ws->master_position == position) {
+		return;
+	}
+	// Same anti-flash guarantee as a layout swap: the transaction holds the
+	// old frame and occlusion skips mid-relayout views
+	ws->master_position = position;
+	sweets_layout_arrange(compositor);
+	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_LAYOUT);
+}
+
+void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {
+	struct sweets_workspace *ws = active_layout_target(compositor);
+	if (ws == NULL) {
+		return;
+	}
+	sweets_layout_set_master_position(
+		compositor, sweets_master_position_next(ws->master_position));
 }
 
 // Fullscreen and maximized views bypass tiling and cover their box

@@ -49,6 +49,8 @@ enum sweets_action {
 	SWEETS_ACTION_RESIZE_SHRINK_VERTICAL,
 	SWEETS_ACTION_LAYOUT_SET,
 	SWEETS_ACTION_LAYOUT_CYCLE,
+	SWEETS_ACTION_MASTER_POSITION_SET,
+	SWEETS_ACTION_MASTER_POSITION_CYCLE,
 };
 
 struct sweets_key_combo {
@@ -220,6 +222,8 @@ struct sweets_config {
 	float reorder_ratio; // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
+	enum sweets_master_position
+		default_master_position; // master side new workspaces start in
 
 	float background[4];  // RGBA of the empty-desktop background color
 	float special_dim[4]; // RGBA of the special workspace dimmer

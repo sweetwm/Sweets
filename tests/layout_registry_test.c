@@ -35,9 +35,62 @@ static void test_cycle_wraps(void) {
 		SWEETS_LAYOUT_TILE);
 }
 
+static void test_master_position_round_trip(void) {
+	enum sweets_master_position pos;
+	assert(sweets_master_position_from_name("left", &pos));
+	assert(pos == SWEETS_MASTER_LEFT);
+	assert(sweets_master_position_from_name("RIGHT", &pos));
+	assert(pos == SWEETS_MASTER_RIGHT);
+	assert(sweets_master_position_from_name("top", &pos));
+	assert(pos == SWEETS_MASTER_TOP);
+	assert(sweets_master_position_from_name("bottom", &pos));
+	assert(pos == SWEETS_MASTER_BOTTOM);
+
+	assert(strcmp(sweets_master_position_name(SWEETS_MASTER_LEFT),
+		       "left") == 0);
+	assert(strcmp(sweets_master_position_name(SWEETS_MASTER_BOTTOM),
+		       "bottom") == 0);
+
+	pos = SWEETS_MASTER_LEFT;
+	assert(!sweets_master_position_from_name("middle", &pos));
+	assert(!sweets_master_position_from_name(NULL, &pos));
+	assert(pos == SWEETS_MASTER_LEFT);
+}
+
+static void test_master_position_cycle_wraps(void) {
+	assert(sweets_master_position_next(SWEETS_MASTER_LEFT) ==
+		SWEETS_MASTER_RIGHT);
+	assert(sweets_master_position_next(SWEETS_MASTER_RIGHT) ==
+		SWEETS_MASTER_TOP);
+	assert(sweets_master_position_next(SWEETS_MASTER_TOP) ==
+		SWEETS_MASTER_BOTTOM);
+	assert(sweets_master_position_next(SWEETS_MASTER_BOTTOM) ==
+		SWEETS_MASTER_LEFT);
+}
+
+static void test_master_position_axes(void) {
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(
+		SWEETS_MASTER_LEFT, &horizontal, &master_low);
+	assert(horizontal && master_low);
+	sweets_master_position_axes(
+		SWEETS_MASTER_RIGHT, &horizontal, &master_low);
+	assert(horizontal && !master_low);
+	sweets_master_position_axes(
+		SWEETS_MASTER_TOP, &horizontal, &master_low);
+	assert(!horizontal && master_low);
+	sweets_master_position_axes(
+		SWEETS_MASTER_BOTTOM, &horizontal, &master_low);
+	assert(!horizontal && !master_low);
+}
+
 int main(void) {
 	test_name_round_trip();
 	test_unknown_name_rejected();
 	test_cycle_wraps();
+	test_master_position_round_trip();
+	test_master_position_cycle_wraps();
+	test_master_position_axes();
 	return 0;
 }
