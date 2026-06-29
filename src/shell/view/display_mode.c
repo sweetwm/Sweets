@@ -31,24 +31,21 @@ void sweets_view_set_mode(
 			view, mode == SWEETS_VIEW_FULLSCREEN);
 	}
 
-	// Leaving fullscreen/maximize: keep occluding siblings until this
-	// window has shrunk back, so a transparent client does not flash over
-	// them
+	// Leaving fullscreen/maximize
 	if ((old == SWEETS_VIEW_FULLSCREEN || old == SWEETS_VIEW_MAXIMIZED) &&
 		mode == SWEETS_VIEW_NORMAL) {
 		view->vacating_cover = true;
 	}
 
 	view->mode = mode;
-	// A deferred tiled relayout no longer applies, and the cached slot size
-	// is now stale (a floating buffer bypasses the tiler), so force a
-	// resize
+	if (mode != SWEETS_VIEW_NORMAL) {
+		view->mode_by_client = true;
+	}
+
 	view->pending_dirty = false;
 	view->tile_w = 0;
 	view->tile_h = 0;
 
-	// Fullscreen rises above every layer; other modes stay in their normal
-	// or floating tree and just raise above siblings
 	struct wlr_scene_tree *parent =
 		mode == SWEETS_VIEW_FULLSCREEN
 			? compositor->fullscreen_tree
@@ -96,7 +93,6 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {
 		return;
 	}
 	if (fullscreen) {
-		view->fullscreen_by_client = true;
 		sweets_view_set_mode(view, SWEETS_VIEW_FULLSCREEN);
 	} else if (view->mode == SWEETS_VIEW_FULLSCREEN) {
 		sweets_view_set_mode(view, SWEETS_VIEW_NORMAL);
@@ -107,19 +103,22 @@ void sweets_view_toggle_fullscreen(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	if (view->mode != SWEETS_VIEW_FULLSCREEN) {
-		view->fullscreen_by_client = false;
+	bool entering = view->mode != SWEETS_VIEW_FULLSCREEN;
+	sweets_view_set_mode(
+		view, entering ? SWEETS_VIEW_FULLSCREEN : SWEETS_VIEW_NORMAL);
+	if (entering) {
+		view->mode_by_client = false; // user-initiated, may break out
 	}
-	sweets_view_set_mode(view, view->mode == SWEETS_VIEW_FULLSCREEN
-					   ? SWEETS_VIEW_NORMAL
-					   : SWEETS_VIEW_FULLSCREEN);
 }
 
 void sweets_view_toggle_maximize(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	sweets_view_set_mode(view, view->mode == SWEETS_VIEW_MAXIMIZED
-					   ? SWEETS_VIEW_NORMAL
-					   : SWEETS_VIEW_MAXIMIZED);
+	bool entering = view->mode != SWEETS_VIEW_MAXIMIZED;
+	sweets_view_set_mode(
+		view, entering ? SWEETS_VIEW_MAXIMIZED : SWEETS_VIEW_NORMAL);
+	if (entering) {
+		view->mode_by_client = false; // user-initiated, may break out
+	}
 }
