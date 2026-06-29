@@ -9,6 +9,7 @@
 #include "input/grab.h"
 #include "input/input.h"
 #include "layout/drop.h"
+#include "layout/dwindle_resize.h"
 #include "layout/layout.h"
 #include "layout/resize.h"
 #include "layout/tile_resize.h"
@@ -169,6 +170,7 @@ void sweets_grab_begin_resize(
 	seat->grab.start_box = box;
 	seat->grab.edges = edges;
 	seat->grab.start_master = sweets_layout_master_percent(view);
+	seat->grab.start_secondary = sweets_layout_dwindle_secondary(view);
 	seat->grab.start_weight = view->stack_weight;
 	struct sweets_view *neighbor =
 		sweets_layout_stack_neighbor(view, edges);
@@ -213,6 +215,9 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		sweets_layout_resize_stack(view, seat->grab.edges,
 			seat->grab.start_weight, seat->grab.start_weight_other,
 			dx, dy);
+		sweets_layout_resize_dwindle(view, seat->grab.edges,
+			seat->grab.start_master, seat->grab.start_secondary, dx,
+			dy);
 	}
 	return true;
 }

@@ -166,6 +166,7 @@ executable(
 		'src/layout/occlusion.c',
 		'src/layout/drop.c',
 		'src/layout/tile_resize.c',
+		'src/layout/dwindle_resize.c',
 		'src/layout/floating.c',
 		'src/layout/keyboard_resize.c',
 		'src/layout/gaps.c',

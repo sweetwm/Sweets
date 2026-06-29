@@ -46,5 +46,49 @@ int main(void) {
 	assert(sweets_resize_stack_delta(true, 10, 3) == 10);
 	assert(sweets_resize_stack_delta(false, 10, 3) == 3);
 
+	// dwindle divider drags: master via the 1st (vertical) split
+	struct sweets_dwindle_drag d;
+	// master pane right edge follows the cursor: +100px over 1000 span =
+	// +10%
+	d = sweets_resize_dwindle(
+		0, 3, WLR_EDGE_RIGHT, 50.0, 50.0, 100, 0, 1000, 800);
+	assert(d.master && d.master_pct == 60.0 && !d.secondary);
+	// right-column window left edge is the same master divider
+	d = sweets_resize_dwindle(
+		1, 3, WLR_EDGE_LEFT, 50.0, 50.0, -100, 0, 1000, 800);
+	assert(d.master && d.master_pct == 40.0);
+
+	// secondary via the 2nd (horizontal) split; top window bottom edge
+	d = sweets_resize_dwindle(
+		1, 3, WLR_EDGE_BOTTOM, 50.0, 50.0, 0, 80, 1000, 800);
+	assert(d.secondary && d.secondary_pct == 60.0 && !d.master);
+	// a lower window's top edge is that same secondary divider
+	d = sweets_resize_dwindle(
+		2, 4, WLR_EDGE_TOP, 50.0, 50.0, 0, 80, 1000, 800);
+	assert(d.secondary && d.secondary_pct == 60.0);
+
+	// corner drag on the top-right window moves both dividers at once
+	d = sweets_resize_dwindle(1, 3, WLR_EDGE_LEFT | WLR_EDGE_BOTTOM, 50.0,
+		50.0, 100, 80, 1000, 800);
+	assert(d.master && d.master_pct == 60.0);
+	assert(d.secondary && d.secondary_pct == 60.0);
+
+	// clamped to [10, 90]
+	d = sweets_resize_dwindle(
+		0, 3, WLR_EDGE_RIGHT, 50.0, 50.0, 100000, 0, 1000, 800);
+	assert(d.master_pct == 90.0);
+
+	// deeper splits and missing neighbors do not move a ratio
+	d = sweets_resize_dwindle(
+		3, 5, WLR_EDGE_LEFT, 50.0, 50.0, 100, 0, 1000, 800);
+	assert(!d.master &&
+		!d.secondary); // window 3 left edge is a 50/50 split
+	d = sweets_resize_dwindle(
+		1, 2, WLR_EDGE_BOTTOM, 50.0, 50.0, 0, 80, 1000, 800);
+	assert(!d.secondary); // only two windows: no 2nd split exists
+	d = sweets_resize_dwindle(
+		0, 1, WLR_EDGE_RIGHT, 50.0, 50.0, 100, 0, 1000, 800);
+	assert(!d.master); // single window: no divider
+
 	return 0;
 }

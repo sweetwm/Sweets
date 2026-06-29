@@ -85,3 +85,40 @@ int sweets_resize_split_delta(
 int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy) {
 	return stack_horizontal ? dx : dy;
 }
+
+static double clamp_master(double percent) {
+	if (percent < SWEETS_KEYBOARD_MASTER_MIN) {
+		return SWEETS_KEYBOARD_MASTER_MIN;
+	}
+	if (percent > SWEETS_KEYBOARD_MASTER_MAX) {
+		return SWEETS_KEYBOARD_MASTER_MAX;
+	}
+	return percent;
+}
+
+struct sweets_dwindle_drag sweets_resize_dwindle(int idx, int count,
+	uint32_t edges, double start_master, double start_secondary, int dx,
+	int dy, int width_span, int height_span) {
+	struct sweets_dwindle_drag out = {0};
+
+	bool hit_master =
+		count >= 2 &&
+		((idx == 0 && (edges & WLR_EDGE_RIGHT)) ||
+			((idx == 1 || idx == 2) && (edges & WLR_EDGE_LEFT)));
+	bool hit_secondary =
+		count >= 3 &&
+		((idx == 1 && (edges & WLR_EDGE_BOTTOM)) ||
+			((idx == 2 || idx == 3) && (edges & WLR_EDGE_TOP)));
+
+	if (hit_master && width_span > 0) {
+		out.master = true;
+		out.master_pct = clamp_master(
+			start_master + (double)dx * 100.0 / width_span);
+	}
+	if (hit_secondary && height_span > 0) {
+		out.secondary = true;
+		out.secondary_pct = clamp_master(
+			start_secondary + (double)dy * 100.0 / height_span);
+	}
+	return out;
+}

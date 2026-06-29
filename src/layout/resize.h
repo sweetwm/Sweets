@@ -18,4 +18,15 @@ int sweets_resize_split_delta(bool horizontal, bool master_low, int dx, int dy);
 
 int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy);
 
+struct sweets_dwindle_drag {
+	bool master;	      // master (1st split) ratio changed
+	double master_pct;    // new master %, valid iff master
+	bool secondary;	      // secondary (2nd split) ratio changed
+	double secondary_pct; // new secondary %, valid iff secondary
+};
+
+struct sweets_dwindle_drag sweets_resize_dwindle(int idx, int count,
+	uint32_t edges, double start_master, double start_secondary, int dx,
+	int dy, int width_span, int height_span);
+
 #endif
