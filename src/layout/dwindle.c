@@ -33,6 +33,8 @@ void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
 		.height = area.height - 2 * gaps.outer,
 	};
 
+	double master = sweets_workspace_master_percent(ctx->workspace);
+
 	int index = 0;
 	wl_list_for_each (view, views, link) {
 		if (sweets_arrange_view_skips_tiling(compositor, view)) {
@@ -41,10 +43,13 @@ void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
 		struct wlr_box geo = r;
 		if (index < count - 1) {
 			if (index % 2 == 0) {
-				int half = (r.width - gaps.inner) / 2;
-				geo.width = half;
-				r.x += half + gaps.inner;
-				r.width -= half + gaps.inner;
+				int avail = r.width - gaps.inner;
+				int w = index == 0
+						? (int)(avail * master / 100.0)
+						: avail / 2;
+				geo.width = w;
+				r.x += w + gaps.inner;
+				r.width -= w + gaps.inner;
 			} else {
 				int half = (r.height - gaps.inner) / 2;
 				geo.height = half;

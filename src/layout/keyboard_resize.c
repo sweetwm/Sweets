@@ -79,19 +79,32 @@ bool sweets_layout_resize_focused(
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != active || active->layout != SWEETS_LAYOUT_TILE) {
+	if (view->workspace != active) {
+		return false;
+	}
+	bool tile = active->layout == SWEETS_LAYOUT_TILE;
+	bool dwindle = active->layout == SWEETS_LAYOUT_DWINDLE;
+	if (!tile && !dwindle) {
 		return false;
 	}
 
-	bool horizontal;
-	bool master_low;
-	sweets_master_position_axes(
-		active->master_position, &horizontal, &master_low);
+	bool horizontal = true;
+	if (tile) {
+		bool master_low;
+		sweets_master_position_axes(
+			active->master_position, &horizontal, &master_low);
+	}
 	bool split_vertical = !horizontal;
 	bool target_master = vertical == split_vertical;
 
-	bool changed = target_master ? resize_master(view, grow)
-				     : resize_stack(view, grow, !horizontal);
+	bool changed;
+	if (target_master) {
+		changed = resize_master(view, grow);
+	} else if (tile) {
+		changed = resize_stack(view, grow, !horizontal);
+	} else {
+		changed = false;
+	}
 	if (changed) {
 		sweets_layout_arrange(compositor);
 	}
