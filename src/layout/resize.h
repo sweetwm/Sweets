@@ -29,4 +29,11 @@ struct sweets_dwindle_targets sweets_dwindle_drag_targets(
 int sweets_dwindle_split_span(int area_w, int area_h, int outer, int inner,
 	const double *ratios, int splits, int split);
 
+struct sweets_dwindle_kbd_target {
+	int split;
+	bool grow_raises;
+};
+struct sweets_dwindle_kbd_target sweets_dwindle_kbd_target(
+	int idx, int count, bool vertical_resize);
+
 #endif

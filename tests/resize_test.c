@@ -95,5 +95,35 @@ int main(void) {
 	// out-of-range split yields no span
 	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 5) == 0);
 
+	// keyboard target: same split the focused window's pointer drag uses
+	struct sweets_dwindle_kbd_target k;
+	// master horizontal resize owns split 0, growing raises it
+	k = sweets_dwindle_kbd_target(0, 4, false);
+	assert(k.split == 0 && k.grow_raises);
+	// window 1 horizontal: only its master divider, growing lowers split 0
+	k = sweets_dwindle_kbd_target(1, 4, false);
+	assert(k.split == 0 && !k.grow_raises);
+	// the fix: window 2 horizontal owns split 2 (not master), grow raises
+	// it
+	k = sweets_dwindle_kbd_target(2, 4, false);
+	assert(k.split == 2 && k.grow_raises);
+	// window 3 horizontal is the far side of split 2, grow lowers it
+	k = sweets_dwindle_kbd_target(3, 4, false);
+	assert(k.split == 2 && !k.grow_raises);
+	// window 1 vertical owns split 1 (2nd split), grow raises it
+	k = sweets_dwindle_kbd_target(1, 4, true);
+	assert(k.split == 1 && k.grow_raises);
+	// window 2 vertical is the far side of split 1
+	k = sweets_dwindle_kbd_target(2, 4, true);
+	assert(k.split == 1 && !k.grow_raises);
+	// deeper: window 4 vertical resize targets split 3, not split 1
+	k = sweets_dwindle_kbd_target(4, 5, true);
+	assert(k.split == 3 && !k.grow_raises);
+	// master has no horizontal divider; single window has none either
+	k = sweets_dwindle_kbd_target(0, 4, true);
+	assert(k.split == -1);
+	k = sweets_dwindle_kbd_target(0, 1, false);
+	assert(k.split == -1);
+
 	return 0;
 }

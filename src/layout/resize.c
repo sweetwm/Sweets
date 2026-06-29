@@ -133,3 +133,24 @@ int sweets_dwindle_split_span(int area_w, int area_h, int outer, int inner,
 	}
 	return (split % 2 == 0 ? w : h) - inner;
 }
+
+struct sweets_dwindle_kbd_target sweets_dwindle_kbd_target(
+	int idx, int count, bool vertical_resize) {
+	struct sweets_dwindle_kbd_target out = {
+		.split = -1, .grow_raises = false};
+	if (idx < 0 || idx >= count) {
+		return out;
+	}
+	int parity = vertical_resize ? 1 : 0;
+	if (idx % 2 == parity && idx < count - 1) {
+		out.split = idx;
+		out.grow_raises = true;
+		return out;
+	}
+	int j = idx % 2 == parity ? idx - 2 : idx - 1;
+	if (j >= 0) {
+		out.split = j;
+		out.grow_raises = false;
+	}
+	return out;
+}
