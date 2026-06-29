@@ -13,6 +13,7 @@ struct layout_name {
 static const struct layout_name layout_names[] = {
 	{SWEETS_LAYOUT_TILE, "tile"},
 	{SWEETS_LAYOUT_MONOCLE, "monocle"},
+	{SWEETS_LAYOUT_DWINDLE, "dwindle"},
 };
 
 static const size_t layout_count =

@@ -162,6 +162,7 @@ executable(
 		'src/layout/registry.c',
 		'src/layout/tile.c',
 		'src/layout/monocle.c',
+		'src/layout/dwindle.c',
 		'src/layout/occlusion.c',
 		'src/layout/drop.c',
 		'src/layout/tile_resize.c',
