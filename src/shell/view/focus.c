@@ -281,6 +281,10 @@ struct sweets_view *sweets_view_cycle_focus(
 		return NULL;
 	}
 	struct sweets_view *current = sweets_view_focused(compositor);
+	// A fullscreen window owns focus
+	if (current != NULL && current->mode == SWEETS_VIEW_FULLSCREEN) {
+		return NULL;
+	}
 	struct wl_list *start =
 		(current == NULL || current->workspace->output != output)
 			? list

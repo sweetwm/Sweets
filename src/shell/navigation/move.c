@@ -48,6 +48,9 @@ struct sweets_view *sweets_view_move_direction(
 	if (view == NULL || view->floating || view->workspace == NULL) {
 		return NULL;
 	}
+	if (view->mode == SWEETS_VIEW_FULLSCREEN) {
+		return NULL;
+	}
 	struct sweets_output *output = view->workspace->output;
 	struct sweets_workspace *ws =
 		view->workspace->special

@@ -54,6 +54,10 @@ struct sweets_view *sweets_view_focus_direction(
 			}
 			return front;
 		}
+		// A fullscreen window owns focus on its workspace
+		if (current->mode == SWEETS_VIEW_FULLSCREEN) {
+			return NULL;
+		}
 		struct sweets_view *best =
 			sweets_directional_neighbor(special, current, dx, dy);
 		if (best != NULL) {
@@ -82,7 +86,9 @@ struct sweets_view *sweets_view_focus_direction(
 	}
 
 	struct sweets_view *best =
-		sweets_directional_neighbor(ws, current, dx, dy);
+		current->mode == SWEETS_VIEW_FULLSCREEN
+			? NULL
+			: sweets_directional_neighbor(ws, current, dx, dy);
 	if (best != NULL) {
 		sweets_view_focus(best);
 		return best;
