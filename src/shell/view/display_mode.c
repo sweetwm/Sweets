@@ -96,6 +96,7 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {
 		return;
 	}
 	if (fullscreen) {
+		view->fullscreen_by_client = true;
 		sweets_view_set_mode(view, SWEETS_VIEW_FULLSCREEN);
 	} else if (view->mode == SWEETS_VIEW_FULLSCREEN) {
 		sweets_view_set_mode(view, SWEETS_VIEW_NORMAL);
@@ -105,6 +106,9 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {
 void sweets_view_toggle_fullscreen(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
+	}
+	if (view->mode != SWEETS_VIEW_FULLSCREEN) {
+		view->fullscreen_by_client = false;
 	}
 	sweets_view_set_mode(view, view->mode == SWEETS_VIEW_FULLSCREEN
 					   ? SWEETS_VIEW_NORMAL

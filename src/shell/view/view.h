@@ -84,6 +84,8 @@ struct sweets_view {
 	bool has_coords; // floating placement uses coords, not the anchor
 	double coords_x, coords_y;  // top-left; > 1 px, 0 <= v <= 1 fraction
 	enum sweets_view_mode mode; // normal, fullscreen, or maximized
+	bool fullscreen_by_client;  // fullscreen came from the client/rule, not
+				    // the user toggle; protects games/video
 	int saved_x, saved_y, saved_w,
 		saved_h;     // floating geometry to restore
 			     // when leaving fullscreen/maximize

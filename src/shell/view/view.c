@@ -98,10 +98,10 @@ bool sweets_view_accepts_auto_focus(struct sweets_view *view) {
 	return intent == SWEETS_FOCUS_ALWAYS || intent == SWEETS_FOCUS_LIKELY;
 }
 
-static bool workspace_has_fullscreen(
+static struct sweets_view *workspace_fullscreen_view(
 	struct sweets_workspace *workspace, struct sweets_view *exclude) {
 	if (workspace == NULL) {
-		return false;
+		return NULL;
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
@@ -109,10 +109,10 @@ static bool workspace_has_fullscreen(
 			continue;
 		}
 		if (view->mode == SWEETS_VIEW_FULLSCREEN) {
-			return true;
+			return view;
 		}
 	}
-	return false;
+	return NULL;
 }
 
 void sweets_view_place_mapped(struct sweets_view *view) {
@@ -171,9 +171,17 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 	if (rule.has_focus) {
 		auto_focus = rule.focus && auto_focus;
 	}
-	if (auto_focus && !explicit_focus &&
-		workspace_has_fullscreen(view->workspace, view)) {
-		auto_focus = false;
+	struct sweets_view *fullscreen =
+		workspace_fullscreen_view(view->workspace, view);
+	if (auto_focus && fullscreen != NULL) {
+		if (fullscreen->fullscreen_by_client) {
+			if (!explicit_focus) {
+				auto_focus = false;
+			}
+		} else {
+			// User-toggled fullscreen yields to the new window
+			sweets_view_set_fullscreen(fullscreen, false);
+		}
 	}
 	if (auto_focus) {
 		sweets_view_focus(view);
