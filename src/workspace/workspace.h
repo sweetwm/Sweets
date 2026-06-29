@@ -9,6 +9,8 @@
 // Workspaces 1..10, bound to MOD+1..9 and MOD+0
 #define SWEETS_WORKSPACE_COUNT 10
 
+#define SWEETS_DWINDLE_MAX_SPLITS 32
+
 struct sweets_compositor;
 struct sweets_output;
 struct sweets_view;
@@ -23,6 +25,8 @@ struct sweets_workspace {
 	bool special;
 	bool visible;
 	double master_percent;
+	double dwindle_ratio[SWEETS_DWINDLE_MAX_SPLITS]; // split 1.. %, [0]
+							 // unused
 	enum sweets_layout_kind layout;
 	enum sweets_master_position master_position;
 	struct wlr_scene_tree *normal_tree;
@@ -68,6 +72,11 @@ double sweets_workspace_master_percent(
 	const struct sweets_workspace *workspace);
 void sweets_workspace_set_master_percent(
 	struct sweets_workspace *workspace, double percent);
+
+double sweets_workspace_dwindle_ratio(
+	const struct sweets_workspace *workspace, int split);
+void sweets_workspace_set_dwindle_ratio(
+	struct sweets_workspace *workspace, int split, double percent);
 struct wlr_scene_tree *sweets_workspace_normal_tree(
 	struct sweets_workspace *workspace);
 struct wlr_scene_tree *sweets_workspace_float_tree(

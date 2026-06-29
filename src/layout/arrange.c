@@ -9,6 +9,7 @@
 #include "input/input.h"
 #include "ipc/event.h"
 #include "layout/arrange_internal.h"
+#include "layout/dwindle.h"
 #include "layout/gaps.h"
 #include "layout/layout.h"
 #include "layout/monocle.h"
@@ -161,6 +162,8 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 	switch (kind) {
 	case SWEETS_LAYOUT_MONOCLE:
 		return sweets_layout_monocle_arrange;
+	case SWEETS_LAYOUT_DWINDLE:
+		return sweets_layout_dwindle_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}

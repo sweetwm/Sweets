@@ -46,5 +46,84 @@ int main(void) {
 	assert(sweets_resize_stack_delta(true, 10, 3) == 10);
 	assert(sweets_resize_stack_delta(false, 10, 3) == 3);
 
+	// dwindle drag targets: which split an edge of which window borders
+	struct sweets_dwindle_targets t;
+	// master pane right edge -> its own (split 0) vertical cut
+	t = sweets_dwindle_drag_targets(0, 3, WLR_EDGE_RIGHT);
+	assert(t.vertical == 0 && t.horizontal == -1);
+	// window 1/2 left edge -> the master divider (split 0) too
+	t = sweets_dwindle_drag_targets(1, 3, WLR_EDGE_LEFT);
+	assert(t.vertical == 0);
+	t = sweets_dwindle_drag_targets(2, 4, WLR_EDGE_LEFT);
+	assert(t.vertical == 0);
+	// window 1 bottom edge -> 2nd split (split 1)
+	t = sweets_dwindle_drag_targets(1, 3, WLR_EDGE_BOTTOM);
+	assert(t.horizontal == 1 && t.vertical == -1);
+	// window 2/3 top edge -> that same 2nd split
+	t = sweets_dwindle_drag_targets(2, 4, WLR_EDGE_TOP);
+	assert(t.horizontal == 1);
+	t = sweets_dwindle_drag_targets(3, 4, WLR_EDGE_TOP);
+	assert(t.horizontal == 1);
+	// the deep case the user wanted: window 2 right edge -> split 2, and
+	// window 3 left edge is that same divider
+	t = sweets_dwindle_drag_targets(2, 4, WLR_EDGE_RIGHT);
+	assert(t.vertical == 2);
+	t = sweets_dwindle_drag_targets(3, 4, WLR_EDGE_LEFT);
+	assert(t.vertical == 2);
+	// corner drag on the top-right window targets both axes at once
+	t = sweets_dwindle_drag_targets(1, 3, WLR_EDGE_LEFT | WLR_EDGE_BOTTOM);
+	assert(t.vertical == 0 && t.horizontal == 1);
+	// last window's outer edges and a single window have no divider
+	t = sweets_dwindle_drag_targets(1, 2, WLR_EDGE_BOTTOM);
+	assert(t.horizontal == -1); // window 1 is last: its bottom is the edge
+	t = sweets_dwindle_drag_targets(0, 1, WLR_EDGE_RIGHT);
+	assert(t.vertical == -1 && t.horizontal == -1);
+
+	// split span: replay the recursion to get the divisible dimension
+	double ratios[4] = {50.0, 50.0, 50.0, 50.0};
+	// split 0 spans the full width minus gaps: 1000 - 2*10 - 10 = 970
+	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 0) ==
+		970);
+	// split 1 spans the full height: 800 - 2*10 - 10 = 770
+	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 1) ==
+		770);
+	// split 2 sits inside the right column; split 0 shrinks its width first
+	int s0 = sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 4, 0);
+	int cut0 = (int)(s0 * 50.0 / 100.0); // master takes half of 970 = 485
+	int s2 = sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 4, 2);
+	assert(s2 == 970 - cut0 - 10); // remainder width minus the inner gap
+	// out-of-range split yields no span
+	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 5) == 0);
+
+	// keyboard target: same split the focused window's pointer drag uses
+	struct sweets_dwindle_kbd_target k;
+	// master horizontal resize owns split 0, growing raises it
+	k = sweets_dwindle_kbd_target(0, 4, false);
+	assert(k.split == 0 && k.grow_raises);
+	// window 1 horizontal: only its master divider, growing lowers split 0
+	k = sweets_dwindle_kbd_target(1, 4, false);
+	assert(k.split == 0 && !k.grow_raises);
+	// the fix: window 2 horizontal owns split 2 (not master), grow raises
+	// it
+	k = sweets_dwindle_kbd_target(2, 4, false);
+	assert(k.split == 2 && k.grow_raises);
+	// window 3 horizontal is the far side of split 2, grow lowers it
+	k = sweets_dwindle_kbd_target(3, 4, false);
+	assert(k.split == 2 && !k.grow_raises);
+	// window 1 vertical owns split 1 (2nd split), grow raises it
+	k = sweets_dwindle_kbd_target(1, 4, true);
+	assert(k.split == 1 && k.grow_raises);
+	// window 2 vertical is the far side of split 1
+	k = sweets_dwindle_kbd_target(2, 4, true);
+	assert(k.split == 1 && !k.grow_raises);
+	// deeper: window 4 vertical resize targets split 3, not split 1
+	k = sweets_dwindle_kbd_target(4, 5, true);
+	assert(k.split == 3 && !k.grow_raises);
+	// master has no horizontal divider; single window has none either
+	k = sweets_dwindle_kbd_target(0, 4, true);
+	assert(k.split == -1);
+	k = sweets_dwindle_kbd_target(0, 1, false);
+	assert(k.split == -1);
+
 	return 0;
 }

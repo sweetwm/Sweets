@@ -335,6 +335,9 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	output->wlr_output = wlr_output;
 	wlr_output->data = output;
 	output->master_percent = compositor->config->master_percent;
+	for (int s = 0; s < SWEETS_DWINDLE_MAX_SPLITS; s++) {
+		output->dwindle_ratio[s] = 50.0; // even splits until resized
+	}
 	sweets_workspace_init(output);
 	wl_list_init(&output->layer_surfaces);
 	if (!sweets_ext_workspace_output_create(output)) {

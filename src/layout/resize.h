@@ -18,4 +18,22 @@ int sweets_resize_split_delta(bool horizontal, bool master_low, int dx, int dy);
 
 int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy);
 
+struct sweets_dwindle_targets {
+	int vertical;
+	int horizontal;
+};
+
+struct sweets_dwindle_targets sweets_dwindle_drag_targets(
+	int idx, int count, uint32_t edges);
+
+int sweets_dwindle_split_span(int area_w, int area_h, int outer, int inner,
+	const double *ratios, int splits, int split);
+
+struct sweets_dwindle_kbd_target {
+	int split;
+	bool grow_raises;
+};
+struct sweets_dwindle_kbd_target sweets_dwindle_kbd_target(
+	int idx, int count, bool vertical_resize);
+
 #endif

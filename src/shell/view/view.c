@@ -98,6 +98,23 @@ bool sweets_view_accepts_auto_focus(struct sweets_view *view) {
 	return intent == SWEETS_FOCUS_ALWAYS || intent == SWEETS_FOCUS_LIKELY;
 }
 
+static bool workspace_has_fullscreen(
+	struct sweets_workspace *workspace, struct sweets_view *exclude) {
+	if (workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view == exclude || view->minimized) {
+			continue;
+		}
+		if (view->mode == SWEETS_VIEW_FULLSCREEN) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void sweets_view_place_mapped(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_view_rule_result rule = sweets_view_rules_resolve(view);
@@ -150,8 +167,13 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 
 	bool auto_focus = !sweets_session_lock_active(compositor) &&
 			  sweets_view_accepts_auto_focus(view);
+	bool explicit_focus = rule.has_focus && rule.focus;
 	if (rule.has_focus) {
 		auto_focus = rule.focus && auto_focus;
+	}
+	if (auto_focus && !explicit_focus &&
+		workspace_has_fullscreen(view->workspace, view)) {
+		auto_focus = false;
 	}
 	if (auto_focus) {
 		sweets_view_focus(view);
@@ -163,8 +185,6 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 		sweets_cursor_warp_to_view_center(compositor->seat, view);
 	}
 
-	// Apply a fullscreen/maximize mode last; any size/position becomes the
-	// restore geometry
 	if (rule.has_fullscreen && rule.fullscreen) {
 		sweets_view_set_fullscreen(view, true);
 	} else if (rule.has_maximized && rule.maximized) {

@@ -9,6 +9,8 @@ static void test_name_round_trip(void) {
 	assert(kind == SWEETS_LAYOUT_TILE);
 	assert(sweets_layout_kind_from_name("monocle", &kind));
 	assert(kind == SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_from_name("dwindle", &kind));
+	assert(kind == SWEETS_LAYOUT_DWINDLE);
 
 	// Names are case-insensitive
 	assert(sweets_layout_kind_from_name("MONOCLE", &kind));
@@ -18,11 +20,14 @@ static void test_name_round_trip(void) {
 		0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_MONOCLE),
 		       "monocle") == 0);
+	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_DWINDLE),
+		       "dwindle") == 0);
 }
 
 static void test_unknown_name_rejected(void) {
 	enum sweets_layout_kind kind = SWEETS_LAYOUT_TILE;
 	assert(!sweets_layout_kind_from_name("spiral", &kind));
+	assert(!sweets_layout_kind_from_name("floating", &kind));
 	assert(!sweets_layout_kind_from_name(NULL, &kind));
 	// Output is left untouched on failure
 	assert(kind == SWEETS_LAYOUT_TILE);
@@ -32,6 +37,8 @@ static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_TILE) ==
 		SWEETS_LAYOUT_MONOCLE);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_MONOCLE) ==
+		SWEETS_LAYOUT_DWINDLE);
+	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DWINDLE) ==
 		SWEETS_LAYOUT_TILE);
 }
 

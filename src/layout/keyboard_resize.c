@@ -6,6 +6,7 @@
 #include "compositor/compositor.h"
 #include "input/grab.h"
 #include "input/input.h"
+#include "layout/arrange_internal.h"
 #include "layout/layout.h"
 #include "layout/resize.h"
 #include "layout/tile_resize.h"
@@ -51,6 +52,39 @@ static bool resize_master(struct sweets_view *view, bool grow) {
 	return true;
 }
 
+static bool resize_dwindle(struct sweets_view *view, bool vertical, bool grow) {
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
+	int idx = -1;
+	int count = 0;
+	struct sweets_view *v;
+	wl_list_for_each (v, &ws->views, link) {
+		// Match dwindle.c's split indexing exactly
+		if (sweets_arrange_view_skips_tiling(view->compositor, v)) {
+			continue;
+		}
+		if (v == view) {
+			idx = count;
+		}
+		count++;
+	}
+	struct sweets_dwindle_kbd_target t =
+		sweets_dwindle_kbd_target(idx, count, vertical);
+	if (t.split < 0) {
+		return false;
+	}
+	double cur = sweets_workspace_dwindle_ratio(ws, t.split);
+	double next = sweets_resize_master_percent(cur, t.grow_raises, grow);
+	if (next == cur) {
+		return false;
+	}
+	sweets_workspace_set_dwindle_ratio(ws, t.split, next);
+	return true;
+}
+
 static bool resize_stack(struct sweets_view *view, bool grow, bool horizontal) {
 	uint32_t prev = horizontal ? WLR_EDGE_LEFT : WLR_EDGE_TOP;
 	uint32_t next = horizontal ? WLR_EDGE_RIGHT : WLR_EDGE_BOTTOM;
@@ -79,19 +113,28 @@ bool sweets_layout_resize_focused(
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != active || active->layout != SWEETS_LAYOUT_TILE) {
+	if (view->workspace != active) {
+		return false;
+	}
+	bool tile = active->layout == SWEETS_LAYOUT_TILE;
+	bool dwindle = active->layout == SWEETS_LAYOUT_DWINDLE;
+	if (!tile && !dwindle) {
 		return false;
 	}
 
-	bool horizontal;
-	bool master_low;
-	sweets_master_position_axes(
-		active->master_position, &horizontal, &master_low);
-	bool split_vertical = !horizontal;
-	bool target_master = vertical == split_vertical;
-
-	bool changed = target_master ? resize_master(view, grow)
-				     : resize_stack(view, grow, !horizontal);
+	bool changed;
+	if (dwindle) {
+		changed = resize_dwindle(view, vertical, grow);
+	} else {
+		bool horizontal;
+		bool master_low;
+		sweets_master_position_axes(
+			active->master_position, &horizontal, &master_low);
+		bool split_vertical = !horizontal;
+		bool target_master = vertical == split_vertical;
+		changed = target_master ? resize_master(view, grow)
+					: resize_stack(view, grow, !horizontal);
+	}
 	if (changed) {
 		sweets_layout_arrange(compositor);
 	}

@@ -24,6 +24,8 @@ struct sweets_grab {
 	double move_offset_y;	   // (centered grab or preserved grab point)
 	uint32_t edges;		   // wlr_edges mask, RESIZE only
 	double start_master;	   // master % at grab start, tiled RESIZE only
+	double start_secondary;	   // dwindle 2nd-split % at grab start, RESIZE
+				   // only
 	double start_weight;	   // grabbed view's stack weight at grab start
 	double start_weight_other; // its stack neighbor's weight at grab start
 };
