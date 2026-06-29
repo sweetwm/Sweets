@@ -21,7 +21,7 @@ static struct sweets_view *cross_monitor_landing(
 	}
 	struct sweets_workspace *ws = &nout->workspaces[nout->active_workspace];
 
-	struct sweets_view *land = sweets_view_workspace_fullscreen(ws);
+	struct sweets_view *land = sweets_view_workspace_exclusive(ws, NULL);
 	if (land == NULL) {
 		struct sweets_view *mru = sweets_view_workspace_mru(ws, NULL);
 		if (mru != NULL && (mru->floating || sweets_is_frontier(mru, ws,
@@ -57,8 +57,8 @@ struct sweets_view *sweets_view_focus_direction(
 			}
 			return front;
 		}
-		// A fullscreen window owns focus on its workspace
-		if (current->mode == SWEETS_VIEW_FULLSCREEN) {
+		// A fullscreen/maximized window owns focus on its workspace
+		if (current->mode != SWEETS_VIEW_NORMAL) {
 			return NULL;
 		}
 		struct sweets_view *best =
@@ -89,7 +89,7 @@ struct sweets_view *sweets_view_focus_direction(
 	}
 
 	struct sweets_view *best =
-		current->mode == SWEETS_VIEW_FULLSCREEN
+		current->mode != SWEETS_VIEW_NORMAL
 			? NULL
 			: sweets_directional_neighbor(ws, current, dx, dy);
 	if (best != NULL) {

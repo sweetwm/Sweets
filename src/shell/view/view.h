@@ -186,8 +186,8 @@ bool sweets_view_request_activate(struct sweets_view *view);
 struct sweets_view *sweets_view_workspace_mru(
 	struct sweets_workspace *workspace, struct sweets_view *except);
 
-struct sweets_view *sweets_view_workspace_fullscreen(
-	struct sweets_workspace *workspace);
+struct sweets_view *sweets_view_workspace_exclusive(
+	struct sweets_workspace *workspace, struct sweets_view *except);
 
 struct sweets_view *sweets_view_cycle_focus(
 	struct sweets_compositor *compositor, int dir);

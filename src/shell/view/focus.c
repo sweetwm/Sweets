@@ -134,7 +134,7 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 	}
 	struct sweets_workspace *ws =
 		&output->workspaces[output->active_workspace];
-	struct sweets_view *top = sweets_view_workspace_fullscreen(ws);
+	struct sweets_view *top = sweets_view_workspace_exclusive(ws, NULL);
 	struct sweets_view *view;
 	if (top == NULL) {
 		wl_list_for_each (view, &ws->views, link) {
@@ -283,8 +283,8 @@ struct sweets_view *sweets_view_cycle_focus(
 		return NULL;
 	}
 	struct sweets_view *current = sweets_view_focused(compositor);
-	// A fullscreen window owns focus
-	if (current != NULL && current->mode == SWEETS_VIEW_FULLSCREEN) {
+	// A fullscreen or maximized window owns focus
+	if (current != NULL && current->mode != SWEETS_VIEW_NORMAL) {
 		return NULL;
 	}
 	struct wl_list *start =
@@ -330,16 +330,23 @@ struct sweets_view *sweets_view_workspace_mru(
 	return best;
 }
 
-struct sweets_view *sweets_view_workspace_fullscreen(
-	struct sweets_workspace *workspace) {
+struct sweets_view *sweets_view_workspace_exclusive(
+	struct sweets_workspace *workspace, struct sweets_view *except) {
 	if (workspace == NULL) {
 		return NULL;
 	}
+	struct sweets_view *maximized = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->minimized && view->mode == SWEETS_VIEW_FULLSCREEN) {
+		if (view->minimized || view == except) {
+			continue;
+		}
+		if (view->mode == SWEETS_VIEW_FULLSCREEN) {
 			return view;
 		}
+		if (view->mode == SWEETS_VIEW_MAXIMIZED && maximized == NULL) {
+			maximized = view;
+		}
 	}
-	return NULL;
+	return maximized;
 }
