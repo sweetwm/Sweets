@@ -11,6 +11,7 @@
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
+#include "shell/view/display_mode.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
@@ -68,9 +69,6 @@ static void switch_per_monitor(struct sweets_compositor *compositor,
 	focus_switched(compositor, output, index);
 }
 
-// Global: jump to the monitor already showing the workspace; if it is hidden,
-// return it to its home monitor (pinned, else where its windows live) and only
-// fall back to the current monitor when the workspace is empty
 static void switch_shared(struct sweets_compositor *compositor,
 	struct sweets_output *current, int index) {
 	struct sweets_output *visible =
@@ -158,19 +156,23 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	bool now_active = index == output->active_workspace;
 	wlr_scene_node_set_enabled(&view->scene_tree->node, now_active);
 
+	struct sweets_view *keep_focus =
+		sweets_view_workspace_admit(target, view);
+
 	if (view->floating && output != source_output) {
 		sweets_layout_center_floating(view, output);
 	}
 
 	sweets_layout_arrange(compositor);
 
-	// Follow the window to its new workspace, keeping it focused
 	if (compositor->config->workspace_move_follow) {
 		sweets_workspace_switch(compositor, output, index);
-		sweets_view_focus(view);
-		if (compositor->config->pointer_follow_workspace) {
-			sweets_cursor_warp_to_view_center(
-				compositor->seat, view);
+		if (keep_focus == NULL) {
+			sweets_view_focus(view);
+			if (compositor->config->pointer_follow_workspace) {
+				sweets_cursor_warp_to_view_center(
+					compositor->seat, view);
+			}
 		}
 		return;
 	}

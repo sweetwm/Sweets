@@ -122,3 +122,17 @@ void sweets_view_toggle_maximize(struct sweets_view *view) {
 		view->mode_by_client = false; // user-initiated, may break out
 	}
 }
+
+struct sweets_view *sweets_view_workspace_admit(
+	struct sweets_workspace *target, struct sweets_view *incoming) {
+	struct sweets_view *special =
+		sweets_view_workspace_exclusive(target, incoming);
+	if (special == NULL) {
+		return NULL;
+	}
+	if (special->mode_by_client) {
+		return special;
+	}
+	sweets_view_set_mode(special, SWEETS_VIEW_NORMAL);
+	return NULL;
+}

@@ -6,14 +6,12 @@
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/navigation/direction.h"
+#include "shell/view/display_mode.h"
 #include "shell/view/view.h"
 #include "util/list.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
 
-// Hand the window to the neighbor monitor's active workspace, landing it on the
-// edge it entered from: positive travel enters the start edge (left/top) and
-// becomes the front (master/top), negative travel lands at the back
 static struct sweets_view *move_cross_monitor(
 	struct sweets_compositor *compositor, struct sweets_view *view,
 	struct sweets_output *from, int dx, int dy) {
@@ -37,8 +35,14 @@ static struct sweets_view *move_cross_monitor(
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 
+	struct sweets_view *keep_focus =
+		sweets_view_workspace_admit(target, view);
+
 	sweets_output_activate(compositor, nout);
 	sweets_layout_arrange(compositor);
+	if (keep_focus != NULL) {
+		sweets_view_focus(keep_focus);
+	}
 	return view;
 }
 

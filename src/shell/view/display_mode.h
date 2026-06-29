@@ -10,4 +10,7 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen);
 void sweets_view_toggle_fullscreen(struct sweets_view *view);
 void sweets_view_toggle_maximize(struct sweets_view *view);
 
+struct sweets_view *sweets_view_workspace_admit(
+	struct sweets_workspace *target, struct sweets_view *incoming);
+
 #endif
