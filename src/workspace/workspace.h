@@ -23,6 +23,7 @@ struct sweets_workspace {
 	bool special;
 	bool visible;
 	double master_percent;
+	double dwindle_secondary; // dwindle 2nd-split height %
 	enum sweets_layout_kind layout;
 	enum sweets_master_position master_position;
 	struct wlr_scene_tree *normal_tree;
@@ -67,6 +68,10 @@ bool sweets_workspace_is_visible(const struct sweets_workspace *workspace);
 double sweets_workspace_master_percent(
 	const struct sweets_workspace *workspace);
 void sweets_workspace_set_master_percent(
+	struct sweets_workspace *workspace, double percent);
+double sweets_workspace_dwindle_secondary(
+	const struct sweets_workspace *workspace);
+void sweets_workspace_set_dwindle_secondary(
 	struct sweets_workspace *workspace, double percent);
 struct wlr_scene_tree *sweets_workspace_normal_tree(
 	struct sweets_workspace *workspace);

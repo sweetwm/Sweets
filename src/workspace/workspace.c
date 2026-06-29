@@ -110,6 +110,8 @@ void sweets_workspace_init(struct sweets_output *output) {
 		output->workspaces[i].output = output;
 		output->workspaces[i].index = i;
 		output->workspaces[i].master_percent = output->master_percent;
+		output->workspaces[i].dwindle_secondary =
+			output->dwindle_secondary;
 		output->workspaces[i].layout =
 			output->compositor->config->default_layout;
 		output->workspaces[i].master_position =
@@ -197,6 +199,30 @@ void sweets_workspace_set_master_percent(
 		workspace->master_percent = percent;
 	} else if (workspace->output != NULL) {
 		workspace->output->master_percent = percent;
+	}
+}
+
+double sweets_workspace_dwindle_secondary(
+	const struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return 0.0;
+	}
+	if (workspace->special) {
+		return workspace->dwindle_secondary;
+	}
+	return workspace->output != NULL ? workspace->output->dwindle_secondary
+					 : 0.0;
+}
+
+void sweets_workspace_set_dwindle_secondary(
+	struct sweets_workspace *workspace, double percent) {
+	if (workspace == NULL) {
+		return;
+	}
+	if (workspace->special) {
+		workspace->dwindle_secondary = percent;
+	} else if (workspace->output != NULL) {
+		workspace->output->dwindle_secondary = percent;
 	}
 }
 

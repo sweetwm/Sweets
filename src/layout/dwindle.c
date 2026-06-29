@@ -34,6 +34,7 @@ void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
 	};
 
 	double master = sweets_workspace_master_percent(ctx->workspace);
+	double secondary = sweets_workspace_dwindle_secondary(ctx->workspace);
 
 	int index = 0;
 	wl_list_for_each (view, views, link) {
@@ -51,10 +52,13 @@ void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
 				r.x += w + gaps.inner;
 				r.width -= w + gaps.inner;
 			} else {
-				int half = (r.height - gaps.inner) / 2;
-				geo.height = half;
-				r.y += half + gaps.inner;
-				r.height -= half + gaps.inner;
+				int avail = r.height - gaps.inner;
+				int h = index == 1 ? (int)(avail * secondary /
+							     100.0)
+						   : avail / 2;
+				geo.height = h;
+				r.y += h + gaps.inner;
+				r.height -= h + gaps.inner;
 			}
 		}
 		sweets_arrange_apply_geometry(compositor, view, geo);

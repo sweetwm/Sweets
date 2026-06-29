@@ -51,6 +51,36 @@ static bool resize_master(struct sweets_view *view, bool grow) {
 	return true;
 }
 
+static bool resize_dwindle_secondary(struct sweets_view *view, bool grow) {
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		view->workspace->special
+			? view->workspace
+			: sweets_output_active_workspace(output);
+	int idx = -1;
+	int count = 0;
+	struct sweets_view *v;
+	wl_list_for_each (v, &ws->views, link) {
+		if (v->floating || v->mode != SWEETS_VIEW_NORMAL) {
+			continue;
+		}
+		if (v == view) {
+			idx = count;
+		}
+		count++;
+	}
+	if (count < 3 || idx <= 0) {
+		return false;
+	}
+	double cur = sweets_workspace_dwindle_secondary(ws);
+	double next = sweets_resize_master_percent(cur, idx == 1, grow);
+	if (next == cur) {
+		return false;
+	}
+	sweets_workspace_set_dwindle_secondary(ws, next);
+	return true;
+}
+
 static bool resize_stack(struct sweets_view *view, bool grow, bool horizontal) {
 	uint32_t prev = horizontal ? WLR_EDGE_LEFT : WLR_EDGE_TOP;
 	uint32_t next = horizontal ? WLR_EDGE_RIGHT : WLR_EDGE_BOTTOM;
@@ -103,7 +133,7 @@ bool sweets_layout_resize_focused(
 	} else if (tile) {
 		changed = resize_stack(view, grow, !horizontal);
 	} else {
-		changed = false;
+		changed = resize_dwindle_secondary(view, grow);
 	}
 	if (changed) {
 		sweets_layout_arrange(compositor);
