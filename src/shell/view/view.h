@@ -151,17 +151,13 @@ void sweets_view_set_tiled(struct sweets_view *view, uint32_t edges);
 uint32_t sweets_view_configure(struct sweets_view *view, struct wlr_box box);
 void sweets_view_send_close(struct sweets_view *view);
 
-// Send frame-done to a (possibly hidden) view's surfaces so a frozen client
-// keeps committing while the transaction waits. Returns true if any was sent
 bool sweets_view_send_frame_done(struct sweets_view *view);
 
 // Keyboard-focus willingness; defaults to SWEETS_FOCUS_ALWAYS
 enum sweets_focus_intent sweets_view_focus_intent(struct sweets_view *view);
-// True if the view should be focused automatically (on map, hover, refocus)
+
 bool sweets_view_accepts_auto_focus(struct sweets_view *view);
 
-// Mark a view as demanding attention (or clear it); recolors the border. The
-// focused view is never urgent
 void sweets_view_set_urgent(struct sweets_view *view, bool urgent);
 
 void sweets_view_map_common(struct sweets_view *view);
@@ -169,7 +165,6 @@ void sweets_view_unmap_common(struct sweets_view *view);
 
 void sweets_view_place_mapped(struct sweets_view *view);
 
-// Raise, activate, and give keyboard focus to a view
 void sweets_view_focus(struct sweets_view *view);
 
 // Keyboard focus
@@ -191,8 +186,9 @@ bool sweets_view_request_activate(struct sweets_view *view);
 struct sweets_view *sweets_view_workspace_mru(
 	struct sweets_workspace *workspace, struct sweets_view *except);
 
-// Cycle focus to the next or previous view, wrapping
-// Returns the newly focused view, or NULL if unchanged
+struct sweets_view *sweets_view_workspace_fullscreen(
+	struct sweets_workspace *workspace);
+
 struct sweets_view *sweets_view_cycle_focus(
 	struct sweets_compositor *compositor, int dir);
 

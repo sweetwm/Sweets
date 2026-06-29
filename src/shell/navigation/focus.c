@@ -20,16 +20,19 @@ static struct sweets_view *cross_monitor_landing(
 		return NULL;
 	}
 	struct sweets_workspace *ws = &nout->workspaces[nout->active_workspace];
-	struct sweets_view *mru = sweets_view_workspace_mru(ws, NULL);
 
-	struct sweets_view *land;
-	if (mru != NULL &&
-		(mru->floating || sweets_is_frontier(mru, ws, dx, dy))) {
-		land = mru;
-	} else {
-		land = sweets_entry_target(ws, dx, dy);
-		if (land == NULL) {
-			land = mru; // workspace held only floating views
+	struct sweets_view *land = sweets_view_workspace_fullscreen(ws);
+	if (land == NULL) {
+		struct sweets_view *mru = sweets_view_workspace_mru(ws, NULL);
+		if (mru != NULL && (mru->floating || sweets_is_frontier(mru, ws,
+							     dx, dy))) {
+			land = mru;
+		} else {
+			land = sweets_entry_target(ws, dx, dy);
+			if (land == NULL) {
+				land = mru; // workspace held only floating
+					    // views
+			}
 		}
 	}
 	if (land == NULL) {

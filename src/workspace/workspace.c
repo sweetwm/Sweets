@@ -298,7 +298,12 @@ void sweets_output_activate_at_cursor(struct sweets_compositor *compositor) {
 
 void sweets_ws_focus(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
-	struct sweets_view *target = sweets_view_workspace_mru(workspace, NULL);
+	// A fullscreen window owns focus on its workspace, otherwise the MRU
+	struct sweets_view *target =
+		sweets_view_workspace_fullscreen(workspace);
+	if (target == NULL) {
+		target = sweets_view_workspace_mru(workspace, NULL);
+	}
 	if (target != NULL) {
 		sweets_view_focus(target);
 	} else {

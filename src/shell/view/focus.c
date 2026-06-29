@@ -134,12 +134,14 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 	}
 	struct sweets_workspace *ws =
 		&output->workspaces[output->active_workspace];
-	struct sweets_view *top = NULL;
+	struct sweets_view *top = sweets_view_workspace_fullscreen(ws);
 	struct sweets_view *view;
-	wl_list_for_each (view, &ws->views, link) {
-		if (!view->minimized) {
-			top = view;
-			break;
+	if (top == NULL) {
+		wl_list_for_each (view, &ws->views, link) {
+			if (!view->minimized) {
+				top = view;
+				break;
+			}
 		}
 	}
 	if (top == NULL) {
@@ -326,4 +328,18 @@ struct sweets_view *sweets_view_workspace_mru(
 		}
 	}
 	return best;
+}
+
+struct sweets_view *sweets_view_workspace_fullscreen(
+	struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return NULL;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (!view->minimized && view->mode == SWEETS_VIEW_FULLSCREEN) {
+			return view;
+		}
+	}
+	return NULL;
 }
