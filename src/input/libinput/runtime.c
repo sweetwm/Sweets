@@ -1,4 +1,4 @@
-#include "input/libinput_config.h"
+#include "input/libinput/config.h"
 
 #include <errno.h>
 #include <math.h>

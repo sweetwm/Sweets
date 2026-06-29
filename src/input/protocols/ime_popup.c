@@ -1,4 +1,4 @@
-#include "input/ime_internal.h"
+#include "input/protocols/ime_internal.h"
 
 #include <stdlib.h>
 #include <wlr/types/wlr_input_method_v2.h>

@@ -11,11 +11,11 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "input/gestures.h"
-#include "input/ime.h"
 #include "input/input.h"
-#include "input/keybindings.h"
-#include "input/libinput_config.h"
+#include "input/keyboard/keybindings.h"
+#include "input/libinput/config.h"
+#include "input/protocols/ime.h"
+#include "input/seat/gestures.h"
 #include "session/lock.h"
 
 #define SWEETS_SEAT_NAME "seat0"

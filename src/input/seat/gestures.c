@@ -1,4 +1,4 @@
-#include "input/gestures.h"
+#include "input/seat/gestures.h"
 
 #include <stdlib.h>
 #include <wlr/types/wlr_cursor.h>

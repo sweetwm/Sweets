@@ -2,9 +2,9 @@
 #include <wlr/types/wlr_seat.h>
 
 #include "compositor/compositor.h"
-#include "input/grab.h"
-#include "input/ime.h"
 #include "input/input.h"
+#include "input/protocols/ime.h"
+#include "input/seat/grab.h"
 #include "ipc/event.h"
 #include "layout/layout.h"
 #include "output/output.h"

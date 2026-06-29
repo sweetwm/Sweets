@@ -1,4 +1,4 @@
-#include "input/pointer_constraints.h"
+#include "input/protocols/pointer_constraints.h"
 
 #include <stdlib.h>
 #include <wlr/types/wlr_compositor.h>

@@ -1,4 +1,4 @@
-#include "input/selection.h"
+#include "input/protocols/selection.h"
 
 #include <wlr/types/wlr_data_control_v1.h>
 #include <wlr/types/wlr_ext_data_control_v1.h>

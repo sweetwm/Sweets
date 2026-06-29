@@ -1,4 +1,4 @@
-#include "input/shortcuts_inhibit.h"
+#include "input/protocols/shortcuts_inhibit.h"
 
 #include <stdlib.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>

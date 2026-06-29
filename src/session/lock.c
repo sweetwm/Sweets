@@ -11,8 +11,8 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "input/ime.h"
 #include "input/input.h"
+#include "input/protocols/ime.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "shell/foreign_toplevel.h"

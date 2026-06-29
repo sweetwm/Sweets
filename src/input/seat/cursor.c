@@ -16,9 +16,9 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "input/grab.h"
 #include "input/input.h"
-#include "input/pointer_constraints.h"
+#include "input/protocols/pointer_constraints.h"
+#include "input/seat/grab.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/idle.h"

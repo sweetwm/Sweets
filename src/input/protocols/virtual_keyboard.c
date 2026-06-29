@@ -1,4 +1,4 @@
-#include "input/virtual_keyboard.h"
+#include "input/protocols/virtual_keyboard.h"
 
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_virtual_keyboard_v1.h>

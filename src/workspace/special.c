@@ -6,9 +6,9 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "input/grab.h"
-#include "input/ime.h"
 #include "input/input.h"
+#include "input/protocols/ime.h"
+#include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"

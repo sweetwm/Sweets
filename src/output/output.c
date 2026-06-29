@@ -15,7 +15,7 @@
 #include "diagnostics/output_commit.h"
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
-#include "input/grab.h"
+#include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "output/management.h"
 #include "output/tearing.h"

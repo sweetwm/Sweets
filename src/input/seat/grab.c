@@ -6,8 +6,8 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "input/grab.h"
 #include "input/input.h"
+#include "input/seat/grab.h"
 #include "layout/drop.h"
 #include "layout/dwindle_resize.h"
 #include "layout/layout.h"

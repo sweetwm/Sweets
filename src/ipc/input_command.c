@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "input/libinput_config.h"
+#include "input/libinput/config.h"
 #include "ipc/input_match.h"
 #include "ipc/query.h"
 

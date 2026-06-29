@@ -4,8 +4,8 @@
 #include <wlr/util/edges.h>
 
 #include "compositor/compositor.h"
-#include "input/grab.h"
 #include "input/input.h"
+#include "input/seat/grab.h"
 #include "layout/arrange_internal.h"
 #include "layout/layout.h"
 #include "layout/resize.h"

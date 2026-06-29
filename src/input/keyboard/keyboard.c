@@ -14,10 +14,10 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"
-#include "input/ime.h"
 #include "input/input.h"
-#include "input/keybindings.h"
-#include "input/shortcuts_inhibit.h"
+#include "input/keyboard/keybindings.h"
+#include "input/protocols/ime.h"
+#include "input/protocols/shortcuts_inhibit.h"
 #include "session/idle.h"
 #include "session/lock.h"
 

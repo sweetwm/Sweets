@@ -1,4 +1,4 @@
-#include "input/ime.h"
+#include "input/protocols/ime.h"
 
 #include <stdlib.h>
 #include <wayland-server-core.h>
@@ -11,8 +11,8 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "input/ime_internal.h"
 #include "input/input.h"
+#include "input/protocols/ime_internal.h"
 
 static bool same_client(struct wl_resource *a, struct wl_resource *b) {
 	return a != NULL && b != NULL &&

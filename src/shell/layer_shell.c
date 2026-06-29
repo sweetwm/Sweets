@@ -9,8 +9,8 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "input/ime.h"
 #include "input/input.h"
+#include "input/protocols/ime.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "session/lock.h"

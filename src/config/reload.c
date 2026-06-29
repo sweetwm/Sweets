@@ -16,7 +16,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
-#include "input/keybindings.h"
+#include "input/keyboard/keybindings.h"
 #include "notify/config_error.h"
 #include "output/output.h"
 #include "workspace/workspace.h"
