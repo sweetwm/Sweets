@@ -1,4 +1,4 @@
-#include "ipc/output_command.h"
+#include "ipc/command/output.h"
 
 #include <limits.h>
 #include <math.h>
@@ -9,7 +9,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "ipc/query.h"
+#include "ipc/query/query.h"
 #include "output/output.h"
 
 static bool parse_int_tok(const char *tok, int *value) {

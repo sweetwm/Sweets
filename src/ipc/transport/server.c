@@ -10,7 +10,7 @@
 #include "compositor/compositor.h"
 #include "ipc/event.h"
 #include "ipc/ipc.h"
-#include "ipc/socket_path.h"
+#include "ipc/transport/socket_path.h"
 
 #define SWEETS_IPC_MAX_REQUEST 4096
 

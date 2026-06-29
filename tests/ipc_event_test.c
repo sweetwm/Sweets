@@ -1,6 +1,6 @@
 #include <assert.h>
 
-#include "ipc/event_internal.h"
+#include "ipc/events/internal.h"
 
 static void test_single_event(void) {
 	uint32_t mask = 0;

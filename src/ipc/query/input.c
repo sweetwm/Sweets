@@ -1,4 +1,4 @@
-#include "ipc/query.h"
+#include "ipc/query/query.h"
 
 #include <libinput.h>
 #include <stdbool.h>
@@ -11,7 +11,7 @@
 
 #include "compositor/compositor.h"
 #include "input/input.h"
-#include "ipc/input_match.h"
+#include "ipc/input/match.h"
 
 static const char *bool_str(bool value) {
 	return value ? "true" : "false";

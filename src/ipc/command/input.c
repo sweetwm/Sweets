@@ -1,12 +1,12 @@
-#include "ipc/input_command.h"
+#include "ipc/command/input.h"
 
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "input/libinput/config.h"
-#include "ipc/input_match.h"
-#include "ipc/query.h"
+#include "ipc/input/match.h"
+#include "ipc/query/query.h"
 
 #define SWEETS_INPUT_TOKENS_MAX 64
 

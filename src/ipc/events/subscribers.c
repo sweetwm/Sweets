@@ -10,7 +10,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "ipc/event_internal.h"
+#include "ipc/events/internal.h"
 #include "ipc/ipc.h"
 
 #define SWEETS_IPC_SUB_MAX_QUEUE ((size_t)1024 * 1024)

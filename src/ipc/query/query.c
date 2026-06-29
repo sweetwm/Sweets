@@ -1,4 +1,4 @@
-#include "ipc/query.h"
+#include "ipc/query/query.h"
 
 #include <stdbool.h>
 #include <string.h>

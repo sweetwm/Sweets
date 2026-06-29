@@ -4,10 +4,10 @@
 
 #include "compositor/compositor.h"
 #include "config/reload.h"
-#include "ipc/input_command.h"
+#include "ipc/command/input.h"
+#include "ipc/command/output.h"
 #include "ipc/ipc.h"
-#include "ipc/output_command.h"
-#include "ipc/query.h"
+#include "ipc/query/query.h"
 #include "output/output.h"
 #include "shell/view/minimize.h"
 #include "shell/view/view.h"

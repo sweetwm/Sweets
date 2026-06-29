@@ -1,4 +1,4 @@
-#include "ipc/event_internal.h"
+#include "ipc/events/internal.h"
 
 #include <stdbool.h>
 #include <stdio.h>
