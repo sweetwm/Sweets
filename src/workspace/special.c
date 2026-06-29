@@ -59,7 +59,9 @@ bool sweets_special_workspace_init(struct sweets_compositor *compositor) {
 	workspace->index = -1;
 	workspace->special = true;
 	workspace->master_percent = compositor->config->master_percent;
-	workspace->dwindle_secondary = 50.0; // even 2nd split until resized
+	for (int s = 0; s < SWEETS_DWINDLE_MAX_SPLITS; s++) {
+		workspace->dwindle_ratio[s] = 50.0; // even splits until resized
+	}
 	workspace->layout = compositor->config->default_layout;
 	workspace->master_position =
 		compositor->config->default_master_position;

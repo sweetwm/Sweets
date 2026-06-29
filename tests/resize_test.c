@@ -46,49 +46,54 @@ int main(void) {
 	assert(sweets_resize_stack_delta(true, 10, 3) == 10);
 	assert(sweets_resize_stack_delta(false, 10, 3) == 3);
 
-	// dwindle divider drags: master via the 1st (vertical) split
-	struct sweets_dwindle_drag d;
-	// master pane right edge follows the cursor: +100px over 1000 span =
-	// +10%
-	d = sweets_resize_dwindle(
-		0, 3, WLR_EDGE_RIGHT, 50.0, 50.0, 100, 0, 1000, 800);
-	assert(d.master && d.master_pct == 60.0 && !d.secondary);
-	// right-column window left edge is the same master divider
-	d = sweets_resize_dwindle(
-		1, 3, WLR_EDGE_LEFT, 50.0, 50.0, -100, 0, 1000, 800);
-	assert(d.master && d.master_pct == 40.0);
+	// dwindle drag targets: which split an edge of which window borders
+	struct sweets_dwindle_targets t;
+	// master pane right edge -> its own (split 0) vertical cut
+	t = sweets_dwindle_drag_targets(0, 3, WLR_EDGE_RIGHT);
+	assert(t.vertical == 0 && t.horizontal == -1);
+	// window 1/2 left edge -> the master divider (split 0) too
+	t = sweets_dwindle_drag_targets(1, 3, WLR_EDGE_LEFT);
+	assert(t.vertical == 0);
+	t = sweets_dwindle_drag_targets(2, 4, WLR_EDGE_LEFT);
+	assert(t.vertical == 0);
+	// window 1 bottom edge -> 2nd split (split 1)
+	t = sweets_dwindle_drag_targets(1, 3, WLR_EDGE_BOTTOM);
+	assert(t.horizontal == 1 && t.vertical == -1);
+	// window 2/3 top edge -> that same 2nd split
+	t = sweets_dwindle_drag_targets(2, 4, WLR_EDGE_TOP);
+	assert(t.horizontal == 1);
+	t = sweets_dwindle_drag_targets(3, 4, WLR_EDGE_TOP);
+	assert(t.horizontal == 1);
+	// the deep case the user wanted: window 2 right edge -> split 2, and
+	// window 3 left edge is that same divider
+	t = sweets_dwindle_drag_targets(2, 4, WLR_EDGE_RIGHT);
+	assert(t.vertical == 2);
+	t = sweets_dwindle_drag_targets(3, 4, WLR_EDGE_LEFT);
+	assert(t.vertical == 2);
+	// corner drag on the top-right window targets both axes at once
+	t = sweets_dwindle_drag_targets(1, 3, WLR_EDGE_LEFT | WLR_EDGE_BOTTOM);
+	assert(t.vertical == 0 && t.horizontal == 1);
+	// last window's outer edges and a single window have no divider
+	t = sweets_dwindle_drag_targets(1, 2, WLR_EDGE_BOTTOM);
+	assert(t.horizontal == -1); // window 1 is last: its bottom is the edge
+	t = sweets_dwindle_drag_targets(0, 1, WLR_EDGE_RIGHT);
+	assert(t.vertical == -1 && t.horizontal == -1);
 
-	// secondary via the 2nd (horizontal) split; top window bottom edge
-	d = sweets_resize_dwindle(
-		1, 3, WLR_EDGE_BOTTOM, 50.0, 50.0, 0, 80, 1000, 800);
-	assert(d.secondary && d.secondary_pct == 60.0 && !d.master);
-	// a lower window's top edge is that same secondary divider
-	d = sweets_resize_dwindle(
-		2, 4, WLR_EDGE_TOP, 50.0, 50.0, 0, 80, 1000, 800);
-	assert(d.secondary && d.secondary_pct == 60.0);
-
-	// corner drag on the top-right window moves both dividers at once
-	d = sweets_resize_dwindle(1, 3, WLR_EDGE_LEFT | WLR_EDGE_BOTTOM, 50.0,
-		50.0, 100, 80, 1000, 800);
-	assert(d.master && d.master_pct == 60.0);
-	assert(d.secondary && d.secondary_pct == 60.0);
-
-	// clamped to [10, 90]
-	d = sweets_resize_dwindle(
-		0, 3, WLR_EDGE_RIGHT, 50.0, 50.0, 100000, 0, 1000, 800);
-	assert(d.master_pct == 90.0);
-
-	// deeper splits and missing neighbors do not move a ratio
-	d = sweets_resize_dwindle(
-		3, 5, WLR_EDGE_LEFT, 50.0, 50.0, 100, 0, 1000, 800);
-	assert(!d.master &&
-		!d.secondary); // window 3 left edge is a 50/50 split
-	d = sweets_resize_dwindle(
-		1, 2, WLR_EDGE_BOTTOM, 50.0, 50.0, 0, 80, 1000, 800);
-	assert(!d.secondary); // only two windows: no 2nd split exists
-	d = sweets_resize_dwindle(
-		0, 1, WLR_EDGE_RIGHT, 50.0, 50.0, 100, 0, 1000, 800);
-	assert(!d.master); // single window: no divider
+	// split span: replay the recursion to get the divisible dimension
+	double ratios[4] = {50.0, 50.0, 50.0, 50.0};
+	// split 0 spans the full width minus gaps: 1000 - 2*10 - 10 = 970
+	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 0) ==
+		970);
+	// split 1 spans the full height: 800 - 2*10 - 10 = 770
+	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 1) ==
+		770);
+	// split 2 sits inside the right column; split 0 shrinks its width first
+	int s0 = sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 4, 0);
+	int cut0 = (int)(s0 * 50.0 / 100.0); // master takes half of 970 = 485
+	int s2 = sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 4, 2);
+	assert(s2 == 970 - cut0 - 10); // remainder width minus the inner gap
+	// out-of-range split yields no span
+	assert(sweets_dwindle_split_span(1000, 800, 10, 10, ratios, 3, 5) == 0);
 
 	return 0;
 }

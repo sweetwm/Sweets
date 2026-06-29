@@ -110,8 +110,10 @@ void sweets_workspace_init(struct sweets_output *output) {
 		output->workspaces[i].output = output;
 		output->workspaces[i].index = i;
 		output->workspaces[i].master_percent = output->master_percent;
-		output->workspaces[i].dwindle_secondary =
-			output->dwindle_secondary;
+		for (int s = 0; s < SWEETS_DWINDLE_MAX_SPLITS; s++) {
+			output->workspaces[i].dwindle_ratio[s] =
+				output->dwindle_ratio[s];
+		}
 		output->workspaces[i].layout =
 			output->compositor->config->default_layout;
 		output->workspaces[i].master_position =
@@ -202,27 +204,46 @@ void sweets_workspace_set_master_percent(
 	}
 }
 
-double sweets_workspace_dwindle_secondary(
-	const struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
-		return 0.0;
-	}
+static double *dwindle_ratio_store(struct sweets_workspace *workspace) {
 	if (workspace->special) {
-		return workspace->dwindle_secondary;
+		return workspace->dwindle_ratio;
 	}
-	return workspace->output != NULL ? workspace->output->dwindle_secondary
-					 : 0.0;
+	return workspace->output != NULL ? workspace->output->dwindle_ratio
+					 : NULL;
 }
 
-void sweets_workspace_set_dwindle_secondary(
-	struct sweets_workspace *workspace, double percent) {
+double sweets_workspace_dwindle_ratio(
+	const struct sweets_workspace *workspace, int split) {
+	if (workspace == NULL) {
+		return 50.0;
+	}
+	// Split 0 is the master column, shared with tile
+	if (split <= 0) {
+		return sweets_workspace_master_percent(workspace);
+	}
+	if (split >= SWEETS_DWINDLE_MAX_SPLITS) {
+		return 50.0;
+	}
+	const double *store =
+		dwindle_ratio_store((struct sweets_workspace *)workspace);
+	return store != NULL ? store[split] : 50.0;
+}
+
+void sweets_workspace_set_dwindle_ratio(
+	struct sweets_workspace *workspace, int split, double percent) {
 	if (workspace == NULL) {
 		return;
 	}
-	if (workspace->special) {
-		workspace->dwindle_secondary = percent;
-	} else if (workspace->output != NULL) {
-		workspace->output->dwindle_secondary = percent;
+	if (split <= 0) {
+		sweets_workspace_set_master_percent(workspace, percent);
+		return;
+	}
+	if (split >= SWEETS_DWINDLE_MAX_SPLITS) {
+		return;
+	}
+	double *store = dwindle_ratio_store(workspace);
+	if (store != NULL) {
+		store[split] = percent;
 	}
 }
 

@@ -72,12 +72,13 @@ static bool resize_dwindle_secondary(struct sweets_view *view, bool grow) {
 	if (count < 3 || idx <= 0) {
 		return false;
 	}
-	double cur = sweets_workspace_dwindle_secondary(ws);
+	// Keyboard vertical resize drives the 2nd split (dwindle split 1)
+	double cur = sweets_workspace_dwindle_ratio(ws, 1);
 	double next = sweets_resize_master_percent(cur, idx == 1, grow);
 	if (next == cur) {
 		return false;
 	}
-	sweets_workspace_set_dwindle_secondary(ws, next);
+	sweets_workspace_set_dwindle_ratio(ws, 1, next);
 	return true;
 }
 

@@ -86,39 +86,50 @@ int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy) {
 	return stack_horizontal ? dx : dy;
 }
 
-static double clamp_master(double percent) {
-	if (percent < SWEETS_KEYBOARD_MASTER_MIN) {
-		return SWEETS_KEYBOARD_MASTER_MIN;
+struct sweets_dwindle_targets sweets_dwindle_drag_targets(
+	int idx, int count, uint32_t edges) {
+	struct sweets_dwindle_targets t = {.vertical = -1, .horizontal = -1};
+	if (idx < 0 || idx >= count) {
+		return t;
 	}
-	if (percent > SWEETS_KEYBOARD_MASTER_MAX) {
-		return SWEETS_KEYBOARD_MASTER_MAX;
+	int last = count - 1;
+
+	if ((edges & WLR_EDGE_RIGHT) && idx % 2 == 0 && idx < last) {
+		t.vertical = idx;
+	} else if (edges & WLR_EDGE_LEFT) {
+		int j = idx % 2 == 0 ? idx - 2 : idx - 1;
+		if (j >= 0) {
+			t.vertical = j;
+		}
 	}
-	return percent;
+
+	if ((edges & WLR_EDGE_BOTTOM) && idx % 2 == 1 && idx < last) {
+		t.horizontal = idx;
+	} else if (edges & WLR_EDGE_TOP) {
+		int j = idx % 2 == 1 ? idx - 2 : idx - 1;
+		if (j >= 0) {
+			t.horizontal = j;
+		}
+	}
+	return t;
 }
 
-struct sweets_dwindle_drag sweets_resize_dwindle(int idx, int count,
-	uint32_t edges, double start_master, double start_secondary, int dx,
-	int dy, int width_span, int height_span) {
-	struct sweets_dwindle_drag out = {0};
-
-	bool hit_master =
-		count >= 2 &&
-		((idx == 0 && (edges & WLR_EDGE_RIGHT)) ||
-			((idx == 1 || idx == 2) && (edges & WLR_EDGE_LEFT)));
-	bool hit_secondary =
-		count >= 3 &&
-		((idx == 1 && (edges & WLR_EDGE_BOTTOM)) ||
-			((idx == 2 || idx == 3) && (edges & WLR_EDGE_TOP)));
-
-	if (hit_master && width_span > 0) {
-		out.master = true;
-		out.master_pct = clamp_master(
-			start_master + (double)dx * 100.0 / width_span);
+int sweets_dwindle_split_span(int area_w, int area_h, int outer, int inner,
+	const double *ratios, int splits, int split) {
+	if (split < 0 || split >= splits) {
+		return 0;
 	}
-	if (hit_secondary && height_span > 0) {
-		out.secondary = true;
-		out.secondary_pct = clamp_master(
-			start_secondary + (double)dy * 100.0 / height_span);
+	int w = area_w - 2 * outer;
+	int h = area_h - 2 * outer;
+	// Replay the recursion: even splits cut width, odd cut height
+	for (int j = 0; j < split; j++) {
+		if (j % 2 == 0) {
+			int avail = w - inner;
+			w -= (int)(avail * ratios[j] / 100.0) + inner;
+		} else {
+			int avail = h - inner;
+			h -= (int)(avail * ratios[j] / 100.0) + inner;
+		}
 	}
-	return out;
+	return (split % 2 == 0 ? w : h) - inner;
 }

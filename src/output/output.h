@@ -23,9 +23,8 @@ struct sweets_output {
 	struct sweets_workspace workspaces[SWEETS_WORKSPACE_COUNT];
 	struct wlr_ext_workspace_group_handle_v1 *ext_workspace_group;
 	int active_workspace;
-	double master_percent;	  // master-column width %, adjustable by resize
-	double dwindle_secondary; // dwindle 2nd-split height %, adjustable by
-				  // resize
+	double master_percent; // master-column width %, adjustable by resize
+	double dwindle_ratio[SWEETS_DWINDLE_MAX_SPLITS]; // dwindle split 1.. %
 
 	struct wl_list layer_surfaces; // sweets_layer_surface.link
 	struct wlr_box usable_area;    // full box minus exclusive layer zones

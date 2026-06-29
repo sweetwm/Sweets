@@ -169,8 +169,16 @@ void sweets_grab_begin_resize(
 	seat->grab.start_y = seat->cursor->y;
 	seat->grab.start_box = box;
 	seat->grab.edges = edges;
-	seat->grab.start_master = sweets_layout_master_percent(view);
-	seat->grab.start_secondary = sweets_layout_dwindle_secondary(view);
+
+	double start_v = 0.0;
+	double start_h = 0.0;
+	if (sweets_layout_dwindle_drag_start(view, edges, &start_v, &start_h)) {
+		seat->grab.start_master = start_v;
+		seat->grab.start_secondary = start_h;
+	} else {
+		seat->grab.start_master = sweets_layout_master_percent(view);
+		seat->grab.start_secondary = 0.0;
+	}
 	seat->grab.start_weight = view->stack_weight;
 	struct sweets_view *neighbor =
 		sweets_layout_stack_neighbor(view, edges);
