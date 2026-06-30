@@ -394,6 +394,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	sweets_close_snapshots_destroy_all(compositor);
 
 	sweets_seat_destroy(compositor->seat);
+	compositor->seat = NULL;
 
 	if (compositor->sigint_source) {
 		wl_event_source_remove(compositor->sigint_source);
