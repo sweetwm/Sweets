@@ -73,14 +73,14 @@ void sweets_view_focus(struct sweets_view *view) {
 	view->focus_stamp = ++compositor->focus_clock;
 	view->urgent = false; // attention is satisfied once focused
 
-	bool defer_border =
+	bool mid_close =
 		sweets_close_snapshots_active(compositor, view->workspace);
-	if (!defer_border && view->revealed && prev_view != NULL &&
+	if (!mid_close && view->revealed && prev_view != NULL &&
 		prev_view != view) {
 		sweets_border_set_focused(prev_view, false);
 	}
 
-	if (!defer_border && view->revealed && !view->pending_dirty) {
+	if (!mid_close && view->revealed && !view->pending_dirty) {
 		sweets_border_set_focused(view, true);
 	}
 	if (prev_view != NULL) {
@@ -97,7 +97,8 @@ void sweets_view_focus(struct sweets_view *view) {
 	sweets_ime_set_focus(compositor->seat, surface);
 
 	if (view->workspace != NULL &&
-		view->workspace->layout == SWEETS_LAYOUT_MONOCLE) {
+		view->workspace->layout == SWEETS_LAYOUT_MONOCLE &&
+		!mid_close) {
 		sweets_layout_apply_occlusion(view->workspace);
 	}
 
