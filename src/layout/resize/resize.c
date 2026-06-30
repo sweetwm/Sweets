@@ -110,6 +110,22 @@ int sweets_resize_centered_delta(
 	return 0;
 }
 
+int sweets_resize_centered_stack_neighbor(int idx, int count, uint32_t edges) {
+	if (idx < 1 || count < 3) {
+		return -1; // master, or no side columns deep enough to stack
+	}
+	int target;
+	if (edges & WLR_EDGE_TOP) {
+		target = idx - 2; // window above in the same column
+	} else if (edges & WLR_EDGE_BOTTOM) {
+		target = idx + 2; // window below in the same column
+	} else {
+		return -1;
+	}
+	// target<1 would be the master; out of range means no neighbor
+	return (target < 1 || target >= count) ? -1 : target;
+}
+
 struct sweets_dwindle_targets sweets_dwindle_drag_targets(
 	int idx, int count, uint32_t edges) {
 	struct sweets_dwindle_targets t = {.vertical = -1, .horizontal = -1};

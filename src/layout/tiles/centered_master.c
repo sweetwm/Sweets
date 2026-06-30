@@ -18,18 +18,19 @@ struct centered_columns {
 	int inner;
 };
 
-// i-th of n views stacked evenly down a column; last absorbs the remainder
-static struct wlr_box column_box(
-	int x, int w, int col_y, int col_h, int inner, int n, int i) {
-	if (n < 1) {
-		return (struct wlr_box){
-			.x = x, .y = col_y, .width = w, .height = col_h};
-	}
+static struct wlr_box column_slot(int x, int w, int col_y, int col_h, int inner,
+	int n, int i, int *y, double weight, double total_weight) {
 	int avail = col_h - inner * (n - 1);
-	int each = avail / n;
-	int y = col_y + i * (each + inner);
-	int h = (i == n - 1) ? (col_y + col_h - y) : each;
-	return (struct wlr_box){.x = x, .y = y, .width = w, .height = h};
+	int h;
+	if (i >= n - 1 || total_weight <= 0.0) {
+		h = (col_y + col_h) -
+		    *y; // last (or degenerate) absorbs remainder
+	} else {
+		h = (int)((double)avail * weight / total_weight);
+	}
+	struct wlr_box box = {.x = x, .y = *y, .width = w, .height = h};
+	*y += h + inner;
+	return box;
 }
 
 static struct centered_columns compute_columns(
@@ -69,18 +70,38 @@ static struct centered_columns compute_columns(
 	return c;
 }
 
+static int count_columns(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace, double *right_weight,
+	double *left_weight) {
+	int count = 0;
+	*right_weight = 0.0;
+	*left_weight = 0.0;
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (sweets_arrange_view_skips_tiling(compositor, view)) {
+			continue;
+		}
+		if (count >= 1) {
+			if ((count - 1) % 2 == 0) {
+				*right_weight += view->stack_weight;
+			} else {
+				*left_weight += view->stack_weight;
+			}
+		}
+		count++;
+	}
+	return count;
+}
+
 void sweets_layout_centered_master_arrange(struct sweets_arrange_ctx *ctx) {
 	struct sweets_compositor *compositor = ctx->compositor;
 	struct sweets_workspace *workspace = ctx->workspace;
 	struct wlr_box area = ctx->area;
 
-	int count = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
-			count++;
-		}
-	}
+	double right_weight = 0.0;
+	double left_weight = 0.0;
+	int count = count_columns(
+		compositor, workspace, &right_weight, &left_weight);
 	if (count == 0) {
 		return;
 	}
@@ -90,7 +111,12 @@ void sweets_layout_centered_master_arrange(struct sweets_arrange_ctx *ctx) {
 	struct centered_columns c = compute_columns(compositor->config, area,
 		count, sweets_workspace_master_percent(workspace), gaps);
 
+	int right_y = c.col_y;
+	int left_y = c.col_y;
+	int right_i = 0;
+	int left_i = 0;
 	int index = 0;
+	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (sweets_arrange_view_skips_tiling(compositor, view)) {
 			continue;
@@ -106,15 +132,14 @@ void sweets_layout_centered_master_arrange(struct sweets_arrange_ctx *ctx) {
 				.y = c.col_y,
 				.width = c.right_w,
 				.height = c.col_h};
+		} else if ((index - 1) % 2 == 0) {
+			geo = column_slot(c.right_x, c.right_w, c.col_y,
+				c.col_h, c.inner, c.right_n, right_i++,
+				&right_y, view->stack_weight, right_weight);
 		} else {
-			int si = index - 1;
-			if (si % 2 == 0) {
-				geo = column_box(c.right_x, c.right_w, c.col_y,
-					c.col_h, c.inner, c.right_n, si / 2);
-			} else {
-				geo = column_box(c.left_x, c.left_w, c.col_y,
-					c.col_h, c.inner, c.left_n, si / 2);
-			}
+			geo = column_slot(c.left_x, c.left_w, c.col_y, c.col_h,
+				c.inner, c.left_n, left_i++, &left_y,
+				view->stack_weight, left_weight);
 		}
 		sweets_arrange_apply_geometry(compositor, view, geo);
 		index++;

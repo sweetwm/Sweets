@@ -73,6 +73,32 @@ int main(void) {
 	assert(sweets_resize_centered_delta(
 		       false, false, 3, WLR_EDGE_LEFT, 10) == 0);
 
+	// centered-master vertical stack neighbor: +-2 in tiled order keeps the
+	// same column (right column = idx 1,3,5; left column = idx 2,4)
+	// 4 windows: right column has idx 1 and 3; left column only idx 2
+	assert(sweets_resize_centered_stack_neighbor(1, 4, WLR_EDGE_BOTTOM) ==
+		3);
+	assert(sweets_resize_centered_stack_neighbor(3, 4, WLR_EDGE_TOP) == 1);
+	// top of a column has no upper neighbor; bottom has no lower neighbor
+	assert(sweets_resize_centered_stack_neighbor(1, 4, WLR_EDGE_TOP) == -1);
+	assert(sweets_resize_centered_stack_neighbor(3, 4, WLR_EDGE_BOTTOM) ==
+		-1);
+	// idx 2 (left column) is alone until 5 windows: no neighbor at count 4
+	assert(sweets_resize_centered_stack_neighbor(2, 4, WLR_EDGE_BOTTOM) ==
+		-1);
+	// 5 windows: left column gains idx 4 below idx 2
+	assert(sweets_resize_centered_stack_neighbor(2, 5, WLR_EDGE_BOTTOM) ==
+		4);
+	assert(sweets_resize_centered_stack_neighbor(4, 5, WLR_EDGE_TOP) == 2);
+	// master and horizontal edges never have a vertical stack neighbor
+	assert(sweets_resize_centered_stack_neighbor(0, 5, WLR_EDGE_BOTTOM) ==
+		-1);
+	assert(sweets_resize_centered_stack_neighbor(1, 4, WLR_EDGE_LEFT) ==
+		-1);
+	// count<3 has no stacked columns at all
+	assert(sweets_resize_centered_stack_neighbor(1, 2, WLR_EDGE_BOTTOM) ==
+		-1);
+
 	// dwindle drag targets: which split an edge of which window borders
 	struct sweets_dwindle_targets t;
 	// master pane right edge -> its own (split 0) vertical cut
