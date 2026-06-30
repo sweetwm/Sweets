@@ -18,6 +18,9 @@ int sweets_resize_split_delta(bool horizontal, bool master_low, int dx, int dy);
 
 int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy);
 
+int sweets_resize_centered_delta(
+	bool is_master, bool right_column, int count, uint32_t edges, int dx);
+
 struct sweets_dwindle_targets {
 	int vertical;
 	int horizontal;

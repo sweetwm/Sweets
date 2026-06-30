@@ -46,6 +46,33 @@ int main(void) {
 	assert(sweets_resize_stack_delta(true, 10, 3) == 10);
 	assert(sweets_resize_stack_delta(false, 10, 3) == 3);
 
+	// centered-master split delta: master grows toward the dragged edge,
+	// 2x so the edge tracks the cursor; stack windows drive the
+	// master-facing edge only master right edge, 3 windows: symmetric grow
+	// at 2x
+	assert(sweets_resize_centered_delta(
+		       true, false, 3, WLR_EDGE_RIGHT, 10) == 20);
+	// master left edge, 3 windows: dragging left (dx<0) grows master
+	assert(sweets_resize_centered_delta(
+		       true, false, 3, WLR_EDGE_LEFT, -10) == 20);
+	// count==2 is a plain master-left split: 1x gain, no left divider
+	assert(sweets_resize_centered_delta(
+		       true, true, 2, WLR_EDGE_RIGHT, 10) == 10);
+	assert(sweets_resize_centered_delta(true, true, 2, WLR_EDGE_LEFT, 10) ==
+		0);
+	// right-column window: its left edge faces the master, drag left
+	// shrinks
+	assert(sweets_resize_centered_delta(
+		       false, true, 3, WLR_EDGE_LEFT, -10) == -20);
+	// left-column window: its right edge faces the master
+	assert(sweets_resize_centered_delta(
+		       false, false, 3, WLR_EDGE_RIGHT, 10) == -20);
+	// edges that face the screen, not the master divider, do nothing
+	assert(sweets_resize_centered_delta(
+		       false, true, 3, WLR_EDGE_RIGHT, 10) == 0);
+	assert(sweets_resize_centered_delta(
+		       false, false, 3, WLR_EDGE_LEFT, 10) == 0);
+
 	// dwindle drag targets: which split an edge of which window borders
 	struct sweets_dwindle_targets t;
 	// master pane right edge -> its own (split 0) vertical cut

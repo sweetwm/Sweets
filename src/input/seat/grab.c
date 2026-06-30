@@ -10,6 +10,7 @@
 #include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "layout/placement/drop.h"
+#include "layout/resize/centered_master.h"
 #include "layout/resize/dwindle.h"
 #include "layout/resize/resize.h"
 #include "layout/resize/tile.h"
@@ -226,6 +227,8 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		sweets_layout_resize_dwindle(view, seat->grab.edges,
 			seat->grab.start_master, seat->grab.start_secondary, dx,
 			dy);
+		sweets_layout_resize_centered(view, seat->grab.edges,
+			seat->grab.start_master, dx, dy);
 	}
 	return true;
 }
