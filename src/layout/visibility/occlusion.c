@@ -7,7 +7,7 @@
 #include "workspace/workspace.h"
 
 static bool cover_settled(struct sweets_view *view) {
-	return view->revealed && !view->pending_dirty;
+	return view->revealed && !view->pending_dirty && !view->txn_member;
 }
 
 static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
