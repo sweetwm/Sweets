@@ -14,4 +14,7 @@ void sweets_layout_resize_grid(struct sweets_view *view, uint32_t edges,
 	double start_col_self, double start_col_other, double start_row_self,
 	double start_row_other, int dx, int dy);
 
+bool sweets_layout_resize_grid_keyboard(
+	struct sweets_view *view, bool vertical, bool grow);
+
 #endif

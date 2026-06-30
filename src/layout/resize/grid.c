@@ -192,3 +192,52 @@ void sweets_layout_resize_grid(struct sweets_view *view, uint32_t edges,
 		sweets_layout_arrange(compositor);
 	}
 }
+
+bool sweets_layout_resize_grid_keyboard(
+	struct sweets_view *view, bool vertical, bool grow) {
+	struct sweets_workspace *ws = grid_workspace(view);
+	if (ws == NULL) {
+		return false;
+	}
+	int count = 0;
+	int idx = tiled_index(view->compositor, ws, view, &count);
+	if (idx < 0) {
+		return false;
+	}
+	int sign;
+	if (!vertical) {
+		// Prefer the right neighbor, fall back to the left one
+		int cn = sweets_resize_grid_col_neighbor(
+			idx, count, WLR_EDGE_RIGHT, &sign);
+		if (cn < 0) {
+			cn = sweets_resize_grid_col_neighbor(
+				idx, count, WLR_EDGE_LEFT, &sign);
+		}
+		struct sweets_view *neighbor =
+			cn >= 0 ? view_at_index(view->compositor, ws, cn)
+				: NULL;
+		return neighbor != NULL &&
+		       sweets_resize_stack_pair(&view->grid_weight,
+			       &neighbor->grid_weight, grow);
+	}
+
+	int row = idx / grid_cols(count);
+	// Prefer the row below, fall back to the row above
+	int nrow = sweets_resize_grid_row_neighbor(
+		idx, count, WLR_EDGE_BOTTOM, &sign);
+	if (nrow < 0) {
+		nrow = sweets_resize_grid_row_neighbor(
+			idx, count, WLR_EDGE_TOP, &sign);
+	}
+	if (nrow < 0) {
+		return false;
+	}
+	double self = sweets_workspace_grid_row_weight(ws, row);
+	double other = sweets_workspace_grid_row_weight(ws, nrow);
+	if (!sweets_resize_stack_pair(&self, &other, grow)) {
+		return false;
+	}
+	sweets_workspace_set_grid_row_weight(ws, row, self);
+	sweets_workspace_set_grid_row_weight(ws, nrow, other);
+	return true;
+}
