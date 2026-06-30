@@ -8,6 +8,7 @@
 #include "input/seat/grab.h"
 #include "layout/arrange/internal.h"
 #include "layout/layout.h"
+#include "layout/resize/centered_master.h"
 #include "layout/resize/resize.h"
 #include "layout/resize/tile.h"
 #include "output/output.h"
@@ -96,6 +97,17 @@ static bool resize_stack(struct sweets_view *view, bool grow, bool horizontal) {
 					   &neighbor->stack_weight, grow);
 }
 
+static bool resize_centered_stack(struct sweets_view *view, bool grow) {
+	struct sweets_view *neighbor =
+		sweets_layout_centered_stack_neighbor(view, WLR_EDGE_TOP);
+	if (neighbor == NULL) {
+		neighbor = sweets_layout_centered_stack_neighbor(
+			view, WLR_EDGE_BOTTOM);
+	}
+	return neighbor != NULL && sweets_resize_stack_pair(&view->stack_weight,
+					   &neighbor->stack_weight, grow);
+}
+
 bool sweets_layout_resize_focused(
 	struct sweets_compositor *compositor, bool vertical, bool grow) {
 	// A pointer-resize drag owns the layout; keyboard resize stays out
@@ -127,8 +139,8 @@ bool sweets_layout_resize_focused(
 	if (dwindle) {
 		changed = resize_dwindle(view, vertical, grow);
 	} else if (centered) {
-		// Master is always horizontal-centered; only width resize in v1
-		changed = !vertical && resize_master(view, grow);
+		changed = vertical ? resize_centered_stack(view, grow)
+				   : resize_master(view, grow);
 	} else {
 		bool horizontal;
 		bool master_low;
