@@ -10,6 +10,7 @@
 #include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "layout/placement/drop.h"
+#include "layout/resize/centered_master.h"
 #include "layout/resize/dwindle.h"
 #include "layout/resize/resize.h"
 #include "layout/resize/tile.h"
@@ -182,6 +183,11 @@ void sweets_grab_begin_resize(
 	seat->grab.start_weight = view->stack_weight;
 	struct sweets_view *neighbor =
 		sweets_layout_stack_neighbor(view, edges);
+	if (neighbor == NULL) {
+		// Centered-master columns stack vertically; their neighbor
+		// differs
+		neighbor = sweets_layout_centered_stack_neighbor(view, edges);
+	}
 	seat->grab.start_weight_other =
 		neighbor != NULL ? neighbor->stack_weight : 0.0;
 	wlr_cursor_set_xcursor(
@@ -226,6 +232,11 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		sweets_layout_resize_dwindle(view, seat->grab.edges,
 			seat->grab.start_master, seat->grab.start_secondary, dx,
 			dy);
+		sweets_layout_resize_centered(view, seat->grab.edges,
+			seat->grab.start_master, dx, dy);
+		sweets_layout_resize_centered_stack(view, seat->grab.edges,
+			seat->grab.start_weight, seat->grab.start_weight_other,
+			dx, dy);
 	}
 	return true;
 }

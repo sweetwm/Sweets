@@ -86,6 +86,46 @@ int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy) {
 	return stack_horizontal ? dx : dy;
 }
 
+int sweets_resize_centered_delta(
+	bool is_master, bool right_column, int count, uint32_t edges, int dx) {
+	int gain = count == 2 ? 1 : 2;
+	if (is_master) {
+		if (edges & WLR_EDGE_RIGHT) {
+			return gain * dx;
+		}
+		// count==2 master is left-aligned: its left side is the screen
+		// edge
+		if ((edges & WLR_EDGE_LEFT) && count >= 3) {
+			return -gain * dx;
+		}
+		return 0;
+	}
+	// A stack window only drives the split via the edge facing the master
+	if (right_column && (edges & WLR_EDGE_LEFT)) {
+		return gain * dx;
+	}
+	if (!right_column && (edges & WLR_EDGE_RIGHT)) {
+		return -gain * dx;
+	}
+	return 0;
+}
+
+int sweets_resize_centered_stack_neighbor(int idx, int count, uint32_t edges) {
+	if (idx < 1 || count < 3) {
+		return -1; // master, or no side columns deep enough to stack
+	}
+	int target;
+	if (edges & WLR_EDGE_TOP) {
+		target = idx - 2; // window above in the same column
+	} else if (edges & WLR_EDGE_BOTTOM) {
+		target = idx + 2; // window below in the same column
+	} else {
+		return -1;
+	}
+	// target<1 would be the master; out of range means no neighbor
+	return (target < 1 || target >= count) ? -1 : target;
+}
+
 struct sweets_dwindle_targets sweets_dwindle_drag_targets(
 	int idx, int count, uint32_t edges) {
 	struct sweets_dwindle_targets t = {.vertical = -1, .horizontal = -1};

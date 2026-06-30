@@ -49,9 +49,11 @@ sweets.layout({
     -- How far (0.1-0.9) you must drag a tiled window across a neighbor before
     -- a MOD+left-drag drop reorders past it. Lower = reorder sooner
     reorder_ratio = 0.1,
-    -- Layout new workspaces start in: "tile" (master/stack) or "monocle"
-    -- (one window fills the area; switch focus to cycle). Per-workspace at
-    -- runtime via the "layout"/"cycle_layout" actions below
+    -- Layout new workspaces start in: "tile" (master/stack), "monocle"
+    -- (one window fills the area; switch focus to cycle), "dwindle"
+    -- (fibonacci spiral), or "centered" (centered master, stacks on both
+    -- sides). Per-workspace at runtime via the "layout"/"cycle_layout"
+    -- actions below
     default = "tile",
     -- Which side the master area sits on: "left" (default), "right", "top",
     -- or "bottom". Per-workspace at runtime via the "master_position"/
@@ -228,7 +230,7 @@ sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspac
 sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
--- "layout" sets one directly ("tile" or "monocle")
+-- "layout" sets one directly ("tile", "monocle", "dwindle", or "centered")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
