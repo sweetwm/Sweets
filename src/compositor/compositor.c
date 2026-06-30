@@ -358,6 +358,9 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 		return;
 	}
 
+	// Output destroy fires during backend teardown below
+	compositor->shutting_down = true;
+
 	sweets_session_stop(compositor);
 
 #ifdef SWEETS_HAS_XWAYLAND

@@ -179,6 +179,9 @@ struct sweets_compositor {
 	struct wl_event_source *sigint_source;
 	struct wl_event_source *sigterm_source;
 
+	// Set during teardown so output destroy skips pointless hotplug policy
+	bool shutting_down;
+
 	const char *socket;
 
 	// Process start, plus a latch to log time-to-first-frame once

@@ -282,12 +282,14 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, output, destroy);
 	struct sweets_compositor *compositor = output->compositor;
 
-	sweets_resize_grab_abort(compositor);
-	sweets_session_lock_remove_output(compositor, output);
+	if (!compositor->shutting_down) {
+		sweets_resize_grab_abort(compositor);
+		sweets_session_lock_remove_output(compositor, output);
 
-	// Close layer surfaces while the output is still valid
-	sweets_layer_close_output(output);
-	sweets_ext_workspace_output_destroy(output);
+		// Close layer surfaces while the output is still valid
+		sweets_layer_close_output(output);
+		sweets_ext_workspace_output_destroy(output);
+	}
 
 	wl_list_remove(&output->frame.link);
 	wl_list_remove(&output->request_state.link);
@@ -297,6 +299,11 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 		compositor->active_output = NULL;
 	}
 	output->wlr_output->data = NULL;
+
+	if (compositor->shutting_down) {
+		free(output);
+		return;
+	}
 
 	// Re-home views only after this output left the list
 	migrate_views(output);
