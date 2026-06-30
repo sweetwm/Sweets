@@ -118,13 +118,17 @@ bool sweets_layout_resize_focused(
 	}
 	bool tile = active->layout == SWEETS_LAYOUT_TILE;
 	bool dwindle = active->layout == SWEETS_LAYOUT_DWINDLE;
-	if (!tile && !dwindle) {
+	bool centered = active->layout == SWEETS_LAYOUT_CENTERED_MASTER;
+	if (!tile && !dwindle && !centered) {
 		return false;
 	}
 
 	bool changed;
 	if (dwindle) {
 		changed = resize_dwindle(view, vertical, grow);
+	} else if (centered) {
+		// Master is always horizontal-centered; only width resize in v1
+		changed = !vertical && resize_master(view, grow);
 	} else {
 		bool horizontal;
 		bool master_low;
