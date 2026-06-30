@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "config/config.h"
-#include "config/lua_sections.h"
+#include "config/schema/lua_sections.h"
 #include "workspace/workspace.h"
 
 static struct sweets_config *config_from(lua_State *lua) {

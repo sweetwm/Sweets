@@ -8,7 +8,7 @@
 
 #include "config/binding.h"
 #include "config/config.h"
-#include "config/lua_sections.h"
+#include "config/schema/lua_sections.h"
 
 #define SWEETS_MAX_GAP 4096
 #define SWEETS_MAX_BORDER 64

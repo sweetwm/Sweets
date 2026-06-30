@@ -6,7 +6,7 @@
 #include <strings.h>
 
 #include "config/config.h"
-#include "config/lua_sections.h"
+#include "config/schema/lua_sections.h"
 
 static struct sweets_config *upvalue_config(lua_State *lua) {
 	return lua_touserdata(lua, lua_upvalueindex(1));

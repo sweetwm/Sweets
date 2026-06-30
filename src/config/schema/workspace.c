@@ -5,7 +5,7 @@
 #include <string.h>
 
 #include "config/config.h"
-#include "config/lua_sections.h"
+#include "config/schema/lua_sections.h"
 
 #define SWEETS_CONFIG_WORKSPACE_MAX 10
 

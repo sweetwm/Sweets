@@ -4,7 +4,7 @@
 #include <string.h>
 
 #include "config/config.h"
-#include "config/lua_sections.h"
+#include "config/schema/lua_sections.h"
 
 // sweets.exec_once("waybar")
 int sweets_lua_exec_once(lua_State *lua) {

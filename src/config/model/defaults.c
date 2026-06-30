@@ -5,7 +5,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "config/config.h"
-#include "config/internal.h"
+#include "config/model/internal.h"
 
 static bool add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {

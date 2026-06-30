@@ -4,7 +4,7 @@
 #include <wlr/types/wlr_keyboard.h>
 
 #include "config/config.h"
-#include "config/internal.h"
+#include "config/model/internal.h"
 
 #define SWEETS_DEFAULT_GAP_INNER 8
 #define SWEETS_DEFAULT_GAP_OUTER 8

@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "config/config.h"
-#include "config/lua_sections.h"
+#include "config/schema/lua_sections.h"
 
 #define SWEETS_MAX_REFRESH_HZ 1000.0
 #define SWEETS_MIN_SCALE 0.1

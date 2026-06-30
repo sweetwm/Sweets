@@ -11,8 +11,8 @@
 
 #include "config/binding.h"
 #include "config/config.h"
-#include "config/internal.h"
-#include "config/lua_sections.h"
+#include "config/model/internal.h"
+#include "config/schema/lua_sections.h"
 
 #ifndef SWEETS_SYSTEM_CONFIG_PATH
 #define SWEETS_SYSTEM_CONFIG_PATH "/usr/share/sweets/sweets.lua"
