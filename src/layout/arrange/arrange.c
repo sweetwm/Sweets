@@ -14,6 +14,7 @@
 #include "layout/registry.h"
 #include "layout/tiles/centered_master.h"
 #include "layout/tiles/dwindle.h"
+#include "layout/tiles/grid.h"
 #include "layout/tiles/monocle.h"
 #include "layout/tiles/tile.h"
 #include "layout/visibility/occlusion.h"
@@ -167,6 +168,8 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 		return sweets_layout_dwindle_arrange;
 	case SWEETS_LAYOUT_CENTERED_MASTER:
 		return sweets_layout_centered_master_arrange;
+	case SWEETS_LAYOUT_GRID:
+		return sweets_layout_grid_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}

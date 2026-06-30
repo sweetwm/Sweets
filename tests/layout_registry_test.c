@@ -13,6 +13,8 @@ static void test_name_round_trip(void) {
 	assert(kind == SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_from_name("centered", &kind));
 	assert(kind == SWEETS_LAYOUT_CENTERED_MASTER);
+	assert(sweets_layout_kind_from_name("grid", &kind));
+	assert(kind == SWEETS_LAYOUT_GRID);
 
 	// Names are case-insensitive
 	assert(sweets_layout_kind_from_name("MONOCLE", &kind));
@@ -26,6 +28,8 @@ static void test_name_round_trip(void) {
 		       "dwindle") == 0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_CENTERED_MASTER),
 		       "centered") == 0);
+	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_GRID), "grid") ==
+		0);
 }
 
 static void test_unknown_name_rejected(void) {
@@ -45,6 +49,8 @@ static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DWINDLE) ==
 		SWEETS_LAYOUT_CENTERED_MASTER);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_CENTERED_MASTER) ==
+		SWEETS_LAYOUT_GRID);
+	assert(sweets_layout_kind_next(SWEETS_LAYOUT_GRID) ==
 		SWEETS_LAYOUT_TILE);
 }
 
