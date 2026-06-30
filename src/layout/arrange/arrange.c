@@ -227,6 +227,21 @@ void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {
 		compositor, sweets_master_position_next(ws->master_position));
 }
 
+void sweets_layout_grid_balance(struct sweets_compositor *compositor) {
+	struct sweets_workspace *ws = active_layout_target(compositor);
+	if (ws == NULL || ws->layout != SWEETS_LAYOUT_GRID) {
+		return;
+	}
+	for (int r = 0; r < SWEETS_GRID_MAX_ROWS; r++) {
+		sweets_workspace_set_grid_row_weight(ws, r, 1.0);
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		view->grid_weight = 1.0;
+	}
+	sweets_layout_arrange(compositor);
+}
+
 // Fullscreen and maximized views bypass tiling and cover their box
 static void arrange_special_views(struct sweets_compositor *compositor,
 	struct sweets_output *output, struct sweets_workspace *workspace) {

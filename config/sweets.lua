@@ -234,6 +234,8 @@ sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
+-- grid_balance resets the grid layout to even rows/columns (no-op elsewhere)
+sweets.bind("MOD+u", "grid_balance")
 
 -- Which side the master area sits on. cycle_master_position rotates through
 -- left/right/top/bottom; "master_position" sets one directly
