@@ -8,7 +8,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "config/config.h"
-#include "input/grab.h"
+#include "input/seat/grab.h"
 
 struct sweets_compositor;
 struct sweets_gestures;
@@ -182,7 +182,7 @@ void sweets_seat_update_capabilities(struct sweets_seat *seat);
 void sweets_seat_focus_surface(
 	struct sweets_seat *seat, struct wlr_surface *surface);
 
-// Cursor wiring, implemented in input/cursor.c
+// Cursor wiring, implemented in input/seat/cursor.c
 bool sweets_cursor_init(struct sweets_seat *seat);
 void sweets_cursor_finish(struct sweets_seat *seat);
 // Re-send pointer enter/motion to the surface under the cursor (no warp)
@@ -201,7 +201,7 @@ bool sweets_cursor_view_offset(struct sweets_seat *seat,
 void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 	struct sweets_view *view, double dx, double dy);
 
-// Adopt a new keyboard device, implemented in input/keyboard.c
+// Adopt a new keyboard device, implemented in input/keyboard/keyboard.c
 void sweets_keyboard_create(
 	struct sweets_seat *seat, struct wlr_input_device *device);
 void sweets_keyboard_destroy(struct sweets_keyboard *keyboard);

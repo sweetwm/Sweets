@@ -5,7 +5,7 @@
 
 #include "compositor/compositor.h"
 #include "diagnostics/timing.h"
-#include "input/grab.h"
+#include "input/seat/grab.h"
 #include "scene/border.h"
 #include "shell/view/saved_buffer.h"
 #include "shell/xwayland/view.h"

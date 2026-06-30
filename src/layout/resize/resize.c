@@ -1,0 +1,156 @@
+#include <wlr/util/edges.h>
+
+#include "layout/resize/resize.h"
+
+#define SWEETS_KEYBOARD_MASTER_STEP 5.0
+#define SWEETS_KEYBOARD_MASTER_MIN 10.0
+#define SWEETS_KEYBOARD_MASTER_MAX 90.0
+#define SWEETS_KEYBOARD_STACK_STEP 0.1
+#define SWEETS_KEYBOARD_STACK_MIN 0.1
+
+struct wlr_box sweets_resize_box(
+	struct wlr_box start, uint32_t edges, int dx, int dy, int min) {
+	struct wlr_box box = start;
+
+	if (edges & WLR_EDGE_LEFT) {
+		box.x = start.x + dx;
+		box.width = start.width - dx;
+		if (box.width < min) {
+			box.width = min;
+			box.x = start.x + start.width - min;
+		}
+	} else if (edges & WLR_EDGE_RIGHT) {
+		box.width = start.width + dx;
+		if (box.width < min) {
+			box.width = min;
+		}
+	}
+
+	if (edges & WLR_EDGE_TOP) {
+		box.y = start.y + dy;
+		box.height = start.height - dy;
+		if (box.height < min) {
+			box.height = min;
+			box.y = start.y + start.height - min;
+		}
+	} else if (edges & WLR_EDGE_BOTTOM) {
+		box.height = start.height + dy;
+		if (box.height < min) {
+			box.height = min;
+		}
+	}
+
+	return box;
+}
+
+double sweets_resize_master_percent(
+	double percent, bool focused_master, bool grow) {
+	double delta = focused_master == grow ? SWEETS_KEYBOARD_MASTER_STEP
+					      : -SWEETS_KEYBOARD_MASTER_STEP;
+	double next = percent + delta;
+	if (next < SWEETS_KEYBOARD_MASTER_MIN) {
+		return SWEETS_KEYBOARD_MASTER_MIN;
+	}
+	if (next > SWEETS_KEYBOARD_MASTER_MAX) {
+		return SWEETS_KEYBOARD_MASTER_MAX;
+	}
+	return next;
+}
+
+bool sweets_resize_stack_pair(
+	double *self_weight, double *neighbor_weight, bool grow) {
+	if (self_weight == NULL || neighbor_weight == NULL) {
+		return false;
+	}
+	double *donor = grow ? neighbor_weight : self_weight;
+	double *recipient = grow ? self_weight : neighbor_weight;
+	double transfer = *donor - SWEETS_KEYBOARD_STACK_MIN;
+	if (transfer <= 0.0) {
+		return false;
+	}
+	if (transfer > SWEETS_KEYBOARD_STACK_STEP) {
+		transfer = SWEETS_KEYBOARD_STACK_STEP;
+	}
+	*donor -= transfer;
+	*recipient += transfer;
+	return true;
+}
+
+int sweets_resize_split_delta(
+	bool horizontal, bool master_low, int dx, int dy) {
+	int delta = horizontal ? dx : dy;
+	return master_low ? delta : -delta;
+}
+
+int sweets_resize_stack_delta(bool stack_horizontal, int dx, int dy) {
+	return stack_horizontal ? dx : dy;
+}
+
+struct sweets_dwindle_targets sweets_dwindle_drag_targets(
+	int idx, int count, uint32_t edges) {
+	struct sweets_dwindle_targets t = {.vertical = -1, .horizontal = -1};
+	if (idx < 0 || idx >= count) {
+		return t;
+	}
+	int last = count - 1;
+
+	if ((edges & WLR_EDGE_RIGHT) && idx % 2 == 0 && idx < last) {
+		t.vertical = idx;
+	} else if (edges & WLR_EDGE_LEFT) {
+		int j = idx % 2 == 0 ? idx - 2 : idx - 1;
+		if (j >= 0) {
+			t.vertical = j;
+		}
+	}
+
+	if ((edges & WLR_EDGE_BOTTOM) && idx % 2 == 1 && idx < last) {
+		t.horizontal = idx;
+	} else if (edges & WLR_EDGE_TOP) {
+		int j = idx % 2 == 1 ? idx - 2 : idx - 1;
+		if (j >= 0) {
+			t.horizontal = j;
+		}
+	}
+	return t;
+}
+
+int sweets_dwindle_split_span(int area_w, int area_h, int outer, int inner,
+	const double *ratios, int splits, int split) {
+	if (split < 0 || split >= splits) {
+		return 0;
+	}
+	int w = area_w - 2 * outer;
+	int h = area_h - 2 * outer;
+	// Replay the recursion: even splits cut width, odd cut height
+	for (int j = 0; j < split; j++) {
+		if (j % 2 == 0) {
+			int avail = w - inner;
+			w -= (int)(avail * ratios[j] / 100.0) + inner;
+		} else {
+			int avail = h - inner;
+			h -= (int)(avail * ratios[j] / 100.0) + inner;
+		}
+	}
+	return (split % 2 == 0 ? w : h) - inner;
+}
+
+struct sweets_dwindle_kbd_target sweets_dwindle_kbd_target(
+	int idx, int count, bool vertical_resize) {
+	struct sweets_dwindle_kbd_target out = {
+		.split = -1, .grow_raises = false};
+	if (idx < 0 || idx >= count) {
+		return out;
+	}
+	int parity = vertical_resize ? 1 : 0;
+	if (idx % 2 == parity && idx < count - 1) {
+		out.split = idx;
+		out.grow_raises = true;
+		return out;
+	}
+	int j = idx % 2 == parity ? idx - 2 : idx - 1;
+	if (j >= 0) {
+		out.split = j;
+		out.grow_raises = false;
+	}
+	return out;
+}

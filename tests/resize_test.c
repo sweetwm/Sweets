@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <wlr/util/edges.h>
 
-#include "layout/resize.h"
+#include "layout/resize/resize.h"
 
 int main(void) {
 	struct wlr_box start = {

@@ -5,10 +5,10 @@
 
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
-#include "input/ime.h"
 #include "input/input.h"
+#include "input/protocols/ime.h"
 #include "ipc/event.h"
-#include "layout/occlusion.h"
+#include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/lock.h"

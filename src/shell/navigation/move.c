@@ -1,7 +1,7 @@
 #include "shell/navigation/move.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "input/grab.h"
+#include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
