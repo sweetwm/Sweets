@@ -268,6 +268,7 @@ void sweets_xdg_view_create(struct sweets_compositor *compositor,
 	view->xdg_toplevel = xdg_toplevel;
 	view->surface = xdg_toplevel->base->surface;
 	view->stack_weight = 1.0;
+	view->grid_weight = 1.0;
 	sweets_timer_start(&view->created_at);
 	trace_view(view, "create");
 

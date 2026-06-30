@@ -90,6 +90,8 @@ struct sweets_view {
 		saved_h;     // floating geometry to restore
 			     // when leaving fullscreen/maximize
 	double stack_weight; // relative height share in the stack (default 1.0)
+	double grid_weight;  // relative width share in its grid row
+			     // (default 1.0)
 	int tile_w, tile_h;  // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 

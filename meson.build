@@ -169,6 +169,7 @@ executable(
         'src/layout/registry.c',
         'src/layout/resize/centered_master.c',
         'src/layout/resize/dwindle.c',
+        'src/layout/resize/grid.c',
         'src/layout/resize/keyboard.c',
         'src/layout/resize/resize.c',
         'src/layout/resize/tile.c',

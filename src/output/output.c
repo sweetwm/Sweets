@@ -345,6 +345,9 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 	for (int s = 0; s < SWEETS_DWINDLE_MAX_SPLITS; s++) {
 		output->dwindle_ratio[s] = 50.0; // even splits until resized
 	}
+	for (int r = 0; r < SWEETS_GRID_MAX_ROWS; r++) {
+		output->grid_row_weight[r] = 1.0; // even rows until resized
+	}
 	sweets_workspace_init(output);
 	wl_list_init(&output->layer_surfaces);
 	if (!sweets_ext_workspace_output_create(output)) {

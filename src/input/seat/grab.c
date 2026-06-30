@@ -12,6 +12,7 @@
 #include "layout/placement/drop.h"
 #include "layout/resize/centered_master.h"
 #include "layout/resize/dwindle.h"
+#include "layout/resize/grid.h"
 #include "layout/resize/resize.h"
 #include "layout/resize/tile.h"
 #include "scene/border.h"
@@ -171,25 +172,40 @@ void sweets_grab_begin_resize(
 	seat->grab.start_box = box;
 	seat->grab.edges = edges;
 
+	double g_col_self = 0.0;
+	double g_col_other = 0.0;
+	double g_row_self = 0.0;
+	double g_row_other = 0.0;
 	double start_v = 0.0;
 	double start_h = 0.0;
-	if (sweets_layout_dwindle_drag_start(view, edges, &start_v, &start_h)) {
-		seat->grab.start_master = start_v;
-		seat->grab.start_secondary = start_h;
+	if (sweets_layout_grid_drag_start(view, edges, &g_col_self,
+		    &g_col_other, &g_row_self, &g_row_other)) {
+		seat->grab.start_master = g_row_self;
+		seat->grab.start_secondary = g_row_other;
+		seat->grab.start_weight = g_col_self;
+		seat->grab.start_weight_other = g_col_other;
 	} else {
-		seat->grab.start_master = sweets_layout_master_percent(view);
-		seat->grab.start_secondary = 0.0;
+		if (sweets_layout_dwindle_drag_start(
+			    view, edges, &start_v, &start_h)) {
+			seat->grab.start_master = start_v;
+			seat->grab.start_secondary = start_h;
+		} else {
+			seat->grab.start_master =
+				sweets_layout_master_percent(view);
+			seat->grab.start_secondary = 0.0;
+		}
+		seat->grab.start_weight = view->stack_weight;
+		struct sweets_view *neighbor =
+			sweets_layout_stack_neighbor(view, edges);
+		if (neighbor == NULL) {
+			// Centered-master columns stack vertically; their
+			// neighbor differs
+			neighbor = sweets_layout_centered_stack_neighbor(
+				view, edges);
+		}
+		seat->grab.start_weight_other =
+			neighbor != NULL ? neighbor->stack_weight : 0.0;
 	}
-	seat->grab.start_weight = view->stack_weight;
-	struct sweets_view *neighbor =
-		sweets_layout_stack_neighbor(view, edges);
-	if (neighbor == NULL) {
-		// Centered-master columns stack vertically; their neighbor
-		// differs
-		neighbor = sweets_layout_centered_stack_neighbor(view, edges);
-	}
-	seat->grab.start_weight_other =
-		neighbor != NULL ? neighbor->stack_weight : 0.0;
 	wlr_cursor_set_xcursor(
 		seat->cursor, seat->xcursor_manager, resize_cursor_name(edges));
 }
@@ -219,9 +235,6 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 				      .y = box.y + border,
 				      .width = box.width,
 				      .height = box.height});
-		// Drive the border from the requested size so it tracks the
-		// cursor smoothly; clients that quantize their buffer (foot's
-		// cell grid) would otherwise jitter it on every commit
 		sweets_border_set_content(view, box.width, box.height);
 	} else {
 		sweets_layout_resize_split(view, seat->grab.edges,
@@ -237,6 +250,10 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 		sweets_layout_resize_centered_stack(view, seat->grab.edges,
 			seat->grab.start_weight, seat->grab.start_weight_other,
 			dx, dy);
+		sweets_layout_resize_grid(view, seat->grab.edges,
+			seat->grab.start_weight, seat->grab.start_weight_other,
+			seat->grab.start_master, seat->grab.start_secondary, dx,
+			dy);
 	}
 	return true;
 }

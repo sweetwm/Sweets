@@ -8,8 +8,8 @@
 
 // Workspaces 1..10, bound to MOD+1..9 and MOD+0
 #define SWEETS_WORKSPACE_COUNT 10
-
 #define SWEETS_DWINDLE_MAX_SPLITS 32
+#define SWEETS_GRID_MAX_ROWS 16
 
 struct sweets_compositor;
 struct sweets_output;
@@ -27,6 +27,7 @@ struct sweets_workspace {
 	double master_percent;
 	double dwindle_ratio[SWEETS_DWINDLE_MAX_SPLITS]; // split 1.. %, [0]
 							 // unused
+	double grid_row_weight[SWEETS_GRID_MAX_ROWS]; // grid row-height shares
 	enum sweets_layout_kind layout;
 	enum sweets_master_position master_position;
 	struct wlr_scene_tree *normal_tree;
@@ -77,6 +78,11 @@ double sweets_workspace_dwindle_ratio(
 	const struct sweets_workspace *workspace, int split);
 void sweets_workspace_set_dwindle_ratio(
 	struct sweets_workspace *workspace, int split, double percent);
+
+double sweets_workspace_grid_row_weight(
+	const struct sweets_workspace *workspace, int row);
+void sweets_workspace_set_grid_row_weight(
+	struct sweets_workspace *workspace, int row, double weight);
 struct wlr_scene_tree *sweets_workspace_normal_tree(
 	struct sweets_workspace *workspace);
 struct wlr_scene_tree *sweets_workspace_float_tree(

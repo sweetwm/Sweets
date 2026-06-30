@@ -25,6 +25,7 @@ struct sweets_output {
 	int active_workspace;
 	double master_percent; // master-column width %, adjustable by resize
 	double dwindle_ratio[SWEETS_DWINDLE_MAX_SPLITS]; // dwindle split 1.. %
+	double grid_row_weight[SWEETS_GRID_MAX_ROWS]; // grid row-height shares
 
 	struct wl_list layer_surfaces; // sweets_layer_surface.link
 	struct wlr_box usable_area;    // full box minus exclusive layer zones
