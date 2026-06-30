@@ -1,10 +1,10 @@
-#include "layout/tile.h"
+#include "layout/tiles/tile.h"
 
 #include <wlr/util/box.h>
 
 #include "compositor/compositor.h"
-#include "layout/arrange_internal.h"
-#include "layout/gaps.h"
+#include "layout/arrange/internal.h"
+#include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
 #include "output/output.h"

@@ -1,4 +1,4 @@
-#include "layout/gaps.h"
+#include "layout/geometry/gaps.h"
 #include "config/config.h"
 
 struct sweets_resolved_gaps sweets_gaps_resolve(

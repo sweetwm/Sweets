@@ -1,4 +1,4 @@
-#include "layout/keyboard_resize.h"
+#include "layout/resize/keyboard.h"
 
 #include <wayland-server-core.h>
 #include <wlr/util/edges.h>
@@ -6,10 +6,10 @@
 #include "compositor/compositor.h"
 #include "input/input.h"
 #include "input/seat/grab.h"
-#include "layout/arrange_internal.h"
+#include "layout/arrange/internal.h"
 #include "layout/layout.h"
-#include "layout/resize.h"
-#include "layout/tile_resize.h"
+#include "layout/resize/resize.h"
+#include "layout/resize/tile.h"
 #include "output/output.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"

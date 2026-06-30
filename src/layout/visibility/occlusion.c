@@ -1,4 +1,4 @@
-#include "layout/occlusion.h"
+#include "layout/visibility/occlusion.h"
 
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>

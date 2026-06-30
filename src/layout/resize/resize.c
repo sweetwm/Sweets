@@ -1,6 +1,6 @@
 #include <wlr/util/edges.h>
 
-#include "layout/resize.h"
+#include "layout/resize/resize.h"
 
 #define SWEETS_KEYBOARD_MASTER_STEP 5.0
 #define SWEETS_KEYBOARD_MASTER_MIN 10.0

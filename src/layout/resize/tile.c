@@ -1,12 +1,12 @@
-#include "layout/tile_resize.h"
+#include "layout/resize/tile.h"
 
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
 #include "compositor/compositor.h"
-#include "layout/gaps.h"
+#include "layout/geometry/gaps.h"
 #include "layout/layout.h"
-#include "layout/resize.h"
+#include "layout/resize/resize.h"
 #include "output/output.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"

@@ -1,4 +1,4 @@
-#include "layout/drop.h"
+#include "layout/placement/drop.h"
 
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
@@ -6,7 +6,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "layout/gaps.h"
+#include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "scene/border.h"

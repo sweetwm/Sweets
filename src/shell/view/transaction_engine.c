@@ -7,7 +7,7 @@
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "layout/layout.h"
-#include "layout/occlusion.h"
+#include "layout/visibility/occlusion.h"
 #include "scene/border.h"
 #include "shell/view/close.h"
 #include "shell/view/saved_buffer.h"

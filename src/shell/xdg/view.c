@@ -12,7 +12,7 @@
 #include "diagnostics/trace.h"
 #include "input/input.h"
 #include "input/seat/grab.h"
-#include "layout/floating.h"
+#include "layout/placement/floating.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/lock.h"

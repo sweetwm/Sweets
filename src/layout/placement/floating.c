@@ -1,4 +1,4 @@
-#include "layout/floating.h"
+#include "layout/placement/floating.h"
 
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
