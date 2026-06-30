@@ -34,7 +34,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->vacating_cover && view->mode == SWEETS_VIEW_NORMAL &&
-			!view->pending_dirty) {
+			!view->pending_dirty && !view->txn_member) {
 			view->vacating_cover = false;
 		}
 	}
