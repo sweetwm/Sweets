@@ -10,8 +10,51 @@ env:
     base-devel git meson ninja pkgconf clang
     wayland wayland-protocols wlroots0.20
     libxkbcommon pixman lua cairo pango
+  PACMAN_LINT_DEPS: >-
+    git actionlint shellcheck
 
 jobs:
+  workflow-lint:
+    name: Workflow Lint
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_LINT_DEPS
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - run: actionlint
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_LINT_DEPS
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check shell scripts
+        run: |
+          shellcheck \
+            scripts/all \
+            scripts/check \
+            scripts/format \
+            scripts/sanitize \
+            scripts/tidy \
+            scripts/valgrind \
+            packaging/sweets-session
+
   format:
     name: Format
     runs-on: ubuntu-latest
