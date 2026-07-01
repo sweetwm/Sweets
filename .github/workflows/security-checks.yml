@@ -7,13 +7,12 @@ on:
 
 jobs:
   flawfinder:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
     name: Flawfinder
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: read
-      security-events: write
+      # Public code-scanning mode also needs:
+      # security-events: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,7 +24,15 @@ jobs:
           arguments: "--sarif ./"
           output: flawfinder_results.sarif
 
-      - name: Upload analysis results
-        uses: github/codeql-action/upload-sarif@v4
+      - name: Upload private-repo scan artifact
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: ${{ github.workspace }}/flawfinder_results.sarif
+          name: flawfinder-results
+          path: flawfinder_results.sarif
+          if-no-files-found: error
+
+      # Public repo code-scanning mode:
+      # - name: Upload analysis results
+      #   uses: github/codeql-action/upload-sarif@v4
+      #   with:
+      #     sarif_file: ${{ github.workspace }}/flawfinder_results.sarif
