@@ -65,7 +65,7 @@ find_sweets() {
 		[ -x "$SWEETS_BINARY" ] && { printf '%s\n' "$SWEETS_BINARY"; return 0; }
 		fail "SWEETS_BINARY is not executable: $SWEETS_BINARY"
 	fi
-	dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+	dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 	[ -x "$dir/sweets" ] && { printf '%s\n' "$dir/sweets"; return 0; }
 	command -v sweets 2>/dev/null && return 0
 	fail "could not find the sweets binary; set SWEETS_BINARY or install it"

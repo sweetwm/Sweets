@@ -22,6 +22,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_LINT_DEPS
 
@@ -38,6 +39,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_LINT_DEPS
 
@@ -63,6 +65,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_DEPS
 
@@ -79,6 +82,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_DEPS
 
@@ -95,6 +99,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_DEPS
 
@@ -111,6 +116,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_DEPS
 
@@ -127,6 +133,7 @@ jobs:
     steps:
       - name: Install dependencies
         run: |
+          # shellcheck disable=SC2086
           pacman -Syu --noconfirm --needed \
             $PACMAN_DEPS
 
