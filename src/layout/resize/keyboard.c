@@ -9,6 +9,7 @@
 #include "layout/arrange/internal.h"
 #include "layout/layout.h"
 #include "layout/resize/centered_master.h"
+#include "layout/resize/grid.h"
 #include "layout/resize/resize.h"
 #include "layout/resize/tile.h"
 #include "output/output.h"
@@ -131,7 +132,8 @@ bool sweets_layout_resize_focused(
 	bool tile = active->layout == SWEETS_LAYOUT_TILE;
 	bool dwindle = active->layout == SWEETS_LAYOUT_DWINDLE;
 	bool centered = active->layout == SWEETS_LAYOUT_CENTERED_MASTER;
-	if (!tile && !dwindle && !centered) {
+	bool grid = active->layout == SWEETS_LAYOUT_GRID;
+	if (!tile && !dwindle && !centered && !grid) {
 		return false;
 	}
 
@@ -141,6 +143,9 @@ bool sweets_layout_resize_focused(
 	} else if (centered) {
 		changed = vertical ? resize_centered_stack(view, grow)
 				   : resize_master(view, grow);
+	} else if (grid) {
+		changed = sweets_layout_resize_grid_keyboard(
+			view, vertical, grow);
 	} else {
 		bool horizontal;
 		bool master_low;

@@ -114,6 +114,9 @@ void sweets_workspace_init(struct sweets_output *output) {
 			output->workspaces[i].dwindle_ratio[s] =
 				output->dwindle_ratio[s];
 		}
+		for (int r = 0; r < SWEETS_GRID_MAX_ROWS; r++) {
+			output->workspaces[i].grid_row_weight[r] = 1.0;
+		}
 		output->workspaces[i].layout =
 			output->compositor->config->default_layout;
 		output->workspaces[i].master_position =
@@ -244,6 +247,35 @@ void sweets_workspace_set_dwindle_ratio(
 	double *store = dwindle_ratio_store(workspace);
 	if (store != NULL) {
 		store[split] = percent;
+	}
+}
+
+static double *grid_row_weight_store(struct sweets_workspace *workspace) {
+	if (workspace->special) {
+		return workspace->grid_row_weight;
+	}
+	return workspace->output != NULL ? workspace->output->grid_row_weight
+					 : NULL;
+}
+
+double sweets_workspace_grid_row_weight(
+	const struct sweets_workspace *workspace, int row) {
+	if (workspace == NULL || row < 0 || row >= SWEETS_GRID_MAX_ROWS) {
+		return 1.0;
+	}
+	const double *store =
+		grid_row_weight_store((struct sweets_workspace *)workspace);
+	return store != NULL ? store[row] : 1.0;
+}
+
+void sweets_workspace_set_grid_row_weight(
+	struct sweets_workspace *workspace, int row, double weight) {
+	if (workspace == NULL || row < 0 || row >= SWEETS_GRID_MAX_ROWS) {
+		return;
+	}
+	double *store = grid_row_weight_store(workspace);
+	if (store != NULL) {
+		store[row] = weight;
 	}
 }
 

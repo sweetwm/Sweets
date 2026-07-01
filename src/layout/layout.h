@@ -34,4 +34,6 @@ void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 
 void sweets_layout_cycle_master_position(struct sweets_compositor *compositor);
 
+void sweets_layout_grid_balance(struct sweets_compositor *compositor);
+
 #endif

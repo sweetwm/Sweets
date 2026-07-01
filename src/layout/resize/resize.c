@@ -194,3 +194,78 @@ struct sweets_dwindle_kbd_target sweets_dwindle_kbd_target(
 	}
 	return out;
 }
+
+void sweets_resize_grid_dims(int count, int *cols, int *rows) {
+	int c = 1;
+	while (c * c < count) {
+		c++;
+	}
+	*cols = c;
+	*rows = count > 0 ? (count + c - 1) / c : 0;
+}
+
+int sweets_resize_grid_row_items(int row, int cols, int rows, int count) {
+	return (row == rows - 1) ? count - cols * (rows - 1) : cols;
+}
+
+int sweets_resize_grid_col_neighbor(
+	int idx, int count, uint32_t edges, int *sign) {
+	if (idx < 0 || idx >= count) {
+		return -1;
+	}
+	int cols;
+	int rows;
+	sweets_resize_grid_dims(count, &cols, &rows);
+	int row = idx / cols;
+	int col = idx % cols;
+	int row_items = sweets_resize_grid_row_items(row, cols, rows, count);
+	if ((edges & WLR_EDGE_RIGHT) && col < row_items - 1) {
+		*sign = 1;
+		return idx + 1;
+	}
+	if ((edges & WLR_EDGE_LEFT) && col > 0) {
+		*sign = -1;
+		return idx - 1;
+	}
+	return -1;
+}
+
+int sweets_resize_grid_row_neighbor(
+	int idx, int count, uint32_t edges, int *sign) {
+	if (idx < 0 || idx >= count) {
+		return -1;
+	}
+	int cols;
+	int rows;
+	sweets_resize_grid_dims(count, &cols, &rows);
+	int row = idx / cols;
+	if ((edges & WLR_EDGE_BOTTOM) && row < rows - 1) {
+		*sign = 1;
+		return row + 1;
+	}
+	if ((edges & WLR_EDGE_TOP) && row > 0) {
+		*sign = -1;
+		return row - 1;
+	}
+	return -1;
+}
+
+bool sweets_resize_grid_pair(double pixels, int sign, int span, double total,
+	double start_self, double start_other, double min, double *self_out,
+	double *other_out) {
+	if (span < 1 || total <= 0.0) {
+		return false;
+	}
+	double dw = pixels * sign * total / span;
+	double pair = start_self + start_other;
+	double self = start_self + dw;
+	if (self < min) {
+		self = min;
+	}
+	if (self > pair - min) {
+		self = pair - min;
+	}
+	*self_out = self;
+	*other_out = pair - self;
+	return true;
+}

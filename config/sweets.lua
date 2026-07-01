@@ -51,9 +51,9 @@ sweets.layout({
     reorder_ratio = 0.1,
     -- Layout new workspaces start in: "tile" (master/stack), "monocle"
     -- (one window fills the area; switch focus to cycle), "dwindle"
-    -- (fibonacci spiral), or "centered" (centered master, stacks on both
-    -- sides). Per-workspace at runtime via the "layout"/"cycle_layout"
-    -- actions below
+    -- (fibonacci spiral), "centered" (centered master, stacks on both
+    -- sides), or "grid" (even grid, every window the same size).
+    -- Per-workspace at runtime via the "layout"/"cycle_layout" actions below
     default = "tile",
     -- Which side the master area sits on: "left" (default), "right", "top",
     -- or "bottom". Per-workspace at runtime via the "master_position"/
@@ -230,10 +230,12 @@ sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspac
 sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
--- "layout" sets one directly ("tile", "monocle", "dwindle", or "centered")
+-- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
+-- grid_balance resets the grid layout to even rows/columns (no-op elsewhere)
+sweets.bind("MOD+u", "grid_balance")
 
 -- Which side the master area sits on. cycle_master_position rotates through
 -- left/right/top/bottom; "master_position" sets one directly

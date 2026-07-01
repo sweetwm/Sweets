@@ -62,6 +62,9 @@ bool sweets_special_workspace_init(struct sweets_compositor *compositor) {
 	for (int s = 0; s < SWEETS_DWINDLE_MAX_SPLITS; s++) {
 		workspace->dwindle_ratio[s] = 50.0; // even splits until resized
 	}
+	for (int r = 0; r < SWEETS_GRID_MAX_ROWS; r++) {
+		workspace->grid_row_weight[r] = 1.0; // even rows until resized
+	}
 	workspace->layout = compositor->config->default_layout;
 	workspace->master_position =
 		compositor->config->default_master_position;

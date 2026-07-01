@@ -197,6 +197,9 @@ static void run_action(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_MASTER_POSITION_CYCLE:
 		sweets_layout_cycle_master_position(compositor);
 		break;
+	case SWEETS_ACTION_GRID_BALANCE:
+		sweets_layout_grid_balance(compositor);
+		break;
 	case SWEETS_ACTION_NONE:
 		break;
 	}

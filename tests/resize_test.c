@@ -178,5 +178,70 @@ int main(void) {
 	k = sweets_dwindle_kbd_target(0, 1, false);
 	assert(k.split == -1);
 
+	// grid dims: cols = ceil(sqrt(count)), rows holds the rest
+	int gc;
+	int gr;
+	sweets_resize_grid_dims(5, &gc, &gr);
+	assert(gc == 3 && gr == 2);
+	sweets_resize_grid_dims(4, &gc, &gr);
+	assert(gc == 2 && gr == 2);
+	sweets_resize_grid_dims(9, &gc, &gr);
+	assert(gc == 3 && gr == 3);
+	sweets_resize_grid_dims(1, &gc, &gr);
+	assert(gc == 1 && gr == 1);
+
+	// row_items: full rows hold cols, the last row may be short
+	assert(sweets_resize_grid_row_items(0, 3, 2, 5) == 3);
+	assert(sweets_resize_grid_row_items(1, 3, 2, 5) == 2); // short last row
+
+	// grid column neighbor + the dx sign that grows the dragged window
+	int gs = 0;
+	// 2x2: top-left right edge -> idx 1, dragging right grows self
+	assert(sweets_resize_grid_col_neighbor(0, 4, WLR_EDGE_RIGHT, &gs) == 1);
+	assert(gs == 1);
+	// top-right left edge -> idx 0, dragging left grows self
+	assert(sweets_resize_grid_col_neighbor(1, 4, WLR_EDGE_LEFT, &gs) == 0);
+	assert(gs == -1);
+	// outer edges have no column neighbor
+	assert(sweets_resize_grid_col_neighbor(1, 4, WLR_EDGE_RIGHT, &gs) ==
+		-1);
+	assert(sweets_resize_grid_col_neighbor(0, 4, WLR_EDGE_LEFT, &gs) == -1);
+	// short last row (5 windows, 3 cols): idx 3 right edge -> idx 4
+	assert(sweets_resize_grid_col_neighbor(3, 5, WLR_EDGE_RIGHT, &gs) == 4);
+	// idx 2 is the last in its full row: no right neighbor
+	assert(sweets_resize_grid_col_neighbor(2, 5, WLR_EDGE_RIGHT, &gs) ==
+		-1);
+
+	// grid row neighbor returns a row index + dy sign that grows the row
+	assert(sweets_resize_grid_row_neighbor(0, 4, WLR_EDGE_BOTTOM, &gs) ==
+		1);
+	assert(gs == 1);
+	assert(sweets_resize_grid_row_neighbor(2, 4, WLR_EDGE_TOP, &gs) == 0);
+	assert(gs == -1);
+	// outer vertical edges have no row neighbor
+	assert(sweets_resize_grid_row_neighbor(0, 4, WLR_EDGE_TOP, &gs) == -1);
+	assert(sweets_resize_grid_row_neighbor(2, 4, WLR_EDGE_BOTTOM, &gs) ==
+		-1);
+
+	// grid weight transfer: a divider drag preserves the summed weight
+	double gself = 0.0;
+	double gother = 0.0;
+	assert(sweets_resize_grid_pair(
+		10, 1, 100, 2.0, 1.0, 1.0, 0.1, &gself, &gother));
+	assert(gself == 1.2 && gother == 0.8);
+	// negative sign inverts (a left/top edge drag)
+	assert(sweets_resize_grid_pair(
+		10, -1, 100, 2.0, 1.0, 1.0, 0.1, &gself, &gother));
+	assert(gself == 0.8 && gother == 1.2);
+	// clamped so neither cell drops below min, sum preserved
+	assert(sweets_resize_grid_pair(
+		-1000, 1, 100, 2.0, 1.0, 1.0, 0.1, &gself, &gother));
+	assert(gself == 0.1 && gother == 1.9);
+	// degenerate spans/totals are rejected
+	assert(!sweets_resize_grid_pair(
+		10, 1, 0, 2.0, 1.0, 1.0, 0.1, &gself, &gother));
+	assert(!sweets_resize_grid_pair(
+		10, 1, 100, 0.0, 1.0, 1.0, 0.1, &gself, &gother));
+
 	return 0;
 }

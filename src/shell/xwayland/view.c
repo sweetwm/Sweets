@@ -62,6 +62,7 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	view->impl = &sweets_xwayland_view_impl;
 	view->type = SWEETS_VIEW_XWAYLAND;
 	view->stack_weight = 1.0;
+	view->grid_weight = 1.0;
 	xwl->xsurface = xsurface;
 	xsurface->data = view;
 	sweets_timer_start(&view->created_at);
