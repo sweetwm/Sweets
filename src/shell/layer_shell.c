@@ -166,7 +166,10 @@ static void layer_handle_commit(struct wl_listener *listener, void *data) {
 			surface->scene, &full, &usable);
 		return;
 	}
-	// Anchor or exclusive zone may have changed
+	if (layer_surface->current.committed == 0 &&
+		surface->mapped == layer_surface->surface->mapped) {
+		return;
+	}
 	rearrange(surface);
 }
 
