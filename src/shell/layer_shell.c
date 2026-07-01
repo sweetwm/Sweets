@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -279,6 +280,17 @@ void sweets_layer_shell_finish(struct sweets_compositor *compositor) {
 		return;
 	}
 	wl_list_remove(&compositor->new_layer_surface.link);
+}
+
+bool sweets_layer_surface_is_overlay(struct wlr_surface *surface) {
+	if (surface == NULL) {
+		return false;
+	}
+	struct wlr_layer_surface_v1 *layer =
+		wlr_layer_surface_v1_try_from_wlr_surface(
+			wlr_surface_get_root_surface(surface));
+	return layer != NULL &&
+	       layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
 }
 
 void sweets_layer_close_output(struct sweets_output *output) {

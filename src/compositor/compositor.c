@@ -228,11 +228,11 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->layer_trees[2] =
 		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->layer_trees[3] =
-		wlr_scene_tree_create(&compositor->scene->tree);
 	if (!sweets_special_workspace_init(compositor)) {
 		return false;
 	}
+	compositor->layer_trees[3] =
+		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->fullscreen_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->unmanaged_tree =

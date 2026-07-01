@@ -100,7 +100,7 @@ struct sweets_compositor {
 	struct wl_event_source *txn_timer;
 	bool txn_active; // a round is in flight, waiting for client buffers
 
-	// Low to high: background, bottom, normal, float, top, overlay
+	// Low to high: background, bottom, normal, float, top, special, overlay
 	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // tiled xdg toplevels

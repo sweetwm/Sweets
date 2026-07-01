@@ -22,6 +22,7 @@
 #include "output/output.h"
 #include "scene/border.h"
 #include "session/idle.h"
+#include "shell/layer_shell.h"
 #include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
@@ -157,7 +158,8 @@ static void process_cursor_motion(
 	struct sweets_view *view = sweets_view_at(seat->compositor,
 		seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
 	if (sweets_special_workspace_visible(seat->compositor) &&
-		(view == NULL || !sweets_special_workspace_contains(view))) {
+		(view == NULL || !sweets_special_workspace_contains(view)) &&
+		!sweets_layer_surface_is_overlay(surface)) {
 		surface = NULL;
 	}
 	if (surface == NULL) {
@@ -254,7 +256,8 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 			seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
 		if (sweets_special_workspace_visible(compositor) &&
 			(view == NULL ||
-				!sweets_special_workspace_contains(view))) {
+				!sweets_special_workspace_contains(view)) &&
+			!sweets_layer_surface_is_overlay(surface)) {
 			return;
 		}
 

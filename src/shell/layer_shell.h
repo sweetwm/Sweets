@@ -5,18 +5,12 @@
 
 struct sweets_compositor;
 struct sweets_output;
+struct wlr_surface;
 
-// Create the layer-shell global and listen for new layer surfaces
 bool sweets_layer_shell_init(struct sweets_compositor *compositor);
-
-// Stop listening for new layer surfaces
 void sweets_layer_shell_finish(struct sweets_compositor *compositor);
-
-// Recompute usable_area and reposition mapped layer surfaces
-// Re-tile separately after output-affecting changes
 void sweets_layer_arrange(struct sweets_output *output);
-
-// Close every layer surface on an output (used when the output is removed)
 void sweets_layer_close_output(struct sweets_output *output);
+bool sweets_layer_surface_is_overlay(struct wlr_surface *surface);
 
 #endif
