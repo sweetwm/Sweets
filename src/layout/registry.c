@@ -16,6 +16,7 @@ static const struct layout_name layout_names[] = {
 	{SWEETS_LAYOUT_DWINDLE, "dwindle"},
 	{SWEETS_LAYOUT_CENTERED_MASTER, "centered"},
 	{SWEETS_LAYOUT_GRID, "grid"},
+	{SWEETS_LAYOUT_COLUMNS, "columns"},
 };
 
 static const size_t layout_count =
@@ -108,4 +109,12 @@ void sweets_master_position_axes(enum sweets_master_position pos,
 	*horizontal_split =
 		pos == SWEETS_MASTER_LEFT || pos == SWEETS_MASTER_RIGHT;
 	*master_low = pos == SWEETS_MASTER_LEFT || pos == SWEETS_MASTER_TOP;
+}
+
+enum sweets_master_position sweets_master_position_toggle_axis(
+	enum sweets_master_position pos) {
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(pos, &horizontal, &master_low);
+	return horizontal ? SWEETS_MASTER_TOP : SWEETS_MASTER_LEFT;
 }

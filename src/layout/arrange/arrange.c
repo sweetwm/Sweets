@@ -13,6 +13,7 @@
 #include "layout/layout.h"
 #include "layout/registry.h"
 #include "layout/tiles/centered_master.h"
+#include "layout/tiles/columns.h"
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
 #include "layout/tiles/monocle.h"
@@ -170,6 +171,8 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 		return sweets_layout_centered_master_arrange;
 	case SWEETS_LAYOUT_GRID:
 		return sweets_layout_grid_arrange;
+	case SWEETS_LAYOUT_COLUMNS:
+		return sweets_layout_columns_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}
@@ -223,8 +226,12 @@ void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {
 	if (ws == NULL) {
 		return;
 	}
-	sweets_layout_set_master_position(
-		compositor, sweets_master_position_next(ws->master_position));
+	enum sweets_master_position next =
+		ws->layout == SWEETS_LAYOUT_COLUMNS
+			? sweets_master_position_toggle_axis(
+				  ws->master_position)
+			: sweets_master_position_next(ws->master_position);
+	sweets_layout_set_master_position(compositor, next);
 }
 
 void sweets_layout_grid_balance(struct sweets_compositor *compositor) {

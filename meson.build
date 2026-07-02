@@ -163,17 +163,20 @@ executable(
         'src/ipc/transport/server.c',
         'src/ipc/transport/socket_path.c',
         'src/layout/arrange/arrange.c',
+        'src/layout/geometry/columns.c',
         'src/layout/geometry/gaps.c',
         'src/layout/placement/drop.c',
         'src/layout/placement/floating.c',
         'src/layout/registry.c',
         'src/layout/resize/centered_master.c',
+        'src/layout/resize/columns.c',
         'src/layout/resize/dwindle.c',
         'src/layout/resize/grid.c',
         'src/layout/resize/keyboard.c',
         'src/layout/resize/resize.c',
         'src/layout/resize/tile.c',
         'src/layout/tiles/centered_master.c',
+        'src/layout/tiles/columns.c',
         'src/layout/tiles/dwindle.c',
         'src/layout/tiles/grid.c',
         'src/layout/tiles/monocle.c',
@@ -380,7 +383,18 @@ test_gaps = executable(
 )
 test('gaps', test_gaps)
 
-# registry.c is naming/order only, self-contained (no compositor state)
+# columns geometry
+test_columns = executable(
+    'test_columns',
+    files(
+        'src/layout/geometry/columns.c',
+        'tests/columns_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('columns', test_columns)
+
 test_layout_registry = executable(
     'test_layout_registry',
     files(

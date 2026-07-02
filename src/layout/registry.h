@@ -11,6 +11,7 @@ enum sweets_layout_kind {
 	SWEETS_LAYOUT_DWINDLE,
 	SWEETS_LAYOUT_CENTERED_MASTER,
 	SWEETS_LAYOUT_GRID,
+	SWEETS_LAYOUT_COLUMNS,
 };
 
 // Where the master area sits; the stack fills the rest
@@ -39,6 +40,9 @@ bool sweets_master_position_from_name(
 	const char *name, enum sweets_master_position *out);
 
 enum sweets_master_position sweets_master_position_next(
+	enum sweets_master_position pos);
+
+enum sweets_master_position sweets_master_position_toggle_axis(
 	enum sweets_master_position pos);
 
 void sweets_master_position_axes(enum sweets_master_position pos,
