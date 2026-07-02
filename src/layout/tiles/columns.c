@@ -14,10 +14,12 @@ void sweets_layout_columns_arrange(struct sweets_arrange_ctx *ctx) {
 	struct wl_list *views = &ctx->workspace->views;
 
 	int count = 0;
+	double total_weight = 0.0;
 	struct sweets_view *view;
 	wl_list_for_each (view, views, link) {
 		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
 			count++;
+			total_weight += view->stack_weight;
 		}
 	}
 	if (count == 0) {
@@ -28,13 +30,15 @@ void sweets_layout_columns_arrange(struct sweets_arrange_ctx *ctx) {
 		sweets_gaps_resolve(compositor->config, (size_t)count);
 
 	int index = 0;
+	double prefix = 0.0;
 	wl_list_for_each (view, views, link) {
 		if (sweets_arrange_view_skips_tiling(compositor, view)) {
 			continue;
 		}
-		struct wlr_box geo =
-			sweets_columns_slot(ctx->area, gaps, count, index);
+		struct wlr_box geo = sweets_columns_slot(ctx->area, gaps, count,
+			index, prefix, view->stack_weight, total_weight);
 		sweets_arrange_apply_geometry(compositor, view, geo);
+		prefix += view->stack_weight;
 		index++;
 	}
 }

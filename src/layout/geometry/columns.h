@@ -6,6 +6,7 @@
 #include "layout/geometry/gaps.h"
 
 struct wlr_box sweets_columns_slot(struct wlr_box area,
-	struct sweets_resolved_gaps gaps, int count, int index);
+	struct sweets_resolved_gaps gaps, int count, int index,
+	double prefix_weight, double self_weight, double total_weight);
 
 #endif

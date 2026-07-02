@@ -169,6 +169,7 @@ executable(
         'src/layout/placement/floating.c',
         'src/layout/registry.c',
         'src/layout/resize/centered_master.c',
+        'src/layout/resize/columns.c',
         'src/layout/resize/dwindle.c',
         'src/layout/resize/grid.c',
         'src/layout/resize/keyboard.c',

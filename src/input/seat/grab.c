@@ -11,6 +11,7 @@
 #include "layout/layout.h"
 #include "layout/placement/drop.h"
 #include "layout/resize/centered_master.h"
+#include "layout/resize/columns.h"
 #include "layout/resize/dwindle.h"
 #include "layout/resize/grid.h"
 #include "layout/resize/resize.h"
@@ -203,6 +204,10 @@ void sweets_grab_begin_resize(
 			neighbor = sweets_layout_centered_stack_neighbor(
 				view, edges);
 		}
+		if (neighbor == NULL) {
+			// Columns share width weight across the drag
+			neighbor = sweets_layout_columns_neighbor(view, edges);
+		}
 		seat->grab.start_weight_other =
 			neighbor != NULL ? neighbor->stack_weight : 0.0;
 	}
@@ -254,6 +259,9 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			seat->grab.start_weight, seat->grab.start_weight_other,
 			seat->grab.start_master, seat->grab.start_secondary, dx,
 			dy);
+		sweets_layout_resize_columns(view, seat->grab.edges,
+			seat->grab.start_weight, seat->grab.start_weight_other,
+			dx);
 	}
 	return true;
 }
