@@ -110,3 +110,11 @@ void sweets_master_position_axes(enum sweets_master_position pos,
 		pos == SWEETS_MASTER_LEFT || pos == SWEETS_MASTER_RIGHT;
 	*master_low = pos == SWEETS_MASTER_LEFT || pos == SWEETS_MASTER_TOP;
 }
+
+enum sweets_master_position sweets_master_position_toggle_axis(
+	enum sweets_master_position pos) {
+	bool horizontal;
+	bool master_low;
+	sweets_master_position_axes(pos, &horizontal, &master_low);
+	return horizontal ? SWEETS_MASTER_TOP : SWEETS_MASTER_LEFT;
+}

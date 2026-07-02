@@ -261,7 +261,7 @@ bool sweets_grab_process_motion(struct sweets_seat *seat, uint32_t time) {
 			dy);
 		sweets_layout_resize_columns(view, seat->grab.edges,
 			seat->grab.start_weight, seat->grab.start_weight_other,
-			dx);
+			dx, dy);
 	}
 	return true;
 }

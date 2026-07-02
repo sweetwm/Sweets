@@ -149,9 +149,9 @@ bool sweets_layout_resize_focused(
 		changed = sweets_layout_resize_grid_keyboard(
 			view, vertical, grow);
 	} else if (columns) {
-		changed = vertical ? false
-				   : sweets_layout_resize_columns_keyboard(
-					     view, grow);
+		// Only the axis the columns run along responds
+		changed = sweets_layout_resize_columns_keyboard(
+			view, vertical, grow);
 	} else {
 		bool horizontal;
 		bool master_low;

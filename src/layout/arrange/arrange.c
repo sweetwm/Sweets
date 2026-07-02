@@ -226,8 +226,12 @@ void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {
 	if (ws == NULL) {
 		return;
 	}
-	sweets_layout_set_master_position(
-		compositor, sweets_master_position_next(ws->master_position));
+	enum sweets_master_position next =
+		ws->layout == SWEETS_LAYOUT_COLUMNS
+			? sweets_master_position_toggle_axis(
+				  ws->master_position)
+			: sweets_master_position_next(ws->master_position);
+	sweets_layout_set_master_position(compositor, next);
 }
 
 void sweets_layout_grid_balance(struct sweets_compositor *compositor) {

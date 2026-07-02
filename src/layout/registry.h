@@ -42,6 +42,9 @@ bool sweets_master_position_from_name(
 enum sweets_master_position sweets_master_position_next(
 	enum sweets_master_position pos);
 
+enum sweets_master_position sweets_master_position_toggle_axis(
+	enum sweets_master_position pos);
+
 void sweets_master_position_axes(enum sweets_master_position pos,
 	bool *horizontal_split, bool *master_low);
 

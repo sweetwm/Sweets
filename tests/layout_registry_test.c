@@ -93,6 +93,17 @@ static void test_master_position_cycle_wraps(void) {
 		SWEETS_MASTER_LEFT);
 }
 
+static void test_master_position_toggle_axis(void) {
+	assert(sweets_master_position_toggle_axis(SWEETS_MASTER_LEFT) ==
+		SWEETS_MASTER_TOP);
+	assert(sweets_master_position_toggle_axis(SWEETS_MASTER_RIGHT) ==
+		SWEETS_MASTER_TOP);
+	assert(sweets_master_position_toggle_axis(SWEETS_MASTER_TOP) ==
+		SWEETS_MASTER_LEFT);
+	assert(sweets_master_position_toggle_axis(SWEETS_MASTER_BOTTOM) ==
+		SWEETS_MASTER_LEFT);
+}
+
 static void test_master_position_axes(void) {
 	bool horizontal;
 	bool master_low;
@@ -116,6 +127,7 @@ int main(void) {
 	test_cycle_wraps();
 	test_master_position_round_trip();
 	test_master_position_cycle_wraps();
+	test_master_position_toggle_axis();
 	test_master_position_axes();
 	return 0;
 }
