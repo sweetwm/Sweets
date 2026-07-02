@@ -27,6 +27,30 @@ static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
 	return best;
 }
 
+static void deck_stack_top(struct sweets_workspace *workspace,
+	struct sweets_view **out_master, struct sweets_view **out_top) {
+	struct sweets_view *master = NULL;
+	struct sweets_view *top = NULL;
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->minimized || view->floating ||
+			view->close_requested ||
+			view->mode != SWEETS_VIEW_NORMAL ||
+			!cover_settled(view)) {
+			continue;
+		}
+		if (master == NULL) {
+			master = view;
+			continue;
+		}
+		if (top == NULL || view->focus_stamp > top->focus_stamp) {
+			top = view;
+		}
+	}
+	*out_master = master;
+	*out_top = top;
+}
+
 void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	if (!sweets_workspace_is_visible(workspace)) {
 		return;
@@ -59,6 +83,14 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		cover = monocle_top(workspace);
 	}
 
+	// No workspace-wide cover: deck still hides its unfocused stack members
+	bool deck = cover == NULL && workspace->layout == SWEETS_LAYOUT_DECK;
+	struct sweets_view *deck_master = NULL;
+	struct sweets_view *deck_top = NULL;
+	if (deck) {
+		deck_stack_top(workspace, &deck_master, &deck_top);
+	}
+
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized || view->close_requested ||
 			!view->revealed) {
@@ -71,8 +103,17 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		if (view->txn_member) {
 			continue;
 		}
-		bool occluded = cover != NULL && view != cover &&
-				(fullscreen != NULL || !view->floating);
+		bool occluded;
+		if (cover != NULL) {
+			occluded = view != cover &&
+				   (fullscreen != NULL || !view->floating);
+		} else if (deck) {
+			occluded = !view->floating &&
+				   view->mode == SWEETS_VIEW_NORMAL &&
+				   view != deck_master && view != deck_top;
+		} else {
+			occluded = false;
+		}
 		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);
 	}
 }

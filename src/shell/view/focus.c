@@ -96,9 +96,9 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 	sweets_ime_set_focus(compositor->seat, surface);
 
-	if (view->workspace != NULL &&
-		view->workspace->layout == SWEETS_LAYOUT_MONOCLE &&
-		!mid_close) {
+	if (view->workspace != NULL && !mid_close &&
+		(view->workspace->layout == SWEETS_LAYOUT_MONOCLE ||
+			view->workspace->layout == SWEETS_LAYOUT_DECK)) {
 		sweets_layout_apply_occlusion(view->workspace);
 	}
 
