@@ -22,6 +22,10 @@ static bool needs_resize(struct sweets_view *view) {
 	       view->pending_h != view->tile_h;
 }
 
+static bool view_occluded(struct sweets_view *view) {
+	return view->revealed && !view->scene_tree->node.enabled;
+}
+
 // A revealed view already sitting in its target slot needs no transaction
 static bool settled_in_slot(struct sweets_view *view) {
 	return view->revealed && view->pending_x == view->scene_tree->node.x &&
@@ -200,6 +204,13 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 			// wait
 			view->txn_ready = true;
 			view->pending_dirty = false;
+			continue;
+		}
+		if (view_occluded(view)) {
+			if (!view->txn_configured) {
+				send_configure(view);
+			}
+			view->txn_ready = true;
 			continue;
 		}
 		if (view->revealed && !sweets_view_has_saved_buffer(view)) {
