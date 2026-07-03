@@ -26,7 +26,19 @@ static bool view_occluded(struct sweets_view *view) {
 	return view->revealed && !view->scene_tree->node.enabled;
 }
 
-// A revealed view already sitting in its target slot needs no transaction
+static bool cover_vacating(struct sweets_view *view) {
+	if (view->workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *other;
+	wl_list_for_each (other, &view->workspace->views, link) {
+		if (other->vacating_cover) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static bool settled_in_slot(struct sweets_view *view) {
 	return view->revealed && view->pending_x == view->scene_tree->node.x &&
 	       view->pending_y == view->scene_tree->node.y &&
@@ -211,6 +223,11 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 		if (view_occluded(view)) {
 			if (!view->txn_configured) {
 				send_configure(view);
+			}
+			if (cover_vacating(view)) {
+				sweets_view_send_frame_done(view);
+				waiting++;
+				continue;
 			}
 			view->txn_ready = true;
 			continue;
