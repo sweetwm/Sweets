@@ -66,7 +66,9 @@ void sweets_layout_resize_split(struct sweets_view *view, uint32_t edges,
 		view->workspace->special
 			? view->workspace
 			: sweets_output_active_workspace(output);
-	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_TILE) {
+	if (view->workspace != ws ||
+		(ws->layout != SWEETS_LAYOUT_TILE &&
+			ws->layout != SWEETS_LAYOUT_DECK)) {
 		return;
 	}
 
