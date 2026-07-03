@@ -18,10 +18,12 @@
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
 #include "layout/tiles/monocle.h"
+#include "layout/tiles/tabbed.h"
 #include "layout/tiles/tile.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "scene/tabbar.h"
 #include "shell/view/close.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
@@ -176,6 +178,8 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 		return sweets_layout_columns_arrange;
 	case SWEETS_LAYOUT_DECK:
 		return sweets_layout_deck_arrange;
+	case SWEETS_LAYOUT_TABBED:
+		return sweets_layout_tabbed_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}
@@ -284,6 +288,7 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 	}
 
 	sweets_layout_apply_occlusion(workspace);
+	sweets_tabbar_update(workspace);
 }
 
 static void arrange_output(

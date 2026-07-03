@@ -52,8 +52,9 @@ sweets.layout({
     -- Layout new workspaces start in: "tile" (master/stack), "monocle"
     -- (one window fills the area; switch focus to cycle), "dwindle"
     -- (fibonacci spiral), "centered" (centered master, stacks on both
-    -- sides), "grid" (even grid, every window the same size), or "columns"
-    -- (equal-width full-height columns in one row).
+    -- sides), "grid" (even grid, every window the same size), "columns"
+    -- (equal-width full-height columns in one row), "deck" (master plus a
+    -- tabbed stack), or "tabbed" (sway/i3-style tabs with a title strip).
     -- Per-workspace at runtime via the "layout"/"cycle_layout" actions below
     default = "tile",
     -- Which side the master area sits on: "left" (default), "right", "top",
@@ -77,6 +78,18 @@ sweets.border({
     unfocused = colors.gray,  -- color of the unfocused window border
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
+
+-- Tab strip styling for the "tabbed" layout (ignored by other layouts).
+-- height is the strip height in pixels; font is a Pango description; colors
+-- are #RRGGBB[AA]. Omit this section to keep the defaults.
+-- sweets.tabbar({
+--     height = 24,                  -- tab strip height in pixels
+--     font = "Sans 10",             -- Pango font for tab titles
+--     active_bg = colors.magenta,   -- focused tab background
+--     active_fg = "#FFFFFF",        -- focused tab title color
+--     inactive_bg = "#212127",      -- unfocused tab background
+--     inactive_fg = "#B7B7C2",      -- unfocused tab title color
+-- })
 
 -- Config-error bar styling. The bar shows on every monitor when sweets.lua
 -- fails to load or reload. Omit this section to keep the default red look.
@@ -232,10 +245,11 @@ sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
 -- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid",
--- "columns")
+-- "columns", "deck", "tabbed")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
+-- sweets.bind("MOD+b", "layout", "tabbed")
 -- grid_balance resets the grid layout to even rows/columns (no-op elsewhere)
 sweets.bind("MOD+u", "grid_balance")
 

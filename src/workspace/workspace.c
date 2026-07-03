@@ -11,6 +11,7 @@
 #include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "output/output.h"
+#include "scene/tabbar.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
@@ -352,6 +353,12 @@ void sweets_ws_set_visible(
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
 		wlr_scene_node_set_enabled(
 			&view->scene_tree->node, visible && !view->minimized);
+	}
+	// active_workspace may not point here yet, so drive the bar explicitly
+	if (visible) {
+		sweets_tabbar_update(&output->workspaces[index]);
+	} else {
+		sweets_tabbar_hide(&output->workspaces[index]);
 	}
 }
 

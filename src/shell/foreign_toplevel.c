@@ -10,6 +10,7 @@
 #include "diagnostics/trace.h"
 #include "ipc/event.h"
 #include "output/output.h"
+#include "scene/tabbar.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/minimize.h"
 #include "shell/view/view.h"
@@ -89,6 +90,8 @@ static void foreign_handle_set_title(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, view, foreign_set_title);
 	foreign_sync_title(view);
 	foreign_ext_sync(view);
+	// Refresh the tab strip so the renamed window's tab tracks its title
+	sweets_tabbar_update(view->workspace);
 	sweets_ipc_emit(view->compositor, SWEETS_IPC_EVENT_TITLE);
 }
 
