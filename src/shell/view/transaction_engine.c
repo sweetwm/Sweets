@@ -40,6 +40,13 @@ static bool target_differs(
 	       w != view->pending_w || h != view->pending_h;
 }
 
+static void clear_departure(struct sweets_view *view) {
+	if (view->depart_ws != NULL) {
+		view->depart_ws->relayout_pending = false;
+		view->depart_ws = NULL;
+	}
+}
+
 static void join(struct sweets_view *view) {
 	view->txn_member = true;
 	view->txn_in_round = false;
@@ -52,9 +59,6 @@ static void join(struct sweets_view *view) {
 void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 	struct sweets_compositor *compositor = view->compositor;
 
-	// While a round is in flight, never disturb its configured targets;
-	// queue the latest target for the next round (continuous pointer
-	// resize)
 	if (compositor->txn_active) {
 		if (!view->txn_member) {
 			join(view);
@@ -128,6 +132,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 			continue;
 		}
 		add_workspace(workspaces, &workspace_count, view->workspace);
+		add_workspace(workspaces, &workspace_count, view->depart_ws);
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = false;
@@ -136,10 +141,6 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		view->txn_ready = false;
 		sweets_view_remove_saved_buffer(view);
 	}
-	// Resolve membership before settling: promote queued targets
-	// (continuous resize) and drop settled members, so close-snapshot
-	// finishing sees an accurate "no pending layout" and does not wait out
-	// its timeout
 	struct sweets_view *tmp;
 	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
 		if (view->txn_next_dirty) {
@@ -154,6 +155,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		}
 		wl_list_remove(&view->txn_link);
 		view->txn_member = false;
+		clear_departure(view);
 	}
 	compositor->txn_active = false;
 
@@ -289,6 +291,7 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 	view->txn_ready = false;
 	view->txn_next_dirty = false;
 	view->pending_dirty = false;
+	clear_departure(view);
 	sweets_view_remove_saved_buffer(view);
 
 	// Removing the last waiter must not strand the round
@@ -314,6 +317,7 @@ void sweets_txn_destroy(struct sweets_compositor *compositor) {
 		view->txn_ready = false;
 		view->txn_next_dirty = false;
 		view->pending_dirty = false;
+		clear_departure(view);
 	}
 	if (compositor->txn_timer != NULL) {
 		wl_event_source_remove(compositor->txn_timer);

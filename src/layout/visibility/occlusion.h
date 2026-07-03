@@ -2,7 +2,11 @@
 #define SWEETS_OCCLUSION_H
 
 struct sweets_workspace;
+struct sweets_view;
 
 void sweets_layout_apply_occlusion(struct sweets_workspace *workspace);
+
+void sweets_layout_defer_departure(
+	struct sweets_view *view, struct sweets_workspace *source);
 
 #endif

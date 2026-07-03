@@ -9,6 +9,7 @@
 #include "ipc/event.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
+#include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view/display_mode.h"
@@ -147,13 +148,16 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	bool was_active =
 		view->workspace ==
 		&source_output->workspaces[source_output->active_workspace];
+	bool now_active = index == output->active_workspace;
+	if (now_active) {
+		sweets_layout_defer_departure(view, view->workspace);
+	}
 	wl_list_remove(&view->link);
 	view->workspace = target;
 	wl_list_insert(&target->views, &view->link);
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
 
-	bool now_active = index == output->active_workspace;
 	wlr_scene_node_set_enabled(&view->scene_tree->node, now_active);
 
 	struct sweets_view *keep_focus =

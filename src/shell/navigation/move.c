@@ -3,6 +3,7 @@
 #include "config/config.h"
 #include "input/seat/grab.h"
 #include "layout/layout.h"
+#include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/navigation/direction.h"
@@ -24,6 +25,8 @@ static struct sweets_view *move_cross_monitor(
 		&nout->workspaces[nout->active_workspace];
 
 	sweets_resize_grab_abort(compositor);
+
+	sweets_layout_defer_departure(view, view->workspace);
 
 	wl_list_remove(&view->link);
 	if (dx > 0 || dy > 0) {

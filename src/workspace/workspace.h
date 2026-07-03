@@ -30,10 +30,9 @@ struct sweets_workspace {
 	double grid_row_weight[SWEETS_GRID_MAX_ROWS]; // grid row-height shares
 	enum sweets_layout_kind layout;
 	enum sweets_master_position master_position;
+	bool relayout_pending;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
-	// Pointer position to restore on return, relative to the focused view
-	// origin
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;

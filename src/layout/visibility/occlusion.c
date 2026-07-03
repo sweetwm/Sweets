@@ -10,6 +10,19 @@ static bool cover_settled(struct sweets_view *view) {
 	return view->revealed && !view->pending_dirty && !view->txn_member;
 }
 
+static bool relayout_inflight(struct sweets_workspace *workspace) {
+	if (workspace->relayout_pending) {
+		return true;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->txn_member) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
@@ -50,6 +63,24 @@ static void deck_stack_top(struct sweets_workspace *workspace,
 	*out_top = top;
 }
 
+void sweets_layout_defer_departure(
+	struct sweets_view *view, struct sweets_workspace *source) {
+	if (view->depart_ws != NULL) {
+		view->depart_ws->relayout_pending = false;
+		view->depart_ws = NULL;
+	}
+	if (source == NULL || view->floating ||
+		view->mode != SWEETS_VIEW_NORMAL) {
+		return;
+	}
+	if (source->layout != SWEETS_LAYOUT_DECK &&
+		source->layout != SWEETS_LAYOUT_MONOCLE) {
+		return;
+	}
+	view->depart_ws = source;
+	source->relayout_pending = true;
+}
+
 void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	if (!sweets_workspace_is_visible(workspace)) {
 		return;
@@ -78,6 +109,14 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		}
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
+
+	bool shared_slot = cover == NULL &&
+			   (workspace->layout == SWEETS_LAYOUT_DECK ||
+				   workspace->layout == SWEETS_LAYOUT_MONOCLE);
+	if (shared_slot && relayout_inflight(workspace)) {
+		return;
+	}
+
 	if (cover == NULL && workspace->layout == SWEETS_LAYOUT_MONOCLE) {
 		cover = monocle_top(workspace);
 	}
@@ -86,14 +125,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	bool deck = cover == NULL && workspace->layout == SWEETS_LAYOUT_DECK;
 	struct sweets_view *deck_master = NULL;
 	struct sweets_view *deck_top = NULL;
-	bool deck_relayout = false;
 	if (deck) {
-		wl_list_for_each (view, &workspace->views, link) {
-			if (view->txn_member) {
-				deck_relayout = true;
-				break;
-			}
-		}
 		deck_stack_top(workspace, &deck_master, &deck_top);
 	}
 
@@ -110,10 +142,6 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 			occluded = view != cover &&
 				   (fullscreen != NULL || !view->floating);
 		} else if (deck) {
-			if (deck_relayout) {
-				continue; // transaction owns the swap this
-					  // frame
-			}
 			occluded = !view->floating &&
 				   view->mode == SWEETS_VIEW_NORMAL &&
 				   view != deck_master && view != deck_top;
