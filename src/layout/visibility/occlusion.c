@@ -35,8 +35,7 @@ static void deck_stack_top(struct sweets_workspace *workspace,
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized || view->floating ||
 			view->close_requested ||
-			view->mode != SWEETS_VIEW_NORMAL ||
-			!cover_settled(view)) {
+			view->mode != SWEETS_VIEW_NORMAL) {
 			continue;
 		}
 		if (master == NULL) {
@@ -87,7 +86,14 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	bool deck = cover == NULL && workspace->layout == SWEETS_LAYOUT_DECK;
 	struct sweets_view *deck_master = NULL;
 	struct sweets_view *deck_top = NULL;
+	bool deck_relayout = false;
 	if (deck) {
+		wl_list_for_each (view, &workspace->views, link) {
+			if (view->txn_member) {
+				deck_relayout = true;
+				break;
+			}
+		}
 		deck_stack_top(workspace, &deck_master, &deck_top);
 	}
 
@@ -96,10 +102,6 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 			!view->revealed) {
 			continue;
 		}
-		// Mid-relayout: leave the old frame in place (live or frozen)
-		// and let the transaction set final visibility when geometry
-		// lands, otherwise toggling on stale slots flashes on a layout
-		// switch
 		if (view->txn_member) {
 			continue;
 		}
@@ -108,6 +110,10 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 			occluded = view != cover &&
 				   (fullscreen != NULL || !view->floating);
 		} else if (deck) {
+			if (deck_relayout) {
+				continue; // transaction owns the swap this
+					  // frame
+			}
 			occluded = !view->floating &&
 				   view->mode == SWEETS_VIEW_NORMAL &&
 				   view != deck_master && view != deck_top;
