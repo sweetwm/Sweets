@@ -121,6 +121,7 @@ struct sweets_view {
 	// Target queued while a round is in flight (continuous pointer resize)
 	bool txn_next_dirty;
 	int txn_next_x, txn_next_y, txn_next_w, txn_next_h;
+	struct sweets_workspace *depart_ws;
 	uint32_t commit_count;
 	struct timespec created_at;
 
