@@ -20,6 +20,7 @@
 #include "output/management.h"
 #include "output/tearing.h"
 #include "scene/background.h"
+#include "scene/tabbar.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
@@ -307,6 +308,10 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 
 	// Re-home views only after this output left the list
 	migrate_views(output);
+	// Drop tab strips still parented to the shared scene tree
+	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+		sweets_tabbar_destroy(&output->workspaces[i]);
+	}
 	sweets_special_workspace_output_destroyed(compositor, output);
 	free(output);
 	sweets_background_update(compositor);

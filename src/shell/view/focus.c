@@ -11,6 +11,7 @@
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "scene/tabbar.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view/close.h"
@@ -96,10 +97,17 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 	sweets_ime_set_focus(compositor->seat, surface);
 
-	if (view->workspace != NULL && !mid_close &&
-		(view->workspace->layout == SWEETS_LAYOUT_MONOCLE ||
-			view->workspace->layout == SWEETS_LAYOUT_DECK)) {
-		sweets_layout_apply_occlusion(view->workspace);
+	if (view->workspace != NULL && !mid_close) {
+		enum sweets_layout_kind layout = view->workspace->layout;
+		if (layout == SWEETS_LAYOUT_MONOCLE ||
+			layout == SWEETS_LAYOUT_DECK ||
+			layout == SWEETS_LAYOUT_TABBED) {
+			sweets_layout_apply_occlusion(view->workspace);
+		}
+		// Follow the focused tab with the active-tab highlight
+		if (layout == SWEETS_LAYOUT_TABBED) {
+			sweets_tabbar_update(view->workspace);
+		}
 	}
 
 	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_FOCUS);
@@ -115,6 +123,10 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 	view->urgent = urgent;
 	if (view->revealed) {
 		sweets_border_set_focused(view, false);
+	}
+	if (view->workspace != NULL &&
+		view->workspace->layout == SWEETS_LAYOUT_TABBED) {
+		sweets_tabbar_update(view->workspace);
 	}
 }
 

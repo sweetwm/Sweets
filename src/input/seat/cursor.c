@@ -21,6 +21,7 @@
 #include "input/seat/grab.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "scene/tabbar.h"
 #include "session/idle.h"
 #include "shell/layer_shell.h"
 #include "shell/view/close.h"
@@ -228,6 +229,20 @@ static void cursor_handle_motion_absolute(
 	process_cursor_motion(seat, event->time_msec, true);
 }
 
+static struct sweets_view *tabbar_view_at_cursor(struct sweets_seat *seat) {
+	struct sweets_output *output;
+	wl_list_for_each (output, &seat->compositor->outputs, link) {
+		struct sweets_workspace *ws =
+			&output->workspaces[output->active_workspace];
+		struct sweets_view *tab = sweets_tabbar_view_at(
+			ws, seat->cursor->x, seat->cursor->y);
+		if (tab != NULL) {
+			return tab;
+		}
+	}
+	return NULL;
+}
+
 static void cursor_handle_button(struct wl_listener *listener, void *data) {
 	struct sweets_seat *seat =
 		wl_container_of(listener, seat, cursor_button);
@@ -280,6 +295,19 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 			}
 		}
 
+		// Click the tab strip: left focuses, middle closes
+		if (view == NULL) {
+			struct sweets_view *tab = tabbar_view_at_cursor(seat);
+			if (tab != NULL) {
+				if (event->button == BTN_LEFT) {
+					sweets_view_focus(tab);
+				} else if (event->button == BTN_MIDDLE) {
+					sweets_view_close(tab);
+				}
+				return;
+			}
+		}
+
 		if (event->button == BTN_LEFT &&
 			close_candidate_click(view, sx, sy)) {
 			sweets_view_prepare_close_snapshot(view);
@@ -299,6 +327,19 @@ static void cursor_handle_axis(struct wl_listener *listener, void *data) {
 	sweets_idle_notify_activity(seat);
 	show_cursor(seat);
 	sweets_output_activate_at_cursor(seat->compositor);
+
+	if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL &&
+		event->delta_discrete != 0 &&
+		tabbar_view_at_cursor(seat) != NULL) {
+		int dir = event->delta_discrete > 0 ? +1 : -1;
+		struct sweets_view *tab =
+			sweets_view_cycle_focus(seat->compositor, dir);
+		if (tab != NULL) {
+			sweets_view_focus(tab);
+		}
+		return;
+	}
+
 	wlr_seat_pointer_notify_axis(seat->wlr_seat, event->time_msec,
 		event->orientation, event->delta, event->delta_discrete,
 		event->source, event->relative_direction);

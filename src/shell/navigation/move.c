@@ -2,6 +2,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/seat/grab.h"
+#include "layout/arrange/internal.h"
 #include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -49,6 +50,31 @@ static struct sweets_view *move_cross_monitor(
 	return view;
 }
 
+static struct sweets_view *tab_order_neighbor(
+	struct sweets_compositor *compositor, struct sweets_workspace *ws,
+	struct sweets_view *view, bool forward) {
+	struct sweets_view *prev = NULL;
+	bool seen = false;
+	struct sweets_view *iter;
+	wl_list_for_each (iter, &ws->views, link) {
+		if (sweets_arrange_view_skips_tiling(compositor, iter)) {
+			continue;
+		}
+		if (iter == view) {
+			if (!forward) {
+				return prev;
+			}
+			seen = true;
+			continue;
+		}
+		if (seen) {
+			return iter;
+		}
+		prev = iter;
+	}
+	return NULL;
+}
+
 struct sweets_view *sweets_view_move_direction(
 	struct sweets_compositor *compositor, int dx, int dy) {
 	struct sweets_view *view = sweets_view_focused(compositor);
@@ -67,9 +93,11 @@ struct sweets_view *sweets_view_move_direction(
 		return NULL;
 	}
 
-	// Swap with the neighbor in this workspace; only cross at the edge
 	struct sweets_view *neighbor =
-		sweets_directional_neighbor(ws, view, dx, dy);
+		ws->layout == SWEETS_LAYOUT_TABBED
+			? tab_order_neighbor(
+				  compositor, ws, view, dx > 0 || dy > 0)
+			: sweets_directional_neighbor(ws, view, dx, dy);
 	if (neighbor != NULL) {
 		sweets_list_swap(&view->link, &neighbor->link);
 		// The layout transaction reveals the swap in one frame

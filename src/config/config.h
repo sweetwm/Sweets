@@ -240,6 +240,15 @@ struct sweets_config {
 	float border_urgent[4];	   // RGBA of an unfocused window demanding
 				   // attention
 
+	int tabbar_height;	     // tabbed-layout tab strip height (px)
+	char *tabbar_font;	     // owned pango font desc, NULL = default
+	float tabbar_active_bg[4];   // RGBA of the active tab background
+	float tabbar_active_fg[4];   // RGBA of the active tab title text
+	float tabbar_inactive_bg[4]; // RGBA of inactive tab backgrounds
+	float tabbar_inactive_fg[4]; // RGBA of inactive tab title text
+	float tabbar_urgent_bg[4];   // RGBA of an urgent tab's background
+	float tabbar_urgent_fg[4];   // RGBA of an urgent tab's title text
+
 	bool keyboard_numlock;	   // lock the numpad on by default
 	int keyboard_repeat_rate;  // key repeats per second (0 disables repeat)
 	int keyboard_repeat_delay; // ms held before repeat begins

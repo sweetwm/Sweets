@@ -19,6 +19,8 @@ static void test_name_round_trip(void) {
 	assert(kind == SWEETS_LAYOUT_COLUMNS);
 	assert(sweets_layout_kind_from_name("deck", &kind));
 	assert(kind == SWEETS_LAYOUT_DECK);
+	assert(sweets_layout_kind_from_name("tabbed", &kind));
+	assert(kind == SWEETS_LAYOUT_TABBED);
 
 	// Names are case-insensitive
 	assert(sweets_layout_kind_from_name("MONOCLE", &kind));
@@ -38,6 +40,8 @@ static void test_name_round_trip(void) {
 		       "columns") == 0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_DECK), "deck") ==
 		0);
+	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_TABBED),
+		       "tabbed") == 0);
 }
 
 static void test_unknown_name_rejected(void) {
@@ -63,6 +67,8 @@ static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_COLUMNS) ==
 		SWEETS_LAYOUT_DECK);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DECK) ==
+		SWEETS_LAYOUT_TABBED);
+	assert(sweets_layout_kind_next(SWEETS_LAYOUT_TABBED) ==
 		SWEETS_LAYOUT_TILE);
 }
 

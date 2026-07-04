@@ -10,6 +10,7 @@
 #define SWEETS_DEFAULT_GAP_OUTER 8
 #define SWEETS_DEFAULT_MASTER 50
 #define SWEETS_DEFAULT_BORDER 2
+#define SWEETS_DEFAULT_TABBAR_HEIGHT 24
 #define SWEETS_DEFAULT_REORDER_RATIO 0.1f
 #define SWEETS_DEFAULT_CURSOR_SIZE 24
 #define SWEETS_DEFAULT_REPEAT_RATE 25
@@ -19,6 +20,14 @@ static const float default_border_focused[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_border_unfocused[4] = {0.20f, 0.20f, 0.22f, 1.0f};
 // #f7768e: a warm red so an attention-seeking window stands out
 static const float default_border_urgent[4] = {0.969f, 0.463f, 0.557f, 1.0f};
+
+static const float default_tabbar_active_bg[4] = {0.761f, 0.478f, 1.0f, 1.0f};
+static const float default_tabbar_active_fg[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+static const float default_tabbar_inactive_bg[4] = {0.13f, 0.13f, 0.16f, 1.0f};
+static const float default_tabbar_inactive_fg[4] = {0.72f, 0.72f, 0.76f, 1.0f};
+// #f7768e: the same warm red as an urgent border so the tab stands out
+static const float default_tabbar_urgent_bg[4] = {0.969f, 0.463f, 0.557f, 1.0f};
+static const float default_tabbar_urgent_fg[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 
 // #12121c
 static const float default_background[4] = {
@@ -52,6 +61,20 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->border_unfocused));
 	memcpy(config->border_urgent, default_border_urgent,
 		sizeof(config->border_urgent));
+	config->tabbar_height = SWEETS_DEFAULT_TABBAR_HEIGHT;
+	config->tabbar_font = NULL;
+	memcpy(config->tabbar_active_bg, default_tabbar_active_bg,
+		sizeof(config->tabbar_active_bg));
+	memcpy(config->tabbar_active_fg, default_tabbar_active_fg,
+		sizeof(config->tabbar_active_fg));
+	memcpy(config->tabbar_inactive_bg, default_tabbar_inactive_bg,
+		sizeof(config->tabbar_inactive_bg));
+	memcpy(config->tabbar_inactive_fg, default_tabbar_inactive_fg,
+		sizeof(config->tabbar_inactive_fg));
+	memcpy(config->tabbar_urgent_bg, default_tabbar_urgent_bg,
+		sizeof(config->tabbar_urgent_bg));
+	memcpy(config->tabbar_urgent_fg, default_tabbar_urgent_fg,
+		sizeof(config->tabbar_urgent_fg));
 	memcpy(config->background, default_background,
 		sizeof(config->background));
 	memcpy(config->special_dim, default_special_dim,
@@ -193,6 +216,7 @@ void sweets_config_destroy(struct sweets_config *config) {
 	}
 	free(config->cursor_theme);
 	free(config->notify_font);
+	free(config->tabbar_font);
 	free(config->keyboard_rules);
 	free(config->keyboard_model);
 	free(config->keyboard_layout);

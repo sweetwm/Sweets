@@ -40,6 +40,8 @@ wayland_server = dependency('wayland-server')
 xkbcommon = dependency('xkbcommon')
 lua = dependency('lua5.4')
 libinput = dependency('libinput')
+cairo = dependency('cairo')
+pangocairo = dependency('pangocairo')
 
 sweets_system_config_path = get_option('prefix') / get_option('datadir')
 sweets_system_config_path = sweets_system_config_path / 'sweets' / 'sweets.lua'
@@ -72,6 +74,8 @@ sweets_deps = [
     xkbcommon,
     lua,
     libinput,
+    cairo,
+    pangocairo,
 ]
 
 # XWayland is built only when wlroots ships it and the xcb deps are present.
@@ -165,6 +169,7 @@ executable(
         'src/layout/arrange/arrange.c',
         'src/layout/geometry/columns.c',
         'src/layout/geometry/gaps.c',
+        'src/layout/geometry/tabbed.c',
         'src/layout/placement/drop.c',
         'src/layout/placement/floating.c',
         'src/layout/registry.c',
@@ -181,6 +186,7 @@ executable(
         'src/layout/tiles/dwindle.c',
         'src/layout/tiles/grid.c',
         'src/layout/tiles/monocle.c',
+        'src/layout/tiles/tabbed.c',
         'src/layout/tiles/tile.c',
         'src/layout/visibility/occlusion.c',
         'src/main.c',
@@ -195,6 +201,9 @@ executable(
         'src/scene/background.c',
         'src/scene/border.c',
         'src/scene/snapshot.c',
+        'src/scene/tabbar.c',
+        'src/scene/text/cairo_buffer.c',
+        'src/scene/text/text_buffer.c',
         'src/session/idle.c',
         'src/session/lock.c',
         'src/session/session.c',
@@ -261,8 +270,6 @@ executable(
 
 # Standalone config-error nag bar
 wayland_client = dependency('wayland-client')
-cairo = dependency('cairo')
-pangocairo = dependency('pangocairo')
 wayland_protocols = dependency('wayland-protocols')
 wl_protocol_dir = wayland_protocols.get_variable('pkgdatadir')
 
@@ -395,6 +402,18 @@ test_columns = executable(
     dependencies: [wlroots],
 )
 test('columns', test_columns)
+
+# tabbed geometry
+test_tabbed = executable(
+    'test_tabbed',
+    files(
+        'src/layout/geometry/tabbed.c',
+        'tests/tabbed_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('tabbed', test_tabbed)
 
 test_layout_registry = executable(
     'test_layout_registry',

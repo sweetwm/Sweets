@@ -33,6 +33,7 @@ struct sweets_workspace {
 	bool relayout_pending;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
+	struct wlr_scene_tree *tabbar_tree; // tabbed-layout tab strip, lazy
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;
