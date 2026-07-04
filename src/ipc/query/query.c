@@ -194,7 +194,16 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 		c->notify_font != NULL ? c->notify_font : "(default)");
 }
 
-// Last config load/reload failure, so bars can surface it without the log
+void sweets_ipc_query_config_sources(
+	struct sweets_compositor *compositor, FILE *out) {
+	const struct sweets_config *c = compositor->config;
+	fprintf(out, "OK\n");
+	fprintf(out, "count %zu\n", c->source_count);
+	for (size_t i = 0; i < c->source_count; i++) {
+		fprintf(out, "source %s\n", c->sources[i]);
+	}
+}
+
 void sweets_ipc_query_config_error(
 	struct sweets_compositor *compositor, FILE *out) {
 	const struct sweets_config_error *e = &compositor->config_error;
