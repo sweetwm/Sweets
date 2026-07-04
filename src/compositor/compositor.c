@@ -233,6 +233,9 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 	compositor->layer_trees[3] =
 		wlr_scene_tree_create(&compositor->scene->tree);
+	// above every layer so a bottom/background panel's menu is not occluded
+	compositor->layer_popup_tree =
+		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->fullscreen_tree =
 		wlr_scene_tree_create(&compositor->scene->tree);
 	compositor->unmanaged_tree =

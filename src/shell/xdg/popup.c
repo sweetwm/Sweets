@@ -111,3 +111,14 @@ void sweets_popup_create(struct sweets_compositor *compositor,
 	box.y -= ly;
 	create_popup(xdg_popup, parent_tree, box);
 }
+
+void sweets_layer_popup_create(struct sweets_compositor *compositor,
+	struct wlr_xdg_popup *xdg_popup, struct wlr_scene_tree *owner_tree,
+	struct wlr_output *output) {
+	int lx = 0, ly = 0;
+	wlr_scene_node_coords(&owner_tree->node, &lx, &ly);
+	wlr_scene_node_set_position(
+		&compositor->layer_popup_tree->node, lx, ly);
+	sweets_popup_create(
+		compositor, xdg_popup, compositor->layer_popup_tree, output);
+}

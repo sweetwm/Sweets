@@ -10,4 +10,8 @@ void sweets_popup_create(struct sweets_compositor *compositor,
 	struct wlr_xdg_popup *xdg_popup, struct wlr_scene_tree *parent_tree,
 	struct wlr_output *output);
 
+void sweets_layer_popup_create(struct sweets_compositor *compositor,
+	struct wlr_xdg_popup *xdg_popup, struct wlr_scene_tree *owner_tree,
+	struct wlr_output *output);
+
 #endif

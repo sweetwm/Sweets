@@ -187,7 +187,7 @@ static void layer_handle_new_popup(struct wl_listener *listener, void *data) {
 	struct sweets_layer_surface *surface =
 		wl_container_of(listener, surface, new_popup);
 	struct wlr_xdg_popup *xdg_popup = data;
-	sweets_popup_create(surface->compositor, xdg_popup,
+	sweets_layer_popup_create(surface->compositor, xdg_popup,
 		surface->scene->tree, surface->output->wlr_output);
 }
 

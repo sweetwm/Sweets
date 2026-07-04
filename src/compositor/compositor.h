@@ -100,11 +100,15 @@ struct sweets_compositor {
 	struct wl_event_source *txn_timer;
 	bool txn_active; // a round is in flight, waiting for client buffers
 
-	// Low to high: background, bottom, normal, float, top, special, overlay
-	// layer_trees indexed by zwlr_layer_shell_v1_layer (0..3)
+	// Scene trees low to high: background, bottom, normal, float, top,
+	// special, overlay, layer-popup, fullscreen. layer_trees[] is indexed
+	// by zwlr_layer_shell_v1_layer (0..3)
 	struct wlr_scene_tree *layer_trees[4];
 	struct wlr_scene_tree *normal_tree; // tiled xdg toplevels
 	struct wlr_scene_tree *float_tree;  // floating toplevels, above tiled
+	// layer-shell popups, above every layer so a bottom/background panel's
+	// menu is never occluded; below fullscreen
+	struct wlr_scene_tree *layer_popup_tree;
 	struct wlr_scene_tree *fullscreen_tree; // covers all layers, topmost
 	// Override-redirect X11 surfaces (menus, tooltips); above fullscreen,
 	// below the session lock
