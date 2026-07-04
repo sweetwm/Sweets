@@ -70,6 +70,10 @@ static bool loader_push_file(struct config_loader *loader, char *canonical) {
 	}
 	loader->included[loader->included_count++] = canonical;
 	loader->dir_stack[loader->dir_depth++] = dir;
+	if (canonical[0] != '\0' &&
+		!sweets_config_add_source(loader->config, canonical)) {
+		return false;
+	}
 	return true;
 }
 

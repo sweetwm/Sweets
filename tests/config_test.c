@@ -809,6 +809,38 @@ static void test_include_cycle_and_dedupe(void) {
 	free(dir);
 }
 
+static void test_include_sources(void) {
+	char *dir = make_include_dir();
+	write_in_dir(dir, "extra.lua", "sweets.bind('MOD+z', 'close')\n");
+	write_in_dir(dir, "sweets.lua", "sweets.include('extra.lua')\n");
+
+	struct sweets_config *config = load_main(dir);
+	assert(config != NULL);
+	assert(config->source_count == 2);
+
+	bool has_main = false;
+	bool has_extra = false;
+	for (size_t i = 0; i < config->source_count; i++) {
+		const char *slash = strrchr(config->sources[i], '/');
+		const char *base =
+			slash != NULL ? slash + 1 : config->sources[i];
+		if (strcmp(base, "sweets.lua") == 0) {
+			has_main = true;
+		}
+		if (strcmp(base, "extra.lua") == 0) {
+			has_extra = true;
+		}
+	}
+	assert(has_main);
+	assert(has_extra);
+	sweets_config_destroy(config);
+
+	rm_in_dir(dir, "extra.lua");
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
 static void test_include_missing_errors(void) {
 	char *dir = make_include_dir();
 	write_in_dir(dir, "sweets.lua", "sweets.include('nope.lua')\n");
@@ -874,6 +906,7 @@ int main(void) {
 	test_include_relative();
 	test_include_nested();
 	test_include_cycle_and_dedupe();
+	test_include_sources();
 	test_include_missing_errors();
 	test_include_depth_limit();
 	return 0;

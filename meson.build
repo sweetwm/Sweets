@@ -124,6 +124,8 @@ executable(
         'src/config/model/store.c',
         'src/config/parse/binding.c',
         'src/config/runtime/reload.c',
+        'src/config/runtime/watch.c',
+        'src/config/runtime/watch_targets.c',
         'src/config/schema/env.c',
         'src/config/schema/exec.c',
         'src/config/schema/input.c',
