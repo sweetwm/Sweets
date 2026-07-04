@@ -314,6 +314,10 @@ struct sweets_config {
 	struct sweets_view_rule *view_rules;
 	size_t view_rule_count;
 	size_t view_rule_capacity;
+
+	char **sources;
+	size_t source_count;
+	size_t source_capacity;
 };
 
 struct sweets_config *sweets_config_default(void);
@@ -386,5 +390,7 @@ bool sweets_config_add_input_rule(
 	struct sweets_config *config, struct sweets_input_rule rule);
 bool sweets_config_add_view_rule(
 	struct sweets_config *config, struct sweets_view_rule rule);
+
+bool sweets_config_add_source(struct sweets_config *config, const char *path);
 
 #endif

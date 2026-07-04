@@ -214,6 +214,10 @@ void sweets_config_destroy(struct sweets_config *config) {
 	for (size_t i = 0; i < config->view_rule_count; i++) {
 		view_rule_finish(&config->view_rules[i]);
 	}
+	for (size_t i = 0; i < config->source_count; i++) {
+		free(config->sources[i]);
+	}
+	free((void *)config->sources);
 	free(config->cursor_theme);
 	free(config->notify_font);
 	free(config->tabbar_font);
@@ -284,6 +288,32 @@ bool sweets_config_add_input_rule(
 		config->input_rule_capacity = cap;
 	}
 	config->input_rules[config->input_rule_count++] = rule;
+	return true;
+}
+
+bool sweets_config_add_source(struct sweets_config *config, const char *path) {
+	for (size_t i = 0; i < config->source_count; i++) {
+		if (strcmp(config->sources[i], path) == 0) {
+			return true;
+		}
+	}
+	if (config->source_count == config->source_capacity) {
+		size_t cap = config->source_capacity
+				     ? config->source_capacity * 2
+				     : 4;
+		char **grown = (char **)realloc(
+			(void *)config->sources, cap * sizeof(*grown));
+		if (grown == NULL) {
+			return false;
+		}
+		config->sources = grown;
+		config->source_capacity = cap;
+	}
+	char *copy = strdup(path);
+	if (copy == NULL) {
+		return false;
+	}
+	config->sources[config->source_count++] = copy;
 	return true;
 }
 

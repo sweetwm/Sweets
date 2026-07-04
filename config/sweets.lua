@@ -343,3 +343,13 @@ sweets.bind("XF86AudioPause", "spawn", "playerctl play-pause")
 sweets.bind("XF86AudioNext", "spawn", "playerctl next")
 sweets.bind("XF86AudioPrev", "spawn", "playerctl previous")
 sweets.bind("XF86AudioStop", "spawn", "playerctl stop")
+
+-- Optional: split a large config across files with sweets.include. Paths are
+-- relative to this file (absolute paths and a leading ~ also work). Each file
+-- loads inline where the call appears and shares this same scope, so later files
+-- and lines override earlier ones. Included files are watched for hot reload too,
+-- so editing bindings.lua alone reloads. List the files the running config was
+-- built from with `sweetsctl config-sources`.
+-- sweets.include("bindings.lua")
+-- sweets.include("rules.lua")
+-- sweets.include("monitors.lua")

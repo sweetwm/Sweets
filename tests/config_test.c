@@ -704,6 +704,185 @@ static void test_config_error_report(void) {
 	sweets_config_destroy(good);
 }
 
+static char *make_include_dir(void) {
+	char *path = strdup("/tmp/sweets-include-XXXXXX");
+	assert(path != NULL);
+	assert(mkdtemp(path) != NULL);
+	return path;
+}
+
+static void write_in_dir(const char *dir, const char *rel, const char *src) {
+	char path[PATH_MAX];
+	assert(snprintf(path, sizeof(path), "%s/%s", dir, rel) <
+		(int)sizeof(path));
+	FILE *file = fopen(path, "w");
+	assert(file != NULL);
+	assert(fputs(src, file) >= 0);
+	assert(fclose(file) == 0);
+}
+
+static void rm_in_dir(const char *dir, const char *rel) {
+	char path[PATH_MAX];
+	assert(snprintf(path, sizeof(path), "%s/%s", dir, rel) <
+		(int)sizeof(path));
+	assert(unlink(path) == 0);
+}
+
+static struct sweets_config *load_main(const char *dir) {
+	char path[PATH_MAX];
+	assert(snprintf(path, sizeof(path), "%s/sweets.lua", dir) <
+		(int)sizeof(path));
+	return sweets_config_load(path);
+}
+
+static void test_include_relative(void) {
+	char *dir = make_include_dir();
+	write_in_dir(dir, "extra.lua", "sweets.bind('MOD+z', 'close')\n");
+	write_in_dir(dir, "sweets.lua",
+		"sweets.include('extra.lua')\n"
+		"sweets.bind('MOD+Return', 'spawn', 'foot')\n");
+
+	struct sweets_config *config = load_main(dir);
+	assert(config != NULL);
+	assert(bound_action(config, WLR_MODIFIER_LOGO, XKB_KEY_z) ==
+		SWEETS_ACTION_CLOSE);
+	assert(bound_action(config, WLR_MODIFIER_LOGO, XKB_KEY_Return) ==
+		SWEETS_ACTION_SPAWN);
+	sweets_config_destroy(config);
+
+	rm_in_dir(dir, "extra.lua");
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
+static void test_include_nested(void) {
+	char *dir = make_include_dir();
+	char sub[PATH_MAX];
+	assert(snprintf(sub, sizeof(sub), "%s/sub", dir) < (int)sizeof(sub));
+	assert(mkdir(sub, 0700) == 0);
+	write_in_dir(dir, "sub/a.lua",
+		"sweets.include('b.lua')\n"
+		"sweets.bind('MOD+z', 'close')\n");
+	write_in_dir(dir, "sub/b.lua", "sweets.bind('MOD+x', 'close')\n");
+	write_in_dir(dir, "sweets.lua", "sweets.include('sub/a.lua')\n");
+
+	struct sweets_config *config = load_main(dir);
+	assert(config != NULL);
+	assert(bound_action(config, WLR_MODIFIER_LOGO, XKB_KEY_z) ==
+		SWEETS_ACTION_CLOSE);
+	assert(bound_action(config, WLR_MODIFIER_LOGO, XKB_KEY_x) ==
+		SWEETS_ACTION_CLOSE);
+	sweets_config_destroy(config);
+
+	rm_in_dir(dir, "sub/a.lua");
+	rm_in_dir(dir, "sub/b.lua");
+	assert(rmdir(sub) == 0);
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
+static void test_include_cycle_and_dedupe(void) {
+	char *dir = make_include_dir();
+	write_in_dir(dir, "a.lua",
+		"sweets.exec_once('cmd_a')\n"
+		"sweets.include('b.lua')\n");
+	write_in_dir(dir, "b.lua",
+		"sweets.exec_once('cmd_b')\n"
+		"sweets.include('a.lua')\n");
+	write_in_dir(dir, "sweets.lua",
+		"sweets.include('a.lua')\n"
+		"sweets.include('a.lua')\n");
+
+	struct sweets_config *config = load_main(dir);
+	assert(config != NULL);
+	assert(config->startup_command_count == 2);
+	assert(strcmp(config->startup_commands[0].command, "cmd_a") == 0);
+	assert(strcmp(config->startup_commands[1].command, "cmd_b") == 0);
+	sweets_config_destroy(config);
+
+	rm_in_dir(dir, "a.lua");
+	rm_in_dir(dir, "b.lua");
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
+static void test_include_sources(void) {
+	char *dir = make_include_dir();
+	write_in_dir(dir, "extra.lua", "sweets.bind('MOD+z', 'close')\n");
+	write_in_dir(dir, "sweets.lua", "sweets.include('extra.lua')\n");
+
+	struct sweets_config *config = load_main(dir);
+	assert(config != NULL);
+	assert(config->source_count == 2);
+
+	bool has_main = false;
+	bool has_extra = false;
+	for (size_t i = 0; i < config->source_count; i++) {
+		const char *slash = strrchr(config->sources[i], '/');
+		const char *base =
+			slash != NULL ? slash + 1 : config->sources[i];
+		if (strcmp(base, "sweets.lua") == 0) {
+			has_main = true;
+		}
+		if (strcmp(base, "extra.lua") == 0) {
+			has_extra = true;
+		}
+	}
+	assert(has_main);
+	assert(has_extra);
+	sweets_config_destroy(config);
+
+	rm_in_dir(dir, "extra.lua");
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
+static void test_include_missing_errors(void) {
+	char *dir = make_include_dir();
+	write_in_dir(dir, "sweets.lua", "sweets.include('nope.lua')\n");
+
+	assert(load_main(dir) == NULL);
+
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
+static void test_include_depth_limit(void) {
+	char *dir = make_include_dir();
+	for (int i = 0; i < 20; i++) {
+		char name[32];
+		char src[64];
+		assert(snprintf(name, sizeof(name), "f%d.lua", i) <
+			(int)sizeof(name));
+		if (i < 19) {
+			assert(snprintf(src, sizeof(src),
+				       "sweets.include('f%d.lua')\n",
+				       i + 1) < (int)sizeof(src));
+		} else {
+			src[0] = '\0';
+		}
+		write_in_dir(dir, name, src);
+	}
+	write_in_dir(dir, "sweets.lua", "sweets.include('f0.lua')\n");
+
+	assert(load_main(dir) == NULL);
+
+	for (int i = 0; i < 20; i++) {
+		char name[32];
+		assert(snprintf(name, sizeof(name), "f%d.lua", i) <
+			(int)sizeof(name));
+		rm_in_dir(dir, name);
+	}
+	rm_in_dir(dir, "sweets.lua");
+	assert(rmdir(dir) == 0);
+	free(dir);
+}
+
 int main(void) {
 	test_separate_config_sections();
 	test_input_rules();
@@ -724,5 +903,11 @@ int main(void) {
 	test_layered_default_and_user_config();
 	test_config_error_report();
 	test_notify_config();
+	test_include_relative();
+	test_include_nested();
+	test_include_cycle_and_dedupe();
+	test_include_sources();
+	test_include_missing_errors();
+	test_include_depth_limit();
 	return 0;
 }
