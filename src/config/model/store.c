@@ -25,6 +25,9 @@ static const float default_tabbar_active_bg[4] = {0.761f, 0.478f, 1.0f, 1.0f};
 static const float default_tabbar_active_fg[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 static const float default_tabbar_inactive_bg[4] = {0.13f, 0.13f, 0.16f, 1.0f};
 static const float default_tabbar_inactive_fg[4] = {0.72f, 0.72f, 0.76f, 1.0f};
+// #f7768e: the same warm red as an urgent border so the tab stands out
+static const float default_tabbar_urgent_bg[4] = {0.969f, 0.463f, 0.557f, 1.0f};
+static const float default_tabbar_urgent_fg[4] = {1.0f, 1.0f, 1.0f, 1.0f};
 
 // #12121c
 static const float default_background[4] = {
@@ -68,6 +71,10 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->tabbar_inactive_bg));
 	memcpy(config->tabbar_inactive_fg, default_tabbar_inactive_fg,
 		sizeof(config->tabbar_inactive_fg));
+	memcpy(config->tabbar_urgent_bg, default_tabbar_urgent_bg,
+		sizeof(config->tabbar_urgent_bg));
+	memcpy(config->tabbar_urgent_fg, default_tabbar_urgent_fg,
+		sizeof(config->tabbar_urgent_fg));
 	memcpy(config->background, default_background,
 		sizeof(config->background));
 	memcpy(config->special_dim, default_special_dim,

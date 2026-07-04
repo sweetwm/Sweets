@@ -83,6 +83,8 @@ static void test_separate_config_sections(void) {
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
+		"sweets.tabbar({ urgent_bg = '#FF8800', urgent_fg = '#00FF00' "
+		"})\n"
 		"sweets.keyboard({ numlock = false, repeat_rate = 50, "
 		"repeat_delay = 250, rules = 'evdev', model = 'pc105', "
 		"layout = 'us', variant = '', options = 'caps:escape' })\n"
@@ -128,6 +130,14 @@ static void test_separate_config_sections(void) {
 	assert(close_enough(config->border_urgent[1], 0.0f));
 	assert(close_enough(config->border_urgent[2], 0.0f));
 	assert(close_enough(config->border_urgent[3], 1.0f));
+	assert(close_enough(config->tabbar_urgent_bg[0], 0xFF / 255.0f));
+	assert(close_enough(config->tabbar_urgent_bg[1], 0x88 / 255.0f));
+	assert(close_enough(config->tabbar_urgent_bg[2], 0.0f));
+	assert(close_enough(config->tabbar_urgent_bg[3], 1.0f));
+	assert(close_enough(config->tabbar_urgent_fg[0], 0.0f));
+	assert(close_enough(config->tabbar_urgent_fg[1], 1.0f));
+	assert(close_enough(config->tabbar_urgent_fg[2], 0.0f));
+	assert(close_enough(config->tabbar_urgent_fg[3], 1.0f));
 	assert(!config->keyboard_numlock);
 	assert(config->keyboard_repeat_rate == 50);
 	assert(config->keyboard_repeat_delay == 250);

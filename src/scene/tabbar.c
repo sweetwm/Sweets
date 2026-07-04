@@ -75,10 +75,17 @@ static int count_tabs(
 static void draw_tab(struct sweets_workspace *ws, struct sweets_view *view,
 	bool is_active, int x, int seg_w, int height, double scale) {
 	const struct sweets_config *config = ws->output->compositor->config;
-	const float *bg = is_active ? config->tabbar_active_bg
-				    : config->tabbar_inactive_bg;
-	const float *fg = is_active ? config->tabbar_active_fg
-				    : config->tabbar_inactive_fg;
+	// Active wins over urgent (focusing clears urgency), urgent over
+	// inactive
+	const float *bg = config->tabbar_inactive_bg;
+	const float *fg = config->tabbar_inactive_fg;
+	if (is_active) {
+		bg = config->tabbar_active_bg;
+		fg = config->tabbar_active_fg;
+	} else if (view->urgent) {
+		bg = config->tabbar_urgent_bg;
+		fg = config->tabbar_urgent_fg;
+	}
 
 	struct wlr_scene_rect *rect =
 		wlr_scene_rect_create(ws->tabbar_tree, seg_w, height, bg);

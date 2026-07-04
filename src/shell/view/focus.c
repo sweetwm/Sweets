@@ -124,6 +124,10 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 	if (view->revealed) {
 		sweets_border_set_focused(view, false);
 	}
+	if (view->workspace != NULL &&
+		view->workspace->layout == SWEETS_LAYOUT_TABBED) {
+		sweets_tabbar_update(view->workspace);
+	}
 }
 
 void sweets_view_focus_active(struct sweets_compositor *compositor) {

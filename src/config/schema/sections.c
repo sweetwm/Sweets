@@ -372,7 +372,8 @@ int sweets_lua_tabbar(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"height", "font", "active_bg",
-		"active_fg", "inactive_bg", "inactive_fg", NULL};
+		"active_fg", "inactive_bg", "inactive_fg", "urgent_bg",
+		"urgent_fg", NULL};
 	validate_fields(lua, 1, "tabbar", allowed);
 
 	int height;
@@ -405,6 +406,16 @@ int sweets_lua_tabbar(lua_State *lua) {
 	if (inactive_fg != NULL &&
 		!parse_color(inactive_fg, config->tabbar_inactive_fg)) {
 		return luaL_error(lua, "invalid tabbar inactive_fg color");
+	}
+	const char *urgent_bg = get_optional_string(lua, 1, "urgent_bg");
+	if (urgent_bg != NULL &&
+		!parse_color(urgent_bg, config->tabbar_urgent_bg)) {
+		return luaL_error(lua, "invalid tabbar urgent_bg color");
+	}
+	const char *urgent_fg = get_optional_string(lua, 1, "urgent_fg");
+	if (urgent_fg != NULL &&
+		!parse_color(urgent_fg, config->tabbar_urgent_fg)) {
+		return luaL_error(lua, "invalid tabbar urgent_fg color");
 	}
 	const char *font = get_optional_string(lua, 1, "font");
 	if (font != NULL) {
