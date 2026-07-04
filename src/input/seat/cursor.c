@@ -308,6 +308,12 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 			}
 		}
 
+		// A click on an on-demand keyboard layer surface focuses it;
+		// the button is still forwarded so the client sees the press
+		if (view == NULL) {
+			sweets_layer_focus_on_click(compositor, surface);
+		}
+
 		if (event->button == BTN_LEFT &&
 			close_candidate_click(view, sx, sy)) {
 			sweets_view_prepare_close_snapshot(view);

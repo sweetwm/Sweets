@@ -20,7 +20,7 @@
 #include "shell/xdg/popup.h"
 #include "workspace/workspace.h"
 
-// A layer-shell surface (panel, wallpaper, notification, launcher, ...)
+// A layer-shell surface
 struct sweets_layer_surface {
 	struct wl_list link; // sweets_output.layer_surfaces
 	struct sweets_compositor *compositor;
@@ -100,7 +100,20 @@ static struct sweets_layer_surface *topmost_keyboard_layer(
 	return best;
 }
 
-// Hand the keyboard to the topmost keyboard-interactive layer surface
+static void enter_layer_keyboard(
+	struct sweets_seat *seat, struct wlr_surface *surface) {
+	struct wlr_seat *wlr_seat = seat->wlr_seat;
+	if (wlr_seat->keyboard_state.focused_surface != surface) {
+		struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(wlr_seat);
+		if (keyboard != NULL) {
+			wlr_seat_keyboard_notify_enter(wlr_seat, surface,
+				keyboard->keycodes, keyboard->num_keycodes,
+				&keyboard->modifiers);
+		}
+	}
+	sweets_ime_set_focus(seat, surface);
+}
+
 static void repair_keyboard_focus(struct sweets_compositor *compositor) {
 	if (sweets_session_lock_active(compositor)) {
 		return;
@@ -109,18 +122,8 @@ static void repair_keyboard_focus(struct sweets_compositor *compositor) {
 	struct sweets_layer_surface *layer = topmost_keyboard_layer(compositor);
 
 	if (layer != NULL) {
-		struct wlr_surface *surface = layer->layer_surface->surface;
-		if (seat->keyboard_state.focused_surface == surface) {
-			sweets_ime_set_focus(compositor->seat, surface);
-			return;
-		}
-		struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
-		if (keyboard != NULL) {
-			wlr_seat_keyboard_notify_enter(seat, surface,
-				keyboard->keycodes, keyboard->num_keycodes,
-				&keyboard->modifiers);
-		}
-		sweets_ime_set_focus(compositor->seat, surface);
+		enter_layer_keyboard(
+			compositor->seat, layer->layer_surface->surface);
 		return;
 	}
 
@@ -299,10 +302,25 @@ bool sweets_layer_surface_is_overlay(struct wlr_surface *surface) {
 	       layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY;
 }
 
+void sweets_layer_focus_on_click(
+	struct sweets_compositor *compositor, struct wlr_surface *surface) {
+	if (surface == NULL || sweets_session_lock_active(compositor)) {
+		return;
+	}
+	struct wlr_layer_surface_v1 *layer =
+		wlr_layer_surface_v1_try_from_wlr_surface(
+			wlr_surface_get_root_surface(surface));
+	if (layer == NULL || !layer->surface->mapped ||
+		layer->current.keyboard_interactive !=
+			ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND) {
+		return;
+	}
+	enter_layer_keyboard(compositor->seat, layer->surface);
+}
+
 void sweets_layer_close_output(struct sweets_output *output) {
 	struct sweets_layer_surface *surface, *tmp;
 	wl_list_for_each_safe (surface, tmp, &output->layer_surfaces, link) {
-		// Fires the destroy handler, which unlinks and frees it
 		wlr_layer_surface_v1_destroy(surface->layer_surface);
 	}
 }
