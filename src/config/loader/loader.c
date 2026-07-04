@@ -11,26 +11,13 @@
 
 #include "config/binding.h"
 #include "config/config.h"
+#include "config/loader/loader_internal.h"
 #include "config/model/internal.h"
 #include "config/schema/lua_sections.h"
 
 #ifndef SWEETS_SYSTEM_CONFIG_PATH
 #define SWEETS_SYSTEM_CONFIG_PATH "/usr/share/sweets/sweets.lua"
 #endif
-
-struct pending_binding {
-	char *spec;
-	enum sweets_action action;
-	char *spawn_command;
-	int arg;
-};
-
-struct config_loader {
-	struct sweets_config *config;
-	struct pending_binding *bindings;
-	size_t binding_count;
-	size_t binding_capacity;
-};
 
 static void pending_binding_finish(struct pending_binding *binding) {
 	free(binding->spec);
@@ -47,6 +34,7 @@ static void loader_finish(struct config_loader *loader) {
 	loader->bindings = NULL;
 	loader->binding_count = 0;
 	loader->binding_capacity = 0;
+	sweets_config_loader_include_finish(loader);
 }
 
 static bool loader_add_binding(
@@ -227,6 +215,9 @@ static void register_api(lua_State *lua, struct config_loader *loader) {
 	lua_pushlightuserdata(lua, loader);
 	lua_pushcclosure(lua, l_bindswitch, 1);
 	lua_setfield(lua, -2, "bindswitch");
+	lua_pushlightuserdata(lua, loader);
+	lua_pushcclosure(lua, sweets_lua_include, 1);
+	lua_setfield(lua, -2, "include");
 	lua_setglobal(lua, "sweets");
 }
 
@@ -259,15 +250,24 @@ static bool load_lua_file(struct config_loader *loader, const char *path,
 	luaL_openlibs(lua);
 	register_api(lua, loader);
 
-	if (luaL_dofile(lua, path) != LUA_OK) {
-		const char *message = lua_tostring(lua, -1);
-		wlr_log(WLR_ERROR, "config error in %s: %s", path, message);
-		sweets_config_error_set(error, path, message);
+	// track the file dir so relative includes resolve against it
+	if (!sweets_config_loader_enter_root(loader, path)) {
+		wlr_log(WLR_ERROR, "cannot resolve config path %s", path);
+		sweets_config_error_set(
+			error, path, "cannot resolve config path");
 		lua_close(lua);
 		return false;
 	}
+
+	bool ok = luaL_dofile(lua, path) == LUA_OK;
+	if (!ok) {
+		const char *message = lua_tostring(lua, -1);
+		wlr_log(WLR_ERROR, "config error in %s: %s", path, message);
+		sweets_config_error_set(error, path, message);
+	}
+	sweets_config_loader_leave(loader);
 	lua_close(lua);
-	return true;
+	return ok;
 }
 
 static bool ensure_emergency_bindings(struct sweets_config *config) {

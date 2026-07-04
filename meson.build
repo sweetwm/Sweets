@@ -117,6 +117,7 @@ executable(
         'src/capture/toplevel_capture.c',
         'src/compositor/compositor.c',
         'src/compositor/security_context.c',
+        'src/config/loader/include.c',
         'src/config/loader/loader.c',
         'src/config/model/defaults.c',
         'src/config/model/error.c',
@@ -336,6 +337,7 @@ test('list_swap', test_list)
 test_config = executable(
     'test_config',
     files(
+        'src/config/loader/include.c',
         'src/config/loader/loader.c',
         'src/config/model/defaults.c',
         'src/config/model/error.c',
@@ -360,6 +362,7 @@ test('config', test_config)
 test_config_validation = executable(
     'test_config_validation',
     files(
+        'src/config/loader/include.c',
         'src/config/loader/loader.c',
         'src/config/model/defaults.c',
         'src/config/model/error.c',
