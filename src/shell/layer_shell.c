@@ -167,6 +167,12 @@ static void layer_handle_commit(struct wl_listener *listener, void *data) {
 			surface->scene, &full, &usable);
 		return;
 	}
+	if (layer_surface->current.committed &
+		WLR_LAYER_SURFACE_V1_STATE_LAYER) {
+		wlr_scene_node_reparent(&surface->scene->tree->node,
+			surface->compositor
+				->layer_trees[layer_surface->current.layer]);
+	}
 	if (layer_surface->current.committed == 0 &&
 		surface->mapped == layer_surface->surface->mapped) {
 		return;
