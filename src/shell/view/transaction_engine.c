@@ -39,13 +39,9 @@ static bool cover_vacating(struct sweets_view *view) {
 	return false;
 }
 
-static bool shared_slot_reveal_wait(struct sweets_view *view) {
-	if (view->workspace == NULL) {
-		return false;
-	}
-	enum sweets_layout_kind layout = view->workspace->layout;
-	return layout == SWEETS_LAYOUT_MONOCLE ||
-	       layout == SWEETS_LAYOUT_TABBED;
+static bool stays_occluded(struct sweets_view *view) {
+	return view->workspace != NULL &&
+	       view->workspace->layout == SWEETS_LAYOUT_DECK;
 }
 
 static bool settled_in_slot(struct sweets_view *view) {
@@ -233,8 +229,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 			if (!view->txn_configured) {
 				send_configure(view);
 			}
-			if (cover_vacating(view) ||
-				shared_slot_reveal_wait(view)) {
+			if (!stays_occluded(view) || cover_vacating(view)) {
 				sweets_view_send_frame_done(view);
 				waiting++;
 				continue;
