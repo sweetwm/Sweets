@@ -295,11 +295,14 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 			}
 		}
 
+		// Click the tab strip: left focuses, middle closes
 		if (view == NULL) {
 			struct sweets_view *tab = tabbar_view_at_cursor(seat);
 			if (tab != NULL) {
 				if (event->button == BTN_LEFT) {
 					sweets_view_focus(tab);
+				} else if (event->button == BTN_MIDDLE) {
+					sweets_view_close(tab);
 				}
 				return;
 			}
