@@ -35,3 +35,21 @@ struct wlr_box sweets_tabbed_content_slot(
 		.height = height,
 	};
 }
+
+int sweets_tabbed_segment_index(struct wlr_box bar, int count, double lx) {
+	if (count <= 1 || bar.width <= 0) {
+		return 0;
+	}
+	int seg_w = bar.width / count;
+	if (seg_w <= 0) {
+		return 0;
+	}
+	int index = (int)((lx - (double)bar.x) / seg_w);
+	if (index < 0) {
+		return 0;
+	}
+	if (index >= count) {
+		return count - 1;
+	}
+	return index;
+}

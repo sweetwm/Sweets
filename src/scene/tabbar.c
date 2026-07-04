@@ -152,3 +152,43 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 	wlr_scene_node_raise_to_top(&workspace->tabbar_tree->node);
 	wlr_scene_node_set_enabled(&workspace->tabbar_tree->node, true);
 }
+
+static struct sweets_view *nth_tab(struct sweets_compositor *compositor,
+	struct sweets_workspace *ws, int n) {
+	int i = 0;
+	struct sweets_view *view;
+	wl_list_for_each (view, &ws->views, link) {
+		if (sweets_arrange_view_skips_tiling(compositor, view)) {
+			continue;
+		}
+		if (i == n) {
+			return view;
+		}
+		i++;
+	}
+	return NULL;
+}
+
+struct sweets_view *sweets_tabbar_view_at(
+	struct sweets_workspace *workspace, double lx, double ly) {
+	if (workspace == NULL || workspace->output == NULL ||
+		workspace->layout != SWEETS_LAYOUT_TABBED ||
+		!sweets_workspace_is_visible(workspace)) {
+		return NULL;
+	}
+	struct sweets_compositor *compositor = workspace->output->compositor;
+	const struct sweets_config *config = compositor->config;
+	int count = count_tabs(compositor, workspace);
+	struct wlr_box bar;
+	if (count == 0 || !sweets_tabbed_bar_box(workspace->output->usable_area,
+				  config->gap_outer, config->gap_inner,
+				  config->tabbar_height, &bar)) {
+		return NULL;
+	}
+	if (lx < bar.x || lx >= bar.x + bar.width || ly < bar.y ||
+		ly >= bar.y + bar.height) {
+		return NULL;
+	}
+	int index = sweets_tabbed_segment_index(bar, count, lx);
+	return nth_tab(compositor, workspace, index);
+}

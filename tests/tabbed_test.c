@@ -48,10 +48,32 @@ static void test_zero_gaps(void) {
 	assert(slot.height == 570);
 }
 
+static void test_segment_index_maps_x_to_tab(void) {
+	// bar x=110 w=980; 4 tabs -> seg_w=245
+	struct wlr_box bar = {.x = 110, .y = 60, .width = 980, .height = 24};
+	assert(sweets_tabbed_segment_index(bar, 4, 110) == 0);
+	assert(sweets_tabbed_segment_index(bar, 4, 354) == 0); // 110+244
+	assert(sweets_tabbed_segment_index(bar, 4, 355) == 1); // 110+245
+	assert(sweets_tabbed_segment_index(bar, 4, 600) == 2);
+	assert(sweets_tabbed_segment_index(bar, 4, 1089) ==
+		3); // last px in bar
+}
+
+static void test_segment_index_last_absorbs_remainder(void) {
+	// w=1000, 3 tabs -> seg_w=333, remainder 1px belongs to the last tab
+	struct wlr_box bar = {.x = 0, .y = 0, .width = 1000, .height = 24};
+	assert(sweets_tabbed_segment_index(bar, 3, 998) == 2);
+	assert(sweets_tabbed_segment_index(bar, 3, 999) == 2);
+	// A single tab always resolves to index 0
+	assert(sweets_tabbed_segment_index(bar, 1, 500) == 0);
+}
+
 int main(void) {
 	test_bar_box_reserves_top_strip();
 	test_content_sits_below_bar();
 	test_no_room_drops_bar();
 	test_zero_gaps();
+	test_segment_index_maps_x_to_tab();
+	test_segment_index_last_absorbs_remainder();
 	return 0;
 }
