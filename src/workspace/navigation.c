@@ -95,7 +95,8 @@ static void switch_shared(struct sweets_compositor *compositor,
 
 void sweets_workspace_switch(struct sweets_compositor *compositor,
 	struct sweets_output *output, int index) {
-	if (output == NULL || index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
+	if (output == NULL || index < 0 ||
+		index >= compositor->config->workspace_limit) {
 		return;
 	}
 	sweets_trace_focus("workspace_switch output=%s index=%d active=%d",
@@ -133,7 +134,7 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	if (view == NULL || view->workspace == NULL) {
 		return;
 	}
-	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
+	if (index < 0 || index >= compositor->config->workspace_limit) {
 		return;
 	}
 	struct sweets_output *source_output = view->workspace->output;

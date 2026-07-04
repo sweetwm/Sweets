@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "compositor/compositor.h"
+#include "config/config.h"
 #include "config/reload.h"
 #include "ipc/command/input.h"
 #include "ipc/command/output.h"
@@ -15,14 +16,15 @@
 
 static void cmd_workspace(
 	struct sweets_compositor *compositor, const char *arg, FILE *out) {
+	int limit = compositor->config->workspace_limit;
 	if (arg == NULL) {
-		fprintf(out, "ERR workspace requires a number 1-9\n");
+		fprintf(out, "ERR workspace requires a number 1-%d\n", limit);
 		return;
 	}
 	char *end = NULL;
 	long n = strtol(arg, &end, 10);
-	if (*end != '\0' || n < 1 || n > SWEETS_WORKSPACE_COUNT) {
-		fprintf(out, "ERR workspace out of range 1-9\n");
+	if (*end != '\0' || n < 1 || n > limit) {
+		fprintf(out, "ERR workspace out of range 1-%d\n", limit);
 		return;
 	}
 	sweets_workspace_switch(

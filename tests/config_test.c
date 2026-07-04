@@ -71,6 +71,7 @@ static void test_separate_config_sections(void) {
 	struct sweets_config *config = load_source(
 		"sweets.general({ mod_key = 'ALT', "
 		"workspace_mode = 'per_monitor', "
+		"workspace_count = 5, "
 		"workspace_move_follow = true, "
 		"focus_cross_monitor = false, "
 		"move_cross_monitor = false, "
@@ -100,6 +101,7 @@ static void test_separate_config_sections(void) {
 	assert(config != NULL);
 	assert(config->mod_key == WLR_MODIFIER_ALT);
 	assert(config->workspace_mode == SWEETS_WORKSPACE_PER_MONITOR);
+	assert(config->workspace_limit == 5);
 	assert(config->workspace_move_follow);
 	assert(!config->focus_cross_monitor);
 	assert(!config->move_cross_monitor);

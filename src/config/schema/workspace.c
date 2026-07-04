@@ -7,8 +7,6 @@
 #include "config/config.h"
 #include "config/schema/lua_sections.h"
 
-#define SWEETS_CONFIG_WORKSPACE_MAX 10
-
 static struct sweets_config *upvalue_config(lua_State *lua) {
 	return lua_touserdata(lua, lua_upvalueindex(1));
 }

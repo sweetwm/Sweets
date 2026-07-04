@@ -102,6 +102,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->new_window = SWEETS_NEW_WINDOW_MASTER;
 	config->workspace_mode = SWEETS_WORKSPACE_SHARED;
 	config->workspace_move_follow = false;
+	config->workspace_limit = SWEETS_CONFIG_WORKSPACE_MAX;
 	config->allow_tearing = false;
 	config->explicit_sync = true;
 	return config;

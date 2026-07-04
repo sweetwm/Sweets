@@ -17,6 +17,10 @@
 
 #define SWEETS_MAX_KEY_SEQUENCE_STEPS 8
 
+// Highest workspace count the config can request
+// compile-time SWEETS_WORKSPACE_COUNT (asserted in workspace.c)
+#define SWEETS_CONFIG_WORKSPACE_MAX 10
+
 enum sweets_action {
 	SWEETS_ACTION_NONE,
 	SWEETS_ACTION_SPAWN,
@@ -286,8 +290,10 @@ struct sweets_config {
 	enum sweets_workspace_mode workspace_mode;
 	bool workspace_move_follow; // follow a window moved to another
 				    // workspace
-	bool allow_tearing; // permit tearing page-flips for fullscreen windows
-			    // that request async presentation (VRR/gaming)
+	int workspace_limit; // usable workspaces (1..WORKSPACE_MAX); switch
+			     // and move past this are ignored
+	bool allow_tearing;  // permit tearing page-flips for fullscreen windows
+			     // that request async presentation (VRR/gaming)
 	bool explicit_sync; // advertise linux-drm-syncobj when the GPU supports
 			    // it; off works around flaky driver page-flip
 			    // timing

@@ -96,6 +96,11 @@ void sweets_ipc_query_workspaces(
 		for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 			int count =
 				wl_list_length(&output->workspaces[i].views);
+			// hide disabled workspaces unless windows are stranded
+			if (i >= compositor->config->workspace_limit &&
+				count == 0) {
+				continue;
+			}
 			if (count == 0 && i != output->active_workspace) {
 				continue;
 			}

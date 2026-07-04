@@ -18,6 +18,9 @@
 #include "workspace/workspace.h"
 #include "workspace/workspace_internal.h"
 
+_Static_assert(SWEETS_CONFIG_WORKSPACE_MAX == SWEETS_WORKSPACE_COUNT,
+	"config workspace max must match compositor workspace count");
+
 static struct sweets_output *output_by_name(
 	struct sweets_compositor *compositor, const char *name) {
 	if (name == NULL) {
@@ -441,6 +444,38 @@ static void dedup_shared_workspaces(struct sweets_compositor *compositor) {
 	}
 }
 
+static void evacuate_disabled_workspaces(struct sweets_compositor *compositor) {
+	int limit = compositor->config->workspace_limit;
+	if (limit >= SWEETS_WORKSPACE_COUNT) {
+		return;
+	}
+	int target_index = limit - 1;
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		struct sweets_workspace *target =
+			&output->workspaces[target_index];
+		for (int i = limit; i < SWEETS_WORKSPACE_COUNT; i++) {
+			struct sweets_view *view, *tmp;
+			wl_list_for_each_safe (
+				view, tmp, &output->workspaces[i].views, link) {
+				wl_list_remove(&view->link);
+				view->workspace = target;
+				wl_list_insert(&target->views, &view->link);
+				sweets_workspace_reparent_view(view);
+				sweets_foreign_toplevel_update_outputs(view);
+				sweets_foreign_toplevel_update_state(view);
+				wlr_scene_node_set_enabled(
+					&view->scene_tree->node,
+					target_index == output->active_workspace &&
+						!view->minimized);
+			}
+		}
+		if (output->active_workspace >= limit) {
+			sweets_ws_show(compositor, output, target_index);
+		}
+	}
+}
+
 void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		migrate_workspace_to_owner(compositor, i);
@@ -464,6 +499,7 @@ void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
 	if (compositor->config->workspace_mode == SWEETS_WORKSPACE_SHARED) {
 		dedup_shared_workspaces(compositor);
 	}
+	evacuate_disabled_workspaces(compositor);
 	sweets_layout_arrange(compositor);
 
 	if (sweets_view_focused(compositor) == NULL) {

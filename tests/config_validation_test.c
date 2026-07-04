@@ -40,6 +40,14 @@ int main(void) {
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);
+	assert(load_source("sweets.general({ workspace_count = 0 })\n") ==
+		NULL);
+	assert(load_source("sweets.general({ workspace_count = 11 })\n") ==
+		NULL);
+	assert(load_source("sweets.general({ workspace_count = 3.5 })\n") ==
+		NULL);
+	assert(load_source("sweets.general({ workspace_count = 'five' })\n") ==
+		NULL);
 	assert(load_source("sweets.pointer({ follow_focus = 1 })\n") == NULL);
 	assert(load_source("sweets.pointer({ hide = true })\n") == NULL);
 	assert(load_source("sweets.input({ tap = 1 })\n") == NULL);

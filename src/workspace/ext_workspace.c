@@ -7,6 +7,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
+#include "config/config.h"
 #include "diagnostics/trace.h"
 #include "output/output.h"
 #include "session/lock.h"
@@ -163,9 +164,12 @@ void sweets_ext_workspace_update(struct sweets_workspace *workspace) {
 	}
 
 	bool active = workspace->output->active_workspace == workspace->index;
+	bool disabled = workspace->index >=
+			workspace->output->compositor->config->workspace_limit;
 	wlr_ext_workspace_handle_v1_set_active(
 		workspace->ext_workspace, active);
-	wlr_ext_workspace_handle_v1_set_hidden(workspace->ext_workspace, false);
+	wlr_ext_workspace_handle_v1_set_hidden(
+		workspace->ext_workspace, disabled);
 	wlr_ext_workspace_handle_v1_set_urgent(workspace->ext_workspace, false);
 }
 

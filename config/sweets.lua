@@ -21,6 +21,9 @@ sweets.general({
     --                 monitor, or opens an empty one on the current monitor
     --   "per_monitor" each monitor has its own workspaces (dwm-style)
     workspace_mode = "shared",
+    -- Number of usable workspaces, 1..10 (default 10). Switching to or moving a
+    -- window past this is ignored; also match the bind loop at the bottom
+    workspace_count = 10,
     -- Follow a window to its new workspace after a workspace_move bind.
     -- false (default) keeps focus where it is; true switches to the target
     workspace_move_follow = false,
@@ -277,6 +280,8 @@ sweets.bind("MOD+b f", "spawn", "firefox")
 sweets.bind("MOD+b c", "spawn", "chromium")
 
 -- Workspaces 1..9: switch with MOD+N, move the focused window with MOD+Shift+N.
+-- To use fewer workspaces, set workspace_count above and shorten this loop to
+-- match (e.g. `for i = 1, 5`); binds past workspace_count are ignored anyway.
 for i = 1, 9 do
     sweets.bind("MOD+" .. i, "workspace", i)
     sweets.bind("MOD+Shift+" .. i, "workspace_move", i)

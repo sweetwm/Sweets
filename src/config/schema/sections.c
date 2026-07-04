@@ -179,7 +179,7 @@ int sweets_lua_general(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"mod_key", "background",
-		"workspace_mode", "workspace_move_follow",
+		"workspace_mode", "workspace_count", "workspace_move_follow",
 		"focus_cross_monitor", "move_cross_monitor",
 		"drag_center_cursor", "allow_tearing", "explicit_sync", NULL};
 	validate_fields(lua, 1, "general", allowed);
@@ -208,6 +208,15 @@ int sweets_lua_general(lua_State *lua) {
 				"invalid workspace_mode (use \"shared\" or "
 				"\"per_monitor\")");
 		}
+	}
+	int count;
+	if (get_optional_integer(lua, 1, "workspace_count", &count)) {
+		if (count < 1 || count > SWEETS_CONFIG_WORKSPACE_MAX) {
+			return luaL_error(lua,
+				"workspace_count must be between 1 and %d",
+				SWEETS_CONFIG_WORKSPACE_MAX);
+		}
+		config->workspace_limit = count;
 	}
 	bool follow;
 	if (get_optional_boolean(lua, 1, "workspace_move_follow", &follow)) {
