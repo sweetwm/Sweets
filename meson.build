@@ -168,6 +168,8 @@ executable(
         'src/ipc/events/subscribers.c',
         'src/ipc/input/match.c',
         'src/ipc/query/input.c',
+        'src/ipc/query/json.c',
+        'src/ipc/query/json_input.c',
         'src/ipc/query/query.c',
         'src/ipc/transport/server.c',
         'src/ipc/transport/socket_path.c',
@@ -233,6 +235,7 @@ executable(
         'src/shell/xdg/shell.c',
         'src/shell/xdg/toplevel_icon.c',
         'src/shell/xdg/view.c',
+        'src/util/json.c',
         'src/util/list.c',
         'src/workspace/ext_workspace.c',
         'src/workspace/navigation.c',
@@ -442,6 +445,16 @@ test_ipc_event = executable(
     include_directories: sweets_src_inc,
 )
 test('ipc_event', test_ipc_event)
+
+test_ipc_json = executable(
+    'test_ipc_json',
+    files(
+        'src/util/json.c',
+        'tests/ipc_json_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('ipc_json', test_ipc_json)
 
 test_log_session = executable(
     'test_log_session',

@@ -9,6 +9,7 @@
 #include "ipc/command/input.h"
 #include "ipc/command/output.h"
 #include "ipc/ipc.h"
+#include "ipc/query/json.h"
 #include "ipc/query/query.h"
 #include "output/output.h"
 #include "shell/view/minimize.h"
@@ -54,6 +55,43 @@ static void cmd_reload(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "OK\nconfig reloaded\n");
 }
 
+// Zero-argument read queries
+static bool dispatch_query(struct sweets_compositor *compositor,
+	const char *cmd, bool json, FILE *out) {
+	if (strcmp(cmd, "version") == 0) {
+		if (json) {
+			fprintf(out, "OK\n{\"version\":\"%s\"}\n",
+				SWEETS_VERSION);
+		} else {
+			fprintf(out, "OK\nsweets %s\n", SWEETS_VERSION);
+		}
+	} else if (strcmp(cmd, "outputs") == 0) {
+		json ? sweets_ipc_json_outputs(compositor, out)
+		     : sweets_ipc_query_outputs(compositor, out);
+	} else if (strcmp(cmd, "workspaces") == 0) {
+		json ? sweets_ipc_json_workspaces(compositor, out)
+		     : sweets_ipc_query_workspaces(compositor, out);
+	} else if (strcmp(cmd, "views") == 0) {
+		json ? sweets_ipc_json_views(compositor, out)
+		     : sweets_ipc_query_views(compositor, out);
+	} else if (strcmp(cmd, "inputs") == 0) {
+		json ? sweets_ipc_json_inputs(compositor, out)
+		     : sweets_ipc_query_inputs(compositor, out);
+	} else if (strcmp(cmd, "config") == 0) {
+		json ? sweets_ipc_json_config(compositor, out)
+		     : sweets_ipc_query_config(compositor, out);
+	} else if (strcmp(cmd, "config-sources") == 0) {
+		json ? sweets_ipc_json_config_sources(compositor, out)
+		     : sweets_ipc_query_config_sources(compositor, out);
+	} else if (strcmp(cmd, "config-error") == 0) {
+		json ? sweets_ipc_json_config_error(compositor, out)
+		     : sweets_ipc_query_config_error(compositor, out);
+	} else {
+		return false;
+	}
+	return true;
+}
+
 char *sweets_ipc_dispatch(
 	struct sweets_compositor *compositor, const char *request) {
 	char *buf = NULL;
@@ -70,32 +108,26 @@ char *sweets_ipc_dispatch(
 
 	char *save = NULL;
 	const char *cmd = strtok_r(line, " \t", &save);
+	// Leading --json/-j switches queries to their machine-readable form
+	bool json = false;
+	if (cmd != NULL &&
+		(strcmp(cmd, "--json") == 0 || strcmp(cmd, "-j") == 0)) {
+		json = true;
+		cmd = strtok_r(NULL, " \t", &save);
+	}
 	const char *arg = strtok_r(NULL, " \t", &save);
 
 	if (cmd == NULL) {
-		fprintf(out, "ERR empty command\n");
-	} else if (strcmp(cmd, "version") == 0) {
-		fprintf(out, "OK\nsweets %s\n", SWEETS_VERSION);
-	} else if (strcmp(cmd, "outputs") == 0) {
-		sweets_ipc_query_outputs(compositor, out);
+		fprintf(out, json ? "ERR --json requires a command\n"
+				  : "ERR empty command\n");
+	} else if (dispatch_query(compositor, cmd, json, out)) {
+		// handled as a read query
 	} else if (strcmp(cmd, "output") == 0) {
-		sweets_ipc_cmd_output(compositor, arg, &save, out);
-	} else if (strcmp(cmd, "workspaces") == 0) {
-		sweets_ipc_query_workspaces(compositor, out);
-	} else if (strcmp(cmd, "views") == 0) {
-		sweets_ipc_query_views(compositor, out);
-	} else if (strcmp(cmd, "inputs") == 0) {
-		sweets_ipc_query_inputs(compositor, out);
+		sweets_ipc_cmd_output(compositor, arg, &save, json, out);
 	} else if (strcmp(cmd, "input") == 0) {
-		sweets_ipc_cmd_input(compositor, arg, save, out);
+		sweets_ipc_cmd_input(compositor, arg, save, json, out);
 	} else if (strcmp(cmd, "action") == 0) {
 		sweets_ipc_cmd_action(compositor, arg, &save, out);
-	} else if (strcmp(cmd, "config") == 0) {
-		sweets_ipc_query_config(compositor, out);
-	} else if (strcmp(cmd, "config-sources") == 0) {
-		sweets_ipc_query_config_sources(compositor, out);
-	} else if (strcmp(cmd, "config-error") == 0) {
-		sweets_ipc_query_config_error(compositor, out);
 	} else if (strcmp(cmd, "workspace") == 0) {
 		cmd_workspace(compositor, arg, out);
 	} else if (strcmp(cmd, "focus") == 0) {

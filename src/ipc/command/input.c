@@ -6,6 +6,7 @@
 
 #include "input/libinput/config.h"
 #include "ipc/input/match.h"
+#include "ipc/query/json.h"
 #include "ipc/query/query.h"
 
 #define SWEETS_INPUT_TOKENS_MAX 64
@@ -84,7 +85,7 @@ static void cmd_set_input(struct sweets_compositor *compositor,
 }
 
 void sweets_ipc_cmd_input(struct sweets_compositor *compositor,
-	const char *name, const char *rest, FILE *out) {
+	const char *name, const char *rest, bool json, FILE *out) {
 	if (name == NULL) {
 		sweets_ipc_query_input(compositor, NULL, out);
 		return;
@@ -118,5 +119,9 @@ void sweets_ipc_cmd_input(struct sweets_compositor *compositor,
 		snprintf(match + used, sizeof(match) - used, "%s%s",
 			i > 0 ? " " : "", tokens[i]);
 	}
-	sweets_ipc_query_input(compositor, match, out);
+	if (json) {
+		sweets_ipc_json_input(compositor, match, out);
+	} else {
+		sweets_ipc_query_input(compositor, match, out);
+	}
 }

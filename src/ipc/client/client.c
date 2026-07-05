@@ -24,10 +24,53 @@ static bool resolve_path(char *buf, size_t len) {
 	return sweets_ipc_socket_path(buf, len, getenv("WAYLAND_DISPLAY"));
 }
 
+static int read_response_json(int fd) {
+	char *resp = NULL;
+	size_t len = 0, cap = 0;
+	char chunk[SWEETS_CTL_BUF];
+	ssize_t n;
+	while ((n = recv(fd, chunk, sizeof(chunk), 0)) > 0) {
+		if (len + (size_t)n > cap) {
+			size_t want = cap != 0 ? cap : SWEETS_CTL_BUF;
+			while (want < len + (size_t)n) {
+				want *= 2;
+			}
+			char *grown = realloc(resp, want);
+			if (grown == NULL) {
+				free(resp);
+				fprintf(stderr, "sweetctl: out of memory\n");
+				return 1;
+			}
+			resp = grown;
+			cap = want;
+		}
+		memcpy(resp + len, chunk, (size_t)n);
+		len += (size_t)n;
+	}
+
+	bool is_error = len >= 3 && memcmp(resp, "ERR", 3) == 0;
+	if (is_error) {
+		// message follows "ERR "; fall back to the raw reply if
+		// malformed
+		const char *msg = len > 4 ? resp + 4 : resp;
+		fprintf(stderr, "sweetctl: ");
+		fwrite(msg, 1, len - (size_t)(msg - resp), stderr);
+		free(resp);
+		return 1;
+	}
+	const char *nl = resp != NULL ? memchr(resp, '\n', len) : NULL;
+	if (nl != NULL) {
+		const char *body = nl + 1;
+		fwrite(body, 1, len - (size_t)(body - resp), stdout);
+	}
+	free(resp);
+	return 0;
+}
+
 int main(int argc, char *argv[]) {
 	if (argc < 2) {
 		fprintf(stderr,
-			"Usage: %s <command> [args...]\n"
+			"Usage: %s [-j|--json] <command> [args...]\n"
 			"  e.g. %s version | config | config-sources | "
 			"config-error | outputs | output DP-1 | "
 			"output DP-1 scale 1.5 | output all power off | "
@@ -35,8 +78,17 @@ int main(int argc, char *argv[]) {
 			"views | workspace 2 | "
 			"action toggle_floating | action workspace 3 | "
 			"action layout tabbed | action spawn foot | "
-			"subscribe focus view workspace layout\n",
+			"subscribe focus view workspace layout\n"
+			"  -j/--json makes read queries emit JSON on stdout\n",
 			argv[0], argv[0]);
+		return 2;
+	}
+
+	// -j/--json
+	bool json =
+		strcmp(argv[1], "-j") == 0 || strcmp(argv[1], "--json") == 0;
+	if (json && argc < 3) {
+		fprintf(stderr, "sweetctl: --json requires a command\n");
 		return 2;
 	}
 
@@ -89,6 +141,13 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 
+	if (json) {
+		int rc = read_response_json(fd);
+		close(fd);
+		return rc;
+	}
+
+	// Default: stream the raw response through (keeps `subscribe` live)
 	char response[SWEETS_CTL_BUF];
 	char head[4] = {0};
 	bool is_error = false;

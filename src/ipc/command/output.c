@@ -9,6 +9,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "ipc/query/json.h"
 #include "ipc/query/query.h"
 #include "output/output.h"
 
@@ -200,14 +201,18 @@ static void cmd_output_all(struct sweets_compositor *compositor,
 }
 
 void sweets_ipc_cmd_output(struct sweets_compositor *compositor,
-	const char *name, char **save, FILE *out) {
+	const char *name, char **save, bool json, FILE *out) {
 	if (name == NULL) {
 		fprintf(out, "ERR output requires a name\n");
 		return;
 	}
 	const char *prop = strtok_r(NULL, " \t", save);
 	if (prop == NULL) {
-		sweets_ipc_query_output(compositor, name, out);
+		if (json) {
+			sweets_ipc_json_output(compositor, name, out);
+		} else {
+			sweets_ipc_query_output(compositor, name, out);
+		}
 		return;
 	}
 	if (strcmp(name, "all") == 0) {
