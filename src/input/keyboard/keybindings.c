@@ -3,24 +3,11 @@
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/util/log.h>
 
+#include "action/action.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "config/reload.h"
 #include "input/input.h"
 #include "input/keyboard/keybindings.h"
-#include "layout/layout.h"
-#include "layout/placement/floating.h"
-#include "layout/resize/keyboard.h"
-#include "notify/config_error.h"
-#include "output/output.h"
-#include "process/spawn.h"
-#include "shell/navigation/focus.h"
-#include "shell/navigation/move.h"
-#include "shell/view/display_mode.h"
-#include "shell/view/minimize.h"
-#include "shell/view/view.h"
-#include "workspace/special.h"
-#include "workspace/workspace.h"
 
 // Modifiers that matter for matching; lock keys (Caps/Num) are ignored
 #define SWEETS_BINDING_MODS                                                    \
@@ -64,145 +51,10 @@ void sweets_keybindings_reset(struct sweets_compositor *compositor) {
 	}
 }
 
-static void focus_and_follow(
-	struct sweets_compositor *compositor, struct sweets_view *view) {
-	if (view == NULL || !compositor->config->pointer_follow_focus) {
-		return;
-	}
-	// Restore the pointer to where it last sat on this view, else center
-	if (compositor->config->pointer_follow_focus_restore &&
-		view->cursor_saved) {
-		sweets_cursor_warp_to_view_offset(compositor->seat, view,
-			view->cursor_dx, view->cursor_dy);
-	} else {
-		sweets_cursor_warp_to_view_center(compositor->seat, view);
-	}
-}
-
 static void run_action(struct sweets_compositor *compositor,
 	const struct sweets_keybinding *binding) {
-	switch (binding->action) {
-	case SWEETS_ACTION_SPAWN:
-		sweets_spawn_detached(binding->spawn_command);
-		break;
-	case SWEETS_ACTION_CLOSE:
-		sweets_view_close(sweets_view_focused(compositor));
-		break;
-	case SWEETS_ACTION_QUIT:
-		wl_display_terminate(compositor->wl_display);
-		break;
-	case SWEETS_ACTION_RELOAD:
-		sweets_config_reload(compositor);
-		break;
-	case SWEETS_ACTION_DISMISS_ERROR:
-		sweets_config_error_notify_dismiss(compositor);
-		break;
-	case SWEETS_ACTION_FOCUS_NEXT:
-		focus_and_follow(
-			compositor, sweets_view_cycle_focus(compositor, +1));
-		break;
-	case SWEETS_ACTION_FOCUS_PREV:
-		focus_and_follow(
-			compositor, sweets_view_cycle_focus(compositor, -1));
-		break;
-	case SWEETS_ACTION_FOCUS_LEFT:
-		focus_and_follow(compositor,
-			sweets_view_focus_direction(compositor, -1, 0));
-		break;
-	case SWEETS_ACTION_FOCUS_RIGHT:
-		focus_and_follow(compositor,
-			sweets_view_focus_direction(compositor, +1, 0));
-		break;
-	case SWEETS_ACTION_FOCUS_UP:
-		focus_and_follow(compositor,
-			sweets_view_focus_direction(compositor, 0, -1));
-		break;
-	case SWEETS_ACTION_FOCUS_DOWN:
-		focus_and_follow(compositor,
-			sweets_view_focus_direction(compositor, 0, +1));
-		break;
-	case SWEETS_ACTION_MOVE_LEFT:
-		focus_and_follow(compositor,
-			sweets_view_move_direction(compositor, -1, 0));
-		break;
-	case SWEETS_ACTION_MOVE_RIGHT:
-		focus_and_follow(compositor,
-			sweets_view_move_direction(compositor, +1, 0));
-		break;
-	case SWEETS_ACTION_MOVE_UP:
-		focus_and_follow(compositor,
-			sweets_view_move_direction(compositor, 0, -1));
-		break;
-	case SWEETS_ACTION_MOVE_DOWN:
-		focus_and_follow(compositor,
-			sweets_view_move_direction(compositor, 0, +1));
-		break;
-	case SWEETS_ACTION_TOGGLE_FLOATING: {
-		struct sweets_view *view = sweets_view_focused(compositor);
-		if (view != NULL) {
-			sweets_view_toggle_floating(view);
-		}
-		break;
-	}
-	case SWEETS_ACTION_TOGGLE_FULLSCREEN:
-		sweets_view_toggle_fullscreen(sweets_view_focused(compositor));
-		break;
-	case SWEETS_ACTION_TOGGLE_MAXIMIZE:
-		sweets_view_toggle_maximize(sweets_view_focused(compositor));
-		break;
-	case SWEETS_ACTION_MINIMIZE:
-		sweets_view_set_minimized(
-			sweets_view_focused(compositor), true);
-		break;
-	case SWEETS_ACTION_UNMINIMIZE:
-		sweets_view_restore_last_minimized(compositor);
-		break;
-	case SWEETS_ACTION_WORKSPACE_SWITCH:
-		sweets_workspace_switch(compositor,
-			sweets_output_current(compositor), binding->arg);
-		break;
-	case SWEETS_ACTION_WORKSPACE_MOVE:
-		sweets_workspace_move_view(compositor,
-			sweets_view_focused(compositor), binding->arg);
-		break;
-	case SWEETS_ACTION_SPECIAL_TOGGLE:
-		sweets_special_workspace_toggle(compositor);
-		break;
-	case SWEETS_ACTION_SPECIAL_MOVE:
-		sweets_special_workspace_move_focused(compositor);
-		break;
-	case SWEETS_ACTION_RESIZE_GROW:
-		sweets_layout_resize_focused(compositor, false, true);
-		break;
-	case SWEETS_ACTION_RESIZE_SHRINK:
-		sweets_layout_resize_focused(compositor, false, false);
-		break;
-	case SWEETS_ACTION_RESIZE_GROW_VERTICAL:
-		sweets_layout_resize_focused(compositor, true, true);
-		break;
-	case SWEETS_ACTION_RESIZE_SHRINK_VERTICAL:
-		sweets_layout_resize_focused(compositor, true, false);
-		break;
-	case SWEETS_ACTION_LAYOUT_SET:
-		sweets_layout_set_kind(
-			compositor, (enum sweets_layout_kind)binding->arg);
-		break;
-	case SWEETS_ACTION_LAYOUT_CYCLE:
-		sweets_layout_cycle_kind(compositor, binding->arg);
-		break;
-	case SWEETS_ACTION_MASTER_POSITION_SET:
-		sweets_layout_set_master_position(
-			compositor, (enum sweets_master_position)binding->arg);
-		break;
-	case SWEETS_ACTION_MASTER_POSITION_CYCLE:
-		sweets_layout_cycle_master_position(compositor);
-		break;
-	case SWEETS_ACTION_GRID_BALANCE:
-		sweets_layout_grid_balance(compositor);
-		break;
-	case SWEETS_ACTION_NONE:
-		break;
-	}
+	sweets_action_run(compositor, binding->action, binding->arg,
+		binding->spawn_command);
 }
 
 static bool sequence_prefix_matches(const struct sweets_keybinding *binding,

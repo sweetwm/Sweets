@@ -113,6 +113,7 @@ sweets_src_inc = include_directories('src')
 executable(
     'sweets',
     files(
+        'src/action/action.c',
         'src/capture/screencapture.c',
         'src/capture/toplevel_capture.c',
         'src/compositor/compositor.c',
@@ -159,6 +160,7 @@ executable(
         'src/input/tablet/tablet.c',
         'src/input/tablet/tablet_pad.c',
         'src/input/tablet/tablet_tool.c',
+        'src/ipc/command/action.c',
         'src/ipc/command/input.c',
         'src/ipc/command/output.c',
         'src/ipc/dispatch/command.c',

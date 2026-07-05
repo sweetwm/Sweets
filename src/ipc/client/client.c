@@ -33,6 +33,8 @@ int main(int argc, char *argv[]) {
 			"output DP-1 scale 1.5 | output all power off | "
 			"inputs | input ELAN | input ELAN accel_speed -0.25 | "
 			"views | workspace 2 | "
+			"action toggle_floating | action workspace 3 | "
+			"action layout tabbed | action spawn foot | "
 			"subscribe focus view workspace layout\n",
 			argv[0], argv[0]);
 		return 2;

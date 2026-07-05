@@ -5,6 +5,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "config/reload.h"
+#include "ipc/command/action.h"
 #include "ipc/command/input.h"
 #include "ipc/command/output.h"
 #include "ipc/ipc.h"
@@ -87,6 +88,8 @@ char *sweets_ipc_dispatch(
 		sweets_ipc_query_inputs(compositor, out);
 	} else if (strcmp(cmd, "input") == 0) {
 		sweets_ipc_cmd_input(compositor, arg, save, out);
+	} else if (strcmp(cmd, "action") == 0) {
+		sweets_ipc_cmd_action(compositor, arg, &save, out);
 	} else if (strcmp(cmd, "config") == 0) {
 		sweets_ipc_query_config(compositor, out);
 	} else if (strcmp(cmd, "config-sources") == 0) {
