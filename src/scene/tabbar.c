@@ -8,6 +8,7 @@
 #include "config/config.h"
 #include "layout/arrange/internal.h"
 #include "layout/geometry/tabbed.h"
+#include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/text/text_buffer.h"
 #include "shell/view/view.h"
@@ -102,6 +103,9 @@ static void draw_tab(struct sweets_workspace *ws, struct sweets_view *view,
 
 void sweets_tabbar_update(struct sweets_workspace *workspace) {
 	if (workspace == NULL) {
+		return;
+	}
+	if (sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
 	if (workspace->output == NULL ||

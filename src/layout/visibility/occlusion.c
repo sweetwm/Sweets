@@ -10,7 +10,7 @@ static bool cover_settled(struct sweets_view *view) {
 	return view->revealed && !view->pending_dirty && !view->txn_member;
 }
 
-static bool relayout_inflight(struct sweets_workspace *workspace) {
+bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
 	if (workspace->relayout_pending) {
 		return true;
 	}
@@ -114,7 +114,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	bool shared_slot =
 		cover == NULL &&
 		(workspace->layout == SWEETS_LAYOUT_DECK || monocle_like);
-	if (shared_slot && relayout_inflight(workspace)) {
+	if (shared_slot && sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
 
