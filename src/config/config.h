@@ -229,6 +229,9 @@ struct sweets_config {
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position
 		default_master_position; // master side new workspaces start in
+	enum sweets_layout_kind *layout_cycle; // owned ordered cycle set,
+					       // NULL = full registry order
+	size_t layout_cycle_len;	       // entries in layout_cycle
 
 	float background[4];  // RGBA of the empty-desktop background color
 	float special_dim[4]; // RGBA of the special workspace dimmer

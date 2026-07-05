@@ -207,12 +207,19 @@ void sweets_layout_set_kind(
 	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_LAYOUT);
 }
 
-void sweets_layout_cycle_kind(struct sweets_compositor *compositor) {
+void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir) {
 	struct sweets_workspace *ws = active_layout_target(compositor);
 	if (ws == NULL) {
 		return;
 	}
-	sweets_layout_set_kind(compositor, sweets_layout_kind_next(ws->layout));
+	const struct sweets_config *config = compositor->config;
+	const enum sweets_layout_kind *list = config->layout_cycle;
+	size_t len = config->layout_cycle_len;
+	if (list == NULL || len == 0) {
+		len = sweets_layout_kinds_all(&list);
+	}
+	sweets_layout_set_kind(compositor,
+		sweets_layout_kind_cycle_in(list, len, ws->layout, dir));
 }
 
 void sweets_layout_set_master_position(struct sweets_compositor *compositor,

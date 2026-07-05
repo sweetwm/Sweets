@@ -71,6 +71,32 @@ enum sweets_layout_kind sweets_layout_kind_next(enum sweets_layout_kind kind) {
 	return layout_names[0].kind;
 }
 
+size_t sweets_layout_kinds_all(const enum sweets_layout_kind **out) {
+	static enum sweets_layout_kind
+		kinds[sizeof(layout_names) / sizeof(layout_names[0])];
+	for (size_t i = 0; i < layout_count; i++) {
+		kinds[i] = layout_names[i].kind;
+	}
+	*out = kinds;
+	return layout_count;
+}
+
+enum sweets_layout_kind sweets_layout_kind_cycle_in(
+	const enum sweets_layout_kind *list, size_t len,
+	enum sweets_layout_kind current, int dir) {
+	if (list == NULL || len == 0) {
+		return current;
+	}
+	for (size_t i = 0; i < len; i++) {
+		if (list[i] == current) {
+			size_t next =
+				dir < 0 ? (i + len - 1) % len : (i + 1) % len;
+			return list[next];
+		}
+	}
+	return dir < 0 ? list[len - 1] : list[0];
+}
+
 const char *sweets_master_position_name(enum sweets_master_position pos) {
 	for (size_t i = 0; i < master_position_count; i++) {
 		if (master_position_names[i].pos == pos) {

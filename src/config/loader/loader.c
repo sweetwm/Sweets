@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
@@ -107,6 +108,22 @@ static int l_bind(lua_State *lua) {
 				luaL_checkstring(lua, 3));
 		}
 		binding.arg = (int)kind;
+	} else if (action == SWEETS_ACTION_LAYOUT_CYCLE) {
+		binding.arg = 1; // forward by default
+		if (!lua_isnoneornil(lua, 3)) {
+			const char *dir = luaL_checkstring(lua, 3);
+			if (strcasecmp(dir, "prev") == 0 ||
+				strcasecmp(dir, "previous") == 0 ||
+				strcasecmp(dir, "backward") == 0) {
+				binding.arg = -1;
+			} else if (strcasecmp(dir, "next") != 0 &&
+				   strcasecmp(dir, "forward") != 0) {
+				pending_binding_finish(&binding);
+				return luaL_error(lua,
+					"cycle_layout direction must be "
+					"\"next\" or \"prev\"");
+			}
+		}
 	} else if (action == SWEETS_ACTION_MASTER_POSITION_SET) {
 		enum sweets_master_position pos;
 		if (!sweets_master_position_from_name(

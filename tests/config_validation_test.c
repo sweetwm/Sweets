@@ -37,6 +37,19 @@ int main(void) {
 	assert(load_source("sweets.layout({ default = 'spiral' })\n") == NULL);
 	assert(load_source("sweets.bind('MOD+m', 'layout', 'spiral')\n") ==
 		NULL);
+	// Cycle-list rejections: bad type, empty, unknown name, duplicate
+	assert(load_source("sweets.layout({ cycle = 'tile' })\n") == NULL);
+	assert(load_source("sweets.layout({ cycle = {} })\n") == NULL);
+	assert(load_source("sweets.layout({ cycle = {'tile', 42} })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ cycle = {'tile', 'spiral'} })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ cycle = {'tile', 'tile'} })\n") ==
+		NULL);
+	// Bad cycle_layout direction is rejected
+	assert(load_source(
+		       "sweets.bind('MOD+w', 'cycle_layout', 'sideways')\n") ==
+		NULL);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);

@@ -72,6 +72,60 @@ static void test_cycle_wraps(void) {
 		SWEETS_LAYOUT_TILE);
 }
 
+static void test_kinds_all_matches_registry_order(void) {
+	const enum sweets_layout_kind *kinds;
+	size_t len = sweets_layout_kinds_all(&kinds);
+	assert(len == 8);
+	assert(kinds[0] == SWEETS_LAYOUT_TILE);
+	assert(kinds[1] == SWEETS_LAYOUT_MONOCLE);
+	assert(kinds[7] == SWEETS_LAYOUT_TABBED);
+}
+
+static void test_cycle_in_custom_order(void) {
+	const enum sweets_layout_kind list[] = {
+		SWEETS_LAYOUT_TILE,
+		SWEETS_LAYOUT_DWINDLE,
+		SWEETS_LAYOUT_MONOCLE,
+	};
+	size_t len = sizeof(list) / sizeof(list[0]);
+
+	// Forward wraps through the given order, not the registry order
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_TILE, 1) ==
+		SWEETS_LAYOUT_DWINDLE);
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_DWINDLE,
+		       1) == SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_MONOCLE,
+		       1) == SWEETS_LAYOUT_TILE);
+
+	// Backward wraps the other way
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_TILE, -1) ==
+		SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_DWINDLE,
+		       -1) == SWEETS_LAYOUT_TILE);
+}
+
+static void test_cycle_in_excluded_current(void) {
+	const enum sweets_layout_kind list[] = {
+		SWEETS_LAYOUT_TILE,
+		SWEETS_LAYOUT_MONOCLE,
+	};
+	size_t len = sizeof(list) / sizeof(list[0]);
+	// A current layout absent from the list resolves to a list endpoint
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_GRID, 1) ==
+		SWEETS_LAYOUT_TILE);
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_GRID, -1) ==
+		SWEETS_LAYOUT_MONOCLE);
+}
+
+static void test_cycle_in_single_entry(void) {
+	const enum sweets_layout_kind list[] = {SWEETS_LAYOUT_MONOCLE};
+	// A one-entry list always resolves to that entry
+	assert(sweets_layout_kind_cycle_in(list, 1, SWEETS_LAYOUT_MONOCLE, 1) ==
+		SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_cycle_in(list, 1, SWEETS_LAYOUT_TILE, -1) ==
+		SWEETS_LAYOUT_MONOCLE);
+}
+
 static void test_master_position_round_trip(void) {
 	enum sweets_master_position pos;
 	assert(sweets_master_position_from_name("left", &pos));
@@ -137,6 +191,10 @@ int main(void) {
 	test_name_round_trip();
 	test_unknown_name_rejected();
 	test_cycle_wraps();
+	test_kinds_all_matches_registry_order();
+	test_cycle_in_custom_order();
+	test_cycle_in_excluded_current();
+	test_cycle_in_single_entry();
 	test_master_position_round_trip();
 	test_master_position_cycle_wraps();
 	test_master_position_toggle_axis();

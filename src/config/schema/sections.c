@@ -244,11 +244,59 @@ int sweets_lua_general(lua_State *lua) {
 	return 0;
 }
 
+static int parse_layout_cycle(lua_State *lua, struct sweets_config *config) {
+	int type = lua_getfield(lua, 1, "cycle");
+	if (type == LUA_TNIL) {
+		lua_pop(lua, 1);
+		return 0;
+	}
+	if (type != LUA_TTABLE) {
+		return luaL_error(
+			lua, "cycle must be an array of layout names");
+	}
+	lua_Integer len = luaL_len(lua, -1);
+	if (len < 1) {
+		return luaL_error(lua, "cycle must list at least one layout");
+	}
+	enum sweets_layout_kind *list = calloc((size_t)len, sizeof(*list));
+	if (list == NULL) {
+		return luaL_error(lua, "out of memory parsing layout cycle");
+	}
+	for (lua_Integer i = 1; i <= len; i++) {
+		if (lua_rawgeti(lua, -1, i) != LUA_TSTRING) {
+			free(list);
+			return luaL_error(lua,
+				"cycle entries must be layout name strings");
+		}
+		const char *name = lua_tostring(lua, -1);
+		enum sweets_layout_kind kind;
+		if (!sweets_layout_kind_from_name(name, &kind)) {
+			free(list);
+			return luaL_error(
+				lua, "unknown layout '%s' in cycle", name);
+		}
+		for (lua_Integer j = 0; j < i - 1; j++) {
+			if (list[j] == kind) {
+				free(list);
+				return luaL_error(lua,
+					"duplicate layout '%s' in cycle", name);
+			}
+		}
+		list[i - 1] = kind;
+		lua_pop(lua, 1);
+	}
+	lua_pop(lua, 1); // pop the cycle table
+	free(config->layout_cycle);
+	config->layout_cycle = list;
+	config->layout_cycle_len = (size_t)len;
+	return 0;
+}
+
 int sweets_lua_layout(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"master", "new_window", "reorder_ratio",
-		"default", "master_position", NULL};
+		"default", "master_position", "cycle", NULL};
 	validate_fields(lua, 1, "layout", allowed);
 
 	int master;
@@ -298,7 +346,7 @@ int sweets_lua_layout(lua_State *lua) {
 			"invalid master_position (use \"left\", \"right\", "
 			"\"top\", or \"bottom\")");
 	}
-	return 0;
+	return parse_layout_cycle(lua, config);
 }
 
 int sweets_lua_special(lua_State *lua) {

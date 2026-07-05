@@ -64,6 +64,10 @@ sweets.layout({
     -- or "bottom". Per-workspace at runtime via the "master_position"/
     -- "cycle_master_position" actions below
     master_position = "left",
+    -- Ordered set of layouts the "cycle_layout" action steps through. Omit to
+    -- cycle every layout in registry order; list only the ones you use, in the
+    -- order you want, to trim and reorder the cycle (no duplicates)
+    -- cycle = { "tile", "dwindle", "monocle" },
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
@@ -250,6 +254,7 @@ sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 -- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid",
 -- "columns", "deck", "tabbed")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
+-- sweets.bind("MOD+Shift+w", "cycle_layout", "prev") -- cycle backward
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
 -- sweets.bind("MOD+b", "layout", "tabbed")

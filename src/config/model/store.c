@@ -54,6 +54,8 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
 	config->default_layout = SWEETS_LAYOUT_TILE;
 	config->default_master_position = SWEETS_MASTER_LEFT;
+	config->layout_cycle = NULL; // NULL = cycle the full registry order
+	config->layout_cycle_len = 0;
 	config->border_width = SWEETS_DEFAULT_BORDER;
 	memcpy(config->border_focused, default_border_focused,
 		sizeof(config->border_focused));
@@ -219,6 +221,7 @@ void sweets_config_destroy(struct sweets_config *config) {
 		free(config->sources[i]);
 	}
 	free((void *)config->sources);
+	free(config->layout_cycle);
 	free(config->cursor_theme);
 	free(config->notify_font);
 	free(config->tabbar_font);

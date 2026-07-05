@@ -188,7 +188,7 @@ static void run_action(struct sweets_compositor *compositor,
 			compositor, (enum sweets_layout_kind)binding->arg);
 		break;
 	case SWEETS_ACTION_LAYOUT_CYCLE:
-		sweets_layout_cycle_kind(compositor);
+		sweets_layout_cycle_kind(compositor, binding->arg);
 		break;
 	case SWEETS_ACTION_MASTER_POSITION_SET:
 		sweets_layout_set_master_position(

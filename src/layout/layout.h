@@ -27,7 +27,8 @@ void sweets_layout_stage_geometry(
 void sweets_layout_set_kind(
 	struct sweets_compositor *compositor, enum sweets_layout_kind kind);
 
-void sweets_layout_cycle_kind(struct sweets_compositor *compositor);
+// dir >= 0 cycles forward, dir < 0 backward, through the configured cycle set
+void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir);
 
 void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 	enum sweets_master_position position);

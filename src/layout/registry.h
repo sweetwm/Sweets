@@ -2,6 +2,7 @@
 #define SWEETS_LAYOUT_REGISTRY_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 struct sweets_arrange_ctx;
 
@@ -35,6 +36,13 @@ bool sweets_layout_kind_from_name(
 	const char *name, enum sweets_layout_kind *out);
 
 enum sweets_layout_kind sweets_layout_kind_next(enum sweets_layout_kind kind);
+
+// Full registry order
+size_t sweets_layout_kinds_all(const enum sweets_layout_kind **out);
+
+enum sweets_layout_kind sweets_layout_kind_cycle_in(
+	const enum sweets_layout_kind *list, size_t len,
+	enum sweets_layout_kind current, int dir);
 
 const char *sweets_master_position_name(enum sweets_master_position pos);
 

@@ -234,6 +234,37 @@ static void test_switch_bindings(void) {
 	sweets_config_destroy(config);
 }
 
+static void test_layout_cycle(void) {
+	struct sweets_config *config = load_source(
+		"sweets.layout({ default = 'dwindle', "
+		"cycle = { 'tile', 'dwindle', 'monocle' } })\n"
+		"sweets.bind('MOD+w', 'cycle_layout')\n"
+		"sweets.bind('MOD+Shift+w', 'cycle_layout', 'prev')\n");
+	assert(config != NULL);
+	assert(config->default_layout == SWEETS_LAYOUT_DWINDLE);
+	assert(config->layout_cycle != NULL);
+	assert(config->layout_cycle_len == 3);
+	assert(config->layout_cycle[0] == SWEETS_LAYOUT_TILE);
+	assert(config->layout_cycle[1] == SWEETS_LAYOUT_DWINDLE);
+	assert(config->layout_cycle[2] == SWEETS_LAYOUT_MONOCLE);
+
+	// Default cycle_layout stores +1, the 'prev' variant stores -1
+	bool saw_forward = false;
+	bool saw_backward = false;
+	for (size_t i = 0; i < config->binding_count; i++) {
+		if (config->bindings[i].action != SWEETS_ACTION_LAYOUT_CYCLE) {
+			continue;
+		}
+		if (config->bindings[i].arg == 1) {
+			saw_forward = true;
+		} else if (config->bindings[i].arg == -1) {
+			saw_backward = true;
+		}
+	}
+	assert(saw_forward && saw_backward);
+	sweets_config_destroy(config);
+}
+
 static void test_monitor_config(void) {
 	struct sweets_config *config = load_source("sweets.monitor('DP-4', {\n"
 						   "  position = { 0, 10 },\n"
@@ -889,6 +920,7 @@ int main(void) {
 	test_separate_config_sections();
 	test_input_rules();
 	test_switch_bindings();
+	test_layout_cycle();
 	test_defaults();
 	test_reorder_ratio_bounds();
 	test_monitor_config();
