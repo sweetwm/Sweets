@@ -110,7 +110,7 @@ void sweets_view_focus(struct sweets_view *view) {
 		}
 	}
 
-	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_FOCUS);
+	sweets_ipc_emit_focus(compositor, view);
 }
 
 void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {

@@ -204,7 +204,7 @@ void sweets_layout_set_kind(
 	}
 	ws->layout = kind;
 	sweets_layout_arrange(compositor);
-	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_LAYOUT);
+	sweets_ipc_emit_layout(compositor, ws);
 }
 
 void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir) {
@@ -232,7 +232,7 @@ void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 	// old frame and occlusion skips mid-relayout views
 	ws->master_position = position;
 	sweets_layout_arrange(compositor);
-	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_LAYOUT);
+	sweets_ipc_emit_layout(compositor, ws);
 }
 
 void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {

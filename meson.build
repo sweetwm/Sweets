@@ -113,6 +113,7 @@ sweets_src_inc = include_directories('src')
 executable(
     'sweets',
     files(
+        'src/action/action.c',
         'src/capture/screencapture.c',
         'src/capture/toplevel_capture.c',
         'src/compositor/compositor.c',
@@ -159,13 +160,18 @@ executable(
         'src/input/tablet/tablet.c',
         'src/input/tablet/tablet_pad.c',
         'src/input/tablet/tablet_tool.c',
+        'src/ipc/command/action.c',
+        'src/ipc/command/help.c',
         'src/ipc/command/input.c',
         'src/ipc/command/output.c',
         'src/ipc/dispatch/command.c',
         'src/ipc/events/parse.c',
+        'src/ipc/events/notify.c',
         'src/ipc/events/subscribers.c',
         'src/ipc/input/match.c',
         'src/ipc/query/input.c',
+        'src/ipc/query/json.c',
+        'src/ipc/query/json_input.c',
         'src/ipc/query/query.c',
         'src/ipc/transport/server.c',
         'src/ipc/transport/socket_path.c',
@@ -231,6 +237,7 @@ executable(
         'src/shell/xdg/shell.c',
         'src/shell/xdg/toplevel_icon.c',
         'src/shell/xdg/view.c',
+        'src/util/json.c',
         'src/util/list.c',
         'src/workspace/ext_workspace.c',
         'src/workspace/navigation.c',
@@ -440,6 +447,27 @@ test_ipc_event = executable(
     include_directories: sweets_src_inc,
 )
 test('ipc_event', test_ipc_event)
+
+test_ipc_json = executable(
+    'test_ipc_json',
+    files(
+        'src/util/json.c',
+        'tests/ipc_json_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('ipc_json', test_ipc_json)
+
+test_ipc_help = executable(
+    'test_ipc_help',
+    files(
+        'src/ipc/command/help.c',
+        'src/util/json.c',
+        'tests/ipc_help_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('ipc_help', test_ipc_help)
 
 test_log_session = executable(
     'test_log_session',
