@@ -25,7 +25,7 @@ void sweets_layout_monocle_arrange(struct sweets_arrange_ctx *ctx) {
 	}
 
 	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(compositor->config, (size_t)count);
+		sweets_gaps_resolve(compositor->config, 1);
 	struct wlr_box geo = {
 		.x = area.x + gaps.outer,
 		.y = area.y + gaps.outer,
