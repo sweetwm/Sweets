@@ -298,7 +298,7 @@ foreach xml : nag_protocols
 endforeach
 
 executable(
-    'sweets-nag',
+    'sweetnag',
     files(
         'src/nag/main.c',
         'src/nag/registry.c',

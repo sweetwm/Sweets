@@ -94,7 +94,7 @@ bool sweets_nag_bar_materialize(struct sweets_nag_bar *bar) {
 
 	bar->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
 		nag->layer_shell, bar->surface, bar->output,
-		ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "sweets-nag");
+		ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "sweetnag");
 	if (bar->layer_surface == NULL) {
 		return false;
 	}

@@ -12,7 +12,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 
-#define SWEETS_NAG_BINARY "sweets-nag"
+#define SWEETS_NAG_BINARY "sweetnag"
 
 // Reap the bar child if it already exited (e.g. the user clicked to dismiss)
 static void reap_if_dead(struct sweets_compositor *compositor) {

@@ -132,14 +132,14 @@ int main(int argc, char **argv) {
 
 	nag.message = read_all_stdin();
 	if (nag.message == NULL || nag.message[0] == '\0') {
-		fprintf(stderr, "sweets-nag: no message on stdin\n");
+		fprintf(stderr, "sweetnag: no message on stdin\n");
 		free(nag.message);
 		return 1;
 	}
 
 	nag.display = wl_display_connect(NULL);
 	if (nag.display == NULL) {
-		fprintf(stderr, "sweets-nag: cannot connect to Wayland\n");
+		fprintf(stderr, "sweetnag: cannot connect to Wayland\n");
 		free(nag.message);
 		return 1;
 	}
@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
 	if (nag.compositor == NULL || nag.shm == NULL ||
 		nag.layer_shell == NULL) {
 		fprintf(stderr,
-			"sweets-nag: compositor lacks layer-shell or shm\n");
+			"sweetnag: compositor lacks layer-shell or shm\n");
 		nag_finish(&nag);
 		return 1;
 	}
@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
 	// Build a bar on every output the registry advertised
 	sweets_nag_materialize_all(&nag);
 	if (wl_list_empty(&nag.bars)) {
-		fprintf(stderr, "sweets-nag: no outputs to show on\n");
+		fprintf(stderr, "sweetnag: no outputs to show on\n");
 		nag_finish(&nag);
 		return 1;
 	}

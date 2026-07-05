@@ -174,7 +174,7 @@ struct sweets_compositor {
 	struct sweets_config *config;
 	struct sweets_config_watcher *config_watcher;
 	struct sweets_config_error config_error; // last load/reload failure
-	pid_t config_error_nag; // sweets-nag bar pid, 0 if none
+	pid_t config_error_nag;			 // sweetnag bar pid, 0 if none
 	struct sweets_ipc *ipc;
 	struct sweets_idle *idle;
 	struct sweets_session_lock *session_lock;

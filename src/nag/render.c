@@ -35,7 +35,7 @@ static struct nag_buffer *create_buffer(
 	int stride = width * 4;
 	size_t size = (size_t)stride * (size_t)height;
 
-	int fd = memfd_create("sweets-nag", MFD_CLOEXEC);
+	int fd = memfd_create("sweetnag", MFD_CLOEXEC);
 	if (fd < 0) {
 		return NULL;
 	}
