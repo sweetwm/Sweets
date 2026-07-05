@@ -43,6 +43,7 @@
 #include "output/tearing.h"
 #include "process/startup.h"
 #include "scene/background.h"
+#include "scene/color_management.h"
 #include "session/idle.h"
 #include "session/lock.h"
 #include "session/session.h"
@@ -209,6 +210,10 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	compositor->scene_layout = wlr_scene_attach_output_layout(
 		compositor->scene, compositor->output_layout);
 	if (!sweets_output_gamma_init(compositor)) {
+		return false;
+	}
+	// color-management-v1: scene handles conversion + surface feedback
+	if (!sweets_color_management_init(compositor)) {
 		return false;
 	}
 

@@ -203,6 +203,7 @@ executable(
         'src/process/startup.c',
         'src/scene/background.c',
         'src/scene/border.c',
+        'src/scene/color_management.c',
         'src/scene/snapshot.c',
         'src/scene/tabbar.c',
         'src/scene/text/cairo_buffer.c',
