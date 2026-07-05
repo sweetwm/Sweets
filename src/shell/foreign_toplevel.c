@@ -92,7 +92,7 @@ static void foreign_handle_set_title(struct wl_listener *listener, void *data) {
 	foreign_ext_sync(view);
 	// Refresh the tab strip so the renamed window's tab tracks its title
 	sweets_tabbar_update(view->workspace);
-	sweets_ipc_emit(view->compositor, SWEETS_IPC_EVENT_TITLE);
+	sweets_ipc_emit_title(view->compositor, view);
 }
 
 static void foreign_sync_app_id(struct sweets_view *view) {

@@ -107,7 +107,7 @@ void sweets_workspace_switch(struct sweets_compositor *compositor,
 	} else {
 		switch_per_monitor(compositor, output, index);
 	}
-	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_WORKSPACE);
+	sweets_ipc_emit_workspace(compositor, output);
 }
 
 // Output that should host workspace `index` when a window is moved onto it

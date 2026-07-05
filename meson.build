@@ -165,6 +165,7 @@ executable(
         'src/ipc/command/output.c',
         'src/ipc/dispatch/command.c',
         'src/ipc/events/parse.c',
+        'src/ipc/events/notify.c',
         'src/ipc/events/subscribers.c',
         'src/ipc/input/match.c',
         'src/ipc/query/input.c',

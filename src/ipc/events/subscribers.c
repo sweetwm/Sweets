@@ -138,16 +138,10 @@ bool sweets_ipc_subscribe(struct sweets_ipc *ipc, int fd, uint32_t mask) {
 	return true;
 }
 
-void sweets_ipc_emit(
-	struct sweets_compositor *compositor, enum sweets_ipc_event event) {
+void sweets_ipc_broadcast(struct sweets_compositor *compositor,
+	enum sweets_ipc_event event, const char *line, size_t len) {
 	struct sweets_ipc *ipc = compositor->ipc;
 	if (ipc == NULL || wl_list_empty(&ipc->subscribers)) {
-		return;
-	}
-	char line[64];
-	int len = snprintf(line, sizeof(line), "event %s\n",
-		sweets_ipc_event_label(event));
-	if (len <= 0) {
 		return;
 	}
 	struct sweets_ipc_subscriber *sub;
@@ -156,8 +150,34 @@ void sweets_ipc_emit(
 		if ((sub->mask & event) == 0) {
 			continue;
 		}
-		subscriber_send(sub, line, (size_t)len);
+		subscriber_send(sub, line, len);
 	}
+}
+
+bool sweets_ipc_event_wanted(
+	struct sweets_compositor *compositor, enum sweets_ipc_event event) {
+	struct sweets_ipc *ipc = compositor->ipc;
+	if (ipc == NULL) {
+		return false;
+	}
+	struct sweets_ipc_subscriber *sub;
+	wl_list_for_each (sub, &ipc->subscribers, link) {
+		if ((sub->mask & event) != 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void sweets_ipc_emit(
+	struct sweets_compositor *compositor, enum sweets_ipc_event event) {
+	char line[64];
+	int len = snprintf(line, sizeof(line), "event %s\n",
+		sweets_ipc_event_label(event));
+	if (len <= 0) {
+		return;
+	}
+	sweets_ipc_broadcast(compositor, event, line, (size_t)len);
 }
 
 void sweets_ipc_subscribers_destroy(struct sweets_ipc *ipc) {
