@@ -53,6 +53,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->master_percent = SWEETS_DEFAULT_MASTER;
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
 	config->default_layout = SWEETS_LAYOUT_TILE;
+	config->default_tabs = false;
 	config->default_master_position = SWEETS_MASTER_LEFT;
 	config->layout_cycle = NULL; // NULL = cycle the full registry order
 	config->layout_cycle_len = 0;

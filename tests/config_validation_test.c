@@ -35,6 +35,9 @@ int main(void) {
 	assert(load_source("sweets.layout({ reorder_ratio = 'half' })\n") ==
 		NULL);
 	assert(load_source("sweets.layout({ default = 'spiral' })\n") == NULL);
+	// "tabbed" is a monocle toggle now, not a layout name
+	assert(load_source("sweets.layout({ default = 'tabbed' })\n") == NULL);
+	assert(load_source("sweets.layout({ tabs = 'yes' })\n") == NULL);
 	assert(load_source("sweets.bind('MOD+m', 'layout', 'spiral')\n") ==
 		NULL);
 	// Cycle-list rejections: bad type, empty, unknown name, duplicate

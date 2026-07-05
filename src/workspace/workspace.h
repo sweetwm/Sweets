@@ -29,11 +29,12 @@ struct sweets_workspace {
 							 // unused
 	double grid_row_weight[SWEETS_GRID_MAX_ROWS]; // grid row-height shares
 	enum sweets_layout_kind layout;
+	bool tabbed; // monocle tab-strip display mode, honored only on monocle
 	enum sweets_master_position master_position;
 	bool relayout_pending;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
-	struct wlr_scene_tree *tabbar_tree; // tabbed-layout tab strip, lazy
+	struct wlr_scene_tree *tabbar_tree; // monocle tab strip, lazy
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;
@@ -69,6 +70,8 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	struct sweets_view *view, int index);
 
 bool sweets_workspace_is_visible(const struct sweets_workspace *workspace);
+
+bool sweets_workspace_tabs_active(const struct sweets_workspace *workspace);
 double sweets_workspace_master_percent(
 	const struct sweets_workspace *workspace);
 void sweets_workspace_set_master_percent(

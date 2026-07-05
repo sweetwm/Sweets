@@ -27,8 +27,10 @@ void sweets_layout_stage_geometry(
 void sweets_layout_set_kind(
 	struct sweets_compositor *compositor, enum sweets_layout_kind kind);
 
-// dir >= 0 cycles forward, dir < 0 backward, through the configured cycle set
 void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir);
+
+// Toggle the monocle tab
+void sweets_layout_toggle_tabs(struct sweets_compositor *compositor);
 
 void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 	enum sweets_master_position position);

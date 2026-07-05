@@ -18,7 +18,6 @@
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
 #include "layout/tiles/monocle.h"
-#include "layout/tiles/tabbed.h"
 #include "layout/tiles/tile.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -178,8 +177,6 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 		return sweets_layout_columns_arrange;
 	case SWEETS_LAYOUT_DECK:
 		return sweets_layout_deck_arrange;
-	case SWEETS_LAYOUT_TABBED:
-		return sweets_layout_tabbed_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}
@@ -203,6 +200,17 @@ void sweets_layout_set_kind(
 		return;
 	}
 	ws->layout = kind;
+	sweets_layout_arrange(compositor);
+	sweets_ipc_emit_layout(compositor, ws);
+}
+
+void sweets_layout_toggle_tabs(struct sweets_compositor *compositor) {
+	struct sweets_workspace *ws = active_layout_target(compositor);
+	// Tabs are a monocle display mode; no-op on every other layout
+	if (ws == NULL || ws->layout != SWEETS_LAYOUT_MONOCLE) {
+		return;
+	}
+	ws->tabbed = !ws->tabbed;
 	sweets_layout_arrange(compositor);
 	sweets_ipc_emit_layout(compositor, ws);
 }

@@ -100,12 +100,11 @@ void sweets_view_focus(struct sweets_view *view) {
 	if (view->workspace != NULL && !mid_close) {
 		enum sweets_layout_kind layout = view->workspace->layout;
 		if (layout == SWEETS_LAYOUT_MONOCLE ||
-			layout == SWEETS_LAYOUT_DECK ||
-			layout == SWEETS_LAYOUT_TABBED) {
+			layout == SWEETS_LAYOUT_DECK) {
 			sweets_layout_apply_occlusion(view->workspace);
 		}
 		// Follow the focused tab with the active-tab highlight
-		if (layout == SWEETS_LAYOUT_TABBED) {
+		if (sweets_workspace_tabs_active(view->workspace)) {
 			sweets_tabbar_update(view->workspace);
 		}
 	}
@@ -124,8 +123,7 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 	if (view->revealed) {
 		sweets_border_set_focused(view, false);
 	}
-	if (view->workspace != NULL &&
-		view->workspace->layout == SWEETS_LAYOUT_TABBED) {
+	if (sweets_workspace_tabs_active(view->workspace)) {
 		sweets_tabbar_update(view->workspace);
 	}
 }

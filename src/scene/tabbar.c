@@ -8,7 +8,6 @@
 #include "config/config.h"
 #include "layout/arrange/internal.h"
 #include "layout/geometry/tabbed.h"
-#include "layout/registry.h"
 #include "output/output.h"
 #include "scene/text/text_buffer.h"
 #include "shell/view/view.h"
@@ -106,7 +105,7 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 		return;
 	}
 	if (workspace->output == NULL ||
-		workspace->layout != SWEETS_LAYOUT_TABBED ||
+		!sweets_workspace_tabs_active(workspace) ||
 		!sweets_workspace_is_visible(workspace)) {
 		hide(workspace);
 		return;
@@ -179,7 +178,7 @@ static struct sweets_view *nth_tab(struct sweets_compositor *compositor,
 struct sweets_view *sweets_tabbar_view_at(
 	struct sweets_workspace *workspace, double lx, double ly) {
 	if (workspace == NULL || workspace->output == NULL ||
-		workspace->layout != SWEETS_LAYOUT_TABBED ||
+		!sweets_workspace_tabs_active(workspace) ||
 		!sweets_workspace_is_visible(workspace)) {
 		return NULL;
 	}

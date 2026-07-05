@@ -123,6 +123,8 @@ void sweets_workspace_init(struct sweets_output *output) {
 		}
 		output->workspaces[i].layout =
 			output->compositor->config->default_layout;
+		output->workspaces[i].tabbed =
+			output->compositor->config->default_tabs;
 		output->workspaces[i].master_position =
 			output->compositor->config->default_master_position;
 		output->workspaces[i].normal_tree = NULL;
@@ -185,6 +187,11 @@ bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
 		return workspace->visible;
 	}
 	return workspace->index == workspace->output->active_workspace;
+}
+
+bool sweets_workspace_tabs_active(const struct sweets_workspace *workspace) {
+	return workspace != NULL && workspace->tabbed &&
+	       workspace->layout == SWEETS_LAYOUT_MONOCLE;
 }
 
 double sweets_workspace_master_percent(

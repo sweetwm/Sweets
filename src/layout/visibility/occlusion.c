@@ -74,8 +74,7 @@ void sweets_layout_defer_departure(
 		return;
 	}
 	if (source->layout != SWEETS_LAYOUT_DECK &&
-		source->layout != SWEETS_LAYOUT_MONOCLE &&
-		source->layout != SWEETS_LAYOUT_TABBED) {
+		source->layout != SWEETS_LAYOUT_MONOCLE) {
 		return;
 	}
 	view->depart_ws = source;
@@ -111,8 +110,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
-	bool monocle_like = workspace->layout == SWEETS_LAYOUT_MONOCLE ||
-			    workspace->layout == SWEETS_LAYOUT_TABBED;
+	bool monocle_like = workspace->layout == SWEETS_LAYOUT_MONOCLE;
 	bool shared_slot =
 		cover == NULL &&
 		(workspace->layout == SWEETS_LAYOUT_DECK || monocle_like);
