@@ -263,7 +263,7 @@ install_data(
 
 # CLI client. Dependency-free: talks to the compositor over the IPC socket.
 executable(
-    'sweetsctl',
+    'sweetctl',
     files(
         'src/ipc/client/client.c',
         'src/ipc/transport/socket_path.c',

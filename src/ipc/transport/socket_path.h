@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 // Resolve "$XDG_RUNTIME_DIR/sweets-<display>.sock" into `buf`
-// Shared by the compositor and sweetsctl
+// Shared by the compositor and sweetctl
 bool sweets_ipc_socket_path(char *buf, size_t len, const char *display);
 
 #endif

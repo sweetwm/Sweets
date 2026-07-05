@@ -219,7 +219,7 @@ static void test_input_rules(void) {
 static void test_switch_bindings(void) {
 	struct sweets_config *config = load_source(
 		"sweets.bindswitch('lid:closed', 'veila')\n"
-		"sweets.bindswitch('lid:open', 'sweetsctl output all power "
+		"sweets.bindswitch('lid:open', 'sweetctl output all power "
 		"on')\n"
 		"sweets.bindswitch('tablet_mode:on', 'notify-send tablet')\n");
 	assert(config != NULL);

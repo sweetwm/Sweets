@@ -40,7 +40,7 @@ int main(int argc, char *argv[]) {
 
 	char path[256];
 	if (!resolve_path(path, sizeof(path))) {
-		fprintf(stderr, "sweetsctl: cannot resolve socket "
+		fprintf(stderr, "sweetctl: cannot resolve socket "
 				"(set SWEETS_SOCKET or WAYLAND_DISPLAY)\n");
 		return 2;
 	}
@@ -52,7 +52,7 @@ int main(int argc, char *argv[]) {
 		int w = snprintf(request + off, sizeof(request) - off, "%s%s",
 			i > 1 ? " " : "", argv[i]);
 		if (w < 0 || (size_t)w >= sizeof(request) - off) {
-			fprintf(stderr, "sweetsctl: request too long\n");
+			fprintf(stderr, "sweetctl: request too long\n");
 			return 2;
 		}
 		off += (size_t)w;
@@ -60,21 +60,21 @@ int main(int argc, char *argv[]) {
 
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	if (fd < 0) {
-		perror("sweetsctl: socket");
+		perror("sweetctl: socket");
 		return 1;
 	}
 	struct sockaddr_un addr = {0};
 	addr.sun_family = AF_UNIX;
 	size_t path_len = strlen(path);
 	if (path_len >= sizeof(addr.sun_path)) {
-		fprintf(stderr, "sweetsctl: socket path too long: %s\n", path);
+		fprintf(stderr, "sweetctl: socket path too long: %s\n", path);
 		close(fd);
 		return 1;
 	}
 	memcpy(addr.sun_path, path, path_len + 1);
 	if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
 		fprintf(stderr,
-			"sweetsctl: cannot connect to %s (is Sweets "
+			"sweetctl: cannot connect to %s (is Sweets "
 			"running?)\n",
 			path);
 		close(fd);
@@ -82,7 +82,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	if (send(fd, request, off, 0) < 0) {
-		perror("sweetsctl: send");
+		perror("sweetctl: send");
 		close(fd);
 		return 1;
 	}

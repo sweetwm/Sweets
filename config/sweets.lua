@@ -164,7 +164,7 @@ sweets.pointer({
 -- })
 -- Selectors: "pointer" matches all pointers; "touchpad" matches tapping-capable
 -- pointers; "mouse" matches non-touchpad pointers; "name:TEXT" matches a
--- case-insensitive device-name substring. Run `sweetsctl inputs` to list names.
+-- case-insensitive device-name substring. Run `sweetctl inputs` to list names.
 -- sweets.input("touchpad", {
 --     tap = true,
 --     natural_scroll = true,
@@ -182,8 +182,8 @@ sweets.pointer({
 -- hardware switch transition. Nothing happens unless you opt in. Selectors:
 --   lid:closed | lid:open | tablet_mode:on/off | keypad_slide:on/off
 -- sweets.bindswitch("lid:closed", "veila")
--- sweets.bindswitch("lid:closed", "sweetsctl output all power off")
--- sweets.bindswitch("lid:open", "sweetsctl output all power on")
+-- sweets.bindswitch("lid:closed", "sweetctl output all power off")
+-- sweets.bindswitch("lid:open", "sweetctl output all power on")
 
 -- Start programs once per Sweets session, after its Wayland and IPC sockets
 -- are ready. These do not run again when you reload sweets.lua. Choose either
@@ -192,7 +192,7 @@ sweets.pointer({
 -- sweets.exec_once("veilad")
 -- sweets.exec_once("awww-daemon")
 
--- Optional monitor rules. Names come from the compositor log or `sweetsctl outputs`.
+-- Optional monitor rules. Names come from the compositor log or `sweetctl outputs`.
 -- Omit this section to use backend-preferred modes and automatic placement.
 -- sweets.monitor("DP-4", {
 --     position = { 0, 0 },
@@ -359,7 +359,7 @@ sweets.bind("XF86AudioStop", "spawn", "playerctl stop")
 -- loads inline where the call appears and shares this same scope, so later files
 -- and lines override earlier ones. Included files are watched for hot reload too,
 -- so editing bindings.lua alone reloads. List the files the running config was
--- built from with `sweetsctl config-sources`.
+-- built from with `sweetctl config-sources`.
 -- sweets.include("bindings.lua")
 -- sweets.include("rules.lua")
 -- sweets.include("monitors.lua")
