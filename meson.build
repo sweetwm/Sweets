@@ -161,6 +161,7 @@ executable(
         'src/input/tablet/tablet_pad.c',
         'src/input/tablet/tablet_tool.c',
         'src/ipc/command/action.c',
+        'src/ipc/command/help.c',
         'src/ipc/command/input.c',
         'src/ipc/command/output.c',
         'src/ipc/dispatch/command.c',
@@ -456,6 +457,17 @@ test_ipc_json = executable(
     include_directories: sweets_src_inc,
 )
 test('ipc_json', test_ipc_json)
+
+test_ipc_help = executable(
+    'test_ipc_help',
+    files(
+        'src/ipc/command/help.c',
+        'src/util/json.c',
+        'tests/ipc_help_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('ipc_help', test_ipc_help)
 
 test_log_session = executable(
     'test_log_session',

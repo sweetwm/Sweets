@@ -79,8 +79,9 @@ int main(int argc, char *argv[]) {
 			"action toggle_floating | action workspace 3 | "
 			"action layout tabbed | action spawn foot | "
 			"subscribe focus view workspace layout\n"
-			"  -j/--json makes read queries emit JSON on stdout\n",
-			argv[0], argv[0]);
+			"  -j/--json makes read queries emit JSON on stdout\n"
+			"  run '%s help' for the full command list\n",
+			argv[0], argv[0], argv[0]);
 		return 2;
 	}
 

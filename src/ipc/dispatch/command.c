@@ -6,6 +6,7 @@
 #include "config/config.h"
 #include "config/reload.h"
 #include "ipc/command/action.h"
+#include "ipc/command/help.h"
 #include "ipc/command/input.h"
 #include "ipc/command/output.h"
 #include "ipc/ipc.h"
@@ -120,6 +121,8 @@ char *sweets_ipc_dispatch(
 	if (cmd == NULL) {
 		fprintf(out, json ? "ERR --json requires a command\n"
 				  : "ERR empty command\n");
+	} else if (strcmp(cmd, "help") == 0 || strcmp(cmd, "commands") == 0) {
+		sweets_ipc_cmd_help(arg, json, out);
 	} else if (dispatch_query(compositor, cmd, json, out)) {
 		// handled as a read query
 	} else if (strcmp(cmd, "output") == 0) {
