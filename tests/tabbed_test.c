@@ -49,23 +49,44 @@ static void test_zero_gaps(void) {
 }
 
 static void test_segment_index_maps_x_to_tab(void) {
-	// bar x=110 w=980; 4 tabs -> seg_w=245
+	// bar x=110 w=980; 4 tabs, no gap -> seg_w=245
 	struct wlr_box bar = {.x = 110, .y = 60, .width = 980, .height = 24};
-	assert(sweets_tabbed_segment_index(bar, 4, 110) == 0);
-	assert(sweets_tabbed_segment_index(bar, 4, 354) == 0); // 110+244
-	assert(sweets_tabbed_segment_index(bar, 4, 355) == 1); // 110+245
-	assert(sweets_tabbed_segment_index(bar, 4, 600) == 2);
-	assert(sweets_tabbed_segment_index(bar, 4, 1089) ==
+	assert(sweets_tabbed_segment_index(bar, 4, 0, 110) == 0);
+	assert(sweets_tabbed_segment_index(bar, 4, 0, 354) == 0); // 110+244
+	assert(sweets_tabbed_segment_index(bar, 4, 0, 355) == 1); // 110+245
+	assert(sweets_tabbed_segment_index(bar, 4, 0, 600) == 2);
+	assert(sweets_tabbed_segment_index(bar, 4, 0, 1089) ==
 		3); // last px in bar
 }
 
 static void test_segment_index_last_absorbs_remainder(void) {
-	// w=1000, 3 tabs -> seg_w=333, remainder 1px belongs to the last tab
+	// w=1000, 3 tabs, no gap -> seg_w=333, 1px remainder is the last tab
 	struct wlr_box bar = {.x = 0, .y = 0, .width = 1000, .height = 24};
-	assert(sweets_tabbed_segment_index(bar, 3, 998) == 2);
-	assert(sweets_tabbed_segment_index(bar, 3, 999) == 2);
+	assert(sweets_tabbed_segment_index(bar, 3, 0, 998) == 2);
+	assert(sweets_tabbed_segment_index(bar, 3, 0, 999) == 2);
 	// A single tab always resolves to index 0
-	assert(sweets_tabbed_segment_index(bar, 1, 500) == 0);
+	assert(sweets_tabbed_segment_index(bar, 1, 0, 500) == 0);
+}
+
+static void test_effective_gap_clamps_to_fit(void) {
+	// One tab or zero gap means no spacing at all
+	assert(sweets_tabbed_effective_gap(1000, 1, 20) == 0);
+	assert(sweets_tabbed_effective_gap(1000, 4, 0) == 0);
+	// A comfortable gap is kept verbatim
+	assert(sweets_tabbed_effective_gap(1000, 4, 10) == 10);
+	// A gap wider than the bar collapses so tabs keep >=1px each
+	assert(sweets_tabbed_effective_gap(10, 4, 100) == 2);
+}
+
+static void test_segment_index_accounts_for_gap(void) {
+	// w=1000, 4 tabs, gap=10 -> seg_w=(1000-30)/4=242, stride=252
+	struct wlr_box bar = {.x = 0, .y = 0, .width = 1000, .height = 24};
+	assert(sweets_tabbed_segment_index(bar, 4, 10, 0) == 0);
+	assert(sweets_tabbed_segment_index(bar, 4, 10, 251) == 0);
+	assert(sweets_tabbed_segment_index(bar, 4, 10, 252) == 1);
+	// A click in the gap trailing tab 1 still resolves to tab 1
+	assert(sweets_tabbed_segment_index(bar, 4, 10, 495) == 1);
+	assert(sweets_tabbed_segment_index(bar, 4, 10, 999) == 3);
 }
 
 int main(void) {
@@ -75,5 +96,7 @@ int main(void) {
 	test_zero_gaps();
 	test_segment_index_maps_x_to_tab();
 	test_segment_index_last_absorbs_remainder();
+	test_effective_gap_clamps_to_fit();
+	test_segment_index_accounts_for_gap();
 	return 0;
 }
