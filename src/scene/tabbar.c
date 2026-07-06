@@ -7,6 +7,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/arrange/internal.h"
+#include "layout/geometry/gaps.h"
 #include "layout/geometry/tabbed.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -15,6 +16,13 @@
 #include "workspace/workspace.h"
 
 #define TABBAR_TEXT_PAD 8
+
+static bool tabbar_bar_box(const struct sweets_config *config,
+	struct wlr_box area, struct wlr_box *out) {
+	struct sweets_resolved_gaps gaps = sweets_gaps_resolve(config, 1);
+	return sweets_tabbed_bar_box(
+		area, gaps.outer, gaps.inner, config->tabbar_height, out);
+}
 
 static void clear_children(struct wlr_scene_tree *tree) {
 	struct wlr_scene_node *node, *tmp;
@@ -119,9 +127,8 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 	int count = count_tabs(compositor, workspace);
 	const struct sweets_config *config = compositor->config;
 	struct wlr_box bar;
-	if (count == 0 || !sweets_tabbed_bar_box(workspace->output->usable_area,
-				  config->gap_outer, config->gap_inner,
-				  config->tabbar_height, &bar)) {
+	if (count == 0 ||
+		!tabbar_bar_box(config, workspace->output->usable_area, &bar)) {
 		hide(workspace);
 		return;
 	}
@@ -190,9 +197,8 @@ struct sweets_view *sweets_tabbar_view_at(
 	const struct sweets_config *config = compositor->config;
 	int count = count_tabs(compositor, workspace);
 	struct wlr_box bar;
-	if (count == 0 || !sweets_tabbed_bar_box(workspace->output->usable_area,
-				  config->gap_outer, config->gap_inner,
-				  config->tabbar_height, &bar)) {
+	if (count == 0 ||
+		!tabbar_bar_box(config, workspace->output->usable_area, &bar)) {
 		return NULL;
 	}
 	if (lx < bar.x || lx >= bar.x + bar.width || ly < bar.y ||

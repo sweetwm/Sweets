@@ -12,11 +12,11 @@
 
 static struct wlr_box monocle_slot(
 	const struct sweets_config *config, struct wlr_box area, bool tabbed) {
-	if (tabbed) {
-		return sweets_tabbed_content_slot(area, config->gap_outer,
-			config->gap_inner, config->tabbar_height);
-	}
 	struct sweets_resolved_gaps gaps = sweets_gaps_resolve(config, 1);
+	if (tabbed) {
+		return sweets_tabbed_content_slot(
+			area, gaps.outer, gaps.inner, config->tabbar_height);
+	}
 	return (struct wlr_box){
 		.x = area.x + gaps.outer,
 		.y = area.y + gaps.outer,
