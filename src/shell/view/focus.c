@@ -99,12 +99,14 @@ void sweets_view_focus(struct sweets_view *view) {
 
 	if (view->workspace != NULL && !mid_close) {
 		enum sweets_layout_kind layout = view->workspace->layout;
+		// A tabbed group reveals its focused member, like monocle/deck
 		if (layout == SWEETS_LAYOUT_MONOCLE ||
-			layout == SWEETS_LAYOUT_DECK) {
+			layout == SWEETS_LAYOUT_DECK || view->group != NULL) {
 			sweets_layout_apply_occlusion(view->workspace);
 		}
 		// Follow the focused tab with the active-tab highlight
-		if (sweets_workspace_tabs_active(view->workspace)) {
+		if (sweets_workspace_tabs_active(view->workspace) ||
+			view->group != NULL) {
 			sweets_tabbar_update(view->workspace);
 		}
 	}

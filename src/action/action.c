@@ -163,6 +163,15 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_GROUP_TOGGLE:
 		sweets_group_toggle_focused(compositor);
 		break;
+	case SWEETS_ACTION_TAB_CYCLE:
+		sweets_group_cycle_tab(compositor, arg);
+		break;
+	case SWEETS_ACTION_TAB_MOVE:
+		sweets_group_move_tab(compositor, arg);
+		break;
+	case SWEETS_ACTION_TAB_EJECT:
+		sweets_group_eject_focused(compositor);
+		break;
 	case SWEETS_ACTION_NONE:
 		break;
 	}

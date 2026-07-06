@@ -228,6 +228,16 @@ enum sweets_action sweets_action_from_name(const char *name) {
 		strcasecmp(name, "toggle_group") == 0) {
 		return SWEETS_ACTION_GROUP_TOGGLE;
 	}
+	if (strcasecmp(name, "cycle_tab") == 0) {
+		return SWEETS_ACTION_TAB_CYCLE;
+	}
+	if (strcasecmp(name, "move_tab") == 0) {
+		return SWEETS_ACTION_TAB_MOVE;
+	}
+	if (strcasecmp(name, "eject") == 0 ||
+		strcasecmp(name, "tab_eject") == 0) {
+		return SWEETS_ACTION_TAB_EJECT;
+	}
 	return SWEETS_ACTION_NONE;
 }
 

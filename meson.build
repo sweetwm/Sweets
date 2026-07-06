@@ -191,6 +191,7 @@ executable(
         'src/layout/resize/resize.c',
         'src/layout/resize/tile.c',
         'src/layout/group/group.c',
+        'src/layout/group/tabs.c',
         'src/layout/tiles/centered_master.c',
         'src/layout/tiles/columns.c',
         'src/layout/tiles/deck.c',

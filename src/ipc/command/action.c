@@ -113,6 +113,8 @@ void sweets_ipc_cmd_action(struct sweets_compositor *compositor,
 		}
 		break;
 	case SWEETS_ACTION_LAYOUT_CYCLE:
+	case SWEETS_ACTION_TAB_CYCLE:
+	case SWEETS_ACTION_TAB_MOVE:
 		if (!parse_cycle_dir_arg(save, &arg, out)) {
 			return;
 		}
