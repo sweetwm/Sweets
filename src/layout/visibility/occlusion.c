@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "layout/group/group.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -148,6 +149,12 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 				   view != deck_master && view != deck_top;
 		} else {
 			occluded = false;
+		}
+		// Within a tabbed group only the active tab shows
+		if (view->group != NULL && view->mode == SWEETS_VIEW_NORMAL &&
+			!view->floating &&
+			view != sweets_group_active(view->group)) {
+			occluded = true;
 		}
 		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);
 	}

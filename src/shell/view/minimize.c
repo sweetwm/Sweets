@@ -6,6 +6,7 @@
 #include "input/protocols/ime.h"
 #include "input/seat/grab.h"
 #include "ipc/event.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
 #include "output/output.h"
@@ -124,6 +125,9 @@ void sweets_view_set_minimized(struct sweets_view *view, bool minimized) {
 		return;
 	}
 	if (minimized) {
+		// A minimized window leaves layout and focus, so it leaves its
+		// tabbed group too
+		sweets_group_remove(view);
 		minimize(view->compositor, view);
 	} else {
 		restore(view->compositor, view);

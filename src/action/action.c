@@ -6,6 +6,7 @@
 #include "config/config.h"
 #include "config/reload.h"
 #include "input/input.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
 #include "layout/resize/keyboard.h"
@@ -158,6 +159,9 @@ void sweets_action_run(struct sweets_compositor *compositor,
 		break;
 	case SWEETS_ACTION_TOGGLE_TABS:
 		sweets_layout_toggle_tabs(compositor);
+		break;
+	case SWEETS_ACTION_GROUP_TOGGLE:
+		sweets_group_toggle_focused(compositor);
 		break;
 	case SWEETS_ACTION_NONE:
 		break;

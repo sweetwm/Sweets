@@ -7,10 +7,12 @@
 struct sweets_compositor;
 struct sweets_workspace;
 struct sweets_view;
+struct sweets_group;
 struct sweets_arrange_ctx;
 
 struct sweets_slot {
 	struct sweets_view *lead; // representative view for geometry + weights
+	struct sweets_group *group; // non-NULL: a tabbed group fills this slot
 };
 
 struct sweets_slot_list {

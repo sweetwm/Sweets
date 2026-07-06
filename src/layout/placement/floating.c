@@ -7,6 +7,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "scene/border.h"
@@ -186,6 +187,11 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	}
 	struct sweets_compositor *compositor = view->compositor;
 	bool to_floating = !view->floating;
+
+	// A tabbed group is tiled-only; floating a member leaves the group
+	if (to_floating) {
+		sweets_group_remove(view);
+	}
 
 	// Remember the floating geometry before leaving
 	if (view->floating) {

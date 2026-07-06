@@ -12,6 +12,7 @@
 struct sweets_compositor;
 struct sweets_workspace;
 struct sweets_view;
+struct sweets_group;
 struct wlr_surface;
 struct wlr_xdg_toplevel;
 struct wlr_foreign_toplevel_handle_v1;
@@ -92,7 +93,8 @@ struct sweets_view {
 	double stack_weight; // relative height share in the stack (default 1.0)
 	double grid_weight;  // relative width share in its grid row
 			     // (default 1.0)
-	int tile_w, tile_h;  // content size the tiler assigned; caps the border
+	struct sweets_group *group; // non-NULL: member of a tabbed group
+	int tile_w, tile_h; // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 
 	bool cursor_saved;
