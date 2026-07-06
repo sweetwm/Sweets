@@ -41,8 +41,7 @@ static bool cover_vacating(struct sweets_view *view) {
 }
 
 static bool stays_occluded(struct sweets_view *view) {
-	return view->workspace != NULL &&
-	       view->workspace->layout == SWEETS_LAYOUT_DECK;
+	return view->group != NULL;
 }
 
 static bool settled_in_slot(struct sweets_view *view) {

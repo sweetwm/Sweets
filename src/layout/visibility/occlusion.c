@@ -24,29 +24,6 @@ bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
 	return false;
 }
 
-static void deck_stack_top(struct sweets_workspace *workspace,
-	struct sweets_view **out_master, struct sweets_view **out_top) {
-	struct sweets_view *master = NULL;
-	struct sweets_view *top = NULL;
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->minimized || view->floating ||
-			view->close_requested ||
-			view->mode != SWEETS_VIEW_NORMAL) {
-			continue;
-		}
-		if (master == NULL) {
-			master = view;
-			continue;
-		}
-		if (top == NULL || view->focus_stamp > top->focus_stamp) {
-			top = view;
-		}
-	}
-	*out_master = master;
-	*out_top = top;
-}
-
 void sweets_layout_defer_departure(
 	struct sweets_view *view, struct sweets_workspace *source) {
 	if (view->depart_ws != NULL) {
@@ -94,22 +71,6 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
-	// Deck shares one stack slot, so hold visibility until the relayout
-	// settles; monocle is a tabbed group and rides the group path below
-	bool shared_slot =
-		cover == NULL && workspace->layout == SWEETS_LAYOUT_DECK;
-	if (shared_slot && sweets_layout_relayout_inflight(workspace)) {
-		return;
-	}
-
-	// No workspace-wide cover: deck still hides its unfocused stack members
-	bool deck = cover == NULL && workspace->layout == SWEETS_LAYOUT_DECK;
-	struct sweets_view *deck_master = NULL;
-	struct sweets_view *deck_top = NULL;
-	if (deck) {
-		deck_stack_top(workspace, &deck_master, &deck_top);
-	}
-
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized || view->close_requested ||
 			!view->revealed) {
@@ -118,18 +79,8 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		if (view->txn_member) {
 			continue;
 		}
-		bool occluded;
-		if (cover != NULL) {
-			occluded = view != cover &&
-				   (fullscreen != NULL || !view->floating);
-		} else if (deck) {
-			occluded = !view->floating &&
-				   view->mode == SWEETS_VIEW_NORMAL &&
-				   view != deck_master && view != deck_top;
-		} else {
-			occluded = false;
-		}
-		// Within a tabbed group only the active tab shows
+		bool occluded = cover != NULL && view != cover &&
+				(fullscreen != NULL || !view->floating);
 		if (view->group != NULL && view->mode == SWEETS_VIEW_NORMAL &&
 			!view->floating &&
 			view != sweets_group_active(view->group)) {
