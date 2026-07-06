@@ -94,6 +94,7 @@ sweets.border({
 -- are #RRGGBB[AA]. Omit this section to keep the defaults.
 -- sweets.tabbar({
 --     height = 24,                  -- tab strip height in pixels
+--     gap = 4,                      -- horizontal spacing between tabs
 --     font = "Sans 10",             -- Pango font for tab titles
 --     active_bg = colors.magenta,   -- focused tab background
 --     active_fg = "#FFFFFF",        -- focused tab title color

@@ -146,7 +146,11 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 
 	struct sweets_view *active = active_tab(compositor, workspace);
 	double scale = workspace->output->wlr_output->scale;
-	int seg_w = bar.width / count;
+	int gap = sweets_tabbed_effective_gap(
+		bar.width, count, config->tabbar_gap);
+	int seg_w = (bar.width - (count - 1) * gap) / count;
+	// Each tab advances by its width plus the trailing gap
+	int stride = seg_w + gap;
 
 	int index = 0;
 	int x = 0;
@@ -156,11 +160,11 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 		if (sweets_arrange_view_skips_tiling(compositor, view)) {
 			continue;
 		}
-		// Last tab absorbs the rounding remainder
+		// Last tab absorbs the rounding remainder to the bar's edge
 		int w = index == count - 1 ? bar.width - x : seg_w;
 		draw_tab(workspace, view, view == active, x, w, bar.height,
 			scale);
-		x += w;
+		x += stride;
 		index++;
 	}
 	// NOLINTEND(clang-analyzer-core.NullDereference)
@@ -205,6 +209,7 @@ struct sweets_view *sweets_tabbar_view_at(
 		ly >= bar.y + bar.height) {
 		return NULL;
 	}
-	int index = sweets_tabbed_segment_index(bar, count, lx);
+	int index =
+		sweets_tabbed_segment_index(bar, count, config->tabbar_gap, lx);
 	return nth_tab(compositor, workspace, index);
 }

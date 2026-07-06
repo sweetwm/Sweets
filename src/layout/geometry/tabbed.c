@@ -36,15 +36,31 @@ struct wlr_box sweets_tabbed_content_slot(
 	};
 }
 
-int sweets_tabbed_segment_index(struct wlr_box bar, int count, double lx) {
+int sweets_tabbed_effective_gap(int bar_width, int count, int gap) {
+	if (count <= 1 || gap <= 0) {
+		return 0;
+	}
+	// Leave at least 1px per tab after subtracting the gaps
+	int max_gap = (bar_width - count) / (count - 1);
+	if (max_gap < 0) {
+		max_gap = 0;
+	}
+	return gap > max_gap ? max_gap : gap;
+}
+
+int sweets_tabbed_segment_index(
+	struct wlr_box bar, int count, int gap, double lx) {
 	if (count <= 1 || bar.width <= 0) {
 		return 0;
 	}
-	int seg_w = bar.width / count;
+	int eff_gap = sweets_tabbed_effective_gap(bar.width, count, gap);
+	int seg_w = (bar.width - (count - 1) * eff_gap) / count;
 	if (seg_w <= 0) {
 		return 0;
 	}
-	int index = (int)((lx - (double)bar.x) / seg_w);
+	// Each tab plus the gap that trails it forms one stride
+	int stride = seg_w + eff_gap;
+	int index = (int)((lx - (double)bar.x) / stride);
 	if (index < 0) {
 		return 0;
 	}

@@ -250,6 +250,7 @@ struct sweets_config {
 				   // attention
 
 	int tabbar_height;	     // tabbed-layout tab strip height (px)
+	int tabbar_gap;		     // horizontal spacing between tabs (px)
 	char *tabbar_font;	     // owned pango font desc, NULL = default
 	float tabbar_active_bg[4];   // RGBA of the active tab background
 	float tabbar_active_fg[4];   // RGBA of the active tab title text
