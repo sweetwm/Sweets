@@ -221,9 +221,6 @@ enum sweets_action sweets_action_from_name(const char *name) {
 		strcasecmp(name, "balance") == 0) {
 		return SWEETS_ACTION_GRID_BALANCE;
 	}
-	if (strcasecmp(name, "toggle_tabs") == 0) {
-		return SWEETS_ACTION_TOGGLE_TABS;
-	}
 	if (strcasecmp(name, "group") == 0 ||
 		strcasecmp(name, "toggle_group") == 0) {
 		return SWEETS_ACTION_GROUP_TOGGLE;

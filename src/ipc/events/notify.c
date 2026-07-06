@@ -101,9 +101,6 @@ void sweets_ipc_emit_layout(struct sweets_compositor *compositor,
 			workspace->index + 1);
 	}
 	fprintf(out, "layout=%s", sweets_layout_kind_name(workspace->layout));
-	if (workspace->layout == SWEETS_LAYOUT_MONOCLE) {
-		fprintf(out, " tabs=%s", workspace->tabbed ? "on" : "off");
-	}
 	fclose(out);
 	send_event(compositor, SWEETS_IPC_EVENT_LAYOUT, payload);
 }

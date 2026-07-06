@@ -11,6 +11,7 @@
 #include "layout/arrange/internal.h"
 #include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
 #include "layout/tiles/centered_master.h"
@@ -205,17 +206,6 @@ void sweets_layout_set_kind(
 	sweets_ipc_emit_layout(compositor, ws);
 }
 
-void sweets_layout_toggle_tabs(struct sweets_compositor *compositor) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
-	// Tabs are a monocle display mode; no-op on every other layout
-	if (ws == NULL || ws->layout != SWEETS_LAYOUT_MONOCLE) {
-		return;
-	}
-	ws->tabbed = !ws->tabbed;
-	sweets_layout_arrange(compositor);
-	sweets_ipc_emit_layout(compositor, ws);
-}
-
 void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir) {
 	struct sweets_workspace *ws = active_layout_target(compositor);
 	if (ws == NULL) {
@@ -290,6 +280,10 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 		return;
 	}
 	arrange_special_views(compositor, output, workspace);
+
+	// Monocle is a whole-workspace tabbed group; keep it in sync before
+	// projecting slots
+	sweets_group_sync_workspace(compositor, workspace);
 
 	// Tile inside the area left by exclusive layer surfaces
 	struct wlr_box area = output->usable_area;

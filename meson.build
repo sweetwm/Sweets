@@ -212,7 +212,6 @@ executable(
         'src/scene/background.c',
         'src/scene/border.c',
         'src/scene/color_management.c',
-        'src/scene/group_tabbar.c',
         'src/scene/snapshot.c',
         'src/scene/tab_strip.c',
         'src/scene/tabbar.c',

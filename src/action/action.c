@@ -157,9 +157,6 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_GRID_BALANCE:
 		sweets_layout_grid_balance(compositor);
 		break;
-	case SWEETS_ACTION_TOGGLE_TABS:
-		sweets_layout_toggle_tabs(compositor);
-		break;
 	case SWEETS_ACTION_GROUP_TOGGLE:
 		sweets_group_toggle_focused(compositor);
 		break;

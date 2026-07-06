@@ -99,7 +99,8 @@ void sweets_group_move_tab(struct sweets_compositor *compositor, int dir) {
 
 void sweets_group_eject_focused(struct sweets_compositor *compositor) {
 	struct sweets_view *focus = sweets_view_focused(compositor);
-	if (focus == NULL || focus->group == NULL) {
+	// The monocle group re-absorbs on the next arrange, so ejecting is moot
+	if (focus == NULL || focus->group == NULL || focus->group->implicit) {
 		return;
 	}
 	sweets_group_remove(focus);

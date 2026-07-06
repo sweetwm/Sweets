@@ -24,23 +24,6 @@ bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
 	return false;
 }
 
-static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
-	struct sweets_view *best = NULL;
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->minimized || view->floating ||
-			view->close_requested ||
-			view->mode != SWEETS_VIEW_NORMAL ||
-			!cover_settled(view)) {
-			continue;
-		}
-		if (best == NULL || view->focus_stamp > best->focus_stamp) {
-			best = view;
-		}
-	}
-	return best;
-}
-
 static void deck_stack_top(struct sweets_workspace *workspace,
 	struct sweets_view **out_master, struct sweets_view **out_top) {
 	struct sweets_view *master = NULL;
@@ -111,16 +94,12 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
-	bool monocle_like = workspace->layout == SWEETS_LAYOUT_MONOCLE;
+	// Deck shares one stack slot, so hold visibility until the relayout
+	// settles; monocle is a tabbed group and rides the group path below
 	bool shared_slot =
-		cover == NULL &&
-		(workspace->layout == SWEETS_LAYOUT_DECK || monocle_like);
+		cover == NULL && workspace->layout == SWEETS_LAYOUT_DECK;
 	if (shared_slot && sweets_layout_relayout_inflight(workspace)) {
 		return;
-	}
-
-	if (cover == NULL && monocle_like) {
-		cover = monocle_top(workspace);
 	}
 
 	// No workspace-wide cover: deck still hides its unfocused stack members

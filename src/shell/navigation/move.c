@@ -3,6 +3,7 @@
 #include "config/config.h"
 #include "input/seat/grab.h"
 #include "layout/arrange/internal.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -93,11 +94,12 @@ struct sweets_view *sweets_view_move_direction(
 		return NULL;
 	}
 
+	// In monocle (a whole-workspace group) move reorders the tab strip
+	bool monocle_group = view->group != NULL && view->group->implicit;
 	struct sweets_view *neighbor =
-		sweets_workspace_tabs_active(ws)
-			? tab_order_neighbor(
-				  compositor, ws, view, dx > 0 || dy > 0)
-			: sweets_directional_neighbor(ws, view, dx, dy);
+		monocle_group ? tab_order_neighbor(
+					compositor, ws, view, dx > 0 || dy > 0)
+			      : sweets_directional_neighbor(ws, view, dx, dy);
 	if (neighbor != NULL) {
 		sweets_list_swap(&view->link, &neighbor->link);
 		// The layout transaction reveals the swap in one frame

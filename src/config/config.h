@@ -56,7 +56,6 @@ enum sweets_action {
 	SWEETS_ACTION_MASTER_POSITION_SET,
 	SWEETS_ACTION_MASTER_POSITION_CYCLE,
 	SWEETS_ACTION_GRID_BALANCE,
-	SWEETS_ACTION_TOGGLE_TABS,
 	SWEETS_ACTION_GROUP_TOGGLE,
 	SWEETS_ACTION_TAB_CYCLE,
 	SWEETS_ACTION_TAB_MOVE,
@@ -232,7 +231,6 @@ struct sweets_config {
 	float reorder_ratio; // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
-	bool default_tabs;	// monocle tab strip on for new workspaces
 	enum sweets_master_position
 		default_master_position; // master side new workspaces start in
 	enum sweets_layout_kind *layout_cycle; // owned ordered cycle set,

@@ -297,7 +297,7 @@ int sweets_lua_layout(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"master", "new_window", "reorder_ratio",
-		"default", "tabs", "master_position", "cycle", NULL};
+		"default", "master_position", "cycle", NULL};
 	validate_fields(lua, 1, "layout", allowed);
 
 	int master;
@@ -337,10 +337,6 @@ int sweets_lua_layout(lua_State *lua) {
 			"invalid layout default (use \"tile\", \"monocle\", "
 			"\"dwindle\", \"centered\", \"grid\", \"columns\", "
 			"or \"deck\")");
-	}
-	bool tabs;
-	if (get_optional_boolean(lua, 1, "tabs", &tabs)) {
-		config->default_tabs = tabs;
 	}
 	const char *master_position =
 		get_optional_string(lua, 1, "master_position");
