@@ -195,7 +195,6 @@ executable(
         'src/layout/tiles/dwindle.c',
         'src/layout/tiles/grid.c',
         'src/layout/tiles/monocle.c',
-        'src/layout/tiles/tabbed.c',
         'src/layout/tiles/tile.c',
         'src/layout/visibility/occlusion.c',
         'src/main.c',

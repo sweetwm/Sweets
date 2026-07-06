@@ -56,10 +56,13 @@ sweets.layout({
     -- (one window fills the area; switch focus to cycle), "dwindle"
     -- (fibonacci spiral), "centered" (centered master, stacks on both
     -- sides), "grid" (even grid, every window the same size), "columns"
-    -- (equal-width full-height columns in one row), "deck" (master plus a
-    -- tabbed stack), or "tabbed" (sway/i3-style tabs with a title strip).
+    -- (equal-width full-height columns in one row), or "deck" (master plus a
+    -- tabbed stack).
     -- Per-workspace at runtime via the "layout"/"cycle_layout" actions below
     default = "tile",
+    -- Monocle tab strip on for new workspaces. Tabs are a monocle display
+    -- mode (sway/i3-style title strip); toggle at runtime with "toggle_tabs"
+    tabs = false,
     -- Which side the master area sits on: "left" (default), "right", "top",
     -- or "bottom". Per-workspace at runtime via the "master_position"/
     -- "cycle_master_position" actions below
@@ -86,7 +89,7 @@ sweets.border({
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
--- Tab strip styling for the "tabbed" layout (ignored by other layouts).
+-- Tab strip styling for monocle tabs (ignored when tabs are off).
 -- height is the strip height in pixels; font is a Pango description; colors
 -- are #RRGGBB[AA]. Omit this section to keep the defaults.
 -- sweets.tabbar({
@@ -252,12 +255,13 @@ sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
 -- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid",
--- "columns", "deck", "tabbed")
+-- "columns", "deck")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+Shift+w", "cycle_layout", "prev") -- cycle backward
 -- sweets.bind("MOD+t", "layout", "tile")
 -- sweets.bind("MOD+Shift+w", "layout", "monocle")
--- sweets.bind("MOD+b", "layout", "tabbed")
+-- toggle_tabs turns the monocle tab strip on/off (no-op off monocle)
+sweets.bind("ALT+a", "toggle_tabs")
 -- grid_balance resets the grid layout to even rows/columns (no-op elsewhere)
 sweets.bind("MOD+u", "grid_balance")
 

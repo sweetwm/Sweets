@@ -10,7 +10,7 @@ static bool cover_settled(struct sweets_view *view) {
 	return view->revealed && !view->pending_dirty && !view->txn_member;
 }
 
-static bool relayout_inflight(struct sweets_workspace *workspace) {
+bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
 	if (workspace->relayout_pending) {
 		return true;
 	}
@@ -74,8 +74,7 @@ void sweets_layout_defer_departure(
 		return;
 	}
 	if (source->layout != SWEETS_LAYOUT_DECK &&
-		source->layout != SWEETS_LAYOUT_MONOCLE &&
-		source->layout != SWEETS_LAYOUT_TABBED) {
+		source->layout != SWEETS_LAYOUT_MONOCLE) {
 		return;
 	}
 	view->depart_ws = source;
@@ -111,12 +110,11 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
-	bool monocle_like = workspace->layout == SWEETS_LAYOUT_MONOCLE ||
-			    workspace->layout == SWEETS_LAYOUT_TABBED;
+	bool monocle_like = workspace->layout == SWEETS_LAYOUT_MONOCLE;
 	bool shared_slot =
 		cover == NULL &&
 		(workspace->layout == SWEETS_LAYOUT_DECK || monocle_like);
-	if (shared_slot && relayout_inflight(workspace)) {
+	if (shared_slot && sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
 

@@ -9,6 +9,7 @@
 #include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
 #include "scene/border.h"
+#include "scene/tabbar.h"
 #include "shell/view/close.h"
 #include "shell/view/saved_buffer.h"
 #include "shell/view/view.h"
@@ -176,9 +177,9 @@ static void txn_apply(struct sweets_compositor *compositor) {
 	}
 	compositor->txn_active = false;
 
-	// Geometry has landed; settle covers and release held close snapshots
 	for (int i = 0; i < workspace_count; i++) {
 		sweets_layout_apply_occlusion(workspaces[i]);
+		sweets_tabbar_update(workspaces[i]);
 		sweets_close_snapshots_maybe_finish(compositor, workspaces[i]);
 	}
 	sweets_trace_reveal("txn apply workspaces=%d", workspace_count);

@@ -94,7 +94,7 @@ struct sweets_view *sweets_view_move_direction(
 	}
 
 	struct sweets_view *neighbor =
-		ws->layout == SWEETS_LAYOUT_TABBED
+		sweets_workspace_tabs_active(ws)
 			? tab_order_neighbor(
 				  compositor, ws, view, dx > 0 || dy > 0)
 			: sweets_directional_neighbor(ws, view, dx, dy);

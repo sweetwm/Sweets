@@ -18,7 +18,6 @@ static const struct layout_name layout_names[] = {
 	{SWEETS_LAYOUT_GRID, "grid"},
 	{SWEETS_LAYOUT_COLUMNS, "columns"},
 	{SWEETS_LAYOUT_DECK, "deck"},
-	{SWEETS_LAYOUT_TABBED, "tabbed"},
 };
 
 static const size_t layout_count =
