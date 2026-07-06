@@ -9,6 +9,7 @@
 #include "input/seat/grab.h"
 #include "ipc/event.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
@@ -293,13 +294,17 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 	// Tile inside the area left by exclusive layer surfaces
 	struct wlr_box area = output->usable_area;
 	if (area.width > 0 && area.height > 0) {
+		struct sweets_slot_list slots;
+		sweets_slot_list_build(&slots, compositor, workspace);
 		struct sweets_arrange_ctx ctx = {
 			.compositor = compositor,
 			.output = output,
 			.workspace = workspace,
 			.area = area,
+			.slots = &slots,
 		};
 		sweets_layout_get_arrange(workspace->layout)(&ctx);
+		sweets_slot_list_finish(&slots);
 	}
 
 	sweets_layout_apply_occlusion(workspace);

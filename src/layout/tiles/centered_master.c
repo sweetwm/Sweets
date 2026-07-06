@@ -4,6 +4,7 @@
 
 #include "compositor/compositor.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "shell/view/view.h"
@@ -70,38 +71,30 @@ static struct centered_columns compute_columns(
 	return c;
 }
 
-static int count_columns(struct sweets_compositor *compositor,
-	struct sweets_workspace *workspace, double *right_weight,
+static int count_columns(struct sweets_slot_list *slots, double *right_weight,
 	double *left_weight) {
-	int count = 0;
 	*right_weight = 0.0;
 	*left_weight = 0.0;
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
+	for (size_t i = 1; i < slots->len; i++) {
+		double weight = slots->items[i].lead->stack_weight;
+		if ((i - 1) % 2 == 0) {
+			*right_weight += weight;
+		} else {
+			*left_weight += weight;
 		}
-		if (count >= 1) {
-			if ((count - 1) % 2 == 0) {
-				*right_weight += view->stack_weight;
-			} else {
-				*left_weight += view->stack_weight;
-			}
-		}
-		count++;
 	}
-	return count;
+	return (int)slots->len;
 }
 
 void sweets_layout_centered_master_arrange(struct sweets_arrange_ctx *ctx) {
 	struct sweets_compositor *compositor = ctx->compositor;
 	struct sweets_workspace *workspace = ctx->workspace;
 	struct wlr_box area = ctx->area;
+	struct sweets_slot_list *slots = ctx->slots;
 
 	double right_weight = 0.0;
 	double left_weight = 0.0;
-	int count = count_columns(
-		compositor, workspace, &right_weight, &left_weight);
+	int count = count_columns(slots, &right_weight, &left_weight);
 	if (count == 0) {
 		return;
 	}
@@ -115,12 +108,9 @@ void sweets_layout_centered_master_arrange(struct sweets_arrange_ctx *ctx) {
 	int left_y = c.col_y;
 	int right_i = 0;
 	int left_i = 0;
-	int index = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
+	for (size_t i = 0; i < slots->len; i++) {
+		struct sweets_view *view = slots->items[i].lead;
+		int index = (int)i;
 		struct wlr_box geo;
 		if (index == 0) {
 			geo = (struct wlr_box){.x = c.master_x,
@@ -141,7 +131,6 @@ void sweets_layout_centered_master_arrange(struct sweets_arrange_ctx *ctx) {
 				c.inner, c.left_n, left_i++, &left_y,
 				view->stack_weight, left_weight);
 		}
-		sweets_arrange_apply_geometry(compositor, view, geo);
-		index++;
+		sweets_arrange_apply_slot(ctx, &slots->items[i], geo);
 	}
 }

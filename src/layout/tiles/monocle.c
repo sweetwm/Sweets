@@ -5,6 +5,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "layout/geometry/tabbed.h"
 #include "shell/view/view.h"
@@ -26,27 +27,15 @@ static struct wlr_box monocle_slot(
 }
 
 void sweets_layout_monocle_arrange(struct sweets_arrange_ctx *ctx) {
-	struct sweets_compositor *compositor = ctx->compositor;
-	struct wl_list *views = &ctx->workspace->views;
-
-	int count = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
-		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
-			count++;
-		}
-	}
-	if (count == 0) {
+	struct sweets_slot_list *slots = ctx->slots;
+	if (slots->len == 0) {
 		return;
 	}
 
-	struct wlr_box geo = monocle_slot(compositor->config, ctx->area,
+	struct wlr_box geo = monocle_slot(ctx->compositor->config, ctx->area,
 		sweets_workspace_tabs_active(ctx->workspace));
 
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		sweets_arrange_apply_geometry(compositor, view, geo);
+	for (size_t i = 0; i < slots->len; i++) {
+		sweets_arrange_apply_slot(ctx, &slots->items[i], geo);
 	}
 }

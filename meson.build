@@ -176,6 +176,7 @@ executable(
         'src/ipc/transport/server.c',
         'src/ipc/transport/socket_path.c',
         'src/layout/arrange/arrange.c',
+        'src/layout/arrange/slots.c',
         'src/layout/geometry/columns.c',
         'src/layout/geometry/gaps.c',
         'src/layout/geometry/tabbed.c',

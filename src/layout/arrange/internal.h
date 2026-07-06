@@ -8,13 +8,15 @@ struct sweets_compositor;
 struct sweets_output;
 struct sweets_workspace;
 struct sweets_view;
+struct sweets_slot_list;
 
 // Shared inputs handed to each layout's arrange function
 struct sweets_arrange_ctx {
 	struct sweets_compositor *compositor;
 	struct sweets_output *output;
 	struct sweets_workspace *workspace;
-	struct wlr_box area; // usable area to tile within
+	struct wlr_box area;		// usable area to tile within
+	struct sweets_slot_list *slots; // ordered tiled slots to place
 };
 
 // Apply a border-inclusive target box to a tiled view

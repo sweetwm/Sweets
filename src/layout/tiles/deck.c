@@ -4,6 +4,7 @@
 
 #include "compositor/compositor.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
@@ -25,15 +26,9 @@ void sweets_layout_deck_arrange(struct sweets_arrange_ctx *ctx) {
 	struct sweets_compositor *compositor = ctx->compositor;
 	struct sweets_workspace *workspace = ctx->workspace;
 	struct wlr_box area = ctx->area;
-	struct wl_list *views = &workspace->views;
+	struct sweets_slot_list *slots = ctx->slots;
 
-	int count = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
-		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
-			count++;
-		}
-	}
+	int count = (int)slots->len;
 	if (count == 0) {
 		return;
 	}
@@ -73,13 +68,8 @@ void sweets_layout_deck_arrange(struct sweets_arrange_ctx *ctx) {
 	struct wlr_box stack_box =
 		deck_box(horizontal, stack_p, cross_c, stack_ext, cross_ext);
 
-	int index = 0;
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		sweets_arrange_apply_geometry(
-			compositor, view, index == 0 ? master_box : stack_box);
-		index++;
+	for (size_t i = 0; i < slots->len; i++) {
+		sweets_arrange_apply_slot(
+			ctx, &slots->items[i], i == 0 ? master_box : stack_box);
 	}
 }

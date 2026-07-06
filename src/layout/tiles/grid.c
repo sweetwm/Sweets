@@ -4,6 +4,7 @@
 
 #include "compositor/compositor.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
@@ -21,42 +22,26 @@ static int grid_offset(int avail, double prefix, double total) {
 	return (int)(avail * frac);
 }
 
-static double row_weight_sum(struct sweets_compositor *compositor,
-	struct wl_list *views, int lo, int hi) {
+static double row_weight_sum(struct sweets_slot_list *slots, int lo, int hi) {
 	double sum = 0.0;
-	int idx = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		if (idx >= lo && idx < hi) {
-			sum += view->grid_weight;
-		}
-		idx++;
+	for (int i = lo; i < hi && i < (int)slots->len; i++) {
+		sum += slots->items[i].lead->grid_weight;
 	}
 	return sum;
 }
 
 void sweets_layout_grid_arrange(struct sweets_arrange_ctx *ctx) {
-	struct sweets_compositor *compositor = ctx->compositor;
 	struct sweets_workspace *ws = ctx->workspace;
-	struct wl_list *views = &ws->views;
+	struct sweets_slot_list *slots = ctx->slots;
 	struct wlr_box area = ctx->area;
 
-	int count = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
-		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
-			count++;
-		}
-	}
+	int count = (int)slots->len;
 	if (count == 0) {
 		return;
 	}
 
 	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(compositor->config, (size_t)count);
+		sweets_gaps_resolve(ctx->compositor->config, (size_t)count);
 	int ax = area.x + gaps.outer;
 	int ay = area.y + gaps.outer;
 	int aw = area.width - 2 * gaps.outer;
@@ -83,11 +68,9 @@ void sweets_layout_grid_arrange(struct sweets_arrange_ctx *ctx) {
 	double col_total = 0.0;
 	double col_prefix = 0.0;
 
-	int index = 0;
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
+	for (size_t i = 0; i < slots->len; i++) {
+		struct sweets_view *view = slots->items[i].lead;
+		int index = (int)i;
 		int row = index / cols;
 		int col = index % cols;
 		if (row != cur_row) {
@@ -110,8 +93,7 @@ void sweets_layout_grid_arrange(struct sweets_arrange_ctx *ctx) {
 					avail_h, rprefix + rweight, row_total) +
 				row * gaps.inner - row_y;
 			int lo = row * cols;
-			col_total = row_weight_sum(
-				compositor, views, lo, lo + row_items);
+			col_total = row_weight_sum(slots, lo, lo + row_items);
 			avail_w = aw - (row_items - 1) * gaps.inner;
 			col_prefix = 0.0;
 		}
@@ -125,7 +107,6 @@ void sweets_layout_grid_arrange(struct sweets_arrange_ctx *ctx) {
 
 		struct wlr_box geo = {
 			.x = x0, .y = row_y, .width = x1 - x0, .height = row_h};
-		sweets_arrange_apply_geometry(compositor, view, geo);
-		index++;
+		sweets_arrange_apply_slot(ctx, &slots->items[i], geo);
 	}
 }

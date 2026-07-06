@@ -4,28 +4,22 @@
 
 #include "compositor/compositor.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
-	struct sweets_compositor *compositor = ctx->compositor;
-	struct wl_list *views = &ctx->workspace->views;
+	struct sweets_slot_list *slots = ctx->slots;
 	struct wlr_box area = ctx->area;
 
-	int count = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
-		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
-			count++;
-		}
-	}
+	int count = (int)slots->len;
 	if (count == 0) {
 		return;
 	}
 
 	struct sweets_resolved_gaps gaps =
-		sweets_gaps_resolve(compositor->config, (size_t)count);
+		sweets_gaps_resolve(ctx->compositor->config, (size_t)count);
 	struct wlr_box r = {
 		.x = area.x + gaps.outer,
 		.y = area.y + gaps.outer,
@@ -33,11 +27,8 @@ void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
 		.height = area.height - 2 * gaps.outer,
 	};
 
-	int index = 0;
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
+	for (size_t i = 0; i < slots->len; i++) {
+		int index = (int)i;
 		struct wlr_box geo = r;
 		if (index < count - 1) {
 			// Each split's ratio; 50/50 by default, master for
@@ -58,7 +49,6 @@ void sweets_layout_dwindle_arrange(struct sweets_arrange_ctx *ctx) {
 				r.height -= h + gaps.inner;
 			}
 		}
-		sweets_arrange_apply_geometry(compositor, view, geo);
-		index++;
+		sweets_arrange_apply_slot(ctx, &slots->items[i], geo);
 	}
 }
