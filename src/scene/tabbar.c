@@ -1,6 +1,8 @@
 #include "scene/tabbar.h"
 
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
@@ -15,9 +17,6 @@
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
-// Every tab strip belongs to a group; all strips draw into one workspace-owned
-// tree, raised above window content
-
 static void clear_children(struct wlr_scene_tree *tree) {
 	struct wlr_scene_node *node, *tmp;
 	wl_list_for_each_safe (node, tmp, &tree->children, link) {
@@ -31,6 +30,8 @@ static void hide(struct sweets_workspace *workspace) {
 		wlr_scene_node_set_enabled(
 			&workspace->group_bars_tree->node, false);
 	}
+	// Force a rebuild next time the strips become visible
+	workspace->group_bars_drawn = false;
 }
 
 void sweets_tabbar_hide(struct sweets_workspace *workspace) {
@@ -43,6 +44,24 @@ void sweets_tabbar_destroy(struct sweets_workspace *workspace) {
 	if (workspace->group_bars_tree != NULL) {
 		wlr_scene_node_destroy(&workspace->group_bars_tree->node);
 		workspace->group_bars_tree = NULL;
+	}
+	workspace->group_bars_drawn = false;
+}
+
+// FNV-1a over raw bytes, folded into a running 64-bit hash
+static void hash_bytes(uint64_t *h, const void *data, size_t len) {
+	const unsigned char *p = (const unsigned char *)data;
+	for (size_t i = 0; i < len; i++) {
+		*h ^= p[i];
+		*h *= 1099511628211ULL;
+	}
+}
+
+static void hash_str(uint64_t *h, const char *s) {
+	size_t len = s != NULL ? strlen(s) : 0;
+	hash_bytes(h, &len, sizeof(len));
+	if (len != 0) {
+		hash_bytes(h, s, len);
 	}
 }
 
@@ -92,12 +111,58 @@ static void draw_group(struct sweets_workspace *workspace,
 	free((void *)members);
 }
 
+static uint64_t compute_signature(
+	struct sweets_workspace *workspace, double scale) {
+	const struct sweets_config *config =
+		workspace->output->compositor->config;
+	uint64_t h = 1469598103934665603ULL;
+	hash_bytes(&h, &scale, sizeof(scale));
+	hash_bytes(&h, &config->gap_inner, sizeof(config->gap_inner));
+	hash_bytes(&h, &config->tabbar_height, sizeof(config->tabbar_height));
+	hash_bytes(&h, &config->tabbar_gap, sizeof(config->tabbar_gap));
+	hash_str(&h, config->tabbar_font);
+	hash_bytes(
+		&h, config->tabbar_active_bg, sizeof(config->tabbar_active_bg));
+	hash_bytes(
+		&h, config->tabbar_active_fg, sizeof(config->tabbar_active_fg));
+	hash_bytes(&h, config->tabbar_inactive_bg,
+		sizeof(config->tabbar_inactive_bg));
+	hash_bytes(&h, config->tabbar_inactive_fg,
+		sizeof(config->tabbar_inactive_fg));
+	hash_bytes(
+		&h, config->tabbar_urgent_bg, sizeof(config->tabbar_urgent_bg));
+	hash_bytes(
+		&h, config->tabbar_urgent_fg, sizeof(config->tabbar_urgent_fg));
+
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		struct sweets_group *group = view->group;
+		if (group == NULL || view != sweets_group_first(group)) {
+			continue;
+		}
+		struct wlr_box bar;
+		bool ok = group_bar_box(workspace, group, &bar);
+		hash_bytes(&h, &ok, sizeof(ok));
+		hash_bytes(&h, &bar, sizeof(bar));
+		struct sweets_view *active = sweets_group_active(group);
+		struct sweets_view *m;
+		wl_list_for_each (m, &workspace->views, link) {
+			if (m->group != group) {
+				continue;
+			}
+			hash_str(&h, sweets_view_title(m));
+			unsigned char flags =
+				(m->urgent ? 1u : 0u) | (m == active ? 2u : 0u);
+			hash_bytes(&h, &flags, sizeof(flags));
+		}
+	}
+	return h;
+}
+
 void sweets_tabbar_update(struct sweets_workspace *workspace) {
 	if (workspace == NULL || workspace->output == NULL) {
 		return;
 	}
-	// Wait until geometry lands so a strip never paints on a stale slot;
-	// txn apply re-runs this once the relayout settles
 	if (sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
@@ -113,9 +178,14 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 			return;
 		}
 	}
-	clear_children(workspace->group_bars_tree);
 
 	double scale = workspace->output->wlr_output->scale;
+	uint64_t sig = compute_signature(workspace, scale);
+	if (workspace->group_bars_drawn && workspace->group_bars_sig == sig) {
+		return;
+	}
+
+	clear_children(workspace->group_bars_tree);
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		struct sweets_group *group = view->group;
@@ -127,6 +197,8 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 	// Strips sit above the tiled window content
 	wlr_scene_node_raise_to_top(&workspace->group_bars_tree->node);
 	wlr_scene_node_set_enabled(&workspace->group_bars_tree->node, true);
+	workspace->group_bars_sig = sig;
+	workspace->group_bars_drawn = true;
 }
 
 struct sweets_view *sweets_tabbar_view_at(

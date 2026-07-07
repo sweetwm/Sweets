@@ -2,6 +2,7 @@
 #define SWEETS_WORKSPACE_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <wayland-server-core.h>
 
 #include "layout/registry.h"
@@ -34,6 +35,8 @@ struct sweets_workspace {
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
 	struct wlr_scene_tree *group_bars_tree; // group tab strips, lazy
+	uint64_t group_bars_sig; // hash of last-drawn tab strips, skip redraw
+	bool group_bars_drawn;	 // strips currently built from group_bars_sig
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;
