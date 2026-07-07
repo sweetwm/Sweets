@@ -8,6 +8,7 @@
 #include "config/config.h"
 #include "input/input.h"
 #include "input/seat/grab.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/drop.h"
 #include "layout/resize/centered_master.h"
@@ -126,6 +127,7 @@ void sweets_grab_begin_move(
 
 	if (!view->floating) {
 		struct sweets_workspace *workspace = view->workspace;
+		sweets_group_drag_eject(view);
 		bool cover_vacated_slot = drag_needs_vacated_cover(view);
 		if (cover_vacated_slot) {
 			sweets_view_snapshot_vacated_slot(view, workspace);

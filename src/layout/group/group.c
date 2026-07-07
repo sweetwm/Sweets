@@ -33,6 +33,18 @@ void sweets_group_remove(struct sweets_view *view) {
 	}
 }
 
+void sweets_group_drag_eject(struct sweets_view *view) {
+	struct sweets_group *group = view->group;
+	if (group == NULL) {
+		return;
+	}
+	bool dissolve_remainder = !group->implicit && group->member_count == 2;
+	sweets_group_remove(view);
+	if (dissolve_remainder) {
+		sweets_group_dissolve(group);
+	}
+}
+
 bool sweets_group_workspace_has(struct sweets_workspace *workspace) {
 	if (workspace == NULL) {
 		return false;
