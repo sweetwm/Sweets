@@ -40,14 +40,12 @@ struct sweets_group *sweets_group_insertion_target(
 	struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace);
 
-// Move focus to the next (dir >= 0) or previous tab within the focused window's
-// group, wrapping; no-op unless the focused window is in a multi-member group
+void sweets_group_cycle(struct sweets_group *group, int dir);
+
 void sweets_group_cycle_tab(struct sweets_compositor *compositor, int dir);
 
-// Reorder the focused tab one step within its group (wrapping), no-op otherwise
 void sweets_group_move_tab(struct sweets_compositor *compositor, int dir);
 
-// Pull the focused window out of its group into its own tile, keeping focus
 void sweets_group_eject_focused(struct sweets_compositor *compositor);
 
 #endif

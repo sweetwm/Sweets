@@ -61,21 +61,30 @@ static int step_index(int i, int dir, int n) {
 	return ((i + step) % n + n) % n;
 }
 
-void sweets_group_cycle_tab(struct sweets_compositor *compositor, int dir) {
-	struct sweets_view *focus = focused_group_member(compositor);
-	if (focus == NULL) {
+void sweets_group_cycle(struct sweets_group *group, int dir) {
+	if (group == NULL || group->member_count < 2) {
 		return;
 	}
-	int count = 0;
-	int i = -1;
-	struct sweets_view **members = group_members(focus, &count, &i);
+	struct sweets_view **members = (struct sweets_view **)calloc(
+		group->member_count, sizeof(*members));
 	if (members == NULL) {
 		return;
 	}
+	int count = collect(group, members, (int)group->member_count);
+	// Step from the currently visible (active) tab, so cursor scroll works
+	// even when keyboard focus is elsewhere
+	int i = index_of(members, count, sweets_group_active(group));
 	if (i >= 0 && count > 0) {
 		sweets_view_focus(members[step_index(i, dir, count)]);
 	}
 	free((void *)members);
+}
+
+void sweets_group_cycle_tab(struct sweets_compositor *compositor, int dir) {
+	struct sweets_view *focus = focused_group_member(compositor);
+	if (focus != NULL) {
+		sweets_group_cycle(focus->group, dir);
+	}
 }
 
 void sweets_group_move_tab(struct sweets_compositor *compositor, int dir) {

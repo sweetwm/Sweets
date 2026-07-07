@@ -19,6 +19,7 @@
 #include "input/input.h"
 #include "input/protocols/pointer_constraints.h"
 #include "input/seat/grab.h"
+#include "layout/group/group.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "scene/tabbar.h"
@@ -334,15 +335,15 @@ static void cursor_handle_axis(struct wl_listener *listener, void *data) {
 	show_cursor(seat);
 	sweets_output_activate_at_cursor(seat->compositor);
 
-	if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL &&
+	struct sweets_view *tab =
 		event->delta_discrete != 0 &&
-		tabbar_view_at_cursor(seat) != NULL) {
-		int dir = event->delta_discrete > 0 ? +1 : -1;
-		struct sweets_view *tab =
-			sweets_view_cycle_focus(seat->compositor, dir);
-		if (tab != NULL) {
-			sweets_view_focus(tab);
-		}
+				event->orientation ==
+					WL_POINTER_AXIS_VERTICAL_SCROLL
+			? tabbar_view_at_cursor(seat)
+			: NULL;
+	if (tab != NULL && tab->group != NULL) {
+		sweets_group_cycle(
+			tab->group, event->delta_discrete > 0 ? +1 : -1);
 		return;
 	}
 
