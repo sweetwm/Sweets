@@ -83,7 +83,7 @@ static struct sweets_view *tab_order_neighbor(
 
 static struct sweets_view *relocate_group(struct sweets_compositor *compositor,
 	struct sweets_group *group, struct sweets_workspace *target,
-	struct sweets_view *focus) {
+	struct sweets_view *focus, int dx, int dy) {
 	size_t count = group->member_count;
 	struct sweets_view **members =
 		(struct sweets_view **)calloc(count, sizeof(*members));
@@ -109,10 +109,13 @@ static struct sweets_view *relocate_group(struct sweets_compositor *compositor,
 	}
 	moved->workspace = target;
 
+	struct wl_list *at =
+		(dx > 0 || dy > 0) ? &target->views : target->views.prev;
 	for (size_t i = 0; i < n; i++) {
 		struct sweets_view *m = members[i];
 		wl_list_remove(&m->link);
-		wl_list_insert(target->views.prev, &m->link);
+		wl_list_insert(at, &m->link);
+		at = &m->link;
 		m->workspace = target;
 		sweets_foreign_toplevel_update_outputs(m);
 		sweets_foreign_toplevel_update_state(m);
@@ -143,7 +146,7 @@ static struct sweets_view *move_group_cross_monitor(
 	sweets_layout_defer_departure(focus, focus->workspace);
 
 	struct sweets_view *keep =
-		relocate_group(compositor, group, target, focus);
+		relocate_group(compositor, group, target, focus, dx, dy);
 	if (keep == NULL) {
 		return NULL;
 	}
@@ -154,6 +157,14 @@ static struct sweets_view *move_group_cross_monitor(
 	sweets_layout_arrange(compositor);
 	sweets_view_focus(keep_focus != NULL ? keep_focus : focus);
 	return focus;
+}
+
+static struct sweets_view *slot_anchor(struct sweets_view *view) {
+	if (view->group != NULL && !view->group->implicit) {
+		struct sweets_view *first = sweets_group_first(view->group);
+		return first != NULL ? first : view;
+	}
+	return view;
 }
 
 struct sweets_view *sweets_view_move_direction(
@@ -181,7 +192,10 @@ struct sweets_view *sweets_view_move_direction(
 					compositor, ws, view, dx > 0 || dy > 0)
 			      : sweets_directional_neighbor(ws, view, dx, dy);
 	if (neighbor != NULL) {
-		sweets_list_swap(&view->link, &neighbor->link);
+		// Swap the slots (not the raw views) so a whole group moves as
+		// one
+		sweets_list_swap(
+			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
 		// The layout transaction reveals the swap in one frame
 		sweets_layout_arrange(compositor);
 		return view;
