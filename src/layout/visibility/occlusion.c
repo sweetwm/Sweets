@@ -71,6 +71,11 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
+	if (cover == NULL && sweets_group_workspace_has(workspace) &&
+		sweets_layout_relayout_inflight(workspace)) {
+		return;
+	}
+
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized || view->close_requested ||
 			!view->revealed) {

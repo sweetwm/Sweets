@@ -6,6 +6,8 @@
 
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
+#include "input/input.h"
+#include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
 #include "scene/border.h"
@@ -41,7 +43,8 @@ static bool cover_vacating(struct sweets_view *view) {
 }
 
 static bool stays_occluded(struct sweets_view *view) {
-	return view->group != NULL;
+	struct sweets_seat *seat = view->compositor->seat;
+	return seat != NULL && seat->grab.mode == SWEETS_GRAB_RESIZE;
 }
 
 static bool settled_in_slot(struct sweets_view *view) {

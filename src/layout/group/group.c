@@ -33,6 +33,19 @@ void sweets_group_remove(struct sweets_view *view) {
 	}
 }
 
+bool sweets_group_workspace_has(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->group != NULL) {
+			return true;
+		}
+	}
+	return false;
+}
+
 struct sweets_view *sweets_group_active(struct sweets_group *group) {
 	if (group == NULL || group->workspace == NULL) {
 		return NULL;

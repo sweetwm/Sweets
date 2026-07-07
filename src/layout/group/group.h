@@ -32,6 +32,9 @@ void sweets_group_add(struct sweets_group *group, struct sweets_view *view);
 
 void sweets_group_remove(struct sweets_view *view);
 
+// True if any view on the workspace belongs to a group (a shared tab slot)
+bool sweets_group_workspace_has(struct sweets_workspace *workspace);
+
 struct sweets_view *sweets_group_active(struct sweets_group *group);
 
 struct sweets_view *sweets_group_first(struct sweets_group *group);

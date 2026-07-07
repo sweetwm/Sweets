@@ -59,16 +59,6 @@ static int collect(
 	return n;
 }
 
-static bool workspace_has_group(struct sweets_workspace *workspace) {
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->group != NULL) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static bool group_bar_box(struct sweets_workspace *workspace,
 	struct sweets_group *group, struct wlr_box *out) {
 	const struct sweets_config *config =
@@ -112,7 +102,7 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 		return;
 	}
 	if (!sweets_workspace_is_visible(workspace) ||
-		!workspace_has_group(workspace)) {
+		!sweets_group_workspace_has(workspace)) {
 		hide(workspace);
 		return;
 	}
