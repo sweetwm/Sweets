@@ -11,14 +11,12 @@
 #include "layout/arrange/internal.h"
 #include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
-#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
 #include "layout/tiles/centered_master.h"
 #include "layout/tiles/columns.h"
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
-#include "layout/tiles/monocle.h"
 #include "layout/tiles/tile.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -166,8 +164,6 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 sweets_layout_arrange_fn sweets_layout_get_arrange(
 	enum sweets_layout_kind kind) {
 	switch (kind) {
-	case SWEETS_LAYOUT_MONOCLE:
-		return sweets_layout_monocle_arrange;
 	case SWEETS_LAYOUT_DWINDLE:
 		return sweets_layout_dwindle_arrange;
 	case SWEETS_LAYOUT_CENTERED_MASTER:
@@ -277,10 +273,6 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 		return;
 	}
 	arrange_special_views(compositor, output, workspace);
-
-	// Monocle is a whole-workspace tabbed group; keep it in sync before
-	// projecting slots
-	sweets_group_sync_workspace(compositor, workspace);
 
 	// Tile inside the area left by exclusive layer surfaces
 	struct wlr_box area = output->usable_area;

@@ -34,7 +34,8 @@ void sweets_layout_defer_departure(
 		view->mode != SWEETS_VIEW_NORMAL) {
 		return;
 	}
-	if (source->layout != SWEETS_LAYOUT_MONOCLE) {
+	// Hold the source's frame only when it has a shared tab slot to re-tab
+	if (!sweets_group_workspace_has(source)) {
 		return;
 	}
 	view->depart_ws = source;

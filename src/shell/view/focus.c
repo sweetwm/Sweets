@@ -98,9 +98,8 @@ void sweets_view_focus(struct sweets_view *view) {
 	sweets_ime_set_focus(compositor->seat, surface);
 
 	if (view->workspace != NULL && !mid_close) {
-		enum sweets_layout_kind layout = view->workspace->layout;
-		// A tabbed group reveals its focused member, like monocle
-		if (layout == SWEETS_LAYOUT_MONOCLE || view->group != NULL) {
+		// A tabbed group reveals its focused member on focus
+		if (view->group != NULL) {
 			sweets_layout_apply_occlusion(view->workspace);
 		}
 		// Follow the focused tab with the active-tab highlight

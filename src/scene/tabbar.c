@@ -15,8 +15,8 @@
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
-// Every tab strip is a group strip now (monocle is a whole-workspace group);
-// all strips draw into one workspace-owned tree, raised above window content
+// Every tab strip belongs to a group; all strips draw into one workspace-owned
+// tree, raised above window content
 
 static void clear_children(struct wlr_scene_tree *tree) {
 	struct wlr_scene_node *node, *tmp;

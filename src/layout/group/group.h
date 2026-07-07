@@ -13,20 +13,12 @@ struct sweets_group {
 	struct sweets_workspace *workspace;
 	size_t member_count;
 	struct wlr_box slot; // last arranged slot box; drives the tab strip
-	bool implicit;	     // compositor-managed (the monocle whole-workspace
-		       // group), not user-created; user actions leave it be
 };
 
 void sweets_group_toggle_focused(struct sweets_compositor *compositor);
 
 // Drop every member out of a group (frees it once empty)
 void sweets_group_dissolve(struct sweets_group *group);
-
-// Keep the implicit monocle group in sync: on a monocle workspace every tiled
-// view joins one implicit group; on any other layout the implicit group is
-// dissolved. User-created groups are untouched
-void sweets_group_sync_workspace(struct sweets_compositor *compositor,
-	struct sweets_workspace *workspace);
 
 void sweets_group_add(struct sweets_group *group, struct sweets_view *view);
 

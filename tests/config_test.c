@@ -80,7 +80,7 @@ static void test_separate_config_sections(void) {
 		"explicit_sync = false })\n"
 		"sweets.special({ dim = '#01020380' })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
-		"reorder_ratio = 0.6, default = 'monocle' })\n"
+		"reorder_ratio = 0.6, default = 'dwindle' })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
@@ -119,7 +119,7 @@ static void test_separate_config_sections(void) {
 	assert(config->master_percent == 60);
 	assert(close_enough(config->reorder_ratio, 0.6f));
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
-	assert(config->default_layout == SWEETS_LAYOUT_MONOCLE);
+	assert(config->default_layout == SWEETS_LAYOUT_DWINDLE);
 	assert(config->border_width == 4);
 	assert(close_enough(config->border_focused[0], 0x11 / 255.0f));
 	assert(close_enough(config->border_focused[1], 0x22 / 255.0f));
@@ -240,7 +240,7 @@ static void test_switch_bindings(void) {
 static void test_layout_cycle(void) {
 	struct sweets_config *config = load_source(
 		"sweets.layout({ default = 'dwindle', "
-		"cycle = { 'tile', 'dwindle', 'monocle' } })\n"
+		"cycle = { 'tile', 'dwindle', 'grid' } })\n"
 		"sweets.bind('MOD+w', 'cycle_layout')\n"
 		"sweets.bind('MOD+Shift+w', 'cycle_layout', 'prev')\n");
 	assert(config != NULL);
@@ -249,7 +249,7 @@ static void test_layout_cycle(void) {
 	assert(config->layout_cycle_len == 3);
 	assert(config->layout_cycle[0] == SWEETS_LAYOUT_TILE);
 	assert(config->layout_cycle[1] == SWEETS_LAYOUT_DWINDLE);
-	assert(config->layout_cycle[2] == SWEETS_LAYOUT_MONOCLE);
+	assert(config->layout_cycle[2] == SWEETS_LAYOUT_GRID);
 
 	// Default cycle_layout stores +1, the 'prev' variant stores -1
 	bool saw_forward = false;

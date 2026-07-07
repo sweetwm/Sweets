@@ -5,7 +5,6 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/seat/grab.h"
-#include "layout/arrange/internal.h"
 #include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
@@ -54,31 +53,6 @@ static struct sweets_view *move_cross_monitor(
 		sweets_view_focus(keep_focus);
 	}
 	return view;
-}
-
-static struct sweets_view *tab_order_neighbor(
-	struct sweets_compositor *compositor, struct sweets_workspace *ws,
-	struct sweets_view *view, bool forward) {
-	struct sweets_view *prev = NULL;
-	bool seen = false;
-	struct sweets_view *iter;
-	wl_list_for_each (iter, &ws->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, iter)) {
-			continue;
-		}
-		if (iter == view) {
-			if (!forward) {
-				return prev;
-			}
-			seen = true;
-			continue;
-		}
-		if (seen) {
-			return iter;
-		}
-		prev = iter;
-	}
-	return NULL;
 }
 
 static struct sweets_view *relocate_group(struct sweets_compositor *compositor,
@@ -160,7 +134,7 @@ static struct sweets_view *move_group_cross_monitor(
 }
 
 static struct sweets_view *slot_anchor(struct sweets_view *view) {
-	if (view->group != NULL && !view->group->implicit) {
+	if (view->group != NULL) {
 		struct sweets_view *first = sweets_group_first(view->group);
 		return first != NULL ? first : view;
 	}
@@ -185,12 +159,8 @@ struct sweets_view *sweets_view_move_direction(
 		return NULL;
 	}
 
-	// In monocle (a whole-workspace group) move reorders the tab strip
-	bool monocle_group = view->group != NULL && view->group->implicit;
 	struct sweets_view *neighbor =
-		monocle_group ? tab_order_neighbor(
-					compositor, ws, view, dx > 0 || dy > 0)
-			      : sweets_directional_neighbor(ws, view, dx, dy);
+		sweets_directional_neighbor(ws, view, dx, dy);
 	if (neighbor != NULL) {
 		// Swap the slots (not the raw views) so a whole group moves as
 		// one
@@ -204,9 +174,9 @@ struct sweets_view *sweets_view_move_direction(
 		if (view->workspace->special) {
 			return NULL;
 		}
-		// A user group crosses as a unit
+		// A group crosses as a unit
 		struct sweets_group *group = view->group;
-		if (group != NULL && !group->implicit) {
+		if (group != NULL) {
 			return move_group_cross_monitor(
 				compositor, group, view, output, dx, dy);
 		}
@@ -221,7 +191,7 @@ struct sweets_view *sweets_view_eject_move_direction(
 	if (view == NULL || view->workspace == NULL) {
 		return NULL;
 	}
-	if (view->group != NULL && !view->group->implicit) {
+	if (view->group != NULL) {
 		sweets_group_drag_eject(view);
 	}
 	return sweets_view_move_direction(compositor, dx, dy);

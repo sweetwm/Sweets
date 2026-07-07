@@ -4,9 +4,7 @@
 #include <wayland-server-core.h>
 
 #include "compositor/compositor.h"
-#include "layout/arrange/internal.h"
 #include "layout/layout.h"
-#include "layout/registry.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -38,7 +36,7 @@ void sweets_group_drag_eject(struct sweets_view *view) {
 	if (group == NULL) {
 		return;
 	}
-	bool dissolve_remainder = !group->implicit && group->member_count == 2;
+	bool dissolve_remainder = group->member_count == 2;
 	sweets_group_remove(view);
 	if (dissolve_remainder) {
 		sweets_group_dissolve(group);
@@ -114,8 +112,7 @@ void sweets_group_dissolve(struct sweets_group *group) {
 
 void sweets_group_toggle_focused(struct sweets_compositor *compositor) {
 	struct sweets_view *view = groupable_focus(compositor);
-	// The monocle group is compositor-owned; leave it to the layout
-	if (view == NULL || (view->group != NULL && view->group->implicit)) {
+	if (view == NULL) {
 		return;
 	}
 	if (view->group != NULL) {
@@ -143,44 +140,4 @@ struct sweets_group *sweets_group_insertion_target(
 		return NULL;
 	}
 	return focus->group;
-}
-
-static struct sweets_group *find_implicit(struct sweets_workspace *workspace) {
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->group != NULL && view->group->implicit) {
-			return view->group;
-		}
-	}
-	return NULL;
-}
-
-void sweets_group_sync_workspace(struct sweets_compositor *compositor,
-	struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
-		return;
-	}
-	struct sweets_group *implicit = find_implicit(workspace);
-	if (workspace->layout != SWEETS_LAYOUT_MONOCLE) {
-		sweets_group_dissolve(implicit);
-		return;
-	}
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		if (view->group != NULL && view->group->implicit) {
-			continue;
-		}
-		if (implicit == NULL) {
-			implicit = calloc(1, sizeof(*implicit));
-			if (implicit == NULL) {
-				return;
-			}
-			implicit->workspace = workspace;
-			implicit->implicit = true;
-		}
-		sweets_group_add(implicit, view);
-	}
 }

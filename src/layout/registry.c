@@ -12,7 +12,6 @@ struct layout_name {
 
 static const struct layout_name layout_names[] = {
 	{SWEETS_LAYOUT_TILE, "tile"},
-	{SWEETS_LAYOUT_MONOCLE, "monocle"},
 	{SWEETS_LAYOUT_DWINDLE, "dwindle"},
 	{SWEETS_LAYOUT_CENTERED_MASTER, "centered"},
 	{SWEETS_LAYOUT_GRID, "grid"},
