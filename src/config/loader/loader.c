@@ -108,7 +108,9 @@ static int l_bind(lua_State *lua) {
 				luaL_checkstring(lua, 3));
 		}
 		binding.arg = (int)kind;
-	} else if (action == SWEETS_ACTION_LAYOUT_CYCLE) {
+	} else if (action == SWEETS_ACTION_LAYOUT_CYCLE ||
+		   action == SWEETS_ACTION_TAB_CYCLE ||
+		   action == SWEETS_ACTION_TAB_MOVE) {
 		binding.arg = 1; // forward by default
 		if (!lua_isnoneornil(lua, 3)) {
 			const char *dir = luaL_checkstring(lua, 3);
@@ -120,8 +122,9 @@ static int l_bind(lua_State *lua) {
 				   strcasecmp(dir, "forward") != 0) {
 				pending_binding_finish(&binding);
 				return luaL_error(lua,
-					"cycle_layout direction must be "
-					"\"next\" or \"prev\"");
+					"%s direction must be \"next\" or "
+					"\"prev\"",
+					action_name);
 			}
 		}
 	} else if (action == SWEETS_ACTION_MASTER_POSITION_SET) {

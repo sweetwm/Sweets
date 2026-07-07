@@ -161,6 +161,18 @@ enum sweets_action sweets_action_from_name(const char *name) {
 	if (strcasecmp(name, "move_down") == 0) {
 		return SWEETS_ACTION_MOVE_DOWN;
 	}
+	if (strcasecmp(name, "move_eject_left") == 0) {
+		return SWEETS_ACTION_MOVE_EJECT_LEFT;
+	}
+	if (strcasecmp(name, "move_eject_right") == 0) {
+		return SWEETS_ACTION_MOVE_EJECT_RIGHT;
+	}
+	if (strcasecmp(name, "move_eject_up") == 0) {
+		return SWEETS_ACTION_MOVE_EJECT_UP;
+	}
+	if (strcasecmp(name, "move_eject_down") == 0) {
+		return SWEETS_ACTION_MOVE_EJECT_DOWN;
+	}
 	if (strcasecmp(name, "toggle_floating") == 0) {
 		return SWEETS_ACTION_TOGGLE_FLOATING;
 	}
@@ -221,8 +233,19 @@ enum sweets_action sweets_action_from_name(const char *name) {
 		strcasecmp(name, "balance") == 0) {
 		return SWEETS_ACTION_GRID_BALANCE;
 	}
-	if (strcasecmp(name, "toggle_tabs") == 0) {
-		return SWEETS_ACTION_TOGGLE_TABS;
+	if (strcasecmp(name, "group") == 0 ||
+		strcasecmp(name, "toggle_group") == 0) {
+		return SWEETS_ACTION_GROUP_TOGGLE;
+	}
+	if (strcasecmp(name, "cycle_tab") == 0) {
+		return SWEETS_ACTION_TAB_CYCLE;
+	}
+	if (strcasecmp(name, "move_tab") == 0) {
+		return SWEETS_ACTION_TAB_MOVE;
+	}
+	if (strcasecmp(name, "eject") == 0 ||
+		strcasecmp(name, "tab_eject") == 0) {
+		return SWEETS_ACTION_TAB_EJECT;
 	}
 	return SWEETS_ACTION_NONE;
 }

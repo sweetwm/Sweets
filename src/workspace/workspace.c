@@ -9,6 +9,7 @@
 #include "input/input.h"
 #include "input/protocols/ime.h"
 #include "input/seat/grab.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "output/output.h"
 #include "scene/tabbar.h"
@@ -123,8 +124,6 @@ void sweets_workspace_init(struct sweets_output *output) {
 		}
 		output->workspaces[i].layout =
 			output->compositor->config->default_layout;
-		output->workspaces[i].tabbed =
-			output->compositor->config->default_tabs;
 		output->workspaces[i].master_position =
 			output->compositor->config->default_master_position;
 		output->workspaces[i].normal_tree = NULL;
@@ -187,11 +186,6 @@ bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
 		return workspace->visible;
 	}
 	return workspace->index == workspace->output->active_workspace;
-}
-
-bool sweets_workspace_tabs_active(const struct sweets_workspace *workspace) {
-	return workspace != NULL && workspace->tabbed &&
-	       workspace->layout == SWEETS_LAYOUT_MONOCLE;
 }
 
 double sweets_workspace_master_percent(
@@ -536,8 +530,15 @@ void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
 	sweets_workspace_reparent_view(view);
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
-	// New windows either become master or append to the stack
-	if (compositor->config->new_window == SWEETS_NEW_WINDOW_STACK) {
+	// A focused group absorbs the new window as a tab next to its members;
+	// otherwise it becomes master or appends to the stack
+	struct sweets_group *group =
+		sweets_group_insertion_target(compositor, workspace);
+	if (group != NULL) {
+		struct sweets_view *anchor = sweets_view_focused(compositor);
+		wl_list_insert(&anchor->link, &view->link);
+		sweets_group_add(group, view);
+	} else if (compositor->config->new_window == SWEETS_NEW_WINDOW_STACK) {
 		wl_list_insert(workspace->views.prev, &view->link);
 	} else {
 		wl_list_insert(&workspace->views, &view->link);

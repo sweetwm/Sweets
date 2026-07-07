@@ -9,15 +9,14 @@
 #include "input/seat/grab.h"
 #include "ipc/event.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
 #include "layout/tiles/centered_master.h"
 #include "layout/tiles/columns.h"
-#include "layout/tiles/deck.h"
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
-#include "layout/tiles/monocle.h"
 #include "layout/tiles/tile.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -165,8 +164,6 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 sweets_layout_arrange_fn sweets_layout_get_arrange(
 	enum sweets_layout_kind kind) {
 	switch (kind) {
-	case SWEETS_LAYOUT_MONOCLE:
-		return sweets_layout_monocle_arrange;
 	case SWEETS_LAYOUT_DWINDLE:
 		return sweets_layout_dwindle_arrange;
 	case SWEETS_LAYOUT_CENTERED_MASTER:
@@ -175,8 +172,6 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 		return sweets_layout_grid_arrange;
 	case SWEETS_LAYOUT_COLUMNS:
 		return sweets_layout_columns_arrange;
-	case SWEETS_LAYOUT_DECK:
-		return sweets_layout_deck_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}
@@ -200,17 +195,6 @@ void sweets_layout_set_kind(
 		return;
 	}
 	ws->layout = kind;
-	sweets_layout_arrange(compositor);
-	sweets_ipc_emit_layout(compositor, ws);
-}
-
-void sweets_layout_toggle_tabs(struct sweets_compositor *compositor) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
-	// Tabs are a monocle display mode; no-op on every other layout
-	if (ws == NULL || ws->layout != SWEETS_LAYOUT_MONOCLE) {
-		return;
-	}
-	ws->tabbed = !ws->tabbed;
 	sweets_layout_arrange(compositor);
 	sweets_ipc_emit_layout(compositor, ws);
 }
@@ -293,13 +277,17 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 	// Tile inside the area left by exclusive layer surfaces
 	struct wlr_box area = output->usable_area;
 	if (area.width > 0 && area.height > 0) {
+		struct sweets_slot_list slots;
+		sweets_slot_list_build(&slots, compositor, workspace);
 		struct sweets_arrange_ctx ctx = {
 			.compositor = compositor,
 			.output = output,
 			.workspace = workspace,
 			.area = area,
+			.slots = &slots,
 		};
 		sweets_layout_get_arrange(workspace->layout)(&ctx);
+		sweets_slot_list_finish(&slots);
 	}
 
 	sweets_layout_apply_occlusion(workspace);

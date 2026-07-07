@@ -77,7 +77,7 @@ int main(int argc, char *argv[]) {
 			"inputs | input ELAN | input ELAN accel_speed -0.25 | "
 			"views | workspace 2 | "
 			"action toggle_floating | action workspace 3 | "
-			"action layout monocle | action spawn foot | "
+			"action layout grid | action spawn foot | "
 			"subscribe focus view workspace layout\n"
 			"  -j/--json makes read queries emit JSON on stdout\n"
 			"  run '%s help' for the full command list\n",

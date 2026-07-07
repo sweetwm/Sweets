@@ -1,28 +1,21 @@
 #include "scene/tabbar.h"
 
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "layout/arrange/internal.h"
-#include "layout/geometry/gaps.h"
 #include "layout/geometry/tabbed.h"
+#include "layout/group/group.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
-#include "scene/text/text_buffer.h"
+#include "scene/tab_strip.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
-
-#define TABBAR_TEXT_PAD 8
-
-static bool tabbar_bar_box(const struct sweets_config *config,
-	struct wlr_box area, struct wlr_box *out) {
-	struct sweets_resolved_gaps gaps = sweets_gaps_resolve(config, 1);
-	return sweets_tabbed_bar_box(
-		area, gaps.outer, gaps.inner, config->tabbar_height, out);
-}
 
 static void clear_children(struct wlr_scene_tree *tree) {
 	struct wlr_scene_node *node, *tmp;
@@ -32,11 +25,13 @@ static void clear_children(struct wlr_scene_tree *tree) {
 }
 
 static void hide(struct sweets_workspace *workspace) {
-	if (workspace->tabbar_tree != NULL) {
-		clear_children(workspace->tabbar_tree);
+	if (workspace->group_bars_tree != NULL) {
+		clear_children(workspace->group_bars_tree);
 		wlr_scene_node_set_enabled(
-			&workspace->tabbar_tree->node, false);
+			&workspace->group_bars_tree->node, false);
 	}
+	// Force a rebuild next time the strips become visible
+	workspace->group_bars_drawn = false;
 }
 
 void sweets_tabbar_hide(struct sweets_workspace *workspace) {
@@ -46,170 +41,201 @@ void sweets_tabbar_hide(struct sweets_workspace *workspace) {
 }
 
 void sweets_tabbar_destroy(struct sweets_workspace *workspace) {
-	if (workspace->tabbar_tree != NULL) {
-		wlr_scene_node_destroy(&workspace->tabbar_tree->node);
-		workspace->tabbar_tree = NULL;
+	if (workspace->group_bars_tree != NULL) {
+		wlr_scene_node_destroy(&workspace->group_bars_tree->node);
+		workspace->group_bars_tree = NULL;
+	}
+	workspace->group_bars_drawn = false;
+}
+
+// FNV-1a over raw bytes, folded into a running 64-bit hash
+static void hash_bytes(uint64_t *h, const void *data, size_t len) {
+	const unsigned char *p = (const unsigned char *)data;
+	for (size_t i = 0; i < len; i++) {
+		*h ^= p[i];
+		*h *= 1099511628211ULL;
 	}
 }
 
-// Which tab is drawn as active: the tiled view most recently focused
-static struct sweets_view *active_tab(
-	struct sweets_compositor *compositor, struct sweets_workspace *ws) {
-	struct sweets_view *best = NULL;
+static void hash_str(uint64_t *h, const char *s) {
+	size_t len = s != NULL ? strlen(s) : 0;
+	hash_bytes(h, &len, sizeof(len));
+	if (len != 0) {
+		hash_bytes(h, s, len);
+	}
+}
+
+// Fill `out` with a group's members in tab order; returns the count written
+static int collect(
+	struct sweets_group *group, struct sweets_view **out, int cap) {
+	int n = 0;
 	struct sweets_view *view;
-	wl_list_for_each (view, &ws->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
+	wl_list_for_each (view, &group->workspace->views, link) {
+		if (view->group == group && n < cap) {
+			out[n++] = view;
+		}
+	}
+	return n;
+}
+
+static bool group_bar_box(struct sweets_workspace *workspace,
+	struct sweets_group *group, struct wlr_box *out) {
+	const struct sweets_config *config =
+		workspace->output->compositor->config;
+	return sweets_tabbed_bar_box(
+		group->slot, 0, config->gap_inner, config->tabbar_height, out);
+}
+
+static void draw_group(struct sweets_workspace *workspace,
+	struct sweets_group *group, double scale) {
+	struct wlr_box bar;
+	if (!group_bar_box(workspace, group, &bar) ||
+		group->member_count == 0) {
+		return;
+	}
+	struct sweets_view **members = (struct sweets_view **)calloc(
+		group->member_count, sizeof(*members));
+	if (members == NULL) {
+		return;
+	}
+	int count = collect(group, members, (int)group->member_count);
+	struct wlr_scene_tree *bar_tree =
+		wlr_scene_tree_create(workspace->group_bars_tree);
+	if (bar_tree != NULL) {
+		wlr_scene_node_set_position(&bar_tree->node, bar.x, bar.y);
+		const struct sweets_config *config =
+			workspace->output->compositor->config;
+		sweets_tab_strip_draw(bar_tree, bar, members, count,
+			sweets_group_active(group), config, scale);
+	}
+	free((void *)members);
+}
+
+static uint64_t compute_signature(
+	struct sweets_workspace *workspace, double scale) {
+	const struct sweets_config *config =
+		workspace->output->compositor->config;
+	uint64_t h = 1469598103934665603ULL;
+	hash_bytes(&h, &scale, sizeof(scale));
+	hash_bytes(&h, &config->gap_inner, sizeof(config->gap_inner));
+	hash_bytes(&h, &config->tabbar_height, sizeof(config->tabbar_height));
+	hash_bytes(&h, &config->tabbar_gap, sizeof(config->tabbar_gap));
+	hash_str(&h, config->tabbar_font);
+	hash_bytes(
+		&h, config->tabbar_active_bg, sizeof(config->tabbar_active_bg));
+	hash_bytes(
+		&h, config->tabbar_active_fg, sizeof(config->tabbar_active_fg));
+	hash_bytes(&h, config->tabbar_inactive_bg,
+		sizeof(config->tabbar_inactive_bg));
+	hash_bytes(&h, config->tabbar_inactive_fg,
+		sizeof(config->tabbar_inactive_fg));
+	hash_bytes(
+		&h, config->tabbar_urgent_bg, sizeof(config->tabbar_urgent_bg));
+	hash_bytes(
+		&h, config->tabbar_urgent_fg, sizeof(config->tabbar_urgent_fg));
+
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		struct sweets_group *group = view->group;
+		if (group == NULL || view != sweets_group_first(group)) {
 			continue;
 		}
-		if (best == NULL || view->focus_stamp > best->focus_stamp) {
-			best = view;
+		struct wlr_box bar;
+		bool ok = group_bar_box(workspace, group, &bar);
+		hash_bytes(&h, &ok, sizeof(ok));
+		hash_bytes(&h, &bar, sizeof(bar));
+		struct sweets_view *active = sweets_group_active(group);
+		struct sweets_view *m;
+		wl_list_for_each (m, &workspace->views, link) {
+			if (m->group != group) {
+				continue;
+			}
+			hash_str(&h, sweets_view_title(m));
+			unsigned char flags =
+				(m->urgent ? 1u : 0u) | (m == active ? 2u : 0u);
+			hash_bytes(&h, &flags, sizeof(flags));
 		}
 	}
-	return best;
-}
-
-static int count_tabs(
-	struct sweets_compositor *compositor, struct sweets_workspace *ws) {
-	int count = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, &ws->views, link) {
-		if (!sweets_arrange_view_skips_tiling(compositor, view)) {
-			count++;
-		}
-	}
-	return count;
-}
-
-static void draw_tab(struct sweets_workspace *ws, struct sweets_view *view,
-	bool is_active, int x, int seg_w, int height, double scale) {
-	const struct sweets_config *config = ws->output->compositor->config;
-	// Active wins over urgent (focusing clears urgency), urgent over
-	// inactive
-	const float *bg = config->tabbar_inactive_bg;
-	const float *fg = config->tabbar_inactive_fg;
-	if (is_active) {
-		bg = config->tabbar_active_bg;
-		fg = config->tabbar_active_fg;
-	} else if (view->urgent) {
-		bg = config->tabbar_urgent_bg;
-		fg = config->tabbar_urgent_fg;
-	}
-
-	struct wlr_scene_rect *rect =
-		wlr_scene_rect_create(ws->tabbar_tree, seg_w, height, bg);
-	if (rect != NULL) {
-		wlr_scene_node_set_position(&rect->node, x, 0);
-	}
-	const char *title = sweets_view_title(view);
-	struct wlr_scene_buffer *text = sweets_text_buffer_create(
-		ws->tabbar_tree, title != NULL ? title : "",
-		config->tabbar_font, seg_w, height, TABBAR_TEXT_PAD, scale, fg);
-	if (text != NULL) {
-		wlr_scene_node_set_position(&text->node, x, 0);
-	}
+	return h;
 }
 
 void sweets_tabbar_update(struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
+	if (workspace == NULL || workspace->output == NULL) {
 		return;
 	}
 	if (sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
-	if (workspace->output == NULL ||
-		!sweets_workspace_tabs_active(workspace) ||
-		!sweets_workspace_is_visible(workspace)) {
+	if (!sweets_workspace_is_visible(workspace) ||
+		!sweets_group_workspace_has(workspace)) {
 		hide(workspace);
 		return;
 	}
-
-	struct sweets_compositor *compositor = workspace->output->compositor;
-	int count = count_tabs(compositor, workspace);
-	const struct sweets_config *config = compositor->config;
-	struct wlr_box bar;
-	if (count == 0 ||
-		!tabbar_bar_box(config, workspace->output->usable_area, &bar)) {
-		hide(workspace);
-		return;
-	}
-
-	if (workspace->tabbar_tree == NULL) {
-		workspace->tabbar_tree = wlr_scene_tree_create(
+	if (workspace->group_bars_tree == NULL) {
+		workspace->group_bars_tree = wlr_scene_tree_create(
 			sweets_workspace_normal_tree(workspace));
-		if (workspace->tabbar_tree == NULL) {
+		if (workspace->group_bars_tree == NULL) {
 			return;
 		}
 	}
-	clear_children(workspace->tabbar_tree);
-	wlr_scene_node_set_position(
-		&workspace->tabbar_tree->node, bar.x, bar.y);
 
-	struct sweets_view *active = active_tab(compositor, workspace);
 	double scale = workspace->output->wlr_output->scale;
-	int gap = sweets_tabbed_effective_gap(
-		bar.width, count, config->tabbar_gap);
-	int seg_w = (bar.width - (count - 1) * gap) / count;
-	// Each tab advances by its width plus the trailing gap
-	int stride = seg_w + gap;
+	uint64_t sig = compute_signature(workspace, scale);
+	if (workspace->group_bars_drawn && workspace->group_bars_sig == sig) {
+		return;
+	}
 
-	int index = 0;
-	int x = 0;
+	clear_children(workspace->group_bars_tree);
 	struct sweets_view *view;
-	// NOLINTBEGIN(clang-analyzer-core.NullDereference) wl_list_for_each FP
 	wl_list_for_each (view, &workspace->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
+		struct sweets_group *group = view->group;
+		// Draw each group once, at its first member
+		if (group != NULL && view == sweets_group_first(group)) {
+			draw_group(workspace, group, scale);
 		}
-		// Last tab absorbs the rounding remainder to the bar's edge
-		int w = index == count - 1 ? bar.width - x : seg_w;
-		draw_tab(workspace, view, view == active, x, w, bar.height,
-			scale);
-		x += stride;
-		index++;
 	}
-	// NOLINTEND(clang-analyzer-core.NullDereference)
-
-	// Draw the strip above the tiled window content
-	wlr_scene_node_raise_to_top(&workspace->tabbar_tree->node);
-	wlr_scene_node_set_enabled(&workspace->tabbar_tree->node, true);
-}
-
-static struct sweets_view *nth_tab(struct sweets_compositor *compositor,
-	struct sweets_workspace *ws, int n) {
-	int i = 0;
-	struct sweets_view *view;
-	wl_list_for_each (view, &ws->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		if (i == n) {
-			return view;
-		}
-		i++;
-	}
-	return NULL;
+	// Strips sit above the tiled window content
+	wlr_scene_node_raise_to_top(&workspace->group_bars_tree->node);
+	wlr_scene_node_set_enabled(&workspace->group_bars_tree->node, true);
+	workspace->group_bars_sig = sig;
+	workspace->group_bars_drawn = true;
 }
 
 struct sweets_view *sweets_tabbar_view_at(
 	struct sweets_workspace *workspace, double lx, double ly) {
 	if (workspace == NULL || workspace->output == NULL ||
-		!sweets_workspace_tabs_active(workspace) ||
 		!sweets_workspace_is_visible(workspace)) {
 		return NULL;
 	}
-	struct sweets_compositor *compositor = workspace->output->compositor;
-	const struct sweets_config *config = compositor->config;
-	int count = count_tabs(compositor, workspace);
-	struct wlr_box bar;
-	if (count == 0 ||
-		!tabbar_bar_box(config, workspace->output->usable_area, &bar)) {
-		return NULL;
+	const struct sweets_config *config =
+		workspace->output->compositor->config;
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		struct sweets_group *group = view->group;
+		if (group == NULL || view != sweets_group_first(group)) {
+			continue;
+		}
+		struct wlr_box bar;
+		if (!group_bar_box(workspace, group, &bar) ||
+			group->member_count == 0) {
+			continue;
+		}
+		if (lx < bar.x || lx >= bar.x + bar.width || ly < bar.y ||
+			ly >= bar.y + bar.height) {
+			continue;
+		}
+		struct sweets_view **members = (struct sweets_view **)calloc(
+			group->member_count, sizeof(*members));
+		if (members == NULL) {
+			return NULL;
+		}
+		int count = collect(group, members, (int)group->member_count);
+		int index = sweets_tabbed_segment_index(
+			bar, count, config->tabbar_gap, lx);
+		struct sweets_view *hit =
+			index >= 0 && index < count ? members[index] : NULL;
+		free((void *)members);
+		return hit;
 	}
-	if (lx < bar.x || lx >= bar.x + bar.width || ly < bar.y ||
-		ly >= bar.y + bar.height) {
-		return NULL;
-	}
-	int index =
-		sweets_tabbed_segment_index(bar, count, config->tabbar_gap, lx);
-	return nth_tab(compositor, workspace, index);
+	return NULL;
 }

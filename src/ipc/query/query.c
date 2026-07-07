@@ -19,14 +19,6 @@ static const char *bool_str(bool value) {
 	return value ? "true" : "false";
 }
 
-// Tab-strip suffix, only meaningful on monocle
-static const char *tabs_suffix(const struct sweets_workspace *workspace) {
-	if (workspace->layout != SWEETS_LAYOUT_MONOCLE) {
-		return "";
-	}
-	return workspace->tabbed ? " tabs=on" : " tabs=off";
-}
-
 static void print_color(FILE *out, const char *key, const float color[4]) {
 	int r = (int)(color[0] * 255.0f + 0.5f);
 	int g = (int)(color[1] * 255.0f + 0.5f);
@@ -113,12 +105,11 @@ void sweets_ipc_query_workspaces(
 				continue;
 			}
 			fprintf(out,
-				"workspace %s %d windows=%d layout=%s%s "
+				"workspace %s %d windows=%d layout=%s "
 				"master=%s%s\n",
 				output->wlr_output->name, i + 1, count,
 				sweets_layout_kind_name(
 					output->workspaces[i].layout),
-				tabs_suffix(&output->workspaces[i]),
 				sweets_master_position_name(
 					output->workspaces[i].master_position),
 				i == output->active_workspace ? " active" : "");
@@ -127,10 +118,9 @@ void sweets_ipc_query_workspaces(
 
 	struct sweets_workspace *special = sweets_special_workspace(compositor);
 	if (special != NULL) {
-		fprintf(out, "special windows=%d layout=%s%s master=%s%s\n",
+		fprintf(out, "special windows=%d layout=%s master=%s%s\n",
 			wl_list_length(&special->views),
 			sweets_layout_kind_name(special->layout),
-			tabs_suffix(special),
 			sweets_master_position_name(special->master_position),
 			sweets_special_workspace_visible(compositor)
 				? " visible"

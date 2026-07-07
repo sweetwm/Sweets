@@ -98,13 +98,12 @@ void sweets_view_focus(struct sweets_view *view) {
 	sweets_ime_set_focus(compositor->seat, surface);
 
 	if (view->workspace != NULL && !mid_close) {
-		enum sweets_layout_kind layout = view->workspace->layout;
-		if (layout == SWEETS_LAYOUT_MONOCLE ||
-			layout == SWEETS_LAYOUT_DECK) {
+		// A tabbed group reveals its focused member on focus
+		if (view->group != NULL) {
 			sweets_layout_apply_occlusion(view->workspace);
 		}
 		// Follow the focused tab with the active-tab highlight
-		if (sweets_workspace_tabs_active(view->workspace)) {
+		if (view->group != NULL) {
 			sweets_tabbar_update(view->workspace);
 		}
 	}
@@ -123,7 +122,8 @@ void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 	if (view->revealed) {
 		sweets_border_set_focused(view, false);
 	}
-	if (sweets_workspace_tabs_active(view->workspace)) {
+	// Repaint the tab strip so the urgent tab picks up its color
+	if (view->group != NULL) {
 		sweets_tabbar_update(view->workspace);
 	}
 }

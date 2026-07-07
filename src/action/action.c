@@ -6,6 +6,7 @@
 #include "config/config.h"
 #include "config/reload.h"
 #include "input/input.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
 #include "layout/resize/keyboard.h"
@@ -93,6 +94,22 @@ void sweets_action_run(struct sweets_compositor *compositor,
 		focus_and_follow(compositor,
 			sweets_view_move_direction(compositor, 0, +1));
 		break;
+	case SWEETS_ACTION_MOVE_EJECT_LEFT:
+		focus_and_follow(compositor,
+			sweets_view_eject_move_direction(compositor, -1, 0));
+		break;
+	case SWEETS_ACTION_MOVE_EJECT_RIGHT:
+		focus_and_follow(compositor,
+			sweets_view_eject_move_direction(compositor, +1, 0));
+		break;
+	case SWEETS_ACTION_MOVE_EJECT_UP:
+		focus_and_follow(compositor,
+			sweets_view_eject_move_direction(compositor, 0, -1));
+		break;
+	case SWEETS_ACTION_MOVE_EJECT_DOWN:
+		focus_and_follow(compositor,
+			sweets_view_eject_move_direction(compositor, 0, +1));
+		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(compositor);
 		if (view != NULL) {
@@ -156,8 +173,17 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_GRID_BALANCE:
 		sweets_layout_grid_balance(compositor);
 		break;
-	case SWEETS_ACTION_TOGGLE_TABS:
-		sweets_layout_toggle_tabs(compositor);
+	case SWEETS_ACTION_GROUP_TOGGLE:
+		sweets_group_toggle_focused(compositor);
+		break;
+	case SWEETS_ACTION_TAB_CYCLE:
+		sweets_group_cycle_tab(compositor, arg);
+		break;
+	case SWEETS_ACTION_TAB_MOVE:
+		sweets_group_move_tab(compositor, arg);
+		break;
+	case SWEETS_ACTION_TAB_EJECT:
+		sweets_group_eject_focused(compositor);
 		break;
 	case SWEETS_ACTION_NONE:
 		break;

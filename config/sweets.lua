@@ -52,17 +52,12 @@ sweets.layout({
     -- How far (0.1-0.9) you must drag a tiled window across a neighbor before
     -- a MOD+left-drag drop reorders past it. Lower = reorder sooner
     reorder_ratio = 0.1,
-    -- Layout new workspaces start in: "tile" (master/stack), "monocle"
-    -- (one window fills the area; switch focus to cycle), "dwindle"
+    -- Layout new workspaces start in: "tile" (master/stack), "dwindle"
     -- (fibonacci spiral), "centered" (centered master, stacks on both
-    -- sides), "grid" (even grid, every window the same size), "columns"
-    -- (equal-width full-height columns in one row), or "deck" (master plus a
-    -- tabbed stack).
+    -- sides), "grid" (even grid, every window the same size), or "columns"
+    -- (equal-width full-height columns in one row).
     -- Per-workspace at runtime via the "layout"/"cycle_layout" actions below
     default = "tile",
-    -- Monocle tab strip on for new workspaces. Tabs are a monocle display
-    -- mode (sway/i3-style title strip); toggle at runtime with "toggle_tabs"
-    tabs = false,
     -- Which side the master area sits on: "left" (default), "right", "top",
     -- or "bottom". Per-workspace at runtime via the "master_position"/
     -- "cycle_master_position" actions below
@@ -70,7 +65,7 @@ sweets.layout({
     -- Ordered set of layouts the "cycle_layout" action steps through. Omit to
     -- cycle every layout in registry order; list only the ones you use, in the
     -- order you want, to trim and reorder the cycle (no duplicates)
-    -- cycle = { "tile", "dwindle", "monocle" },
+    -- cycle = { "tile", "dwindle", "grid" },
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
@@ -89,9 +84,9 @@ sweets.border({
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
--- Tab strip styling for monocle tabs (ignored when tabs are off).
--- height is the strip height in pixels; font is a Pango description; colors
--- are #RRGGBB[AA]. Omit this section to keep the defaults.
+-- Tab strip styling for tabbed groups. height is the strip height in pixels;
+-- font is a Pango description; colors are #RRGGBB[AA]. Omit this section to keep
+-- the defaults.
 -- sweets.tabbar({
 --     height = 24,                  -- tab strip height in pixels
 --     gap = 4,                      -- horizontal spacing between tabs
@@ -255,16 +250,23 @@ sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspac
 sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
--- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid",
--- "columns", "deck")
+-- "layout" sets one directly ("tile", "dwindle", "centered", "grid", "columns")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+Shift+w", "cycle_layout", "prev") -- cycle backward
 -- sweets.bind("MOD+t", "layout", "tile")
--- sweets.bind("MOD+Shift+w", "layout", "monocle")
--- toggle_tabs turns the monocle tab strip on/off (no-op off monocle)
-sweets.bind("ALT+a", "toggle_tabs")
+-- sweets.bind("MOD+Shift+g", "layout", "grid")
 -- grid_balance resets the grid layout to even rows/columns (no-op elsewhere)
 sweets.bind("MOD+u", "grid_balance")
+
+-- Tabbed groups: turn any tiled window into a tabbed container. "group" toggles
+-- a group on the focused window (new windows then open as tabs inside it);
+-- "cycle_tab"/"move_tab" step/reorder tabs; "eject" pops the focused tab out.
+sweets.bind("MOD+a", "group")
+sweets.bind("MOD+Tab", "cycle_tab")
+-- sweets.bind("MOD+Shift+Tab", "cycle_tab", "prev")
+-- sweets.bind("MOD+Shift+comma", "move_tab", "prev")
+-- sweets.bind("MOD+Shift+period", "move_tab")
+sweets.bind("MOD+e", "eject")
 
 -- Which side the master area sits on. cycle_master_position rotates through
 -- left/right/top/bottom; "master_position" sets one directly
@@ -317,16 +319,28 @@ sweets.bind("MOD+Up", "focus_up")       -- focus the up window
 sweets.bind("MOD+Down", "focus_down")   -- focus the down window
 
 -- Move the focused window directionally; at the edge it crosses to the next
--- monitor (see move_cross_monitor)
-sweets.bind("MOD+Shift+h", "move_left")      -- move the window left
-sweets.bind("MOD+Shift+l", "move_right")     -- move the window right
-sweets.bind("MOD+Shift+k", "move_up")        -- move the window up
-sweets.bind("MOD+Shift+j", "move_down")      -- move the window down
+-- monitor (see move_cross_monitor). A window in a tabbed group carries the whole
+-- group, on-workspace and across monitors
+sweets.bind("MOD+Shift+h", "move_left")      -- move the window/group left
+sweets.bind("MOD+Shift+l", "move_right")     -- move the window/group right
+sweets.bind("MOD+Shift+k", "move_up")        -- move the window/group up
+sweets.bind("MOD+Shift+j", "move_down")      -- move the window/group down
 -- Arrow keys move directionally too.
-sweets.bind("MOD+Shift+Left", "move_left")   -- move the window left
-sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
-sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
-sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down
+sweets.bind("MOD+Shift+Left", "move_left")   -- move the window/group left
+sweets.bind("MOD+Shift+Right", "move_right") -- move the window/group right
+sweets.bind("MOD+Shift+Up", "move_up")       -- move the window/group up
+sweets.bind("MOD+Shift+Down", "move_down")   -- move the window/group down
+
+-- Eject the focused tab from its group, then move it as a lone window (same
+-- keys, one modifier over). On an ungrouped window these just move it
+sweets.bind("MOD+Alt+Shift+h", "move_eject_left")
+sweets.bind("MOD+Alt+Shift+l", "move_eject_right")
+sweets.bind("MOD+Alt+Shift+k", "move_eject_up")
+sweets.bind("MOD+Alt+Shift+j", "move_eject_down")
+sweets.bind("MOD+Alt+Shift+Left", "move_eject_left")
+sweets.bind("MOD+Alt+Shift+Right", "move_eject_right")
+sweets.bind("MOD+Alt+Shift+Up", "move_eject_up")
+sweets.bind("MOD+Alt+Shift+Down", "move_eject_down")
 
 -- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
 -- helper commands via "spawn", so the matching tool must be installed:

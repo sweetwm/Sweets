@@ -4,6 +4,7 @@
 
 #include "compositor/compositor.h"
 #include "layout/arrange/internal.h"
+#include "layout/arrange/slots.h"
 #include "layout/geometry/gaps.h"
 #include "layout/layout.h"
 #include "layout/registry.h"
@@ -25,22 +26,16 @@ void sweets_layout_tile_arrange(struct sweets_arrange_ctx *ctx) {
 	struct sweets_compositor *compositor = ctx->compositor;
 	struct sweets_workspace *workspace = ctx->workspace;
 	struct wlr_box area = ctx->area;
-	struct wl_list *views = &workspace->views;
+	struct sweets_slot_list *slots = ctx->slots;
 
-	int count = 0;
-	double stack_weight = 0.0;
-	struct sweets_view *view;
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		if (count > 0) {
-			stack_weight += view->stack_weight;
-		}
-		count++;
-	}
+	int count = (int)slots->len;
 	if (count == 0) {
 		return;
+	}
+
+	double stack_weight = 0.0;
+	for (size_t i = 1; i < slots->len; i++) {
+		stack_weight += slots->items[i].lead->stack_weight;
 	}
 
 	int stack_count = count - 1;
@@ -75,19 +70,16 @@ void sweets_layout_tile_arrange(struct sweets_arrange_ctx *ctx) {
 		master_p = primary_origin + gaps.outer + stack_ext + gaps.inner;
 	}
 
-	int index = 0;
 	int stack_c = cross_origin + gaps.outer;
-	wl_list_for_each (view, views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
+	for (size_t i = 0; i < slots->len; i++) {
+		struct sweets_view *view = slots->items[i].lead;
 		struct wlr_box geo;
-		if (index == 0) {
+		if (i == 0) {
 			geo = tile_box(horizontal, master_p,
 				cross_origin + gaps.outer, master_ext,
 				master_cross);
 		} else {
-			int si = index - 1;
+			int si = (int)i - 1;
 			int cext;
 			if (si == stack_count - 1) {
 				cext = (cross_origin + cross_span -
@@ -101,7 +93,6 @@ void sweets_layout_tile_arrange(struct sweets_arrange_ctx *ctx) {
 				horizontal, stack_p, stack_c, stack_ext, cext);
 			stack_c += cext + gaps.inner;
 		}
-		sweets_arrange_apply_geometry(compositor, view, geo);
-		index++;
+		sweets_arrange_apply_slot(ctx, &slots->items[i], geo);
 	}
 }

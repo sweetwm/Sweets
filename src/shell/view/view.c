@@ -13,6 +13,7 @@
 #include "input/protocols/ime.h"
 #include "input/seat/grab.h"
 #include "ipc/event.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
 #include "output/output.h"
@@ -214,6 +215,8 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	}
 	sweets_close_snapshot_detach(view, workspace);
 
+	// Leave any tabbed group before unlinking from the workspace
+	sweets_group_remove(view);
 	wl_list_remove(&view->link);
 	wl_list_init(&view->link);
 	view->workspace = NULL;

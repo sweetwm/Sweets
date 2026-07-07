@@ -66,7 +66,6 @@ bool sweets_special_workspace_init(struct sweets_compositor *compositor) {
 		workspace->grid_row_weight[r] = 1.0; // even rows until resized
 	}
 	workspace->layout = compositor->config->default_layout;
-	workspace->tabbed = compositor->config->default_tabs;
 	workspace->master_position =
 		compositor->config->default_master_position;
 	wl_list_init(&workspace->views);

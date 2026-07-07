@@ -7,8 +7,6 @@ static void test_name_round_trip(void) {
 	enum sweets_layout_kind kind;
 	assert(sweets_layout_kind_from_name("tile", &kind));
 	assert(kind == SWEETS_LAYOUT_TILE);
-	assert(sweets_layout_kind_from_name("monocle", &kind));
-	assert(kind == SWEETS_LAYOUT_MONOCLE);
 	assert(sweets_layout_kind_from_name("dwindle", &kind));
 	assert(kind == SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_from_name("centered", &kind));
@@ -17,19 +15,18 @@ static void test_name_round_trip(void) {
 	assert(kind == SWEETS_LAYOUT_GRID);
 	assert(sweets_layout_kind_from_name("columns", &kind));
 	assert(kind == SWEETS_LAYOUT_COLUMNS);
-	assert(sweets_layout_kind_from_name("deck", &kind));
-	assert(kind == SWEETS_LAYOUT_DECK);
-	// "tabbed" is no longer a layout; it is a monocle toggle now
+	// "deck" and "monocle" were removed; tabbed groups subsume them
+	assert(!sweets_layout_kind_from_name("deck", &kind));
+	assert(!sweets_layout_kind_from_name("monocle", &kind));
+	// "tabbed" is not a layout
 	assert(!sweets_layout_kind_from_name("tabbed", &kind));
 
 	// Names are case-insensitive
-	assert(sweets_layout_kind_from_name("MONOCLE", &kind));
-	assert(kind == SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_from_name("COLUMNS", &kind));
+	assert(kind == SWEETS_LAYOUT_COLUMNS);
 
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_TILE), "tile") ==
 		0);
-	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_MONOCLE),
-		       "monocle") == 0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_DWINDLE),
 		       "dwindle") == 0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_CENTERED_MASTER),
@@ -38,8 +35,6 @@ static void test_name_round_trip(void) {
 		0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_COLUMNS),
 		       "columns") == 0);
-	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_DECK), "deck") ==
-		0);
 }
 
 static void test_unknown_name_rejected(void) {
@@ -53,8 +48,6 @@ static void test_unknown_name_rejected(void) {
 
 static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_TILE) ==
-		SWEETS_LAYOUT_MONOCLE);
-	assert(sweets_layout_kind_next(SWEETS_LAYOUT_MONOCLE) ==
 		SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DWINDLE) ==
 		SWEETS_LAYOUT_CENTERED_MASTER);
@@ -63,25 +56,23 @@ static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_GRID) ==
 		SWEETS_LAYOUT_COLUMNS);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_COLUMNS) ==
-		SWEETS_LAYOUT_DECK);
-	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DECK) ==
 		SWEETS_LAYOUT_TILE);
 }
 
 static void test_kinds_all_matches_registry_order(void) {
 	const enum sweets_layout_kind *kinds;
 	size_t len = sweets_layout_kinds_all(&kinds);
-	assert(len == 7);
+	assert(len == 5);
 	assert(kinds[0] == SWEETS_LAYOUT_TILE);
-	assert(kinds[1] == SWEETS_LAYOUT_MONOCLE);
-	assert(kinds[6] == SWEETS_LAYOUT_DECK);
+	assert(kinds[1] == SWEETS_LAYOUT_DWINDLE);
+	assert(kinds[4] == SWEETS_LAYOUT_COLUMNS);
 }
 
 static void test_cycle_in_custom_order(void) {
 	const enum sweets_layout_kind list[] = {
 		SWEETS_LAYOUT_TILE,
 		SWEETS_LAYOUT_DWINDLE,
-		SWEETS_LAYOUT_MONOCLE,
+		SWEETS_LAYOUT_GRID,
 	};
 	size_t len = sizeof(list) / sizeof(list[0]);
 
@@ -89,13 +80,13 @@ static void test_cycle_in_custom_order(void) {
 	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_TILE, 1) ==
 		SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_DWINDLE,
-		       1) == SWEETS_LAYOUT_MONOCLE);
-	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_MONOCLE,
-		       1) == SWEETS_LAYOUT_TILE);
+		       1) == SWEETS_LAYOUT_GRID);
+	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_GRID, 1) ==
+		SWEETS_LAYOUT_TILE);
 
 	// Backward wraps the other way
 	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_TILE, -1) ==
-		SWEETS_LAYOUT_MONOCLE);
+		SWEETS_LAYOUT_GRID);
 	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_DWINDLE,
 		       -1) == SWEETS_LAYOUT_TILE);
 }
@@ -103,23 +94,23 @@ static void test_cycle_in_custom_order(void) {
 static void test_cycle_in_excluded_current(void) {
 	const enum sweets_layout_kind list[] = {
 		SWEETS_LAYOUT_TILE,
-		SWEETS_LAYOUT_MONOCLE,
+		SWEETS_LAYOUT_COLUMNS,
 	};
 	size_t len = sizeof(list) / sizeof(list[0]);
 	// A current layout absent from the list resolves to a list endpoint
 	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_GRID, 1) ==
 		SWEETS_LAYOUT_TILE);
 	assert(sweets_layout_kind_cycle_in(list, len, SWEETS_LAYOUT_GRID, -1) ==
-		SWEETS_LAYOUT_MONOCLE);
+		SWEETS_LAYOUT_COLUMNS);
 }
 
 static void test_cycle_in_single_entry(void) {
-	const enum sweets_layout_kind list[] = {SWEETS_LAYOUT_MONOCLE};
+	const enum sweets_layout_kind list[] = {SWEETS_LAYOUT_DWINDLE};
 	// A one-entry list always resolves to that entry
-	assert(sweets_layout_kind_cycle_in(list, 1, SWEETS_LAYOUT_MONOCLE, 1) ==
-		SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_cycle_in(list, 1, SWEETS_LAYOUT_DWINDLE, 1) ==
+		SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_cycle_in(list, 1, SWEETS_LAYOUT_TILE, -1) ==
-		SWEETS_LAYOUT_MONOCLE);
+		SWEETS_LAYOUT_DWINDLE);
 }
 
 static void test_master_position_round_trip(void) {

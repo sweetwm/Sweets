@@ -7,6 +7,7 @@
 #include "input/input.h"
 #include "input/seat/grab.h"
 #include "ipc/event.h"
+#include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
 #include "layout/visibility/occlusion.h"
@@ -153,6 +154,8 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	if (now_active) {
 		sweets_layout_defer_departure(view, view->workspace);
 	}
+	// A group is workspace-local; leaving the workspace leaves the group
+	sweets_group_remove(view);
 	wl_list_remove(&view->link);
 	view->workspace = target;
 	wl_list_insert(&target->views, &view->link);
