@@ -255,11 +255,12 @@ struct sweets_config {
 	float border_urgent[4];	   // RGBA of an unfocused window demanding
 				   // attention
 
-	int tabbar_height;	     // tabbed-layout tab strip height (px)
-	int tabbar_gap;		     // horizontal spacing between tabs (px)
-	char *tabbar_font;	     // owned pango font desc, NULL = default
-	float tabbar_active_bg[4];   // RGBA of the active tab background
-	float tabbar_active_fg[4];   // RGBA of the active tab title text
+	int tabbar_height;	   // tabbed-layout tab strip height (px)
+	int tabbar_gap;		   // horizontal spacing between tabs (px)
+	int tabbar_content_gap;	   // vertical gap between strip and window (px)
+	char *tabbar_font;	   // owned pango font desc, NULL = default
+	float tabbar_active_bg[4]; // RGBA of the active tab background
+	float tabbar_active_fg[4]; // RGBA of the active tab title text
 	float tabbar_inactive_bg[4]; // RGBA of inactive tab backgrounds
 	float tabbar_inactive_fg[4]; // RGBA of inactive tab title text
 	float tabbar_urgent_bg[4];   // RGBA of an urgent tab's background

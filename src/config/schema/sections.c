@@ -428,9 +428,9 @@ int sweets_lua_border(lua_State *lua) {
 int sweets_lua_tabbar(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"height", "gap", "font", "active_bg",
-		"active_fg", "inactive_bg", "inactive_fg", "urgent_bg",
-		"urgent_fg", NULL};
+	const char *const allowed[] = {"height", "gap", "content_gap", "font",
+		"active_bg", "active_fg", "inactive_bg", "inactive_fg",
+		"urgent_bg", "urgent_fg", NULL};
 	validate_fields(lua, 1, "tabbar", allowed);
 
 	int height;
@@ -452,6 +452,15 @@ int sweets_lua_tabbar(lua_State *lua) {
 				SWEETS_MAX_TABBAR_GAP);
 		}
 		config->tabbar_gap = gap;
+	}
+	int content_gap;
+	if (get_optional_integer(lua, 1, "content_gap", &content_gap)) {
+		if (content_gap < 0 || content_gap > SWEETS_MAX_GAP) {
+			return luaL_error(lua,
+				"tabbar content_gap must be between 0 and %d",
+				SWEETS_MAX_GAP);
+		}
+		config->tabbar_content_gap = content_gap;
 	}
 	const char *active_bg = get_optional_string(lua, 1, "active_bg");
 	if (active_bg != NULL &&

@@ -82,8 +82,8 @@ static bool group_bar_box(struct sweets_workspace *workspace,
 	struct sweets_group *group, struct wlr_box *out) {
 	const struct sweets_config *config =
 		workspace->output->compositor->config;
-	return sweets_tabbed_bar_box(
-		group->slot, 0, config->gap_inner, config->tabbar_height, out);
+	return sweets_tabbed_bar_box(group->slot, 0, config->tabbar_content_gap,
+		config->tabbar_height, out);
 }
 
 static void draw_group(struct sweets_workspace *workspace,
@@ -117,7 +117,8 @@ static uint64_t compute_signature(
 		workspace->output->compositor->config;
 	uint64_t h = 1469598103934665603ULL;
 	hash_bytes(&h, &scale, sizeof(scale));
-	hash_bytes(&h, &config->gap_inner, sizeof(config->gap_inner));
+	hash_bytes(&h, &config->tabbar_content_gap,
+		sizeof(config->tabbar_content_gap));
 	hash_bytes(&h, &config->tabbar_height, sizeof(config->tabbar_height));
 	hash_bytes(&h, &config->tabbar_gap, sizeof(config->tabbar_gap));
 	hash_str(&h, config->tabbar_font);

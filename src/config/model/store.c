@@ -12,6 +12,7 @@
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_DEFAULT_TABBAR_HEIGHT 24
 #define SWEETS_DEFAULT_TABBAR_GAP 4
+#define SWEETS_DEFAULT_TABBAR_CONTENT_GAP 8
 #define SWEETS_DEFAULT_REORDER_RATIO 0.1f
 #define SWEETS_DEFAULT_CURSOR_SIZE 24
 #define SWEETS_DEFAULT_REPEAT_RATE 25
@@ -66,6 +67,7 @@ struct sweets_config *sweets_config_new_base(void) {
 		sizeof(config->border_urgent));
 	config->tabbar_height = SWEETS_DEFAULT_TABBAR_HEIGHT;
 	config->tabbar_gap = SWEETS_DEFAULT_TABBAR_GAP;
+	config->tabbar_content_gap = SWEETS_DEFAULT_TABBAR_CONTENT_GAP;
 	config->tabbar_font = NULL;
 	memcpy(config->tabbar_active_bg, default_tabbar_active_bg,
 		sizeof(config->tabbar_active_bg));
