@@ -94,6 +94,22 @@ void sweets_action_run(struct sweets_compositor *compositor,
 		focus_and_follow(compositor,
 			sweets_view_move_direction(compositor, 0, +1));
 		break;
+	case SWEETS_ACTION_MOVE_GROUP_LEFT:
+		focus_and_follow(compositor,
+			sweets_view_move_group_direction(compositor, -1, 0));
+		break;
+	case SWEETS_ACTION_MOVE_GROUP_RIGHT:
+		focus_and_follow(compositor,
+			sweets_view_move_group_direction(compositor, +1, 0));
+		break;
+	case SWEETS_ACTION_MOVE_GROUP_UP:
+		focus_and_follow(compositor,
+			sweets_view_move_group_direction(compositor, 0, -1));
+		break;
+	case SWEETS_ACTION_MOVE_GROUP_DOWN:
+		focus_and_follow(compositor,
+			sweets_view_move_group_direction(compositor, 0, +1));
+		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(compositor);
 		if (view != NULL) {

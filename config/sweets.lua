@@ -333,6 +333,17 @@ sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
 sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
 sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down
 
+-- Move a whole tabbed group to the adjacent monitor (keeps the group intact);
+-- on an ungrouped window these fall back to moving just that window
+sweets.bind("MOD+Ctrl+Shift+h", "move_group_left")
+sweets.bind("MOD+Ctrl+Shift+l", "move_group_right")
+sweets.bind("MOD+Ctrl+Shift+k", "move_group_up")
+sweets.bind("MOD+Ctrl+Shift+j", "move_group_down")
+sweets.bind("MOD+Ctrl+Shift+Left", "move_group_left")
+sweets.bind("MOD+Ctrl+Shift+Right", "move_group_right")
+sweets.bind("MOD+Ctrl+Shift+Up", "move_group_up")
+sweets.bind("MOD+Ctrl+Shift+Down", "move_group_down")
+
 -- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
 -- helper commands via "spawn", so the matching tool must be installed:
 --   volume/mute -> wpctl (PipeWire/WirePlumber); on PulseAudio use pactl instead

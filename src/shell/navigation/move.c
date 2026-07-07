@@ -1,4 +1,7 @@
 #include "shell/navigation/move.h"
+
+#include <stdlib.h>
+
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/seat/grab.h"
@@ -29,6 +32,8 @@ static struct sweets_view *move_cross_monitor(
 	sweets_resize_grab_abort(compositor);
 
 	sweets_layout_defer_departure(view, view->workspace);
+
+	sweets_group_remove(view);
 
 	wl_list_remove(&view->link);
 	if (dx > 0 || dy > 0) {
@@ -113,4 +118,90 @@ struct sweets_view *sweets_view_move_direction(
 		return move_cross_monitor(compositor, view, output, dx, dy);
 	}
 	return NULL;
+}
+
+static struct sweets_view *relocate_group(struct sweets_compositor *compositor,
+	struct sweets_group *group, struct sweets_workspace *target,
+	struct sweets_view *focus) {
+	size_t count = group->member_count;
+	struct sweets_view **members =
+		(struct sweets_view **)calloc(count, sizeof(*members));
+	if (members == NULL) {
+		return NULL;
+	}
+	size_t n = 0;
+	struct sweets_view *view;
+	wl_list_for_each (view, &focus->workspace->views, link) {
+		if (view->group == group && n < count) {
+			members[n++] = view;
+		}
+	}
+	if (n == 0) {
+		free((void *)members);
+		return NULL;
+	}
+
+	struct sweets_group *moved = calloc(1, sizeof(*moved));
+	if (moved == NULL) {
+		free((void *)members);
+		return NULL;
+	}
+	moved->workspace = target;
+
+	for (size_t i = 0; i < n; i++) {
+		struct sweets_view *m = members[i];
+		wl_list_remove(&m->link);
+		wl_list_insert(target->views.prev, &m->link);
+		m->workspace = target;
+		sweets_foreign_toplevel_update_outputs(m);
+		sweets_foreign_toplevel_update_state(m);
+		// Drops m from the old group (freed once empty) and joins the
+		// new
+		sweets_group_add(moved, m);
+	}
+	free((void *)members);
+	return focus;
+}
+
+struct sweets_view *sweets_view_move_group_direction(
+	struct sweets_compositor *compositor, int dx, int dy) {
+	struct sweets_view *focus = sweets_view_focused(compositor);
+	if (focus == NULL || focus->workspace == NULL) {
+		return NULL;
+	}
+	struct sweets_group *group = focus->group;
+	// Only an explicit group moves as a unit; anything else is one window
+	if (group == NULL || group->implicit) {
+		return sweets_view_move_direction(compositor, dx, dy);
+	}
+	struct sweets_workspace *source = focus->workspace;
+	if (source->special || source->output == NULL) {
+		return NULL;
+	}
+	struct sweets_output *nout =
+		sweets_output_in_direction(compositor, source->output, dx, dy);
+	if (nout == NULL) {
+		return NULL; // no adjacent monitor in this direction
+	}
+	struct sweets_workspace *target =
+		&nout->workspaces[nout->active_workspace];
+	if (target == source) {
+		return NULL;
+	}
+
+	sweets_resize_grab_abort(compositor);
+	sweets_layout_defer_departure(focus, source);
+
+	struct sweets_view *keep =
+		relocate_group(compositor, group, target, focus);
+	if (keep == NULL) {
+		return NULL;
+	}
+
+	struct sweets_view *keep_focus =
+		sweets_view_workspace_admit(target, focus);
+	sweets_output_activate(compositor, nout);
+	sweets_layout_arrange(compositor);
+	sweets_view_focus(keep_focus != NULL ? keep_focus : focus);
+	return focus;
 }
