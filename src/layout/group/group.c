@@ -161,21 +161,13 @@ void sweets_group_sync_workspace(struct sweets_compositor *compositor,
 		return;
 	}
 	struct sweets_group *implicit = find_implicit(workspace);
-	bool monocle = workspace->layout == SWEETS_LAYOUT_MONOCLE;
-	bool deck = workspace->layout == SWEETS_LAYOUT_DECK;
-	if (!monocle && !deck) {
+	if (workspace->layout != SWEETS_LAYOUT_MONOCLE) {
 		sweets_group_dissolve(implicit);
 		return;
 	}
-	bool master_seen = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (sweets_arrange_view_skips_tiling(compositor, view)) {
-			continue;
-		}
-		if (deck && !master_seen) {
-			master_seen = true;
-			sweets_group_remove(view);
 			continue;
 		}
 		if (view->group != NULL && view->group->implicit) {

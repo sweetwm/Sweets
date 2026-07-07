@@ -194,7 +194,6 @@ executable(
         'src/layout/group/tabs.c',
         'src/layout/tiles/centered_master.c',
         'src/layout/tiles/columns.c',
-        'src/layout/tiles/deck.c',
         'src/layout/tiles/dwindle.c',
         'src/layout/tiles/grid.c',
         'src/layout/tiles/monocle.c',

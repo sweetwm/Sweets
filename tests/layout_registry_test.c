@@ -17,8 +17,8 @@ static void test_name_round_trip(void) {
 	assert(kind == SWEETS_LAYOUT_GRID);
 	assert(sweets_layout_kind_from_name("columns", &kind));
 	assert(kind == SWEETS_LAYOUT_COLUMNS);
-	assert(sweets_layout_kind_from_name("deck", &kind));
-	assert(kind == SWEETS_LAYOUT_DECK);
+	// "deck" was removed; tabbed groups subsume it
+	assert(!sweets_layout_kind_from_name("deck", &kind));
 	// "tabbed" is no longer a layout; it is a monocle toggle now
 	assert(!sweets_layout_kind_from_name("tabbed", &kind));
 
@@ -38,8 +38,6 @@ static void test_name_round_trip(void) {
 		0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_COLUMNS),
 		       "columns") == 0);
-	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_DECK), "deck") ==
-		0);
 }
 
 static void test_unknown_name_rejected(void) {
@@ -63,18 +61,16 @@ static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_GRID) ==
 		SWEETS_LAYOUT_COLUMNS);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_COLUMNS) ==
-		SWEETS_LAYOUT_DECK);
-	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DECK) ==
 		SWEETS_LAYOUT_TILE);
 }
 
 static void test_kinds_all_matches_registry_order(void) {
 	const enum sweets_layout_kind *kinds;
 	size_t len = sweets_layout_kinds_all(&kinds);
-	assert(len == 7);
+	assert(len == 6);
 	assert(kinds[0] == SWEETS_LAYOUT_TILE);
 	assert(kinds[1] == SWEETS_LAYOUT_MONOCLE);
-	assert(kinds[6] == SWEETS_LAYOUT_DECK);
+	assert(kinds[5] == SWEETS_LAYOUT_COLUMNS);
 }
 
 static void test_cycle_in_custom_order(void) {

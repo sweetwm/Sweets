@@ -34,8 +34,7 @@ void sweets_layout_defer_departure(
 		view->mode != SWEETS_VIEW_NORMAL) {
 		return;
 	}
-	if (source->layout != SWEETS_LAYOUT_DECK &&
-		source->layout != SWEETS_LAYOUT_MONOCLE) {
+	if (source->layout != SWEETS_LAYOUT_MONOCLE) {
 		return;
 	}
 	view->depart_ws = source;
