@@ -81,45 +81,6 @@ static struct sweets_view *tab_order_neighbor(
 	return NULL;
 }
 
-struct sweets_view *sweets_view_move_direction(
-	struct sweets_compositor *compositor, int dx, int dy) {
-	struct sweets_view *view = sweets_view_focused(compositor);
-	if (view == NULL || view->floating || view->workspace == NULL) {
-		return NULL;
-	}
-	if (view->mode != SWEETS_VIEW_NORMAL) {
-		return NULL;
-	}
-	struct sweets_output *output = view->workspace->output;
-	struct sweets_workspace *ws =
-		view->workspace->special
-			? view->workspace
-			: &output->workspaces[output->active_workspace];
-	if (view->workspace != ws) {
-		return NULL;
-	}
-
-	// In monocle (a whole-workspace group) move reorders the tab strip
-	bool monocle_group = view->group != NULL && view->group->implicit;
-	struct sweets_view *neighbor =
-		monocle_group ? tab_order_neighbor(
-					compositor, ws, view, dx > 0 || dy > 0)
-			      : sweets_directional_neighbor(ws, view, dx, dy);
-	if (neighbor != NULL) {
-		sweets_list_swap(&view->link, &neighbor->link);
-		// The layout transaction reveals the swap in one frame
-		sweets_layout_arrange(compositor);
-		return view;
-	}
-	if (compositor->config->move_cross_monitor) {
-		if (view->workspace->special) {
-			return NULL;
-		}
-		return move_cross_monitor(compositor, view, output, dx, dy);
-	}
-	return NULL;
-}
-
 static struct sweets_view *relocate_group(struct sweets_compositor *compositor,
 	struct sweets_group *group, struct sweets_workspace *target,
 	struct sweets_view *focus) {
@@ -163,34 +124,23 @@ static struct sweets_view *relocate_group(struct sweets_compositor *compositor,
 	return focus;
 }
 
-struct sweets_view *sweets_view_move_group_direction(
-	struct sweets_compositor *compositor, int dx, int dy) {
-	struct sweets_view *focus = sweets_view_focused(compositor);
-	if (focus == NULL || focus->workspace == NULL) {
-		return NULL;
-	}
-	struct sweets_group *group = focus->group;
-	// Only an explicit group moves as a unit; anything else is one window
-	if (group == NULL || group->implicit) {
-		return sweets_view_move_direction(compositor, dx, dy);
-	}
-	struct sweets_workspace *source = focus->workspace;
-	if (source->special || source->output == NULL) {
-		return NULL;
-	}
+// Carry a user group and its focus to the adjacent monitor, intact
+static struct sweets_view *move_group_cross_monitor(
+	struct sweets_compositor *compositor, struct sweets_group *group,
+	struct sweets_view *focus, struct sweets_output *from, int dx, int dy) {
 	struct sweets_output *nout =
-		sweets_output_in_direction(compositor, source->output, dx, dy);
+		sweets_output_in_direction(compositor, from, dx, dy);
 	if (nout == NULL) {
-		return NULL; // no adjacent monitor in this direction
+		return NULL;
 	}
 	struct sweets_workspace *target =
 		&nout->workspaces[nout->active_workspace];
-	if (target == source) {
+	if (target == focus->workspace) {
 		return NULL;
 	}
 
 	sweets_resize_grab_abort(compositor);
-	sweets_layout_defer_departure(focus, source);
+	sweets_layout_defer_departure(focus, focus->workspace);
 
 	struct sweets_view *keep =
 		relocate_group(compositor, group, target, focus);
@@ -204,4 +154,61 @@ struct sweets_view *sweets_view_move_group_direction(
 	sweets_layout_arrange(compositor);
 	sweets_view_focus(keep_focus != NULL ? keep_focus : focus);
 	return focus;
+}
+
+struct sweets_view *sweets_view_move_direction(
+	struct sweets_compositor *compositor, int dx, int dy) {
+	struct sweets_view *view = sweets_view_focused(compositor);
+	if (view == NULL || view->floating || view->workspace == NULL) {
+		return NULL;
+	}
+	if (view->mode != SWEETS_VIEW_NORMAL) {
+		return NULL;
+	}
+	struct sweets_output *output = view->workspace->output;
+	struct sweets_workspace *ws =
+		view->workspace->special
+			? view->workspace
+			: &output->workspaces[output->active_workspace];
+	if (view->workspace != ws) {
+		return NULL;
+	}
+
+	// In monocle (a whole-workspace group) move reorders the tab strip
+	bool monocle_group = view->group != NULL && view->group->implicit;
+	struct sweets_view *neighbor =
+		monocle_group ? tab_order_neighbor(
+					compositor, ws, view, dx > 0 || dy > 0)
+			      : sweets_directional_neighbor(ws, view, dx, dy);
+	if (neighbor != NULL) {
+		sweets_list_swap(&view->link, &neighbor->link);
+		// The layout transaction reveals the swap in one frame
+		sweets_layout_arrange(compositor);
+		return view;
+	}
+	if (compositor->config->move_cross_monitor) {
+		if (view->workspace->special) {
+			return NULL;
+		}
+		// A user group crosses as a unit
+		struct sweets_group *group = view->group;
+		if (group != NULL && !group->implicit) {
+			return move_group_cross_monitor(
+				compositor, group, view, output, dx, dy);
+		}
+		return move_cross_monitor(compositor, view, output, dx, dy);
+	}
+	return NULL;
+}
+
+struct sweets_view *sweets_view_eject_move_direction(
+	struct sweets_compositor *compositor, int dx, int dy) {
+	struct sweets_view *view = sweets_view_focused(compositor);
+	if (view == NULL || view->workspace == NULL) {
+		return NULL;
+	}
+	if (view->group != NULL && !view->group->implicit) {
+		sweets_group_drag_eject(view);
+	}
+	return sweets_view_move_direction(compositor, dx, dy);
 }

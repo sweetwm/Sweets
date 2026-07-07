@@ -94,21 +94,21 @@ void sweets_action_run(struct sweets_compositor *compositor,
 		focus_and_follow(compositor,
 			sweets_view_move_direction(compositor, 0, +1));
 		break;
-	case SWEETS_ACTION_MOVE_GROUP_LEFT:
+	case SWEETS_ACTION_MOVE_EJECT_LEFT:
 		focus_and_follow(compositor,
-			sweets_view_move_group_direction(compositor, -1, 0));
+			sweets_view_eject_move_direction(compositor, -1, 0));
 		break;
-	case SWEETS_ACTION_MOVE_GROUP_RIGHT:
+	case SWEETS_ACTION_MOVE_EJECT_RIGHT:
 		focus_and_follow(compositor,
-			sweets_view_move_group_direction(compositor, +1, 0));
+			sweets_view_eject_move_direction(compositor, +1, 0));
 		break;
-	case SWEETS_ACTION_MOVE_GROUP_UP:
+	case SWEETS_ACTION_MOVE_EJECT_UP:
 		focus_and_follow(compositor,
-			sweets_view_move_group_direction(compositor, 0, -1));
+			sweets_view_eject_move_direction(compositor, 0, -1));
 		break;
-	case SWEETS_ACTION_MOVE_GROUP_DOWN:
+	case SWEETS_ACTION_MOVE_EJECT_DOWN:
 		focus_and_follow(compositor,
-			sweets_view_move_group_direction(compositor, 0, +1));
+			sweets_view_eject_move_direction(compositor, 0, +1));
 		break;
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(compositor);

@@ -322,27 +322,28 @@ sweets.bind("MOD+Up", "focus_up")       -- focus the up window
 sweets.bind("MOD+Down", "focus_down")   -- focus the down window
 
 -- Move the focused window directionally; at the edge it crosses to the next
--- monitor (see move_cross_monitor)
-sweets.bind("MOD+Shift+h", "move_left")      -- move the window left
-sweets.bind("MOD+Shift+l", "move_right")     -- move the window right
-sweets.bind("MOD+Shift+k", "move_up")        -- move the window up
-sweets.bind("MOD+Shift+j", "move_down")      -- move the window down
+-- monitor (see move_cross_monitor). A window in a tabbed group carries the whole
+-- group, on-workspace and across monitors
+sweets.bind("MOD+Shift+h", "move_left")      -- move the window/group left
+sweets.bind("MOD+Shift+l", "move_right")     -- move the window/group right
+sweets.bind("MOD+Shift+k", "move_up")        -- move the window/group up
+sweets.bind("MOD+Shift+j", "move_down")      -- move the window/group down
 -- Arrow keys move directionally too.
-sweets.bind("MOD+Shift+Left", "move_left")   -- move the window left
-sweets.bind("MOD+Shift+Right", "move_right") -- move the window right
-sweets.bind("MOD+Shift+Up", "move_up")       -- move the window up
-sweets.bind("MOD+Shift+Down", "move_down")   -- move the window down
+sweets.bind("MOD+Shift+Left", "move_left")   -- move the window/group left
+sweets.bind("MOD+Shift+Right", "move_right") -- move the window/group right
+sweets.bind("MOD+Shift+Up", "move_up")       -- move the window/group up
+sweets.bind("MOD+Shift+Down", "move_down")   -- move the window/group down
 
--- Move a whole tabbed group to the adjacent monitor (keeps the group intact);
--- on an ungrouped window these fall back to moving just that window
-sweets.bind("MOD+Ctrl+Shift+h", "move_group_left")
-sweets.bind("MOD+Ctrl+Shift+l", "move_group_right")
-sweets.bind("MOD+Ctrl+Shift+k", "move_group_up")
-sweets.bind("MOD+Ctrl+Shift+j", "move_group_down")
-sweets.bind("MOD+Ctrl+Shift+Left", "move_group_left")
-sweets.bind("MOD+Ctrl+Shift+Right", "move_group_right")
-sweets.bind("MOD+Ctrl+Shift+Up", "move_group_up")
-sweets.bind("MOD+Ctrl+Shift+Down", "move_group_down")
+-- Eject the focused tab from its group, then move it as a lone window (same
+-- keys, one modifier over). On an ungrouped window these just move it
+sweets.bind("MOD+Alt+Shift+h", "move_eject_left")
+sweets.bind("MOD+Alt+Shift+l", "move_eject_right")
+sweets.bind("MOD+Alt+Shift+k", "move_eject_up")
+sweets.bind("MOD+Alt+Shift+j", "move_eject_down")
+sweets.bind("MOD+Alt+Shift+Left", "move_eject_left")
+sweets.bind("MOD+Alt+Shift+Right", "move_eject_right")
+sweets.bind("MOD+Alt+Shift+Up", "move_eject_up")
+sweets.bind("MOD+Alt+Shift+Down", "move_eject_down")
 
 -- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
 -- helper commands via "spawn", so the matching tool must be installed:
