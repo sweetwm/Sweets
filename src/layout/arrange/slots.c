@@ -87,7 +87,7 @@ static void apply_group(struct sweets_arrange_ctx *ctx,
 	group->slot = geo;
 	const struct sweets_config *config = ctx->compositor->config;
 	struct wlr_box content = sweets_tabbed_content_slot(
-		geo, 0, config->gap_inner, config->tabbar_height);
+		geo, 0, config->tabbar_content_gap, config->tabbar_height);
 	struct sweets_view *view;
 	wl_list_for_each (view, &ctx->workspace->views, link) {
 		if (view->group == group && !sweets_arrange_view_skips_tiling(

@@ -84,7 +84,7 @@ static void test_separate_config_sections(void) {
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
 		"sweets.border({ width = 4, focused = '#11223344', "
 		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
-		"sweets.tabbar({ height = 30, gap = 12, "
+		"sweets.tabbar({ height = 30, gap = 12, content_gap = 5, "
 		"urgent_bg = '#FF8800', urgent_fg = '#00FF00' "
 		"})\n"
 		"sweets.keyboard({ numlock = false, repeat_rate = 50, "
@@ -135,6 +135,7 @@ static void test_separate_config_sections(void) {
 	assert(close_enough(config->border_urgent[3], 1.0f));
 	assert(config->tabbar_height == 30);
 	assert(config->tabbar_gap == 12);
+	assert(config->tabbar_content_gap == 5);
 	assert(close_enough(config->tabbar_urgent_bg[0], 0xFF / 255.0f));
 	assert(close_enough(config->tabbar_urgent_bg[1], 0x88 / 255.0f));
 	assert(close_enough(config->tabbar_urgent_bg[2], 0.0f));
