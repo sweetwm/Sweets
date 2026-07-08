@@ -55,8 +55,9 @@ sweets.layout({
     -- Layout new workspaces start in: "tile" (master/stack), "monocle"
     -- (one window fills the area; switch focus to cycle), "dwindle"
     -- (fibonacci spiral), "centered" (centered master, stacks on both
-    -- sides), "grid" (even grid, every window the same size), or "columns"
-    -- (equal-width full-height columns in one row).
+    -- sides), "grid" (even grid, every window the same size), "columns"
+    -- (equal-width full-height columns in one row), or "deck" (master plus a
+    -- stack collapsed into one slot; switch focus to cycle the stack).
     -- Per-workspace at runtime via the "layout"/"cycle_layout" actions below
     default = "tile",
     -- Which side the master area sits on: "left" (default), "right", "top",
@@ -66,7 +67,7 @@ sweets.layout({
     -- Ordered set of layouts the "cycle_layout" action steps through. Omit to
     -- cycle every layout in registry order; list only the ones you use, in the
     -- order you want, to trim and reorder the cycle (no duplicates)
-    cycle = { "tile", "dwindle", "centered", "grid", "columns", "monocle" },
+    cycle = { "tile", "dwindle", "centered", "grid", "columns", "monocle", "deck" },
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
@@ -252,7 +253,7 @@ sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
 -- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid",
--- "columns")
+-- "columns", "deck")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+Shift+w", "cycle_layout", "prev") -- cycle backward
 -- sweets.bind("MOD+t", "layout", "tile")
