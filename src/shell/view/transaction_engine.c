@@ -189,6 +189,12 @@ static void txn_apply(struct sweets_compositor *compositor) {
 	// Anything still queued starts the next round
 	if (!wl_list_empty(&compositor->txn_views)) {
 		sweets_txn_commit(compositor);
+		return;
+	}
+
+	if (compositor->seat != NULL &&
+		compositor->seat->grab.mode == SWEETS_GRAB_NONE) {
+		sweets_cursor_refresh_focus(compositor->seat);
 	}
 }
 

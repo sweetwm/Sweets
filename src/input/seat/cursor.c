@@ -165,8 +165,7 @@ static void process_cursor_motion(
 		surface = NULL;
 	}
 	if (surface == NULL) {
-		// During a drag the icon owns the cursor, don't reset it
-		if (!seat->drag.active) {
+		if (!seat->drag.active && !seat->cursor_hidden) {
 			wlr_cursor_set_xcursor(
 				seat->cursor, seat->xcursor_manager, "default");
 		}
@@ -174,7 +173,7 @@ static void process_cursor_motion(
 		sweets_pointer_constraints_update_focus(seat);
 		return;
 	}
-	if (!seat->drag.active &&
+	if (!seat->drag.active && !seat->cursor_hidden &&
 		surface != seat->wlr_seat->pointer_state.focused_surface) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
