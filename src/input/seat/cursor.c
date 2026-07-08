@@ -16,6 +16,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "diagnostics/trace.h"
 #include "input/input.h"
 #include "input/protocols/pointer_constraints.h"
 #include "input/seat/grab.h"
@@ -32,6 +33,7 @@
 
 #define SWEETS_CSD_CLOSE_TOP_BAND 72.0
 #define SWEETS_CSD_CLOSE_EDGE_BAND 128.0
+#define SWEETS_CURSOR_DEFAULT_DEBOUNCE_MS 100
 
 struct visible_bounds {
 	struct sweets_view *view;
@@ -40,11 +42,49 @@ struct visible_bounds {
 	int max_x, max_y;
 };
 
+static void cancel_pending_default(struct sweets_seat *seat) {
+	if (seat->cursor_default_timer != NULL) {
+		wl_event_source_timer_update(seat->cursor_default_timer, 0);
+	}
+}
+
+static void set_default_now(struct sweets_seat *seat) {
+	sweets_trace_cursor("set default now");
+	cancel_pending_default(seat);
+	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
+}
+
+static void arm_default_soon(struct sweets_seat *seat) {
+	sweets_trace_cursor("arm default (debounce)");
+	if (seat->cursor_default_timer != NULL) {
+		wl_event_source_timer_update(seat->cursor_default_timer,
+			SWEETS_CURSOR_DEFAULT_DEBOUNCE_MS);
+	} else {
+		wlr_cursor_set_xcursor(
+			seat->cursor, seat->xcursor_manager, "default");
+	}
+}
+
+static int cursor_default_timeout(void *data) {
+	struct sweets_seat *seat = data;
+	if (seat->drag.active || seat->cursor_hidden ||
+		seat->grab.mode != SWEETS_GRAB_NONE) {
+		return 0;
+	}
+	sweets_trace_cursor("debounce timer fired -> default");
+	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
+	return 0;
+}
+
+void sweets_cursor_cancel_pending_default(struct sweets_seat *seat) {
+	cancel_pending_default(seat);
+}
+
 static void show_cursor(struct sweets_seat *seat) {
 	if (!seat->cursor_hidden) {
 		return;
 	}
-	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
+	set_default_now(seat);
 	seat->cursor_hidden = false;
 }
 
@@ -152,9 +192,8 @@ static void collect_visible_bounds(
 	}
 }
 
-// Send enter/motion to the surface under the cursor, or clear focus if none
-static void process_cursor_motion(
-	struct sweets_seat *seat, uint32_t time, bool focus_hovered_view) {
+static void process_cursor_motion(struct sweets_seat *seat, uint32_t time,
+	bool focus_hovered_view, bool debounce_default) {
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
 	struct sweets_view *view = sweets_view_at(seat->compositor,
@@ -165,18 +204,30 @@ static void process_cursor_motion(
 		surface = NULL;
 	}
 	if (surface == NULL) {
+		sweets_trace_cursor("motion: surface=NULL debounce=%d drag=%d "
+				    "hidden=%d",
+			debounce_default, seat->drag.active,
+			seat->cursor_hidden);
 		if (!seat->drag.active && !seat->cursor_hidden) {
-			wlr_cursor_set_xcursor(
-				seat->cursor, seat->xcursor_manager, "default");
+			if (debounce_default) {
+				arm_default_soon(seat);
+			} else {
+				set_default_now(seat);
+			}
 		}
 		wlr_seat_pointer_clear_focus(seat->wlr_seat);
 		sweets_pointer_constraints_update_focus(seat);
 		return;
 	}
-	if (!seat->drag.active && !seat->cursor_hidden &&
-		surface != seat->wlr_seat->pointer_state.focused_surface) {
-		wlr_cursor_set_xcursor(
-			seat->cursor, seat->xcursor_manager, "default");
+	bool changed = surface != seat->wlr_seat->pointer_state.focused_surface;
+	sweets_trace_cursor("motion: surface=%p changed=%d debounce=%d",
+		(void *)surface, changed, debounce_default);
+	if (!seat->drag.active && !seat->cursor_hidden && changed) {
+		if (debounce_default) {
+			arm_default_soon(seat);
+		} else {
+			set_default_now(seat);
+		}
 	}
 	wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
 	sweets_pointer_constraints_update_focus(seat);
@@ -207,7 +258,7 @@ static void cursor_handle_motion(struct wl_listener *listener, void *data) {
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
-	process_cursor_motion(seat, event->time_msec, true);
+	process_cursor_motion(seat, event->time_msec, true, false);
 }
 
 static void cursor_handle_motion_absolute(
@@ -231,7 +282,7 @@ static void cursor_handle_motion_absolute(
 	if (sweets_grab_process_motion(seat, event->time_msec)) {
 		return;
 	}
-	process_cursor_motion(seat, event->time_msec, true);
+	process_cursor_motion(seat, event->time_msec, true, false);
 }
 
 static struct sweets_view *tabbar_view_at_cursor(struct sweets_seat *seat) {
@@ -265,7 +316,7 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 		wlr_cursor_set_xcursor(
 			seat->cursor, seat->xcursor_manager, "default");
 		wlr_seat_pointer_clear_focus(seat->wlr_seat);
-		process_cursor_motion(seat, event->time_msec, false);
+		process_cursor_motion(seat, event->time_msec, false, false);
 		return;
 	}
 
@@ -313,8 +364,6 @@ static void cursor_handle_button(struct wl_listener *listener, void *data) {
 			}
 		}
 
-		// A click on an on-demand keyboard layer surface focuses it;
-		// the button is still forwarded so the client sees the press
 		if (view == NULL) {
 			sweets_layer_focus_on_click(compositor, surface);
 		}
@@ -366,7 +415,7 @@ void sweets_cursor_refresh_focus(struct sweets_seat *seat) {
 	if (seat == NULL || seat->cursor == NULL) {
 		return;
 	}
-	process_cursor_motion(seat, 0, false);
+	process_cursor_motion(seat, 0, false, true);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 }
 
@@ -386,7 +435,7 @@ void sweets_cursor_warp_to_output_center(
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
-	process_cursor_motion(seat, 0, false);
+	process_cursor_motion(seat, 0, false, true);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -403,8 +452,6 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	} else {
 		int border = sweets_border_width(view);
 		if (view->pending_dirty || view->txn_member) {
-			// Transaction members carry their future slot in
-			// pending_*
 			x = view->pending_x;
 			y = view->pending_y;
 			width = view->pending_w + 2 * border;
@@ -440,7 +487,7 @@ void sweets_cursor_warp_to_view_center(
 		    box.y + box.height / 2.0)) {
 		return;
 	}
-	process_cursor_motion(seat, 0, false);
+	process_cursor_motion(seat, 0, false, true);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -487,7 +534,7 @@ void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
-	process_cursor_motion(seat, 0, false);
+	process_cursor_motion(seat, 0, false, true);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -534,7 +581,7 @@ void sweets_cursor_warp_to_view_fraction(struct sweets_seat *seat,
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
-	process_cursor_motion(seat, 0, false);
+	process_cursor_motion(seat, 0, false, true);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -573,7 +620,7 @@ void sweets_cursor_warp_to_view_visible_center(
 	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
 		return;
 	}
-	process_cursor_motion(seat, 0, false);
+	process_cursor_motion(seat, 0, false, true);
 	wlr_seat_pointer_notify_frame(seat->wlr_seat);
 	hide_after_follow(seat);
 }
@@ -619,6 +666,9 @@ bool sweets_cursor_init(struct sweets_seat *seat) {
 	seat->cursor_frame.notify = cursor_handle_frame;
 	wl_signal_add(&seat->cursor->events.frame, &seat->cursor_frame);
 
+	seat->cursor_default_timer = wl_event_loop_add_timer(
+		seat->compositor->event_loop, cursor_default_timeout, seat);
+
 	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, "default");
 
 	return true;
@@ -630,6 +680,11 @@ void sweets_cursor_finish(struct sweets_seat *seat) {
 	wl_list_remove(&seat->cursor_button.link);
 	wl_list_remove(&seat->cursor_axis.link);
 	wl_list_remove(&seat->cursor_frame.link);
+
+	if (seat->cursor_default_timer != NULL) {
+		wl_event_source_remove(seat->cursor_default_timer);
+		seat->cursor_default_timer = NULL;
+	}
 
 	wlr_xcursor_manager_destroy(seat->xcursor_manager);
 	wlr_cursor_destroy(seat->cursor);

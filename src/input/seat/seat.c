@@ -11,6 +11,7 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
+#include "diagnostics/trace.h"
 #include "input/input.h"
 #include "input/keyboard/keybindings.h"
 #include "input/libinput/config.h"
@@ -64,7 +65,10 @@ static void seat_handle_request_set_cursor(
 	struct wlr_seat_pointer_request_set_cursor_event *event = data;
 	struct wlr_seat_client *focused =
 		seat->wlr_seat->pointer_state.focused_client;
+	sweets_trace_cursor("client request_set_cursor (surface) focused=%d",
+		focused == event->seat_client);
 	if (!seat->cursor_hidden && focused == event->seat_client) {
+		sweets_cursor_cancel_pending_default(seat);
 		wlr_cursor_set_surface(seat->cursor, event->surface,
 			event->hotspot_x, event->hotspot_y);
 	}
@@ -79,13 +83,19 @@ static void seat_handle_request_set_shape(
 	struct wlr_seat_client *focused =
 		seat->wlr_seat->pointer_state.focused_client;
 
+	const char *name = wlr_cursor_shape_v1_name(event->shape);
+	sweets_trace_cursor(
+		"client request_set_shape name=%s grab=%d hidden=%d "
+		"focused=%d",
+		name, seat->grab.mode != SWEETS_GRAB_NONE, seat->cursor_hidden,
+		focused == event->seat_client);
 	if (seat->grab.mode != SWEETS_GRAB_NONE) {
 		return;
 	}
 	if (seat->cursor_hidden || focused != event->seat_client) {
 		return;
 	}
-	const char *name = wlr_cursor_shape_v1_name(event->shape);
+	sweets_cursor_cancel_pending_default(seat);
 	wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, name);
 }
 

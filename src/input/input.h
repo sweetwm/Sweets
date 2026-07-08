@@ -33,6 +33,7 @@ struct sweets_seat {
 	struct wlr_cursor *cursor;
 	struct wlr_xcursor_manager *xcursor_manager;
 	bool cursor_hidden;
+	struct wl_event_source *cursor_default_timer;
 
 	struct wl_list keyboards;	     // sweets_keyboard.link
 	struct wl_list pointers;	     // sweets_pointer.link
@@ -187,6 +188,8 @@ bool sweets_cursor_init(struct sweets_seat *seat);
 void sweets_cursor_finish(struct sweets_seat *seat);
 // Re-send pointer enter/motion to the surface under the cursor (no warp)
 void sweets_cursor_refresh_focus(struct sweets_seat *seat);
+// Cancel a pending debounced default cursor (a client claimed the cursor)
+void sweets_cursor_cancel_pending_default(struct sweets_seat *seat);
 void sweets_cursor_apply_config(struct sweets_compositor *compositor);
 void sweets_cursor_warp_to_output_center(
 	struct sweets_seat *seat, struct sweets_output *output);
