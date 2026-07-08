@@ -17,6 +17,7 @@
 #include "layout/tiles/columns.h"
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
+#include "layout/tiles/monocle.h"
 #include "layout/tiles/tile.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -164,6 +165,8 @@ static bool special_box(struct sweets_output *output, struct sweets_view *view,
 sweets_layout_arrange_fn sweets_layout_get_arrange(
 	enum sweets_layout_kind kind) {
 	switch (kind) {
+	case SWEETS_LAYOUT_MONOCLE:
+		return sweets_layout_monocle_arrange;
 	case SWEETS_LAYOUT_DWINDLE:
 		return sweets_layout_dwindle_arrange;
 	case SWEETS_LAYOUT_CENTERED_MASTER:

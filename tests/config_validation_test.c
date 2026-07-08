@@ -37,8 +37,7 @@ int main(void) {
 	assert(load_source("sweets.layout({ default = 'spiral' })\n") == NULL);
 	// "tabbed" is not a layout name
 	assert(load_source("sweets.layout({ default = 'tabbed' })\n") == NULL);
-	// "monocle" and "deck" were removed; tabbed groups subsume them
-	assert(load_source("sweets.layout({ default = 'monocle' })\n") == NULL);
+	// "deck" was removed; tabbed groups subsume it
 	assert(load_source("sweets.layout({ default = 'deck' })\n") == NULL);
 	assert(load_source("sweets.layout({ tabs = 'yes' })\n") == NULL);
 	assert(load_source("sweets.bind('MOD+m', 'layout', 'spiral')\n") ==

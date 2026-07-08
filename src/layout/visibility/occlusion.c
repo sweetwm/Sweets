@@ -11,6 +11,23 @@ static bool cover_settled(struct sweets_view *view) {
 	return view->revealed && !view->pending_dirty && !view->txn_member;
 }
 
+static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
+	struct sweets_view *best = NULL;
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->minimized || view->floating ||
+			view->close_requested ||
+			view->mode != SWEETS_VIEW_NORMAL ||
+			!cover_settled(view)) {
+			continue;
+		}
+		if (best == NULL || view->focus_stamp > best->focus_stamp) {
+			best = view;
+		}
+	}
+	return best;
+}
+
 bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
 	if (workspace->relayout_pending) {
 		return true;
@@ -34,8 +51,8 @@ void sweets_layout_defer_departure(
 		view->mode != SWEETS_VIEW_NORMAL) {
 		return;
 	}
-	// Hold the source's frame only when it has a shared tab slot to re-tab
-	if (!sweets_group_workspace_has(source)) {
+	if (!sweets_group_workspace_has(source) &&
+		source->layout != SWEETS_LAYOUT_MONOCLE) {
 		return;
 	}
 	view->depart_ws = source;
@@ -71,9 +88,16 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
-	if (cover == NULL && sweets_group_workspace_has(workspace) &&
+	bool monocle = workspace->layout == SWEETS_LAYOUT_MONOCLE;
+	if (cover == NULL &&
+		(sweets_group_workspace_has(workspace) || monocle) &&
 		sweets_layout_relayout_inflight(workspace)) {
 		return;
+	}
+
+	// No fullscreen/maximized cover
+	if (cover == NULL && monocle) {
+		cover = monocle_top(workspace);
 	}
 
 	wl_list_for_each (view, &workspace->views, link) {
