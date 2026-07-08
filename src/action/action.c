@@ -36,6 +36,36 @@ static void focus_and_follow(
 	}
 }
 
+struct pointer_grip {
+	struct sweets_view *view;
+	double fx, fy;
+	bool held;
+};
+
+static struct pointer_grip pointer_grip_capture(
+	struct sweets_compositor *compositor) {
+	struct pointer_grip grip = {.view = sweets_view_focused(compositor)};
+	if (!compositor->config->pointer_follow_focus) {
+		return grip;
+	}
+	grip.held = sweets_cursor_view_fraction(
+		compositor->seat, grip.view, &grip.fx, &grip.fy);
+	return grip;
+}
+
+static void pointer_grip_follow(
+	struct sweets_compositor *compositor, struct pointer_grip grip) {
+	if (grip.view == NULL || !compositor->config->pointer_follow_focus) {
+		return;
+	}
+	if (grip.held) {
+		sweets_cursor_warp_to_view_fraction(
+			compositor->seat, grip.view, grip.fx, grip.fy);
+	} else {
+		focus_and_follow(compositor, grip.view);
+	}
+}
+
 void sweets_action_run(struct sweets_compositor *compositor,
 	enum sweets_action action, int arg, const char *spawn_command) {
 	switch (action) {
@@ -163,13 +193,19 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_LAYOUT_CYCLE:
 		sweets_layout_cycle_kind(compositor, arg);
 		break;
-	case SWEETS_ACTION_MASTER_POSITION_SET:
+	case SWEETS_ACTION_MASTER_POSITION_SET: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_layout_set_master_position(
 			compositor, (enum sweets_master_position)arg);
+		pointer_grip_follow(compositor, grip);
 		break;
-	case SWEETS_ACTION_MASTER_POSITION_CYCLE:
+	}
+	case SWEETS_ACTION_MASTER_POSITION_CYCLE: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_layout_cycle_master_position(compositor);
+		pointer_grip_follow(compositor, grip);
 		break;
+	}
 	case SWEETS_ACTION_GRID_BALANCE:
 		sweets_layout_grid_balance(compositor);
 		break;

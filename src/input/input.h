@@ -197,9 +197,15 @@ void sweets_cursor_warp_to_view_visible_center(
 // Capture the pointer offset within a view; false if the pointer is off it
 bool sweets_cursor_view_offset(struct sweets_seat *seat,
 	struct sweets_view *view, double *dx, double *dy);
-// Restore the pointer to a saved offset within a view, clamped to its box
+// Restore the pointer to a saved offset within a view
 void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 	struct sweets_view *view, double dx, double dy);
+// Capture the pointer position within a view as a fraction of its size
+bool sweets_cursor_view_fraction(struct sweets_seat *seat,
+	struct sweets_view *view, double *fx, double *fy);
+// Warp the pointer to a fractional position within a view
+void sweets_cursor_warp_to_view_fraction(struct sweets_seat *seat,
+	struct sweets_view *view, double fx, double fy);
 
 // Adopt a new keyboard device, implemented in input/keyboard/keyboard.c
 void sweets_keyboard_create(

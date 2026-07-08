@@ -492,6 +492,53 @@ void sweets_cursor_warp_to_view_offset(struct sweets_seat *seat,
 	hide_after_follow(seat);
 }
 
+bool sweets_cursor_view_fraction(struct sweets_seat *seat,
+	struct sweets_view *view, double *fx, double *fy) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL) {
+		return false;
+	}
+	struct wlr_box box;
+	if (!view_effective_box(view, &box)) {
+		return false;
+	}
+	double rx = seat->cursor->x - box.x;
+	double ry = seat->cursor->y - box.y;
+	// Only meaningful when the pointer is actually over the view
+	if (rx < 0 || ry < 0 || rx >= box.width || ry >= box.height) {
+		return false;
+	}
+	*fx = rx / box.width;
+	*fy = ry / box.height;
+	return true;
+}
+
+void sweets_cursor_warp_to_view_fraction(struct sweets_seat *seat,
+	struct sweets_view *view, double fx, double fy) {
+	if (seat == NULL || seat->cursor == NULL || view == NULL ||
+		view->workspace == NULL) {
+		return;
+	}
+	struct wlr_box box;
+	if (!view_effective_box(view, &box)) {
+		sweets_cursor_warp_to_output_center(
+			seat, view->workspace->output);
+		return;
+	}
+	// Map the fraction onto the new box, then clamp inside it
+	double x = box.x + fx * box.width;
+	double y = box.y + fy * box.height;
+	double max_x = box.x + box.width - 1;
+	double max_y = box.y + box.height - 1;
+	x = x < box.x ? box.x : (x > max_x ? max_x : x);
+	y = y < box.y ? box.y : (y > max_y ? max_y : y);
+	if (!wlr_cursor_warp(seat->cursor, NULL, x, y)) {
+		return;
+	}
+	process_cursor_motion(seat, 0, false);
+	wlr_seat_pointer_notify_frame(seat->wlr_seat);
+	hide_after_follow(seat);
+}
+
 void sweets_cursor_warp_to_view_visible_center(
 	struct sweets_seat *seat, struct sweets_view *view) {
 	if (seat == NULL || seat->cursor == NULL || view == NULL ||
