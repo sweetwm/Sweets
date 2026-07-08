@@ -7,6 +7,8 @@ static void test_name_round_trip(void) {
 	enum sweets_layout_kind kind;
 	assert(sweets_layout_kind_from_name("tile", &kind));
 	assert(kind == SWEETS_LAYOUT_TILE);
+	assert(sweets_layout_kind_from_name("monocle", &kind));
+	assert(kind == SWEETS_LAYOUT_MONOCLE);
 	assert(sweets_layout_kind_from_name("dwindle", &kind));
 	assert(kind == SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_from_name("centered", &kind));
@@ -15,18 +17,19 @@ static void test_name_round_trip(void) {
 	assert(kind == SWEETS_LAYOUT_GRID);
 	assert(sweets_layout_kind_from_name("columns", &kind));
 	assert(kind == SWEETS_LAYOUT_COLUMNS);
-	// "deck" and "monocle" were removed; tabbed groups subsume them
+	// "deck" was removed; tabbed groups subsume it
 	assert(!sweets_layout_kind_from_name("deck", &kind));
-	assert(!sweets_layout_kind_from_name("monocle", &kind));
 	// "tabbed" is not a layout
 	assert(!sweets_layout_kind_from_name("tabbed", &kind));
 
 	// Names are case-insensitive
-	assert(sweets_layout_kind_from_name("COLUMNS", &kind));
-	assert(kind == SWEETS_LAYOUT_COLUMNS);
+	assert(sweets_layout_kind_from_name("MONOCLE", &kind));
+	assert(kind == SWEETS_LAYOUT_MONOCLE);
 
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_TILE), "tile") ==
 		0);
+	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_MONOCLE),
+		       "monocle") == 0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_DWINDLE),
 		       "dwindle") == 0);
 	assert(strcmp(sweets_layout_kind_name(SWEETS_LAYOUT_CENTERED_MASTER),
@@ -48,6 +51,8 @@ static void test_unknown_name_rejected(void) {
 
 static void test_cycle_wraps(void) {
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_TILE) ==
+		SWEETS_LAYOUT_MONOCLE);
+	assert(sweets_layout_kind_next(SWEETS_LAYOUT_MONOCLE) ==
 		SWEETS_LAYOUT_DWINDLE);
 	assert(sweets_layout_kind_next(SWEETS_LAYOUT_DWINDLE) ==
 		SWEETS_LAYOUT_CENTERED_MASTER);
@@ -62,10 +67,10 @@ static void test_cycle_wraps(void) {
 static void test_kinds_all_matches_registry_order(void) {
 	const enum sweets_layout_kind *kinds;
 	size_t len = sweets_layout_kinds_all(&kinds);
-	assert(len == 5);
+	assert(len == 6);
 	assert(kinds[0] == SWEETS_LAYOUT_TILE);
-	assert(kinds[1] == SWEETS_LAYOUT_DWINDLE);
-	assert(kinds[4] == SWEETS_LAYOUT_COLUMNS);
+	assert(kinds[1] == SWEETS_LAYOUT_MONOCLE);
+	assert(kinds[5] == SWEETS_LAYOUT_COLUMNS);
 }
 
 static void test_cycle_in_custom_order(void) {

@@ -52,7 +52,8 @@ sweets.layout({
     -- How far (0.1-0.9) you must drag a tiled window across a neighbor before
     -- a MOD+left-drag drop reorders past it. Lower = reorder sooner
     reorder_ratio = 0.1,
-    -- Layout new workspaces start in: "tile" (master/stack), "dwindle"
+    -- Layout new workspaces start in: "tile" (master/stack), "monocle"
+    -- (one window fills the area; switch focus to cycle), "dwindle"
     -- (fibonacci spiral), "centered" (centered master, stacks on both
     -- sides), "grid" (even grid, every window the same size), or "columns"
     -- (equal-width full-height columns in one row).
@@ -65,7 +66,7 @@ sweets.layout({
     -- Ordered set of layouts the "cycle_layout" action steps through. Omit to
     -- cycle every layout in registry order; list only the ones you use, in the
     -- order you want, to trim and reorder the cycle (no duplicates)
-    cycle = { "tile", "dwindle", "centered", "grid", "columns" },
+    cycle = { "tile", "dwindle", "centered", "grid", "columns", "monocle" },
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
@@ -250,11 +251,12 @@ sweets.bind("MOD+s", "special_toggle")      -- show or hide the special workspac
 sweets.bind("MOD+Shift+s", "special_move")  -- move focused window to special
 
 -- Layout of the active workspace. cycle_layout steps through the layouts;
--- "layout" sets one directly ("tile", "dwindle", "centered", "grid", "columns")
+-- "layout" sets one directly ("tile", "monocle", "dwindle", "centered", "grid",
+-- "columns")
 sweets.bind("MOD+w", "cycle_layout") -- switch to the next layout
 -- sweets.bind("MOD+Shift+w", "cycle_layout", "prev") -- cycle backward
 -- sweets.bind("MOD+t", "layout", "tile")
--- sweets.bind("MOD+Shift+g", "layout", "grid")
+-- sweets.bind("MOD+Shift+w", "layout", "monocle")
 -- grid_balance resets the grid layout to even rows/columns (no-op elsewhere)
 sweets.bind("MOD+u", "grid_balance")
 
