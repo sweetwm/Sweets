@@ -143,7 +143,10 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_TOGGLE_FLOATING: {
 		struct sweets_view *view = sweets_view_focused(compositor);
 		if (view != NULL) {
+			struct pointer_grip grip =
+				pointer_grip_capture(compositor);
 			sweets_view_toggle_floating(view);
+			pointer_grip_follow(compositor, grip);
 		}
 		break;
 	}
