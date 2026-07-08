@@ -18,6 +18,7 @@
 #include "workspace/workspace.h"
 
 #define SWEETS_TXN_TIMEOUT_MS 200
+#define SWEETS_TXN_FIRST_REVEAL_TIMEOUT_MS 1000
 #define SWEETS_TXN_MAX_WORKSPACES 16
 
 static bool needs_resize(struct sweets_view *view) {
@@ -223,6 +224,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 	}
 
 	size_t waiting = 0;
+	bool first_reveal = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
 		view->txn_in_round = true;
@@ -249,6 +251,9 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 		if (view->revealed && !sweets_view_has_saved_buffer(view)) {
 			sweets_view_save_buffer(view);
 		}
+		if (!view->revealed) {
+			first_reveal = true;
+		}
 		if (!view->txn_configured) {
 			send_configure(view);
 			sweets_view_send_frame_done(view);
@@ -262,13 +267,15 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 		return;
 	}
 
+	int timeout_ms = first_reveal ? SWEETS_TXN_FIRST_REVEAL_TIMEOUT_MS
+				      : SWEETS_TXN_TIMEOUT_MS;
 	if (compositor->txn_timer == NULL) {
 		compositor->txn_timer = wl_event_loop_add_timer(
 			compositor->event_loop, handle_timeout, compositor);
 	}
 	if (compositor->txn_timer == NULL ||
 		wl_event_source_timer_update(
-			compositor->txn_timer, SWEETS_TXN_TIMEOUT_MS) < 0) {
+			compositor->txn_timer, timeout_ms) < 0) {
 		wlr_log(WLR_ERROR, "failed to arm layout transaction timer");
 		txn_apply(compositor);
 	}
