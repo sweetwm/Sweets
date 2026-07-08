@@ -181,7 +181,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 
 	for (int i = 0; i < workspace_count; i++) {
 		sweets_layout_apply_occlusion(workspaces[i]);
-		sweets_tabbar_update(workspaces[i]);
+		sweets_tabbar_settle(workspaces[i]);
 		sweets_close_snapshots_maybe_finish(compositor, workspaces[i]);
 	}
 	sweets_trace_reveal("txn apply workspaces=%d", workspace_count);

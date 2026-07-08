@@ -160,11 +160,11 @@ static uint64_t compute_signature(
 	return h;
 }
 
-void sweets_tabbar_update(struct sweets_workspace *workspace) {
+static void update(struct sweets_workspace *workspace, bool settle) {
 	if (workspace == NULL || workspace->output == NULL) {
 		return;
 	}
-	if (sweets_layout_relayout_inflight(workspace)) {
+	if (!settle && sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
 	if (!sweets_workspace_is_visible(workspace) ||
@@ -200,6 +200,14 @@ void sweets_tabbar_update(struct sweets_workspace *workspace) {
 	wlr_scene_node_set_enabled(&workspace->group_bars_tree->node, true);
 	workspace->group_bars_sig = sig;
 	workspace->group_bars_drawn = true;
+}
+
+void sweets_tabbar_update(struct sweets_workspace *workspace) {
+	update(workspace, false);
+}
+
+void sweets_tabbar_settle(struct sweets_workspace *workspace) {
+	update(workspace, true);
 }
 
 struct sweets_view *sweets_tabbar_view_at(
