@@ -186,13 +186,19 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	case SWEETS_ACTION_RESIZE_SHRINK_VERTICAL:
 		sweets_layout_resize_focused(compositor, true, false);
 		break;
-	case SWEETS_ACTION_LAYOUT_SET:
+	case SWEETS_ACTION_LAYOUT_SET: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_layout_set_kind(
 			compositor, (enum sweets_layout_kind)arg);
+		pointer_grip_follow(compositor, grip);
 		break;
-	case SWEETS_ACTION_LAYOUT_CYCLE:
+	}
+	case SWEETS_ACTION_LAYOUT_CYCLE: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_layout_cycle_kind(compositor, arg);
+		pointer_grip_follow(compositor, grip);
 		break;
+	}
 	case SWEETS_ACTION_MASTER_POSITION_SET: {
 		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_layout_set_master_position(
@@ -206,9 +212,12 @@ void sweets_action_run(struct sweets_compositor *compositor,
 		pointer_grip_follow(compositor, grip);
 		break;
 	}
-	case SWEETS_ACTION_GRID_BALANCE:
+	case SWEETS_ACTION_GRID_BALANCE: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_layout_grid_balance(compositor);
+		pointer_grip_follow(compositor, grip);
 		break;
+	}
 	case SWEETS_ACTION_GROUP_TOGGLE:
 		sweets_group_toggle_focused(compositor);
 		break;
