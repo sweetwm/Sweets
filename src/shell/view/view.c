@@ -247,5 +247,7 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	sweets_special_workspace_view_unmapped(compositor, workspace);
 	sweets_close_snapshots_maybe_finish(compositor, workspace);
 
+	sweets_cursor_refresh_focus(compositor->seat);
+
 	sweets_ipc_emit(compositor, SWEETS_IPC_EVENT_VIEW);
 }

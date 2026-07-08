@@ -174,6 +174,11 @@ static void process_cursor_motion(
 		sweets_pointer_constraints_update_focus(seat);
 		return;
 	}
+	if (!seat->drag.active &&
+		surface != seat->wlr_seat->pointer_state.focused_surface) {
+		wlr_cursor_set_xcursor(
+			seat->cursor, seat->xcursor_manager, "default");
+	}
 	wlr_seat_pointer_notify_enter(seat->wlr_seat, surface, sx, sy);
 	sweets_pointer_constraints_update_focus(seat);
 	wlr_seat_pointer_notify_motion(seat->wlr_seat, time, sx, sy);
