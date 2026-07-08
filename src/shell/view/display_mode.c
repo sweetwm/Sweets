@@ -116,6 +116,10 @@ void sweets_view_toggle_maximize(struct sweets_view *view) {
 		return;
 	}
 	bool entering = view->mode != SWEETS_VIEW_MAXIMIZED;
+	if (entering && !view->floating && view->workspace != NULL &&
+		view->workspace->layout == SWEETS_LAYOUT_MONOCLE) {
+		return;
+	}
 	sweets_view_set_mode(
 		view, entering ? SWEETS_VIEW_MAXIMIZED : SWEETS_VIEW_NORMAL);
 	if (entering) {
