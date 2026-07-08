@@ -28,27 +28,50 @@ static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
 	return best;
 }
 
-static void deck_stack_top(struct sweets_workspace *workspace,
-	struct sweets_view **out_master, struct sweets_view **out_top) {
-	struct sweets_view *master = NULL;
-	struct sweets_view *top = NULL;
+static bool deck_tiled(struct sweets_view *view) {
+	return !view->minimized && !view->floating && !view->close_requested &&
+	       view->mode == SWEETS_VIEW_NORMAL;
+}
+
+struct deck_vis {
+	struct sweets_view *master_view;   // lead of the master slot
+	struct sweets_group *master_group; // master slot's group, or NULL
+	struct sweets_view *top_view;	   // focused stack entity's lead
+	struct sweets_group *top_group;	   // its group, or NULL
+};
+
+static bool deck_in_slot(struct sweets_view *view, struct sweets_view *lead,
+	struct sweets_group *group) {
+	return group != NULL ? view->group == group : view == lead;
+}
+
+static void deck_visibility(
+	struct sweets_workspace *workspace, struct deck_vis *out) {
+	*out = (struct deck_vis){0};
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->minimized || view->floating ||
-			view->close_requested ||
-			view->mode != SWEETS_VIEW_NORMAL) {
-			continue;
+		if (deck_tiled(view)) {
+			out->master_view = view;
+			out->master_group = view->group;
+			break;
 		}
-		if (master == NULL) {
-			master = view;
+	}
+	if (out->master_view == NULL) {
+		return;
+	}
+	// Top stack entity = highest focus_stamp outside the master slot
+	struct sweets_view *top = NULL;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (!deck_tiled(view) || deck_in_slot(view, out->master_view,
+						 out->master_group)) {
 			continue;
 		}
 		if (top == NULL || view->focus_stamp > top->focus_stamp) {
 			top = view;
 		}
 	}
-	*out_master = master;
-	*out_top = top;
+	out->top_view = top;
+	out->top_group = top != NULL ? top->group : NULL;
 }
 
 bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
@@ -125,12 +148,9 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		cover = monocle_top(workspace);
 	}
 
-	// Deck keeps its own master + focused-stack visibility (not a full
-	// cover)
-	struct sweets_view *deck_master = NULL;
-	struct sweets_view *deck_top = NULL;
+	struct deck_vis dv = {0};
 	if (cover == NULL && deck) {
-		deck_stack_top(workspace, &deck_master, &deck_top);
+		deck_visibility(workspace, &dv);
 	}
 
 	wl_list_for_each (view, &workspace->views, link) {
@@ -149,8 +169,9 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 			occluded = true;
 		}
 		if (cover == NULL && deck && view->mode == SWEETS_VIEW_NORMAL &&
-			!view->floating && view != deck_master &&
-			view != deck_top) {
+			!view->floating &&
+			!deck_in_slot(view, dv.master_view, dv.master_group) &&
+			!deck_in_slot(view, dv.top_view, dv.top_group)) {
 			occluded = true;
 		}
 		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);

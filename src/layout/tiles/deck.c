@@ -21,7 +21,8 @@ static struct wlr_box deck_box(
 		.x = c, .y = p, .width = c_ext, .height = p_ext};
 }
 
-// Master/stack split like tile, but the stack collapses into one shared slot (dwm-style deck)
+// Master/stack split like tile, but the stack collapses into one shared slot
+// (dwm-style deck)
 void sweets_layout_deck_arrange(struct sweets_arrange_ctx *ctx) {
 	struct sweets_compositor *compositor = ctx->compositor;
 	struct sweets_workspace *workspace = ctx->workspace;
