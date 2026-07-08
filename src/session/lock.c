@@ -15,6 +15,7 @@
 #include "input/protocols/ime.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "scene/snapshot.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
@@ -26,6 +27,8 @@ struct sweets_session_lock_output {
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_rect *background;
 	struct wlr_session_lock_surface_v1 *surface;
+	bool revealed; // lock surface mapped and lifted above the freeze
+		       // snapshot
 
 	struct wl_listener surface_destroy;
 	struct wl_listener surface_map;
@@ -37,6 +40,8 @@ struct sweets_session_lock {
 	struct wlr_session_lock_v1 *lock;
 	struct wl_list outputs; // sweets_session_lock_output.link
 	struct wlr_surface *focused;
+	// Frozen last desktop frame shown until each lock surface paints
+	struct wlr_scene_tree *snapshot;
 	bool locked;
 	bool abandoned;
 
@@ -56,6 +61,37 @@ static struct sweets_session_lock_output *lock_output_for_output(
 		}
 	}
 	return NULL;
+}
+
+static void destroy_snapshot(struct sweets_session_lock *lock) {
+	if (lock->snapshot == NULL) {
+		return;
+	}
+	wlr_scene_node_destroy(&lock->snapshot->node);
+	lock->snapshot = NULL;
+}
+
+static bool all_outputs_revealed(struct sweets_session_lock *lock) {
+	struct sweets_session_lock_output *lock_output;
+	wl_list_for_each (lock_output, &lock->outputs, link) {
+		if (!lock_output->revealed) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static void reveal_lock_output(struct sweets_session_lock_output *lock_output) {
+	struct sweets_session_lock *lock = lock_output->lock;
+	lock_output->revealed = true;
+	if (lock->snapshot == NULL) {
+		return;
+	}
+	wlr_scene_node_place_above(
+		&lock_output->tree->node, &lock->snapshot->node);
+	if (all_outputs_revealed(lock)) {
+		destroy_snapshot(lock);
+	}
 }
 
 static void focus_surface(
@@ -162,6 +198,7 @@ static void abandon_surfaces(struct sweets_session_lock *lock) {
 static void lock_surface_handle_map(struct wl_listener *listener, void *data) {
 	struct sweets_session_lock_output *lock_output =
 		wl_container_of(listener, lock_output, surface_map);
+	reveal_lock_output(lock_output);
 	if (lock_output->lock->focused == NULL) {
 		focus_surface(lock_output->lock, lock_output->surface->surface);
 	}
@@ -231,6 +268,7 @@ static void lock_handle_unlock(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, lock, lock_unlock);
 	remove_lock_listeners(lock);
 	destroy_lock_outputs(lock);
+	destroy_snapshot(lock);
 	lock->locked = false;
 	lock->abandoned = false;
 	lock->focused = NULL;
@@ -244,6 +282,8 @@ static void lock_handle_destroy(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, lock, lock_destroy);
 	remove_lock_listeners(lock);
 	abandon_surfaces(lock);
+	// Drop the frozen desktop so orphaned outputs fall back to black covers
+	destroy_snapshot(lock);
 	lock->abandoned = true;
 	wlr_log(WLR_ERROR,
 		"session lock client disappeared; keeping session locked");
@@ -318,18 +358,25 @@ static void manager_handle_new_lock(struct wl_listener *listener, void *data) {
 	}
 	if (lock->abandoned) {
 		destroy_lock_outputs(lock);
+		destroy_snapshot(lock);
 		lock->locked = false;
 		lock->abandoned = false;
 	}
 
+	lock->snapshot =
+		sweets_scene_snapshot(&lock->compositor->scene->tree.node,
+			lock->compositor->session_lock_tree);
 	deactivate_focused_view(lock->compositor);
-	wlr_scene_node_set_enabled(
-		&lock->compositor->session_lock_tree->node, true);
 	if (!create_outputs_for_lock(lock)) {
 		wlr_log(WLR_ERROR, "failed to allocate session lock outputs");
 		wl_display_terminate(lock->compositor->wl_display);
 		return;
 	}
+	if (lock->snapshot != NULL) {
+		wlr_scene_node_raise_to_top(&lock->snapshot->node);
+	}
+	wlr_scene_node_set_enabled(
+		&lock->compositor->session_lock_tree->node, true);
 
 	lock->lock = wlr_lock;
 	lock->locked = true;
@@ -347,6 +394,7 @@ static void manager_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_session_lock *lock =
 		wl_container_of(listener, lock, manager_destroy);
 	remove_lock_listeners(lock);
+	destroy_snapshot(lock);
 	destroy_lock_outputs(lock);
 	wl_list_remove(&lock->new_lock.link);
 	wl_list_remove(&lock->manager_destroy.link);
@@ -380,6 +428,7 @@ void sweets_session_lock_finish(struct sweets_session_lock *lock) {
 		return;
 	}
 	remove_lock_listeners(lock);
+	destroy_snapshot(lock);
 	destroy_lock_outputs(lock);
 	if (lock->manager != NULL) {
 		wl_list_remove(&lock->new_lock.link);

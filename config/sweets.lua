@@ -65,7 +65,7 @@ sweets.layout({
     -- Ordered set of layouts the "cycle_layout" action steps through. Omit to
     -- cycle every layout in registry order; list only the ones you use, in the
     -- order you want, to trim and reorder the cycle (no duplicates)
-    -- cycle = { "tile", "dwindle", "grid" },
+    cycle = { "tile", "dwindle", "centered", "grid", "columns" },
 })
 
 -- Tiled-window spacing in pixels. Smart gaps remove the outer margin when
