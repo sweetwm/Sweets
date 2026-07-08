@@ -150,18 +150,30 @@ void sweets_action_run(struct sweets_compositor *compositor,
 		}
 		break;
 	}
-	case SWEETS_ACTION_TOGGLE_FULLSCREEN:
+	case SWEETS_ACTION_TOGGLE_FULLSCREEN: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_view_toggle_fullscreen(sweets_view_focused(compositor));
+		pointer_grip_follow(compositor, grip);
 		break;
-	case SWEETS_ACTION_TOGGLE_MAXIMIZE:
+	}
+	case SWEETS_ACTION_TOGGLE_MAXIMIZE: {
+		struct pointer_grip grip = pointer_grip_capture(compositor);
 		sweets_view_toggle_maximize(sweets_view_focused(compositor));
+		pointer_grip_follow(compositor, grip);
 		break;
+	}
 	case SWEETS_ACTION_MINIMIZE:
+		// Focus moves to a neighbor, so follow the new focus, not the
+		// window being hidden
 		sweets_view_set_minimized(
 			sweets_view_focused(compositor), true);
+		focus_and_follow(compositor, sweets_view_focused(compositor));
 		break;
 	case SWEETS_ACTION_UNMINIMIZE:
-		sweets_view_restore_last_minimized(compositor);
+		if (sweets_view_restore_last_minimized(compositor)) {
+			focus_and_follow(
+				compositor, sweets_view_focused(compositor));
+		}
 		break;
 	case SWEETS_ACTION_WORKSPACE_SWITCH:
 		sweets_workspace_switch(
