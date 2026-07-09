@@ -159,10 +159,8 @@ struct sweets_view *sweets_view_move_direction(
 	}
 
 	struct sweets_view *neighbor =
-		sweets_directional_neighbor(ws, view, dx, dy);
+		sweets_directional_neighbor(ws, view, dx, dy, NULL);
 	if (neighbor != NULL) {
-		// Swap the slots (not the raw views) so a whole group moves as
-		// one
 		sweets_list_swap(
 			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
 		// The layout transaction reveals the swap in one frame

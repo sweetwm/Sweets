@@ -46,7 +46,7 @@ static bool cross_overlap(
 }
 
 struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
-	struct sweets_view *current, int dx, int dy) {
+	struct sweets_view *current, int dx, int dy, bool *aligned_out) {
 	struct wlr_box cur;
 	view_box(current, &cur);
 	int cur_cx = cur.x + cur.width / 2;
@@ -90,6 +90,9 @@ struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 			best_cost = cost;
 			best_stamp = view->focus_stamp;
 		}
+	}
+	if (aligned_out != NULL) {
+		*aligned_out = best != NULL && best_inline;
 	}
 	return best;
 }
