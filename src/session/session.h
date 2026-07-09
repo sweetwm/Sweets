@@ -11,10 +11,9 @@ bool sweets_session_managed(void);
 void sweets_session_start(struct sweets_compositor *compositor);
 void sweets_session_stop(struct sweets_compositor *compositor);
 
-void sweets_session_spawn_autostart(const char *cmd);
+void sweets_session_spawn_autostart(
+	struct sweets_compositor *compositor, const char *cmd);
 
-// Kill any autostart slice left by a crashed prior session; call once before
-// spawning this session's autostarts
-void sweets_session_reset_autostart(void);
+void sweets_session_reset_autostart(struct sweets_compositor *compositor);
 
 #endif
