@@ -97,6 +97,9 @@ struct sweets_view {
 	int tile_w, tile_h; // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 
+	struct sweets_workspace *restore_ws;
+	struct sweets_view *restore_prev;
+
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;

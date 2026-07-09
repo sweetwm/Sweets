@@ -7,6 +7,7 @@
 #include "diagnostics/timing.h"
 #include "input/seat/grab.h"
 #include "scene/border.h"
+#include "shell/navigation/restore.h"
 #include "shell/view/saved_buffer.h"
 #include "shell/xwayland/view.h"
 #include "shell/xwayland/view_internal.h"
@@ -16,6 +17,7 @@ void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl) {
 
 	sweets_resize_grab_abort(view->compositor);
 	sweets_grab_cancel_view(view->compositor->seat, view);
+	sweets_view_slot_forget(view->compositor, view);
 	if (view->workspace != NULL) {
 		wl_list_remove(&view->link);
 	}
