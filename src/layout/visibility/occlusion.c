@@ -14,14 +14,16 @@ static bool cover_settled(struct sweets_view *view) {
 	return view->revealed && !view->pending_dirty && !view->txn_member;
 }
 
-static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
+static struct sweets_view *monocle_top(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized || view->floating ||
 			view->close_requested ||
 			view->mode != SWEETS_VIEW_NORMAL ||
-			!cover_settled(view)) {
+			!cover_settled(view) ||
+			sweets_grab_view_moving(compositor, view)) {
 			continue;
 		}
 		if (best == NULL || view->focus_stamp > best->focus_stamp) {
@@ -151,7 +153,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 
 	// No fullscreen/maximized cover: monocle promotes its top view to cover
 	if (cover == NULL && monocle) {
-		cover = monocle_top(workspace);
+		cover = monocle_top(compositor, workspace);
 	}
 
 	struct deck_vis dv = {0};
