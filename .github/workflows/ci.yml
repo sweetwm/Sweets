@@ -5,6 +5,13 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PACMAN_DEPS: >-
     base-devel git meson ninja pkgconf clang
@@ -17,6 +24,7 @@ jobs:
   workflow-lint:
     name: Workflow Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container:
       image: archlinux:latest
     steps:
@@ -34,6 +42,7 @@ jobs:
   shellcheck:
     name: ShellCheck
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container:
       image: archlinux:latest
     steps:
@@ -60,6 +69,7 @@ jobs:
   format:
     name: Format
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: archlinux:latest
     steps:
@@ -77,6 +87,7 @@ jobs:
   check:
     name: Check
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     container:
       image: archlinux:latest
     steps:
@@ -94,6 +105,7 @@ jobs:
   tidy:
     name: Clang-Tidy
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     container:
       image: archlinux:latest
     steps:
@@ -111,6 +123,7 @@ jobs:
   sanitizers:
     name: Sanitizers
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     container:
       image: archlinux:latest
     steps:
@@ -128,6 +141,7 @@ jobs:
   release-check:
     name: Release Check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     container:
       image: archlinux:latest
     steps:

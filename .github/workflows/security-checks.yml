@@ -5,10 +5,18 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   flawfinder:
     name: Flawfinder
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       # Public code-scanning mode also needs:
