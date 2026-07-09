@@ -33,8 +33,8 @@ void sweets_view_slot_remember(struct sweets_view *view,
 	view->restore_prev = anchor;
 }
 
-void sweets_view_slot_insert(
-	struct sweets_view *view, struct sweets_workspace *target) {
+void sweets_view_slot_insert(struct sweets_view *view,
+	struct sweets_workspace *target, int dx, int dy) {
 	if (target == NULL) {
 		return;
 	}
@@ -46,16 +46,17 @@ void sweets_view_slot_insert(
 			at = &target->views; // it was first: the master slot
 		} else if (slot_member(target, view->restore_prev)) {
 			at = &view->restore_prev->link; // its old neighbor
+		} else {
+			at = &target->views;
+			struct sweets_view *first;
+			wl_list_for_each (first, &target->views, link) {
+				at = &first->link;
+				break;
+			}
 		}
-		// anchor gone: top-of-stack fallback
 	}
 	if (at == NULL) {
-		at = &target->views;
-		struct sweets_view *first;
-		wl_list_for_each (first, &target->views, link) {
-			at = &first->link;
-			break;
-		}
+		at = (dx > 0 || dy > 0) ? &target->views : target->views.prev;
 	}
 	wl_list_insert(at, &view->link);
 	if (restored) {

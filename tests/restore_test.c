@@ -73,8 +73,8 @@ static void test_exact_restore(void) {
 	assert(v->restore_ws == &ws);
 	assert(v->restore_prev == by_id(all, n, 4));
 
-	wl_list_remove(&v->link);	 // it leaves
-	sweets_view_slot_insert(v, &ws); // and comes straight back
+	wl_list_remove(&v->link);	       // it leaves
+	sweets_view_slot_insert(v, &ws, 1, 0); // and comes straight back
 
 	int out[8];
 	assert(order(&ws, out, 8) == 5);
@@ -95,7 +95,7 @@ static void test_master_restore(void) {
 	sweets_view_slot_remember(v, &ws, &elsewhere);
 	assert(v->restore_prev == NULL);
 	wl_list_remove(&v->link);
-	sweets_view_slot_insert(v, &ws);
+	sweets_view_slot_insert(v, &ws, 1, 0);
 
 	int out[8];
 	assert(order(&ws, out, 8) == 5);
@@ -117,7 +117,7 @@ static void test_predecessor_gone_fallback(void) {
 	struct sweets_view *pred = by_id(all, n, 4);
 	wl_list_remove(&pred->link);
 
-	sweets_view_slot_insert(v, &ws); // anchor gone -> top of stack
+	sweets_view_slot_insert(v, &ws, 1, 0); // anchor gone -> top of stack
 
 	int out[8];
 	assert(order(&ws, out, 8) == 4);
@@ -125,18 +125,24 @@ static void test_predecessor_gone_fallback(void) {
 	free_all(all, n);
 }
 
-static void test_foreign_top_of_stack(void) {
+static void test_foreign_enters_from_edge(void) {
 	struct sweets_workspace ws = {0};
 	struct sweets_view *all[8];
 	int n = build(&ws, all);
 
-	struct sweets_view *v = mk(9); // never lived on ws
-	sweets_view_slot_insert(v, &ws);
-
+	struct sweets_view *r = mk(9);
+	sweets_view_slot_insert(r, &ws, 1, 0);
 	int out[8];
 	assert(order(&ws, out, 8) == 6);
-	assert(out[0] == 5 && out[1] == 9); // after the master
-	free(v);
+	assert(out[0] == 9 && out[1] == 5);
+
+	struct sweets_view *l = mk(8);
+	sweets_view_slot_insert(l, &ws, -1, 0);
+	assert(order(&ws, out, 8) == 7);
+	assert(out[6] == 8);
+
+	free(r);
+	free(l);
 	free_all(all, n);
 }
 
@@ -149,20 +155,17 @@ static void test_bounce_keeps_original(void) {
 	struct sweets_workspace away = {0};
 	wl_list_init(&away.views);
 
-	// Leaves home, remembering its slot after id 4
 	sweets_view_slot_remember(v, &home, &away);
 	struct sweets_view *saved_prev = v->restore_prev;
 	wl_list_remove(&v->link);
-	sweets_view_slot_insert(v, &away); // foreign: no consume
+	sweets_view_slot_insert(v, &away, 1, 0); // foreign: no consume
 
-	// Turns straight back toward home; must not overwrite with the away
-	// slot
 	sweets_view_slot_remember(v, &away, &home);
 	assert(v->restore_ws == &home);
 	assert(v->restore_prev == saved_prev);
 
 	wl_list_remove(&v->link);
-	sweets_view_slot_insert(v, &home);
+	sweets_view_slot_insert(v, &home, 1, 0);
 	int out[8];
 	assert(order(&home, out, 8) == 5);
 	assert(out[0] == 5 && out[1] == 4 && out[2] == 3);
@@ -174,7 +177,7 @@ static void test_empty_target(void) {
 	struct sweets_workspace ws = {0};
 	wl_list_init(&ws.views);
 	struct sweets_view *v = mk(1);
-	sweets_view_slot_insert(v, &ws);
+	sweets_view_slot_insert(v, &ws, 1, 0);
 	int out[4];
 	assert(order(&ws, out, 4) == 1);
 	assert(out[0] == 1);
@@ -185,7 +188,7 @@ int main(void) {
 	test_exact_restore();
 	test_master_restore();
 	test_predecessor_gone_fallback();
-	test_foreign_top_of_stack();
+	test_foreign_enters_from_edge();
 	test_bounce_keeps_original();
 	test_empty_target();
 	return 0;

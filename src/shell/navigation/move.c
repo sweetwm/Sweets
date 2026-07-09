@@ -38,7 +38,7 @@ static struct sweets_view *move_cross_monitor(
 	sweets_group_remove(view);
 
 	wl_list_remove(&view->link);
-	sweets_view_slot_insert(view, target);
+	sweets_view_slot_insert(view, target, dx, dy);
 	view->workspace = target;
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
