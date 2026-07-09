@@ -4,6 +4,9 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  # Rolling archlinux:latest
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
@@ -88,8 +91,15 @@ jobs:
     name: Check
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Build+test under both compilers
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
     container:
       image: archlinux:latest
+    env:
+      CC: ${{ matrix.compiler }}
     steps:
       - name: Install dependencies
         run: |
