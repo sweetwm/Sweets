@@ -351,7 +351,7 @@ bool sweets_compositor_start(struct sweets_compositor *compositor) {
 	sweets_session_start(compositor);
 
 	compositor->ipc = sweets_ipc_create(compositor);
-	sweets_startup_run(compositor->config);
+	sweets_startup_run(compositor);
 	// Socket and WAYLAND_DISPLAY are up: surface any startup config error
 	sweets_config_error_notify(compositor);
 	return true;

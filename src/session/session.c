@@ -1,6 +1,7 @@
 #include "session/session.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <wlr/util/log.h>
@@ -15,47 +16,73 @@
 	"xdg-desktop-portal.service xdg-desktop-portal-gtk.service "           \
 	"xdg-desktop-portal-wlr.service"
 
-#define SWEETS_SESSION_SLICE "sweets-session.slice"
+#define SWEETS_SESSION_TARGET "sweets-session.target"
 
 bool sweets_session_managed(void) {
 	const char *flag = getenv("SWEETS_SESSION");
 	return flag != NULL && flag[0] == '1' && flag[1] == '\0';
 }
 
-// Slice-based autostart tracking needs the systemd user manager. SWEETS_SESSION
-// only means "launched by sweets-session", so probe for a systemd-booted system
-// (same check as sd_booted) and fall back to plain spawning elsewhere (Artix,
-// runit/OpenRC/dinit, FreeBSD, ...)
-static bool session_slice_available(void) {
-	return sweets_session_managed() &&
+static bool session_is_real(struct sweets_compositor *compositor) {
+	return sweets_session_managed() && compositor->session != NULL;
+}
+
+// fall back to plain spawning elsewhere (Artix runit/OpenRC/
+// dinit, FreeBSD, ...)
+static bool session_slice_available(struct sweets_compositor *compositor) {
+	return session_is_real(compositor) &&
 	       access("/run/systemd/system/", F_OK) == 0;
 }
 
-void sweets_session_spawn_autostart(const char *cmd) {
+static void session_slice_name(
+	struct sweets_compositor *compositor, char *buf, size_t len) {
+	const char *display =
+		compositor->socket ? compositor->socket : "unknown";
+	char safe[64];
+	size_t i = 0;
+	for (; display[i] != '\0' && i < sizeof(safe) - 1; i++) {
+		char c = display[i];
+		bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+			  (c >= '0' && c <= '9');
+		safe[i] = ok ? c : '_';
+	}
+	safe[i] = '\0';
+	snprintf(buf, len, "sweets-session-%s.slice", safe);
+}
+
+void sweets_session_spawn_autostart(
+	struct sweets_compositor *compositor, const char *cmd) {
 	if (cmd == NULL) {
 		return;
 	}
-	if (!session_slice_available()) {
+	if (!session_slice_available(compositor)) {
 		sweets_spawn_detached(cmd);
 		return;
 	}
-	const char *slice_arg = "--slice=" SWEETS_SESSION_SLICE;
+	char slice[128];
+	session_slice_name(compositor, slice, sizeof(slice));
+	char slice_arg[160];
+	snprintf(slice_arg, sizeof(slice_arg), "--slice=%s", slice);
 	const char *argv[] = {"systemd-run", "--user", "--scope", "--quiet",
 		"--collect", slice_arg, "--property=TimeoutStopSec=5s",
 		"/bin/sh", "-c", cmd, NULL};
 	sweets_spawn_detached_argv(argv);
 }
 
-void sweets_session_reset_autostart(void) {
-	if (!session_slice_available()) {
+void sweets_session_reset_autostart(struct sweets_compositor *compositor) {
+	if (!session_slice_available(compositor)) {
 		return;
 	}
-	sweets_spawn_sync("systemctl --user stop " SWEETS_SESSION_SLICE
-			  " 2>/dev/null; :");
+	char slice[128];
+	session_slice_name(compositor, slice, sizeof(slice));
+	char cmd[256];
+	snprintf(cmd, sizeof(cmd),
+		"systemctl --user stop %s 2>/dev/null; :", slice);
+	sweets_spawn_sync(cmd);
 }
 
 void sweets_session_start(struct sweets_compositor *compositor) {
-	if (!sweets_session_managed()) {
+	if (!session_is_real(compositor)) {
 		return;
 	}
 
@@ -65,8 +92,8 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 		"dbus-update-activation-environment "
 		"--systemd " SWEETS_SESSION_ENV_VARS
 		"; command -v systemctl >/dev/null 2>&1 && "
-		"systemctl --user start --no-block sweets-session.target "
-		"&& systemctl --user try-restart "
+		"systemctl --user start --no-block " SWEETS_SESSION_TARGET
+		" && systemctl --user try-restart "
 		"--no-block " SWEETS_SESSION_PORTAL_UNITS);
 	wlr_log(WLR_INFO,
 		"session integration: synced activation env, started "
@@ -76,14 +103,15 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 }
 
 void sweets_session_stop(struct sweets_compositor *compositor) {
-	(void)compositor;
-	if (!sweets_session_managed()) {
+	if (!session_is_real(compositor)) {
 		return;
 	}
-	// Stop the autostart slice too so daemonizing exec_once children die
-	// with the session instead of leaking into the next login
-	sweets_spawn_detached(
+	char slice[128];
+	session_slice_name(compositor, slice, sizeof(slice));
+	char cmd[512];
+	snprintf(cmd, sizeof(cmd),
 		"command -v systemctl >/dev/null 2>&1 && "
-		"systemctl --user stop --no-block " SWEETS_SESSION_SLICE
-		" sweets-session.target");
+		"systemctl --user stop --no-block %s " SWEETS_SESSION_TARGET,
+		slice);
+	sweets_spawn_detached(cmd);
 }
