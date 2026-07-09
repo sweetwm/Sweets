@@ -35,7 +35,7 @@ jobs:
             $PACMAN_LINT_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: actionlint
 
@@ -53,7 +53,7 @@ jobs:
             $PACMAN_LINT_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check shell scripts
         run: |
@@ -80,7 +80,7 @@ jobs:
             $PACMAN_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: ./scripts/format check
 
@@ -98,7 +98,7 @@ jobs:
             $PACMAN_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: ./scripts/check
 
@@ -116,7 +116,7 @@ jobs:
             $PACMAN_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: ./scripts/tidy
 
@@ -134,7 +134,7 @@ jobs:
             $PACMAN_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: ./scripts/sanitize
 
@@ -152,7 +152,7 @@ jobs:
             $PACMAN_DEPS
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - run: meson setup build-release --werror -Dbuildtype=release
       - run: ninja -C build-release
