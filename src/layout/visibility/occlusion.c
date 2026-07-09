@@ -3,7 +3,10 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "input/seat/grab.h"
+#include "layout/arrange/internal.h"
 #include "layout/group/group.h"
+#include "output/output.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -28,9 +31,10 @@ static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
 	return best;
 }
 
-static bool deck_tiled(struct sweets_view *view) {
-	return !view->minimized && !view->floating && !view->close_requested &&
-	       view->mode == SWEETS_VIEW_NORMAL;
+static bool deck_tiled(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	return !sweets_arrange_view_skips_tiling(compositor, view) &&
+	       !view->close_requested;
 }
 
 struct deck_vis {
@@ -45,12 +49,12 @@ static bool deck_in_slot(struct sweets_view *view, struct sweets_view *lead,
 	return group != NULL ? view->group == group : view == lead;
 }
 
-static void deck_visibility(
+static void deck_visibility(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace, struct deck_vis *out) {
 	*out = (struct deck_vis){0};
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (deck_tiled(view)) {
+		if (deck_tiled(compositor, view)) {
 			out->master_view = view;
 			out->master_group = view->group;
 			break;
@@ -62,8 +66,9 @@ static void deck_visibility(
 	// Top stack entity = highest focus_stamp outside the master slot
 	struct sweets_view *top = NULL;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!deck_tiled(view) || deck_in_slot(view, out->master_view,
-						 out->master_group)) {
+		if (!deck_tiled(compositor, view) ||
+			deck_in_slot(
+				view, out->master_view, out->master_group)) {
 			continue;
 		}
 		if (top == NULL || view->focus_stamp > top->focus_stamp) {
@@ -110,6 +115,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	if (!sweets_workspace_is_visible(workspace)) {
 		return;
 	}
+	struct sweets_compositor *compositor = workspace->output->compositor;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->vacating_cover && view->mode == SWEETS_VIEW_NORMAL &&
@@ -150,7 +156,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 
 	struct deck_vis dv = {0};
 	if (cover == NULL && deck) {
-		deck_visibility(workspace, &dv);
+		deck_visibility(compositor, workspace, &dv);
 	}
 
 	wl_list_for_each (view, &workspace->views, link) {
@@ -159,6 +165,11 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 			continue;
 		}
 		if (view->txn_member) {
+			continue;
+		}
+		if (sweets_grab_view_moving(compositor, view)) {
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, true);
 			continue;
 		}
 		bool occluded = cover != NULL && view != cover &&

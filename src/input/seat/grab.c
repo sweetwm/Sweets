@@ -25,6 +25,13 @@
 
 #define SWEETS_MIN_WINDOW_SIZE 32
 
+bool sweets_grab_view_moving(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	struct sweets_seat *seat = compositor->seat;
+	return seat != NULL && seat->grab.mode == SWEETS_GRAB_MOVE &&
+	       seat->grab.view == view;
+}
+
 static void set_workspace_resizing(
 	struct sweets_workspace *workspace, bool resizing) {
 	if (workspace == NULL) {
