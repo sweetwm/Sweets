@@ -10,6 +10,11 @@
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
+// Occluded windows (deck stack behind the top, inactive tabs, monocle)
+static bool nav_occluded(struct sweets_view *view) {
+	return !view->scene_tree->node.enabled;
+}
+
 // Center of a view's on-screen box in layout coords
 static void view_center(struct sweets_view *view, int *cx, int *cy) {
 	int w, h;
@@ -46,7 +51,8 @@ struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 	uint32_t best_stamp = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
-		if (view == current || view->floating || view->minimized) {
+		if (view == current || view->floating || view->minimized ||
+			nav_occluded(view)) {
 			continue;
 		}
 		int cx, cy;
@@ -126,7 +132,7 @@ struct sweets_view *sweets_entry_target(
 	int best_cross = 0;
 	struct sweets_view *view;
 	wl_list_for_each (view, &ws->views, link) {
-		if (view->floating || view->minimized) {
+		if (view->floating || view->minimized || nav_occluded(view)) {
 			continue;
 		}
 		int cx, cy;
@@ -148,7 +154,8 @@ bool sweets_is_frontier(
 	int depth = entry_depth(view, dx, dy);
 	struct sweets_view *other;
 	wl_list_for_each (other, &ws->views, link) {
-		if (other == view || other->floating || other->minimized) {
+		if (other == view || other->floating || other->minimized ||
+			nav_occluded(other)) {
 			continue;
 		}
 		if (entry_depth(other, dx, dy) < depth) {
