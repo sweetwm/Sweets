@@ -102,8 +102,6 @@ void sweets_view_focus(struct sweets_view *view) {
 		if (view->group != NULL || layout == SWEETS_LAYOUT_MONOCLE ||
 			layout == SWEETS_LAYOUT_DECK) {
 			sweets_layout_apply_occlusion(view->workspace);
-		}
-		if (view->group != NULL) {
 			sweets_tabbar_update(view->workspace);
 		}
 	}
