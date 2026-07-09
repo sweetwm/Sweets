@@ -30,8 +30,9 @@ struct sweets_grab {
 	double start_weight_other; // its stack neighbor's weight at grab start
 };
 
-// Begin an interactive move/resize at the cursor
-// WLR_EDGE_NONE picks resize edges from the cursor quadrant
+bool sweets_grab_view_moving(
+	struct sweets_compositor *compositor, struct sweets_view *view);
+
 void sweets_grab_begin_move(struct sweets_seat *seat, struct sweets_view *view);
 void sweets_grab_begin_resize(
 	struct sweets_seat *seat, struct sweets_view *view, uint32_t edges);
@@ -46,8 +47,6 @@ void sweets_grab_end(struct sweets_seat *seat);
 void sweets_grab_cancel_view(
 	struct sweets_seat *seat, struct sweets_view *view);
 
-// Abort an in-flight interactive resize when a layout change disrupts it
-// (workspace switch, output removal, a view leaving). No-op if not resizing
 void sweets_resize_grab_abort(struct sweets_compositor *compositor);
 
 #endif

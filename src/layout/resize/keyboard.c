@@ -135,7 +135,8 @@ bool sweets_layout_resize_focused(
 	bool centered = active->layout == SWEETS_LAYOUT_CENTERED_MASTER;
 	bool grid = active->layout == SWEETS_LAYOUT_GRID;
 	bool columns = active->layout == SWEETS_LAYOUT_COLUMNS;
-	if (!tile && !dwindle && !centered && !grid && !columns) {
+	bool deck = active->layout == SWEETS_LAYOUT_DECK;
+	if (!tile && !dwindle && !centered && !grid && !columns && !deck) {
 		return false;
 	}
 
@@ -159,8 +160,15 @@ bool sweets_layout_resize_focused(
 			active->master_position, &horizontal, &master_low);
 		bool split_vertical = !horizontal;
 		bool target_master = vertical == split_vertical;
-		changed = target_master ? resize_master(view, grow)
-					: resize_stack(view, grow, !horizontal);
+		if (deck) {
+			// The stack shares one slot; only the master split
+			// moves
+			changed = target_master && resize_master(view, grow);
+		} else {
+			changed = target_master ? resize_master(view, grow)
+						: resize_stack(view, grow,
+							  !horizontal);
+		}
 	}
 	if (changed) {
 		sweets_layout_arrange(compositor);

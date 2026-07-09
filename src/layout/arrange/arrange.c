@@ -15,6 +15,7 @@
 #include "layout/registry.h"
 #include "layout/tiles/centered_master.h"
 #include "layout/tiles/columns.h"
+#include "layout/tiles/deck.h"
 #include "layout/tiles/dwindle.h"
 #include "layout/tiles/grid.h"
 #include "layout/tiles/monocle.h"
@@ -122,18 +123,11 @@ int sweets_layout_master_extent(const struct sweets_config *config,
 		     master_percent / 100.0);
 }
 
-static bool view_move_dragged(
-	struct sweets_compositor *compositor, struct sweets_view *view) {
-	struct sweets_seat *seat = compositor->seat;
-	return seat != NULL && seat->grab.mode == SWEETS_GRAB_MOVE &&
-	       seat->grab.view == view;
-}
-
 bool sweets_arrange_view_skips_tiling(
 	struct sweets_compositor *compositor, struct sweets_view *view) {
 	return view->minimized || view->floating ||
 	       view->mode != SWEETS_VIEW_NORMAL ||
-	       view_move_dragged(compositor, view);
+	       sweets_grab_view_moving(compositor, view);
 }
 
 static bool special_box(struct sweets_output *output, struct sweets_view *view,
@@ -175,6 +169,8 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 		return sweets_layout_grid_arrange;
 	case SWEETS_LAYOUT_COLUMNS:
 		return sweets_layout_columns_arrange;
+	case SWEETS_LAYOUT_DECK:
+		return sweets_layout_deck_arrange;
 	case SWEETS_LAYOUT_TILE:
 		break;
 	}

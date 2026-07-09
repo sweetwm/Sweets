@@ -78,6 +78,11 @@ static int collect(
 	return n;
 }
 
+static bool group_slot_visible(struct sweets_group *group) {
+	struct sweets_view *active = sweets_group_active(group);
+	return active != NULL && active->scene_tree->node.enabled;
+}
+
 static bool group_bar_box(struct sweets_workspace *workspace,
 	struct sweets_group *group, struct wlr_box *out) {
 	const struct sweets_config *config =
@@ -143,7 +148,9 @@ static uint64_t compute_signature(
 		}
 		struct wlr_box bar;
 		bool ok = group_bar_box(workspace, group, &bar);
+		bool visible = group_slot_visible(group);
 		hash_bytes(&h, &ok, sizeof(ok));
+		hash_bytes(&h, &visible, sizeof(visible));
 		hash_bytes(&h, &bar, sizeof(bar));
 		struct sweets_view *active = sweets_group_active(group);
 		struct sweets_view *m;
@@ -190,8 +197,9 @@ static void update(struct sweets_workspace *workspace, bool settle) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		struct sweets_group *group = view->group;
-		// Draw each group once, at its first member
-		if (group != NULL && view == sweets_group_first(group)) {
+		// Draw each visible group once, at its first member
+		if (group != NULL && view == sweets_group_first(group) &&
+			group_slot_visible(group)) {
 			draw_group(workspace, group, scale);
 		}
 	}

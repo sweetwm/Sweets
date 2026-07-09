@@ -13,6 +13,7 @@ enum sweets_layout_kind {
 	SWEETS_LAYOUT_CENTERED_MASTER,
 	SWEETS_LAYOUT_GRID,
 	SWEETS_LAYOUT_COLUMNS,
+	SWEETS_LAYOUT_DECK,
 };
 
 // Where the master area sits; the stack fills the rest

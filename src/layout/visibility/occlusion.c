@@ -3,7 +3,10 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "input/seat/grab.h"
+#include "layout/arrange/internal.h"
 #include "layout/group/group.h"
+#include "output/output.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -26,6 +29,54 @@ static struct sweets_view *monocle_top(struct sweets_workspace *workspace) {
 		}
 	}
 	return best;
+}
+
+static bool deck_tiled(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	return !sweets_arrange_view_skips_tiling(compositor, view) &&
+	       !view->close_requested;
+}
+
+struct deck_vis {
+	struct sweets_view *master_view;   // lead of the master slot
+	struct sweets_group *master_group; // master slot's group, or NULL
+	struct sweets_view *top_view;	   // focused stack entity's lead
+	struct sweets_group *top_group;	   // its group, or NULL
+};
+
+static bool deck_in_slot(struct sweets_view *view, struct sweets_view *lead,
+	struct sweets_group *group) {
+	return group != NULL ? view->group == group : view == lead;
+}
+
+static void deck_visibility(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace, struct deck_vis *out) {
+	*out = (struct deck_vis){0};
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (deck_tiled(compositor, view)) {
+			out->master_view = view;
+			out->master_group = view->group;
+			break;
+		}
+	}
+	if (out->master_view == NULL) {
+		return;
+	}
+	// Top stack entity = highest focus_stamp outside the master slot
+	struct sweets_view *top = NULL;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (!deck_tiled(compositor, view) ||
+			deck_in_slot(
+				view, out->master_view, out->master_group)) {
+			continue;
+		}
+		if (top == NULL || view->focus_stamp > top->focus_stamp) {
+			top = view;
+		}
+	}
+	out->top_view = top;
+	out->top_group = top != NULL ? top->group : NULL;
 }
 
 bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
@@ -52,7 +103,8 @@ void sweets_layout_defer_departure(
 		return;
 	}
 	if (!sweets_group_workspace_has(source) &&
-		source->layout != SWEETS_LAYOUT_MONOCLE) {
+		source->layout != SWEETS_LAYOUT_MONOCLE &&
+		source->layout != SWEETS_LAYOUT_DECK) {
 		return;
 	}
 	view->depart_ws = source;
@@ -63,6 +115,7 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	if (!sweets_workspace_is_visible(workspace)) {
 		return;
 	}
+	struct sweets_compositor *compositor = workspace->output->compositor;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->vacating_cover && view->mode == SWEETS_VIEW_NORMAL &&
@@ -89,15 +142,21 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	struct sweets_view *cover = fullscreen != NULL ? fullscreen : other;
 
 	bool monocle = workspace->layout == SWEETS_LAYOUT_MONOCLE;
+	bool deck = workspace->layout == SWEETS_LAYOUT_DECK;
 	if (cover == NULL &&
-		(sweets_group_workspace_has(workspace) || monocle) &&
+		(sweets_group_workspace_has(workspace) || monocle || deck) &&
 		sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
 
-	// No fullscreen/maximized cover
+	// No fullscreen/maximized cover: monocle promotes its top view to cover
 	if (cover == NULL && monocle) {
 		cover = monocle_top(workspace);
+	}
+
+	struct deck_vis dv = {0};
+	if (cover == NULL && deck) {
+		deck_visibility(compositor, workspace, &dv);
 	}
 
 	wl_list_for_each (view, &workspace->views, link) {
@@ -108,11 +167,22 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		if (view->txn_member) {
 			continue;
 		}
+		if (sweets_grab_view_moving(compositor, view)) {
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, true);
+			continue;
+		}
 		bool occluded = cover != NULL && view != cover &&
 				(fullscreen != NULL || !view->floating);
 		if (view->group != NULL && view->mode == SWEETS_VIEW_NORMAL &&
 			!view->floating &&
 			view != sweets_group_active(view->group)) {
+			occluded = true;
+		}
+		if (cover == NULL && deck && view->mode == SWEETS_VIEW_NORMAL &&
+			!view->floating &&
+			!deck_in_slot(view, dv.master_view, dv.master_group) &&
+			!deck_in_slot(view, dv.top_view, dv.top_group)) {
 			occluded = true;
 		}
 		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);

@@ -335,7 +335,8 @@ int sweets_lua_layout(lua_State *lua) {
 			default_layout, &config->default_layout)) {
 		return luaL_error(lua,
 			"invalid layout default (use \"tile\", \"monocle\", "
-			"\"dwindle\", \"centered\", \"grid\", or \"columns\")");
+			"\"dwindle\", \"centered\", \"grid\", \"columns\", "
+			"or \"deck\")");
 	}
 	const char *master_position =
 		get_optional_string(lua, 1, "master_position");
