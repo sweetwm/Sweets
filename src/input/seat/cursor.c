@@ -443,6 +443,10 @@ void sweets_cursor_warp_to_output_center(
 static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	int x = view->scene_tree->node.x;
 	int y = view->scene_tree->node.y;
+	if (view->slide_animating) {
+		x = view->slide_base_x;
+		y = view->slide_base_y;
+	}
 	int width;
 	int height;
 	if (view->floating) {

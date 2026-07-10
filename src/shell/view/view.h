@@ -100,6 +100,8 @@ struct sweets_view {
 	int slide_content_w, slide_content_h; // content size captured for the
 					      // slide clip (transient)
 	bool slide_off; // slide hid this view past the output edge (transient)
+	bool slide_animating; // view is mid workspace-slide; its scene position
+			      // is a transient offset, not its resting slot
 
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;

@@ -37,7 +37,16 @@ static void capture_base(struct sweets_output *output, int index) {
 		view->slide_base_x = view->scene_tree->node.x;
 		view->slide_base_y = view->scene_tree->node.y;
 		view->slide_off = false;
+		view->slide_animating = true;
 		refresh_content_size(view);
+	}
+}
+
+// Clear the animating flag once a workspace's views have settled to base
+static void clear_animating(struct sweets_output *output, int index) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &output->workspaces[index].views, link) {
+		view->slide_animating = false;
 	}
 }
 
@@ -133,6 +142,8 @@ static void settle(struct sweets_output *output) {
 	struct sweets_ws_slide *slide = &output->ws_slide;
 	offset_workspace(output, slide->old_index, 0.0);
 	offset_workspace(output, slide->new_index, 0.0);
+	clear_animating(output, slide->old_index);
+	clear_animating(output, slide->new_index);
 	set_workspace_enabled(output, slide->old_index, false);
 	slide->active = false;
 	sweets_trace_reveal("ws-slide settle output=%s ws=%d",
