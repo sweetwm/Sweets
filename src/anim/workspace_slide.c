@@ -161,6 +161,11 @@ void sweets_ws_slide_begin(
 		return;
 	}
 	struct sweets_compositor *compositor = output->compositor;
+
+	if (output->ws_slide.active) {
+		settle(output);
+	}
+
 	int duration = compositor->config->anim_enabled
 			       ? compositor->config->anim_workspace_ms
 			       : 0;
@@ -178,11 +183,6 @@ void sweets_ws_slide_begin(
 	// slide axis
 	bool vertical = compositor->config->anim_workspace_direction ==
 			SWEETS_ANIM_DIR_VERTICAL;
-
-	// settle any in-flight slide before starting a fresh one
-	if (output->ws_slide.active) {
-		settle(output);
-	}
 
 	set_workspace_enabled(output, old_index, true);
 
