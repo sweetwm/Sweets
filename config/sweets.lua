@@ -89,6 +89,20 @@ sweets.border({
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
+-- Workspace-switch animation. workspace_switch is the slide duration in ms
+-- (0 disables it and switches instantly). direction is the slide axis:
+--   "auto"       slide on whichever axis is clear of other monitors so the
+--                animation never spills onto a neighbor screen (default):
+--                horizontal on a single monitor, vertical on a side-by-side row
+--   "horizontal" always slide left/right
+--   "vertical"   always slide up/down
+-- With monitors side by side, "horizontal" can briefly show the sliding
+-- workspace on the neighbor screen; "auto" avoids that.
+sweets.animations({
+    workspace_switch = 220, -- slide duration in ms (0 = instant)
+    direction = "auto",     -- "auto" | "horizontal" | "vertical"
+})
+
 -- Tab strip styling for tabbed groups. height is the strip height in pixels;
 -- font is a Pango description; colors are #RRGGBB[AA]. Omit this section to keep
 -- the defaults.

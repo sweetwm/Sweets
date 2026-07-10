@@ -116,9 +116,20 @@ void sweets_ws_slide_begin(
 		return;
 	}
 
+	// axis: forced by config, else auto-pick one clear of neighbor monitors
 	bool vertical = false;
-	if (!pick_axis(output, box, &vertical)) {
-		return;
+	switch (compositor->config->anim_workspace_direction) {
+	case SWEETS_ANIM_DIR_HORIZONTAL:
+		vertical = false;
+		break;
+	case SWEETS_ANIM_DIR_VERTICAL:
+		vertical = true;
+		break;
+	case SWEETS_ANIM_DIR_AUTO:
+		if (!pick_axis(output, box, &vertical)) {
+			return; // boxed in on both axes: switch instantly
+		}
+		break;
 	}
 
 	// settle any in-flight slide before starting a fresh one
