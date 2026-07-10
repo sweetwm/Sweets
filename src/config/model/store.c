@@ -59,6 +59,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->layout_cycle = NULL; // NULL = cycle the full registry order
 	config->layout_cycle_len = 0;
 	config->border_width = SWEETS_DEFAULT_BORDER;
+	config->smart_borders = false;
 	memcpy(config->border_focused, default_border_focused,
 		sizeof(config->border_focused));
 	memcpy(config->border_unfocused, default_border_unfocused,

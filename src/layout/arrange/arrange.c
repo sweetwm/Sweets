@@ -130,6 +130,23 @@ bool sweets_arrange_view_skips_tiling(
 	       sweets_grab_view_moving(compositor, view);
 }
 
+bool sweets_layout_view_is_sole_tiled(struct sweets_view *view) {
+	struct sweets_compositor *compositor = view->compositor;
+	if (view->workspace == NULL ||
+		sweets_arrange_view_skips_tiling(compositor, view)) {
+		return false;
+	}
+	int tiled = 0;
+	struct sweets_view *other;
+	wl_list_for_each (other, &view->workspace->views, link) {
+		if (!sweets_arrange_view_skips_tiling(compositor, other) &&
+			++tiled > 1) {
+			return false;
+		}
+	}
+	return tiled == 1;
+}
+
 static bool special_box(struct sweets_output *output, struct sweets_view *view,
 	struct wlr_box *out) {
 	struct sweets_compositor *compositor = output->compositor;

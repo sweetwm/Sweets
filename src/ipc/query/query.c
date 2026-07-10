@@ -180,6 +180,7 @@ void sweets_ipc_query_config(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out, "new_window %s\n",
 		c->new_window == SWEETS_NEW_WINDOW_MASTER ? "master" : "stack");
 	fprintf(out, "border_width %d\n", c->border_width);
+	fprintf(out, "smart_borders %s\n", bool_str(c->smart_borders));
 	print_color(out, "border_focused", c->border_focused);
 	print_color(out, "border_unfocused", c->border_unfocused);
 	fprintf(out, "pointer_follow_focus %s\n",

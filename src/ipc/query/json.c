@@ -226,7 +226,8 @@ void sweets_ipc_json_config(struct sweets_compositor *compositor, FILE *out) {
 		c->master_percent);
 	sweets_json_write_string(out,
 		c->new_window == SWEETS_NEW_WINDOW_MASTER ? "master" : "stack");
-	fprintf(out, ",\"border_width\":%d,", c->border_width);
+	fprintf(out, ",\"border_width\":%d,\"smart_borders\":%s,",
+		c->border_width, jbool(c->smart_borders));
 	json_color(out, "border_focused", c->border_focused);
 	fprintf(out, ",");
 	json_color(out, "border_unfocused", c->border_unfocused);

@@ -82,7 +82,8 @@ static void test_separate_config_sections(void) {
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6, default = 'monocle' })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
-		"sweets.border({ width = 4, focused = '#11223344', "
+		"sweets.border({ width = 4, smart = true, "
+		"focused = '#11223344', "
 		"unfocused = 'AABBCC', urgent = '#FF0000' })\n"
 		"sweets.tabbar({ height = 30, gap = 12, content_gap = 5, "
 		"urgent_bg = '#FF8800', urgent_fg = '#00FF00' "
@@ -121,6 +122,7 @@ static void test_separate_config_sections(void) {
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
 	assert(config->default_layout == SWEETS_LAYOUT_MONOCLE);
 	assert(config->border_width == 4);
+	assert(config->smart_borders);
 	assert(close_enough(config->border_focused[0], 0x11 / 255.0f));
 	assert(close_enough(config->border_focused[1], 0x22 / 255.0f));
 	assert(close_enough(config->border_focused[2], 0x33 / 255.0f));

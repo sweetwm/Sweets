@@ -28,6 +28,7 @@ int main(void) {
 	assert(load_source("sweets.border({ border_focused = '#ffffff' })\n") ==
 		NULL);
 	assert(load_source("sweets.border({ width = 65 })\n") == NULL);
+	assert(load_source("sweets.border({ smart = 1 })\n") == NULL);
 	assert(load_source("sweets.layout({ master = 0 })\n") == NULL);
 	assert(load_source("sweets.layout({ reorder_ratio = 0.05 })\n") ==
 		NULL);

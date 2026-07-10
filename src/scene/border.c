@@ -2,6 +2,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "layout/layout.h"
 #include "scene/border.h"
 #include "shell/view/view.h"
 
@@ -17,7 +18,12 @@ int sweets_border_width(struct sweets_view *view) {
 	if (view->mode == SWEETS_VIEW_FULLSCREEN || view->undecorated) {
 		return 0;
 	}
-	return view->compositor->config->border_width;
+	const struct sweets_config *config = view->compositor->config;
+	// Smart borders: a lone tiled window draws edge to edge too
+	if (config->smart_borders && sweets_layout_view_is_sole_tiled(view)) {
+		return 0;
+	}
+	return config->border_width;
 }
 
 void sweets_border_create(struct sweets_view *view) {

@@ -398,7 +398,7 @@ int sweets_lua_border(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {
-		"width", "focused", "unfocused", "urgent", NULL};
+		"width", "smart", "focused", "unfocused", "urgent", NULL};
 	validate_fields(lua, 1, "border", allowed);
 
 	int width;
@@ -409,6 +409,10 @@ int sweets_lua_border(lua_State *lua) {
 				SWEETS_MAX_BORDER);
 		}
 		config->border_width = width;
+	}
+	bool smart;
+	if (get_optional_boolean(lua, 1, "smart", &smart)) {
+		config->smart_borders = smart;
 	}
 	const char *focused = get_optional_string(lua, 1, "focused");
 	if (focused != NULL && !parse_color(focused, config->border_focused)) {

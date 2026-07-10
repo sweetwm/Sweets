@@ -1,6 +1,8 @@
 #ifndef SWEETS_LAYOUT_H
 #define SWEETS_LAYOUT_H
 
+#include <stdbool.h>
+
 #include "layout/registry.h"
 
 struct sweets_compositor;
@@ -17,6 +19,9 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 
 int sweets_layout_master_extent(const struct sweets_config *config,
 	int usable_span, int tiled_count, double master_percent);
+
+// True when view is the only tiled window on its workspace (smart borders)
+bool sweets_layout_view_is_sole_tiled(struct sweets_view *view);
 
 void sweets_layout_commit_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);

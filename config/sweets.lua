@@ -79,8 +79,11 @@ sweets.gaps({
 })
 
 -- Window border visuals. width 0 disables borders; colors are #RRGGBB[AA].
+-- Smart borders drop the border when exactly one tiled window is on the
+-- workspace (like smart gaps), across every layout.
 sweets.border({
     width = 2,                -- window border width in pixels
+    smart = false,            -- hide the border when a single window is open
     focused = colors.magenta, -- color of the focused window border
     unfocused = colors.gray,  -- color of the unfocused window border
     urgent = colors.red,      -- color of an unfocused window demanding attention
