@@ -91,7 +91,8 @@ static void clip_view(struct sweets_view *view, struct wlr_box ob) {
 		return;
 	}
 
-	if ((over_l | over_t | over_r | over_b) == 0) {
+	bool tiled = !view->floating && view->tile_w > 0 && view->tile_h > 0;
+	if ((over_l | over_t | over_r | over_b) == 0 && !tiled) {
 		wlr_scene_subsurface_tree_set_clip(
 			&view->surface_tree->node, NULL);
 	} else {
