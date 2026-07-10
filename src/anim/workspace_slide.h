@@ -8,10 +8,11 @@ struct sweets_output;
 
 struct sweets_ws_slide {
 	bool active;
+	bool vertical;	    // slide axis: false = horizontal, true = vertical
 	int old_index;	    // workspace sliding out
 	int new_index;	    // workspace sliding in
-	int dir;	    // +1: new enters from the right, -1: from the left
-	double distance;    // horizontal travel in layout px (output width)
+	int dir;	    // +1: new enters from right/bottom, -1: left/top
+	double distance;    // travel in layout px (output width or height)
 	double duration_ms; // total slide length
 	struct timespec start;
 };
