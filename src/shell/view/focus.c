@@ -238,7 +238,11 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 }
 
 void sweets_view_clear_keyboard_focus(struct sweets_compositor *compositor) {
-	struct sweets_view *prev = sweets_view_focused(compositor);
+	struct wlr_surface *focused =
+		compositor->seat->wlr_seat->keyboard_state.focused_surface;
+	struct sweets_view *prev =
+		focused != NULL ? sweets_view_from_surface(compositor, focused)
+				: NULL;
 	if (prev != NULL && prev->revealed) {
 		sweets_border_set_focused(prev, false);
 	}
