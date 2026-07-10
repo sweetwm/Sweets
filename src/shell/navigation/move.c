@@ -158,26 +158,33 @@ struct sweets_view *sweets_view_move_direction(
 		return NULL;
 	}
 
+	bool aligned = false;
 	struct sweets_view *neighbor =
-		sweets_directional_neighbor(ws, view, dx, dy, NULL);
-	if (neighbor != NULL) {
+		sweets_directional_neighbor(ws, view, dx, dy, &aligned);
+	if (neighbor != NULL && aligned) {
 		sweets_list_swap(
 			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
 		// The layout transaction reveals the swap in one frame
 		sweets_layout_arrange(compositor);
 		return view;
 	}
-	if (compositor->config->move_cross_monitor) {
-		if (view->workspace->special) {
-			return NULL;
-		}
+	if (compositor->config->move_cross_monitor &&
+		!view->workspace->special &&
+		sweets_output_in_direction(compositor, output, dx, dy) !=
+			NULL) {
 		// A group crosses as a unit
 		struct sweets_group *group = view->group;
-		if (group != NULL) {
-			return move_group_cross_monitor(
-				compositor, group, view, output, dx, dy);
-		}
-		return move_cross_monitor(compositor, view, output, dx, dy);
+		return group != NULL ? move_group_cross_monitor(compositor,
+					       group, view, output, dx, dy)
+				     : move_cross_monitor(compositor, view,
+					       output, dx, dy);
+	}
+	// No monitor to cross into: fall back to the off-axis swap
+	if (neighbor != NULL) {
+		sweets_list_swap(
+			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
+		sweets_layout_arrange(compositor);
+		return view;
 	}
 	return NULL;
 }
