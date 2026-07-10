@@ -239,6 +239,7 @@ struct sweets_config {
 	int gap_outer;	  // spacing between tiles and usable-area edges
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
+	bool anim_enabled;     // master switch; false = every animation instant
 	int anim_workspace_ms; // workspace-switch slide duration, 0 = instant
 	enum sweets_anim_direction anim_workspace_direction; // slide axis
 	float reorder_ratio;				     // drag-drop

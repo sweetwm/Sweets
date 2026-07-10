@@ -156,7 +156,9 @@ void sweets_ws_slide_begin(
 		return;
 	}
 	struct sweets_compositor *compositor = output->compositor;
-	int duration = compositor->config->anim_workspace_ms;
+	int duration = compositor->config->anim_enabled
+			       ? compositor->config->anim_workspace_ms
+			       : 0;
 	if (duration <= 0) {
 		return; // animations disabled
 	}

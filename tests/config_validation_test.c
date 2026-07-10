@@ -62,6 +62,7 @@ int main(void) {
 	assert(load_source("sweets.animations({ workspace_switch = 1.5 })\n") ==
 		NULL);
 	assert(load_source("sweets.animations({ speed = 2 })\n") == NULL);
+	assert(load_source("sweets.animations({ enabled = 1 })\n") == NULL);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);

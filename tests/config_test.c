@@ -79,7 +79,8 @@ static void test_separate_config_sections(void) {
 		"allow_tearing = true, "
 		"explicit_sync = false })\n"
 		"sweets.special({ dim = '#01020380' })\n"
-		"sweets.animations({ workspace_switch = 320 })\n"
+		"sweets.animations({ enabled = false, workspace_switch = 320 "
+		"})\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6, default = 'monocle' })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
@@ -119,6 +120,7 @@ static void test_separate_config_sections(void) {
 	assert(config->gap_outer == 12);
 	assert(config->smart_gaps);
 	assert(config->master_percent == 60);
+	assert(!config->anim_enabled);
 	assert(config->anim_workspace_ms == 320);
 	assert(close_enough(config->reorder_ratio, 0.6f));
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
@@ -651,6 +653,7 @@ static void test_defaults(void) {
 	assert(close_enough(config->reorder_ratio, 0.1f));
 	assert(config->drag_center_cursor);
 	assert(config->keyboard_numlock);
+	assert(config->anim_enabled);
 	sweets_config_destroy(config);
 }
 

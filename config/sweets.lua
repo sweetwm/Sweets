@@ -89,14 +89,16 @@ sweets.border({
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
--- Workspace-switch animation. workspace_switch is the slide duration in ms
--- (0 disables it and switches instantly). direction is the slide axis:
+-- Animations. enabled is the master switch: false makes everything instant
+-- without touching the durations below. workspace_switch is the slide duration
+-- in ms (0 disables just the slide). direction is the slide axis:
 --   "auto"       horizontal (the default)
 --   "horizontal" slide left/right
 --   "vertical"   slide up/down
 -- The sliding workspace is clipped to its own monitor, so it never shows on a
 -- neighbor screen regardless of direction or monitor arrangement.
 sweets.animations({
+    enabled = true,         -- master switch (false = every animation instant)
     workspace_switch = 220, -- slide duration in ms (0 = instant)
     direction = "auto",     -- "auto" | "horizontal" | "vertical"
 })

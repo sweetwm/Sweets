@@ -54,6 +54,7 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->gap_outer = SWEETS_DEFAULT_GAP_OUTER;
 	config->smart_gaps = false;
 	config->master_percent = SWEETS_DEFAULT_MASTER;
+	config->anim_enabled = true;
 	config->anim_workspace_ms = SWEETS_DEFAULT_ANIM_WORKSPACE_MS;
 	config->anim_workspace_direction = SWEETS_ANIM_DIR_AUTO;
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;

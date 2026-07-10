@@ -353,8 +353,14 @@ int sweets_lua_layout(lua_State *lua) {
 int sweets_lua_animations(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"workspace_switch", "direction", NULL};
+	const char *const allowed[] = {
+		"enabled", "workspace_switch", "direction", NULL};
 	validate_fields(lua, 1, "animations", allowed);
+
+	bool enabled;
+	if (get_optional_boolean(lua, 1, "enabled", &enabled)) {
+		config->anim_enabled = enabled;
+	}
 
 	int ms;
 	if (get_optional_integer(lua, 1, "workspace_switch", &ms)) {
