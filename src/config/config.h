@@ -241,7 +241,7 @@ struct sweets_config {
 	int master_percent;
 	int anim_workspace_ms; // workspace-switch slide duration, 0 = instant
 	enum sweets_anim_direction anim_workspace_direction; // slide axis
-	float reorder_ratio;   // drag-drop
+	float reorder_ratio;				     // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position

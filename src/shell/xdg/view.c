@@ -5,6 +5,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/workspace_slide.h"
 #include "capture/toplevel_capture.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -168,6 +169,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 			sweets_border_set_focused(view,
 				sweets_view_focused(view->compositor) == view);
 		}
+		// a mid-slide commit just reset the border/clip; re-clamp it
+		sweets_ws_slide_reclip(view);
 		return;
 	}
 
@@ -178,6 +181,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		// Keep the border pinned to the current slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
 	}
+	// a mid-slide commit just reset the border; re-clamp it
+	sweets_ws_slide_reclip(view);
 }
 
 static void view_handle_new_popup(struct wl_listener *listener, void *data) {

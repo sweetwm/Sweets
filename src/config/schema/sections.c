@@ -372,11 +372,12 @@ int sweets_lua_animations(lua_State *lua) {
 			config->anim_workspace_direction =
 				SWEETS_ANIM_DIR_HORIZONTAL;
 		} else if (strcasecmp(direction, "vertical") == 0) {
-			config->anim_workspace_direction = SWEETS_ANIM_DIR_VERTICAL;
+			config->anim_workspace_direction =
+				SWEETS_ANIM_DIR_VERTICAL;
 		} else {
-			return luaL_error(lua,
-				"invalid direction (use \"auto\", \"horizontal\", "
-				"or \"vertical\")");
+			return luaL_error(lua, "invalid direction (use "
+					       "\"auto\", \"horizontal\", "
+					       "or \"vertical\")");
 		}
 	}
 	return 0;

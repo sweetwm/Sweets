@@ -91,13 +91,11 @@ sweets.border({
 
 -- Workspace-switch animation. workspace_switch is the slide duration in ms
 -- (0 disables it and switches instantly). direction is the slide axis:
---   "auto"       slide on whichever axis is clear of other monitors so the
---                animation never spills onto a neighbor screen (default):
---                horizontal on a single monitor, vertical on a side-by-side row
---   "horizontal" always slide left/right
---   "vertical"   always slide up/down
--- With monitors side by side, "horizontal" can briefly show the sliding
--- workspace on the neighbor screen; "auto" avoids that.
+--   "auto"       horizontal (the default)
+--   "horizontal" slide left/right
+--   "vertical"   slide up/down
+-- The sliding workspace is clipped to its own monitor, so it never shows on a
+-- neighbor screen regardless of direction or monitor arrangement.
 sweets.animations({
     workspace_switch = 220, -- slide duration in ms (0 = instant)
     direction = "auto",     -- "auto" | "horizontal" | "vertical"

@@ -10,8 +10,23 @@
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "output/output.h"
+#include "scene/border.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
+
+static int imax(int a, int b) {
+	return a > b ? a : b;
+}
+
+static void refresh_content_size(struct sweets_view *view) {
+	if (!view->floating && view->tile_w > 0) {
+		view->slide_content_w = view->tile_w;
+		view->slide_content_h = view->tile_h;
+	} else {
+		sweets_border_content_size(
+			view, &view->slide_content_w, &view->slide_content_h);
+	}
+}
 
 static void capture_base(struct sweets_output *output, int index) {
 	struct sweets_view *view;
@@ -21,11 +36,76 @@ static void capture_base(struct sweets_output *output, int index) {
 		}
 		view->slide_base_x = view->scene_tree->node.x;
 		view->slide_base_y = view->scene_tree->node.y;
+		view->slide_off = false;
+		refresh_content_size(view);
 	}
+}
+
+static void clip_view(struct sweets_view *view, struct wlr_box ob) {
+	if (view->surface_tree == NULL) {
+		return;
+	}
+	int b = sweets_border_width(view);
+	int nx = view->scene_tree->node.x;
+	int ny = view->scene_tree->node.y;
+	int cw = view->slide_content_w;
+	int ch = view->slide_content_h;
+	int outer_w = cw + 2 * b;
+	int outer_h = ch + 2 * b;
+
+	int over_l = imax(0, ob.x - nx);
+	int over_t = imax(0, ob.y - ny);
+	int over_r = imax(0, (nx + outer_w) - (ob.x + ob.width));
+	int over_b = imax(0, (ny + outer_h) - (ob.y + ob.height));
+
+	// content cut past the border on each edge, and what remains visible
+	int cut_l = imax(0, over_l - b);
+	int cut_r = imax(0, over_r - b);
+	int cut_t = imax(0, over_t - b);
+	int cut_b = imax(0, over_b - b);
+	int vis_w = cw - cut_l - cut_r;
+	int vis_h = ch - cut_t - cut_b;
+
+	if (vis_w <= 0 || vis_h <= 0) {
+		if (view->scene_tree->node.enabled) {
+			view->slide_off = true;
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, false);
+		}
+		return;
+	}
+	if (view->slide_off) {
+		view->slide_off = false;
+		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+	}
+	if (!view->scene_tree->node.enabled) {
+		return;
+	}
+
+	// content clip in surface-local coords (overflow past the border)
+	struct wlr_box geo = sweets_view_geometry(view);
+	struct wlr_box clip = {
+		.x = geo.x + cut_l,
+		.y = geo.y + cut_t,
+		.width = vis_w,
+		.height = vis_h,
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+
+	struct wlr_box vis = {
+		.x = over_l,
+		.y = over_t,
+		.width = outer_w - over_l - over_r,
+		.height = outer_h - over_t - over_b,
+	};
+	sweets_border_clip(view, cw, ch, vis);
 }
 
 static void offset_workspace(
 	struct sweets_output *output, int index, double offset) {
+	struct wlr_box ob;
+	wlr_output_layout_get_box(
+		output->compositor->output_layout, output->wlr_output, &ob);
 	bool vertical = output->ws_slide.vertical;
 	int dx = vertical ? 0 : (int)offset;
 	int dy = vertical ? (int)offset : 0;
@@ -36,47 +116,8 @@ static void offset_workspace(
 		}
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			view->slide_base_x + dx, view->slide_base_y + dy);
+		clip_view(view, ob);
 	}
-}
-
-static bool boxes_intersect(struct wlr_box a, struct wlr_box b) {
-	return a.x < b.x + b.width && b.x < a.x + a.width &&
-	       a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
-static bool region_clear(struct sweets_output *output, struct wlr_box region) {
-	struct sweets_output *other;
-	wl_list_for_each (other, &output->compositor->outputs, link) {
-		if (other == output) {
-			continue;
-		}
-		struct wlr_box ob;
-		wlr_output_layout_get_box(output->compositor->output_layout,
-			other->wlr_output, &ob);
-		if (ob.width > 0 && boxes_intersect(region, ob)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-static bool pick_axis(
-	struct sweets_output *output, struct wlr_box box, bool *vertical) {
-	struct wlr_box left = box, right = box;
-	left.x -= box.width;
-	right.x += box.width;
-	if (region_clear(output, left) && region_clear(output, right)) {
-		*vertical = false;
-		return true;
-	}
-	struct wlr_box up = box, down = box;
-	up.y -= box.height;
-	down.y += box.height;
-	if (region_clear(output, up) && region_clear(output, down)) {
-		*vertical = true;
-		return true;
-	}
-	return false;
 }
 
 static void set_workspace_enabled(
@@ -116,21 +157,9 @@ void sweets_ws_slide_begin(
 		return;
 	}
 
-	// axis: forced by config, else auto-pick one clear of neighbor monitors
-	bool vertical = false;
-	switch (compositor->config->anim_workspace_direction) {
-	case SWEETS_ANIM_DIR_HORIZONTAL:
-		vertical = false;
-		break;
-	case SWEETS_ANIM_DIR_VERTICAL:
-		vertical = true;
-		break;
-	case SWEETS_ANIM_DIR_AUTO:
-		if (!pick_axis(output, box, &vertical)) {
-			return; // boxed in on both axes: switch instantly
-		}
-		break;
-	}
+	// slide axis
+	bool vertical = compositor->config->anim_workspace_direction ==
+			SWEETS_ANIM_DIR_VERTICAL;
 
 	// settle any in-flight slide before starting a fresh one
 	if (output->ws_slide.active) {
@@ -186,4 +215,19 @@ void sweets_ws_slide_abort(struct sweets_output *output) {
 		return;
 	}
 	settle(output);
+}
+
+void sweets_ws_slide_reclip(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL) {
+		return;
+	}
+	struct sweets_output *output = view->workspace->output;
+	if (output == NULL || !output->ws_slide.active) {
+		return;
+	}
+	struct wlr_box ob;
+	wlr_output_layout_get_box(
+		output->compositor->output_layout, output->wlr_output, &ob);
+	refresh_content_size(view);
+	clip_view(view, ob);
 }
