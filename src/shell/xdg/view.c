@@ -17,6 +17,7 @@
 #include "scene/border.h"
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
+#include "shell/navigation/restore.h"
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/saved_buffer.h"
@@ -216,6 +217,7 @@ static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
 	sweets_grab_cancel_view(view->compositor->seat, view);
+	sweets_view_slot_forget(view->compositor, view);
 
 	if (view->workspace != NULL) {
 		wl_list_remove(&view->link);

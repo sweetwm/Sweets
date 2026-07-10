@@ -61,8 +61,8 @@ struct sweets_view *sweets_view_focus_direction(
 		if (current->mode != SWEETS_VIEW_NORMAL) {
 			return NULL;
 		}
-		struct sweets_view *best =
-			sweets_directional_neighbor(special, current, dx, dy);
+		struct sweets_view *best = sweets_directional_neighbor(
+			special, current, dx, dy, NULL);
 		if (best != NULL) {
 			sweets_view_focus(best);
 		}
@@ -88,16 +88,26 @@ struct sweets_view *sweets_view_focus_direction(
 		return NULL;
 	}
 
-	struct sweets_view *best =
-		current->mode != SWEETS_VIEW_NORMAL
-			? NULL
-			: sweets_directional_neighbor(ws, current, dx, dy);
-	if (best != NULL) {
+	bool aligned = false;
+	struct sweets_view *best = current->mode != SWEETS_VIEW_NORMAL
+					   ? NULL
+					   : sweets_directional_neighbor(ws,
+						     current, dx, dy, &aligned);
+
+	if (best != NULL && aligned) {
 		sweets_view_focus(best);
 		return best;
 	}
 	if (compositor->config->focus_cross_monitor) {
-		return cross_monitor_landing(compositor, output, dx, dy);
+		struct sweets_view *crossed =
+			cross_monitor_landing(compositor, output, dx, dy);
+		if (crossed != NULL) {
+			return crossed;
+		}
+	}
+	if (best != NULL) {
+		sweets_view_focus(best);
+		return best;
 	}
 	return NULL;
 }

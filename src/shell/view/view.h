@@ -97,6 +97,9 @@ struct sweets_view {
 	int tile_w, tile_h; // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
 
+	struct sweets_workspace *restore_ws;
+	struct sweets_view *restore_prev;
+
 	bool cursor_saved;
 	double cursor_dx;
 	double cursor_dy;
@@ -185,7 +188,8 @@ struct sweets_view *sweets_view_from_surface(
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 
-// Switch to a mapped view's workspace and focus it for external requests
+void sweets_view_clear_keyboard_focus(struct sweets_compositor *compositor);
+
 bool sweets_view_request_activate(struct sweets_view *view);
 
 struct sweets_view *sweets_view_workspace_mru(

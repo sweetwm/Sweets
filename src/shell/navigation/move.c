@@ -11,6 +11,7 @@
 #include "output/output.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/navigation/direction.h"
+#include "shell/navigation/restore.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/view.h"
 #include "util/list.h"
@@ -30,16 +31,14 @@ static struct sweets_view *move_cross_monitor(
 
 	sweets_resize_grab_abort(compositor);
 
+	sweets_view_slot_remember(view, view->workspace, target);
+
 	sweets_layout_defer_departure(view, view->workspace);
 
 	sweets_group_remove(view);
 
 	wl_list_remove(&view->link);
-	if (dx > 0 || dy > 0) {
-		wl_list_insert(&target->views, &view->link);
-	} else {
-		wl_list_insert(target->views.prev, &view->link);
-	}
+	sweets_view_slot_insert(view, target, dx, dy);
 	view->workspace = target;
 	sweets_foreign_toplevel_update_outputs(view);
 	sweets_foreign_toplevel_update_state(view);
@@ -160,10 +159,8 @@ struct sweets_view *sweets_view_move_direction(
 	}
 
 	struct sweets_view *neighbor =
-		sweets_directional_neighbor(ws, view, dx, dy);
+		sweets_directional_neighbor(ws, view, dx, dy, NULL);
 	if (neighbor != NULL) {
-		// Swap the slots (not the raw views) so a whole group moves as
-		// one
 		sweets_list_swap(
 			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
 		// The layout transaction reveals the swap in one frame

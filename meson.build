@@ -225,6 +225,7 @@ executable(
         'src/shell/navigation/direction.c',
         'src/shell/navigation/focus.c',
         'src/shell/navigation/move.c',
+        'src/shell/navigation/restore.c',
         'src/shell/rules.c',
         'src/shell/view/close.c',
         'src/shell/view/display_mode.c',
@@ -440,6 +441,18 @@ test_layout_registry = executable(
     include_directories: sweets_src_inc,
 )
 test('layout_registry', test_layout_registry)
+
+# slot restore across workspace moves
+test_restore = executable(
+    'test_restore',
+    files(
+        'src/shell/navigation/restore.c',
+        'tests/restore_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wayland_server, wlroots],
+)
+test('restore', test_restore)
 
 test_ipc_event = executable(
     'test_ipc_event',
