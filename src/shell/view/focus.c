@@ -28,8 +28,7 @@ void sweets_view_focus(struct sweets_view *view) {
 	if (sweets_session_lock_active(compositor)) {
 		return;
 	}
-	// X11 No Input windows never take keyboard focus; leave focus where it
-	// is
+	// X11 No Input windows never take keyboard focus
 	if (sweets_view_focus_intent(view) == SWEETS_FOCUS_NEVER) {
 		return;
 	}
@@ -76,8 +75,9 @@ void sweets_view_focus(struct sweets_view *view) {
 
 	bool mid_close =
 		sweets_close_snapshots_active(compositor, view->workspace);
-	if (!mid_close && view->revealed && prev_view != NULL &&
-		prev_view != view) {
+	if (!mid_close && prev_view != NULL && prev_view != view &&
+		prev_view->revealed &&
+		(view->revealed || prev_view->workspace != view->workspace)) {
 		sweets_border_set_focused(prev_view, false);
 	}
 
@@ -136,9 +136,7 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 	}
 	struct sweets_output *output = sweets_output_current(compositor);
 	if (output == NULL) {
-		wlr_seat_keyboard_notify_clear_focus(
-			compositor->seat->wlr_seat);
-		sweets_ime_set_focus(compositor->seat, NULL);
+		sweets_view_clear_keyboard_focus(compositor);
 		return;
 	}
 	struct sweets_workspace *ws =
@@ -154,9 +152,7 @@ void sweets_view_focus_active(struct sweets_compositor *compositor) {
 		}
 	}
 	if (top == NULL) {
-		wlr_seat_keyboard_notify_clear_focus(
-			compositor->seat->wlr_seat);
-		sweets_ime_set_focus(compositor->seat, NULL);
+		sweets_view_clear_keyboard_focus(compositor);
 		return;
 	}
 	sweets_view_focus(top);
@@ -241,6 +237,15 @@ struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor) {
 	return NULL;
 }
 
+void sweets_view_clear_keyboard_focus(struct sweets_compositor *compositor) {
+	struct sweets_view *prev = sweets_view_focused(compositor);
+	if (prev != NULL && prev->revealed) {
+		sweets_border_set_focused(prev, false);
+	}
+	wlr_seat_keyboard_notify_clear_focus(compositor->seat->wlr_seat);
+	sweets_ime_set_focus(compositor->seat, NULL);
+}
+
 bool sweets_view_request_activate(struct sweets_view *view) {
 	if (view == NULL || view->workspace == NULL ||
 		sweets_session_lock_active(view->compositor)) {
@@ -265,9 +270,6 @@ bool sweets_view_request_activate(struct sweets_view *view) {
 	if (index < 0 || index >= SWEETS_WORKSPACE_COUNT) {
 		return false;
 	}
-	// Only switch when the view is hidden; switching re-runs pointer-follow
-	// and would warp the cursor to the view center for an already-visible
-	// window (Electron apps activate the window the pointer is already on)
 	if (index != output->active_workspace) {
 		sweets_workspace_switch(view->compositor, output, (int)index);
 	} else {

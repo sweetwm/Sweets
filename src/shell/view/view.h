@@ -188,7 +188,8 @@ struct sweets_view *sweets_view_from_surface(
 // The view that currently holds keyboard focus, or NULL
 struct sweets_view *sweets_view_focused(struct sweets_compositor *compositor);
 
-// Switch to a mapped view's workspace and focus it for external requests
+void sweets_view_clear_keyboard_focus(struct sweets_compositor *compositor);
+
 bool sweets_view_request_activate(struct sweets_view *view);
 
 struct sweets_view *sweets_view_workspace_mru(
