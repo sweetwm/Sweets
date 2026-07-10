@@ -85,15 +85,9 @@ static int imin(int a, int b) {
 }
 
 void sweets_border_content_size(struct sweets_view *view, int *w, int *h) {
-	int width = sweets_border_width(view);
-	if (width > 0) {
-		*w = view->border[BORDER_TOP]->width - 2 * width;
-		*h = view->border[BORDER_LEFT]->height;
-	} else {
-		struct wlr_box geo = sweets_view_geometry(view);
-		*w = geo.width;
-		*h = geo.height;
-	}
+	struct wlr_box geo = sweets_view_geometry(view);
+	*w = imax(1, geo.width);
+	*h = imax(1, geo.height);
 }
 
 static void clamp_border_rect(struct wlr_scene_rect *rect, int rx, int ry,
