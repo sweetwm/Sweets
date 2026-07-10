@@ -91,15 +91,20 @@ static void clip_view(struct sweets_view *view, struct wlr_box ob) {
 		return;
 	}
 
-	// content clip in surface-local coords (overflow past the border)
-	struct wlr_box geo = sweets_view_geometry(view);
-	struct wlr_box clip = {
-		.x = geo.x + cut_l,
-		.y = geo.y + cut_t,
-		.width = vis_w,
-		.height = vis_h,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+	if ((over_l | over_t | over_r | over_b) == 0) {
+		wlr_scene_subsurface_tree_set_clip(
+			&view->surface_tree->node, NULL);
+	} else {
+		struct wlr_box geo = sweets_view_geometry(view);
+		struct wlr_box clip = {
+			.x = geo.x + cut_l,
+			.y = geo.y + cut_t,
+			.width = vis_w,
+			.height = vis_h,
+		};
+		wlr_scene_subsurface_tree_set_clip(
+			&view->surface_tree->node, &clip);
+	}
 
 	struct wlr_box vis = {
 		.x = over_l,

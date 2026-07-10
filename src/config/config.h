@@ -94,7 +94,7 @@ enum sweets_workspace_mode {
 
 // Axis the workspace-switch slide travels along
 enum sweets_anim_direction {
-	SWEETS_ANIM_DIR_AUTO, // pick an axis clear of neighbor monitors
+	SWEETS_ANIM_DIR_AUTO, // default: horizontal
 	SWEETS_ANIM_DIR_HORIZONTAL,
 	SWEETS_ANIM_DIR_VERTICAL,
 };
