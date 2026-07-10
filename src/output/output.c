@@ -209,6 +209,12 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	struct sweets_output *output = wl_container_of(listener, output, frame);
 	struct wlr_scene_output *scene_output = output->scene_output;
 
+	// advance the workspace-switch slide, then keep the frames coming while
+	// it runs (vsync-paced, no timer)
+	if (sweets_ws_slide_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
+
 	struct timespec now;
 	bool committed = commit_output_frame(output);
 	clock_gettime(CLOCK_MONOTONIC, &now);

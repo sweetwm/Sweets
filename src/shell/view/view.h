@@ -96,6 +96,7 @@ struct sweets_view {
 	struct sweets_group *group; // non-NULL: member of a tabbed group
 	int tile_w, tile_h; // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
+	int slide_base_x, slide_base_y; // workspace-slide origin (transient)
 
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;

@@ -6,6 +6,7 @@
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 
+#include "anim/workspace_slide.h"
 #include "diagnostics/output_commit.h"
 #include "workspace/workspace.h"
 
@@ -26,6 +27,8 @@ struct sweets_output {
 	double master_percent; // master-column width %, adjustable by resize
 	double dwindle_ratio[SWEETS_DWINDLE_MAX_SPLITS]; // dwindle split 1.. %
 	double grid_row_weight[SWEETS_GRID_MAX_ROWS]; // grid row-height shares
+
+	struct sweets_ws_slide ws_slide; // workspace-switch slide animation
 
 	struct wl_list layer_surfaces; // sweets_layer_surface.link
 	struct wlr_box usable_area;    // full box minus exclusive layer zones

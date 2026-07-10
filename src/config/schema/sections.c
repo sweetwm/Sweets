@@ -350,6 +350,23 @@ int sweets_lua_layout(lua_State *lua) {
 	return parse_layout_cycle(lua, config);
 }
 
+int sweets_lua_animations(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {"workspace_switch", NULL};
+	validate_fields(lua, 1, "animations", allowed);
+
+	int ms;
+	if (get_optional_integer(lua, 1, "workspace_switch", &ms)) {
+		if (ms < 0 || ms > 5000) {
+			return luaL_error(lua, "workspace_switch must be "
+					       "between 0 and 5000 ms");
+		}
+		config->anim_workspace_ms = ms;
+	}
+	return 0;
+}
+
 int sweets_lua_special(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);

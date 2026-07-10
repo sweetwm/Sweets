@@ -232,7 +232,8 @@ struct sweets_config {
 	int gap_outer;	  // spacing between tiles and usable-area edges
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
-	float reorder_ratio; // drag-drop
+	int anim_workspace_ms; // workspace-switch slide duration, 0 = instant
+	float reorder_ratio;   // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position
