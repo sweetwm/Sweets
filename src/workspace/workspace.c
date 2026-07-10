@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
@@ -390,6 +391,8 @@ void sweets_ws_migrate_views(struct sweets_compositor *compositor,
 	struct sweets_output *src, struct sweets_output *dst, int index) {
 	struct sweets_view *view, *tmp;
 	sweets_resize_grab_abort(compositor);
+	sweets_ws_slide_abort(src);
+	sweets_ws_slide_abort(dst);
 	wl_list_for_each_safe (view, tmp, &src->workspaces[index].views, link) {
 		wl_list_remove(&view->link);
 		view->workspace = &dst->workspaces[index];
