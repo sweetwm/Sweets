@@ -45,6 +45,20 @@ static bool cross_overlap(
 	return b->x < a->x + a->width && b->x + b->width > a->x;
 }
 
+static long leading_edge_gap(
+	const struct wlr_box *cur, const struct wlr_box *box, int dx, int dy) {
+	if (dx > 0) {
+		return box->x - (cur->x + cur->width);
+	}
+	if (dx < 0) {
+		return cur->x - (box->x + box->width);
+	}
+	if (dy > 0) {
+		return box->y - (cur->y + cur->height);
+	}
+	return cur->y - (box->y + box->height);
+}
+
 struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 	struct sweets_view *current, int dx, int dy, bool *aligned_out) {
 	struct wlr_box cur;
@@ -73,7 +87,13 @@ struct sweets_view *sweets_directional_neighbor(struct sweets_workspace *ws,
 		}
 		bool inl = cross_overlap(&cur, &box, dx, dy);
 		long cross = dx != 0 ? labs(cy - cur_cy) : labs(cx - cur_cx);
-		long cost = inl ? along : along + cross;
+		long cost;
+		if (inl) {
+			long gap = leading_edge_gap(&cur, &box, dx, dy);
+			cost = gap > 0 ? gap : 0;
+		} else {
+			cost = along + cross;
+		}
 		bool better;
 		if (best == NULL) {
 			better = true;
@@ -144,7 +164,6 @@ struct sweets_output *sweets_output_in_direction(
 	return best;
 }
 
-// Depth into the monitor along the travel axis; smaller is nearer entry edge
 static int entry_depth(struct sweets_view *view, int dx, int dy) {
 	int cx, cy;
 	view_center(view, &cx, &cy);
