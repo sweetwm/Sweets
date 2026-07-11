@@ -92,7 +92,7 @@ sweets.border({
 -- Animations. enabled is the master switch: false makes everything instant
 -- without touching the durations below. workspace_switch is the slide duration
 -- in ms (0 disables just the slide). direction is the slide axis:
---   "auto"       horizontal (the default)
+--   "auto"       pick an axis automatically (prefers horizontal)
 --   "horizontal" slide left/right
 --   "vertical"   slide up/down
 -- The sliding workspace is clipped to its own monitor, so it never shows on a
