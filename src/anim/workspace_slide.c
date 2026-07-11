@@ -84,22 +84,26 @@ static void refresh_content_size(struct sweets_view *view) {
 	}
 }
 
+static void capture_view_base(struct sweets_view *view) {
+	if (!view->floating && view->txn_member) {
+		view->slide_base_x = view->pending_x;
+		view->slide_base_y = view->pending_y;
+	} else {
+		view->slide_base_x = view->scene_tree->node.x;
+		view->slide_base_y = view->scene_tree->node.y;
+	}
+	view->slide_off = false;
+	view->slide_animating = true;
+	refresh_content_size(view);
+}
+
 static void capture_base(struct sweets_output *output, int index) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
 		if (view->minimized) {
 			continue;
 		}
-		if (!view->floating && view->txn_member) {
-			view->slide_base_x = view->pending_x;
-			view->slide_base_y = view->pending_y;
-		} else {
-			view->slide_base_x = view->scene_tree->node.x;
-			view->slide_base_y = view->scene_tree->node.y;
-		}
-		view->slide_off = false;
-		view->slide_animating = true;
-		refresh_content_size(view);
+		capture_view_base(view);
 	}
 }
 
@@ -191,12 +195,13 @@ static void offset_workspace(
 		if (view->minimized) {
 			continue;
 		}
+		if (!view->slide_animating) {
+			capture_view_base(view);
+		}
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			view->slide_base_x + dx, view->slide_base_y + dy);
 		clip_view(view, ob);
 	}
-	// Strips sit at absolute slot coords; shift the whole tree so they
-	// track their windows, then clip so they do not spill onto neighbors
 	if (workspace->group_bars_tree != NULL &&
 		workspace->group_bars_tree->node.enabled) {
 		wlr_scene_node_set_position(
@@ -209,6 +214,14 @@ static void set_workspace_enabled(
 	struct sweets_output *output, int index, bool enabled) {
 	struct sweets_workspace *workspace = &output->workspaces[index];
 	if (enabled) {
+		struct sweets_view *view;
+		wl_list_for_each (view, &workspace->views, link) {
+			if (view->minimized) {
+				continue;
+			}
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, true);
+		}
 		sweets_layout_apply_occlusion_forced(workspace);
 		sweets_tabbar_show(workspace);
 		return;
