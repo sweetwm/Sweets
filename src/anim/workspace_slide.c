@@ -220,36 +220,36 @@ static void set_workspace_enabled(
 	sweets_tabbar_hide(workspace);
 }
 
-static void settle(struct sweets_output *output) {
-	struct sweets_ws_slide *slide = &output->ws_slide;
-	offset_workspace(output, slide->old_index, 0.0);
-	offset_workspace(output, slide->new_index, 0.0);
-	clear_animating(output, slide->old_index);
-	clear_animating(output, slide->new_index);
-	set_workspace_enabled(output, slide->old_index, false);
-	slide->active = false;
-	sweets_trace_reveal("ws-slide settle output=%s ws=%d",
-		output->wlr_output->name, slide->new_index);
+static double slide_lerp(double from, double to, double eased) {
+	return from + (to - from) * eased;
 }
 
-void sweets_ws_slide_begin(
-	struct sweets_output *output, int old_index, int new_index) {
-	if (output == NULL || old_index == new_index) {
-		return;
+static double slide_progress(const struct sweets_ws_slide *slide) {
+	double t = sweets_timer_elapsed_ms(&slide->start) / slide->duration_ms;
+	if (t < 0.0) {
+		t = 0.0;
 	}
+	if (t > 1.0) {
+		t = 1.0;
+	}
+	return sweets_ease_out_cubic(t);
+}
+
+static void settle(struct sweets_output *output) {
+	struct sweets_ws_slide *slide = &output->ws_slide;
+	offset_workspace(output, slide->in_index, 0.0);
+	offset_workspace(output, slide->out_index, 0.0);
+	clear_animating(output, slide->in_index);
+	clear_animating(output, slide->out_index);
+	set_workspace_enabled(output, slide->out_index, false);
+	slide->active = false;
+	sweets_trace_reveal("ws-slide settle output=%s ws=%d",
+		output->wlr_output->name, slide->in_index);
+}
+
+static void slide_start_fresh(struct sweets_output *output, int old_index,
+	int new_index, int duration) {
 	struct sweets_compositor *compositor = output->compositor;
-
-	if (output->ws_slide.active) {
-		settle(output);
-	}
-
-	int duration = compositor->config->anim_enabled
-			       ? compositor->config->anim_workspace_ms
-			       : 0;
-	if (duration <= 0) {
-		return; // animations disabled
-	}
-
 	struct wlr_box box;
 	wlr_output_layout_get_box(
 		compositor->output_layout, output->wlr_output, &box);
@@ -273,20 +273,92 @@ void sweets_ws_slide_begin(
 	output->ws_slide = (struct sweets_ws_slide){
 		.active = true,
 		.vertical = vertical,
-		.old_index = old_index,
-		.new_index = new_index,
-		.dir = dir,
+		.out_index = old_index,
+		.in_index = new_index,
+		.out_from = 0.0,
+		.out_to = -(double)dir * distance,
+		.in_from = (double)dir * distance,
+		.in_to = 0.0,
 		.distance = distance,
 		.duration_ms = duration,
 	};
 	sweets_timer_start(&output->ws_slide.start);
 
-	offset_workspace(output, new_index, (double)dir * distance);
+	offset_workspace(output, new_index, output->ws_slide.in_from);
 	wlr_output_schedule_frame(output->wlr_output);
 	sweets_trace_reveal(
 		"ws-slide begin output=%s %d->%d %s dist=%d dur=%dms",
 		output->wlr_output->name, old_index, new_index,
 		vertical ? "vert" : "horiz", (int)distance, duration);
+}
+
+static void slide_retarget(struct sweets_output *output, int new_index) {
+	struct sweets_ws_slide old = output->ws_slide;
+	double eased = slide_progress(&old);
+	double cur_out = slide_lerp(old.out_from, old.out_to, eased);
+	double cur_in = slide_lerp(old.in_from, old.in_to, eased);
+
+	int leaving = old.in_index;
+	int arriving = new_index;
+	double distance = old.distance;
+	int dir = arriving > leaving ? 1 : -1;
+
+	double arriving_from;
+	if (arriving == old.out_index) {
+		arriving_from = cur_out;
+	} else {
+		set_workspace_enabled(output, old.out_index, false);
+		clear_animating(output, old.out_index);
+		capture_base(output, arriving);
+		arriving_from = (double)dir * distance;
+	}
+
+	set_workspace_enabled(output, leaving, true);
+	set_workspace_enabled(output, arriving, true);
+
+	output->ws_slide = (struct sweets_ws_slide){
+		.active = true,
+		.vertical = old.vertical,
+		.out_index = leaving,
+		.in_index = arriving,
+		.out_from = cur_in,
+		.out_to = -(double)dir * distance,
+		.in_from = arriving_from,
+		.in_to = 0.0,
+		.distance = distance,
+		.duration_ms = old.duration_ms,
+	};
+	sweets_timer_start(&output->ws_slide.start);
+
+	offset_workspace(output, leaving, cur_in);
+	offset_workspace(output, arriving, arriving_from);
+	wlr_output_schedule_frame(output->wlr_output);
+	sweets_trace_reveal("ws-slide retarget output=%s %d->%d",
+		output->wlr_output->name, leaving, arriving);
+}
+
+void sweets_ws_slide_begin(
+	struct sweets_output *output, int old_index, int new_index) {
+	if (output == NULL || old_index == new_index) {
+		return;
+	}
+	struct sweets_compositor *compositor = output->compositor;
+
+	int duration = compositor->config->anim_enabled
+			       ? compositor->config->anim_workspace_ms
+			       : 0;
+	if (duration <= 0) {
+		if (output->ws_slide.active) {
+			settle(output);
+		}
+		return; // animations disabled
+	}
+
+	if (output->ws_slide.active) {
+		slide_retarget(output, new_index);
+		return;
+	}
+	slide_start_fresh(output, old_index, new_index, duration);
 }
 
 bool sweets_ws_slide_tick(struct sweets_output *output) {
@@ -300,10 +372,10 @@ bool sweets_ws_slide_tick(struct sweets_output *output) {
 		return false;
 	}
 	double eased = sweets_ease_out_cubic(t);
-	offset_workspace(output, slide->old_index,
-		-slide->distance * eased * slide->dir);
-	offset_workspace(output, slide->new_index,
-		slide->distance * (1.0 - eased) * slide->dir);
+	offset_workspace(output, slide->out_index,
+		slide_lerp(slide->out_from, slide->out_to, eased));
+	offset_workspace(output, slide->in_index,
+		slide_lerp(slide->in_from, slide->in_to, eased));
 	return true;
 }
 

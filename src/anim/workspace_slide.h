@@ -9,11 +9,14 @@ struct sweets_view;
 
 struct sweets_ws_slide {
 	bool active;
-	bool vertical;	    // slide axis: false = horizontal, true = vertical
-	int old_index;	    // workspace sliding out
-	int new_index;	    // workspace sliding in
-	int dir;	    // +1: new enters from right/bottom, -1: left/top
-	double distance;    // travel in layout px (output width or height)
+	bool vertical;	 // slide axis: false = horizontal, true = vertical
+	int out_index;	 // workspace leaving; hidden when the slide settles
+	int in_index;	 // workspace arriving; visible when the slide settles
+	double out_from; // leaving-ws axis offset at t=0
+	double out_to;	 // leaving-ws axis offset at t=1
+	double in_from;	 // arriving-ws axis offset at t=0
+	double in_to;	 // arriving-ws axis offset at t=1 (0 = resting slot)
+	double distance; // output size along the slide axis (px)
 	double duration_ms; // total slide length
 	struct timespec start;
 };
