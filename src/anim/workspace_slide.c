@@ -320,6 +320,7 @@ static void slide_retarget(struct sweets_output *output, int new_index) {
 	if (arriving == old.out_index) {
 		arriving_from = cur_out;
 	} else {
+		offset_workspace(output, old.out_index, 0.0);
 		set_workspace_enabled(output, old.out_index, false);
 		clear_animating(output, old.out_index);
 		capture_base(output, arriving);
