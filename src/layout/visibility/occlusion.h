@@ -8,6 +8,9 @@ struct sweets_view;
 
 void sweets_layout_apply_occlusion(struct sweets_workspace *workspace);
 
+// Apply occlusion to a non-active workspace (workspace-slide animation)
+void sweets_layout_apply_occlusion_forced(struct sweets_workspace *workspace);
+
 bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace);
 
 void sweets_layout_defer_departure(

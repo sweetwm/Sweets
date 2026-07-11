@@ -9,6 +9,7 @@
 #include "config/config.h"
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
+#include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "scene/tabbar.h"
@@ -17,6 +18,60 @@
 
 static int imax(int a, int b) {
 	return a > b ? a : b;
+}
+
+static bool region_clear(struct sweets_compositor *compositor,
+	struct sweets_output *self, struct wlr_box region) {
+	struct sweets_output *o;
+	wl_list_for_each (o, &compositor->outputs, link) {
+		if (o == self) {
+			continue;
+		}
+		struct wlr_box ob;
+		wlr_output_layout_get_box(
+			compositor->output_layout, o->wlr_output, &ob);
+		struct wlr_box tmp;
+		if (wlr_box_intersection(&tmp, &region, &ob)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool axis_clear(struct sweets_compositor *compositor,
+	struct sweets_output *self, struct wlr_box box, bool vertical) {
+	struct wlr_box lo = box, hi = box;
+	if (vertical) {
+		lo.y -= box.height;
+		hi.y += box.height;
+	} else {
+		lo.x -= box.width;
+		hi.x += box.width;
+	}
+	return region_clear(compositor, self, lo) &&
+	       region_clear(compositor, self, hi);
+}
+
+static bool pick_axis(struct sweets_compositor *compositor,
+	struct sweets_output *output, struct wlr_box box, bool *vertical) {
+	switch (compositor->config->anim_workspace_direction) {
+	case SWEETS_ANIM_DIR_HORIZONTAL:
+		*vertical = false;
+		return true;
+	case SWEETS_ANIM_DIR_VERTICAL:
+		*vertical = true;
+		return true;
+	default: // AUTO: prefer horizontal, fall back to a neighbor-free axis
+		if (axis_clear(compositor, output, box, false)) {
+			*vertical = false;
+			return true;
+		}
+		if (axis_clear(compositor, output, box, true)) {
+			*vertical = true;
+			return true;
+		}
+		return false;
+	}
 }
 
 static void refresh_content_size(struct sweets_view *view) {
@@ -140,25 +195,29 @@ static void offset_workspace(
 			view->slide_base_x + dx, view->slide_base_y + dy);
 		clip_view(view, ob);
 	}
-	if (workspace->group_bars_tree != NULL) {
+	// Strips sit at absolute slot coords; shift the whole tree so they
+	// track their windows, then clip so they do not spill onto neighbors
+	if (workspace->group_bars_tree != NULL &&
+		workspace->group_bars_tree->node.enabled) {
 		wlr_scene_node_set_position(
 			&workspace->group_bars_tree->node, dx, dy);
+		sweets_tabbar_slide_clip(workspace, ob);
 	}
 }
 
 static void set_workspace_enabled(
 	struct sweets_output *output, int index, bool enabled) {
 	struct sweets_workspace *workspace = &output->workspaces[index];
+	if (enabled) {
+		sweets_layout_apply_occlusion_forced(workspace);
+		sweets_tabbar_show(workspace);
+		return;
+	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		wlr_scene_node_set_enabled(
-			&view->scene_tree->node, enabled && !view->minimized);
+		wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	}
-	if (enabled) {
-		sweets_tabbar_update(workspace);
-	} else {
-		sweets_tabbar_hide(workspace);
-	}
+	sweets_tabbar_hide(workspace);
 }
 
 static void settle(struct sweets_output *output) {
@@ -198,9 +257,11 @@ void sweets_ws_slide_begin(
 		return;
 	}
 
-	// slide axis
-	bool vertical = compositor->config->anim_workspace_direction ==
-			SWEETS_ANIM_DIR_VERTICAL;
+	// slide axis: AUTO avoids neighbor outputs, else honor the config
+	bool vertical;
+	if (!pick_axis(compositor, output, box, &vertical)) {
+		return; // boxed in on both axes: switch instantly, no slide
+	}
 
 	set_workspace_enabled(output, old_index, true);
 
