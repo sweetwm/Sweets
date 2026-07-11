@@ -116,6 +116,8 @@ executable(
         'src/action/action.c',
         'src/anim/easing.c',
         'src/anim/workspace_slide.c',
+        'src/anim/workspace_slide_clip.c',
+        'src/anim/workspace_slide_mask.c',
         'src/capture/screencapture.c',
         'src/capture/toplevel_capture.c',
         'src/compositor/compositor.c',

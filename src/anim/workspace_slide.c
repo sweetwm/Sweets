@@ -1,4 +1,5 @@
 #include "anim/workspace_slide.h"
+#include "anim/workspace_slide_clip.h"
 
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
@@ -11,14 +12,9 @@
 #include "diagnostics/trace.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
-#include "scene/border.h"
 #include "scene/tabbar.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
-
-static int imax(int a, int b) {
-	return a > b ? a : b;
-}
 
 static bool region_clear(struct sweets_compositor *compositor,
 	struct sweets_output *self, struct wlr_box region) {
@@ -74,16 +70,6 @@ static bool pick_axis(struct sweets_compositor *compositor,
 	}
 }
 
-static void refresh_content_size(struct sweets_view *view) {
-	if (!view->floating && view->tile_w > 0) {
-		view->slide_content_w = view->tile_w;
-		view->slide_content_h = view->tile_h;
-	} else {
-		sweets_border_content_size(
-			view, &view->slide_content_w, &view->slide_content_h);
-	}
-}
-
 static void capture_view_base(struct sweets_view *view) {
 	if (!view->floating && view->txn_member) {
 		view->slide_base_x = view->pending_x;
@@ -94,7 +80,7 @@ static void capture_view_base(struct sweets_view *view) {
 	}
 	view->slide_off = false;
 	view->slide_animating = true;
-	refresh_content_size(view);
+	sweets_ws_slide_clip_capture(view);
 }
 
 static void capture_base(struct sweets_output *output, int index) {
@@ -113,72 +99,6 @@ static void clear_animating(struct sweets_output *output, int index) {
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
 		view->slide_animating = false;
 	}
-}
-
-static void clip_view(struct sweets_view *view, struct wlr_box ob) {
-	if (view->surface_tree == NULL) {
-		return;
-	}
-	int b = sweets_border_width(view);
-	int nx = view->scene_tree->node.x;
-	int ny = view->scene_tree->node.y;
-	int cw = view->slide_content_w;
-	int ch = view->slide_content_h;
-	int outer_w = cw + 2 * b;
-	int outer_h = ch + 2 * b;
-
-	int over_l = imax(0, ob.x - nx);
-	int over_t = imax(0, ob.y - ny);
-	int over_r = imax(0, (nx + outer_w) - (ob.x + ob.width));
-	int over_b = imax(0, (ny + outer_h) - (ob.y + ob.height));
-
-	// content cut past the border on each edge, and what remains visible
-	int cut_l = imax(0, over_l - b);
-	int cut_r = imax(0, over_r - b);
-	int cut_t = imax(0, over_t - b);
-	int cut_b = imax(0, over_b - b);
-	int vis_w = cw - cut_l - cut_r;
-	int vis_h = ch - cut_t - cut_b;
-
-	if (vis_w <= 0 || vis_h <= 0) {
-		if (view->scene_tree->node.enabled) {
-			view->slide_off = true;
-			wlr_scene_node_set_enabled(
-				&view->scene_tree->node, false);
-		}
-		return;
-	}
-	if (view->slide_off) {
-		view->slide_off = false;
-		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
-	}
-	if (!view->scene_tree->node.enabled) {
-		return;
-	}
-
-	bool tiled = !view->floating && view->tile_w > 0 && view->tile_h > 0;
-	if ((over_l | over_t | over_r | over_b) == 0 && !tiled) {
-		wlr_scene_subsurface_tree_set_clip(
-			&view->surface_tree->node, NULL);
-	} else {
-		struct wlr_box geo = sweets_view_geometry(view);
-		struct wlr_box clip = {
-			.x = geo.x + cut_l,
-			.y = geo.y + cut_t,
-			.width = vis_w,
-			.height = vis_h,
-		};
-		wlr_scene_subsurface_tree_set_clip(
-			&view->surface_tree->node, &clip);
-	}
-
-	struct wlr_box vis = {
-		.x = over_l,
-		.y = over_t,
-		.width = outer_w - over_l - over_r,
-		.height = outer_h - over_t - over_b,
-	};
-	sweets_border_clip(view, cw, ch, vis);
 }
 
 static void offset_workspace(
@@ -200,7 +120,7 @@ static void offset_workspace(
 		}
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			view->slide_base_x + dx, view->slide_base_y + dy);
-		clip_view(view, ob);
+		sweets_ws_slide_clip_view(view, ob);
 	}
 	if (workspace->group_bars_tree != NULL &&
 		workspace->group_bars_tree->node.enabled) {
@@ -411,6 +331,6 @@ void sweets_ws_slide_reclip(struct sweets_view *view) {
 	struct wlr_box ob;
 	wlr_output_layout_get_box(
 		output->compositor->output_layout, output->wlr_output, &ob);
-	refresh_content_size(view);
-	clip_view(view, ob);
+	sweets_ws_slide_clip_capture(view);
+	sweets_ws_slide_clip_view(view, ob);
 }

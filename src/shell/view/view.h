@@ -102,6 +102,7 @@ struct sweets_view {
 	bool slide_off; // slide hid this view past the output edge (transient)
 	bool slide_animating; // view is mid workspace-slide; its scene position
 			      // is a transient offset, not its resting slot
+	bool slide_masked; // hidden only while another output builds its frame
 
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;

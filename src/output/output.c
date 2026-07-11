@@ -9,6 +9,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "anim/workspace_slide_mask.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"
@@ -216,7 +217,9 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	}
 
 	struct timespec now;
+	sweets_ws_slide_mask_begin(output);
 	bool committed = commit_output_frame(output);
+	sweets_ws_slide_mask_end(output);
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	struct sweets_output_commit_report report;
 	if (sweets_output_commit_record(

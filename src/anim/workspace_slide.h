@@ -9,7 +9,9 @@ struct sweets_view;
 
 struct sweets_ws_slide {
 	bool active;
-	bool vertical;	 // slide axis: false = horizontal, true = vertical
+	bool vertical; // slide axis: false = horizontal, true = vertical
+	bool out_bars_masked;
+	bool in_bars_masked;
 	int out_index;	 // workspace leaving; hidden when the slide settles
 	int in_index;	 // workspace arriving; visible when the slide settles
 	double out_from; // leaving-ws axis offset at t=0
