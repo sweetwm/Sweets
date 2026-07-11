@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <wayland-server-core.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "shell/view/view.h"
@@ -115,6 +116,7 @@ void sweets_group_toggle_focused(struct sweets_compositor *compositor) {
 	if (view == NULL) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(view);
 	if (view->group != NULL) {
 		sweets_group_dissolve(view->group);
 	} else {

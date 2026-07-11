@@ -3,6 +3,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
@@ -210,6 +211,7 @@ void sweets_layout_set_kind(
 	if (ws == NULL || ws->layout == kind) {
 		return;
 	}
+	sweets_ws_slide_prepare_mutation(ws->output);
 	ws->layout = kind;
 	sweets_layout_arrange(compositor);
 	sweets_ipc_emit_layout(compositor, ws);
@@ -236,6 +238,7 @@ void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 	if (ws == NULL || ws->master_position == position) {
 		return;
 	}
+	sweets_ws_slide_prepare_mutation(ws->output);
 	// Same anti-flash guarantee as a layout swap: the transaction holds the
 	// old frame and occlusion skips mid-relayout views
 	ws->master_position = position;
@@ -261,6 +264,7 @@ void sweets_layout_grid_balance(struct sweets_compositor *compositor) {
 	if (ws == NULL || ws->layout != SWEETS_LAYOUT_GRID) {
 		return;
 	}
+	sweets_ws_slide_prepare_mutation(ws->output);
 	for (int r = 0; r < SWEETS_GRID_MAX_ROWS; r++) {
 		sweets_workspace_set_grid_row_weight(ws, r, 1.0);
 	}

@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "input/input.h"
 #include "input/protocols/ime.h"
@@ -124,6 +125,7 @@ void sweets_view_set_minimized(struct sweets_view *view, bool minimized) {
 		view->minimized == minimized) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(view);
 	if (minimized) {
 		// A minimized window leaves layout and focus, so it leaves its
 		// tabbed group too

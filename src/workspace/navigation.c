@@ -150,6 +150,8 @@ void sweets_workspace_move_view(struct sweets_compositor *compositor,
 	if (view->workspace == target) {
 		return;
 	}
+	sweets_ws_slide_prepare_mutation(source_output);
+	sweets_ws_slide_prepare_mutation(output);
 	sweets_resize_grab_abort(compositor);
 
 	bool was_active =

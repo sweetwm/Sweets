@@ -3,6 +3,7 @@
 #include <wayland-server-core.h>
 #include <wlr/util/edges.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "input/input.h"
 #include "input/seat/grab.h"
@@ -139,6 +140,7 @@ bool sweets_layout_resize_focused(
 	if (!tile && !dwindle && !centered && !grid && !columns && !deck) {
 		return false;
 	}
+	sweets_ws_slide_prepare_mutation(output);
 
 	bool changed;
 	if (dwindle) {

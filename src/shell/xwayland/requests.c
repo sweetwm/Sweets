@@ -3,6 +3,7 @@
 #include <wlr/xwayland.h>
 #include <xcb/xcb_icccm.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "scene/border.h"
@@ -56,6 +57,7 @@ void sweets_xwayland_view_handle_request_configure(
 	}
 	// Honor floating move/resize; tiled geometry is owned by the layout
 	if (view->floating && view->mode == SWEETS_VIEW_NORMAL) {
+		sweets_ws_slide_prepare_view_mutation(view);
 		int border = sweets_border_width(view);
 		wlr_scene_node_set_position(&view->scene_tree->node,
 			event->x - border, event->y - border);

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <wayland-server-core.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "shell/view/view.h"
@@ -92,6 +93,7 @@ void sweets_group_move_tab(struct sweets_compositor *compositor, int dir) {
 	if (focus == NULL) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(focus);
 	int count = 0;
 	int i = -1;
 	struct sweets_view **members = group_members(focus, &count, &i);
@@ -111,6 +113,7 @@ void sweets_group_eject_focused(struct sweets_compositor *compositor) {
 	if (focus == NULL || focus->group == NULL) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(focus);
 	sweets_group_remove(focus);
 	sweets_layout_arrange(compositor);
 }

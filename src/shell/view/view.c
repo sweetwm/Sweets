@@ -6,6 +6,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
@@ -105,6 +106,7 @@ void sweets_view_place_mapped(struct sweets_view *view) {
 	struct sweets_output *output =
 		rule.output != NULL ? rule.output
 				    : sweets_output_current(compositor);
+	sweets_ws_slide_prepare_mutation(output);
 	int workspace =
 		rule.has_workspace
 			? rule.workspace
@@ -201,6 +203,7 @@ void sweets_view_map_common(struct sweets_view *view) {
 void sweets_view_unmap_common(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	struct sweets_workspace *workspace = view->workspace;
+	sweets_ws_slide_prepare_view_mutation(view);
 	bool was_visible = sweets_workspace_is_visible(workspace);
 	struct sweets_view *focus_target =
 		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
