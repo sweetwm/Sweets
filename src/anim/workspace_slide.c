@@ -34,8 +34,13 @@ static void capture_base(struct sweets_output *output, int index) {
 		if (view->minimized) {
 			continue;
 		}
-		view->slide_base_x = view->scene_tree->node.x;
-		view->slide_base_y = view->scene_tree->node.y;
+		if (!view->floating && view->txn_member) {
+			view->slide_base_x = view->pending_x;
+			view->slide_base_y = view->pending_y;
+		} else {
+			view->slide_base_x = view->scene_tree->node.x;
+			view->slide_base_y = view->scene_tree->node.y;
+		}
 		view->slide_off = false;
 		view->slide_animating = true;
 		refresh_content_size(view);
