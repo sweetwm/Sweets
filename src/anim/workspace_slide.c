@@ -11,6 +11,7 @@
 #include "diagnostics/trace.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "scene/tabbar.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -129,8 +130,9 @@ static void offset_workspace(
 	bool vertical = output->ws_slide.vertical;
 	int dx = vertical ? 0 : (int)offset;
 	int dy = vertical ? (int)offset : 0;
+	struct sweets_workspace *workspace = &output->workspaces[index];
 	struct sweets_view *view;
-	wl_list_for_each (view, &output->workspaces[index].views, link) {
+	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized) {
 			continue;
 		}
@@ -138,14 +140,24 @@ static void offset_workspace(
 			view->slide_base_x + dx, view->slide_base_y + dy);
 		clip_view(view, ob);
 	}
+	if (workspace->group_bars_tree != NULL) {
+		wlr_scene_node_set_position(
+			&workspace->group_bars_tree->node, dx, dy);
+	}
 }
 
 static void set_workspace_enabled(
 	struct sweets_output *output, int index, bool enabled) {
+	struct sweets_workspace *workspace = &output->workspaces[index];
 	struct sweets_view *view;
-	wl_list_for_each (view, &output->workspaces[index].views, link) {
+	wl_list_for_each (view, &workspace->views, link) {
 		wlr_scene_node_set_enabled(
 			&view->scene_tree->node, enabled && !view->minimized);
+	}
+	if (enabled) {
+		sweets_tabbar_update(workspace);
+	} else {
+		sweets_tabbar_hide(workspace);
 	}
 }
 
