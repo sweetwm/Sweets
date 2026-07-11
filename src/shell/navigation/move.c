@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/seat/grab.h"
@@ -29,6 +30,8 @@ static struct sweets_view *move_cross_monitor(
 	struct sweets_workspace *target =
 		&nout->workspaces[nout->active_workspace];
 
+	sweets_ws_slide_prepare_mutation(from);
+	sweets_ws_slide_prepare_mutation(nout);
 	sweets_resize_grab_abort(compositor);
 
 	sweets_view_slot_remember(view, view->workspace, target);
@@ -115,6 +118,8 @@ static struct sweets_view *move_group_cross_monitor(
 		return NULL;
 	}
 
+	sweets_ws_slide_prepare_mutation(from);
+	sweets_ws_slide_prepare_mutation(nout);
 	sweets_resize_grab_abort(compositor);
 	sweets_layout_defer_departure(focus, focus->workspace);
 
@@ -162,6 +167,7 @@ struct sweets_view *sweets_view_move_direction(
 	struct sweets_view *neighbor =
 		sweets_directional_neighbor(ws, view, dx, dy, &aligned);
 	if (neighbor != NULL && aligned) {
+		sweets_ws_slide_prepare_mutation(output);
 		sweets_list_swap(
 			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
 		// The layout transaction reveals the swap in one frame
@@ -181,6 +187,7 @@ struct sweets_view *sweets_view_move_direction(
 	}
 	// No monitor to cross into: fall back to the off-axis swap
 	if (neighbor != NULL) {
+		sweets_ws_slide_prepare_mutation(output);
 		sweets_list_swap(
 			&slot_anchor(view)->link, &slot_anchor(neighbor)->link);
 		sweets_layout_arrange(compositor);
@@ -196,6 +203,7 @@ struct sweets_view *sweets_view_eject_move_direction(
 		return NULL;
 	}
 	if (view->group != NULL) {
+		sweets_ws_slide_prepare_view_mutation(view);
 		sweets_group_drag_eject(view);
 	}
 	return sweets_view_move_direction(compositor, dx, dy);

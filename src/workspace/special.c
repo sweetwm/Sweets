@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
@@ -214,6 +215,7 @@ static void hide(struct sweets_compositor *compositor) {
 }
 
 void sweets_special_workspace_toggle(struct sweets_compositor *compositor) {
+	sweets_ws_slide_prepare_mutation(sweets_output_current(compositor));
 	if (sweets_special_workspace_visible(compositor)) {
 		hide(compositor);
 	} else {
@@ -229,6 +231,7 @@ void sweets_special_workspace_move_focused(
 		return;
 	}
 	struct sweets_workspace *source = view->workspace;
+	sweets_ws_slide_prepare_view_mutation(view);
 	sweets_resize_grab_abort(compositor);
 
 	sweets_view_set_activated(view, false);

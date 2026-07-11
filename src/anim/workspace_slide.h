@@ -33,6 +33,11 @@ void sweets_ws_slide_reapply(struct sweets_output *output);
 
 void sweets_ws_slide_abort(struct sweets_output *output);
 
+// Settle before changing scene ownership, geometry, or visibility
+void sweets_ws_slide_prepare_mutation(struct sweets_output *output);
+
+void sweets_ws_slide_prepare_view_mutation(struct sweets_view *view);
+
 void sweets_ws_slide_reclip(struct sweets_view *view);
 
 #endif

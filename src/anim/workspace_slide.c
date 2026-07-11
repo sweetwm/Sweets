@@ -344,6 +344,17 @@ void sweets_ws_slide_abort(struct sweets_output *output) {
 	settle(output);
 }
 
+void sweets_ws_slide_prepare_mutation(struct sweets_output *output) {
+	sweets_ws_slide_abort(output);
+}
+
+void sweets_ws_slide_prepare_view_mutation(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL) {
+		return;
+	}
+	sweets_ws_slide_prepare_mutation(view->workspace->output);
+}
+
 void sweets_ws_slide_reclip(struct sweets_view *view) {
 	if (view == NULL || view->workspace == NULL) {
 		return;

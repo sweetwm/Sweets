@@ -5,6 +5,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/group/group.h"
@@ -185,6 +186,7 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	if (view->workspace == NULL || view->mode != SWEETS_VIEW_NORMAL) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(view);
 	struct sweets_compositor *compositor = view->compositor;
 	bool to_floating = !view->floating;
 

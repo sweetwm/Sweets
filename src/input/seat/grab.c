@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/edges.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
@@ -110,6 +111,7 @@ void sweets_grab_begin_move(
 	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(view);
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
 
@@ -157,6 +159,7 @@ void sweets_grab_begin_resize(
 	if (view == NULL || seat->grab.mode != SWEETS_GRAB_NONE) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(view);
 	sweets_view_focus(view);
 	struct wlr_box box = view_box(view);
 

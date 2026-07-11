@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "scene/border.h"
@@ -14,6 +15,7 @@ void sweets_view_set_mode(
 	if (view == NULL || view->workspace == NULL || view->mode == mode) {
 		return;
 	}
+	sweets_ws_slide_prepare_view_mutation(view);
 	struct sweets_compositor *compositor = view->compositor;
 	enum sweets_view_mode old = view->mode;
 
