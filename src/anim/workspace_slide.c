@@ -313,6 +313,30 @@ bool sweets_ws_slide_tick(struct sweets_output *output) {
 	return true;
 }
 
+static void refresh_workspace_content(struct sweets_output *output, int index) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &output->workspaces[index].views, link) {
+		if (!view->minimized) {
+			sweets_ws_slide_clip_capture(view);
+		}
+	}
+}
+
+void sweets_ws_slide_reapply(struct sweets_output *output) {
+	struct sweets_ws_slide *slide = &output->ws_slide;
+	if (!slide->active) {
+		return;
+	}
+
+	refresh_workspace_content(output, slide->out_index);
+	refresh_workspace_content(output, slide->in_index);
+	double eased = slide_progress(slide);
+	offset_workspace(output, slide->out_index,
+		slide_lerp(slide->out_from, slide->out_to, eased));
+	offset_workspace(output, slide->in_index,
+		slide_lerp(slide->in_from, slide->in_to, eased));
+}
+
 void sweets_ws_slide_abort(struct sweets_output *output) {
 	if (output == NULL || !output->ws_slide.active) {
 		return;

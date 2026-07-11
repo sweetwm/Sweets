@@ -28,6 +28,9 @@ void sweets_ws_slide_begin(
 
 bool sweets_ws_slide_tick(struct sweets_output *output);
 
+// Restore current slide positions after a layout transaction lands geometry
+void sweets_ws_slide_reapply(struct sweets_output *output);
+
 void sweets_ws_slide_abort(struct sweets_output *output);
 
 void sweets_ws_slide_reclip(struct sweets_view *view);
