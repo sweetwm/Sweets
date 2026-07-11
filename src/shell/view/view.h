@@ -96,6 +96,13 @@ struct sweets_view {
 	struct sweets_group *group; // non-NULL: member of a tabbed group
 	int tile_w, tile_h; // content size the tiler assigned; caps the border
 	uint32_t focus_stamp; // focus_clock at last focus for MRU navigation
+	int slide_base_x, slide_base_y; // workspace-slide origin (transient)
+	int slide_content_w, slide_content_h; // content size captured for the
+					      // slide clip (transient)
+	bool slide_off; // slide hid this view past the output edge (transient)
+	bool slide_animating; // view is mid workspace-slide; its scene position
+			      // is a transient offset, not its resting slot
+	bool slide_masked; // hidden only while another output builds its frame
 
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;

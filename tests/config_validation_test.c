@@ -54,6 +54,18 @@ int main(void) {
 	assert(load_source(
 		       "sweets.bind('MOD+w', 'cycle_layout', 'sideways')\n") ==
 		NULL);
+	assert(load_source("sweets.animations({ workspace_switch = -1 })\n") ==
+		NULL);
+	assert(load_source(
+		       "sweets.animations({ workspace_switch = 5001 })\n") ==
+		NULL);
+	assert(load_source("sweets.animations({ workspace_switch = 1.5 })\n") ==
+		NULL);
+	assert(load_source("sweets.animations({ direction = 'diagonal' })\n") ==
+		NULL);
+	assert(load_source("sweets.animations({ direction = 1 })\n") == NULL);
+	assert(load_source("sweets.animations({ speed = 2 })\n") == NULL);
+	assert(load_source("sweets.animations({ enabled = 1 })\n") == NULL);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);

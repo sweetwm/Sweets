@@ -113,8 +113,8 @@ void sweets_layout_defer_departure(
 	source->relayout_pending = true;
 }
 
-void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
-	if (!sweets_workspace_is_visible(workspace)) {
+static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
+	if (!force && !sweets_workspace_is_visible(workspace)) {
 		return;
 	}
 	struct sweets_compositor *compositor = workspace->output->compositor;
@@ -189,4 +189,12 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 		}
 		wlr_scene_node_set_enabled(&view->scene_tree->node, !occluded);
 	}
+}
+
+void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
+	apply_occlusion(workspace, false);
+}
+
+void sweets_layout_apply_occlusion_forced(struct sweets_workspace *workspace) {
+	apply_occlusion(workspace, true);
 }

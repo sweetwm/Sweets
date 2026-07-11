@@ -6,6 +6,7 @@
 #include <wlr/util/log.h>
 #include <wlr/xwayland.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "layout/placement/floating.h"
 #include "output/output.h"
@@ -157,6 +158,8 @@ void sweets_xwayland_view_handle_commit(
 				&view->surface_tree->node, NULL);
 		}
 	}
+	// a mid-slide commit just reset the border/clip; re-clamp it
+	sweets_ws_slide_reclip(view);
 }
 
 void sweets_xwayland_view_associate(struct sweets_xwayland_view *xwl) {

@@ -92,6 +92,13 @@ enum sweets_workspace_mode {
 	SWEETS_WORKSPACE_PER_MONITOR,
 };
 
+// Axis the workspace-switch slide travels along
+enum sweets_anim_direction {
+	SWEETS_ANIM_DIR_AUTO, // default: horizontal
+	SWEETS_ANIM_DIR_HORIZONTAL,
+	SWEETS_ANIM_DIR_VERTICAL,
+};
+
 enum sweets_input_accel_profile {
 	SWEETS_INPUT_ACCEL_UNSET,
 	SWEETS_INPUT_ACCEL_ADAPTIVE,
@@ -232,7 +239,10 @@ struct sweets_config {
 	int gap_outer;	  // spacing between tiles and usable-area edges
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
-	float reorder_ratio; // drag-drop
+	bool anim_enabled;     // master switch; false = every animation instant
+	int anim_workspace_ms; // workspace-switch slide duration, 0 = instant
+	enum sweets_anim_direction anim_workspace_direction; // slide axis
+	float reorder_ratio;				     // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position

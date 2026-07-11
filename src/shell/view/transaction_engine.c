@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "input/input.h"
@@ -184,6 +185,18 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		sweets_layout_apply_occlusion(workspaces[i]);
 		sweets_tabbar_settle(workspaces[i]);
 		sweets_close_snapshots_maybe_finish(compositor, workspaces[i]);
+	}
+	for (int i = 0; i < workspace_count; i++) {
+		bool output_seen = false;
+		for (int j = 0; j < i; j++) {
+			if (workspaces[j]->output == workspaces[i]->output) {
+				output_seen = true;
+				break;
+			}
+		}
+		if (!output_seen) {
+			sweets_ws_slide_reapply(workspaces[i]->output);
+		}
 	}
 	sweets_trace_reveal("txn apply workspaces=%d", workspace_count);
 

@@ -350,6 +350,45 @@ int sweets_lua_layout(lua_State *lua) {
 	return parse_layout_cycle(lua, config);
 }
 
+int sweets_lua_animations(lua_State *lua) {
+	struct sweets_config *config = upvalue_config(lua);
+	luaL_checktype(lua, 1, LUA_TTABLE);
+	const char *const allowed[] = {
+		"enabled", "workspace_switch", "direction", NULL};
+	validate_fields(lua, 1, "animations", allowed);
+
+	bool enabled;
+	if (get_optional_boolean(lua, 1, "enabled", &enabled)) {
+		config->anim_enabled = enabled;
+	}
+
+	int ms;
+	if (get_optional_integer(lua, 1, "workspace_switch", &ms)) {
+		if (ms < 0 || ms > 5000) {
+			return luaL_error(lua, "workspace_switch must be "
+					       "between 0 and 5000 ms");
+		}
+		config->anim_workspace_ms = ms;
+	}
+	const char *direction = get_optional_string(lua, 1, "direction");
+	if (direction != NULL) {
+		if (strcasecmp(direction, "auto") == 0) {
+			config->anim_workspace_direction = SWEETS_ANIM_DIR_AUTO;
+		} else if (strcasecmp(direction, "horizontal") == 0) {
+			config->anim_workspace_direction =
+				SWEETS_ANIM_DIR_HORIZONTAL;
+		} else if (strcasecmp(direction, "vertical") == 0) {
+			config->anim_workspace_direction =
+				SWEETS_ANIM_DIR_VERTICAL;
+		} else {
+			return luaL_error(lua, "invalid direction (use "
+					       "\"auto\", \"horizontal\", "
+					       "or \"vertical\")");
+		}
+	}
+	return 0;
+}
+
 int sweets_lua_special(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);

@@ -167,14 +167,15 @@ static uint64_t compute_signature(
 	return h;
 }
 
-static void update(struct sweets_workspace *workspace, bool settle) {
+static void update(
+	struct sweets_workspace *workspace, bool settle, bool force) {
 	if (workspace == NULL || workspace->output == NULL) {
 		return;
 	}
-	if (!settle && sweets_layout_relayout_inflight(workspace)) {
+	if (!settle && !force && sweets_layout_relayout_inflight(workspace)) {
 		return;
 	}
-	if (!sweets_workspace_is_visible(workspace) ||
+	if ((!force && !sweets_workspace_is_visible(workspace)) ||
 		!sweets_group_workspace_has(workspace)) {
 		hide(workspace);
 		return;
@@ -211,11 +212,62 @@ static void update(struct sweets_workspace *workspace, bool settle) {
 }
 
 void sweets_tabbar_update(struct sweets_workspace *workspace) {
-	update(workspace, false);
+	update(workspace, false, false);
 }
 
 void sweets_tabbar_settle(struct sweets_workspace *workspace) {
-	update(workspace, true);
+	update(workspace, true, false);
+}
+
+void sweets_tabbar_show(struct sweets_workspace *workspace) {
+	update(workspace, false, true);
+}
+
+static struct sweets_group *group_at_bar(
+	struct sweets_workspace *workspace, int bx, int by) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		struct sweets_group *group = view->group;
+		if (group == NULL || view != sweets_group_first(group)) {
+			continue;
+		}
+		struct wlr_box bar;
+		if (group_bar_box(workspace, group, &bar) && bar.x == bx &&
+			bar.y == by) {
+			return group;
+		}
+	}
+	return NULL;
+}
+
+void sweets_tabbar_slide_clip(
+	struct sweets_workspace *workspace, struct wlr_box ob) {
+	if (workspace == NULL || workspace->group_bars_tree == NULL) {
+		return;
+	}
+	const struct sweets_config *config =
+		workspace->output->compositor->config;
+	int gx = workspace->group_bars_tree->node.x;
+	int gy = workspace->group_bars_tree->node.y;
+	struct wlr_scene_node *bn;
+	wl_list_for_each (bn, &workspace->group_bars_tree->children, link) {
+		if (bn->type != WLR_SCENE_NODE_TREE) {
+			continue;
+		}
+		struct sweets_group *group =
+			group_at_bar(workspace, bn->x, bn->y);
+		if (group == NULL) {
+			continue;
+		}
+		struct wlr_scene_tree *bar_tree =
+			wl_container_of(bn, bar_tree, node);
+		struct wlr_box bar;
+		if (!group_bar_box(workspace, group, &bar)) {
+			continue;
+		}
+		sweets_tab_strip_clip(bar_tree, bar, (int)group->member_count,
+			config, gx + bn->x, gy + bn->y, ob);
+	}
 }
 
 struct sweets_view *sweets_tabbar_view_at(

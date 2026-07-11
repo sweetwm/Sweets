@@ -1,4 +1,5 @@
 #include <wlr/types/wlr_scene.h>
+#include <wlr/util/box.h>
 
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -73,6 +74,52 @@ void sweets_border_set_content(
 	wlr_scene_rect_set_size(view->border[BORDER_RIGHT], width, content_h);
 	wlr_scene_node_set_position(
 		&view->border[BORDER_RIGHT]->node, outer_w - width, width);
+}
+
+static int imax(int a, int b) {
+	return a > b ? a : b;
+}
+
+static int imin(int a, int b) {
+	return a < b ? a : b;
+}
+
+void sweets_border_content_size(struct sweets_view *view, int *w, int *h) {
+	struct wlr_box geo = sweets_view_geometry(view);
+	*w = imax(1, geo.width);
+	*h = imax(1, geo.height);
+}
+
+static void clamp_border_rect(struct wlr_scene_rect *rect, int rx, int ry,
+	int rw, int rh, struct wlr_box vis) {
+	int x0 = imax(rx, vis.x);
+	int y0 = imax(ry, vis.y);
+	int x1 = imin(rx + rw, vis.x + vis.width);
+	int y1 = imin(ry + rh, vis.y + vis.height);
+	if (x1 <= x0 || y1 <= y0) {
+		wlr_scene_node_set_enabled(&rect->node, false);
+		return;
+	}
+	wlr_scene_node_set_enabled(&rect->node, true);
+	wlr_scene_rect_set_size(rect, x1 - x0, y1 - y0);
+	wlr_scene_node_set_position(&rect->node, x0, y0);
+}
+
+void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
+	struct wlr_box vis) {
+	int width = sweets_border_width(view);
+	if (width <= 0) {
+		return;
+	}
+	int outer_w = content_w + 2 * width;
+	int outer_h = content_h + 2 * width;
+	clamp_border_rect(view->border[BORDER_TOP], 0, 0, outer_w, width, vis);
+	clamp_border_rect(view->border[BORDER_BOTTOM], 0, outer_h - width,
+		outer_w, width, vis);
+	clamp_border_rect(
+		view->border[BORDER_LEFT], 0, width, width, content_h, vis);
+	clamp_border_rect(view->border[BORDER_RIGHT], outer_w - width, width,
+		width, content_h, vis);
 }
 
 void sweets_border_set_focused(struct sweets_view *view, bool focused) {

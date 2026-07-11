@@ -3,6 +3,8 @@
 
 #include <stdbool.h>
 
+#include <wlr/util/box.h>
+
 struct sweets_view;
 
 int sweets_border_width(struct sweets_view *view);
@@ -11,6 +13,11 @@ void sweets_border_create(struct sweets_view *view);
 
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h);
+
+void sweets_border_content_size(struct sweets_view *view, int *w, int *h);
+
+void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
+	struct wlr_box vis);
 
 void sweets_border_set_focused(struct sweets_view *view, bool focused);
 

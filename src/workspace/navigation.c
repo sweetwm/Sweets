@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
@@ -65,8 +66,10 @@ static void switch_per_monitor(struct sweets_compositor *compositor,
 	}
 	sweets_output_activate(compositor, output);
 	if (index != output->active_workspace) {
+		int old_index = output->active_workspace;
 		sweets_ws_show(compositor, output, index);
 		sweets_layout_arrange(compositor);
+		sweets_ws_slide_begin(output, old_index, index);
 	}
 	focus_switched(compositor, output, index);
 }
@@ -88,8 +91,10 @@ static void switch_shared(struct sweets_compositor *compositor,
 	if (holder != NULL && holder != target) {
 		sweets_ws_migrate_views(compositor, holder, target, index);
 	}
+	int old_index = target->active_workspace;
 	sweets_ws_show(compositor, target, index);
 	sweets_layout_arrange(compositor);
+	sweets_ws_slide_begin(target, old_index, index);
 	sweets_output_activate(compositor, target);
 	focus_switched(compositor, target, index);
 }
