@@ -6,11 +6,14 @@
 
 struct sweets_view;
 struct sweets_output;
+struct sweets_workspace;
 
 void sweets_anim_move_begin(
 	struct sweets_view *view, int fx, int fy, int fw, int fh);
 
 bool sweets_anim_move_tick(struct sweets_output *output);
+
+void sweets_anim_move_finish_workspace(struct sweets_workspace *workspace);
 
 struct wlr_box sweets_anim_move_visual_box(struct sweets_view *view);
 

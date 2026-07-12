@@ -5,6 +5,7 @@
 
 #include "anim/reveal_geometry.h"
 #include "anim/window_move.h"
+#include "anim/window_open.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
@@ -113,6 +114,12 @@ void sweets_view_close(struct sweets_view *view) {
 	}
 	struct sweets_compositor *compositor = view->compositor;
 	bool first_request = !view->close_requested;
+	if (first_request && view->workspace != NULL) {
+		sweets_anim_move_finish_workspace(view->workspace);
+	}
+	if (first_request && view->open_anim_active) {
+		sweets_anim_open_forget(view);
+	}
 	struct sweets_close_focus_plan focus = sweets_close_focus_prepare(view);
 
 	sweets_resize_grab_abort(compositor);

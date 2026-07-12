@@ -205,6 +205,18 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 	return any;
 }
 
+void sweets_anim_move_finish_workspace(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->move_anim_active) {
+			settle(view);
+		}
+	}
+}
+
 void sweets_anim_move_forget(struct sweets_view *view) {
 	if (view == NULL || !view->move_anim_active) {
 		return;

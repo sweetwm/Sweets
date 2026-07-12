@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "anim/window_move.h"
+#include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
@@ -277,6 +278,10 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
 		view->txn_in_round = true;
 		view->txn_ready = false;
+		// Never freeze a partial first-open mask into the next layout
+		if (view->revealed && view->open_anim_active) {
+			sweets_anim_open_forget(view);
+		}
 		if (!needs_resize(view)) {
 			// Position-only: hold the move until apply, no client
 			// wait
