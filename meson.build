@@ -114,7 +114,7 @@ executable(
     'sweets',
     files(
         'src/action/action.c',
-        'src/anim/easing.c',
+        'src/anim/bezier.c',
         'src/anim/workspace_slide.c',
         'src/anim/workspace_slide_clip.c',
         'src/anim/workspace_slide_mask.c',
@@ -339,6 +339,18 @@ test_resize = executable(
     dependencies: [wlroots],
 )
 test('resize_box', test_resize)
+
+# bezier.c is self-contained easing math; only libm is needed at link time.
+test_bezier = executable(
+    'test_bezier',
+    files(
+        'src/anim/bezier.c',
+        'tests/bezier_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [cc.find_library('m', required: false)],
+)
+test('bezier', test_bezier)
 
 # list.c is self-contained intrusive-list logic; links against libwayland only.
 test_list = executable(

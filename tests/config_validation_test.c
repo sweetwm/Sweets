@@ -54,18 +54,46 @@ int main(void) {
 	assert(load_source(
 		       "sweets.bind('MOD+w', 'cycle_layout', 'sideways')\n") ==
 		NULL);
-	assert(load_source("sweets.animations({ workspace_switch = -1 })\n") ==
+	// workspace_switch is a table now, not a bare duration
+	assert(load_source("sweets.animations({ workspace_switch = 320 })\n") ==
 		NULL);
-	assert(load_source(
-		       "sweets.animations({ workspace_switch = 5001 })\n") ==
-		NULL);
-	assert(load_source("sweets.animations({ workspace_switch = 1.5 })\n") ==
-		NULL);
-	assert(load_source("sweets.animations({ direction = 'diagonal' })\n") ==
-		NULL);
-	assert(load_source("sweets.animations({ direction = 1 })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ duration = -1 } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ duration = 5001 } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ duration = 1.5 } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ direction = 'diagonal' } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ direction = 1 } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ enabled = 1 } })\n") == NULL);
 	assert(load_source("sweets.animations({ speed = 2 })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ speed = 2 } })\n") == NULL);
 	assert(load_source("sweets.animations({ enabled = 1 })\n") == NULL);
+	// curve: wrong count, out-of-range x, wrong type all rejected
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = '0.1,0.2,0.3' } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = '1.5,0,0.5,1' } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = {0.1, 0.2, 0.3} } })\n") == NULL);
+	assert(load_source(
+		       "sweets.animations({ workspace_switch = "
+		       "{ curve = {0.1, 0.2, 0.3, 0.4, 0.5} } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = {0.1, 0.2, 0.3, 0.4, foo = 1} } })\n") ==
+		NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = 42 } })\n") == NULL);
+	// a valid overshoot curve (y past 1) loads fine
+	struct sweets_config *overshoot =
+		load_source("sweets.animations({ workspace_switch = "
+			    "{ curve = '0.34,1.56,0.64,1.0' } })\n");
+	assert(overshoot != NULL);
+	sweets_config_destroy(overshoot);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);

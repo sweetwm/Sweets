@@ -4,6 +4,8 @@
 #include <stdbool.h>
 #include <time.h>
 
+#include "anim/bezier.h"
+
 struct sweets_output;
 struct sweets_view;
 
@@ -19,7 +21,8 @@ struct sweets_ws_slide {
 	double in_from;	 // arriving-ws axis offset at t=0
 	double in_to;	 // arriving-ws axis offset at t=1 (0 = resting slot)
 	double distance; // output size along the slide axis (px)
-	double duration_ms; // total slide length
+	double duration_ms;	    // total slide length
+	struct sweets_bezier curve; // easing curve, captured at begin
 	struct timespec start;
 };
 

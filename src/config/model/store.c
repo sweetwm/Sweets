@@ -10,6 +10,7 @@
 #define SWEETS_DEFAULT_GAP_OUTER 8
 #define SWEETS_DEFAULT_MASTER 50
 #define SWEETS_DEFAULT_ANIM_WORKSPACE_MS 220
+#define SWEETS_DEFAULT_ANIM_CURVE ((struct sweets_bezier){0.33, 1.0, 0.68, 1.0})
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_DEFAULT_TABBAR_HEIGHT 24
 #define SWEETS_DEFAULT_TABBAR_GAP 4
@@ -55,8 +56,10 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->smart_gaps = false;
 	config->master_percent = SWEETS_DEFAULT_MASTER;
 	config->anim_enabled = true;
+	config->anim_workspace_enabled = true;
 	config->anim_workspace_ms = SWEETS_DEFAULT_ANIM_WORKSPACE_MS;
 	config->anim_workspace_direction = SWEETS_ANIM_DIR_AUTO;
+	config->anim_workspace_curve = SWEETS_DEFAULT_ANIM_CURVE;
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
 	config->default_layout = SWEETS_LAYOUT_TILE;
 	config->default_master_position = SWEETS_MASTER_LEFT;
