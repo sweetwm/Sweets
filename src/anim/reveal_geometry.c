@@ -2,6 +2,18 @@
 
 #include <stddef.h>
 
+struct wlr_box sweets_reveal_blocker_with_gap(struct wlr_box blocker, int gap) {
+	if (gap <= 0) {
+		return blocker;
+	}
+	return (struct wlr_box){
+		.x = blocker.x - gap,
+		.y = blocker.y - gap,
+		.width = blocker.width + 2 * gap,
+		.height = blocker.height + 2 * gap,
+	};
+}
+
 static int64_t area(struct wlr_box box) {
 	return (int64_t)box.width * box.height;
 }

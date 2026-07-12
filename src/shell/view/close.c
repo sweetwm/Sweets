@@ -311,8 +311,9 @@ void sweets_close_snapshots_tick(struct sweets_output *output) {
 			if (!view->move_anim_active) {
 				continue;
 			}
-			struct wlr_box blocker =
-				sweets_anim_move_visual_box(view);
+			struct wlr_box blocker = sweets_reveal_blocker_with_gap(
+				sweets_anim_move_visual_box(view),
+				output->compositor->config->gap_inner);
 			struct wlr_box overlap;
 			if (!wlr_box_intersection(
 				    &overlap, &visible, &blocker)) {

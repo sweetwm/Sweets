@@ -110,7 +110,9 @@ static bool coordinated_visible_box(
 		if (other == view || !other->move_anim_active) {
 			continue;
 		}
-		struct wlr_box blocker = sweets_anim_move_visual_box(other);
+		struct wlr_box blocker = sweets_reveal_blocker_with_gap(
+			sweets_anim_move_visual_box(other),
+			view->compositor->config->gap_inner);
 		struct wlr_box overlap;
 		if (!wlr_box_intersection(&overlap, visible, &blocker)) {
 			continue;
