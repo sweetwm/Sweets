@@ -237,6 +237,7 @@ executable(
         'src/shell/navigation/restore.c',
         'src/shell/rules.c',
         'src/shell/view/close.c',
+        'src/shell/view/close_focus.c',
         'src/shell/view/display_mode.c',
         'src/shell/view/focus.c',
         'src/shell/view/minimize.c',

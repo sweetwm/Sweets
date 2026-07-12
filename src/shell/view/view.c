@@ -207,9 +207,11 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	struct sweets_workspace *workspace = view->workspace;
 	sweets_ws_slide_prepare_view_mutation(view);
 	bool was_visible = sweets_workspace_is_visible(workspace);
+	bool was_focused = sweets_view_focused(compositor) == view;
 	struct sweets_view *focus_target =
-		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
-				  : NULL;
+		was_focused && workspace != NULL
+			? sweets_view_workspace_mru(workspace, view)
+			: NULL;
 
 	// Stop an in-flight drag before the view leaves the layout
 	sweets_resize_grab_abort(compositor);
@@ -235,8 +237,8 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	sweets_txn_forget_view(view);
 
 	// A minimized window never holds focus, so closing it must not refocus
-	if (workspace != NULL && was_visible && !view->minimized &&
-		!sweets_session_lock_active(compositor)) {
+	if (was_focused && workspace != NULL && was_visible &&
+		!view->minimized && !sweets_session_lock_active(compositor)) {
 		if (focus_target != NULL &&
 			sweets_view_accepts_auto_focus(focus_target)) {
 			const char *app_id = sweets_view_app_id(view);

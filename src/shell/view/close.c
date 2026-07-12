@@ -8,12 +8,12 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
-#include "input/input.h"
 #include "input/seat/grab.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "scene/snapshot.h"
 #include "shell/view/close.h"
+#include "shell/view/close_focus.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -42,41 +42,10 @@ static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
 	free(snapshot);
 }
 
-static void sync_workspace_focus_borders(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->output == NULL) {
-		return;
-	}
-
-	struct sweets_view *focused =
-		sweets_view_focused(workspace->output->compositor);
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->revealed) {
-			continue;
-		}
-		sweets_border_set_focused(view, view == focused);
-	}
-}
-
 static void finish_detached_snapshot(struct close_snapshot *snapshot) {
 	struct sweets_workspace *workspace = snapshot->workspace;
 	destroy_detached_snapshot(snapshot);
-	sync_workspace_focus_borders(workspace);
-}
-
-static void follow_final_focused_view(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->output == NULL) {
-		return;
-	}
-	struct sweets_compositor *compositor = workspace->output->compositor;
-	if (!compositor->config->pointer_follow_focus) {
-		return;
-	}
-	struct sweets_view *focused = sweets_view_focused(compositor);
-	if (focused != NULL && focused->workspace == workspace) {
-		sweets_cursor_warp_to_view_visible_center(
-			compositor->seat, focused);
-	}
+	sweets_close_focus_sync_borders(workspace);
 }
 
 static int handle_detached_snapshot_timeout(void *data) {
@@ -142,9 +111,12 @@ void sweets_view_close(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	sweets_resize_grab_abort(view->compositor);
-	if (!view->close_requested && view->revealed &&
-		view->scene_tree->node.enabled) {
+	struct sweets_compositor *compositor = view->compositor;
+	bool first_request = !view->close_requested;
+	struct sweets_close_focus_plan focus = sweets_close_focus_prepare(view);
+
+	sweets_resize_grab_abort(compositor);
+	if (first_request && view->revealed && view->scene_tree->node.enabled) {
 		if (view->close_snapshot == NULL) {
 			// Snapshot into the view's own layer
 			view->close_snapshot =
@@ -163,6 +135,7 @@ void sweets_view_close(struct sweets_view *view) {
 		}
 	}
 	view->close_requested = true;
+	sweets_close_focus_apply(compositor, focus);
 	sweets_view_send_close(view);
 }
 
@@ -274,7 +247,7 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 		finished = true;
 	}
 	if (finished) {
-		follow_final_focused_view(workspace);
+		sweets_close_focus_follow_pointer(workspace);
 	}
 }
 
