@@ -412,6 +412,7 @@ static void parse_curve_string(lua_State *lua, const char *text, double c[4]) {
 }
 
 static void parse_curve_table(lua_State *lua, int table_index, double c[4]) {
+	table_index = lua_absindex(lua, table_index);
 	for (int i = 0; i < 4; i++) {
 		lua_rawgeti(lua, table_index, i + 1);
 		if (!lua_isnumber(lua, -1)) {
@@ -420,11 +421,15 @@ static void parse_curve_table(lua_State *lua, int table_index, double c[4]) {
 		c[i] = lua_tonumber(lua, -1);
 		lua_pop(lua, 1);
 	}
-	lua_rawgeti(lua, table_index, 5);
-	bool extra = !lua_isnil(lua, -1);
-	lua_pop(lua, 1);
-	if (extra) {
-		luaL_error(lua, "curve table must hold exactly four numbers");
+	lua_pushnil(lua);
+	while (lua_next(lua, table_index) != 0) {
+		lua_Integer key =
+			lua_isinteger(lua, -2) ? lua_tointeger(lua, -2) : 0;
+		if (key < 1 || key > 4) {
+			luaL_error(lua,
+				"curve table must hold exactly four numbers");
+		}
+		lua_pop(lua, 1);
 	}
 }
 

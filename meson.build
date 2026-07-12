@@ -340,7 +340,7 @@ test_resize = executable(
 )
 test('resize_box', test_resize)
 
-# bezier.c is self-contained easing math
+# bezier.c is self-contained easing math; only libm is needed at link time.
 test_bezier = executable(
     'test_bezier',
     files(
@@ -348,7 +348,7 @@ test_bezier = executable(
         'tests/bezier_test.c',
     ),
     include_directories: sweets_src_inc,
-    dependencies: [wlroots],
+    dependencies: [cc.find_library('m', required: false)],
 )
 test('bezier', test_bezier)
 

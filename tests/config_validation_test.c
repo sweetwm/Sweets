@@ -80,6 +80,12 @@ int main(void) {
 			   "{ curve = '1.5,0,0.5,1' } })\n") == NULL);
 	assert(load_source("sweets.animations({ workspace_switch = "
 			   "{ curve = {0.1, 0.2, 0.3} } })\n") == NULL);
+	assert(load_source(
+		       "sweets.animations({ workspace_switch = "
+		       "{ curve = {0.1, 0.2, 0.3, 0.4, 0.5} } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = {0.1, 0.2, 0.3, 0.4, foo = 1} } })\n") ==
+		NULL);
 	assert(load_source("sweets.animations({ workspace_switch = "
 			   "{ curve = 42 } })\n") == NULL);
 	// a valid overshoot curve (y past 1) loads fine
