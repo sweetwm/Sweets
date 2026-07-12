@@ -27,6 +27,7 @@
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
+#include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
 #include "workspace/special.h"
@@ -217,13 +218,13 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	if (sweets_ws_slide_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
-	// window-open fades run per-view, alongside and independent of the
-	// slide
-	if (sweets_anim_open_tick(output)) {
-		wlr_output_schedule_frame(output->wlr_output);
-	}
 	// tiled move/resize animations, also per-view and vsync-paced
 	if (sweets_anim_move_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
+	sweets_close_snapshots_tick(output);
+	// open reveals follow the freshly-advanced tiled movement edge
+	if (sweets_anim_open_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
 

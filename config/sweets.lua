@@ -108,7 +108,8 @@ sweets.animations({
         curve = "0.33,1.0,0.68,1.0",
     },
     -- window_open fades a whole window (content and border) in on first map.
-    -- enabled/duration (ms, 0 = instant)/curve as above.
+    -- A tiled open that also moves neighbors follows the window_move clock and
+    -- reveal edge. enabled/duration (ms, 0 = instant)/curve as above.
     window_open = {
         enabled = true,
         duration = 200,

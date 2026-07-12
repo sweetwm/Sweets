@@ -13,6 +13,7 @@
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "shell/view/close.h"
 #include "shell/view/saved_buffer.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
@@ -31,6 +32,35 @@ static bool should_move_anim(struct sweets_view *view) {
 
 static int lerp_i(int a, int b, double t) {
 	return (int)lround((double)a + ((double)b - (double)a) * t);
+}
+
+double sweets_anim_move_progress(struct sweets_view *view) {
+	if (view == NULL || !view->move_anim_active) {
+		return 1.0;
+	}
+	double duration = view->compositor->config->anim_window_move_ms;
+	double t = duration > 0.0
+			   ? sweets_timer_elapsed_ms(&view->move_anim_start) /
+				     duration
+			   : 1.0;
+	if (t <= 0.0) {
+		return 0.0;
+	}
+	if (t >= 1.0) {
+		return 1.0;
+	}
+	return sweets_bezier_eval(
+		&view->compositor->config->anim_window_move_curve, t);
+}
+
+struct wlr_box sweets_anim_move_visual_box(struct sweets_view *view) {
+	int border = sweets_border_width(view);
+	return (struct wlr_box){
+		.x = view->move_cur_x,
+		.y = view->move_cur_y,
+		.width = view->move_cur_w + 2 * border,
+		.height = view->move_cur_h + 2 * border,
+	};
 }
 
 static void clip_live_surface(struct sweets_view *view, int w, int h) {
@@ -81,6 +111,7 @@ static void settle(struct sweets_view *view) {
 	clip_live_surface(view, view->move_to_w, view->move_to_h);
 
 	sweets_layout_apply_occlusion(view->workspace);
+	sweets_close_snapshots_maybe_finish(view->compositor, view->workspace);
 	sweets_trace_reveal("move settle");
 }
 
@@ -158,16 +189,13 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 		if (!view->move_anim_active) {
 			continue;
 		}
-		double t = duration > 0.0 ? sweets_timer_elapsed_ms(
-						    &view->move_anim_start) /
-						    duration
-					  : 1.0;
-		if (t >= 1.0) {
+		double elapsed =
+			sweets_timer_elapsed_ms(&view->move_anim_start);
+		if (duration <= 0.0 || elapsed >= duration) {
 			settle(view);
 			continue;
 		}
-		double e =
-			sweets_bezier_eval(&config->anim_window_move_curve, t);
+		double e = sweets_anim_move_progress(view);
 		apply_box(view, lerp_i(view->move_from_x, view->move_to_x, e),
 			lerp_i(view->move_from_y, view->move_to_y, e),
 			lerp_i(view->move_from_w, view->move_to_w, e),

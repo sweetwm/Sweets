@@ -117,6 +117,7 @@ executable(
     files(
         'src/action/action.c',
         'src/anim/bezier.c',
+        'src/anim/reveal_geometry.c',
         'src/anim/window_move.c',
         'src/anim/window_open.c',
         'src/anim/workspace_slide.c',
@@ -535,3 +536,14 @@ test_snapshot = executable(
     dependencies: [wlroots, wayland_server, pixman],
 )
 test('snapshot_clip', test_snapshot)
+
+test_reveal_geometry = executable(
+    'test_reveal_geometry',
+    files(
+        'src/anim/reveal_geometry.c',
+        'tests/reveal_geometry_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('reveal_geometry', test_reveal_geometry)
