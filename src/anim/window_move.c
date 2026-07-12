@@ -13,6 +13,7 @@
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
+#include "shell/view/saved_buffer.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -32,45 +33,21 @@ static int lerp_i(int a, int b, double t) {
 	return (int)lround((double)a + ((double)b - (double)a) * t);
 }
 
-struct main_buffer_search {
-	struct wlr_surface *surface;
-	struct wlr_scene_buffer *found;
-};
-
-static void find_main_buffer(
-	struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
-	struct main_buffer_search *search = data;
-	if (search->found != NULL) {
+static void clip_live_surface(struct sweets_view *view, int w, int h) {
+	if (view->surface_tree == NULL) {
 		return;
 	}
-	struct wlr_scene_surface *scene_surface =
-		wlr_scene_surface_try_from_buffer(buffer);
-	if (scene_surface != NULL &&
-		scene_surface->surface == search->surface) {
-		search->found = buffer;
-	}
+	struct wlr_box geo = sweets_view_geometry(view);
+	struct wlr_box clip = {
+		.x = geo.x,
+		.y = geo.y,
+		.width = w,
+		.height = h,
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 }
 
-// The toplevel's own content buffer; sub-surfaces are left unscaled
-static struct wlr_scene_buffer *content_buffer(struct sweets_view *view) {
-	if (view->surface_tree == NULL || view->surface == NULL) {
-		return NULL;
-	}
-	struct main_buffer_search search = {.surface = view->surface};
-	wlr_scene_node_for_each_buffer(
-		&view->surface_tree->node, find_main_buffer, &search);
-	return search.found;
-}
-
-// Scale the content buffer to (w,h); dest 0 means "natural buffer size"
-static void set_content_scale(struct sweets_view *view, int w, int h) {
-	struct wlr_scene_buffer *buffer = content_buffer(view);
-	if (buffer != NULL) {
-		wlr_scene_buffer_set_dest_size(buffer, w, h);
-	}
-}
-
-// Paint the view at a transient visual box: frame origin + border + scaled body
+// Move the frame and reveal natural-size content through a transient clip
 static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	if (w < 1) {
 		w = 1;
@@ -80,7 +57,11 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	}
 	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 	sweets_border_set_content(view, w, h);
-	set_content_scale(view, w, h);
+	if (view->move_uses_saved_buffer) {
+		sweets_view_clip_saved_buffer(view, w, h);
+	} else {
+		clip_live_surface(view, w, h);
+	}
 	view->move_cur_x = x;
 	view->move_cur_y = y;
 	view->move_cur_w = w;
@@ -93,17 +74,11 @@ static void settle(struct sweets_view *view) {
 	wlr_scene_node_set_position(
 		&view->scene_tree->node, view->move_to_x, view->move_to_y);
 	sweets_border_set_content(view, view->move_to_w, view->move_to_h);
-	set_content_scale(view, 0, 0);
-
-	// Restore the slot clip apply_scene_geometry installs for the surface
-	struct wlr_box geo = sweets_view_geometry(view);
-	struct wlr_box clip = {
-		.x = geo.x,
-		.y = geo.y,
-		.width = view->move_to_w,
-		.height = view->move_to_h,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+	if (view->move_uses_saved_buffer) {
+		sweets_view_remove_saved_buffer(view);
+	}
+	view->move_uses_saved_buffer = false;
+	clip_live_surface(view, view->move_to_w, view->move_to_h);
 
 	sweets_layout_apply_occlusion(view->workspace);
 	sweets_trace_reveal("move settle");
@@ -133,6 +108,22 @@ void sweets_anim_move_begin(
 			settle(view);
 		}
 		return;
+	}
+
+	bool size_changed = fw != tw || fh != th;
+	bool shrink = fw >= tw && fh >= th;
+	bool grow = fw <= tw && fh <= th;
+	view->move_uses_saved_buffer =
+		size_changed && shrink && sweets_view_has_saved_buffer(view);
+	if (!view->move_uses_saved_buffer) {
+		sweets_view_remove_saved_buffer(view);
+	}
+	if (size_changed && !shrink && !grow) {
+		// Mixed-axis resize has no single natural buffer that covers
+		// every intermediate box; snap size but preserve the positional
+		// glide
+		fw = tw;
+		fh = th;
 	}
 
 	view->move_from_x = fx;
@@ -191,6 +182,6 @@ void sweets_anim_move_forget(struct sweets_view *view) {
 		return;
 	}
 	view->move_anim_active = false;
-	// release the scale override so a later remap renders at natural size
-	set_content_scale(view, 0, 0);
+	view->move_uses_saved_buffer = false;
+	clip_live_surface(view, view->tile_w, view->tile_h);
 }

@@ -11,6 +11,9 @@ struct sweets_view;
 // No-op if a snapshot is already held; returns false on allocation failure
 bool sweets_view_save_buffer(struct sweets_view *view);
 
+void sweets_view_clip_saved_buffer(
+	struct sweets_view *view, int width, int height);
+
 // Drop the frozen snapshot and show the live surface again. Safe if none held
 void sweets_view_remove_saved_buffer(struct sweets_view *view);
 

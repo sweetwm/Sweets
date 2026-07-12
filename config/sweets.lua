@@ -116,7 +116,8 @@ sweets.animations({
     },
     -- window_move slides and resizes tiled windows to their new slot when the
     -- layout changes (open, close, layout switch, master resize) instead of
-    -- snapping. enabled/duration (ms, 0 = instant)/curve as above.
+    -- snapping; content stays natural-size behind an animated clip.
+    -- enabled/duration (ms, 0 = instant)/curve as above.
     window_move = {
         enabled = true,
         duration = 250,

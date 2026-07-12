@@ -42,6 +42,7 @@ lua = dependency('lua5.4')
 libinput = dependency('libinput')
 cairo = dependency('cairo')
 pangocairo = dependency('pangocairo')
+pixman = dependency('pixman-1')
 
 sweets_system_config_path = get_option('prefix') / get_option('datadir')
 sweets_system_config_path = sweets_system_config_path / 'sweets' / 'sweets.lua'
@@ -76,6 +77,7 @@ sweets_deps = [
     libinput,
     cairo,
     pangocairo,
+    pixman,
 ]
 
 # XWayland is built only when wlroots ships it and the xcb deps are present.
@@ -522,3 +524,14 @@ test_output_commit = executable(
     include_directories: sweets_src_inc,
 )
 test('output_commit', test_output_commit)
+
+test_snapshot = executable(
+    'test_snapshot',
+    files(
+        'src/scene/snapshot.c',
+        'tests/snapshot_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server, pixman],
+)
+test('snapshot_clip', test_snapshot)

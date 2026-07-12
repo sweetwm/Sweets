@@ -73,6 +73,7 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_tree
 		*saved_buffer; // frozen content during a transaction
+	int saved_buffer_x, saved_buffer_y; // captured surface geometry offset
 	struct wlr_scene_rect *border[4];
 	float border_opacity; // whole-window fade multiplier for borders (1.0)
 
@@ -109,6 +110,7 @@ struct sweets_view {
 	struct timespec open_anim_start;
 
 	bool move_anim_active;
+	bool move_uses_saved_buffer;
 	struct timespec move_anim_start;
 	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
 	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box
@@ -139,6 +141,7 @@ struct sweets_view {
 	bool txn_in_round;   // participating in the round currently in flight
 	bool txn_configured; // configure already sent for the round target
 	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
+	bool txn_late_reveal; // timeout holds snapshot until target commit
 	bool txn_suppress_move_anim; // interactive resize owns live position
 	uint32_t txn_serial;	     // serial of the staged configure
 	// Target queued while a round is in flight (continuous pointer resize)
