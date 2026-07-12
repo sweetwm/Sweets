@@ -46,7 +46,7 @@ static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
 static void finish_detached_snapshot(struct close_snapshot *snapshot) {
 	struct sweets_workspace *workspace = snapshot->workspace;
 	destroy_detached_snapshot(snapshot);
-	sweets_close_focus_sync_borders(workspace);
+	sweets_view_sync_focus_borders(workspace);
 }
 
 static int handle_detached_snapshot_timeout(void *data) {

@@ -109,6 +109,20 @@ void sweets_view_focus(struct sweets_view *view) {
 	sweets_ipc_emit_focus(compositor, view);
 }
 
+void sweets_view_sync_focus_borders(struct sweets_workspace *workspace) {
+	if (workspace == NULL || workspace->output == NULL) {
+		return;
+	}
+	struct sweets_view *focused =
+		sweets_view_focused(workspace->output->compositor);
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->revealed) {
+			sweets_border_set_focused(view, view == focused);
+		}
+	}
+}
+
 void sweets_view_set_urgent(struct sweets_view *view, bool urgent) {
 	if (view == NULL || view->urgent == urgent) {
 		return;

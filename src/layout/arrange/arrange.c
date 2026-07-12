@@ -59,6 +59,7 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	if (reveal && !view->revealed) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 		view->revealed = true;
+		sweets_view_sync_focus_borders(view->workspace);
 		sweets_anim_open_begin(view);
 	}
 }

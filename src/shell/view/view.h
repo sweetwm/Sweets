@@ -197,6 +197,8 @@ void sweets_view_place_mapped(struct sweets_view *view);
 
 void sweets_view_focus(struct sweets_view *view);
 
+void sweets_view_sync_focus_borders(struct sweets_workspace *workspace);
+
 // Keyboard focus
 void sweets_view_focus_active(struct sweets_compositor *compositor);
 

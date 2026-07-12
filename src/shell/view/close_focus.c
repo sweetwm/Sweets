@@ -41,20 +41,6 @@ void sweets_close_focus_apply(struct sweets_compositor *compositor,
 	sweets_view_clear_keyboard_focus(compositor);
 }
 
-void sweets_close_focus_sync_borders(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->output == NULL) {
-		return;
-	}
-	struct sweets_view *focused =
-		sweets_view_focused(workspace->output->compositor);
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (view->revealed) {
-			sweets_border_set_focused(view, view == focused);
-		}
-	}
-}
-
 void sweets_close_focus_follow_pointer(struct sweets_workspace *workspace) {
 	if (workspace == NULL || workspace->output == NULL) {
 		return;

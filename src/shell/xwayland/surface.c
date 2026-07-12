@@ -81,8 +81,7 @@ void sweets_xwayland_view_map(struct sweets_xwayland_view *xwl) {
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	view->revealed = true;
-	sweets_border_set_focused(
-		view, sweets_view_focused(view->compositor) == view);
+	sweets_view_sync_focus_borders(view->workspace);
 
 	if (want_fullscreen) {
 		sweets_view_set_fullscreen(view, true);

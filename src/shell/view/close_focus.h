@@ -16,7 +16,6 @@ struct sweets_close_focus_plan sweets_close_focus_prepare(
 	struct sweets_view *view);
 void sweets_close_focus_apply(struct sweets_compositor *compositor,
 	struct sweets_close_focus_plan plan);
-void sweets_close_focus_sync_borders(struct sweets_workspace *workspace);
 void sweets_close_focus_follow_pointer(struct sweets_workspace *workspace);
 
 #endif
