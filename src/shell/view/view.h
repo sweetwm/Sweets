@@ -73,7 +73,8 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_tree
 		*saved_buffer; // frozen content during a transaction
-	int saved_buffer_x, saved_buffer_y; // captured surface geometry offset
+	int saved_buffer_x, saved_buffer_y; // captured content origin
+	int saved_buffer_surface_x, saved_buffer_surface_y;
 	struct wlr_scene_rect *border[4];
 	float border_opacity; // whole-window fade multiplier for borders (1.0)
 

@@ -21,8 +21,10 @@ bool sweets_view_save_buffer(struct sweets_view *view) {
 		return false;
 	}
 	struct wlr_box geometry = sweets_view_geometry(view);
-	view->saved_buffer_x = geometry.x;
-	view->saved_buffer_y = geometry.y;
+	view->saved_buffer_surface_x = view->surface_tree->node.x;
+	view->saved_buffer_surface_y = view->surface_tree->node.y;
+	view->saved_buffer_x = view->saved_buffer_surface_x + geometry.x;
+	view->saved_buffer_y = view->saved_buffer_surface_y + geometry.y;
 
 	// Sit directly above the live surface, below the borders
 	wlr_scene_node_place_above(
@@ -36,6 +38,9 @@ void sweets_view_clip_saved_buffer(
 	if (view->saved_buffer == NULL) {
 		return;
 	}
+	wlr_scene_node_set_position(&view->saved_buffer->node,
+		view->surface_tree->node.x - view->saved_buffer_surface_x,
+		view->surface_tree->node.y - view->saved_buffer_surface_y);
 	struct wlr_box clip = {
 		.x = view->saved_buffer_x,
 		.y = view->saved_buffer_y,

@@ -530,6 +530,7 @@ test_snapshot = executable(
     'test_snapshot',
     files(
         'src/scene/snapshot.c',
+        'src/shell/view/saved_buffer.c',
         'tests/snapshot_test.c',
     ),
     include_directories: sweets_src_inc,

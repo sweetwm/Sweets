@@ -5,6 +5,15 @@
 #include <wlr/types/wlr_scene.h>
 
 #include "scene/snapshot.h"
+#include "shell/view/saved_buffer.h"
+#include "shell/view/view.h"
+
+static struct wlr_box mock_geometry;
+
+struct wlr_box sweets_view_geometry(struct sweets_view *view) {
+	(void)view;
+	return mock_geometry;
+}
 
 static struct wlr_scene_rect *snapshot_rect(struct wlr_scene_tree *snapshot) {
 	assert(!wl_list_empty(&snapshot->children));
@@ -105,8 +114,56 @@ static void test_buffer_clip_preserves_pixels(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_saved_buffer_accounts_for_border_origin(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	wlr_scene_node_set_position(&view.surface_tree->node, 3, 3);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	assert(wlr_scene_rect_create(view.surface_tree, 100, 80, color) !=
+		NULL);
+	mock_geometry = (struct wlr_box){.width = 100, .height = 80};
+
+	assert(sweets_view_save_buffer(&view));
+	sweets_view_clip_saved_buffer(&view, 40, 30);
+	struct wlr_scene_rect *copy = snapshot_rect(view.saved_buffer);
+	assert(copy->node.x == 3 && copy->node.y == 3);
+	assert(copy->width == 40 && copy->height == 30);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_saved_buffer_tracks_border_change(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	assert(wlr_scene_rect_create(view.surface_tree, 100, 80, color) !=
+		NULL);
+	mock_geometry = (struct wlr_box){.width = 100, .height = 80};
+
+	assert(sweets_view_save_buffer(&view));
+	wlr_scene_node_set_position(&view.surface_tree->node, 3, 3);
+	sweets_view_clip_saved_buffer(&view, 40, 30);
+	struct wlr_scene_rect *copy = snapshot_rect(view.saved_buffer);
+	assert(view.saved_buffer->node.x == 3 &&
+		view.saved_buffer->node.y == 3);
+	assert(copy->node.x == 0 && copy->node.y == 0);
+	assert(copy->width == 40 && copy->height == 30);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(void) {
 	test_clip_and_restore();
 	test_buffer_clip_preserves_pixels();
+	test_saved_buffer_accounts_for_border_origin();
+	test_saved_buffer_tracks_border_change();
 	return 0;
 }
