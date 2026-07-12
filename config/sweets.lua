@@ -89,18 +89,24 @@ sweets.border({
     urgent = colors.red,      -- color of an unfocused window demanding attention
 })
 
--- Animations. enabled is the master switch: false makes everything instant
--- without touching the durations below. workspace_switch is the slide duration
--- in ms (0 disables just the slide). direction is the slide axis:
---   "auto"       pick an axis automatically (prefers horizontal)
---   "horizontal" slide left/right
---   "vertical"   slide up/down
+-- Animations. The top-level enabled is the master switch: false makes every
+-- animation instant without touching the settings below. Each animation is its
+-- own block. workspace_switch is the slide played when you change workspace:
+--   enabled   turn just this animation on/off
+--   duration  slide length in ms (0 = instant)
+--   direction slide axis: "auto" (prefers horizontal) | "horizontal" | "vertical"
+--   curve     cubic-bezier control points "x1,y1,x2,y2" (like CSS cubic-bezier).
+--             x1/x2 stay in 0..1; y may pass 1 to overshoot and settle back.
 -- The sliding workspace is clipped to its own monitor, so it never shows on a
 -- neighbor screen regardless of direction or monitor arrangement.
 sweets.animations({
-    enabled = true,         -- master switch (false = every animation instant)
-    workspace_switch = 220, -- slide duration in ms (0 = instant)
-    direction = "auto",     -- "auto" | "horizontal" | "vertical"
+    enabled = true, -- master switch (false = every animation instant)
+    workspace_switch = {
+        enabled = true,
+        duration = 220,
+        direction = "auto",
+        curve = "0.33,1.0,0.68,1.0",
+    },
 })
 
 -- Tab strip styling for tabbed groups. height is the strip height in pixels;

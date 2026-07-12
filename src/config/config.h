@@ -7,6 +7,7 @@
 #include <wayland-server-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include "anim/bezier.h"
 #include "config/error.h"
 #include "layout/registry.h"
 
@@ -239,10 +240,13 @@ struct sweets_config {
 	int gap_outer;	  // spacing between tiles and usable-area edges
 	bool smart_gaps;  // remove outer gaps for one tiled window
 	int master_percent;
-	bool anim_enabled;     // master switch; false = every animation instant
+	bool anim_enabled; // master switch; false = every animation instant
+	bool anim_workspace_enabled; // per-animation switch for the workspace
+				     // slide
 	int anim_workspace_ms; // workspace-switch slide duration, 0 = instant
 	enum sweets_anim_direction anim_workspace_direction; // slide axis
-	float reorder_ratio;				     // drag-drop
+	struct sweets_bezier anim_workspace_curve; // slide easing curve
+	float reorder_ratio;			   // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position

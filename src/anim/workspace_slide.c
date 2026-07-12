@@ -5,7 +5,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
-#include "anim/easing.h"
+#include "anim/bezier.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"
@@ -165,7 +165,7 @@ static double slide_progress(const struct sweets_ws_slide *slide) {
 	if (t > 1.0) {
 		t = 1.0;
 	}
-	return sweets_ease_out_cubic(t);
+	return sweets_bezier_eval(&slide->curve, t);
 }
 
 static void settle(struct sweets_output *output) {
@@ -214,6 +214,7 @@ static void slide_start_fresh(struct sweets_output *output, int old_index,
 		.in_to = 0.0,
 		.distance = distance,
 		.duration_ms = duration,
+		.curve = compositor->config->anim_workspace_curve,
 	};
 	sweets_timer_start(&output->ws_slide.start);
 
@@ -261,6 +262,7 @@ static void slide_retarget(struct sweets_output *output, int new_index) {
 		.in_to = 0.0,
 		.distance = distance,
 		.duration_ms = old.duration_ms,
+		.curve = old.curve,
 	};
 	sweets_timer_start(&output->ws_slide.start);
 
@@ -278,9 +280,9 @@ void sweets_ws_slide_begin(
 	}
 	struct sweets_compositor *compositor = output->compositor;
 
-	int duration = compositor->config->anim_enabled
-			       ? compositor->config->anim_workspace_ms
-			       : 0;
+	bool on = compositor->config->anim_enabled &&
+		  compositor->config->anim_workspace_enabled;
+	int duration = on ? compositor->config->anim_workspace_ms : 0;
 	if (duration <= 0) {
 		if (output->ws_slide.active) {
 			settle(output);
@@ -305,7 +307,7 @@ bool sweets_ws_slide_tick(struct sweets_output *output) {
 		settle(output);
 		return false;
 	}
-	double eased = sweets_ease_out_cubic(t);
+	double eased = sweets_bezier_eval(&slide->curve, t);
 	offset_workspace(output, slide->out_index,
 		slide_lerp(slide->out_from, slide->out_to, eased));
 	offset_workspace(output, slide->in_index,
