@@ -258,6 +258,20 @@ static bool round_ready(struct sweets_compositor *compositor) {
 	return true;
 }
 
+static void supersede_close_for_first_reveals(
+	struct sweets_compositor *compositor) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+		if (view->revealed || view->workspace == NULL ||
+			!sweets_close_snapshots_active(
+				compositor, view->workspace)) {
+			continue;
+		}
+		sweets_anim_move_finish_workspace(view->workspace);
+		sweets_close_snapshots_supersede(compositor, view->workspace);
+	}
+}
+
 static int handle_timeout(void *data) {
 	struct sweets_compositor *compositor = data;
 	wlr_log(WLR_DEBUG, "layout transaction timed out");
@@ -271,6 +285,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 	if (compositor->txn_active || wl_list_empty(&compositor->txn_views)) {
 		return;
 	}
+	supersede_close_for_first_reveals(compositor);
 
 	size_t waiting = 0;
 	bool first_reveal = false;

@@ -258,6 +258,23 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	}
 }
 
+void sweets_close_snapshots_supersede(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	if (compositor == NULL || workspace == NULL) {
+		return;
+	}
+	struct close_snapshot *snapshot, *tmp;
+	wl_list_for_each_safe (
+		snapshot, tmp, &compositor->close_snapshots, link) {
+		if (snapshot->workspace != workspace) {
+			continue;
+		}
+		sweets_trace_reveal(
+			"close-snapshot=%p supersede", (void *)snapshot);
+		finish_detached_snapshot(snapshot);
+	}
+}
+
 bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
 	if (compositor == NULL || workspace == NULL) {
