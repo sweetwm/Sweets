@@ -506,6 +506,21 @@ static void parse_window_open(
 	parse_curve(lua, block_index, &config->anim_window_open_curve);
 }
 
+static void parse_window_move(
+	lua_State *lua, int block_index, struct sweets_config *config) {
+	block_index = lua_absindex(lua, block_index);
+	const char *const allowed[] = {"enabled", "duration", "curve", NULL};
+	validate_fields(lua, block_index, "window_move", allowed);
+
+	bool enabled;
+	if (get_optional_boolean(lua, block_index, "enabled", &enabled)) {
+		config->anim_window_move_enabled = enabled;
+	}
+	parse_duration(
+		lua, block_index, "window_move", &config->anim_window_move_ms);
+	parse_curve(lua, block_index, &config->anim_window_move_curve);
+}
+
 // Read a named animation block: nil skips, non-table errors, else run parser
 static void parse_block(lua_State *lua, const char *name,
 	struct sweets_config *config,
@@ -525,8 +540,8 @@ static void parse_block(lua_State *lua, const char *name,
 int sweets_lua_animations(lua_State *lua) {
 	struct sweets_config *config = upvalue_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {
-		"enabled", "workspace_switch", "window_open", NULL};
+	const char *const allowed[] = {"enabled", "workspace_switch",
+		"window_open", "window_move", NULL};
 	validate_fields(lua, 1, "animations", allowed);
 
 	bool enabled;
@@ -536,6 +551,7 @@ int sweets_lua_animations(lua_State *lua) {
 
 	parse_block(lua, "workspace_switch", config, parse_workspace_switch);
 	parse_block(lua, "window_open", config, parse_window_open);
+	parse_block(lua, "window_move", config, parse_window_move);
 	return 0;
 }
 

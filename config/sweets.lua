@@ -114,6 +114,14 @@ sweets.animations({
         duration = 200,
         curve = "0.33,1.0,0.68,1.0",
     },
+    -- window_move slides and resizes tiled windows to their new slot when the
+    -- layout changes (open, close, layout switch, master resize) instead of
+    -- snapping. enabled/duration (ms, 0 = instant)/curve as above.
+    window_move = {
+        enabled = true,
+        duration = 250,
+        curve = "0.33,1.0,0.68,1.0",
+    },
 })
 
 -- Tab strip styling for tabbed groups. height is the strip height in pixels;

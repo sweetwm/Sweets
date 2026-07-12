@@ -115,6 +115,7 @@ executable(
     files(
         'src/action/action.c',
         'src/anim/bezier.c',
+        'src/anim/window_move.c',
         'src/anim/window_open.c',
         'src/anim/workspace_slide.c',
         'src/anim/workspace_slide_clip.c',

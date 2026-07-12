@@ -1,0 +1,16 @@
+#ifndef SWEETS_ANIM_WINDOW_MOVE_H
+#define SWEETS_ANIM_WINDOW_MOVE_H
+
+#include <stdbool.h>
+
+struct sweets_view;
+struct sweets_output;
+
+void sweets_anim_move_begin(
+	struct sweets_view *view, int fx, int fy, int fw, int fh);
+
+bool sweets_anim_move_tick(struct sweets_output *output);
+
+void sweets_anim_move_forget(struct sweets_view *view);
+
+#endif

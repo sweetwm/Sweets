@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_move.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
@@ -49,6 +50,15 @@ static bool stays_occluded(struct sweets_view *view) {
 	return seat != NULL && seat->grab.mode == SWEETS_GRAB_RESIZE;
 }
 
+static bool move_anim_eligible(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	struct sweets_seat *seat = compositor->seat;
+	bool grabbed = seat != NULL && seat->grab.view == view &&
+		       seat->grab.mode != SWEETS_GRAB_NONE;
+	return view->revealed && !view->floating && !view->slide_animating &&
+	       view->depart_ws == NULL && !grabbed;
+}
+
 static bool settled_in_slot(struct sweets_view *view) {
 	return view->revealed && view->pending_x == view->scene_tree->node.x &&
 	       view->pending_y == view->scene_tree->node.y &&
@@ -74,17 +84,20 @@ static void join(struct sweets_view *view) {
 	view->txn_in_round = false;
 	view->txn_configured = false;
 	view->txn_ready = false;
+	view->txn_suppress_move_anim = false;
 	view->txn_next_dirty = false;
 	wl_list_insert(&view->compositor->txn_views, &view->txn_link);
 }
 
 void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 	struct sweets_compositor *compositor = view->compositor;
+	bool suppress_move_anim = sweets_grab_resizing(compositor);
 
 	if (compositor->txn_active) {
 		if (!view->txn_member) {
 			join(view);
 		}
+		view->txn_suppress_move_anim |= suppress_move_anim;
 		view->txn_next_dirty = target_differs(view, x, y, w, h);
 		view->txn_next_x = x;
 		view->txn_next_y = y;
@@ -103,12 +116,14 @@ void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 		view->txn_ready = false;
 	}
 	if (view->txn_member) {
+		view->txn_suppress_move_anim |= suppress_move_anim;
 		return;
 	}
 	if (settled_in_slot(view)) {
 		return;
 	}
 	join(view);
+	view->txn_suppress_move_anim = suppress_move_anim;
 }
 
 static void send_configure(struct sweets_view *view) {
@@ -155,6 +170,12 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		}
 		add_workspace(workspaces, &workspace_count, view->workspace);
 		add_workspace(workspaces, &workspace_count, view->depart_ws);
+		bool anim = move_anim_eligible(compositor, view) &&
+			    !view->txn_suppress_move_anim;
+		int old_x = view->scene_tree->node.x;
+		int old_y = view->scene_tree->node.y;
+		int old_w = view->tile_w;
+		int old_h = view->tile_h;
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = false;
@@ -162,6 +183,10 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		view->txn_configured = false;
 		view->txn_ready = false;
 		sweets_view_remove_saved_buffer(view);
+		if (anim) {
+			sweets_anim_move_begin(
+				view, old_x, old_y, old_w, old_h);
+		}
 	}
 	struct sweets_view *tmp;
 	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
@@ -177,6 +202,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		}
 		wl_list_remove(&view->txn_link);
 		view->txn_member = false;
+		view->txn_suppress_move_anim = false;
 		clear_departure(view);
 	}
 	compositor->txn_active = false;
@@ -340,6 +366,7 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 	view->txn_in_round = false;
 	view->txn_configured = false;
 	view->txn_ready = false;
+	view->txn_suppress_move_anim = false;
 	view->txn_next_dirty = false;
 	view->pending_dirty = false;
 	clear_departure(view);
@@ -366,6 +393,7 @@ void sweets_txn_destroy(struct sweets_compositor *compositor) {
 		view->txn_in_round = false;
 		view->txn_configured = false;
 		view->txn_ready = false;
+		view->txn_suppress_move_anim = false;
 		view->txn_next_dirty = false;
 		view->pending_dirty = false;
 		clear_departure(view);

@@ -108,6 +108,12 @@ struct sweets_view {
 	bool open_anim_active; // window-open fade in progress (transient)
 	struct timespec open_anim_start;
 
+	bool move_anim_active;
+	struct timespec move_anim_start;
+	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
+	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box
+	int move_cur_x, move_cur_y, move_cur_w, move_cur_h; // last applied box
+
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;
 
@@ -133,7 +139,8 @@ struct sweets_view {
 	bool txn_in_round;   // participating in the round currently in flight
 	bool txn_configured; // configure already sent for the round target
 	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
-	uint32_t txn_serial; // serial of the staged configure
+	bool txn_suppress_move_anim; // interactive resize owns live position
+	uint32_t txn_serial;	     // serial of the staged configure
 	// Target queued while a round is in flight (continuous pointer resize)
 	bool txn_next_dirty;
 	int txn_next_x, txn_next_y, txn_next_w, txn_next_h;

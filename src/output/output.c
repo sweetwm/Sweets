@@ -9,6 +9,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_move.h"
 #include "anim/window_open.h"
 #include "anim/workspace_slide_mask.h"
 #include "compositor/compositor.h"
@@ -219,6 +220,10 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	// window-open fades run per-view, alongside and independent of the
 	// slide
 	if (sweets_anim_open_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
+	// tiled move/resize animations, also per-view and vsync-paced
+	if (sweets_anim_move_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
 
