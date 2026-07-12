@@ -21,4 +21,7 @@ void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
 
 void sweets_border_set_focused(struct sweets_view *view, bool focused);
 
+// Fade the border in/out with the window-open animation (1.0 = fully opaque)
+void sweets_border_set_opacity(struct sweets_view *view, float opacity);
+
 #endif

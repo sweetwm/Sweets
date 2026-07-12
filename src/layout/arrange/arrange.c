@@ -3,6 +3,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
+#include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -58,6 +59,7 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	if (reveal && !view->revealed) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 		view->revealed = true;
+		sweets_anim_open_begin(view);
 	}
 }
 

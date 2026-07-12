@@ -74,6 +74,7 @@ struct sweets_view {
 	struct wlr_scene_tree
 		*saved_buffer; // frozen content during a transaction
 	struct wlr_scene_rect *border[4];
+	float border_opacity; // whole-window fade multiplier for borders (1.0)
 
 	// Per-window capture
 	struct wlr_scene *capture_scene;
@@ -103,6 +104,9 @@ struct sweets_view {
 	bool slide_animating; // view is mid workspace-slide; its scene position
 			      // is a transient offset, not its resting slot
 	bool slide_masked; // hidden only while another output builds its frame
+
+	bool open_anim_active; // window-open fade in progress (transient)
+	struct timespec open_anim_start;
 
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;

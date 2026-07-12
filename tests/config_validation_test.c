@@ -94,6 +94,20 @@ int main(void) {
 			    "{ curve = '0.34,1.56,0.64,1.0' } })\n");
 	assert(overshoot != NULL);
 	sweets_config_destroy(overshoot);
+	// window_open block: same validation, and it takes no direction
+	assert(load_source("sweets.animations({ window_open = 150 })\n") ==
+		NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ duration = 5001 } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ direction = 'auto' } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ curve = '1,2,3' } })\n") == NULL);
+	struct sweets_config *open =
+		load_source("sweets.animations({ window_open = "
+			    "{ enabled = false, duration = 0 } })\n");
+	assert(open != NULL);
+	sweets_config_destroy(open);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);
 	assert(load_source("sweets.general({ mod_key = 42 })\n") == NULL);

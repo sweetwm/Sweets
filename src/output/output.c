@@ -9,6 +9,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_open.h"
 #include "anim/workspace_slide_mask.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -213,6 +214,11 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	// advance the workspace-switch slide, then keep the frames coming while
 	// it runs (vsync-paced, no timer)
 	if (sweets_ws_slide_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
+	// window-open fades run per-view, alongside and independent of the
+	// slide
+	if (sweets_anim_open_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
 

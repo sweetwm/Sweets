@@ -5,6 +5,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "capture/toplevel_capture.h"
 #include "compositor/compositor.h"
@@ -168,6 +169,7 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 			view->revealed = true;
 			sweets_border_set_focused(view,
 				sweets_view_focused(view->compositor) == view);
+			sweets_anim_open_begin(view);
 		}
 		// a mid-slide commit just reset the border/clip; re-clamp it
 		sweets_ws_slide_reclip(view);

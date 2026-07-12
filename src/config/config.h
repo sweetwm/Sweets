@@ -246,7 +246,10 @@ struct sweets_config {
 	int anim_workspace_ms; // workspace-switch slide duration, 0 = instant
 	enum sweets_anim_direction anim_workspace_direction; // slide axis
 	struct sweets_bezier anim_workspace_curve; // slide easing curve
-	float reorder_ratio;			   // drag-drop
+	bool anim_window_open_enabled; // per-animation switch for window open
+	int anim_window_open_ms;       // window-open fade duration, 0 = instant
+	struct sweets_bezier anim_window_open_curve; // open-fade easing curve
+	float reorder_ratio;			     // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position

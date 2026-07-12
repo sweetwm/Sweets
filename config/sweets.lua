@@ -107,6 +107,13 @@ sweets.animations({
         direction = "auto",
         curve = "0.33,1.0,0.68,1.0",
     },
+    -- window_open fades a whole window (content and border) in on first map.
+    -- enabled/duration (ms, 0 = instant)/curve as above.
+    window_open = {
+        enabled = true,
+        duration = 200,
+        curve = "0.33,1.0,0.68,1.0",
+    },
 })
 
 -- Tab strip styling for tabbed groups. height is the strip height in pixels;

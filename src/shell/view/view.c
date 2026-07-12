@@ -6,6 +6,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -228,6 +229,7 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->revealed = false;
+	sweets_anim_open_forget(view);
 	sweets_txn_forget_view(view);
 
 	// A minimized window never holds focus, so closing it must not refocus

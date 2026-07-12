@@ -27,7 +27,29 @@ int sweets_border_width(struct sweets_view *view) {
 	return config->border_width;
 }
 
+// Base border color for the view's current focus/urgency state
+static const float *base_border_color(struct sweets_view *view) {
+	const struct sweets_config *config = view->compositor->config;
+	if (sweets_view_focused(view->compositor) == view) {
+		return config->border_focused;
+	}
+	return view->urgent ? config->border_urgent : config->border_unfocused;
+}
+
+// Apply a logical color, scaled by the whole-window fade. wlroots blends rects
+// premultiplied (quad shader outputs color straight, blend GL_ONE/1-src_a), so
+// fading means scaling every channel, not just alpha
+static void apply_border_color(struct sweets_view *view, const float *color) {
+	float o = view->border_opacity;
+	float faded[4] = {
+		color[0] * o, color[1] * o, color[2] * o, color[3] * o};
+	for (int i = 0; i < 4; i++) {
+		wlr_scene_rect_set_color(view->border[i], faded);
+	}
+}
+
 void sweets_border_create(struct sweets_view *view) {
+	view->border_opacity = 1.0f;
 	const float *color = view->compositor->config->border_unfocused;
 	for (int i = 0; i < 4; i++) {
 		view->border[i] =
@@ -128,7 +150,11 @@ void sweets_border_set_focused(struct sweets_view *view, bool focused) {
 	const float *color = focused	    ? config->border_focused
 			     : view->urgent ? config->border_urgent
 					    : config->border_unfocused;
-	for (int i = 0; i < 4; i++) {
-		wlr_scene_rect_set_color(view->border[i], color);
-	}
+	apply_border_color(view, color);
+}
+
+// Whole-window fade: scale border alpha, keeping the logical color intact
+void sweets_border_set_opacity(struct sweets_view *view, float opacity) {
+	view->border_opacity = opacity;
+	apply_border_color(view, base_border_color(view));
 }
