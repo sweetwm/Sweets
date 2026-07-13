@@ -1,0 +1,137 @@
+#include <assert.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <wlr/types/wlr_scene.h>
+
+#include "anim/bezier.h"
+#include "anim/window_move.h"
+#include "diagnostics/trace.h"
+#include "layout/visibility/occlusion.h"
+#include "output/output.h"
+#include "scene/border.h"
+#include "shell/view/close.h"
+#include "shell/view/saved_buffer.h"
+#include "shell/view/view.h"
+#include "workspace/workspace.h"
+
+static int border_w;
+static int border_h;
+
+double sweets_bezier_eval(const struct sweets_bezier *curve, double x) {
+	(void)curve;
+	return x;
+}
+
+int sweets_border_width(struct sweets_view *view) {
+	(void)view;
+	return 3;
+}
+
+void sweets_border_set_content(
+	struct sweets_view *view, int content_w, int content_h) {
+	(void)view;
+	border_w = content_w;
+	border_h = content_h;
+}
+
+struct wlr_box sweets_view_geometry(struct sweets_view *view) {
+	(void)view;
+	return (struct wlr_box){0};
+}
+
+bool sweets_view_has_saved_buffer(struct sweets_view *view) {
+	(void)view;
+	return false;
+}
+
+void sweets_view_clip_saved_buffer(
+	struct sweets_view *view, int width, int height) {
+	(void)view;
+	(void)width;
+	(void)height;
+}
+
+void sweets_view_remove_saved_buffer(struct sweets_view *view) {
+	(void)view;
+}
+
+void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
+	(void)workspace;
+}
+
+void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	(void)compositor;
+	(void)workspace;
+}
+
+struct sweets_workspace *sweets_output_active_workspace(
+	struct sweets_output *output) {
+	(void)output;
+	return NULL;
+}
+
+bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
+	(void)workspace;
+	return false;
+}
+
+void sweets_trace_reveal(const char *fmt, ...) {
+	(void)fmt;
+}
+
+static void test_commit_restores_transient_box(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.move_anim_active = true,
+		.move_cur_x = 1930,
+		.move_cur_y = 8,
+		.move_cur_w = 622,
+		.move_cur_h = 698,
+	};
+	assert(view.scene_tree != NULL);
+
+	// A client commit restores the logical full-output target too early
+	wlr_scene_node_set_position(&view.scene_tree->node, 1288, 8);
+	border_w = 1258;
+	border_h = 698;
+
+	sweets_anim_move_reapply(&view);
+	assert(view.scene_tree->node.x == 1930);
+	assert(view.scene_tree->node.y == 8);
+	assert(border_w == 622);
+	assert(border_h == 698);
+
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_inactive_move_keeps_logical_box(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.move_cur_x = 1930,
+		.move_cur_y = 8,
+		.move_cur_w = 622,
+		.move_cur_h = 698,
+	};
+	assert(view.scene_tree != NULL);
+	wlr_scene_node_set_position(&view.scene_tree->node, 1288, 8);
+	border_w = 1258;
+	border_h = 698;
+
+	sweets_anim_move_reapply(&view);
+	assert(view.scene_tree->node.x == 1288);
+	assert(border_w == 1258);
+	assert(border_h == 698);
+
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+int main(void) {
+	test_commit_restores_transient_box();
+	test_inactive_move_keeps_logical_box();
+	return 0;
+}

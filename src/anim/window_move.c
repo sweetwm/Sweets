@@ -205,6 +205,14 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 	return any;
 }
 
+void sweets_anim_move_reapply(struct sweets_view *view) {
+	if (view == NULL || !view->move_anim_active) {
+		return;
+	}
+	apply_box(view, view->move_cur_x, view->move_cur_y, view->move_cur_w,
+		view->move_cur_h);
+}
+
 void sweets_anim_move_finish_workspace(struct sweets_workspace *workspace) {
 	if (workspace == NULL) {
 		return;

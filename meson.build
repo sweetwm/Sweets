@@ -549,3 +549,14 @@ test_reveal_geometry = executable(
     dependencies: [wlroots],
 )
 test('reveal_geometry', test_reveal_geometry)
+
+test_window_move = executable(
+    'test_window_move',
+    files(
+        'src/anim/window_move.c',
+        'tests/window_move_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server, cc.find_library('m')],
+)
+test('window_move_commit', test_window_move)

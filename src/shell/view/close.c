@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <wayland-server-core.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
@@ -30,6 +31,7 @@ struct close_snapshot {
 	struct wlr_scene_tree *tree;
 	struct wl_event_source *timer;
 	struct wlr_box box;
+	struct wlr_box bounds;
 };
 
 static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
@@ -202,7 +204,19 @@ void sweets_close_snapshot_detach(
 		.width = content_w + 2 * border,
 		.height = content_h + 2 * border,
 	};
+	snapshot->bounds = snapshot->box;
+	if (workspace != NULL && workspace->output != NULL) {
+		struct wlr_box output_box;
+		wlr_output_layout_get_box(view->compositor->output_layout,
+			workspace->output->wlr_output, &output_box);
+		if (!wlr_box_intersection(
+			    &snapshot->bounds, &snapshot->box, &output_box)) {
+			snapshot->bounds = (struct wlr_box){0};
+		}
+	}
 	view->close_snapshot = NULL;
+	// Detached snapshots live globally, so pin them to their source output
+	sweets_scene_snapshot_set_clip(snapshot->tree, &snapshot->bounds);
 	wlr_scene_node_set_enabled(&snapshot->tree->node, true);
 	wl_list_insert(&view->compositor->close_snapshots, &snapshot->link);
 
@@ -326,8 +340,7 @@ void sweets_close_snapshots_tick(struct sweets_output *output) {
 			snapshot->workspace->output != output) {
 			continue;
 		}
-		struct wlr_box visible = snapshot->box;
-		bool coordinated = false;
+		struct wlr_box visible = snapshot->bounds;
 		struct sweets_view *view;
 		wl_list_for_each (view, &snapshot->workspace->views, link) {
 			if (!view->move_anim_active) {
@@ -341,14 +354,12 @@ void sweets_close_snapshots_tick(struct sweets_output *output) {
 				    &overlap, &visible, &blocker)) {
 				continue;
 			}
-			coordinated = true;
 			if (!sweets_reveal_visible_box(
 				    visible, blocker, &visible)) {
 				visible = (struct wlr_box){0};
 			}
 		}
-		sweets_scene_snapshot_set_clip(
-			snapshot->tree, coordinated ? &visible : NULL);
+		sweets_scene_snapshot_set_clip(snapshot->tree, &visible);
 	}
 }
 

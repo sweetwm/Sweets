@@ -83,6 +83,29 @@ static void test_clip_and_restore(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_clip_keeps_border_inside_output(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	const float focused[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+	struct wlr_scene_rect *source =
+		wlr_scene_rect_create(&scene->tree, 60, 3, focused);
+	assert(source != NULL);
+	wlr_scene_node_set_position(&source->node, 90, 20);
+
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_rect *copy = snapshot_rect(snapshot);
+
+	struct wlr_box output = {.x = 0, .y = 0, .width = 100, .height = 80};
+	sweets_scene_snapshot_set_clip(snapshot, &output);
+	assert(copy->node.enabled);
+	assert(copy->node.x == 90 && copy->node.y == 20);
+	assert(copy->width == 10 && copy->height == 3);
+
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 static void test_buffer_clip_preserves_pixels(void) {
 	struct wlr_scene *scene = wlr_scene_create();
 	assert(scene != NULL);
@@ -162,6 +185,7 @@ static void test_saved_buffer_tracks_border_change(void) {
 
 int main(void) {
 	test_clip_and_restore();
+	test_clip_keeps_border_inside_output();
 	test_buffer_clip_preserves_pixels();
 	test_saved_buffer_accounts_for_border_origin();
 	test_saved_buffer_tracks_border_change();

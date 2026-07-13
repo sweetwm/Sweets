@@ -5,6 +5,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_move.h"
 #include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "capture/toplevel_capture.h"
@@ -182,7 +183,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		// Keep the border pinned to the current slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
 	}
-	// a mid-slide commit just reset the border; re-clamp it
+	// Commits reset logical geometry; restore any transient visual box
+	sweets_anim_move_reapply(view);
 	sweets_ws_slide_reclip(view);
 }
 
