@@ -5,6 +5,7 @@
 
 #include "anim/bezier.h"
 #include "anim/window_move.h"
+#include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
@@ -16,6 +17,7 @@
 
 static int border_w;
 static int border_h;
+static bool workspace_visible;
 
 double sweets_bezier_eval(const struct sweets_bezier *curve, double x) {
 	(void)curve;
@@ -73,7 +75,7 @@ struct sweets_workspace *sweets_output_active_workspace(
 
 bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
 	(void)workspace;
-	return false;
+	return workspace_visible;
 }
 
 void sweets_trace_reveal(const char *fmt, ...) {
@@ -130,8 +132,39 @@ static void test_inactive_move_keeps_logical_box(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_occluded_view_does_not_animate(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_config config = {
+		.anim_enabled = true,
+		.anim_window_move_enabled = true,
+		.anim_window_move_ms = 250,
+	};
+	struct sweets_compositor compositor = {.config = &config};
+	struct sweets_workspace workspace = {.output = NULL};
+	struct sweets_view view = {
+		.compositor = &compositor,
+		.workspace = &workspace,
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.tile_w = 320,
+		.tile_h = 180,
+	};
+	assert(view.scene_tree != NULL);
+	wlr_scene_node_set_position(&view.scene_tree->node, 200, 100);
+	wlr_scene_node_set_enabled(&view.scene_tree->node, false);
+	workspace_visible = true;
+
+	sweets_anim_move_begin(&view, 20, 10, 640, 720);
+
+	assert(!view.move_anim_active);
+	assert(view.scene_tree->node.x == 200);
+	assert(view.scene_tree->node.y == 100);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(void) {
 	test_commit_restores_transient_box();
 	test_inactive_move_keeps_logical_box();
+	test_occluded_view_does_not_animate();
 	return 0;
 }

@@ -13,6 +13,9 @@ bool sweets_anim_open_should_fade(struct sweets_view *view);
 // Start fading a view's content in from transparent on its first reveal
 void sweets_anim_open_begin(struct sweets_view *view);
 
+// Reveal a formerly occluded view behind a moving layout edge
+bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view);
+
 // Advance every fading view on the output; true while any is still fading
 bool sweets_anim_open_tick(struct sweets_output *output);
 

@@ -183,7 +183,6 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = !content_ready;
-		view->txn_in_round = false;
 		view->txn_configured = false;
 		view->txn_ready = false;
 		if (anim) {
@@ -197,6 +196,17 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		} else if (!view->move_anim_active) {
 			sweets_view_remove_saved_buffer(view);
 		}
+	}
+	// Hidden shared-slot members land at their targets, then reveal behind
+	// the visible member's moving edge instead of animating invisibly
+	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+		if (!view->txn_in_round) {
+			continue;
+		}
+		if (!view->scene_tree->node.enabled) {
+			sweets_anim_open_begin_layout_reveal(view);
+		}
+		view->txn_in_round = false;
 	}
 	struct sweets_view *tmp;
 	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {

@@ -72,6 +72,7 @@ void sweets_anim_open_begin(struct sweets_view *view) {
 	set_window_opacity(
 		view, sweets_anim_open_should_fade(view) ? 0.0f : 1.0f);
 	view->open_anim_active = true;
+	view->open_anim_layout_reveal = false;
 	sweets_timer_start(&view->open_anim_start);
 	if (view->workspace->output != NULL) {
 		wlr_output_schedule_frame(view->workspace->output->wlr_output);
@@ -179,6 +180,36 @@ static void apply_open_mask(struct sweets_view *view, struct wlr_box visible) {
 	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 }
 
+bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL ||
+		view->scene_tree == NULL || view->scene_tree->node.enabled) {
+		return false;
+	}
+	const struct sweets_config *config = view->compositor->config;
+	if (!config->anim_enabled || !config->anim_window_move_enabled ||
+		config->anim_window_move_ms <= 0 ||
+		!sweets_workspace_is_visible(view->workspace)) {
+		return false;
+	}
+
+	struct wlr_box visible;
+	double progress;
+	if (!coordinated_visible_box(view, &visible, &progress)) {
+		return false;
+	}
+
+	set_window_opacity(view, 1.0f);
+	view->open_anim_active = true;
+	view->open_anim_layout_reveal = true;
+	sweets_timer_start(&view->open_anim_start);
+	apply_open_mask(view, visible);
+	if (view->workspace->output != NULL) {
+		wlr_output_schedule_frame(view->workspace->output->wlr_output);
+	}
+	sweets_trace_reveal("layout reveal begin");
+	return true;
+}
+
 bool sweets_anim_open_tick(struct sweets_output *output) {
 	const struct sweets_config *config = output->compositor->config;
 	struct sweets_workspace *workspace =
@@ -199,7 +230,9 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 			    view, &visible, &coordinated_progress)) {
 			apply_open_mask(view, visible);
 			float opacity =
-				sweets_anim_open_should_fade(view)
+				!view->open_anim_layout_reveal &&
+						sweets_anim_open_should_fade(
+							view)
 					? (float)clamp01(coordinated_progress)
 					: 1.0f;
 			if (opacity < view->border_opacity) {
@@ -210,6 +243,12 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 			continue;
 		}
 		restore_open_geometry(view);
+		if (view->open_anim_layout_reveal) {
+			view->open_anim_active = false;
+			view->open_anim_layout_reveal = false;
+			sweets_trace_reveal("layout reveal settle");
+			continue;
+		}
 		if (!sweets_anim_open_should_fade(view)) {
 			view->open_anim_active = false;
 			continue;
@@ -241,6 +280,7 @@ void sweets_anim_open_forget(struct sweets_view *view) {
 		return;
 	}
 	view->open_anim_active = false;
+	view->open_anim_layout_reveal = false;
 	// restore full opacity so a later remap never inherits a mid-fade value
 	set_window_opacity(view, 1.0f);
 	restore_open_geometry(view);

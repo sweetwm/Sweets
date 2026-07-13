@@ -19,7 +19,8 @@
 #include "workspace/workspace.h"
 
 static bool should_move_anim(struct sweets_view *view) {
-	if (view == NULL || view->workspace == NULL) {
+	if (view == NULL || view->workspace == NULL ||
+		view->scene_tree == NULL || !view->scene_tree->node.enabled) {
 		return false;
 	}
 	const struct sweets_config *config = view->compositor->config;

@@ -107,7 +107,8 @@ struct sweets_view {
 			      // is a transient offset, not its resting slot
 	bool anim_output_masked; // hidden while another output builds its frame
 
-	bool open_anim_active; // window-open fade in progress (transient)
+	bool open_anim_active; // open/layout reveal in progress (transient)
+	bool open_anim_layout_reveal; // uncovering an occluded layout member
 	struct timespec open_anim_start;
 
 	bool move_anim_active;
