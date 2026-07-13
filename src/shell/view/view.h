@@ -105,7 +105,7 @@ struct sweets_view {
 	bool slide_off; // slide hid this view past the output edge (transient)
 	bool slide_animating; // view is mid workspace-slide; its scene position
 			      // is a transient offset, not its resting slot
-	bool slide_masked; // hidden only while another output builds its frame
+	bool anim_output_masked; // hidden while another output builds its frame
 
 	bool open_anim_active; // window-open fade in progress (transient)
 	struct timespec open_anim_start;

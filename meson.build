@@ -117,12 +117,12 @@ executable(
     files(
         'src/action/action.c',
         'src/anim/bezier.c',
+        'src/anim/output_mask.c',
         'src/anim/reveal_geometry.c',
         'src/anim/window_move.c',
         'src/anim/window_open.c',
         'src/anim/workspace_slide.c',
         'src/anim/workspace_slide_clip.c',
-        'src/anim/workspace_slide_mask.c',
         'src/capture/screencapture.c',
         'src/capture/toplevel_capture.c',
         'src/compositor/compositor.c',
@@ -571,3 +571,14 @@ test_close_focus = executable(
     dependencies: [wlroots],
 )
 test('close_focus_pointer', test_close_focus)
+
+test_output_mask = executable(
+    'test_output_mask',
+    files(
+        'src/anim/output_mask.c',
+        'tests/output_mask_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('animation_output_mask', test_output_mask)
