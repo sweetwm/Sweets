@@ -560,3 +560,14 @@ test_window_move = executable(
     dependencies: [wlroots, wayland_server, cc.find_library('m')],
 )
 test('window_move_commit', test_window_move)
+
+test_close_focus = executable(
+    'test_close_focus',
+    files(
+        'src/shell/view/close_focus.c',
+        'tests/close_focus_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('close_focus_pointer', test_close_focus)

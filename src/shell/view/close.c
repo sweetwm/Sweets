@@ -272,9 +272,7 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 		finish_detached_snapshot(snapshot);
 		finished = true;
 	}
-	if (finished) {
-		sweets_close_focus_follow_pointer(workspace);
-	} else {
+	if (!finished) {
 		sweets_view_sync_focus_borders(workspace);
 	}
 }

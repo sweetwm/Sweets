@@ -5,11 +5,18 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"
-#include "output/output.h"
 #include "scene/border.h"
 #include "session/lock.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
+
+static void follow_pointer(
+	struct sweets_compositor *compositor, struct sweets_view *target) {
+	if (!compositor->config->pointer_follow_focus) {
+		return;
+	}
+	sweets_cursor_warp_to_view_visible_center(compositor->seat, target);
+}
 
 struct sweets_close_focus_plan sweets_close_focus_prepare(
 	struct sweets_view *view) {
@@ -50,22 +57,8 @@ void sweets_close_focus_apply(struct sweets_compositor *compositor,
 		if (plan.defer_border) {
 			sweets_border_set_focused(plan.target, false);
 		}
+		follow_pointer(compositor, plan.target);
 		return;
 	}
 	sweets_view_clear_keyboard_focus(compositor);
-}
-
-void sweets_close_focus_follow_pointer(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->output == NULL) {
-		return;
-	}
-	struct sweets_compositor *compositor = workspace->output->compositor;
-	if (!compositor->config->pointer_follow_focus) {
-		return;
-	}
-	struct sweets_view *focused = sweets_view_focused(compositor);
-	if (focused != NULL && focused->workspace == workspace) {
-		sweets_cursor_warp_to_view_visible_center(
-			compositor->seat, focused);
-	}
 }
