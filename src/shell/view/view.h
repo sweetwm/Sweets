@@ -113,6 +113,7 @@ struct sweets_view {
 
 	bool move_anim_active;
 	bool move_uses_saved_buffer;
+	bool move_anim_target_occluded;
 	struct timespec move_anim_start;
 	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
 	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box

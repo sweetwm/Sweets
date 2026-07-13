@@ -5,6 +5,7 @@
 
 #include "anim/bezier.h"
 #include "anim/window_move.h"
+#include "anim/window_move_mask.h"
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "layout/visibility/occlusion.h"
@@ -18,6 +19,7 @@
 static int border_w;
 static int border_h;
 static bool workspace_visible;
+static struct sweets_workspace *active_workspace;
 
 double sweets_bezier_eval(const struct sweets_bezier *curve, double x) {
 	(void)curve;
@@ -61,6 +63,10 @@ void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	(void)workspace;
 }
 
+void sweets_anim_move_apply_target_mask(struct sweets_view *view) {
+	(void)view;
+}
+
 void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace) {
 	(void)compositor;
@@ -70,7 +76,7 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 struct sweets_workspace *sweets_output_active_workspace(
 	struct sweets_output *output) {
 	(void)output;
-	return NULL;
+	return active_workspace;
 }
 
 bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
@@ -162,9 +168,50 @@ static void test_occluded_view_does_not_animate(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_target_occluded_view_holds_source_box(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_config config = {
+		.anim_enabled = true,
+		.anim_window_move_enabled = true,
+		.anim_window_move_ms = 100000,
+	};
+	struct sweets_compositor compositor = {.config = &config};
+	struct sweets_output output = {.compositor = &compositor};
+	struct sweets_workspace workspace = {.output = NULL};
+	wl_list_init(&workspace.views);
+	struct sweets_view view = {
+		.compositor = &compositor,
+		.workspace = &workspace,
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.tile_w = 900,
+		.tile_h = 700,
+		.revealed = true,
+		.move_anim_target_occluded = true,
+	};
+	assert(view.scene_tree != NULL);
+	wl_list_insert(&workspace.views, &view.link);
+	wlr_scene_node_set_position(&view.scene_tree->node, 300, 10);
+	workspace_visible = true;
+	active_workspace = &workspace;
+
+	sweets_anim_move_begin(&view, 100, 10, 200, 700);
+	assert(view.move_anim_active);
+	assert(sweets_anim_move_tick(&output));
+	assert(view.scene_tree->node.x == 100);
+	assert(view.scene_tree->node.y == 10);
+	assert(border_w == 200);
+	assert(border_h == 700);
+
+	active_workspace = NULL;
+	wl_list_remove(&view.link);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(void) {
 	test_commit_restores_transient_box();
 	test_inactive_move_keeps_logical_box();
 	test_occluded_view_does_not_animate();
+	test_target_occluded_view_holds_source_box();
 	return 0;
 }

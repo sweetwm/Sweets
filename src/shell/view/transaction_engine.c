@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "anim/window_move.h"
+#include "anim/window_move_mask.h"
 #include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
@@ -170,6 +171,17 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		if (!view->txn_in_round) {
 			continue;
 		}
+		bool anim = view->txn_ready &&
+			    move_anim_eligible(compositor, view) &&
+			    !view->txn_suppress_move_anim;
+		view->move_anim_target_occluded =
+			anim && view->scene_tree->node.enabled &&
+			sweets_layout_view_target_occluded(view);
+	}
+	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+		if (!view->txn_in_round) {
+			continue;
+		}
 		add_workspace(workspaces, &workspace_count, view->workspace);
 		add_workspace(workspaces, &workspace_count, view->depart_ws);
 		bool content_ready = view->txn_ready;
@@ -206,6 +218,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		if (!view->scene_tree->node.enabled) {
 			sweets_anim_open_begin_layout_reveal(view);
 		}
+		sweets_anim_move_apply_target_mask(view);
 		view->txn_in_round = false;
 	}
 	struct sweets_view *tmp;

@@ -120,6 +120,7 @@ executable(
         'src/anim/output_mask.c',
         'src/anim/reveal_geometry.c',
         'src/anim/window_move.c',
+		'src/anim/window_move_mask.c',
         'src/anim/window_open.c',
         'src/anim/workspace_slide.c',
         'src/anim/workspace_slide_clip.c',
