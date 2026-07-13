@@ -9,6 +9,7 @@ struct sweets_workspace;
 
 struct sweets_close_focus_plan {
 	bool active;
+	bool defer_border;
 	struct sweets_view *target;
 };
 

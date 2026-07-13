@@ -72,7 +72,9 @@ static void clear_close_snapshot(struct sweets_view *view, bool restore_live) {
 
 static int handle_close_snapshot_timeout(void *data) {
 	struct sweets_view *view = data;
+	struct sweets_workspace *workspace = view->workspace;
 	clear_close_snapshot(view, true);
+	sweets_view_sync_focus_borders(workspace);
 	return 0;
 }
 
@@ -140,6 +142,9 @@ void sweets_view_close(struct sweets_view *view) {
 			arm_view_snapshot_timer(
 				view, SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS);
 		}
+	}
+	if (focus.defer_border && view->close_snapshot == NULL) {
+		focus.defer_border = false;
 	}
 	view->close_requested = true;
 	sweets_close_focus_apply(compositor, focus);
@@ -255,6 +260,8 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	}
 	if (finished) {
 		sweets_close_focus_follow_pointer(workspace);
+	} else {
+		sweets_view_sync_focus_borders(workspace);
 	}
 }
 
