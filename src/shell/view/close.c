@@ -297,6 +297,24 @@ bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
 	return false;
 }
 
+bool sweets_close_snapshots_block_occlusion(
+	struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	if (sweets_close_snapshots_active(compositor, workspace)) {
+		return true;
+	}
+	if (workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->close_requested && view->close_snapshot != NULL) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void sweets_close_snapshots_tick(struct sweets_output *output) {
 	if (output == NULL) {
 		return;

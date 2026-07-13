@@ -19,6 +19,9 @@ void sweets_close_snapshots_supersede(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace);
 bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace);
+bool sweets_close_snapshots_block_occlusion(
+	struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace);
 
 void sweets_close_snapshots_tick(struct sweets_output *output);
 void sweets_close_snapshots_destroy_all(struct sweets_compositor *compositor);

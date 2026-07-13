@@ -75,6 +75,8 @@ void sweets_view_focus(struct sweets_view *view) {
 
 	bool mid_close =
 		sweets_close_snapshots_active(compositor, view->workspace);
+	bool close_blocks_occlusion = sweets_close_snapshots_block_occlusion(
+		compositor, view->workspace);
 	if (!mid_close && prev_view != NULL && prev_view != view &&
 		prev_view->revealed &&
 		(view->revealed || prev_view->workspace != view->workspace)) {
@@ -97,7 +99,7 @@ void sweets_view_focus(struct sweets_view *view) {
 	}
 	sweets_ime_set_focus(compositor->seat, surface);
 
-	if (view->workspace != NULL && !mid_close) {
+	if (view->workspace != NULL && !close_blocks_occlusion) {
 		enum sweets_layout_kind layout = view->workspace->layout;
 		if (view->group != NULL || layout == SWEETS_LAYOUT_MONOCLE ||
 			layout == SWEETS_LAYOUT_DECK) {
