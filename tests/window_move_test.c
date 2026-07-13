@@ -208,10 +208,66 @@ static void test_target_occluded_view_holds_source_box(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_reversed_hold_settles_new_target(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_config config = {
+		.anim_enabled = true,
+		.anim_window_move_enabled = true,
+		.anim_window_move_ms = 100000,
+	};
+	struct sweets_compositor compositor = {.config = &config};
+	struct sweets_workspace workspace = {.output = NULL};
+	wl_list_init(&workspace.views);
+	struct sweets_view view = {
+		.compositor = &compositor,
+		.workspace = &workspace,
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.revealed = true,
+		.move_anim_active = true,
+		.move_anim_target_occluded = true,
+		.move_cur_x = 100,
+		.move_cur_y = 10,
+		.move_cur_w = 200,
+		.move_cur_h = 700,
+		.move_from_x = 100,
+		.move_from_y = 10,
+		.move_from_w = 200,
+		.move_from_h = 700,
+		// Stale shared-slot destination from the superseded round
+		.move_to_x = 644,
+		.move_to_y = 8,
+		.move_to_w = 900,
+		.move_to_h = 700,
+		// New committed slot equals the frozen source box
+		.tile_w = 200,
+		.tile_h = 700,
+	};
+	assert(view.scene_tree != NULL);
+	wl_list_insert(&workspace.views, &view.link);
+	wlr_scene_node_set_position(&view.scene_tree->node, 100, 10);
+	workspace_visible = true;
+	active_workspace = &workspace;
+
+	sweets_anim_move_begin(&view, 100, 10, 200, 700);
+
+	assert(!view.move_anim_active);
+	assert(!view.move_anim_target_occluded);
+	assert(view.scene_tree->node.x == 100);
+	assert(view.scene_tree->node.y == 10);
+	assert(border_w == 200);
+	assert(border_h == 700);
+
+	active_workspace = NULL;
+	wl_list_remove(&view.link);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(void) {
 	test_commit_restores_transient_box();
 	test_inactive_move_keeps_logical_box();
 	test_occluded_view_does_not_animate();
 	test_target_occluded_view_holds_source_box();
+	test_reversed_hold_settles_new_target();
 	return 0;
 }

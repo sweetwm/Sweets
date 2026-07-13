@@ -137,6 +137,10 @@ void sweets_anim_move_begin(
 		fw = view->move_cur_w;
 		fh = view->move_cur_h;
 	}
+	view->move_to_x = tx;
+	view->move_to_y = ty;
+	view->move_to_w = tw;
+	view->move_to_h = th;
 	if (fx == tx && fy == ty && fw == tw && fh == th) {
 		if (view->move_anim_active) {
 			settle(view);
@@ -168,10 +172,6 @@ void sweets_anim_move_begin(
 	view->move_from_y = fy;
 	view->move_from_w = fw;
 	view->move_from_h = fh;
-	view->move_to_x = tx;
-	view->move_to_y = ty;
-	view->move_to_w = tw;
-	view->move_to_h = th;
 	view->move_anim_active = true;
 	sweets_timer_start(&view->move_anim_start);
 	apply_box(view, fx, fy, fw, fh);
