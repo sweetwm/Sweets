@@ -88,6 +88,7 @@ static void join(struct sweets_view *view) {
 	view->txn_ready = false;
 	view->txn_late_reveal = false;
 	view->txn_suppress_move_anim = false;
+	view->txn_reveal_handoff = false;
 	view->txn_next_dirty = false;
 	wl_list_insert(&view->compositor->txn_views, &view->txn_link);
 }
@@ -174,9 +175,12 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		bool anim = view->txn_ready &&
 			    move_anim_eligible(compositor, view) &&
 			    !view->txn_suppress_move_anim;
-		view->move_anim_target_occluded =
-			anim && view->scene_tree->node.enabled &&
-			sweets_layout_view_target_occluded(view);
+		bool was_hold = view->move_anim_active &&
+				view->move_anim_target_occluded;
+		bool now_occluded = anim && view->scene_tree->node.enabled &&
+				    sweets_layout_view_target_occluded(view);
+		view->txn_reveal_handoff = was_hold && !now_occluded;
+		view->move_anim_target_occluded = now_occluded;
 	}
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
 		if (!view->txn_in_round) {
@@ -197,7 +201,11 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		view->pending_dirty = !content_ready;
 		view->txn_configured = false;
 		view->txn_ready = false;
-		if (anim) {
+		if (view->txn_reveal_handoff) {
+			sweets_anim_move_forget(view);
+			wlr_scene_node_set_enabled(
+				&view->scene_tree->node, false);
+		} else if (anim) {
 			sweets_anim_move_begin(
 				view, old_x, old_y, old_w, old_h);
 		}
@@ -209,8 +217,6 @@ static void txn_apply(struct sweets_compositor *compositor) {
 			sweets_view_remove_saved_buffer(view);
 		}
 	}
-	// Hidden shared-slot members land at their targets, then reveal behind
-	// the visible member's moving edge instead of animating invisibly
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
 		if (!view->txn_in_round) {
 			continue;
@@ -219,6 +225,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 			sweets_anim_open_begin_layout_reveal(view);
 		}
 		sweets_anim_move_apply_target_mask(view);
+		view->txn_reveal_handoff = false;
 		view->txn_in_round = false;
 	}
 	struct sweets_view *tmp;
@@ -437,6 +444,7 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 	view->txn_ready = false;
 	view->txn_late_reveal = false;
 	view->txn_suppress_move_anim = false;
+	view->txn_reveal_handoff = false;
 	view->txn_next_dirty = false;
 	view->pending_dirty = false;
 	clear_departure(view);
@@ -465,6 +473,7 @@ void sweets_txn_destroy(struct sweets_compositor *compositor) {
 		view->txn_ready = false;
 		view->txn_late_reveal = false;
 		view->txn_suppress_move_anim = false;
+		view->txn_reveal_handoff = false;
 		view->txn_next_dirty = false;
 		view->pending_dirty = false;
 		clear_departure(view);

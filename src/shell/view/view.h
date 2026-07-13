@@ -146,7 +146,9 @@ struct sweets_view {
 	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
 	bool txn_late_reveal; // timeout holds snapshot until target commit
 	bool txn_suppress_move_anim; // interactive resize owns live position
-	uint32_t txn_serial;	     // serial of the staged configure
+	bool txn_reveal_handoff; // was an occluded hold, now uncovering into a
+				 // visible slot: reveal behind movers, no glide
+	uint32_t txn_serial;	 // serial of the staged configure
 	// Target queued while a round is in flight (continuous pointer resize)
 	bool txn_next_dirty;
 	int txn_next_x, txn_next_y, txn_next_w, txn_next_h;
