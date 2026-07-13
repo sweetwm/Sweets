@@ -82,7 +82,7 @@ jobs:
 
       - name: Upload manual build artifact
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sweets-release-preview
           path: dist/sweets-*-x86_64-linux.tar.gz
