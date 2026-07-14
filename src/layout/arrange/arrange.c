@@ -3,6 +3,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
+#include "anim/layout_morph.h"
 #include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
@@ -215,7 +216,9 @@ void sweets_layout_set_kind(
 		return;
 	}
 	sweets_ws_slide_prepare_mutation(ws->output);
+	enum sweets_layout_kind from = ws->layout;
 	ws->layout = kind;
+	sweets_layout_morph_prepare(ws, from, kind);
 	sweets_layout_arrange(compositor);
 	sweets_ipc_emit_layout(compositor, ws);
 }
@@ -312,6 +315,7 @@ void sweets_layout_arrange_workspace(struct sweets_compositor *compositor,
 		sweets_layout_get_arrange(workspace->layout)(&ctx);
 		sweets_slot_list_finish(&slots);
 	}
+	sweets_layout_morph_prepare_staged(workspace);
 
 	sweets_layout_apply_occlusion(workspace);
 	sweets_tabbar_update(workspace);

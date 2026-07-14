@@ -33,6 +33,21 @@ bool sweets_view_save_buffer(struct sweets_view *view) {
 	return true;
 }
 
+bool sweets_view_save_hidden_buffer(struct sweets_view *view) {
+	if (view == NULL || view->surface_tree == NULL) {
+		return false;
+	}
+	bool was_enabled = view->surface_tree->node.enabled;
+	if (!was_enabled) {
+		wlr_scene_node_set_enabled(&view->surface_tree->node, true);
+	}
+	bool saved = sweets_view_save_buffer(view);
+	if (!saved && !was_enabled) {
+		wlr_scene_node_set_enabled(&view->surface_tree->node, false);
+	}
+	return saved;
+}
+
 void sweets_view_clip_saved_buffer(
 	struct sweets_view *view, int width, int height) {
 	sweets_view_clip_saved_buffer_box(

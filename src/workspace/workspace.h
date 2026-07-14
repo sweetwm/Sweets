@@ -32,6 +32,7 @@ struct sweets_workspace {
 	enum sweets_layout_kind layout;
 	enum sweets_master_position master_position;
 	bool relayout_pending;
+	bool layout_morph_reverse_pending;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
 	struct wlr_scene_tree *group_bars_tree; // group tab strips, lazy

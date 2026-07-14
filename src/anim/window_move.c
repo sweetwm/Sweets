@@ -6,6 +6,7 @@
 #include <wlr/util/box.h>
 
 #include "anim/bezier.h"
+#include "anim/layout_morph.h"
 #include "anim/window_move_mask.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -21,7 +22,14 @@
 
 static bool should_move_anim(struct sweets_view *view) {
 	if (view == NULL || view->workspace == NULL ||
-		view->scene_tree == NULL || !view->scene_tree->node.enabled) {
+		view->scene_tree == NULL) {
+		return false;
+	}
+	bool reverse_reveal =
+		(view->move_anim_partition_reverse &&
+			sweets_view_has_saved_buffer(view)) ||
+		(view->move_anim_partition_underlay && !view->pending_dirty);
+	if (!view->scene_tree->node.enabled && !reverse_reveal) {
 		return false;
 	}
 	const struct sweets_config *config = view->compositor->config;
@@ -104,6 +112,7 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 static void settle(struct sweets_view *view) {
 	view->move_anim_active = false;
 	view->move_anim_target_occluded = false;
+	sweets_layout_morph_forget_view(view);
 	wlr_scene_node_set_position(
 		&view->scene_tree->node, view->move_to_x, view->move_to_y);
 	sweets_border_set_content(view, view->move_to_w, view->move_to_h);
@@ -154,7 +163,10 @@ void sweets_anim_move_begin(
 	bool shrink = fw >= tw && fh >= th;
 	bool grow = fw <= tw && fh <= th;
 	view->move_uses_saved_buffer =
-		size_changed && (shrink || view->move_anim_target_occluded) &&
+		size_changed &&
+		(!view->move_anim_partition_fill ||
+			view->move_anim_partition_reverse) &&
+		(shrink || view->move_anim_target_occluded) &&
 		sweets_view_has_saved_buffer(view);
 	if (!view->move_uses_saved_buffer) {
 		sweets_view_remove_saved_buffer(view);
@@ -173,6 +185,10 @@ void sweets_anim_move_begin(
 	view->move_from_w = fw;
 	view->move_from_h = fh;
 	view->move_anim_active = true;
+	if (view->move_anim_partition_reverse ||
+		view->move_anim_partition_underlay) {
+		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+	}
 	sweets_timer_start(&view->move_anim_start);
 	apply_box(view, fx, fy, fw, fh);
 	if (view->workspace->output != NULL) {
@@ -215,6 +231,13 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 				lerp_i(view->move_from_h, view->move_to_h, e));
 		}
 		any = true;
+	}
+	wl_list_for_each (view, &workspace->views, link) {
+		struct wlr_box box;
+		if (view->move_anim_active &&
+			sweets_layout_morph_fill_box(view, &box)) {
+			apply_box(view, box.x, box.y, box.width, box.height);
+		}
 	}
 	bool visible_active = false;
 	wl_list_for_each (view, &workspace->views, link) {
@@ -268,10 +291,52 @@ void sweets_anim_move_forget(struct sweets_view *view) {
 		return;
 	}
 	view->move_anim_target_occluded = false;
+	sweets_layout_morph_forget_view(view);
 	if (!view->move_anim_active) {
 		return;
 	}
 	view->move_anim_active = false;
 	view->move_uses_saved_buffer = false;
 	clip_live_surface(view, view->tile_w, view->tile_h);
+}
+
+static void reveal_layout_underlay_at_target(struct sweets_view *view) {
+	if (view == NULL || view->scene_tree == NULL) {
+		return;
+	}
+	sweets_layout_morph_forget_view(view);
+	if (!view->txn_late_reveal) {
+		sweets_view_remove_saved_buffer(view);
+	}
+	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+	if (view->surface_tree != NULL && !sweets_view_has_saved_buffer(view)) {
+		wlr_scene_node_set_enabled(&view->surface_tree->node, true);
+	}
+	sweets_border_set_content(view, view->tile_w, view->tile_h);
+	if (!sweets_view_has_saved_buffer(view)) {
+		clip_live_surface(view, view->tile_w, view->tile_h);
+	}
+	sweets_trace_reveal("layout underlay reveal");
+}
+
+void sweets_anim_move_begin_layout_underlay(struct sweets_view *view) {
+	if (view == NULL || view->scene_tree == NULL ||
+		!view->move_anim_partition_underlay) {
+		return;
+	}
+	view->move_to_x = view->scene_tree->node.x;
+	view->move_to_y = view->scene_tree->node.y;
+	view->move_to_w = view->tile_w;
+	view->move_to_h = view->tile_h;
+	struct wlr_box box;
+	if (view->txn_late_reveal ||
+		!sweets_layout_morph_fill_box(view, &box)) {
+		reveal_layout_underlay_at_target(view);
+		return;
+	}
+	if (view->move_anim_active) {
+		view->move_anim_active = false;
+		view->move_anim_target_occluded = false;
+	}
+	sweets_anim_move_begin(view, box.x, box.y, box.width, box.height);
 }

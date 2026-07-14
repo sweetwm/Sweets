@@ -8,6 +8,9 @@ struct sweets_view;
 
 bool sweets_view_save_buffer(struct sweets_view *view);
 
+// Capture a live subtree hidden by an already-disabled view root
+bool sweets_view_save_hidden_buffer(struct sweets_view *view);
+
 void sweets_view_clip_saved_buffer(
 	struct sweets_view *view, int width, int height);
 

@@ -179,7 +179,9 @@ static void txn_apply(struct sweets_compositor *compositor) {
 				view->move_anim_target_occluded;
 		bool now_occluded = anim && view->scene_tree->node.enabled &&
 				    sweets_layout_view_target_occluded(view);
-		view->txn_reveal_handoff = was_hold && !now_occluded;
+		view->txn_reveal_handoff = was_hold && !now_occluded &&
+					   !view->move_anim_partition_reverse &&
+					   !view->move_anim_partition_underlay;
 		view->move_anim_target_occluded = now_occluded;
 	}
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
@@ -205,7 +207,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 			sweets_anim_move_forget(view);
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
-		} else if (anim) {
+		} else if (anim && !view->move_anim_partition_underlay) {
 			sweets_anim_move_begin(
 				view, old_x, old_y, old_w, old_h);
 		}
@@ -220,6 +222,9 @@ static void txn_apply(struct sweets_compositor *compositor) {
 	wl_list_for_each (view, &compositor->txn_views, txn_link) {
 		if (!view->txn_in_round) {
 			continue;
+		}
+		if (view->move_anim_partition_underlay) {
+			sweets_anim_move_begin_layout_underlay(view);
 		}
 		if (!view->scene_tree->node.enabled) {
 			sweets_anim_open_begin_layout_reveal(view);
@@ -326,6 +331,11 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 		// Never freeze a partial first-open mask into the next layout
 		if (view->revealed && view->open_anim_active) {
 			sweets_anim_open_forget(view);
+		}
+		if ((view->move_anim_partition_reverse ||
+			    view->move_anim_partition_underlay) &&
+			!sweets_view_has_saved_buffer(view)) {
+			sweets_view_save_hidden_buffer(view);
 		}
 		if (!needs_resize(view)) {
 			// Position-only: hold the move until apply, no client

@@ -117,6 +117,7 @@ executable(
     files(
         'src/action/action.c',
         'src/anim/bezier.c',
+        'src/anim/layout_morph.c',
         'src/anim/output_mask.c',
         'src/anim/reveal_geometry.c',
         'src/anim/window_move.c',
@@ -561,6 +562,17 @@ test_window_move = executable(
     dependencies: [wlroots, wayland_server, cc.find_library('m')],
 )
 test('window_move_commit', test_window_move)
+
+test_layout_morph = executable(
+    'test_layout_morph',
+    files(
+        'src/anim/layout_morph.c',
+        'tests/layout_morph_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_morph', test_layout_morph)
 
 test_close_focus = executable(
     'test_close_focus',

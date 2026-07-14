@@ -23,4 +23,6 @@ double sweets_anim_move_progress(struct sweets_view *view);
 
 void sweets_anim_move_forget(struct sweets_view *view);
 
+void sweets_anim_move_begin_layout_underlay(struct sweets_view *view);
+
 #endif
