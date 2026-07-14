@@ -9,6 +9,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "anim/layout_cover.h"
 #include "anim/output_mask.h"
 #include "anim/window_move.h"
 #include "anim/window_open.h"
@@ -305,6 +306,9 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_output *output =
 		wl_container_of(listener, output, destroy);
 	struct sweets_compositor *compositor = output->compositor;
+	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+		sweets_layout_cover_finish(&output->workspaces[i]);
+	}
 
 	if (!compositor->shutting_down) {
 		sweets_resize_grab_abort(compositor);

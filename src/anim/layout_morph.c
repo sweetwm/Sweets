@@ -2,6 +2,7 @@
 
 #include <wlr/types/wlr_scene.h>
 
+#include "anim/layout_cover.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/arrange/internal.h"
@@ -35,6 +36,7 @@ void sweets_layout_morph_forget_view(struct sweets_view *view) {
 	view->move_anim_partition_horizontal = false;
 	view->move_anim_partition_reverse = false;
 	view->move_anim_partition_underlay = false;
+	view->move_anim_stationary_underlay = false;
 }
 
 static void clear_workspace(struct sweets_workspace *workspace) {
@@ -66,8 +68,13 @@ void sweets_layout_morph_prepare(struct sweets_workspace *workspace,
 	if (workspace == NULL) {
 		return;
 	}
+	sweets_layout_cover_finish(workspace);
 	clear_workspace(workspace);
 	workspace->layout_morph_reverse_pending = false;
+	workspace->layout_cover_sync_pending = false;
+	if (sweets_layout_cover_prepare(workspace, from, to)) {
+		return;
+	}
 	if (from == SWEETS_LAYOUT_MONOCLE && to == SWEETS_LAYOUT_TILE) {
 		workspace->layout_morph_reverse_pending = true;
 		return;
@@ -149,6 +156,9 @@ void sweets_layout_morph_prepare_staged(struct sweets_workspace *workspace) {
 	}
 	workspace->layout_morph_reverse_pending = false;
 	if (workspace->output == NULL) {
+		return;
+	}
+	if (sweets_layout_cover_prepare_staged(workspace)) {
 		return;
 	}
 

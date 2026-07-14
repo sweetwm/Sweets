@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "anim/layout_cover.h"
 #include "anim/window_move.h"
 #include "anim/window_move_mask.h"
 #include "anim/window_open.h"
@@ -215,7 +216,8 @@ static void txn_apply(struct sweets_compositor *compositor) {
 			view->txn_late_reveal = true;
 			sweets_view_clip_saved_buffer(
 				view, view->pending_w, view->pending_h);
-		} else if (!view->move_anim_active) {
+		} else if (!view->move_anim_active &&
+			   !view->move_anim_stationary_underlay) {
 			sweets_view_remove_saved_buffer(view);
 		}
 	}
@@ -253,6 +255,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 	compositor->txn_active = false;
 
 	for (int i = 0; i < workspace_count; i++) {
+		sweets_layout_cover_capture_staged(workspaces[i]);
 		sweets_layout_apply_occlusion(workspaces[i]);
 		sweets_tabbar_settle(workspaces[i]);
 		sweets_close_snapshots_maybe_finish(compositor, workspaces[i]);
@@ -408,8 +411,7 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 		if (reached_target(view)) {
 			view->txn_late_reveal = false;
 			view->pending_dirty = false;
-			sweets_view_remove_saved_buffer(view);
-			sweets_layout_apply_occlusion(view->workspace);
+			sweets_anim_move_finish_late_reveal(view);
 			sweets_trace_reveal(
 				"txn late reveal view=%p", (void *)view);
 		} else {

@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "anim/layout_cover.h"
 #include "anim/layout_morph.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -12,6 +13,33 @@
 static bool workspace_visible;
 static bool target_monocle;
 static struct sweets_view *target_winner;
+
+int sweets_border_width(struct sweets_view *view) {
+	(void)view;
+	return 2;
+}
+
+struct wlr_scene_tree *sweets_scene_snapshot(
+	struct wlr_scene_node *node, struct wlr_scene_tree *parent) {
+	(void)node;
+	(void)parent;
+	return NULL;
+}
+
+void sweets_scene_snapshot_set_clip(
+	struct wlr_scene_tree *snapshot, const struct wlr_box *clip) {
+	(void)snapshot;
+	(void)clip;
+}
+
+struct wlr_box sweets_reveal_blocker_with_gap(struct wlr_box blocker, int gap) {
+	return (struct wlr_box){
+		.x = blocker.x - gap,
+		.y = blocker.y - gap,
+		.width = blocker.width + 2 * gap,
+		.height = blocker.height + 2 * gap,
+	};
+}
 
 bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
 	(void)workspace;
@@ -52,6 +80,7 @@ static void append_view(struct sweets_workspace *workspace,
 
 static void remove_views(struct wlr_scene *scene, struct sweets_view *master,
 	struct sweets_view *winner, struct sweets_view *sibling) {
+	sweets_layout_cover_finish(master->workspace);
 	target_winner = NULL;
 	target_monocle = false;
 	wl_list_remove(&master->link);

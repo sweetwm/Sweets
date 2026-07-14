@@ -3,6 +3,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 
+#include "anim/layout_cover.h"
 #include "anim/layout_morph.h"
 #include "anim/window_open.h"
 #include "anim/workspace_slide.h"
@@ -77,6 +78,9 @@ void sweets_layout_stage_geometry(
 
 void sweets_arrange_apply_geometry(struct sweets_compositor *compositor,
 	struct sweets_view *view, struct wlr_box geo) {
+	if (sweets_layout_cover_holds_geometry(view)) {
+		return;
+	}
 
 	int border = sweets_border_width(view);
 	int min = 2 * border + 1;

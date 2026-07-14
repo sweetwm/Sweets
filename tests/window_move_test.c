@@ -64,6 +64,35 @@ void sweets_view_remove_saved_buffer(struct sweets_view *view) {
 	has_saved_buffer = false;
 }
 
+bool sweets_view_save_hidden_buffer(struct sweets_view *view) {
+	(void)view;
+	has_saved_buffer = true;
+	return true;
+}
+
+bool sweets_layout_cover_take_hidden_sync(struct sweets_workspace *workspace) {
+	(void)workspace;
+	return false;
+}
+
+void sweets_layout_cover_capture_staged(struct sweets_workspace *workspace) {
+	(void)workspace;
+}
+
+void sweets_layout_cover_update(
+	struct sweets_workspace *workspace, struct sweets_view *winner) {
+	(void)workspace;
+	(void)winner;
+}
+
+void sweets_layout_cover_finish(struct sweets_workspace *workspace) {
+	(void)workspace;
+}
+
+void sweets_layout_arrange(struct sweets_compositor *compositor) {
+	(void)compositor;
+}
+
 void sweets_layout_apply_occlusion(struct sweets_workspace *workspace) {
 	(void)workspace;
 }
@@ -98,6 +127,7 @@ void sweets_layout_morph_forget_view(struct sweets_view *view) {
 	view->move_anim_partition_horizontal = false;
 	view->move_anim_partition_reverse = false;
 	view->move_anim_partition_underlay = false;
+	view->move_anim_stationary_underlay = false;
 }
 
 bool sweets_layout_morph_fill_box(
@@ -369,6 +399,38 @@ static void test_underlay_begins_from_moving_contact_edge(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_stationary_underlay_keeps_final_snapshot(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_compositor compositor = {0};
+	struct sweets_workspace workspace = {0};
+	struct sweets_view view = {
+		.compositor = &compositor,
+		.workspace = &workspace,
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.tile_w = 400,
+		.tile_h = 300,
+		.move_anim_partition_underlay = true,
+		.move_anim_stationary_underlay = true,
+	};
+	assert(view.scene_tree != NULL);
+	wlr_scene_node_set_enabled(&view.scene_tree->node, false);
+	has_saved_buffer = true;
+
+	sweets_anim_move_begin_layout_underlay(&view);
+
+	assert(view.scene_tree->node.enabled);
+	assert(!view.move_anim_active);
+	assert(has_saved_buffer);
+	assert(border_w == 400 && border_h == 300);
+	sweets_anim_move_finish_late_reveal(&view);
+	assert(has_saved_buffer);
+	view.move_anim_stationary_underlay = false;
+	sweets_anim_move_finish_late_reveal(&view);
+	assert(!has_saved_buffer);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 int main(void) {
 	test_commit_restores_transient_box();
 	test_inactive_move_keeps_logical_box();
@@ -377,5 +439,6 @@ int main(void) {
 	test_reversed_hold_settles_new_target();
 	test_hidden_reverse_partition_uses_snapshot();
 	test_underlay_begins_from_moving_contact_edge();
+	test_stationary_underlay_keeps_final_snapshot();
 	return 0;
 }

@@ -6,12 +6,14 @@
 #include <wlr/util/box.h>
 
 #include "anim/bezier.h"
+#include "anim/layout_cover.h"
 #include "anim/layout_morph.h"
 #include "anim/window_move_mask.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
+#include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
 #include "output/output.h"
 #include "scene/border.h"
@@ -87,6 +89,26 @@ static void clip_live_surface(struct sweets_view *view, int w, int h) {
 	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
 }
 
+static void finish_stationary_underlays(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->move_anim_active) {
+			return;
+		}
+	}
+	wl_list_for_each (view, &workspace->views, link) {
+		if (!view->move_anim_stationary_underlay ||
+			!view->move_anim_partition_underlay) {
+			continue;
+		}
+		sweets_view_remove_saved_buffer(view);
+		sweets_layout_morph_forget_view(view);
+	}
+}
+
 // Move the frame and reveal natural-size content through a transient clip
 static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	if (w < 1) {
@@ -106,6 +128,7 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	view->move_cur_y = y;
 	view->move_cur_w = w;
 	view->move_cur_h = h;
+	sweets_layout_cover_update(view->workspace, view);
 }
 
 // Land the committed target: natural buffer, real slot clip, occlusion re-run
@@ -121,8 +144,15 @@ static void settle(struct sweets_view *view) {
 	}
 	view->move_uses_saved_buffer = false;
 	clip_live_surface(view, view->move_to_w, view->move_to_h);
+	sweets_layout_cover_update(view->workspace, view);
 
+	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
 	sweets_layout_apply_occlusion(view->workspace);
+	sweets_layout_cover_finish(view->workspace);
+	if (sync_cover) {
+		sweets_layout_arrange(view->compositor);
+	}
+	finish_stationary_underlays(view->workspace);
 	sweets_close_snapshots_maybe_finish(view->compositor, view->workspace);
 	sweets_trace_reveal("move settle");
 }
@@ -319,9 +349,47 @@ static void reveal_layout_underlay_at_target(struct sweets_view *view) {
 	sweets_trace_reveal("layout underlay reveal");
 }
 
+static void refresh_stationary_buffer(struct sweets_view *view) {
+	if (!view->txn_late_reveal) {
+		sweets_view_remove_saved_buffer(view);
+		sweets_view_save_hidden_buffer(view);
+	}
+	if (sweets_view_has_saved_buffer(view)) {
+		sweets_view_clip_saved_buffer(view, view->tile_w, view->tile_h);
+	}
+}
+
+static void reveal_stationary_underlay(struct sweets_view *view) {
+	refresh_stationary_buffer(view);
+	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
+	sweets_border_set_content(view, view->tile_w, view->tile_h);
+	if (!sweets_view_has_saved_buffer(view)) {
+		clip_live_surface(view, view->tile_w, view->tile_h);
+	}
+	sweets_trace_reveal("layout stationary underlay reveal");
+}
+
+void sweets_anim_move_finish_late_reveal(struct sweets_view *view) {
+	if (view->move_anim_stationary_underlay) {
+		refresh_stationary_buffer(view);
+		sweets_layout_cover_capture_staged(view->workspace);
+	} else {
+		sweets_view_remove_saved_buffer(view);
+	}
+	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
+	sweets_layout_apply_occlusion(view->workspace);
+	if (sync_cover) {
+		sweets_layout_arrange(view->compositor);
+	}
+}
+
 void sweets_anim_move_begin_layout_underlay(struct sweets_view *view) {
 	if (view == NULL || view->scene_tree == NULL ||
 		!view->move_anim_partition_underlay) {
+		return;
+	}
+	if (view->move_anim_stationary_underlay) {
+		reveal_stationary_underlay(view);
 		return;
 	}
 	view->move_to_x = view->scene_tree->node.x;

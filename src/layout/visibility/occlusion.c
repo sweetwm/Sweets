@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "anim/layout_cover.h"
 #include "input/seat/grab.h"
 #include "layout/arrange/internal.h"
 #include "layout/group/group.h"
@@ -107,7 +108,8 @@ bool sweets_layout_view_target_occluded(struct sweets_view *view) {
 }
 
 bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
-	if (workspace->relayout_pending) {
+	if (workspace->relayout_pending ||
+		workspace->layout_cover_sync_pending) {
 		return true;
 	}
 	struct sweets_view *view;
@@ -192,7 +194,8 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 			!view->revealed) {
 			continue;
 		}
-		if (view->txn_member || view->move_anim_active) {
+		if (view->txn_member || view->move_anim_active ||
+			sweets_layout_cover_owns_view(view)) {
 			continue;
 		}
 		if (sweets_grab_view_moving(compositor, view)) {

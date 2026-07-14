@@ -1,0 +1,236 @@
+#include <assert.h>
+#include <stdbool.h>
+#include <wlr/types/wlr_scene.h>
+
+#include "anim/layout_cover.h"
+#include "compositor/compositor.h"
+#include "config/config.h"
+#include "output/output.h"
+#include "shell/view/view.h"
+#include "workspace/workspace.h"
+
+static bool workspace_visible;
+static bool target_monocle;
+static struct sweets_view *target_winner;
+
+int sweets_border_width(struct sweets_view *view) {
+	(void)view;
+	return 2;
+}
+
+struct wlr_scene_tree *sweets_scene_snapshot(
+	struct wlr_scene_node *node, struct wlr_scene_tree *parent) {
+	(void)node;
+	(void)parent;
+	return NULL;
+}
+
+void sweets_scene_snapshot_set_clip(
+	struct wlr_scene_tree *snapshot, const struct wlr_box *clip) {
+	(void)snapshot;
+	(void)clip;
+}
+
+struct wlr_box sweets_reveal_blocker_with_gap(struct wlr_box blocker, int gap) {
+	return (struct wlr_box){
+		.x = blocker.x - gap,
+		.y = blocker.y - gap,
+		.width = blocker.width + 2 * gap,
+		.height = blocker.height + 2 * gap,
+	};
+}
+
+bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
+	(void)workspace;
+	return workspace_visible;
+}
+
+bool sweets_arrange_view_skips_tiling(
+	struct sweets_compositor *compositor, struct sweets_view *view) {
+	(void)compositor;
+	return view->floating || view->minimized;
+}
+
+bool sweets_layout_view_target_occluded(struct sweets_view *view) {
+	return target_monocle && view != target_winner;
+}
+
+static void append_view(struct sweets_workspace *workspace,
+	struct sweets_view *view, struct wlr_scene *scene, int x, int y,
+	uint32_t focus_stamp) {
+	*view = (struct sweets_view){
+		.workspace = workspace,
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.tile_w = 400,
+		.tile_h = 300,
+		.revealed = true,
+		.focus_stamp = focus_stamp,
+	};
+	assert(view->scene_tree != NULL);
+	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
+	wl_list_insert(workspace->views.prev, &view->link);
+}
+
+static void remove_views(
+	struct wlr_scene *scene, struct sweets_view *views, size_t count) {
+	if (count > 0) {
+		sweets_layout_cover_finish(views[0].workspace);
+	}
+	for (size_t i = 0; i < count; i++) {
+		wl_list_remove(&views[i].link);
+	}
+	wlr_scene_node_destroy(&scene->tree.node);
+	target_winner = NULL;
+	target_monocle = false;
+}
+
+static void setup(struct sweets_config *config,
+	struct sweets_compositor *compositor, struct sweets_output *output,
+	struct sweets_workspace *workspace, struct wlr_scene **scene,
+	struct sweets_view *views, size_t count) {
+	*config = (struct sweets_config){
+		.anim_enabled = true,
+		.anim_window_move_enabled = true,
+		.anim_window_move_ms = 250,
+	};
+	*compositor = (struct sweets_compositor){.config = config};
+	*output = (struct sweets_output){.compositor = compositor};
+	*workspace = (struct sweets_workspace){.output = output};
+	wl_list_init(&workspace->views);
+	*scene = wlr_scene_create();
+	assert(*scene != NULL);
+	for (size_t i = 0; i < count; i++) {
+		append_view(workspace, &views[i], *scene, (int)i * 400,
+			(int)(i % 2) * 300, (uint32_t)(i + 1));
+	}
+	workspace_visible = true;
+}
+
+static void test_grid_to_monocle_holds_losers(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 4);
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	target_monocle = true;
+	target_winner = &views[2];
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
+	for (size_t i = 0; i < 4; i++) {
+		assert(views[i].move_anim_stationary_underlay == (i != 2));
+		assert(!views[i].move_anim_partition_underlay);
+		assert(sweets_layout_cover_holds_geometry(&views[i]) ==
+			(i != 2));
+	}
+	views[2].move_anim_active = true;
+	assert(!sweets_layout_cover_take_hidden_sync(&workspace));
+	views[2].move_anim_active = false;
+	assert(sweets_layout_cover_take_hidden_sync(&workspace));
+	assert(!workspace.layout_cover_sync_pending);
+	for (size_t i = 0; i < 4; i++) {
+		assert(!views[i].move_anim_stationary_underlay);
+	}
+	remove_views(scene, views, 4);
+}
+
+static void test_monocle_to_grid_reveals_final_slots(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 4);
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	target_winner = &views[1];
+	for (size_t i = 0; i < 4; i++) {
+		wlr_scene_node_set_enabled(&views[i].scene_tree->node, i == 1);
+	}
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_MONOCLE, SWEETS_LAYOUT_GRID));
+	assert(workspace.layout_morph_reverse_pending);
+	workspace.layout = SWEETS_LAYOUT_GRID;
+	assert(sweets_layout_cover_prepare_staged(&workspace));
+	for (size_t i = 0; i < 4; i++) {
+		assert(views[i].move_anim_stationary_underlay == (i != 1));
+		assert(views[i].move_anim_partition_underlay == (i != 1));
+	}
+	remove_views(scene, views, 4);
+}
+
+static void test_disabled_animation_keeps_immediate_path(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[2];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 2);
+	config.anim_enabled = false;
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	target_monocle = true;
+	target_winner = &views[0];
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
+	assert(!views[0].move_anim_stationary_underlay);
+	assert(!views[1].move_anim_stationary_underlay);
+	remove_views(scene, views, 2);
+}
+
+static void test_single_grid_view_needs_no_hidden_sync(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view view;
+	setup(&config, &compositor, &output, &workspace, &scene, &view, 1);
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	target_monocle = true;
+	target_winner = &view;
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
+	assert(!workspace.layout_cover_sync_pending);
+	assert(!view.move_anim_stationary_underlay);
+	remove_views(scene, &view, 1);
+}
+
+static void test_cover_regions_exclude_winner(void) {
+	struct wlr_box regions[SWEETS_LAYOUT_COVER_REGIONS];
+	sweets_layout_cover_regions((struct wlr_box){0, 0, 100, 100},
+		(struct wlr_box){25, 20, 50, 60}, regions);
+	assert(regions[0].x == 0 && regions[0].y == 0 &&
+		regions[0].width == 100 && regions[0].height == 20);
+	assert(regions[1].x == 0 && regions[1].y == 80 &&
+		regions[1].width == 100 && regions[1].height == 20);
+	assert(regions[2].x == 0 && regions[2].y == 20 &&
+		regions[2].width == 25 && regions[2].height == 60);
+	assert(regions[3].x == 75 && regions[3].y == 20 &&
+		regions[3].width == 25 && regions[3].height == 60);
+	int area = 0;
+	for (int i = 0; i < SWEETS_LAYOUT_COVER_REGIONS; i++) {
+		area += regions[i].width * regions[i].height;
+	}
+	assert(area == 100 * 100 - 50 * 60);
+
+	sweets_layout_cover_regions((struct wlr_box){0, 0, 100, 100},
+		(struct wlr_box){200, 200, 10, 10}, regions);
+	assert(regions[0].x == 0 && regions[0].y == 0 &&
+		regions[0].width == 100 && regions[0].height == 100);
+}
+
+int main(void) {
+	test_grid_to_monocle_holds_losers();
+	test_monocle_to_grid_reveals_final_slots();
+	test_disabled_animation_keeps_immediate_path();
+	test_single_grid_view_needs_no_hidden_sync();
+	test_cover_regions_exclude_winner();
+	return 0;
+}

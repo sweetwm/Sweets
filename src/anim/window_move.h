@@ -15,6 +15,8 @@ bool sweets_anim_move_tick(struct sweets_output *output);
 
 void sweets_anim_move_finish_workspace(struct sweets_workspace *workspace);
 
+void sweets_anim_move_finish_late_reveal(struct sweets_view *view);
+
 void sweets_anim_move_reapply(struct sweets_view *view);
 
 struct wlr_box sweets_anim_move_visual_box(struct sweets_view *view);
