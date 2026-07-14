@@ -227,6 +227,8 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	if (sweets_anim_open_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
+	sweets_layout_transition_poll(
+		output->compositor, sweets_output_active_workspace(output));
 
 	struct timespec now;
 	sweets_anim_output_mask_begin(output);

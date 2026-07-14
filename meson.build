@@ -201,6 +201,8 @@ executable(
         'src/layout/resize/keyboard.c',
         'src/layout/resize/resize.c',
         'src/layout/resize/tile.c',
+        'src/layout/switch.c',
+        'src/layout/transition.c',
         'src/layout/group/group.c',
         'src/layout/group/tabs.c',
         'src/layout/tiles/centered_master.c',
@@ -573,6 +575,17 @@ test_layout_morph = executable(
     dependencies: [wlroots, wayland_server],
 )
 test('layout_morph', test_layout_morph)
+
+test_layout_transition = executable(
+    'test_layout_transition',
+    files(
+        'src/layout/transition.c',
+        'tests/layout_transition_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wayland_server, wlroots],
+)
+test('layout_transition', test_layout_transition)
 
 test_close_focus = executable(
     'test_close_focus',

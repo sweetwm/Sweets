@@ -199,48 +199,9 @@ sweets_layout_arrange_fn sweets_layout_get_arrange(
 	return sweets_layout_tile_arrange;
 }
 
-static struct sweets_workspace *active_layout_target(
-	struct sweets_compositor *compositor) {
-	struct sweets_view *focused = sweets_view_focused(compositor);
-	if (focused != NULL && sweets_special_workspace_contains(focused)) {
-		return focused->workspace;
-	}
-	struct sweets_output *output = sweets_output_current(compositor);
-	return output != NULL ? sweets_output_active_workspace(output) : NULL;
-}
-
-void sweets_layout_set_kind(
-	struct sweets_compositor *compositor, enum sweets_layout_kind kind) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
-	if (ws == NULL || ws->layout == kind) {
-		return;
-	}
-	sweets_ws_slide_prepare_mutation(ws->output);
-	enum sweets_layout_kind from = ws->layout;
-	ws->layout = kind;
-	sweets_layout_morph_prepare(ws, from, kind);
-	sweets_layout_arrange(compositor);
-	sweets_ipc_emit_layout(compositor, ws);
-}
-
-void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
-	if (ws == NULL) {
-		return;
-	}
-	const struct sweets_config *config = compositor->config;
-	const enum sweets_layout_kind *list = config->layout_cycle;
-	size_t len = config->layout_cycle_len;
-	if (list == NULL || len == 0) {
-		len = sweets_layout_kinds_all(&list);
-	}
-	sweets_layout_set_kind(compositor,
-		sweets_layout_kind_cycle_in(list, len, ws->layout, dir));
-}
-
 void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 	enum sweets_master_position position) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
+	struct sweets_workspace *ws = sweets_layout_active_target(compositor);
 	if (ws == NULL || ws->master_position == position) {
 		return;
 	}
@@ -253,7 +214,7 @@ void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 }
 
 void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
+	struct sweets_workspace *ws = sweets_layout_active_target(compositor);
 	if (ws == NULL) {
 		return;
 	}
@@ -266,7 +227,7 @@ void sweets_layout_cycle_master_position(struct sweets_compositor *compositor) {
 }
 
 void sweets_layout_grid_balance(struct sweets_compositor *compositor) {
-	struct sweets_workspace *ws = active_layout_target(compositor);
+	struct sweets_workspace *ws = sweets_layout_active_target(compositor);
 	if (ws == NULL || ws->layout != SWEETS_LAYOUT_GRID) {
 		return;
 	}
