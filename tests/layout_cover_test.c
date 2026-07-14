@@ -164,6 +164,51 @@ static void test_monocle_to_grid_reveals_final_slots(void) {
 	remove_views(scene, views, 4);
 }
 
+static void test_deck_to_monocle_holds_visible_partner(size_t winner_index) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 4);
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	target_monocle = true;
+	target_winner = &views[winner_index];
+	for (size_t i = 2; i < 4; i++) {
+		wlr_scene_node_set_enabled(&views[i].scene_tree->node, false);
+	}
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_DECK, SWEETS_LAYOUT_MONOCLE));
+	assert(workspace.layout_cover_sync_pending);
+	for (size_t i = 0; i < 4; i++) {
+		bool partner = i < 2 && i != winner_index;
+		assert(views[i].move_anim_stationary_underlay == partner);
+	}
+	remove_views(scene, views, 4);
+}
+
+static void test_monocle_to_deck_keeps_existing_transition(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[3];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 3);
+	workspace.layout = SWEETS_LAYOUT_DECK;
+	target_winner = &views[1];
+	wlr_scene_node_set_enabled(&views[0].scene_tree->node, false);
+	wlr_scene_node_set_enabled(&views[2].scene_tree->node, false);
+
+	assert(!sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_MONOCLE, SWEETS_LAYOUT_DECK));
+	assert(!workspace.layout_morph_reverse_pending);
+	assert(!sweets_layout_cover_prepare_staged(&workspace));
+	remove_views(scene, views, 3);
+}
+
 static void test_master_layout_stack_to_monocle_holds_losers(
 	enum sweets_layout_kind layout) {
 	struct sweets_config config;
@@ -279,23 +324,30 @@ static void test_monocle_to_master_layout_master_keeps_standard_transition(
 }
 
 static void test_disabled_animation_keeps_immediate_path(void) {
-	struct sweets_config config;
-	struct sweets_compositor compositor;
-	struct sweets_output output;
-	struct sweets_workspace workspace;
-	struct wlr_scene *scene;
-	struct sweets_view views[2];
-	setup(&config, &compositor, &output, &workspace, &scene, views, 2);
-	config.anim_enabled = false;
-	workspace.layout = SWEETS_LAYOUT_MONOCLE;
-	target_monocle = true;
-	target_winner = &views[0];
+	const enum sweets_layout_kind layouts[] = {
+		SWEETS_LAYOUT_GRID,
+		SWEETS_LAYOUT_DECK,
+	};
+	for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++) {
+		struct sweets_config config;
+		struct sweets_compositor compositor;
+		struct sweets_output output;
+		struct sweets_workspace workspace;
+		struct wlr_scene *scene;
+		struct sweets_view views[2];
+		setup(&config, &compositor, &output, &workspace, &scene, views,
+			2);
+		config.anim_enabled = false;
+		workspace.layout = SWEETS_LAYOUT_MONOCLE;
+		target_monocle = true;
+		target_winner = &views[0];
 
-	assert(sweets_layout_cover_prepare(
-		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
-	assert(!views[0].move_anim_stationary_underlay);
-	assert(!views[1].move_anim_stationary_underlay);
-	remove_views(scene, views, 2);
+		assert(sweets_layout_cover_prepare(
+			&workspace, layouts[i], SWEETS_LAYOUT_MONOCLE));
+		assert(!views[0].move_anim_stationary_underlay);
+		assert(!views[1].move_anim_stationary_underlay);
+		remove_views(scene, views, 2);
+	}
 }
 
 static void test_disabled_master_layout_stack_keeps_immediate_path(
@@ -381,6 +433,9 @@ int main(void) {
 	};
 	test_grid_to_monocle_holds_losers();
 	test_monocle_to_grid_reveals_final_slots();
+	test_deck_to_monocle_holds_visible_partner(0);
+	test_deck_to_monocle_holds_visible_partner(1);
+	test_monocle_to_deck_keeps_existing_transition();
 	test_disabled_animation_keeps_immediate_path();
 	for (size_t i = 0;
 		i < sizeof(master_layouts) / sizeof(master_layouts[0]); i++) {

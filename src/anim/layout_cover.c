@@ -199,10 +199,15 @@ static struct sweets_view *leaving_winner(struct sweets_compositor *compositor,
 	return winner;
 }
 
-static bool cover_layout(enum sweets_layout_kind layout) {
+static bool bidirectional_cover_layout(enum sweets_layout_kind layout) {
 	return layout == SWEETS_LAYOUT_GRID ||
 	       layout == SWEETS_LAYOUT_CENTERED_MASTER ||
 	       layout == SWEETS_LAYOUT_DWINDLE;
+}
+
+static bool entry_cover_layout(enum sweets_layout_kind layout) {
+	return bidirectional_cover_layout(layout) ||
+	       layout == SWEETS_LAYOUT_DECK;
 }
 
 static bool master_layout(enum sweets_layout_kind layout) {
@@ -225,8 +230,9 @@ static bool non_master_winner(struct sweets_compositor *compositor,
 
 bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 	enum sweets_layout_kind from, enum sweets_layout_kind to) {
-	bool entering = cover_layout(from) && to == SWEETS_LAYOUT_MONOCLE;
-	bool leaving = from == SWEETS_LAYOUT_MONOCLE && cover_layout(to);
+	bool entering = entry_cover_layout(from) && to == SWEETS_LAYOUT_MONOCLE;
+	bool leaving =
+		from == SWEETS_LAYOUT_MONOCLE && bidirectional_cover_layout(to);
 	if (workspace == NULL || (!entering && !leaving)) {
 		return false;
 	}
@@ -303,7 +309,8 @@ bool sweets_layout_cover_take_hidden_sync(struct sweets_workspace *workspace) {
 }
 
 bool sweets_layout_cover_prepare_staged(struct sweets_workspace *workspace) {
-	if (workspace == NULL || !cover_layout(workspace->layout)) {
+	if (workspace == NULL ||
+		!bidirectional_cover_layout(workspace->layout)) {
 		return false;
 	}
 	if (!cover_enabled(workspace)) {
