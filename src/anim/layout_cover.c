@@ -201,10 +201,16 @@ static struct sweets_view *leaving_winner(struct sweets_compositor *compositor,
 
 static bool cover_layout(enum sweets_layout_kind layout) {
 	return layout == SWEETS_LAYOUT_GRID ||
-	       layout == SWEETS_LAYOUT_CENTERED_MASTER;
+	       layout == SWEETS_LAYOUT_CENTERED_MASTER ||
+	       layout == SWEETS_LAYOUT_DWINDLE;
 }
 
-static bool centered_stack_winner(struct sweets_compositor *compositor,
+static bool master_layout(enum sweets_layout_kind layout) {
+	return layout == SWEETS_LAYOUT_CENTERED_MASTER ||
+	       layout == SWEETS_LAYOUT_DWINDLE;
+}
+
+static bool non_master_winner(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace, struct sweets_view *winner) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
@@ -229,14 +235,14 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 		workspace->output != NULL ? workspace->output->compositor
 					  : NULL;
 	struct sweets_view *winner = NULL;
-	if (layout == SWEETS_LAYOUT_CENTERED_MASTER) {
+	if (master_layout(layout)) {
 		if (compositor == NULL) {
 			return false;
 		}
 		winner = entering ? entering_winner(compositor, workspace)
 				  : leaving_winner(compositor, workspace);
 		if (winner == NULL ||
-			!centered_stack_winner(compositor, workspace, winner)) {
+			!non_master_winner(compositor, workspace, winner)) {
 			return false;
 		}
 	}
@@ -309,8 +315,8 @@ bool sweets_layout_cover_prepare_staged(struct sweets_workspace *workspace) {
 	if (winner == NULL) {
 		return true;
 	}
-	if (workspace->layout == SWEETS_LAYOUT_CENTERED_MASTER &&
-		!centered_stack_winner(compositor, workspace, winner)) {
+	if (master_layout(workspace->layout) &&
+		!non_master_winner(compositor, workspace, winner)) {
 		return false;
 	}
 	wlr_scene_node_raise_to_top(&winner->scene_tree->node);
