@@ -18,6 +18,7 @@ struct sweets_layout_cover {
 	struct wlr_scene_tree *regions[SWEETS_LAYOUT_COVER_REGIONS];
 	struct sweets_view *winner;
 	struct wlr_box bounds;
+	enum sweets_layout_kind layout;
 	bool reverse;
 	bool captured;
 };
@@ -129,7 +130,8 @@ static bool capture_regions(struct sweets_workspace *workspace) {
 }
 
 static bool create_cover(struct sweets_workspace *workspace,
-	struct sweets_view *winner, bool reverse) {
+	struct sweets_view *winner, enum sweets_layout_kind layout,
+	bool reverse) {
 	sweets_layout_cover_finish(workspace);
 	struct sweets_layout_cover *cover = calloc(1, sizeof(*cover));
 	if (cover == NULL) {
@@ -137,6 +139,7 @@ static bool create_cover(struct sweets_workspace *workspace,
 	}
 	cover->winner = winner;
 	cover->bounds = workspace->output->usable_area;
+	cover->layout = layout;
 	cover->reverse = reverse;
 	workspace->layout_cover = cover;
 	return true;
@@ -196,14 +199,46 @@ static struct sweets_view *leaving_winner(struct sweets_compositor *compositor,
 	return winner;
 }
 
+static bool cover_layout(enum sweets_layout_kind layout) {
+	return layout == SWEETS_LAYOUT_GRID ||
+	       layout == SWEETS_LAYOUT_CENTERED_MASTER;
+}
+
+static bool centered_stack_winner(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace, struct sweets_view *winner) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (sweets_arrange_view_skips_tiling(compositor, view)) {
+			continue;
+		}
+		return winner != view &&
+		       (view->group == NULL || winner->group != view->group);
+	}
+	return false;
+}
+
 bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 	enum sweets_layout_kind from, enum sweets_layout_kind to) {
-	bool entering =
-		from == SWEETS_LAYOUT_GRID && to == SWEETS_LAYOUT_MONOCLE;
-	bool leaving =
-		from == SWEETS_LAYOUT_MONOCLE && to == SWEETS_LAYOUT_GRID;
+	bool entering = cover_layout(from) && to == SWEETS_LAYOUT_MONOCLE;
+	bool leaving = from == SWEETS_LAYOUT_MONOCLE && cover_layout(to);
 	if (workspace == NULL || (!entering && !leaving)) {
 		return false;
+	}
+	enum sweets_layout_kind layout = entering ? from : to;
+	struct sweets_compositor *compositor =
+		workspace->output != NULL ? workspace->output->compositor
+					  : NULL;
+	struct sweets_view *winner = NULL;
+	if (layout == SWEETS_LAYOUT_CENTERED_MASTER) {
+		if (compositor == NULL) {
+			return false;
+		}
+		winner = entering ? entering_winner(compositor, workspace)
+				  : leaving_winner(compositor, workspace);
+		if (winner == NULL ||
+			!centered_stack_winner(compositor, workspace, winner)) {
+			return false;
+		}
 	}
 	if (leaving) {
 		workspace->layout_morph_reverse_pending = true;
@@ -213,8 +248,8 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 		return true;
 	}
 
-	struct sweets_compositor *compositor = workspace->output->compositor;
-	struct sweets_view *winner = entering_winner(compositor, workspace);
+	winner = winner != NULL ? winner
+				: entering_winner(compositor, workspace);
 	if (winner == NULL) {
 		return true;
 	}
@@ -230,7 +265,7 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 		}
 	}
 	workspace->layout_cover_sync_pending = held;
-	if (held && create_cover(workspace, winner, false) &&
+	if (held && create_cover(workspace, winner, layout, false) &&
 		!capture_regions(workspace)) {
 		sweets_layout_cover_finish(workspace);
 	}
@@ -262,7 +297,7 @@ bool sweets_layout_cover_take_hidden_sync(struct sweets_workspace *workspace) {
 }
 
 bool sweets_layout_cover_prepare_staged(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->layout != SWEETS_LAYOUT_GRID) {
+	if (workspace == NULL || !cover_layout(workspace->layout)) {
 		return false;
 	}
 	if (!cover_enabled(workspace)) {
@@ -273,6 +308,10 @@ bool sweets_layout_cover_prepare_staged(struct sweets_workspace *workspace) {
 	struct sweets_view *winner = leaving_winner(compositor, workspace);
 	if (winner == NULL) {
 		return true;
+	}
+	if (workspace->layout == SWEETS_LAYOUT_CENTERED_MASTER &&
+		!centered_stack_winner(compositor, workspace, winner)) {
+		return false;
 	}
 	wlr_scene_node_raise_to_top(&winner->scene_tree->node);
 
@@ -289,7 +328,7 @@ bool sweets_layout_cover_prepare_staged(struct sweets_workspace *workspace) {
 		held = true;
 	}
 	if (held) {
-		create_cover(workspace, winner, true);
+		create_cover(workspace, winner, workspace->layout, true);
 	}
 	return true;
 }
@@ -339,7 +378,7 @@ void sweets_layout_cover_finish(struct sweets_workspace *workspace) {
 	}
 	struct sweets_layout_cover *cover = workspace->layout_cover;
 	workspace->layout_cover = NULL;
-	if (cover->reverse && workspace->layout == SWEETS_LAYOUT_GRID &&
+	if (cover->reverse && workspace->layout == cover->layout &&
 		cover->captured) {
 		set_members_enabled(workspace, true);
 	}
