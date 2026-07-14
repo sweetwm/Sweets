@@ -15,6 +15,7 @@
 #include "input/seat/grab.h"
 #include "layout/layout.h"
 #include "layout/visibility/occlusion.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "scene/tabbar.h"
 #include "shell/view/close.h"
@@ -270,6 +271,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		}
 		if (!output_seen) {
 			sweets_ws_slide_reapply(workspaces[i]->output);
+			sweets_output_schedule_frame(workspaces[i]->output);
 		}
 	}
 	sweets_trace_reveal("txn apply workspaces=%d", workspace_count);

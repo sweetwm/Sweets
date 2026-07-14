@@ -5,11 +5,18 @@
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
+static struct sweets_view *target_occluded;
+
+bool sweets_layout_view_target_occluded(struct sweets_view *view) {
+	return view == target_occluded;
+}
+
 static void workspace_init(
 	struct sweets_workspace *workspace, enum sweets_layout_kind layout) {
 	*workspace = (struct sweets_workspace){.layout = layout};
 	wl_list_init(&workspace->views);
 	sweets_layout_transition_init(workspace);
+	target_occluded = NULL;
 }
 
 static void test_immediate_request_applies(void) {
@@ -62,6 +69,32 @@ static void test_busy_transition_cannot_dispatch(void) {
 	view.move_anim_active = false;
 	assert(sweets_layout_transition_take_settled(&workspace, &next));
 	assert(next == SWEETS_LAYOUT_MONOCLE);
+
+	wl_list_remove(&view.link);
+}
+
+static void test_hidden_monocle_sync_does_not_block_reversal(void) {
+	struct sweets_workspace workspace;
+	workspace_init(&workspace, SWEETS_LAYOUT_GRID);
+	struct sweets_view view = {
+		.pending_dirty = true,
+		.txn_late_reveal = true,
+	};
+	wl_list_init(&view.link);
+	wl_list_insert(&workspace.views, &view.link);
+
+	assert(sweets_layout_transition_request(&workspace,
+		       SWEETS_LAYOUT_MONOCLE,
+		       true) == SWEETS_LAYOUT_TRANSITION_APPLY);
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	assert(sweets_layout_transition_request(&workspace, SWEETS_LAYOUT_GRID,
+		       true) == SWEETS_LAYOUT_TRANSITION_DEFER);
+
+	enum sweets_layout_kind next;
+	assert(!sweets_layout_transition_take_settled(&workspace, &next));
+	target_occluded = &view;
+	assert(sweets_layout_transition_take_settled(&workspace, &next));
+	assert(next == SWEETS_LAYOUT_GRID);
 
 	wl_list_remove(&view.link);
 }
@@ -138,6 +171,7 @@ int main(void) {
 	test_immediate_request_applies();
 	test_reversal_is_latest_pending();
 	test_busy_transition_cannot_dispatch();
+	test_hidden_monocle_sync_does_not_block_reversal();
 	test_latest_request_replaces_pending();
 	test_current_target_cancels_pending();
 	test_disabled_coordination_preserves_immediate_changes();

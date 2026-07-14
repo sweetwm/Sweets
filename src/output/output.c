@@ -477,6 +477,13 @@ struct sweets_output *sweets_output_from_wlr(
 	return NULL;
 }
 
+void sweets_output_schedule_frame(struct sweets_output *output) {
+	if (output == NULL || output->wlr_output == NULL) {
+		return;
+	}
+	wlr_output_schedule_frame(output->wlr_output);
+}
+
 bool sweets_output_set_enabled(struct sweets_compositor *compositor,
 	struct sweets_output *output, bool enabled) {
 	struct sweets_monitor_config *monitor = sweets_config_monitor_mut(

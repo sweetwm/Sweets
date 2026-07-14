@@ -2,6 +2,7 @@
 
 #include <wayland-server-core.h>
 
+#include "layout/visibility/occlusion.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -15,8 +16,13 @@ void sweets_layout_transition_init(struct sweets_workspace *workspace) {
 static bool transition_busy(struct sweets_workspace *workspace) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->txn_member || view->txn_late_reveal ||
-			view->pending_dirty || view->move_anim_active ||
+		bool hidden_monocle_sync =
+			workspace->layout == SWEETS_LAYOUT_MONOCLE &&
+			sweets_layout_view_target_occluded(view);
+		if (view->txn_member ||
+			((view->txn_late_reveal || view->pending_dirty) &&
+				!hidden_monocle_sync) ||
+			view->move_anim_active ||
 			(view->open_anim_active &&
 				view->open_anim_layout_reveal)) {
 			return true;

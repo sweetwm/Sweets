@@ -57,4 +57,6 @@ struct sweets_output *sweets_output_from_wlr(
 bool sweets_output_set_enabled(struct sweets_compositor *compositor,
 	struct sweets_output *output, bool enabled);
 
+void sweets_output_schedule_frame(struct sweets_output *output);
+
 #endif
