@@ -210,12 +210,15 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 	bool entering = entry_cover_layout(from) && to == SWEETS_LAYOUT_MONOCLE;
 	bool leaving =
 		from == SWEETS_LAYOUT_MONOCLE && bidirectional_cover_layout(to);
-	bool grid_to_deck =
-		from == SWEETS_LAYOUT_GRID && to == SWEETS_LAYOUT_DECK;
-	bool deck_to_grid =
-		from == SWEETS_LAYOUT_DECK && to == SWEETS_LAYOUT_GRID;
-	leaving = leaving || deck_to_grid;
-	if (workspace == NULL || (!entering && !leaving && !grid_to_deck)) {
+	bool partitioned_to_deck =
+		to == SWEETS_LAYOUT_DECK &&
+		(from == SWEETS_LAYOUT_GRID || from == SWEETS_LAYOUT_DWINDLE);
+	bool deck_to_partitioned =
+		from == SWEETS_LAYOUT_DECK &&
+		(to == SWEETS_LAYOUT_GRID || to == SWEETS_LAYOUT_DWINDLE);
+	leaving = leaving || deck_to_partitioned;
+	if (workspace == NULL ||
+		(!entering && !leaving && !partitioned_to_deck)) {
 		return false;
 	}
 	enum sweets_layout_kind layout = entering ? from : to;
@@ -223,7 +226,7 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 		workspace->output != NULL ? workspace->output->compositor
 					  : NULL;
 	struct sweets_view *winner = NULL;
-	if (master_layout(layout)) {
+	if (master_layout(layout) && !deck_to_partitioned) {
 		if (compositor == NULL) {
 			return false;
 		}
@@ -238,7 +241,7 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 	}
 	if (leaving) {
 		workspace->layout_morph_reverse_pending = true;
-		if (deck_to_grid && cover_enabled(workspace)) {
+		if (deck_to_partitioned && cover_enabled(workspace)) {
 			struct sweets_view
 				*survivors[SWEETS_LAYOUT_COVER_SURVIVORS] = {0};
 			if (sweets_layout_cover_visible_survivors(
@@ -254,20 +257,20 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 		return true;
 	}
 	struct sweets_view *survivors[SWEETS_LAYOUT_COVER_SURVIVORS] = {0};
-	if (grid_to_deck &&
+	if (partitioned_to_deck &&
 		sweets_layout_cover_target_survivors(compositor, workspace,
 			survivors) != SWEETS_LAYOUT_COVER_SURVIVORS) {
 		return false;
 	}
 
-	winner = winner != NULL ? winner
-		 : grid_to_deck ? survivors[0]
-				: sweets_layout_cover_entering_winner(
-					  compositor, workspace);
+	winner = winner != NULL	       ? winner
+		 : partitioned_to_deck ? survivors[0]
+				       : sweets_layout_cover_entering_winner(
+						 compositor, workspace);
 	if (winner == NULL) {
 		return true;
 	}
-	if (!grid_to_deck) {
+	if (!partitioned_to_deck) {
 		wlr_scene_node_raise_to_top(&winner->scene_tree->node);
 	}
 
@@ -275,7 +278,7 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		bool live = view == winner ||
-			    (grid_to_deck && view == survivors[1]);
+			    (partitioned_to_deck && view == survivors[1]);
 		if (!live &&
 			sweets_layout_cover_entry_candidate(compositor, view) &&
 			sweets_layout_view_target_occluded(view)) {

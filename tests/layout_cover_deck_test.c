@@ -12,6 +12,7 @@
 static bool workspace_visible;
 static struct sweets_view *source_survivors[2];
 static bool snapshot_included_survivor;
+static bool target_deck;
 
 int sweets_border_width(struct sweets_view *view) {
 	(void)view;
@@ -55,14 +56,14 @@ bool sweets_arrange_view_skips_tiling(
 }
 
 bool sweets_layout_view_target_occluded(struct sweets_view *view) {
-	(void)view;
-	return false;
+	return target_deck && view != source_survivors[0] &&
+	       view != source_survivors[1];
 }
 
 static void setup(struct sweets_config *config,
 	struct sweets_compositor *compositor, struct sweets_output *output,
 	struct sweets_workspace *workspace, struct wlr_scene **scene,
-	struct sweets_view views[6]) {
+	struct sweets_view views[6], bool focus_master, bool deck_source) {
 	*config = (struct sweets_config){
 		.anim_enabled = true,
 		.anim_window_move_enabled = true,
@@ -95,13 +96,18 @@ static void setup(struct sweets_config *config,
 		assert(views[i].scene_tree != NULL);
 		wlr_scene_node_set_position(&views[i].scene_tree->node,
 			(int)(i % 3) * 400, (int)(i / 3) * 400);
-		wlr_scene_node_set_enabled(
-			&views[i].scene_tree->node, i == 0 || i == 4);
+		wlr_scene_node_set_enabled(&views[i].scene_tree->node,
+			!deck_source || i == 0 || i == 4);
 		wl_list_insert(workspace->views.prev, &views[i].link);
+	}
+	views[4].focus_stamp = 50;
+	if (focus_master) {
+		views[0].focus_stamp = 100;
 	}
 	source_survivors[0] = &views[0];
 	source_survivors[1] = &views[4];
 	snapshot_included_survivor = false;
+	target_deck = false;
 	workspace_visible = true;
 }
 
@@ -113,19 +119,23 @@ static void cleanup(struct wlr_scene *scene, struct sweets_view views[6]) {
 	wlr_scene_node_destroy(&scene->tree.node);
 	source_survivors[0] = NULL;
 	source_survivors[1] = NULL;
+	target_deck = false;
 }
 
-static void test_deck_to_grid_freezes_hidden_target_cells(void) {
+static void test_deck_to_partitioned_freezes_hidden_target_cells(
+	enum sweets_layout_kind target, bool focus_master) {
 	struct sweets_config config;
 	struct sweets_compositor compositor;
 	struct sweets_output output;
 	struct sweets_workspace workspace;
 	struct wlr_scene *scene;
 	struct sweets_view views[6];
-	setup(&config, &compositor, &output, &workspace, &scene, views);
+	setup(&config, &compositor, &output, &workspace, &scene, views,
+		focus_master, true);
+	workspace.layout = target;
 
 	assert(sweets_layout_cover_prepare(
-		&workspace, SWEETS_LAYOUT_DECK, SWEETS_LAYOUT_GRID));
+		&workspace, SWEETS_LAYOUT_DECK, target));
 	assert(workspace.layout_morph_reverse_pending);
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	for (size_t i = 0; i < 6; i++) {
@@ -152,28 +162,109 @@ static void test_deck_to_grid_freezes_hidden_target_cells(void) {
 	cleanup(scene, views);
 }
 
-static void test_disabled_deck_to_grid_uses_immediate_path(void) {
+static void test_dwindle_to_deck_freezes_losing_branches(bool focus_master) {
 	struct sweets_config config;
 	struct sweets_compositor compositor;
 	struct sweets_output output;
 	struct sweets_workspace workspace;
 	struct wlr_scene *scene;
 	struct sweets_view views[6];
-	setup(&config, &compositor, &output, &workspace, &scene, views);
-	config.anim_enabled = false;
+	setup(&config, &compositor, &output, &workspace, &scene, views,
+		focus_master, false);
+	workspace.layout = SWEETS_LAYOUT_DECK;
+	target_deck = true;
 
 	assert(sweets_layout_cover_prepare(
-		&workspace, SWEETS_LAYOUT_DECK, SWEETS_LAYOUT_GRID));
-	assert(sweets_layout_cover_prepare_staged(&workspace));
+		&workspace, SWEETS_LAYOUT_DWINDLE, SWEETS_LAYOUT_DECK));
+	assert(workspace.layout_cover_sync_pending);
+	assert(!snapshot_included_survivor);
+	for (size_t i = 0; i < 6; i++) {
+		bool underlay = i != 0 && i != 4;
+		assert(views[i].move_anim_stationary_underlay == underlay);
+		assert(sweets_layout_cover_holds_geometry(&views[i]) ==
+			underlay);
+	}
+
+	views[0].move_anim_active = true;
+	views[4].move_anim_active = true;
+	assert(!sweets_layout_cover_take_hidden_sync(&workspace));
+	assert(sweets_layout_cover_owns_view(&views[2]));
+
+	views[0].move_anim_active = false;
+	sweets_layout_cover_maybe_finish(&workspace);
+	assert(sweets_layout_cover_owns_view(&views[2]));
+	views[4].move_anim_active = false;
+	assert(sweets_layout_cover_take_hidden_sync(&workspace));
+	sweets_layout_cover_maybe_finish(&workspace);
 	for (size_t i = 0; i < 6; i++) {
 		assert(!views[i].move_anim_stationary_underlay);
-		assert(!views[i].move_anim_partition_underlay);
+		assert(views[i].scene_tree->node.enabled == (i == 0 || i == 4));
+	}
+	cleanup(scene, views);
+}
+
+static void test_disabled_deck_to_partitioned_uses_immediate_path(void) {
+	const enum sweets_layout_kind targets[] = {
+		SWEETS_LAYOUT_GRID,
+		SWEETS_LAYOUT_DWINDLE,
+	};
+	for (size_t target = 0; target < sizeof(targets) / sizeof(targets[0]);
+		target++) {
+		struct sweets_config config;
+		struct sweets_compositor compositor;
+		struct sweets_output output;
+		struct sweets_workspace workspace;
+		struct wlr_scene *scene;
+		struct sweets_view views[6];
+		setup(&config, &compositor, &output, &workspace, &scene, views,
+			false, true);
+		config.anim_enabled = false;
+		workspace.layout = targets[target];
+
+		assert(sweets_layout_cover_prepare(
+			&workspace, SWEETS_LAYOUT_DECK, targets[target]));
+		assert(sweets_layout_cover_prepare_staged(&workspace));
+		for (size_t i = 0; i < 6; i++) {
+			assert(!views[i].move_anim_stationary_underlay);
+			assert(!views[i].move_anim_partition_underlay);
+		}
+		cleanup(scene, views);
+	}
+}
+
+static void test_disabled_dwindle_to_deck_uses_immediate_path(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[6];
+	setup(&config, &compositor, &output, &workspace, &scene, views, false,
+		false);
+	config.anim_enabled = false;
+	workspace.layout = SWEETS_LAYOUT_DECK;
+	target_deck = true;
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_DWINDLE, SWEETS_LAYOUT_DECK));
+	assert(workspace.layout_cover == NULL);
+	assert(!workspace.layout_cover_sync_pending);
+	for (size_t i = 0; i < 6; i++) {
+		assert(!views[i].move_anim_stationary_underlay);
 	}
 	cleanup(scene, views);
 }
 
 int main(void) {
-	test_deck_to_grid_freezes_hidden_target_cells();
-	test_disabled_deck_to_grid_uses_immediate_path();
+	test_deck_to_partitioned_freezes_hidden_target_cells(
+		SWEETS_LAYOUT_GRID, false);
+	test_deck_to_partitioned_freezes_hidden_target_cells(
+		SWEETS_LAYOUT_DWINDLE, false);
+	test_deck_to_partitioned_freezes_hidden_target_cells(
+		SWEETS_LAYOUT_DWINDLE, true);
+	test_dwindle_to_deck_freezes_losing_branches(false);
+	test_dwindle_to_deck_freezes_losing_branches(true);
+	test_disabled_deck_to_partitioned_uses_immediate_path();
+	test_disabled_dwindle_to_deck_uses_immediate_path();
 	return 0;
 }
