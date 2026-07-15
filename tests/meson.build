@@ -46,6 +46,15 @@ test_list = executable(
 )
 test('list_swap', test_list)
 
+test_late_reveal = executable(
+    'test_late_reveal',
+    files(
+        'shell/late_reveal_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('late_reveal', test_late_reveal)
+
 test_config = executable(
     'test_config',
     files(

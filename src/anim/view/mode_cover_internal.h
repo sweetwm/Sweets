@@ -2,6 +2,7 @@
 #define SWEETS_ANIM_VIEW_MODE_COVER_INTERNAL_H
 
 #include <stdbool.h>
+#include <time.h>
 #include <wlr/util/box.h>
 
 struct sweets_cover_snapshot;
@@ -28,6 +29,7 @@ struct sweets_mode_cover {
 	struct mode_cover_layer layers[MODE_COVER_LAYER_COUNT];
 	struct wlr_box start_box;
 	struct wlr_box bounds;
+	struct timespec started_at;
 	bool restore_members;
 	bool include_floating;
 	bool capture_pending;

@@ -125,6 +125,7 @@ struct sweets_view {
 	bool mode_cover_member; // frozen below an entering maximized view
 	bool mode_cover_snapshot_member; // included in the frozen frame
 	struct timespec move_anim_start;
+	double move_anim_duration_ms;
 	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
 	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box
 	int move_cur_x, move_cur_y, move_cur_w, move_cur_h; // last applied box
@@ -183,6 +184,9 @@ struct sweets_view {
 	struct wl_listener foreign_set_title;
 	struct wl_listener foreign_set_app_id;
 	struct wl_listener ext_foreign_destroy;
+	// Bounds a timed-out snapshot hold so input always returns to live
+	// content
+	struct wl_event_source *txn_late_reveal_timer;
 	struct wl_event_source *close_snapshot_timer;
 };
 

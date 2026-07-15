@@ -7,6 +7,7 @@
 #include "anim/view/mode_cover_internal.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "layout/transition.h"
 #include "output/output.h"
@@ -100,6 +101,7 @@ static bool prepare(
 	cover->survivor = view;
 	cover->start_box = start_box;
 	cover->bounds = cover_bounds(view, include_floating);
+	sweets_timer_start(&cover->started_at);
 	cover->restore_members = restore_members;
 	cover->include_floating = include_floating;
 	cover->capture_pending = restore_members;
@@ -195,6 +197,17 @@ bool sweets_mode_cover_start_box(
 		return false;
 	}
 	*box = view->workspace->mode_cover->start_box;
+	return true;
+}
+
+bool sweets_mode_cover_move_started_at(
+	const struct sweets_view *view, struct timespec *started_at) {
+	if (view == NULL || started_at == NULL || view->workspace == NULL ||
+		view->workspace->mode_cover == NULL ||
+		view->workspace->mode_cover->survivor != view) {
+		return false;
+	}
+	*started_at = view->workspace->mode_cover->started_at;
 	return true;
 }
 

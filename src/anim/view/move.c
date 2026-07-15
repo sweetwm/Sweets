@@ -51,7 +51,7 @@ double sweets_anim_move_progress(struct sweets_view *view) {
 	if (view == NULL || !view->move_anim_active) {
 		return 1.0;
 	}
-	double duration = view->compositor->config->anim_window_move_ms;
+	double duration = view->move_anim_duration_ms;
 	double t = duration > 0.0
 			   ? sweets_timer_elapsed_ms(&view->move_anim_start) /
 				     duration
@@ -217,34 +217,47 @@ void sweets_anim_move_begin(
 	view->move_from_y = fy;
 	view->move_from_w = fw;
 	view->move_from_h = fh;
+	double duration = view->compositor->config->anim_window_move_ms;
+	struct timespec mode_started_at;
+	if (sweets_mode_cover_move_started_at(view, &mode_started_at)) {
+		duration -= sweets_timer_elapsed_ms(&mode_started_at);
+		if (duration < 0.0) {
+			duration = 0.0;
+		}
+	}
+	view->move_anim_duration_ms = duration;
 	view->move_anim_active = true;
 	if (view->move_anim_partition_reverse ||
 		view->move_anim_partition_underlay) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	}
 	sweets_timer_start(&view->move_anim_start);
+	if (duration <= 0.0 && !view->move_anim_target_occluded) {
+		settle(view);
+		return;
+	}
 	apply_box(view, fx, fy, fw, fh);
 	if (view->workspace->output != NULL) {
 		wlr_output_schedule_frame(view->workspace->output->wlr_output);
 	}
-	sweets_trace_reveal("move begin %dx%d@%d,%d -> %dx%d@%d,%d", fw, fh, fx,
-		fy, tw, th, tx, ty);
+	sweets_trace_reveal(
+		"move begin %dx%d@%d,%d -> %dx%d@%d,%d duration=%.1f", fw, fh,
+		fx, fy, tw, th, tx, ty, duration);
 }
 
 bool sweets_anim_move_tick(struct sweets_output *output) {
-	const struct sweets_config *config = output->compositor->config;
 	struct sweets_workspace *workspace =
 		sweets_output_active_workspace(output);
 	if (workspace == NULL) {
 		return false;
 	}
-	double duration = config->anim_window_move_ms;
 	bool any = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (!view->move_anim_active) {
 			continue;
 		}
+		double duration = view->move_anim_duration_ms;
 		double elapsed =
 			sweets_timer_elapsed_ms(&view->move_anim_start);
 		if ((duration <= 0.0 || elapsed >= duration) &&
@@ -285,6 +298,7 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 	if (!visible_active) {
 		struct sweets_view *tmp;
 		wl_list_for_each_safe (view, tmp, &workspace->views, link) {
+			double duration = view->move_anim_duration_ms;
 			if (view->move_anim_active &&
 				view->move_anim_target_occluded &&
 				(duration <= 0.0 ||

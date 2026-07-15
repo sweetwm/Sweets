@@ -170,6 +170,10 @@ static void test_maximize_captures_only_visible_tiled_members(void) {
 
 	assert(sweets_mode_cover_prepare_enter(&views[0], false));
 	assert(workspace.mode_cover != NULL);
+	struct timespec started_at = {0};
+	assert(sweets_mode_cover_move_started_at(&views[0], &started_at));
+	assert(started_at.tv_sec != 0 || started_at.tv_nsec != 0);
+	assert(!sweets_mode_cover_move_started_at(&views[1], &started_at));
 	assert(normal_snapshots == 1);
 	assert(floating_snapshots == 0);
 	assert(!normal_included_survivor);

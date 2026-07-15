@@ -2,6 +2,7 @@
 #define SWEETS_ANIM_VIEW_MODE_COVER_H
 
 #include <stdbool.h>
+#include <time.h>
 
 struct sweets_view;
 struct sweets_workspace;
@@ -22,6 +23,9 @@ void sweets_mode_cover_update(struct sweets_view *view);
 
 bool sweets_mode_cover_start_box(
 	const struct sweets_view *view, struct wlr_box *box);
+
+bool sweets_mode_cover_move_started_at(
+	const struct sweets_view *view, struct timespec *started_at);
 
 bool sweets_mode_cover_owns_view(const struct sweets_view *view);
 

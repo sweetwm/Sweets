@@ -98,13 +98,16 @@ static void trace_view(struct sweets_view *view, const char *event) {
 	const char *app_id = view->xdg_toplevel->app_id;
 	sweets_trace_reveal(
 		"view=%p +%.1fms %s app=%s commits=%u initial=%d mapped=%d "
-		"revealed=%d pending=%d geo=%dx%d pending_slot=%dx%d "
-		"frame_callbacks=%d",
+		"revealed=%d pending=%d serial=%u/%u geo=%d,%d %dx%d "
+		"surface=%dx%d pending_slot=%dx%d frame_callbacks=%d",
 		(void *)view, sweets_timer_elapsed_ms(&view->created_at), event,
 		app_id ? app_id : "(none)", view->commit_count,
 		xdg_surface->initial_commit, surface->mapped, view->revealed,
-		view->pending_dirty, geo.width, geo.height, view->pending_w,
-		view->pending_h, frame_callback_count(surface));
+		view->pending_dirty, xdg_surface->current.configure_serial,
+		view->txn_serial, geo.x, geo.y, geo.width, geo.height,
+		surface->current.width, surface->current.height,
+		view->pending_w, view->pending_h,
+		frame_callback_count(surface));
 }
 
 static void view_handle_map(struct wl_listener *listener, void *data) {

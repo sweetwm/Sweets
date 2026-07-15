@@ -10,6 +10,7 @@
 #include "scene/border.h"
 #include "shell/navigation/restore.h"
 #include "shell/view/saved_buffer.h"
+#include "shell/view/transaction_engine.h"
 #include "shell/xwayland/view.h"
 #include "shell/xwayland/view_internal.h"
 
@@ -42,6 +43,7 @@ void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl) {
 	wl_list_remove(&xwl->set_override_redirect.link);
 
 	xwl->xsurface->data = NULL;
+	sweets_txn_forget_view(view);
 	sweets_view_remove_saved_buffer(view);
 	wlr_scene_node_destroy(&view->scene_tree->node);
 	free(xwl);

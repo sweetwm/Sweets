@@ -1,7 +1,6 @@
 #include "shell/view/transaction_engine.h"
 
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
 #include "anim/layout/cover.h"
@@ -20,18 +19,15 @@
 #include "scene/border.h"
 #include "scene/tabbar.h"
 #include "shell/view/close.h"
+#include "shell/view/late_reveal.h"
 #include "shell/view/saved_buffer.h"
+#include "shell/view/transaction_target.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 #define SWEETS_TXN_TIMEOUT_MS 200
 #define SWEETS_TXN_FIRST_REVEAL_TIMEOUT_MS 1000
 #define SWEETS_TXN_MAX_WORKSPACES 16
-
-static bool needs_resize(struct sweets_view *view) {
-	return view->pending_w != view->tile_w ||
-	       view->pending_h != view->tile_h;
-}
 
 static bool view_occluded(struct sweets_view *view) {
 	return view->revealed && !view->scene_tree->node.enabled;
@@ -72,12 +68,6 @@ static bool settled_in_slot(struct sweets_view *view) {
 	       view->pending_h == view->tile_h;
 }
 
-static bool target_differs(
-	struct sweets_view *view, int x, int y, int w, int h) {
-	return x != view->pending_x || y != view->pending_y ||
-	       w != view->pending_w || h != view->pending_h;
-}
-
 static void clear_departure(struct sweets_view *view) {
 	if (view->depart_ws != NULL) {
 		view->depart_ws->relayout_pending = false;
@@ -86,6 +76,7 @@ static void clear_departure(struct sweets_view *view) {
 }
 
 static void join(struct sweets_view *view) {
+	sweets_txn_late_reveal_cancel(view);
 	view->txn_member = true;
 	view->txn_in_round = false;
 	view->txn_configured = false;
@@ -106,7 +97,8 @@ void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 			join(view);
 		}
 		view->txn_suppress_move_anim |= suppress_move_anim;
-		view->txn_next_dirty = target_differs(view, x, y, w, h);
+		view->txn_next_dirty =
+			sweets_txn_target_differs(view, x, y, w, h);
 		view->txn_next_x = x;
 		view->txn_next_y = y;
 		view->txn_next_w = w;
@@ -114,7 +106,7 @@ void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 		return;
 	}
 
-	bool changed = target_differs(view, x, y, w, h);
+	bool changed = sweets_txn_target_differs(view, x, y, w, h);
 	view->pending_x = x;
 	view->pending_y = y;
 	view->pending_w = w;
@@ -223,9 +215,13 @@ static void txn_apply(struct sweets_compositor *compositor) {
 				view, old_x, old_y, old_w, old_h);
 		}
 		if (!content_ready && sweets_view_has_saved_buffer(view)) {
-			view->txn_late_reveal = true;
-			sweets_view_clip_saved_buffer(
-				view, view->pending_w, view->pending_h);
+			if (sweets_txn_late_reveal_begin(view)) {
+				sweets_view_clip_saved_buffer(
+					view, view->pending_w, view->pending_h);
+			} else {
+				view->pending_dirty = false;
+				sweets_view_remove_saved_buffer(view);
+			}
 		} else if (!view->move_anim_active &&
 			   !view->move_anim_stationary_underlay) {
 			sweets_view_remove_saved_buffer(view);
@@ -328,6 +324,7 @@ static void supersede_close_for_first_reveals(
 static int handle_timeout(void *data) {
 	struct sweets_compositor *compositor = data;
 	wlr_log(WLR_DEBUG, "layout transaction timed out");
+	sweets_txn_log_waiting_targets(compositor, "transaction timeout");
 	txn_apply(compositor);
 	return 0;
 }
@@ -355,7 +352,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 			!sweets_view_has_saved_buffer(view)) {
 			sweets_view_save_hidden_buffer(view);
 		}
-		if (!needs_resize(view)) {
+		if (!sweets_txn_needs_resize(view)) {
 			// Position-only: hold the move until apply, no client
 			// wait
 			view->txn_ready = true;
@@ -407,28 +404,11 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 	}
 }
 
-static bool reached_target(struct sweets_view *view) {
-	if (view->xdg_toplevel != NULL) {
-		struct wlr_xdg_surface *surface = view->xdg_toplevel->base;
-		struct wlr_box geometry = surface->geometry;
-		return surface->current.configure_serial == view->txn_serial &&
-		       geometry.width >= view->pending_w &&
-		       geometry.height >= view->pending_h;
-	}
-	struct wlr_box geometry = sweets_view_geometry(view);
-	return geometry.width >= view->pending_w &&
-	       geometry.height >= view->pending_h;
-}
-
 bool sweets_txn_notify_ready(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
 	if (view->txn_late_reveal) {
-		if (reached_target(view)) {
-			view->txn_late_reveal = false;
-			view->pending_dirty = false;
-			sweets_anim_move_finish_late_reveal(view);
-			sweets_trace_reveal(
-				"txn late reveal view=%p", (void *)view);
+		if (sweets_txn_target_reached(view)) {
+			sweets_txn_late_reveal_finish(view);
 		} else {
 			sweets_view_send_frame_done(view);
 		}
@@ -438,7 +418,7 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 		return false;
 	}
 	if (view->txn_in_round && !view->txn_ready) {
-		if (reached_target(view)) {
+		if (sweets_txn_target_reached(view)) {
 			view->txn_ready = true;
 			view->pending_dirty = false;
 		} else {
@@ -455,9 +435,10 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 
 void sweets_txn_forget_view(struct sweets_view *view) {
 	if (!view->txn_member) {
+		bool was_late_reveal = view->txn_late_reveal;
 		view->pending_dirty = false;
-		if (view->txn_late_reveal) {
-			view->txn_late_reveal = false;
+		sweets_txn_late_reveal_forget(view);
+		if (was_late_reveal) {
 			sweets_view_remove_saved_buffer(view);
 		}
 		return;
@@ -469,7 +450,7 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 	view->txn_in_round = false;
 	view->txn_configured = false;
 	view->txn_ready = false;
-	view->txn_late_reveal = false;
+	sweets_txn_late_reveal_forget(view);
 	view->txn_suppress_move_anim = false;
 	view->txn_reveal_handoff = false;
 	view->txn_next_dirty = false;
