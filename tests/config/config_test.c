@@ -82,7 +82,8 @@ static void test_separate_config_sections(void) {
 		"sweets.animations({ enabled = false, workspace_switch = { "
 		"enabled = true, duration = 320, direction = 'vertical', "
 		"curve = '0.1,0.2,0.3,0.4' }, window_open = { "
-		"enabled = false, duration = 150, curve = '0.5,0.6,0.7,0.8' "
+		"enabled = false, type = 'zoom', initial_scale = 0.65, "
+		"duration = 150, curve = '0.5,0.6,0.7,0.8' "
 		"} })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6, default = 'monocle' })\n"
@@ -132,6 +133,8 @@ static void test_separate_config_sections(void) {
 	assert(close_enough((float)config->anim_workspace_curve.x2, 0.3f));
 	assert(close_enough((float)config->anim_workspace_curve.y2, 0.4f));
 	assert(!config->anim_window_open_enabled);
+	assert(config->anim_window_open_type == SWEETS_ANIM_WINDOW_OPEN_ZOOM);
+	assert(close_enough(config->anim_window_open_initial_scale, 0.65f));
 	assert(config->anim_window_open_ms == 150);
 	assert(close_enough((float)config->anim_window_open_curve.x1, 0.5f));
 	assert(close_enough((float)config->anim_window_open_curve.y2, 0.8f));
@@ -667,6 +670,8 @@ static void test_defaults(void) {
 	assert(config->drag_center_cursor);
 	assert(config->keyboard_numlock);
 	assert(config->anim_enabled);
+	assert(config->anim_window_open_type == SWEETS_ANIM_WINDOW_OPEN_FADE);
+	assert(close_enough(config->anim_window_open_initial_scale, 0.8f));
 	sweets_config_destroy(config);
 }
 

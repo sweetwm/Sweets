@@ -3,6 +3,7 @@
 #include <wlr/util/log.h>
 #include <wlr/xwayland.h>
 
+#include "anim/view/open.h"
 #include "compositor/compositor.h"
 #include "diagnostics/timing.h"
 #include "input/seat/grab.h"
@@ -15,6 +16,7 @@
 void sweets_xwayland_view_destroy(struct sweets_xwayland_view *xwl) {
 	struct sweets_view *view = &xwl->base;
 
+	sweets_anim_open_forget(view);
 	sweets_resize_grab_abort(view->compositor);
 	sweets_grab_cancel_view(view->compositor->seat, view);
 	sweets_view_slot_forget(view->compositor, view);

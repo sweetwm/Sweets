@@ -102,11 +102,24 @@ int main(void) {
 	assert(load_source("sweets.animations({ window_open = "
 			   "{ direction = 'auto' } })\n") == NULL);
 	assert(load_source("sweets.animations({ window_open = "
+			   "{ type = 'popin' } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ type = 1 } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ initial_scale = 0.09 } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ initial_scale = 1.01 } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
+			   "{ initial_scale = 'small' } })\n") == NULL);
+	assert(load_source("sweets.animations({ window_open = "
 			   "{ curve = '1,2,3' } })\n") == NULL);
 	struct sweets_config *open =
 		load_source("sweets.animations({ window_open = "
-			    "{ enabled = false, duration = 0 } })\n");
+			    "{ enabled = false, type = 'zoom', "
+			    "initial_scale = 0.1, duration = 0 } })\n");
 	assert(open != NULL);
+	assert(open->anim_window_open_type == SWEETS_ANIM_WINDOW_OPEN_ZOOM);
+	assert(open->anim_window_open_initial_scale == 0.1f);
 	sweets_config_destroy(open);
 	assert(load_source("sweets.special({ dim = 'nope' })\n") == NULL);
 	assert(load_source("sweets.special({ opacity = 0.5 })\n") == NULL);

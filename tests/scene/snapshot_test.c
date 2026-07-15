@@ -137,6 +137,58 @@ static void test_buffer_clip_preserves_pixels(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_box_scales_and_clips_buffer(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct test_buffer *buffer = test_buffer_create(100, 80);
+	struct wlr_scene_buffer *source =
+		wlr_scene_buffer_create(&scene->tree, &buffer->base);
+	assert(source != NULL);
+	wlr_scene_node_set_position(&source->node, 10, 20);
+
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_buffer *copy = snapshot_buffer(snapshot);
+	struct wlr_box source_box = {10, 20, 100, 80};
+	struct wlr_box destination = {20, 30, 50, 40};
+	struct wlr_box clip = {30, 35, 20, 10};
+	sweets_scene_snapshot_set_box(
+		snapshot, &source_box, &destination, &clip);
+
+	assert(copy->node.x == 30 && copy->node.y == 35);
+	assert(copy->dst_width == 20 && copy->dst_height == 10);
+	assert(copy->src_box.x == 20.0 && copy->src_box.y == 10.0);
+	assert(copy->src_box.width == 40.0 && copy->src_box.height == 20.0);
+	assert(!pixman_region32_not_empty(&copy->opaque_region));
+
+	wlr_buffer_drop(&buffer->base);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_box_scales_rect_from_center(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	struct wlr_scene_rect *source =
+		wlr_scene_rect_create(&scene->tree, 100, 80, color);
+	assert(source != NULL);
+	wlr_scene_node_set_position(&source->node, 10, 20);
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_rect *copy = snapshot_rect(snapshot);
+
+	struct wlr_box source_box = {10, 20, 100, 80};
+	struct wlr_box destination = {20, 30, 50, 40};
+	sweets_scene_snapshot_set_box(
+		snapshot, &source_box, &destination, NULL);
+	assert(copy->node.x == 20 && copy->node.y == 30);
+	assert(copy->width == 50 && copy->height == 40);
+
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 static void test_saved_buffer_accounts_for_border_origin(void) {
 	struct wlr_scene *scene = wlr_scene_create();
 	assert(scene != NULL);
@@ -208,6 +260,8 @@ int main(void) {
 	test_clip_and_restore();
 	test_clip_keeps_border_inside_output();
 	test_buffer_clip_preserves_pixels();
+	test_box_scales_and_clips_buffer();
+	test_box_scales_rect_from_center();
 	test_saved_buffer_accounts_for_border_origin();
 	test_saved_buffer_tracks_border_change();
 	test_hidden_saved_buffer_captures_disabled_surface();

@@ -6,38 +6,19 @@
 #include <wlr/util/box.h>
 #include <wlr/util/transform.h>
 
-enum snapshot_item_type {
-	SNAPSHOT_ITEM_BUFFER,
-	SNAPSHOT_ITEM_RECT,
-};
-
-struct snapshot_item {
-	struct wl_list link;
-	enum snapshot_item_type type;
-	struct wlr_scene_node *node;
-	int x, y, width, height;
-	struct wlr_fbox source;
-	pixman_region32_t opaque;
-};
-
-struct snapshot_state {
-	const void *marker;
-	struct wlr_scene_node *node;
-	struct wl_list items;
-	struct wl_listener destroy;
-};
+#include "scene/snapshot_internal.h"
 
 static const char snapshot_marker;
 
 static void snapshot_handle_destroy(struct wl_listener *listener, void *data) {
-	struct snapshot_state *state =
+	struct sweets_snapshot_state *state =
 		wl_container_of(listener, state, destroy);
 	(void)data;
 	state->node->data = NULL;
-	struct snapshot_item *item, *tmp;
+	struct sweets_snapshot_item *item, *tmp;
 	wl_list_for_each_safe (item, tmp, &state->items, link) {
 		wl_list_remove(&item->link);
-		if (item->type == SNAPSHOT_ITEM_BUFFER) {
+		if (item->type == SWEETS_SNAPSHOT_ITEM_BUFFER) {
 			pixman_region32_fini(&item->opaque);
 		}
 		free(item);
@@ -81,10 +62,11 @@ static struct wlr_buffer *snapshot_buffer_source(
 	return scene_buffer->buffer;
 }
 
-static struct snapshot_item *snapshot_item_create(struct snapshot_state *state,
-	enum snapshot_item_type type, struct wlr_scene_node *node, int x, int y,
-	int width, int height) {
-	struct snapshot_item *item = calloc(1, sizeof(*item));
+static struct sweets_snapshot_item *snapshot_item_create(
+	struct sweets_snapshot_state *state,
+	enum sweets_snapshot_item_type type, struct wlr_scene_node *node, int x,
+	int y, int width, int height) {
+	struct sweets_snapshot_item *item = calloc(1, sizeof(*item));
 	if (item == NULL) {
 		return NULL;
 	}
@@ -100,7 +82,7 @@ static struct snapshot_item *snapshot_item_create(struct snapshot_state *state,
 
 // Flatten enabled scene nodes into a temporary tree
 static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
-	struct wlr_scene_tree *snapshot, struct snapshot_state *state) {
+	struct wlr_scene_tree *snapshot, struct sweets_snapshot_state *state) {
 	if (!node->enabled) {
 		return true;
 	}
@@ -127,7 +109,7 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 			return false;
 		}
 		wlr_scene_node_set_position(&copy->node, lx, ly);
-		return snapshot_item_create(state, SNAPSHOT_ITEM_RECT,
+		return snapshot_item_create(state, SWEETS_SNAPSHOT_ITEM_RECT,
 			       &copy->node, lx, ly, rect->width,
 			       rect->height) != NULL;
 	}
@@ -154,8 +136,8 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 			wlr_output_transform_coords(
 				copy->transform, &width, &height);
 		}
-		struct snapshot_item *item =
-			snapshot_item_create(state, SNAPSHOT_ITEM_BUFFER,
+		struct sweets_snapshot_item *item =
+			snapshot_item_create(state, SWEETS_SNAPSHOT_ITEM_BUFFER,
 				&copy->node, lx, ly, width, height);
 		if (item == NULL) {
 			return false;
@@ -182,7 +164,7 @@ struct wlr_scene_tree *sweets_scene_snapshot(
 	if (snapshot == NULL) {
 		return NULL;
 	}
-	struct snapshot_state *state = calloc(1, sizeof(*state));
+	struct sweets_snapshot_state *state = calloc(1, sizeof(*state));
 	if (state == NULL) {
 		wlr_scene_node_destroy(&snapshot->node);
 		return NULL;
@@ -203,84 +185,11 @@ struct wlr_scene_tree *sweets_scene_snapshot(
 	return snapshot;
 }
 
-static struct snapshot_state *snapshot_state_from_tree(
+struct sweets_snapshot_state *sweets_scene_snapshot_state(
 	struct wlr_scene_tree *snapshot) {
 	if (snapshot == NULL || snapshot->node.data == NULL) {
 		return NULL;
 	}
-	struct snapshot_state *state = snapshot->node.data;
+	struct sweets_snapshot_state *state = snapshot->node.data;
 	return state->marker == &snapshot_marker ? state : NULL;
-}
-
-static bool intersect_item(const struct snapshot_item *item,
-	const struct wlr_box *clip, struct wlr_box *intersection) {
-	struct wlr_box box = {
-		.x = item->x,
-		.y = item->y,
-		.width = item->width,
-		.height = item->height,
-	};
-	return clip == NULL ? (*intersection = box, true)
-			    : wlr_box_intersection(intersection, &box, clip);
-}
-
-static void clip_buffer_item(
-	struct snapshot_item *item, const struct wlr_box *intersection) {
-	struct wlr_scene_buffer *buffer =
-		wlr_scene_buffer_from_node(item->node);
-	int crop_x = intersection->x - item->x;
-	int crop_y = intersection->y - item->y;
-	struct wlr_fbox source = item->source;
-	int buffer_width = buffer->buffer->width;
-	int buffer_height = buffer->buffer->height;
-	wlr_fbox_transform(&source, &source, buffer->transform, buffer_width,
-		buffer_height);
-	source.x += (double)crop_x * source.width / item->width;
-	source.y += (double)crop_y * source.height / item->height;
-	source.width *= (double)intersection->width / item->width;
-	source.height *= (double)intersection->height / item->height;
-	wlr_fbox_transform(&source, &source,
-		wlr_output_transform_invert(buffer->transform), buffer_width,
-		buffer_height);
-	pixman_region32_t opaque;
-	pixman_region32_init(&opaque);
-	pixman_region32_copy(&opaque, &item->opaque);
-	pixman_region32_translate(&opaque, -crop_x, -crop_y);
-	pixman_region32_intersect_rect(&opaque, &opaque, 0, 0,
-		intersection->width, intersection->height);
-
-	wlr_scene_node_set_position(
-		item->node, intersection->x, intersection->y);
-	wlr_scene_buffer_set_source_box(buffer, &source);
-	wlr_scene_buffer_set_dest_size(
-		buffer, intersection->width, intersection->height);
-	wlr_scene_buffer_set_opaque_region(buffer, &opaque);
-	pixman_region32_fini(&opaque);
-}
-
-void sweets_scene_snapshot_set_clip(
-	struct wlr_scene_tree *snapshot, const struct wlr_box *clip) {
-	struct snapshot_state *state = snapshot_state_from_tree(snapshot);
-	if (state == NULL) {
-		return;
-	}
-	struct snapshot_item *item;
-	wl_list_for_each (item, &state->items, link) {
-		struct wlr_box intersection;
-		bool visible = intersect_item(item, clip, &intersection);
-		wlr_scene_node_set_enabled(item->node, visible);
-		if (!visible) {
-			continue;
-		}
-		if (item->type == SNAPSHOT_ITEM_RECT) {
-			struct wlr_scene_rect *rect =
-				wlr_scene_rect_from_node(item->node);
-			wlr_scene_node_set_position(
-				item->node, intersection.x, intersection.y);
-			wlr_scene_rect_set_size(
-				rect, intersection.width, intersection.height);
-			continue;
-		}
-		clip_buffer_item(item, &intersection);
-	}
 }

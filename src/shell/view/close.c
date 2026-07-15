@@ -101,6 +101,9 @@ void sweets_view_prepare_close_snapshot(struct sweets_view *view) {
 		view->close_snapshot != NULL) {
 		return;
 	}
+	if (view->open_anim_active) {
+		sweets_anim_open_forget(view);
+	}
 	view->close_snapshot = sweets_scene_snapshot(
 		&view->scene_tree->node, view->scene_tree->node.parent);
 	if (view->close_snapshot == NULL) {

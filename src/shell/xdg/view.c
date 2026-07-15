@@ -224,6 +224,7 @@ static void view_handle_request_fullscreen(
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
+	sweets_anim_open_forget(view);
 	sweets_grab_cancel_view(view->compositor->seat, view);
 	sweets_view_slot_forget(view->compositor, view);
 

@@ -196,6 +196,7 @@ test_snapshot = executable(
     'test_snapshot',
     files(
         '../src/scene/snapshot.c',
+        '../src/scene/snapshot_transform.c',
         '../src/shell/view/saved_buffer.c',
         'scene/snapshot_test.c',
     ),

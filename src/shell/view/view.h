@@ -110,6 +110,9 @@ struct sweets_view {
 	bool open_anim_active; // open/layout reveal in progress (transient)
 	bool open_anim_layout_reveal; // uncovering an occluded layout member
 	struct timespec open_anim_start;
+	struct wlr_scene_tree *open_zoom_snapshot; // owned transient visual
+	struct wlr_box open_zoom_source_box;
+	float open_zoom_initial_scale;
 
 	bool move_anim_active;
 	bool move_uses_saved_buffer;

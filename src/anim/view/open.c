@@ -4,8 +4,8 @@
 #include <wlr/types/wlr_scene.h>
 
 #include "anim/bezier.h"
-#include "anim/reveal_geometry.h"
-#include "anim/view/move.h"
+#include "anim/view/open_geometry.h"
+#include "anim/view/open_zoom.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"
@@ -32,8 +32,10 @@ static void set_buffer_opacity(
 
 // Fade the whole window as a unit: content buffers and the border rects
 static void set_window_opacity(struct sweets_view *view, float opacity) {
-	wlr_scene_node_for_each_buffer(
-		&view->surface_tree->node, set_buffer_opacity, &opacity);
+	if (view->surface_tree != NULL) {
+		wlr_scene_node_for_each_buffer(&view->surface_tree->node,
+			set_buffer_opacity, &opacity);
+	}
 	sweets_border_set_opacity(view, opacity);
 }
 
@@ -43,24 +45,36 @@ static bool should_track_open(struct sweets_view *view) {
 		return false;
 	}
 	const struct sweets_config *config = view->compositor->config;
-	bool fade = config->anim_window_open_enabled &&
-		    config->anim_window_open_ms > 0;
+	bool effect = config->anim_window_open_enabled &&
+		      config->anim_window_open_ms > 0;
 	bool reveal = config->anim_window_move_enabled &&
 		      config->anim_window_move_ms > 0;
-	return config->anim_enabled && (fade || reveal);
+	return config->anim_enabled && (effect || reveal);
 }
 
-bool sweets_anim_open_should_fade(struct sweets_view *view) {
+static bool should_fade(struct sweets_view *view) {
 	if (view == NULL || view->workspace == NULL) {
 		return false;
 	}
 	const struct sweets_config *config = view->compositor->config;
 	if (!config->anim_enabled || !config->anim_window_open_enabled ||
-		config->anim_window_open_ms <= 0) {
+		config->anim_window_open_ms <= 0 ||
+		config->anim_window_open_type != SWEETS_ANIM_WINDOW_OPEN_FADE) {
 		return false;
 	}
 	// nothing to watch fade in on a workspace the user is not viewing
 	return sweets_workspace_is_visible(view->workspace);
+}
+
+static bool should_zoom(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL) {
+		return false;
+	}
+	const struct sweets_config *config = view->compositor->config;
+	return config->anim_enabled && config->anim_window_open_enabled &&
+	       config->anim_window_open_ms > 0 &&
+	       config->anim_window_open_type == SWEETS_ANIM_WINDOW_OPEN_ZOOM &&
+	       sweets_workspace_is_visible(view->workspace);
 }
 
 void sweets_anim_open_begin(struct sweets_view *view) {
@@ -68,116 +82,36 @@ void sweets_anim_open_begin(struct sweets_view *view) {
 		return;
 	}
 	const struct sweets_config *config = view->compositor->config;
+	bool fade = should_fade(view);
+	bool zoom =
+		should_zoom(view) && sweets_anim_open_zoom_begin(view,
+					     sweets_anim_open_target_box(view));
+	bool reveal = config->anim_enabled &&
+		      config->anim_window_move_enabled &&
+		      config->anim_window_move_ms > 0;
+	if (!fade && !zoom && !reveal) {
+		return;
+	}
 
-	set_window_opacity(
-		view, sweets_anim_open_should_fade(view) ? 0.0f : 1.0f);
+	set_window_opacity(view, fade || zoom ? 0.0f : 1.0f);
 	view->open_anim_active = true;
 	view->open_anim_layout_reveal = false;
 	sweets_timer_start(&view->open_anim_start);
 	if (view->workspace->output != NULL) {
 		wlr_output_schedule_frame(view->workspace->output->wlr_output);
 	}
-	sweets_trace_reveal(
-		"open-fade begin dur=%dms", config->anim_window_open_ms);
-}
-
-static void open_content_size(struct sweets_view *view, int *w, int *h) {
-	*w = view->tile_w;
-	*h = view->tile_h;
-	if (view->floating || *w <= 0 || *h <= 0) {
-		sweets_border_content_size(view, w, h);
+	if (fade || zoom) {
+		sweets_trace_reveal("open-%s begin dur=%dms",
+			zoom ? "zoom" : "fade", config->anim_window_open_ms);
 	}
 }
 
-static struct wlr_box target_outer_box(struct sweets_view *view) {
-	int border = sweets_border_width(view);
-	int content_w, content_h;
-	open_content_size(view, &content_w, &content_h);
-	return (struct wlr_box){
-		.x = view->scene_tree->node.x,
-		.y = view->scene_tree->node.y,
-		.width = content_w + 2 * border,
-		.height = content_h + 2 * border,
-	};
-}
-
-static bool coordinated_visible_box(
-	struct sweets_view *view, struct wlr_box *visible, double *progress) {
-	*visible = target_outer_box(view);
-	*progress = 1.0;
-	bool coordinated = false;
-	struct sweets_view *other;
-	wl_list_for_each (other, &view->workspace->views, link) {
-		if (other == view || !other->move_anim_active) {
-			continue;
-		}
-		struct wlr_box blocker = sweets_reveal_blocker_with_gap(
-			sweets_anim_move_visual_box(other),
-			view->compositor->config->gap_inner);
-		struct wlr_box overlap;
-		if (!wlr_box_intersection(&overlap, visible, &blocker)) {
-			continue;
-		}
-		coordinated = true;
-		double other_progress = sweets_anim_move_progress(other);
-		if (other_progress < *progress) {
-			*progress = other_progress;
-		}
-		if (!sweets_reveal_visible_box(*visible, blocker, visible)) {
-			*visible = (struct wlr_box){0};
-		}
-	}
-	return coordinated;
-}
-
-static void restore_open_geometry(struct sweets_view *view) {
-	if (view->surface_tree == NULL) {
-		return;
-	}
-	int content_w, content_h;
-	open_content_size(view, &content_w, &content_h);
-	wlr_scene_node_set_enabled(&view->surface_tree->node, true);
-	sweets_border_set_content(view, content_w, content_h);
-	struct wlr_box geo = sweets_view_geometry(view);
-	struct wlr_box clip = {
-		.x = geo.x,
-		.y = geo.y,
-		.width = content_w,
-		.height = content_h,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
-}
-
-static void apply_open_mask(struct sweets_view *view, struct wlr_box visible) {
-	int border = sweets_border_width(view);
-	int content_w, content_h;
-	open_content_size(view, &content_w, &content_h);
-	struct wlr_box outer = target_outer_box(view);
-	visible.x -= outer.x;
-	visible.y -= outer.y;
-	sweets_border_set_content(view, content_w, content_h);
-	sweets_border_clip(view, content_w, content_h, visible);
-
-	struct wlr_box content = {
-		.x = border,
-		.y = border,
-		.width = content_w,
-		.height = content_h,
-	};
-	struct wlr_box content_visible;
-	if (!wlr_box_intersection(&content_visible, &content, &visible)) {
-		wlr_scene_node_set_enabled(&view->surface_tree->node, false);
-		return;
-	}
-	wlr_scene_node_set_enabled(&view->surface_tree->node, true);
-	struct wlr_box geo = sweets_view_geometry(view);
-	struct wlr_box clip = {
-		.x = geo.x + content_visible.x - border,
-		.y = geo.y + content_visible.y - border,
-		.width = content_visible.width,
-		.height = content_visible.height,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+static void finish_open(struct sweets_view *view) {
+	sweets_anim_open_zoom_finish(view);
+	set_window_opacity(view, 1.0f);
+	sweets_anim_open_restore_geometry(view);
+	view->open_anim_active = false;
+	view->open_anim_layout_reveal = false;
 }
 
 bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
@@ -194,7 +128,7 @@ bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
 
 	struct wlr_box visible;
 	double progress;
-	if (!coordinated_visible_box(view, &visible, &progress)) {
+	if (!sweets_anim_open_coordinated_box(view, &visible, &progress)) {
 		return false;
 	}
 
@@ -202,7 +136,7 @@ bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
 	view->open_anim_active = true;
 	view->open_anim_layout_reveal = true;
 	sweets_timer_start(&view->open_anim_start);
-	apply_open_mask(view, visible);
+	sweets_anim_open_apply_mask(view, visible);
 	if (view->workspace->output != NULL) {
 		wlr_output_schedule_frame(view->workspace->output->wlr_output);
 	}
@@ -224,15 +158,27 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 		if (!view->open_anim_active) {
 			continue;
 		}
+		bool zoom = sweets_anim_open_zoom_tree(view) != NULL;
+		if (zoom && !should_zoom(view)) {
+			finish_open(view);
+			continue;
+		}
 		struct wlr_box visible;
 		double coordinated_progress;
-		if (coordinated_visible_box(
+		if (sweets_anim_open_coordinated_box(
 			    view, &visible, &coordinated_progress)) {
-			apply_open_mask(view, visible);
+			sweets_anim_open_apply_mask(view, visible);
+			if (zoom) {
+				set_window_opacity(view, 0.0f);
+				sweets_anim_open_zoom_apply(view,
+					sweets_anim_open_target_box(view),
+					coordinated_progress, &visible);
+				any = true;
+				continue;
+			}
 			float opacity =
 				!view->open_anim_layout_reveal &&
-						sweets_anim_open_should_fade(
-							view)
+						should_fade(view)
 					? (float)clamp01(coordinated_progress)
 					: 1.0f;
 			if (opacity < view->border_opacity) {
@@ -242,15 +188,14 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 			any = true;
 			continue;
 		}
-		restore_open_geometry(view);
+		sweets_anim_open_restore_geometry(view);
 		if (view->open_anim_layout_reveal) {
-			view->open_anim_active = false;
-			view->open_anim_layout_reveal = false;
+			finish_open(view);
 			sweets_trace_reveal("layout reveal settle");
 			continue;
 		}
-		if (!sweets_anim_open_should_fade(view)) {
-			view->open_anim_active = false;
+		if (!zoom && !should_fade(view)) {
+			finish_open(view);
 			continue;
 		}
 		double t = duration > 0.0 ? sweets_timer_elapsed_ms(
@@ -258,13 +203,20 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 						    duration
 					  : 1.0;
 		if (t >= 1.0) {
-			set_window_opacity(view, 1.0f);
-			view->open_anim_active = false;
-			sweets_trace_reveal("open-fade settle");
+			finish_open(view);
+			sweets_trace_reveal(
+				"open-%s settle", zoom ? "zoom" : "fade");
 			continue;
 		}
 		double eased =
 			sweets_bezier_eval(&config->anim_window_open_curve, t);
+		if (zoom) {
+			set_window_opacity(view, 0.0f);
+			sweets_anim_open_zoom_apply(view,
+				sweets_anim_open_target_box(view), eased, NULL);
+			any = true;
+			continue;
+		}
 		float opacity = (float)clamp01(eased);
 		if (opacity < view->border_opacity) {
 			opacity = view->border_opacity;
@@ -276,12 +228,8 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 }
 
 void sweets_anim_open_forget(struct sweets_view *view) {
-	if (view == NULL || !view->open_anim_active) {
+	if (view == NULL) {
 		return;
 	}
-	view->open_anim_active = false;
-	view->open_anim_layout_reveal = false;
-	// restore full opacity so a later remap never inherits a mid-fade value
-	set_window_opacity(view, 1.0f);
-	restore_open_geometry(view);
+	finish_open(view);
 }

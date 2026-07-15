@@ -7,6 +7,7 @@
 #include <wlr/xwayland.h>
 
 #include "anim/view/move.h"
+#include "anim/view/open.h"
 #include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "layout/placement/floating.h"
@@ -90,6 +91,9 @@ void sweets_xwayland_view_map(struct sweets_xwayland_view *xwl) {
 		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
 	}
 	sweets_xwayland_view_update_urgency(xwl);
+	if (!view->open_anim_active) {
+		sweets_anim_open_begin(view);
+	}
 }
 
 void sweets_xwayland_view_handle_map(struct wl_listener *listener, void *data) {
