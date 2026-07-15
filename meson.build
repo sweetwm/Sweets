@@ -118,6 +118,8 @@ executable(
         'src/action/action.c',
         'src/anim/bezier.c',
         'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
         'src/anim/layout_morph.c',
         'src/anim/output_mask.c',
         'src/anim/reveal_geometry.c',
@@ -570,6 +572,8 @@ test_layout_morph = executable(
     'test_layout_morph',
     files(
         'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
         'src/anim/layout_morph.c',
         'tests/layout_morph_test.c',
     ),
@@ -582,12 +586,38 @@ test_layout_cover = executable(
     'test_layout_cover',
     files(
         'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
         'tests/layout_cover_test.c',
     ),
     include_directories: sweets_src_inc,
     dependencies: [wlroots, wayland_server],
 )
 test('layout_cover', test_layout_cover)
+
+test_layout_cover_deck = executable(
+    'test_layout_cover_deck',
+    files(
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'tests/layout_cover_deck_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_cover_deck', test_layout_cover_deck)
+
+test_layout_cover_geometry = executable(
+    'test_layout_cover_geometry',
+    files(
+        'src/anim/layout_cover_geometry.c',
+        'tests/layout_cover_geometry_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('layout_cover_geometry', test_layout_cover_geometry)
 
 test_layout_transition = executable(
     'test_layout_transition',

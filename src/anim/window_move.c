@@ -148,7 +148,7 @@ static void settle(struct sweets_view *view) {
 
 	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
 	sweets_layout_apply_occlusion(view->workspace);
-	sweets_layout_cover_finish(view->workspace);
+	sweets_layout_cover_maybe_finish(view->workspace);
 	if (sync_cover) {
 		sweets_layout_arrange(view->compositor);
 	}
@@ -378,6 +378,7 @@ void sweets_anim_move_finish_late_reveal(struct sweets_view *view) {
 	}
 	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
 	sweets_layout_apply_occlusion(view->workspace);
+	sweets_layout_cover_maybe_finish(view->workspace);
 	if (sync_cover) {
 		sweets_layout_arrange(view->compositor);
 	}

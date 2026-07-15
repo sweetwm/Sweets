@@ -89,6 +89,10 @@ void sweets_layout_cover_finish(struct sweets_workspace *workspace) {
 	(void)workspace;
 }
 
+void sweets_layout_cover_maybe_finish(struct sweets_workspace *workspace) {
+	(void)workspace;
+}
+
 void sweets_layout_arrange(struct sweets_compositor *compositor) {
 	(void)compositor;
 }

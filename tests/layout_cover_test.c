@@ -12,7 +12,10 @@
 
 static bool workspace_visible;
 static bool target_monocle;
+static bool target_deck;
 static struct sweets_view *target_winner;
+static struct sweets_view *target_deck_survivors[2];
+static bool deck_snapshot_included_survivor;
 
 int sweets_border_width(struct sweets_view *view) {
 	(void)view;
@@ -21,9 +24,12 @@ int sweets_border_width(struct sweets_view *view) {
 
 struct wlr_scene_tree *sweets_scene_snapshot(
 	struct wlr_scene_node *node, struct wlr_scene_tree *parent) {
-	(void)node;
-	(void)parent;
-	return NULL;
+	if (target_deck && node == &parent->node) {
+		deck_snapshot_included_survivor =
+			target_deck_survivors[0]->scene_tree->node.enabled ||
+			target_deck_survivors[1]->scene_tree->node.enabled;
+	}
+	return wlr_scene_tree_create(parent);
 }
 
 void sweets_scene_snapshot_set_clip(
@@ -53,7 +59,11 @@ bool sweets_arrange_view_skips_tiling(
 }
 
 bool sweets_layout_view_target_occluded(struct sweets_view *view) {
-	return target_monocle && view != target_winner;
+	if (target_monocle) {
+		return view != target_winner;
+	}
+	return target_deck && view != target_deck_survivors[0] &&
+	       view != target_deck_survivors[1];
 }
 
 static void append_view(struct sweets_workspace *workspace,
@@ -83,6 +93,10 @@ static void remove_views(
 	wlr_scene_node_destroy(&scene->tree.node);
 	target_winner = NULL;
 	target_monocle = false;
+	target_deck = false;
+	target_deck_survivors[0] = NULL;
+	target_deck_survivors[1] = NULL;
+	deck_snapshot_included_survivor = false;
 }
 
 static void setup(struct sweets_config *config,
@@ -100,6 +114,7 @@ static void setup(struct sweets_config *config,
 	wl_list_init(&workspace->views);
 	*scene = wlr_scene_create();
 	assert(*scene != NULL);
+	workspace->normal_tree = &(*scene)->tree;
 	for (size_t i = 0; i < count; i++) {
 		append_view(workspace, &views[i], *scene, (int)i * 400,
 			(int)(i % 2) * 300, (uint32_t)(i + 1));
@@ -161,6 +176,46 @@ static void test_monocle_to_grid_reveals_final_slots(void) {
 		assert(views[i].move_anim_stationary_underlay == (i != 1));
 		assert(views[i].move_anim_partition_underlay == (i != 1));
 	}
+	remove_views(scene, views, 4);
+}
+
+static void test_grid_to_deck_holds_losers_until_both_survivors_settle(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 4);
+	workspace.layout = SWEETS_LAYOUT_DECK;
+	target_deck = true;
+	target_deck_survivors[0] = &views[0];
+	target_deck_survivors[1] = &views[3];
+	config.anim_enabled = false;
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_DECK));
+	assert(workspace.layout_cover == NULL);
+	config.anim_enabled = true;
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_DECK));
+	assert(workspace.layout_cover != NULL);
+	assert(!deck_snapshot_included_survivor);
+	for (size_t i = 0; i < 4; i++) {
+		bool loser = i == 1 || i == 2;
+		assert(views[i].move_anim_stationary_underlay == loser);
+		assert(sweets_layout_cover_holds_geometry(&views[i]) == loser);
+	}
+	views[0].move_anim_active = true;
+	views[3].move_anim_active = true;
+	assert(!sweets_layout_cover_take_hidden_sync(&workspace));
+	views[0].move_anim_active = false;
+	sweets_layout_cover_maybe_finish(&workspace);
+	assert(workspace.layout_cover != NULL);
+	views[3].move_anim_active = false;
+	assert(sweets_layout_cover_take_hidden_sync(&workspace));
+	sweets_layout_cover_maybe_finish(&workspace);
+	assert(workspace.layout_cover == NULL);
 	remove_views(scene, views, 4);
 }
 
@@ -402,30 +457,6 @@ static void test_single_grid_view_needs_no_hidden_sync(void) {
 	remove_views(scene, &view, 1);
 }
 
-static void test_cover_regions_exclude_winner(void) {
-	struct wlr_box regions[SWEETS_LAYOUT_COVER_REGIONS];
-	sweets_layout_cover_regions((struct wlr_box){0, 0, 100, 100},
-		(struct wlr_box){25, 20, 50, 60}, regions);
-	assert(regions[0].x == 0 && regions[0].y == 0 &&
-		regions[0].width == 100 && regions[0].height == 20);
-	assert(regions[1].x == 0 && regions[1].y == 80 &&
-		regions[1].width == 100 && regions[1].height == 20);
-	assert(regions[2].x == 0 && regions[2].y == 20 &&
-		regions[2].width == 25 && regions[2].height == 60);
-	assert(regions[3].x == 75 && regions[3].y == 20 &&
-		regions[3].width == 25 && regions[3].height == 60);
-	int area = 0;
-	for (int i = 0; i < SWEETS_LAYOUT_COVER_REGIONS; i++) {
-		area += regions[i].width * regions[i].height;
-	}
-	assert(area == 100 * 100 - 50 * 60);
-
-	sweets_layout_cover_regions((struct wlr_box){0, 0, 100, 100},
-		(struct wlr_box){200, 200, 10, 10}, regions);
-	assert(regions[0].x == 0 && regions[0].y == 0 &&
-		regions[0].width == 100 && regions[0].height == 100);
-}
-
 int main(void) {
 	const enum sweets_layout_kind master_layouts[] = {
 		SWEETS_LAYOUT_CENTERED_MASTER,
@@ -433,6 +464,7 @@ int main(void) {
 	};
 	test_grid_to_monocle_holds_losers();
 	test_monocle_to_grid_reveals_final_slots();
+	test_grid_to_deck_holds_losers_until_both_survivors_settle();
 	test_deck_to_monocle_holds_visible_partner(0);
 	test_deck_to_monocle_holds_visible_partner(1);
 	test_monocle_to_deck_keeps_existing_transition();
@@ -450,6 +482,5 @@ int main(void) {
 		test_disabled_master_layout_stack_keeps_immediate_path(layout);
 	}
 	test_single_grid_view_needs_no_hidden_sync();
-	test_cover_regions_exclude_winner();
 	return 0;
 }
