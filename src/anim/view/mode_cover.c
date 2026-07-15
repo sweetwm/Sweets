@@ -133,6 +133,19 @@ bool sweets_mode_cover_prepare_restore(struct sweets_view *view) {
 	       prepare(view, true, view->mode == SWEETS_VIEW_FULLSCREEN);
 }
 
+bool sweets_mode_cover_prepare_switch(
+	struct sweets_view *view, bool fullscreen) {
+	if (view == NULL ||
+		(view->mode != SWEETS_VIEW_MAXIMIZED &&
+			view->mode != SWEETS_VIEW_FULLSCREEN) ||
+		(view->mode == SWEETS_VIEW_FULLSCREEN) == fullscreen ||
+		!prepare(view, false, fullscreen)) {
+		return false;
+	}
+	sweets_mode_cover_hold_tiled(view->workspace->mode_cover);
+	return true;
+}
+
 void sweets_mode_cover_stage_destination(struct sweets_workspace *workspace) {
 	if (workspace == NULL || workspace->mode_cover == NULL) {
 		return;
@@ -234,4 +247,5 @@ void sweets_mode_cover_forget_view(struct sweets_view *view) {
 		return;
 	}
 	view->mode_cover_member = false;
+	view->mode_cover_snapshot_member = false;
 }

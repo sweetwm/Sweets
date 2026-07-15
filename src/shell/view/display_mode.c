@@ -28,6 +28,12 @@ void sweets_view_set_mode(
 			   old == SWEETS_VIEW_FULLSCREEN) &&
 		   mode == SWEETS_VIEW_NORMAL) {
 		sweets_mode_cover_prepare_restore(view);
+	} else if ((old == SWEETS_VIEW_MAXIMIZED ||
+			   old == SWEETS_VIEW_FULLSCREEN) &&
+		   (mode == SWEETS_VIEW_MAXIMIZED ||
+			   mode == SWEETS_VIEW_FULLSCREEN)) {
+		sweets_mode_cover_prepare_switch(
+			view, mode == SWEETS_VIEW_FULLSCREEN);
 	} else {
 		sweets_mode_cover_finish(view->workspace, false);
 	}

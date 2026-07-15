@@ -36,6 +36,8 @@ struct sweets_mode_cover {
 
 void sweets_mode_cover_capture_source(struct sweets_mode_cover *cover);
 
+void sweets_mode_cover_hold_tiled(struct sweets_mode_cover *cover);
+
 void sweets_mode_cover_select_destination(struct sweets_mode_cover *cover);
 
 void sweets_mode_cover_capture_destination(struct sweets_mode_cover *cover);
