@@ -7,7 +7,13 @@ struct sweets_view;
 struct sweets_workspace;
 struct wlr_box;
 
-bool sweets_mode_cover_prepare_maximize(struct sweets_view *view);
+bool sweets_mode_cover_prepare_enter(struct sweets_view *view, bool fullscreen);
+
+bool sweets_mode_cover_prepare_restore(struct sweets_view *view);
+
+void sweets_mode_cover_stage_destination(struct sweets_workspace *workspace);
+
+void sweets_mode_cover_capture_staged(struct sweets_workspace *workspace);
 
 void sweets_mode_cover_update(struct sweets_view *view);
 

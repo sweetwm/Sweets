@@ -61,7 +61,8 @@ static bool move_anim_eligible(
 	bool grabbed = seat != NULL && seat->grab.view == view &&
 		       seat->grab.mode != SWEETS_GRAB_NONE;
 	return view->revealed && !view->floating && !view->slide_animating &&
-	       view->depart_ws == NULL && !grabbed;
+	       view->depart_ws == NULL && !grabbed &&
+	       !sweets_mode_cover_owns_view(view);
 }
 
 static bool settled_in_slot(struct sweets_view *view) {
@@ -237,7 +238,9 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		if (view->move_anim_partition_underlay) {
 			sweets_anim_move_begin_layout_underlay(view);
 		}
-		if (!view->scene_tree->node.enabled) {
+		// Mode cover owns reverse reveal and snapshot timing
+		if (!view->scene_tree->node.enabled &&
+			!sweets_mode_cover_owns_view(view)) {
 			sweets_anim_open_begin_layout_reveal(view);
 		}
 		sweets_anim_move_apply_target_mask(view);
@@ -265,6 +268,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 
 	for (int i = 0; i < workspace_count; i++) {
 		sweets_layout_cover_capture_staged(workspaces[i]);
+		sweets_mode_cover_capture_staged(workspaces[i]);
 		sweets_layout_apply_occlusion(workspaces[i]);
 		sweets_mode_cover_maybe_finish(workspaces[i]);
 		sweets_tabbar_settle(workspaces[i]);

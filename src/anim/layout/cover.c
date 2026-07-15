@@ -26,6 +26,12 @@ static bool snapshot_member(const struct sweets_view *view, const void *data) {
 	return view->move_anim_stationary_underlay;
 }
 
+static struct wlr_scene_tree *normal_tree(struct sweets_workspace *workspace) {
+	return workspace->normal_tree != NULL
+		       ? workspace->normal_tree
+		       : workspace->output->compositor->normal_tree;
+}
+
 static size_t survivor_count(const struct sweets_layout_cover *cover) {
 	return cover->survivor_count < SWEETS_LAYOUT_COVER_SURVIVORS
 		       ? cover->survivor_count
@@ -48,9 +54,10 @@ static bool capture_snapshot(struct sweets_workspace *workspace) {
 		return false;
 	}
 	sweets_cover_snapshot_destroy(cover->snapshot);
-	cover->snapshot =
-		sweets_cover_snapshot_capture(workspace, cover->survivors,
-			survivor_count(cover), snapshot_member, cover);
+	struct wlr_box bounds = workspace->output->usable_area;
+	cover->snapshot = sweets_cover_snapshot_capture(workspace,
+		normal_tree(workspace), &bounds, cover->survivors,
+		survivor_count(cover), snapshot_member, cover);
 	return cover->snapshot != NULL;
 }
 

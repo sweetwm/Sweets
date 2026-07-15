@@ -11,13 +11,20 @@
 
 static bool workspace_visible;
 static bool snapshot_fails;
-static bool snapshot_included_survivor;
-static bool snapshot_included_hidden;
-static bool snapshot_included_member;
+static bool target_hides_hidden;
+static bool normal_included_survivor;
+static bool normal_included_hidden;
+static bool normal_included_member;
+static bool floating_included_view;
+static int normal_snapshots;
+static int floating_snapshots;
 static int clip_updates;
+static struct wlr_scene_tree *normal_tree;
+static struct wlr_scene_tree *floating_tree;
 static struct sweets_view *survivor;
 static struct sweets_view *hidden;
 static struct sweets_view *member;
+static struct sweets_view *floating;
 
 int sweets_border_width(struct sweets_view *view) {
 	(void)view;
@@ -29,10 +36,15 @@ struct wlr_scene_tree *sweets_scene_snapshot(
 	if (snapshot_fails) {
 		return NULL;
 	}
-	if (node == &parent->node) {
-		snapshot_included_survivor = survivor->scene_tree->node.enabled;
-		snapshot_included_hidden = hidden->scene_tree->node.enabled;
-		snapshot_included_member = member->scene_tree->node.enabled;
+	if (node == &parent->node && parent == normal_tree) {
+		normal_snapshots++;
+		normal_included_survivor = survivor->scene_tree->node.enabled;
+		normal_included_hidden = hidden->scene_tree->node.enabled;
+		normal_included_member = member->scene_tree->node.enabled;
+	}
+	if (node == &parent->node && parent == floating_tree) {
+		floating_snapshots++;
+		floating_included_view = floating->scene_tree->node.enabled;
 	}
 	return wlr_scene_tree_create(parent);
 }
@@ -58,8 +70,24 @@ bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
 	return workspace_visible;
 }
 
+bool sweets_layout_view_target_occluded(struct sweets_view *view) {
+	return target_hides_hidden && view == hidden;
+}
+
 void sweets_trace_reveal(const char *fmt, ...) {
 	(void)fmt;
+}
+
+static void reset_observations(void) {
+	snapshot_fails = false;
+	target_hides_hidden = false;
+	normal_included_survivor = false;
+	normal_included_hidden = false;
+	normal_included_member = false;
+	floating_included_view = false;
+	normal_snapshots = 0;
+	floating_snapshots = 0;
+	clip_updates = 0;
 }
 
 static void setup(struct sweets_config *config,
@@ -84,17 +112,24 @@ static void setup(struct sweets_config *config,
 	wl_list_init(&workspace->views);
 	*scene = wlr_scene_create();
 	assert(*scene != NULL);
-	workspace->normal_tree = &(*scene)->tree;
+	normal_tree = wlr_scene_tree_create(&(*scene)->tree);
+	floating_tree = wlr_scene_tree_create(&(*scene)->tree);
+	assert(normal_tree != NULL && floating_tree != NULL);
+	workspace->normal_tree = normal_tree;
+	workspace->float_tree = floating_tree;
 
 	for (size_t i = 0; i < 4; i++) {
+		struct wlr_scene_tree *parent =
+			i == 3 ? floating_tree : normal_tree;
 		views[i] = (struct sweets_view){
 			.compositor = compositor,
 			.workspace = workspace,
-			.scene_tree = wlr_scene_tree_create(&(*scene)->tree),
+			.scene_tree = wlr_scene_tree_create(parent),
 			.mode = SWEETS_VIEW_NORMAL,
 			.tile_w = 500,
 			.tile_h = 380,
 			.revealed = true,
+			.floating = i == 3,
 		};
 		assert(views[i].scene_tree != NULL);
 		wlr_scene_node_set_position(&views[i].scene_tree->node,
@@ -104,29 +139,27 @@ static void setup(struct sweets_config *config,
 	survivor = &views[0];
 	member = &views[1];
 	hidden = &views[2];
+	floating = &views[3];
 	wlr_scene_node_set_enabled(&hidden->scene_tree->node, false);
-	views[3].floating = true;
-
 	workspace_visible = true;
-	snapshot_fails = false;
-	snapshot_included_survivor = false;
-	snapshot_included_hidden = false;
-	snapshot_included_member = false;
-	clip_updates = 0;
+	reset_observations();
 }
 
 static void cleanup(struct wlr_scene *scene, struct sweets_view views[4]) {
-	sweets_mode_cover_finish(views[0].workspace, false);
+	sweets_mode_cover_finish(views[0].workspace, true);
 	for (size_t i = 0; i < 4; i++) {
 		wl_list_remove(&views[i].link);
 	}
 	wlr_scene_node_destroy(&scene->tree.node);
+	normal_tree = NULL;
+	floating_tree = NULL;
 	survivor = NULL;
 	member = NULL;
 	hidden = NULL;
+	floating = NULL;
 }
 
-static void test_maximize_freezes_only_visible_tiled_members(void) {
+static void test_maximize_captures_only_visible_tiled_members(void) {
 	struct sweets_config config;
 	struct sweets_compositor compositor;
 	struct sweets_output output;
@@ -135,23 +168,23 @@ static void test_maximize_freezes_only_visible_tiled_members(void) {
 	struct sweets_view views[4];
 	setup(&config, &compositor, &output, &workspace, &scene, views);
 
-	assert(sweets_mode_cover_prepare_maximize(&views[0]));
+	assert(sweets_mode_cover_prepare_enter(&views[0], false));
 	assert(workspace.mode_cover != NULL);
-	assert(!snapshot_included_survivor);
-	assert(!snapshot_included_hidden);
-	assert(snapshot_included_member);
+	assert(normal_snapshots == 1);
+	assert(floating_snapshots == 0);
+	assert(!normal_included_survivor);
+	assert(!normal_included_hidden);
+	assert(normal_included_member);
 	assert(!views[1].scene_tree->node.enabled);
-	assert(!views[2].scene_tree->node.enabled);
 	assert(views[3].scene_tree->node.enabled);
 	assert(sweets_mode_cover_owns_view(&views[1]));
-	assert(!sweets_mode_cover_owns_view(&views[2]));
 	assert(!sweets_mode_cover_owns_view(&views[3]));
+
 	struct wlr_box start;
 	assert(sweets_mode_cover_start_box(&views[0], &start));
 	assert(start.x == views[0].scene_tree->node.x);
 	assert(start.y == views[0].scene_tree->node.y);
-	assert(start.width == 500);
-	assert(start.height == 380);
+	assert(start.width == 500 && start.height == 380);
 
 	views[0].mode = SWEETS_VIEW_MAXIMIZED;
 	views[0].move_anim_active = true;
@@ -159,16 +192,170 @@ static void test_maximize_freezes_only_visible_tiled_members(void) {
 	assert(clip_updates >= 8);
 	sweets_mode_cover_maybe_finish(&workspace);
 	assert(workspace.mode_cover != NULL);
-
 	views[0].move_anim_active = false;
 	sweets_mode_cover_maybe_finish(&workspace);
 	assert(workspace.mode_cover == NULL);
 	assert(!views[1].scene_tree->node.enabled);
-	assert(!views[1].mode_cover_member);
+	assert(views[3].scene_tree->node.enabled);
 	cleanup(scene, views);
 }
 
-static void test_capture_failure_restores_members(void) {
+static void test_fullscreen_captures_tiled_and_floating_layers(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views);
+
+	assert(sweets_mode_cover_prepare_enter(&views[0], true));
+	assert(normal_snapshots == 1);
+	assert(floating_snapshots == 1);
+	assert(normal_included_member);
+	assert(floating_included_view);
+	assert(!views[1].scene_tree->node.enabled);
+	assert(!views[3].scene_tree->node.enabled);
+	assert(sweets_mode_cover_owns_view(&views[1]));
+	assert(sweets_mode_cover_owns_view(&views[3]));
+
+	views[0].mode = SWEETS_VIEW_FULLSCREEN;
+	sweets_mode_cover_maybe_finish(&workspace);
+	assert(workspace.mode_cover == NULL);
+	assert(!views[1].scene_tree->node.enabled);
+	assert(!views[3].scene_tree->node.enabled);
+	cleanup(scene, views);
+}
+
+static void test_unmaximize_captures_final_tiled_frame(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views);
+	wlr_scene_node_set_enabled(&views[1].scene_tree->node, false);
+	views[0].mode = SWEETS_VIEW_MAXIMIZED;
+	views[0].tile_w = 1180;
+	views[0].tile_h = 780;
+	target_hides_hidden = true;
+
+	assert(sweets_mode_cover_prepare_restore(&views[0]));
+	assert(normal_snapshots == 0);
+	struct wlr_box start;
+	assert(sweets_mode_cover_start_box(&views[0], &start));
+	assert(start.width == 1180 && start.height == 780);
+
+	views[0].mode = SWEETS_VIEW_NORMAL;
+	sweets_mode_cover_stage_destination(&workspace);
+	assert(sweets_mode_cover_owns_view(&views[1]));
+	assert(!views[1].scene_tree->node.enabled);
+	assert(normal_snapshots == 0);
+	sweets_mode_cover_capture_staged(&workspace);
+	assert(normal_snapshots == 1);
+	assert(floating_snapshots == 0);
+	assert(normal_included_member);
+	assert(!normal_included_hidden);
+	assert(!views[1].scene_tree->node.enabled);
+	assert(!views[2].mode_cover_member);
+	assert(views[3].scene_tree->node.enabled);
+
+	views[0].move_anim_active = true;
+	sweets_mode_cover_maybe_finish(&workspace);
+	assert(workspace.mode_cover != NULL);
+	views[0].move_anim_active = false;
+	sweets_mode_cover_maybe_finish(&workspace);
+	assert(workspace.mode_cover == NULL);
+	assert(views[1].scene_tree->node.enabled);
+	assert(!views[2].scene_tree->node.enabled);
+	assert(views[3].scene_tree->node.enabled);
+	cleanup(scene, views);
+}
+
+static void test_rapid_reverse_hands_off_at_current_visual_box(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views);
+
+	assert(sweets_mode_cover_prepare_enter(&views[0], false));
+	views[0].mode = SWEETS_VIEW_MAXIMIZED;
+	views[0].move_anim_active = true;
+	views[0].move_cur_x = 120;
+	views[0].move_cur_y = 90;
+	views[0].move_cur_w = 840;
+	views[0].move_cur_h = 620;
+	views[0].txn_member = true;
+	views[1].txn_member = true;
+
+	assert(sweets_mode_cover_prepare_restore(&views[0]));
+	struct wlr_box start;
+	assert(sweets_mode_cover_start_box(&views[0], &start));
+	assert(start.x == 120 && start.y == 90);
+	assert(start.width == 840 && start.height == 620);
+	views[0].mode = SWEETS_VIEW_NORMAL;
+	sweets_mode_cover_stage_destination(&workspace);
+	assert(sweets_mode_cover_owns_view(&views[1]));
+	assert(!views[1].scene_tree->node.enabled);
+	sweets_mode_cover_capture_staged(&workspace);
+	assert(normal_snapshots == 2);
+
+	assert(sweets_mode_cover_prepare_enter(&views[0], false));
+	assert(sweets_mode_cover_start_box(&views[0], &start));
+	assert(start.x == 120 && start.y == 90);
+	assert(start.width == 840 && start.height == 620);
+	assert(normal_snapshots == 3);
+	assert(!views[1].scene_tree->node.enabled);
+	views[0].move_anim_active = false;
+	views[0].tile_w = 0;
+	views[0].tile_h = 0;
+	views[0].mode = SWEETS_VIEW_MAXIMIZED;
+	assert(sweets_mode_cover_prepare_restore(&views[0]));
+	assert(sweets_mode_cover_start_box(&views[0], &start));
+	assert(start.x == 120 && start.y == 90);
+	assert(start.width == 840 && start.height == 620);
+	views[0].txn_member = false;
+	views[1].txn_member = false;
+	cleanup(scene, views);
+}
+
+static void test_unfullscreen_restores_both_destination_layers(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views);
+	for (size_t i = 1; i < 4; i++) {
+		wlr_scene_node_set_enabled(&views[i].scene_tree->node, false);
+	}
+	views[0].mode = SWEETS_VIEW_FULLSCREEN;
+	views[0].tile_w = 1200;
+	views[0].tile_h = 800;
+
+	assert(sweets_mode_cover_prepare_restore(&views[0]));
+	views[0].mode = SWEETS_VIEW_NORMAL;
+	sweets_mode_cover_capture_staged(&workspace);
+	assert(normal_snapshots == 1);
+	assert(floating_snapshots == 1);
+	assert(normal_included_member);
+	assert(normal_included_hidden);
+	assert(floating_included_view);
+
+	sweets_mode_cover_maybe_finish(&workspace);
+	assert(workspace.mode_cover == NULL);
+	assert(views[1].scene_tree->node.enabled);
+	assert(views[2].scene_tree->node.enabled);
+	assert(views[3].scene_tree->node.enabled);
+	cleanup(scene, views);
+}
+
+static void test_capture_failure_keeps_geometry_fallback(void) {
 	struct sweets_config config;
 	struct sweets_compositor compositor;
 	struct sweets_output output;
@@ -178,10 +365,16 @@ static void test_capture_failure_restores_members(void) {
 	setup(&config, &compositor, &output, &workspace, &scene, views);
 	snapshot_fails = true;
 
-	assert(!sweets_mode_cover_prepare_maximize(&views[0]));
-	assert(workspace.mode_cover == NULL);
+	assert(sweets_mode_cover_prepare_enter(&views[0], false));
+	assert(workspace.mode_cover != NULL);
 	assert(views[1].scene_tree->node.enabled);
 	assert(!views[1].mode_cover_member);
+	struct wlr_box start;
+	assert(sweets_mode_cover_start_box(&views[0], &start));
+	assert(start.width == 500 && start.height == 380);
+	views[0].mode = SWEETS_VIEW_MAXIMIZED;
+	sweets_mode_cover_maybe_finish(&workspace);
+	assert(workspace.mode_cover == NULL);
 	cleanup(scene, views);
 }
 
@@ -195,11 +388,10 @@ static void test_disabled_and_busy_paths_are_immediate(void) {
 	setup(&config, &compositor, &output, &workspace, &scene, views);
 
 	config.anim_enabled = false;
-	assert(!sweets_mode_cover_prepare_maximize(&views[0]));
-	assert(views[1].scene_tree->node.enabled);
+	assert(!sweets_mode_cover_prepare_enter(&views[0], false));
 	config.anim_enabled = true;
 	views[1].txn_member = true;
-	assert(!sweets_mode_cover_prepare_maximize(&views[0]));
+	assert(!sweets_mode_cover_prepare_enter(&views[0], false));
 	assert(views[1].scene_tree->node.enabled);
 	cleanup(scene, views);
 }
@@ -213,7 +405,7 @@ static void test_survivor_removal_restores_members(void) {
 	struct sweets_view views[4];
 	setup(&config, &compositor, &output, &workspace, &scene, views);
 
-	assert(sweets_mode_cover_prepare_maximize(&views[0]));
+	assert(sweets_mode_cover_prepare_enter(&views[0], false));
 	assert(!views[1].scene_tree->node.enabled);
 	sweets_mode_cover_forget_view(&views[0]);
 	assert(workspace.mode_cover == NULL);
@@ -222,8 +414,12 @@ static void test_survivor_removal_restores_members(void) {
 }
 
 int main(void) {
-	test_maximize_freezes_only_visible_tiled_members();
-	test_capture_failure_restores_members();
+	test_maximize_captures_only_visible_tiled_members();
+	test_fullscreen_captures_tiled_and_floating_layers();
+	test_unmaximize_captures_final_tiled_frame();
+	test_unfullscreen_restores_both_destination_layers();
+	test_rapid_reverse_hands_off_at_current_visual_box();
+	test_capture_failure_keeps_geometry_fallback();
 	test_disabled_and_busy_paths_are_immediate();
 	test_survivor_removal_restores_members();
 	return 0;

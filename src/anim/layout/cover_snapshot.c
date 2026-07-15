@@ -39,15 +39,6 @@ static size_t snapshot_region_count(
 		       : SWEETS_LAYOUT_COVER_MAX_REGIONS;
 }
 
-static struct wlr_scene_tree *normal_tree(struct sweets_workspace *workspace) {
-	if (workspace->normal_tree != NULL) {
-		return workspace->normal_tree;
-	}
-	return workspace->output != NULL
-		       ? workspace->output->compositor->normal_tree
-		       : NULL;
-}
-
 static struct wlr_box survivor_box(struct sweets_view *view) {
 	int border = sweets_border_width(view);
 	return (struct wlr_box){
@@ -149,13 +140,12 @@ static bool capture_regions(
 }
 
 struct sweets_cover_snapshot *sweets_cover_snapshot_capture(
-	struct sweets_workspace *workspace,
-	struct sweets_view *const survivors[], size_t survivor_count,
-	sweets_cover_snapshot_member_fn member, const void *member_data) {
-	struct wlr_scene_tree *parent =
-		workspace != NULL ? normal_tree(workspace) : NULL;
+	struct sweets_workspace *workspace, struct wlr_scene_tree *parent,
+	const struct wlr_box *bounds, struct sweets_view *const survivors[],
+	size_t survivor_count, sweets_cover_snapshot_member_fn member,
+	const void *member_data) {
 	if (workspace == NULL || workspace->output == NULL || parent == NULL ||
-		member == NULL || survivor_count == 0 ||
+		bounds == NULL || member == NULL || survivor_count == 0 ||
 		survivor_count > SWEETS_LAYOUT_COVER_SURVIVORS) {
 		if (workspace != NULL && member != NULL) {
 			set_matching_members_enabled(
@@ -182,7 +172,7 @@ struct sweets_cover_snapshot *sweets_cover_snapshot_capture(
 	snapshot->region_capacity = survivor_count == 1
 					    ? SWEETS_LAYOUT_COVER_REGIONS
 					    : SWEETS_LAYOUT_COVER_MAX_REGIONS;
-	snapshot->bounds = workspace->output->usable_area;
+	snapshot->bounds = *bounds;
 	snapshot->member = member;
 	snapshot->member_data = member_data;
 	for (size_t i = 0; i < survivor_count; i++) {

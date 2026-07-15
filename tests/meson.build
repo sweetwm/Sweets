@@ -232,6 +232,7 @@ test_mode_cover = executable(
         '../src/anim/layout/cover_geometry.c',
         '../src/anim/layout/cover_snapshot.c',
         '../src/anim/view/mode_cover.c',
+        '../src/anim/view/mode_cover_frame.c',
         'anim/mode_cover_test.c',
     ),
     include_directories: sweets_src_inc,
