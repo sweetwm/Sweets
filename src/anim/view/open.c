@@ -1,11 +1,11 @@
-#include "anim/window_open.h"
+#include "anim/view/open.h"
 
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 
 #include "anim/bezier.h"
 #include "anim/reveal_geometry.h"
-#include "anim/window_move.h"
+#include "anim/view/move.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"

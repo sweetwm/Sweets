@@ -1,8 +1,8 @@
-#include "anim/layout_morph.h"
+#include "anim/layout/morph.h"
 
 #include <wlr/types/wlr_scene.h>
 
-#include "anim/layout_cover.h"
+#include "anim/layout/cover.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/arrange/internal.h"

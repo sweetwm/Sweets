@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
-#include "anim/layout_cover.h"
+#include "anim/layout/cover.h"
 #include "input/seat/grab.h"
 #include "layout/arrange/internal.h"
 #include "layout/group/group.h"

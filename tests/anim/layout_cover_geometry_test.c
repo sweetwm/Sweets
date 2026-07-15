@@ -1,6 +1,6 @@
 #include <assert.h>
 
-#include "anim/layout_cover_geometry.h"
+#include "anim/layout/cover_geometry.h"
 
 static void test_single_blocker(void) {
 	struct wlr_box regions[SWEETS_LAYOUT_COVER_REGIONS];

@@ -9,10 +9,10 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "anim/layout_cover.h"
+#include "anim/layout/cover.h"
 #include "anim/output_mask.h"
-#include "anim/window_move.h"
-#include "anim/window_open.h"
+#include "anim/view/move.h"
+#include "anim/view/open.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"

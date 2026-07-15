@@ -1,7 +1,7 @@
 #include "layout/layout.h"
 
-#include "anim/layout_morph.h"
-#include "anim/workspace_slide.h"
+#include "anim/layout/morph.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"

@@ -4,7 +4,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
-#include "anim/workspace_slide.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/input.h"

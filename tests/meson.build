@@ -218,7 +218,7 @@ test('reveal_geometry', test_reveal_geometry)
 test_window_move = executable(
     'test_window_move',
     files(
-        '../src/anim/window_move.c',
+        '../src/anim/view/move.c',
         'anim/window_move_test.c',
     ),
     include_directories: sweets_src_inc,
@@ -229,10 +229,10 @@ test('window_move_commit', test_window_move)
 test_layout_morph = executable(
     'test_layout_morph',
     files(
-        '../src/anim/layout_cover.c',
-        '../src/anim/layout_cover_geometry.c',
-        '../src/anim/layout_cover_policy.c',
-        '../src/anim/layout_morph.c',
+        '../src/anim/layout/cover.c',
+        '../src/anim/layout/cover_geometry.c',
+        '../src/anim/layout/cover_policy.c',
+        '../src/anim/layout/morph.c',
         'anim/layout_morph_test.c',
     ),
     include_directories: sweets_src_inc,
@@ -243,9 +243,9 @@ test('layout_morph', test_layout_morph)
 test_layout_cover = executable(
     'test_layout_cover',
     files(
-        '../src/anim/layout_cover.c',
-        '../src/anim/layout_cover_geometry.c',
-        '../src/anim/layout_cover_policy.c',
+        '../src/anim/layout/cover.c',
+        '../src/anim/layout/cover_geometry.c',
+        '../src/anim/layout/cover_policy.c',
         'anim/layout_cover_test.c',
     ),
     include_directories: sweets_src_inc,
@@ -256,9 +256,9 @@ test('layout_cover', test_layout_cover)
 test_layout_cover_deck = executable(
     'test_layout_cover_deck',
     files(
-        '../src/anim/layout_cover.c',
-        '../src/anim/layout_cover_geometry.c',
-        '../src/anim/layout_cover_policy.c',
+        '../src/anim/layout/cover.c',
+        '../src/anim/layout/cover_geometry.c',
+        '../src/anim/layout/cover_policy.c',
         'anim/layout_cover_deck_test.c',
     ),
     include_directories: sweets_src_inc,
@@ -269,9 +269,9 @@ test('layout_cover_deck', test_layout_cover_deck)
 test_layout_cover_tile = executable(
     'test_layout_cover_tile',
     files(
-        '../src/anim/layout_cover.c',
-        '../src/anim/layout_cover_geometry.c',
-        '../src/anim/layout_cover_policy.c',
+        '../src/anim/layout/cover.c',
+        '../src/anim/layout/cover_geometry.c',
+        '../src/anim/layout/cover_policy.c',
         'anim/layout_cover_tile_test.c',
     ),
     include_directories: sweets_src_inc,
@@ -282,7 +282,7 @@ test('layout_cover_tile', test_layout_cover_tile)
 test_layout_cover_geometry = executable(
     'test_layout_cover_geometry',
     files(
-        '../src/anim/layout_cover_geometry.c',
+        '../src/anim/layout/cover_geometry.c',
         'anim/layout_cover_geometry_test.c',
     ),
     include_directories: sweets_src_inc,

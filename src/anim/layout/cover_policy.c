@@ -1,4 +1,4 @@
-#include "anim/layout_cover_policy.h"
+#include "anim/layout/cover_policy.h"
 
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_scene.h>

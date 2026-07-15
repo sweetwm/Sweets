@@ -1,4 +1,4 @@
-#include "anim/window_move.h"
+#include "anim/view/move.h"
 
 #include <math.h>
 #include <wlr/types/wlr_output.h>
@@ -6,9 +6,9 @@
 #include <wlr/util/box.h>
 
 #include "anim/bezier.h"
-#include "anim/layout_cover.h"
-#include "anim/layout_morph.h"
-#include "anim/window_move_mask.h"
+#include "anim/layout/cover.h"
+#include "anim/layout/morph.h"
+#include "anim/view/move_mask.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"

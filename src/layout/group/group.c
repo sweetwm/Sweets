@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <wayland-server-core.h>
 
-#include "anim/workspace_slide.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "shell/view/view.h"

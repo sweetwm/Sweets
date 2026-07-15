@@ -2,7 +2,7 @@
 
 #include <stdlib.h>
 
-#include "anim/workspace_slide.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/seat/grab.h"

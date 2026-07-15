@@ -1,4 +1,4 @@
-#include "anim/workspace_slide_clip.h"
+#include "anim/workspace/slide_clip.h"
 
 #include <wlr/types/wlr_scene.h>
 

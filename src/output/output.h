@@ -6,7 +6,7 @@
 #include <wayland-server-core.h>
 #include <wlr/util/box.h>
 
-#include "anim/workspace_slide.h"
+#include "anim/workspace/slide.h"
 #include "diagnostics/output_commit.h"
 #include "workspace/workspace.h"
 

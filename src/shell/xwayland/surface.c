@@ -6,8 +6,8 @@
 #include <wlr/util/log.h>
 #include <wlr/xwayland.h>
 
-#include "anim/window_move.h"
-#include "anim/workspace_slide.h"
+#include "anim/view/move.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "layout/placement/floating.h"
 #include "output/output.h"

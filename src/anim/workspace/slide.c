@@ -1,5 +1,5 @@
-#include "anim/workspace_slide.h"
-#include "anim/workspace_slide_clip.h"
+#include "anim/workspace/slide.h"
+#include "anim/workspace/slide_clip.h"
 
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>

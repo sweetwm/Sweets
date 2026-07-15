@@ -1,7 +1,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 
-#include "anim/workspace_slide.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"

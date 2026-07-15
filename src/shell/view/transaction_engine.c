@@ -4,11 +4,11 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
-#include "anim/layout_cover.h"
-#include "anim/window_move.h"
-#include "anim/window_move_mask.h"
-#include "anim/window_open.h"
-#include "anim/workspace_slide.h"
+#include "anim/layout/cover.h"
+#include "anim/view/move.h"
+#include "anim/view/move_mask.h"
+#include "anim/view/open.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "input/input.h"

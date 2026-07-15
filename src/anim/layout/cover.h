@@ -1,7 +1,7 @@
 #ifndef SWEETS_ANIM_LAYOUT_COVER_H
 #define SWEETS_ANIM_LAYOUT_COVER_H
 
-#include "anim/layout_cover_geometry.h"
+#include "anim/layout/cover_geometry.h"
 #include "layout/registry.h"
 #include <stdbool.h>
 

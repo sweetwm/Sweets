@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "anim/layout_cover_geometry.h"
+#include "anim/layout/cover_geometry.h"
 
 struct sweets_compositor;
 struct sweets_view;

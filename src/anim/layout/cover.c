@@ -1,9 +1,9 @@
-#include "anim/layout_cover.h"
+#include "anim/layout/cover.h"
 
 #include <stdlib.h>
 #include <wlr/types/wlr_scene.h>
 
-#include "anim/layout_cover_policy.h"
+#include "anim/layout/cover_policy.h"
 #include "anim/reveal_geometry.h"
 #include "compositor/compositor.h"
 #include "config/config.h"

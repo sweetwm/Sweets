@@ -1,10 +1,10 @@
-#include "anim/window_move_mask.h"
+#include "anim/view/move_mask.h"
 
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
 #include "anim/reveal_geometry.h"
-#include "anim/window_move.h"
+#include "anim/view/move.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "scene/border.h"

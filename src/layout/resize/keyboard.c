@@ -3,7 +3,7 @@
 #include <wayland-server-core.h>
 #include <wlr/util/edges.h>
 
-#include "anim/workspace_slide.h"
+#include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "input/input.h"
 #include "input/seat/grab.h"

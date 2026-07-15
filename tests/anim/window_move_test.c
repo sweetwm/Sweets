@@ -4,8 +4,8 @@
 #include <wlr/types/wlr_scene.h>
 
 #include "anim/bezier.h"
-#include "anim/window_move.h"
-#include "anim/window_move_mask.h"
+#include "anim/view/move.h"
+#include "anim/view/move_mask.h"
 #include "compositor/compositor.h"
 #include "diagnostics/trace.h"
 #include "layout/visibility/occlusion.h"
