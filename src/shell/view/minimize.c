@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "anim/view/mode_cover.h"
 #include "anim/view/move.h"
 #include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
@@ -45,6 +46,7 @@ static void minimize(
 	struct sweets_workspace *workspace = view->workspace;
 	bool tiled = !view->floating && view->mode == SWEETS_VIEW_NORMAL;
 
+	sweets_mode_cover_forget_view(view);
 	view->minimized = true;
 	if (tiled) {
 		sweets_view_snapshot_vacated_slot(view, workspace);

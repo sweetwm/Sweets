@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
+#include "anim/view/mode_cover.h"
 #include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
@@ -18,6 +19,24 @@ void sweets_view_set_mode(
 	sweets_ws_slide_prepare_view_mutation(view);
 	struct sweets_compositor *compositor = view->compositor;
 	enum sweets_view_mode old = view->mode;
+	if (old == SWEETS_VIEW_NORMAL &&
+		(mode == SWEETS_VIEW_MAXIMIZED ||
+			mode == SWEETS_VIEW_FULLSCREEN)) {
+		sweets_mode_cover_prepare_enter(
+			view, mode == SWEETS_VIEW_FULLSCREEN);
+	} else if ((old == SWEETS_VIEW_MAXIMIZED ||
+			   old == SWEETS_VIEW_FULLSCREEN) &&
+		   mode == SWEETS_VIEW_NORMAL) {
+		sweets_mode_cover_prepare_restore(view);
+	} else if ((old == SWEETS_VIEW_MAXIMIZED ||
+			   old == SWEETS_VIEW_FULLSCREEN) &&
+		   (mode == SWEETS_VIEW_MAXIMIZED ||
+			   mode == SWEETS_VIEW_FULLSCREEN)) {
+		sweets_mode_cover_prepare_switch(
+			view, mode == SWEETS_VIEW_FULLSCREEN);
+	} else {
+		sweets_mode_cover_finish(view->workspace, false);
+	}
 
 	if (old == SWEETS_VIEW_NORMAL && view->floating) {
 		struct wlr_box geo = sweets_view_geometry(view);
@@ -42,6 +61,7 @@ void sweets_view_set_mode(
 	view->mode = mode;
 	if (mode != SWEETS_VIEW_NORMAL) {
 		view->mode_by_client = true;
+		view->vacating_cover = false;
 	}
 
 	view->pending_dirty = false;
@@ -86,7 +106,9 @@ void sweets_view_set_mode(
 			&view->scene_tree->node, view->saved_x, view->saved_y);
 	}
 
+	sweets_mode_cover_stage_destination(view->workspace);
 	sweets_layout_arrange(compositor);
+	sweets_mode_cover_maybe_finish(view->workspace);
 	sweets_foreign_toplevel_update_state(view);
 }
 

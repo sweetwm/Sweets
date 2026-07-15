@@ -14,12 +14,23 @@
 #include "workspace/workspace.h"
 
 struct sweets_layout_cover {
-	struct sweets_layout_cover_snapshot *snapshot;
+	struct sweets_cover_snapshot *snapshot;
 	struct sweets_view *survivors[SWEETS_LAYOUT_COVER_SURVIVORS];
 	size_t survivor_count;
 	enum sweets_layout_kind layout;
 	bool reverse;
 };
+
+static bool snapshot_member(const struct sweets_view *view, const void *data) {
+	(void)data;
+	return view->move_anim_stationary_underlay;
+}
+
+static struct wlr_scene_tree *normal_tree(struct sweets_workspace *workspace) {
+	return workspace->normal_tree != NULL
+		       ? workspace->normal_tree
+		       : workspace->output->compositor->normal_tree;
+}
 
 static size_t survivor_count(const struct sweets_layout_cover *cover) {
 	return cover->survivor_count < SWEETS_LAYOUT_COVER_SURVIVORS
@@ -42,9 +53,11 @@ static bool capture_snapshot(struct sweets_workspace *workspace) {
 	if (cover == NULL) {
 		return false;
 	}
-	sweets_layout_cover_snapshot_destroy(cover->snapshot);
-	cover->snapshot = sweets_layout_cover_snapshot_capture(
-		workspace, cover->survivors, survivor_count(cover));
+	sweets_cover_snapshot_destroy(cover->snapshot);
+	struct wlr_box bounds = workspace->output->usable_area;
+	cover->snapshot = sweets_cover_snapshot_capture(workspace,
+		normal_tree(workspace), &bounds, cover->survivors,
+		survivor_count(cover), snapshot_member, cover);
 	return cover->snapshot != NULL;
 }
 
@@ -304,7 +317,7 @@ void sweets_layout_cover_update(
 	if (cover->snapshot == NULL || !is_survivor(cover, survivor)) {
 		return;
 	}
-	sweets_layout_cover_snapshot_update(cover->snapshot);
+	sweets_cover_snapshot_update(cover->snapshot);
 }
 
 bool sweets_layout_cover_owns_view(const struct sweets_view *view) {
@@ -340,8 +353,8 @@ void sweets_layout_cover_finish(struct sweets_workspace *workspace) {
 	workspace->layout_cover = NULL;
 	if (cover->reverse && workspace->layout == cover->layout &&
 		cover->snapshot != NULL) {
-		sweets_layout_cover_snapshot_restore_members(cover->snapshot);
+		sweets_cover_snapshot_restore_members(cover->snapshot);
 	}
-	sweets_layout_cover_snapshot_destroy(cover->snapshot);
+	sweets_cover_snapshot_destroy(cover->snapshot);
 	free(cover);
 }

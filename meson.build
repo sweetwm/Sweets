@@ -126,6 +126,8 @@ executable(
         'src/anim/reveal_geometry.c',
         'src/anim/view/move.c',
         'src/anim/view/move_mask.c',
+        'src/anim/view/mode_cover.c',
+        'src/anim/view/mode_cover_frame.c',
         'src/anim/view/open.c',
         'src/anim/workspace/slide.c',
         'src/anim/workspace/slide_clip.c',

@@ -15,6 +15,7 @@
 
 struct sweets_compositor;
 struct sweets_layout_cover;
+struct sweets_mode_cover;
 struct sweets_output;
 struct sweets_view;
 struct wlr_ext_workspace_handle_v1;
@@ -38,6 +39,7 @@ struct sweets_workspace {
 	bool layout_morph_reverse_pending;
 	bool layout_cover_sync_pending;
 	struct sweets_layout_cover *layout_cover;
+	struct sweets_mode_cover *mode_cover;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
 	struct wlr_scene_tree *group_bars_tree; // group tab strips, lazy

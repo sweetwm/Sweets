@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_scene.h>
 
 #include "anim/layout/cover.h"
+#include "anim/view/mode_cover.h"
 #include "input/seat/grab.h"
 #include "layout/arrange/internal.h"
 #include "layout/group/group.h"
@@ -195,7 +196,8 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 			continue;
 		}
 		if (view->txn_member || view->move_anim_active ||
-			sweets_layout_cover_owns_view(view)) {
+			sweets_layout_cover_owns_view(view) ||
+			sweets_mode_cover_owns_view(view)) {
 			continue;
 		}
 		if (sweets_grab_view_moving(compositor, view)) {

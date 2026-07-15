@@ -8,6 +8,7 @@
 #include "anim/bezier.h"
 #include "anim/layout/cover.h"
 #include "anim/layout/morph.h"
+#include "anim/view/mode_cover.h"
 #include "anim/view/move_mask.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -129,6 +130,7 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	view->move_cur_w = w;
 	view->move_cur_h = h;
 	sweets_layout_cover_update(view->workspace, view);
+	sweets_mode_cover_update(view);
 }
 
 // Land the committed target: natural buffer, real slot clip, occlusion re-run
@@ -149,6 +151,7 @@ static void settle(struct sweets_view *view) {
 	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
 	sweets_layout_apply_occlusion(view->workspace);
 	sweets_layout_cover_maybe_finish(view->workspace);
+	sweets_mode_cover_maybe_finish(view->workspace);
 	if (sync_cover) {
 		sweets_layout_arrange(view->compositor);
 	}
@@ -379,6 +382,7 @@ void sweets_anim_move_finish_late_reveal(struct sweets_view *view) {
 	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
 	sweets_layout_apply_occlusion(view->workspace);
 	sweets_layout_cover_maybe_finish(view->workspace);
+	sweets_mode_cover_maybe_finish(view->workspace);
 	if (sync_cover) {
 		sweets_layout_arrange(view->compositor);
 	}

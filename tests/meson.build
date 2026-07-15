@@ -226,6 +226,20 @@ test_window_move = executable(
 )
 test('window_move_commit', test_window_move)
 
+test_mode_cover = executable(
+    'test_mode_cover',
+    files(
+        '../src/anim/layout/cover_geometry.c',
+        '../src/anim/layout/cover_snapshot.c',
+        '../src/anim/view/mode_cover.c',
+        '../src/anim/view/mode_cover_frame.c',
+        'anim/mode_cover_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('mode_cover', test_mode_cover)
+
 test_layout_morph = executable(
     'test_layout_morph',
     files(
