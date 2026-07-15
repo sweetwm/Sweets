@@ -200,6 +200,11 @@ static bool entry_cover_layout(enum sweets_layout_kind layout) {
 	       layout == SWEETS_LAYOUT_DECK;
 }
 
+static bool reverse_cover_layout(enum sweets_layout_kind layout) {
+	return bidirectional_cover_layout(layout) ||
+	       layout == SWEETS_LAYOUT_TILE;
+}
+
 static bool master_layout(enum sweets_layout_kind layout) {
 	return layout == SWEETS_LAYOUT_CENTERED_MASTER ||
 	       layout == SWEETS_LAYOUT_DWINDLE;
@@ -209,7 +214,7 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 	enum sweets_layout_kind from, enum sweets_layout_kind to) {
 	bool entering = entry_cover_layout(from) && to == SWEETS_LAYOUT_MONOCLE;
 	bool leaving =
-		from == SWEETS_LAYOUT_MONOCLE && bidirectional_cover_layout(to);
+		from == SWEETS_LAYOUT_MONOCLE && reverse_cover_layout(to);
 	bool partitioned_to_deck =
 		to == SWEETS_LAYOUT_DECK &&
 		(from == SWEETS_LAYOUT_GRID || from == SWEETS_LAYOUT_DWINDLE);
@@ -308,6 +313,7 @@ static bool stage_reverse_underlays(struct sweets_compositor *compositor,
 			continue;
 		}
 		view->move_anim_partition_fill = false;
+		view->move_anim_partition_horizontal = false;
 		view->move_anim_partition_reverse = false;
 		view->move_anim_partition_underlay = true;
 		view->move_anim_stationary_underlay = true;
@@ -352,8 +358,7 @@ bool sweets_layout_cover_take_hidden_sync(struct sweets_workspace *workspace) {
 }
 
 bool sweets_layout_cover_prepare_staged(struct sweets_workspace *workspace) {
-	if (workspace == NULL ||
-		!bidirectional_cover_layout(workspace->layout)) {
+	if (workspace == NULL || !reverse_cover_layout(workspace->layout)) {
 		return false;
 	}
 	if (!cover_enabled(workspace)) {

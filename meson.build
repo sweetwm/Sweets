@@ -608,6 +608,19 @@ test_layout_cover_deck = executable(
 )
 test('layout_cover_deck', test_layout_cover_deck)
 
+test_layout_cover_tile = executable(
+    'test_layout_cover_tile',
+    files(
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'tests/layout_cover_tile_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_cover_tile', test_layout_cover_tile)
+
 test_layout_cover_geometry = executable(
     'test_layout_cover_geometry',
     files(
