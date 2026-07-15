@@ -120,6 +120,7 @@ executable(
         'src/anim/layout/cover.c',
         'src/anim/layout/cover_geometry.c',
         'src/anim/layout/cover_policy.c',
+        'src/anim/layout/cover_snapshot.c',
         'src/anim/layout/morph.c',
         'src/anim/output_mask.c',
         'src/anim/reveal_geometry.c',

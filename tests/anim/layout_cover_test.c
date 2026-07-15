@@ -16,6 +16,7 @@ static bool target_deck;
 static struct sweets_view *target_winner;
 static struct sweets_view *target_deck_survivors[2];
 static bool deck_snapshot_included_survivor;
+static bool snapshot_fails;
 
 int sweets_border_width(struct sweets_view *view) {
 	(void)view;
@@ -24,6 +25,9 @@ int sweets_border_width(struct sweets_view *view) {
 
 struct wlr_scene_tree *sweets_scene_snapshot(
 	struct wlr_scene_node *node, struct wlr_scene_tree *parent) {
+	if (snapshot_fails) {
+		return NULL;
+	}
 	if (target_deck && node == &parent->node) {
 		deck_snapshot_included_survivor =
 			target_deck_survivors[0]->scene_tree->node.enabled ||
@@ -97,6 +101,7 @@ static void remove_views(
 	target_deck_survivors[0] = NULL;
 	target_deck_survivors[1] = NULL;
 	deck_snapshot_included_survivor = false;
+	snapshot_fails = false;
 }
 
 static void setup(struct sweets_config *config,
@@ -151,6 +156,26 @@ static void test_grid_to_monocle_holds_losers(void) {
 		assert(!views[i].move_anim_stationary_underlay);
 	}
 	remove_views(scene, views, 4);
+}
+
+static void test_capture_failure_restores_losers(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[2];
+	setup(&config, &compositor, &output, &workspace, &scene, views, 2);
+	workspace.layout = SWEETS_LAYOUT_MONOCLE;
+	target_monocle = true;
+	target_winner = &views[0];
+	snapshot_fails = true;
+
+	assert(sweets_layout_cover_prepare(
+		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
+	assert(workspace.layout_cover == NULL);
+	assert(views[1].scene_tree->node.enabled);
+	remove_views(scene, views, 2);
 }
 
 static void test_monocle_to_grid_reveals_final_slots(void) {
@@ -463,6 +488,7 @@ int main(void) {
 		SWEETS_LAYOUT_DWINDLE,
 	};
 	test_grid_to_monocle_holds_losers();
+	test_capture_failure_restores_losers();
 	test_monocle_to_grid_reveals_final_slots();
 	test_grid_to_deck_holds_losers_until_both_survivors_settle();
 	test_deck_to_monocle_holds_visible_partner(0);
