@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
+#include "anim/view/mode_cover.h"
 #include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "layout/layout.h"
@@ -18,6 +19,11 @@ void sweets_view_set_mode(
 	sweets_ws_slide_prepare_view_mutation(view);
 	struct sweets_compositor *compositor = view->compositor;
 	enum sweets_view_mode old = view->mode;
+	if (old == SWEETS_VIEW_NORMAL && mode == SWEETS_VIEW_MAXIMIZED) {
+		sweets_mode_cover_prepare_maximize(view);
+	} else {
+		sweets_mode_cover_finish(view->workspace, false);
+	}
 
 	if (old == SWEETS_VIEW_NORMAL && view->floating) {
 		struct wlr_box geo = sweets_view_geometry(view);
@@ -87,6 +93,7 @@ void sweets_view_set_mode(
 	}
 
 	sweets_layout_arrange(compositor);
+	sweets_mode_cover_maybe_finish(view->workspace);
 	sweets_foreign_toplevel_update_state(view);
 }
 

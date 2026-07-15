@@ -6,6 +6,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/view/mode_cover.h"
 #include "anim/view/move.h"
 #include "anim/view/open.h"
 #include "anim/workspace/slide.h"
@@ -216,6 +217,7 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	// Stop an in-flight drag before the view leaves the layout
 	sweets_resize_grab_abort(compositor);
 	sweets_grab_cancel_view(compositor->seat, view);
+	sweets_mode_cover_forget_view(view);
 	if (!view->close_requested && was_visible && !view->floating &&
 		!view->minimized && view->mode == SWEETS_VIEW_NORMAL) {
 		sweets_view_snapshot_vacated_slot(view, workspace);

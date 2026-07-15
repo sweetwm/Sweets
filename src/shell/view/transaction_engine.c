@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "anim/layout/cover.h"
+#include "anim/view/mode_cover.h"
 #include "anim/view/move.h"
 #include "anim/view/move_mask.h"
 #include "anim/view/open.h"
@@ -200,6 +201,13 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		int old_y = view->scene_tree->node.y;
 		int old_w = view->tile_w;
 		int old_h = view->tile_h;
+		struct wlr_box mode_start;
+		if (sweets_mode_cover_start_box(view, &mode_start)) {
+			old_x = mode_start.x;
+			old_y = mode_start.y;
+			old_w = mode_start.width;
+			old_h = mode_start.height;
+		}
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = !content_ready;
@@ -258,6 +266,7 @@ static void txn_apply(struct sweets_compositor *compositor) {
 	for (int i = 0; i < workspace_count; i++) {
 		sweets_layout_cover_capture_staged(workspaces[i]);
 		sweets_layout_apply_occlusion(workspaces[i]);
+		sweets_mode_cover_maybe_finish(workspaces[i]);
 		sweets_tabbar_settle(workspaces[i]);
 		sweets_close_snapshots_maybe_finish(compositor, workspaces[i]);
 	}

@@ -11,6 +11,7 @@
 
 #include "anim/layout/cover.h"
 #include "anim/output_mask.h"
+#include "anim/view/mode_cover.h"
 #include "anim/view/move.h"
 #include "anim/view/open.h"
 #include "compositor/compositor.h"
@@ -308,6 +309,7 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_compositor *compositor = output->compositor;
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		sweets_layout_cover_finish(&output->workspaces[i]);
+		sweets_mode_cover_finish(&output->workspaces[i], false);
 	}
 
 	if (!compositor->shutting_down) {

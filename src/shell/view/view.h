@@ -119,6 +119,7 @@ struct sweets_view {
 	bool move_anim_partition_reverse;   // hidden monocle row contracts
 	bool move_anim_partition_underlay;  // final tile below reverse movers
 	bool move_anim_stationary_underlay; // fixed slot below winner
+	bool mode_cover_member; // frozen below an entering maximized view
 	struct timespec move_anim_start;
 	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
 	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box

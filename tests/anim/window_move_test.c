@@ -93,6 +93,14 @@ void sweets_layout_cover_maybe_finish(struct sweets_workspace *workspace) {
 	(void)workspace;
 }
 
+void sweets_mode_cover_update(struct sweets_view *view) {
+	(void)view;
+}
+
+void sweets_mode_cover_maybe_finish(struct sweets_workspace *workspace) {
+	(void)workspace;
+}
+
 void sweets_layout_arrange(struct sweets_compositor *compositor) {
 	(void)compositor;
 }

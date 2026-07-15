@@ -5,6 +5,7 @@
 #include <wlr/types/wlr_seat.h>
 
 #include "anim/layout/cover.h"
+#include "anim/view/mode_cover.h"
 #include "anim/workspace/slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -356,6 +357,7 @@ void sweets_ws_set_visible(
 	struct sweets_output *output, int index, bool visible) {
 	if (!visible) {
 		sweets_layout_cover_finish(&output->workspaces[index]);
+		sweets_mode_cover_finish(&output->workspaces[index], false);
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {

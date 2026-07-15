@@ -14,24 +14,26 @@
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
-struct sweets_layout_cover_snapshot {
+struct sweets_cover_snapshot {
 	struct wlr_scene_tree *regions[SWEETS_LAYOUT_COVER_MAX_REGIONS];
 	struct sweets_workspace *workspace;
 	struct sweets_view *survivors[SWEETS_LAYOUT_COVER_SURVIVORS];
 	size_t survivor_count;
 	size_t region_capacity;
 	struct wlr_box bounds;
+	sweets_cover_snapshot_member_fn member;
+	const void *member_data;
 };
 
 static size_t snapshot_survivor_count(
-	const struct sweets_layout_cover_snapshot *snapshot) {
+	const struct sweets_cover_snapshot *snapshot) {
 	return snapshot->survivor_count < SWEETS_LAYOUT_COVER_SURVIVORS
 		       ? snapshot->survivor_count
 		       : SWEETS_LAYOUT_COVER_SURVIVORS;
 }
 
 static size_t snapshot_region_count(
-	const struct sweets_layout_cover_snapshot *snapshot) {
+	const struct sweets_cover_snapshot *snapshot) {
 	return snapshot->region_capacity < SWEETS_LAYOUT_COVER_MAX_REGIONS
 		       ? snapshot->region_capacity
 		       : SWEETS_LAYOUT_COVER_MAX_REGIONS;
@@ -62,7 +64,7 @@ static struct wlr_box survivor_box(struct sweets_view *view) {
 	};
 }
 
-static void raise_survivors(struct sweets_layout_cover_snapshot *snapshot) {
+static void raise_survivors(struct sweets_cover_snapshot *snapshot) {
 	size_t count = snapshot_survivor_count(snapshot);
 	if (count == 0) {
 		return;
@@ -80,7 +82,7 @@ static void raise_survivors(struct sweets_layout_cover_snapshot *snapshot) {
 	}
 }
 
-static void destroy_regions(struct sweets_layout_cover_snapshot *snapshot) {
+static void destroy_regions(struct sweets_cover_snapshot *snapshot) {
 	for (size_t i = 0; i < SWEETS_LAYOUT_COVER_MAX_REGIONS; i++) {
 		if (snapshot->regions[i] != NULL) {
 			wlr_scene_node_destroy(&snapshot->regions[i]->node);
@@ -89,12 +91,12 @@ static void destroy_regions(struct sweets_layout_cover_snapshot *snapshot) {
 	}
 }
 
-static void set_members_enabled(
-	struct sweets_workspace *workspace, bool enabled) {
+static void set_matching_members_enabled(struct sweets_workspace *workspace,
+	sweets_cover_snapshot_member_fn member, const void *member_data,
+	bool enabled) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->move_anim_stationary_underlay ||
-			view->scene_tree == NULL) {
+		if (!member(view, member_data) || view->scene_tree == NULL) {
 			continue;
 		}
 		bool show = enabled && view->revealed && !view->minimized &&
@@ -103,11 +105,17 @@ static void set_members_enabled(
 	}
 }
 
-static bool capture_regions(struct sweets_layout_cover_snapshot *snapshot,
-	struct wlr_scene_tree *parent) {
+static void set_members_enabled(
+	struct sweets_cover_snapshot *snapshot, bool enabled) {
+	set_matching_members_enabled(snapshot->workspace, snapshot->member,
+		snapshot->member_data, enabled);
+}
+
+static bool capture_regions(
+	struct sweets_cover_snapshot *snapshot, struct wlr_scene_tree *parent) {
 	size_t survivor_count = snapshot_survivor_count(snapshot);
 	size_t region_count = snapshot_region_count(snapshot);
-	set_members_enabled(snapshot->workspace, true);
+	set_members_enabled(snapshot, true);
 	bool survivor_enabled[SWEETS_LAYOUT_COVER_SURVIVORS] = {0};
 	for (size_t i = 0; i < survivor_count; i++) {
 		survivor_enabled[i] =
@@ -133,37 +141,40 @@ static bool capture_regions(struct sweets_layout_cover_snapshot *snapshot,
 	for (size_t i = 0; i < region_count; i++) {
 		if (snapshot->regions[i] == NULL) {
 			destroy_regions(snapshot);
-			set_members_enabled(snapshot->workspace, true);
+			set_members_enabled(snapshot, true);
 			return false;
 		}
 	}
 	return true;
 }
 
-struct sweets_layout_cover_snapshot *sweets_layout_cover_snapshot_capture(
+struct sweets_cover_snapshot *sweets_cover_snapshot_capture(
 	struct sweets_workspace *workspace,
-	struct sweets_view *const survivors[], size_t survivor_count) {
+	struct sweets_view *const survivors[], size_t survivor_count,
+	sweets_cover_snapshot_member_fn member, const void *member_data) {
 	struct wlr_scene_tree *parent =
 		workspace != NULL ? normal_tree(workspace) : NULL;
 	if (workspace == NULL || workspace->output == NULL || parent == NULL ||
-		survivor_count == 0 ||
+		member == NULL || survivor_count == 0 ||
 		survivor_count > SWEETS_LAYOUT_COVER_SURVIVORS) {
-		if (workspace != NULL) {
-			set_members_enabled(workspace, true);
+		if (workspace != NULL && member != NULL) {
+			set_matching_members_enabled(
+				workspace, member, member_data, true);
 		}
 		return NULL;
 	}
 	for (size_t i = 0; i < survivor_count; i++) {
 		if (survivors[i] == NULL || survivors[i]->scene_tree == NULL) {
-			set_members_enabled(workspace, true);
+			set_matching_members_enabled(
+				workspace, member, member_data, true);
 			return NULL;
 		}
 	}
 
-	struct sweets_layout_cover_snapshot *snapshot =
-		calloc(1, sizeof(*snapshot));
+	struct sweets_cover_snapshot *snapshot = calloc(1, sizeof(*snapshot));
 	if (snapshot == NULL) {
-		set_members_enabled(workspace, true);
+		set_matching_members_enabled(
+			workspace, member, member_data, true);
 		return NULL;
 	}
 	snapshot->workspace = workspace;
@@ -172,6 +183,8 @@ struct sweets_layout_cover_snapshot *sweets_layout_cover_snapshot_capture(
 					    ? SWEETS_LAYOUT_COVER_REGIONS
 					    : SWEETS_LAYOUT_COVER_MAX_REGIONS;
 	snapshot->bounds = workspace->output->usable_area;
+	snapshot->member = member;
+	snapshot->member_data = member_data;
 	for (size_t i = 0; i < survivor_count; i++) {
 		snapshot->survivors[i] = survivors[i];
 	}
@@ -180,14 +193,13 @@ struct sweets_layout_cover_snapshot *sweets_layout_cover_snapshot_capture(
 		return NULL;
 	}
 
-	set_members_enabled(workspace, false);
+	set_members_enabled(snapshot, false);
 	raise_survivors(snapshot);
-	sweets_layout_cover_snapshot_update(snapshot);
+	sweets_cover_snapshot_update(snapshot);
 	return snapshot;
 }
 
-void sweets_layout_cover_snapshot_update(
-	struct sweets_layout_cover_snapshot *snapshot) {
+void sweets_cover_snapshot_update(struct sweets_cover_snapshot *snapshot) {
 	if (snapshot == NULL) {
 		return;
 	}
@@ -209,15 +221,14 @@ void sweets_layout_cover_snapshot_update(
 	}
 }
 
-void sweets_layout_cover_snapshot_restore_members(
-	struct sweets_layout_cover_snapshot *snapshot) {
+void sweets_cover_snapshot_restore_members(
+	struct sweets_cover_snapshot *snapshot) {
 	if (snapshot != NULL) {
-		set_members_enabled(snapshot->workspace, true);
+		set_members_enabled(snapshot, true);
 	}
 }
 
-void sweets_layout_cover_snapshot_destroy(
-	struct sweets_layout_cover_snapshot *snapshot) {
+void sweets_cover_snapshot_destroy(struct sweets_cover_snapshot *snapshot) {
 	if (snapshot == NULL) {
 		return;
 	}
