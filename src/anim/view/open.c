@@ -5,6 +5,7 @@
 
 #include "anim/bezier.h"
 #include "anim/view/open_geometry.h"
+#include "anim/view/open_timing.h"
 #include "anim/view/open_zoom.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -127,8 +128,7 @@ bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
 	}
 
 	struct wlr_box visible;
-	double progress;
-	if (!sweets_anim_open_coordinated_box(view, &visible, &progress)) {
+	if (!sweets_anim_open_coordinated_box(view, &visible)) {
 		return false;
 	}
 
@@ -164,23 +164,28 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 			continue;
 		}
 		struct wlr_box visible;
-		double coordinated_progress;
-		if (sweets_anim_open_coordinated_box(
-			    view, &visible, &coordinated_progress)) {
+		bool coordinated =
+			sweets_anim_open_coordinated_box(view, &visible);
+		double elapsed =
+			sweets_timer_elapsed_ms(&view->open_anim_start);
+		double effect_progress =
+			sweets_anim_open_effect_progress(elapsed, duration);
+		double effect_eased = sweets_bezier_eval(
+			&config->anim_window_open_curve, effect_progress);
+		if (coordinated) {
 			sweets_anim_open_apply_mask(view, visible);
 			if (zoom) {
 				set_window_opacity(view, 0.0f);
 				sweets_anim_open_zoom_apply(view,
 					sweets_anim_open_target_box(view),
-					coordinated_progress, &visible);
+					effect_eased, &visible);
 				any = true;
 				continue;
 			}
-			float opacity =
-				!view->open_anim_layout_reveal &&
-						should_fade(view)
-					? (float)clamp01(coordinated_progress)
-					: 1.0f;
+			float opacity = !view->open_anim_layout_reveal &&
+							should_fade(view)
+						? (float)clamp01(effect_eased)
+						: 1.0f;
 			if (opacity < view->border_opacity) {
 				opacity = view->border_opacity;
 			}
@@ -198,26 +203,21 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 			finish_open(view);
 			continue;
 		}
-		double t = duration > 0.0 ? sweets_timer_elapsed_ms(
-						    &view->open_anim_start) /
-						    duration
-					  : 1.0;
-		if (t >= 1.0) {
+		if (effect_progress >= 1.0) {
 			finish_open(view);
 			sweets_trace_reveal(
 				"open-%s settle", zoom ? "zoom" : "fade");
 			continue;
 		}
-		double eased =
-			sweets_bezier_eval(&config->anim_window_open_curve, t);
 		if (zoom) {
 			set_window_opacity(view, 0.0f);
 			sweets_anim_open_zoom_apply(view,
-				sweets_anim_open_target_box(view), eased, NULL);
+				sweets_anim_open_target_box(view), effect_eased,
+				NULL);
 			any = true;
 			continue;
 		}
-		float opacity = (float)clamp01(eased);
+		float opacity = (float)clamp01(effect_eased);
 		if (opacity < view->border_opacity) {
 			opacity = view->border_opacity;
 		}

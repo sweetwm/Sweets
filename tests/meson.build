@@ -23,6 +23,17 @@ test_bezier = executable(
 )
 test('bezier', test_bezier)
 
+test_open_timing = executable(
+    'test_open_timing',
+    files(
+        '../src/anim/view/open_timing.c',
+        'anim/open_timing_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [cc.find_library('m', required: false)],
+)
+test('open_timing', test_open_timing)
+
 # list.c is self-contained intrusive-list logic, links against libwayland only
 test_list = executable(
     'test_list',

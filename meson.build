@@ -130,6 +130,7 @@ executable(
         'src/anim/view/mode_cover_frame.c',
         'src/anim/view/open.c',
         'src/anim/view/open_geometry.c',
+        'src/anim/view/open_timing.c',
         'src/anim/view/open_zoom.c',
         'src/anim/workspace/slide.c',
         'src/anim/workspace/slide_clip.c',

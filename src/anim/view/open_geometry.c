@@ -32,9 +32,8 @@ struct wlr_box sweets_anim_open_target_box(struct sweets_view *view) {
 }
 
 bool sweets_anim_open_coordinated_box(
-	struct sweets_view *view, struct wlr_box *visible, double *progress) {
+	struct sweets_view *view, struct wlr_box *visible) {
 	*visible = sweets_anim_open_target_box(view);
-	*progress = 1.0;
 	bool coordinated = false;
 	struct sweets_view *other;
 	wl_list_for_each (other, &view->workspace->views, link) {
@@ -49,10 +48,6 @@ bool sweets_anim_open_coordinated_box(
 			continue;
 		}
 		coordinated = true;
-		double other_progress = sweets_anim_move_progress(other);
-		if (other_progress < *progress) {
-			*progress = other_progress;
-		}
 		if (!sweets_reveal_visible_box(*visible, blocker, visible)) {
 			*visible = (struct wlr_box){0};
 		}
