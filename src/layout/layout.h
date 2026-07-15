@@ -11,6 +11,9 @@ struct sweets_view;
 struct sweets_output;
 struct sweets_workspace;
 
+struct sweets_workspace *sweets_layout_active_target(
+	struct sweets_compositor *compositor);
+
 // Re-tile all non-floating views on every output
 void sweets_layout_arrange(struct sweets_compositor *compositor);
 
@@ -33,6 +36,9 @@ void sweets_layout_set_kind(
 	struct sweets_compositor *compositor, enum sweets_layout_kind kind);
 
 void sweets_layout_cycle_kind(struct sweets_compositor *compositor, int dir);
+
+void sweets_layout_transition_poll(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace);
 
 void sweets_layout_set_master_position(struct sweets_compositor *compositor,
 	enum sweets_master_position position);

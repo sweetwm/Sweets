@@ -6,6 +6,7 @@
 #include <wlr/util/log.h>
 #include <wlr/xwayland.h>
 
+#include "anim/window_move.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "layout/placement/floating.h"
@@ -81,8 +82,7 @@ void sweets_xwayland_view_map(struct sweets_xwayland_view *xwl) {
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	view->revealed = true;
-	sweets_border_set_focused(
-		view, sweets_view_focused(view->compositor) == view);
+	sweets_view_sync_focus_borders(view->workspace);
 
 	if (want_fullscreen) {
 		sweets_view_set_fullscreen(view, true);
@@ -158,7 +158,8 @@ void sweets_xwayland_view_handle_commit(
 				&view->surface_tree->node, NULL);
 		}
 	}
-	// a mid-slide commit just reset the border/clip; re-clamp it
+	// Commits reset logical geometry; restore any transient visual box
+	sweets_anim_move_reapply(view);
 	sweets_ws_slide_reclip(view);
 }
 

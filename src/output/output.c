@@ -9,7 +9,10 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "anim/workspace_slide_mask.h"
+#include "anim/layout_cover.h"
+#include "anim/output_mask.h"
+#include "anim/window_move.h"
+#include "anim/window_open.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/log.h"
@@ -25,6 +28,7 @@
 #include "session/lock.h"
 #include "shell/foreign_toplevel.h"
 #include "shell/layer_shell.h"
+#include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
 #include "workspace/special.h"
@@ -215,11 +219,22 @@ static void output_handle_frame(struct wl_listener *listener, void *data) {
 	if (sweets_ws_slide_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
+	// tiled move/resize animations, also per-view and vsync-paced
+	if (sweets_anim_move_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
+	sweets_close_snapshots_tick(output);
+	// open reveals follow the freshly-advanced tiled movement edge
+	if (sweets_anim_open_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
+	sweets_layout_transition_poll(
+		output->compositor, sweets_output_active_workspace(output));
 
 	struct timespec now;
-	sweets_ws_slide_mask_begin(output);
+	sweets_anim_output_mask_begin(output);
 	bool committed = commit_output_frame(output);
-	sweets_ws_slide_mask_end(output);
+	sweets_anim_output_mask_end(output);
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	struct sweets_output_commit_report report;
 	if (sweets_output_commit_record(
@@ -291,6 +306,9 @@ static void output_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_output *output =
 		wl_container_of(listener, output, destroy);
 	struct sweets_compositor *compositor = output->compositor;
+	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+		sweets_layout_cover_finish(&output->workspaces[i]);
+	}
 
 	if (!compositor->shutting_down) {
 		sweets_resize_grab_abort(compositor);
@@ -457,6 +475,13 @@ struct sweets_output *sweets_output_from_wlr(
 		}
 	}
 	return NULL;
+}
+
+void sweets_output_schedule_frame(struct sweets_output *output) {
+	if (output == NULL || output->wlr_output == NULL) {
+		return;
+	}
+	wlr_output_schedule_frame(output->wlr_output);
 }
 
 bool sweets_output_set_enabled(struct sweets_compositor *compositor,

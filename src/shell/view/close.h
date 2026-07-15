@@ -6,6 +6,7 @@
 struct sweets_compositor;
 struct sweets_view;
 struct sweets_workspace;
+struct sweets_output;
 
 void sweets_close_snapshot_detach(
 	struct sweets_view *view, struct sweets_workspace *workspace);
@@ -14,8 +15,15 @@ void sweets_view_snapshot_vacated_slot(
 	struct sweets_view *view, struct sweets_workspace *workspace);
 void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace);
+void sweets_close_snapshots_supersede(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace);
 bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
 	struct sweets_workspace *workspace);
+bool sweets_close_snapshots_block_occlusion(
+	struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace);
+
+void sweets_close_snapshots_tick(struct sweets_output *output);
 void sweets_close_snapshots_destroy_all(struct sweets_compositor *compositor);
 
 #endif

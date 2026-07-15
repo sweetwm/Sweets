@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "anim/layout_cover.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -11,6 +12,7 @@
 #include "input/seat/grab.h"
 #include "layout/group/group.h"
 #include "layout/layout.h"
+#include "layout/transition.h"
 #include "output/output.h"
 #include "scene/tabbar.h"
 #include "shell/foreign_toplevel.h"
@@ -126,6 +128,7 @@ void sweets_workspace_init(struct sweets_output *output) {
 			output->compositor->config->default_layout;
 		output->workspaces[i].master_position =
 			output->compositor->config->default_master_position;
+		sweets_layout_transition_init(&output->workspaces[i]);
 		output->workspaces[i].normal_tree = NULL;
 		output->workspaces[i].float_tree = NULL;
 		output->workspaces[i].cursor_saved = false;
@@ -351,6 +354,9 @@ void sweets_ws_focus(struct sweets_compositor *compositor,
 
 void sweets_ws_set_visible(
 	struct sweets_output *output, int index, bool visible) {
+	if (!visible) {
+		sweets_layout_cover_finish(&output->workspaces[index]);
+	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
 		wlr_scene_node_set_enabled(

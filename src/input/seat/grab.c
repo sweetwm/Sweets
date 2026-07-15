@@ -33,6 +33,11 @@ bool sweets_grab_view_moving(
 	       seat->grab.view == view;
 }
 
+bool sweets_grab_resizing(struct sweets_compositor *compositor) {
+	struct sweets_seat *seat = compositor->seat;
+	return seat != NULL && seat->grab.mode == SWEETS_GRAB_RESIZE;
+}
+
 static void set_workspace_resizing(
 	struct sweets_workspace *workspace, bool resizing) {
 	if (workspace == NULL) {

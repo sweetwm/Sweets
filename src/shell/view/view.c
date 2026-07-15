@@ -6,6 +6,8 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 
+#include "anim/window_move.h"
+#include "anim/window_open.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -205,9 +207,11 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	struct sweets_workspace *workspace = view->workspace;
 	sweets_ws_slide_prepare_view_mutation(view);
 	bool was_visible = sweets_workspace_is_visible(workspace);
+	bool was_focused = sweets_view_focused(compositor) == view;
 	struct sweets_view *focus_target =
-		workspace != NULL ? sweets_view_workspace_mru(workspace, view)
-				  : NULL;
+		was_focused && workspace != NULL
+			? sweets_view_workspace_mru(workspace, view)
+			: NULL;
 
 	// Stop an in-flight drag before the view leaves the layout
 	sweets_resize_grab_abort(compositor);
@@ -228,11 +232,13 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->revealed = false;
+	sweets_anim_open_forget(view);
+	sweets_anim_move_forget(view);
 	sweets_txn_forget_view(view);
 
 	// A minimized window never holds focus, so closing it must not refocus
-	if (workspace != NULL && was_visible && !view->minimized &&
-		!sweets_session_lock_active(compositor)) {
+	if (was_focused && workspace != NULL && was_visible &&
+		!view->minimized && !sweets_session_lock_active(compositor)) {
 		if (focus_target != NULL &&
 			sweets_view_accepts_auto_focus(focus_target)) {
 			const char *app_id = sweets_view_app_id(view);

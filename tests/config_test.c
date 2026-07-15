@@ -81,7 +81,9 @@ static void test_separate_config_sections(void) {
 		"sweets.special({ dim = '#01020380' })\n"
 		"sweets.animations({ enabled = false, workspace_switch = { "
 		"enabled = true, duration = 320, direction = 'vertical', "
-		"curve = '0.1,0.2,0.3,0.4' } })\n"
+		"curve = '0.1,0.2,0.3,0.4' }, window_open = { "
+		"enabled = false, duration = 150, curve = '0.5,0.6,0.7,0.8' "
+		"} })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6, default = 'monocle' })\n"
 		"sweets.gaps({ inner = 6, outer = 12, smart = true })\n"
@@ -129,6 +131,10 @@ static void test_separate_config_sections(void) {
 	assert(close_enough((float)config->anim_workspace_curve.y1, 0.2f));
 	assert(close_enough((float)config->anim_workspace_curve.x2, 0.3f));
 	assert(close_enough((float)config->anim_workspace_curve.y2, 0.4f));
+	assert(!config->anim_window_open_enabled);
+	assert(config->anim_window_open_ms == 150);
+	assert(close_enough((float)config->anim_window_open_curve.x1, 0.5f));
+	assert(close_enough((float)config->anim_window_open_curve.y2, 0.8f));
 	assert(close_enough(config->reorder_ratio, 0.6f));
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
 	assert(config->default_layout == SWEETS_LAYOUT_MONOCLE);

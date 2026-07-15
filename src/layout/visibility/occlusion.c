@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <wlr/types/wlr_scene.h>
 
+#include "anim/layout_cover.h"
 #include "input/seat/grab.h"
 #include "layout/arrange/internal.h"
 #include "layout/group/group.h"
@@ -11,18 +12,19 @@
 #include "workspace/workspace.h"
 
 static bool cover_settled(struct sweets_view *view) {
-	return view->revealed && !view->pending_dirty && !view->txn_member;
+	return view->revealed && !view->pending_dirty && !view->txn_member &&
+	       !view->move_anim_active;
 }
 
 static struct sweets_view *monocle_top(struct sweets_compositor *compositor,
-	struct sweets_workspace *workspace) {
+	struct sweets_workspace *workspace, bool require_settled) {
 	struct sweets_view *best = NULL;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->minimized || view->floating ||
 			view->close_requested ||
 			view->mode != SWEETS_VIEW_NORMAL ||
-			!cover_settled(view) ||
+			(require_settled && !cover_settled(view)) ||
 			sweets_grab_view_moving(compositor, view)) {
 			continue;
 		}
@@ -81,8 +83,33 @@ static void deck_visibility(struct sweets_compositor *compositor,
 	out->top_group = top != NULL ? top->group : NULL;
 }
 
+bool sweets_layout_view_target_occluded(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL || view->floating ||
+		view->mode != SWEETS_VIEW_NORMAL) {
+		return false;
+	}
+	if (view->group != NULL && view != sweets_group_active(view->group)) {
+		return true;
+	}
+
+	struct sweets_workspace *workspace = view->workspace;
+	struct sweets_compositor *compositor = view->compositor;
+	if (workspace->layout == SWEETS_LAYOUT_MONOCLE) {
+		return view != monocle_top(compositor, workspace, false);
+	}
+	if (workspace->layout != SWEETS_LAYOUT_DECK) {
+		return false;
+	}
+
+	struct deck_vis dv;
+	deck_visibility(compositor, workspace, &dv);
+	return !deck_in_slot(view, dv.master_view, dv.master_group) &&
+	       !deck_in_slot(view, dv.top_view, dv.top_group);
+}
+
 bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
-	if (workspace->relayout_pending) {
+	if (workspace->relayout_pending ||
+		workspace->layout_cover_sync_pending) {
 		return true;
 	}
 	struct sweets_view *view;
@@ -121,7 +148,8 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->vacating_cover && view->mode == SWEETS_VIEW_NORMAL &&
-			!view->pending_dirty && !view->txn_member) {
+			!view->pending_dirty && !view->txn_member &&
+			!view->move_anim_active) {
 			view->vacating_cover = false;
 		}
 	}
@@ -153,7 +181,7 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 
 	// No fullscreen/maximized cover: monocle promotes its top view to cover
 	if (cover == NULL && monocle) {
-		cover = monocle_top(compositor, workspace);
+		cover = monocle_top(compositor, workspace, true);
 	}
 
 	struct deck_vis dv = {0};
@@ -166,7 +194,8 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 			!view->revealed) {
 			continue;
 		}
-		if (view->txn_member) {
+		if (view->txn_member || view->move_anim_active ||
+			sweets_layout_cover_owns_view(view)) {
 			continue;
 		}
 		if (sweets_grab_view_moving(compositor, view)) {

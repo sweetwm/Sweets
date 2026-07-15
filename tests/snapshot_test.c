@@ -1,0 +1,215 @@
+#include <assert.h>
+#include <stdlib.h>
+#include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_scene.h>
+
+#include "scene/snapshot.h"
+#include "shell/view/saved_buffer.h"
+#include "shell/view/view.h"
+
+static struct wlr_box mock_geometry;
+
+struct wlr_box sweets_view_geometry(struct sweets_view *view) {
+	(void)view;
+	return mock_geometry;
+}
+
+static struct wlr_scene_rect *snapshot_rect(struct wlr_scene_tree *snapshot) {
+	assert(!wl_list_empty(&snapshot->children));
+	struct wlr_scene_node *node =
+		wl_container_of(snapshot->children.next, node, link);
+	return wlr_scene_rect_from_node(node);
+}
+
+struct test_buffer {
+	struct wlr_buffer base;
+};
+
+static void test_buffer_destroy(struct wlr_buffer *buffer) {
+	struct test_buffer *test = wl_container_of(buffer, test, base);
+	wlr_buffer_finish(buffer);
+	free(test);
+}
+
+static const struct wlr_buffer_impl test_buffer_impl = {
+	.destroy = test_buffer_destroy,
+};
+
+static struct test_buffer *test_buffer_create(int width, int height) {
+	struct test_buffer *buffer = calloc(1, sizeof(*buffer));
+	assert(buffer != NULL);
+	wlr_buffer_init(&buffer->base, &test_buffer_impl, width, height);
+	return buffer;
+}
+
+static struct wlr_scene_buffer *snapshot_buffer(
+	struct wlr_scene_tree *snapshot) {
+	assert(!wl_list_empty(&snapshot->children));
+	struct wlr_scene_node *node =
+		wl_container_of(snapshot->children.next, node, link);
+	return wlr_scene_buffer_from_node(node);
+}
+
+static void test_clip_and_restore(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	struct wlr_scene_rect *source =
+		wlr_scene_rect_create(&scene->tree, 100, 80, color);
+	assert(source != NULL);
+	wlr_scene_node_set_position(&source->node, 10, 20);
+
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_rect *copy = snapshot_rect(snapshot);
+
+	struct wlr_box clip = {.x = 30, .y = 25, .width = 40, .height = 30};
+	sweets_scene_snapshot_set_clip(snapshot, &clip);
+	assert(copy->node.enabled);
+	assert(copy->node.x == 30 && copy->node.y == 25);
+	assert(copy->width == 40 && copy->height == 30);
+
+	clip = (struct wlr_box){.x = 200, .y = 200, .width = 10, .height = 10};
+	sweets_scene_snapshot_set_clip(snapshot, &clip);
+	assert(!copy->node.enabled);
+
+	sweets_scene_snapshot_set_clip(snapshot, NULL);
+	assert(copy->node.enabled);
+	assert(copy->node.x == 10 && copy->node.y == 20);
+	assert(copy->width == 100 && copy->height == 80);
+
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_clip_keeps_border_inside_output(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	const float focused[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+	struct wlr_scene_rect *source =
+		wlr_scene_rect_create(&scene->tree, 60, 3, focused);
+	assert(source != NULL);
+	wlr_scene_node_set_position(&source->node, 90, 20);
+
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_rect *copy = snapshot_rect(snapshot);
+
+	struct wlr_box output = {.x = 0, .y = 0, .width = 100, .height = 80};
+	sweets_scene_snapshot_set_clip(snapshot, &output);
+	assert(copy->node.enabled);
+	assert(copy->node.x == 90 && copy->node.y == 20);
+	assert(copy->width == 10 && copy->height == 3);
+
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_buffer_clip_preserves_pixels(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct test_buffer *buffer = test_buffer_create(100, 80);
+	struct wlr_scene_buffer *source =
+		wlr_scene_buffer_create(&scene->tree, &buffer->base);
+	assert(source != NULL);
+	wlr_scene_node_set_position(&source->node, 10, 20);
+
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_buffer *copy = snapshot_buffer(snapshot);
+
+	struct wlr_box clip = {.x = 30, .y = 25, .width = 40, .height = 30};
+	sweets_scene_snapshot_set_clip(snapshot, &clip);
+	assert(copy->node.x == 30 && copy->node.y == 25);
+	assert(copy->dst_width == 40 && copy->dst_height == 30);
+	assert(copy->src_box.x == 20.0 && copy->src_box.y == 5.0);
+	assert(copy->src_box.width == 40.0 && copy->src_box.height == 30.0);
+
+	sweets_scene_snapshot_set_clip(snapshot, NULL);
+	assert(copy->node.x == 10 && copy->node.y == 20);
+	assert(copy->dst_width == 100 && copy->dst_height == 80);
+	assert(copy->src_box.x == 0.0 && copy->src_box.y == 0.0);
+	assert(copy->src_box.width == 100.0 && copy->src_box.height == 80.0);
+
+	wlr_buffer_drop(&buffer->base);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_saved_buffer_accounts_for_border_origin(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	wlr_scene_node_set_position(&view.surface_tree->node, 3, 3);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	assert(wlr_scene_rect_create(view.surface_tree, 100, 80, color) !=
+		NULL);
+	mock_geometry = (struct wlr_box){.width = 100, .height = 80};
+
+	assert(sweets_view_save_buffer(&view));
+	sweets_view_clip_saved_buffer(&view, 40, 30);
+	struct wlr_scene_rect *copy = snapshot_rect(view.saved_buffer);
+	assert(copy->node.x == 3 && copy->node.y == 3);
+	assert(copy->width == 40 && copy->height == 30);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_saved_buffer_tracks_border_change(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	assert(wlr_scene_rect_create(view.surface_tree, 100, 80, color) !=
+		NULL);
+	mock_geometry = (struct wlr_box){.width = 100, .height = 80};
+
+	assert(sweets_view_save_buffer(&view));
+	wlr_scene_node_set_position(&view.surface_tree->node, 3, 3);
+	sweets_view_clip_saved_buffer(&view, 40, 30);
+	struct wlr_scene_rect *copy = snapshot_rect(view.saved_buffer);
+	assert(view.saved_buffer->node.x == 3 &&
+		view.saved_buffer->node.y == 3);
+	assert(copy->node.x == 0 && copy->node.y == 0);
+	assert(copy->width == 40 && copy->height == 30);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+static void test_hidden_saved_buffer_captures_disabled_surface(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	assert(wlr_scene_rect_create(view.surface_tree, 100, 80, color) !=
+		NULL);
+	wlr_scene_node_set_enabled(&view.scene_tree->node, false);
+	wlr_scene_node_set_enabled(&view.surface_tree->node, false);
+	mock_geometry = (struct wlr_box){.width = 100, .height = 80};
+
+	assert(sweets_view_save_hidden_buffer(&view));
+	assert(snapshot_rect(view.saved_buffer) != NULL);
+	assert(!view.surface_tree->node.enabled);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
+int main(void) {
+	test_clip_and_restore();
+	test_clip_keeps_border_inside_output();
+	test_buffer_clip_preserves_pixels();
+	test_saved_buffer_accounts_for_border_origin();
+	test_saved_buffer_tracks_border_change();
+	test_hidden_saved_buffer_captures_disabled_surface();
+	return 0;
+}

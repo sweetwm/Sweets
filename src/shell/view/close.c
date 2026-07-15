@@ -1,17 +1,21 @@
 #include <stdlib.h>
 #include <wayland-server-core.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include "anim/reveal_geometry.h"
+#include "anim/window_move.h"
+#include "anim/window_open.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/trace.h"
-#include "input/input.h"
 #include "input/seat/grab.h"
 #include "output/output.h"
 #include "scene/border.h"
 #include "scene/snapshot.h"
 #include "shell/view/close.h"
+#include "shell/view/close_focus.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -26,6 +30,8 @@ struct close_snapshot {
 	struct sweets_workspace *workspace;
 	struct wlr_scene_tree *tree;
 	struct wl_event_source *timer;
+	struct wlr_box box;
+	struct wlr_box bounds;
 };
 
 static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
@@ -39,41 +45,10 @@ static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
 	free(snapshot);
 }
 
-static void sync_workspace_focus_borders(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->output == NULL) {
-		return;
-	}
-
-	struct sweets_view *focused =
-		sweets_view_focused(workspace->output->compositor);
-	struct sweets_view *view;
-	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->revealed) {
-			continue;
-		}
-		sweets_border_set_focused(view, view == focused);
-	}
-}
-
 static void finish_detached_snapshot(struct close_snapshot *snapshot) {
 	struct sweets_workspace *workspace = snapshot->workspace;
 	destroy_detached_snapshot(snapshot);
-	sync_workspace_focus_borders(workspace);
-}
-
-static void follow_final_focused_view(struct sweets_workspace *workspace) {
-	if (workspace == NULL || workspace->output == NULL) {
-		return;
-	}
-	struct sweets_compositor *compositor = workspace->output->compositor;
-	if (!compositor->config->pointer_follow_focus) {
-		return;
-	}
-	struct sweets_view *focused = sweets_view_focused(compositor);
-	if (focused != NULL && focused->workspace == workspace) {
-		sweets_cursor_warp_to_view_visible_center(
-			compositor->seat, focused);
-	}
+	sweets_view_sync_focus_borders(workspace);
 }
 
 static int handle_detached_snapshot_timeout(void *data) {
@@ -99,7 +74,9 @@ static void clear_close_snapshot(struct sweets_view *view, bool restore_live) {
 
 static int handle_close_snapshot_timeout(void *data) {
 	struct sweets_view *view = data;
+	struct sweets_workspace *workspace = view->workspace;
 	clear_close_snapshot(view, true);
+	sweets_view_sync_focus_borders(workspace);
 	return 0;
 }
 
@@ -139,9 +116,18 @@ void sweets_view_close(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	sweets_resize_grab_abort(view->compositor);
-	if (!view->close_requested && view->revealed &&
-		view->scene_tree->node.enabled) {
+	struct sweets_compositor *compositor = view->compositor;
+	bool first_request = !view->close_requested;
+	if (first_request && view->workspace != NULL) {
+		sweets_anim_move_finish_workspace(view->workspace);
+	}
+	if (first_request && view->open_anim_active) {
+		sweets_anim_open_forget(view);
+	}
+	struct sweets_close_focus_plan focus = sweets_close_focus_prepare(view);
+
+	sweets_resize_grab_abort(compositor);
+	if (first_request && view->revealed && view->scene_tree->node.enabled) {
 		if (view->close_snapshot == NULL) {
 			// Snapshot into the view's own layer
 			view->close_snapshot =
@@ -159,7 +145,11 @@ void sweets_view_close(struct sweets_view *view) {
 				view, SWEETS_CLOSE_SNAPSHOT_TIMEOUT_MS);
 		}
 	}
+	if (focus.defer_border && view->close_snapshot == NULL) {
+		focus.defer_border = false;
+	}
 	view->close_requested = true;
+	sweets_close_focus_apply(compositor, focus);
 	sweets_view_send_close(view);
 }
 
@@ -171,7 +161,8 @@ static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
 
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->pending_dirty || view->txn_member) {
+		if (view->pending_dirty || view->txn_member ||
+			view->move_anim_active) {
 			return true;
 		}
 	}
@@ -201,7 +192,31 @@ void sweets_close_snapshot_detach(
 	snapshot->compositor = view->compositor;
 	snapshot->workspace = workspace;
 	snapshot->tree = view->close_snapshot;
+	int border = sweets_border_width(view);
+	int content_w = view->tile_w;
+	int content_h = view->tile_h;
+	if (content_w <= 0 || content_h <= 0) {
+		sweets_border_content_size(view, &content_w, &content_h);
+	}
+	snapshot->box = (struct wlr_box){
+		.x = view->scene_tree->node.x,
+		.y = view->scene_tree->node.y,
+		.width = content_w + 2 * border,
+		.height = content_h + 2 * border,
+	};
+	snapshot->bounds = snapshot->box;
+	if (workspace != NULL && workspace->output != NULL) {
+		struct wlr_box output_box;
+		wlr_output_layout_get_box(view->compositor->output_layout,
+			workspace->output->wlr_output, &output_box);
+		if (!wlr_box_intersection(
+			    &snapshot->bounds, &snapshot->box, &output_box)) {
+			snapshot->bounds = (struct wlr_box){0};
+		}
+	}
 	view->close_snapshot = NULL;
+	// Detached snapshots live globally, so pin them to their source output
+	sweets_scene_snapshot_set_clip(snapshot->tree, &snapshot->bounds);
 	wlr_scene_node_set_enabled(&snapshot->tree->node, true);
 	wl_list_insert(&view->compositor->close_snapshots, &snapshot->link);
 
@@ -213,8 +228,12 @@ void sweets_close_snapshot_detach(
 		destroy_detached_snapshot(snapshot);
 		return;
 	}
-	wl_event_source_timer_update(
-		snapshot->timer, SWEETS_CLOSE_SETTLE_TIMEOUT_MS);
+	int timeout_ms = SWEETS_CLOSE_SETTLE_TIMEOUT_MS;
+	const struct sweets_config *config = view->compositor->config;
+	if (config->anim_enabled && config->anim_window_move_enabled) {
+		timeout_ms += config->anim_window_move_ms + 250;
+	}
+	wl_event_source_timer_update(snapshot->timer, timeout_ms);
 	sweets_trace_reveal("close-snapshot=%p detach workspace=%p",
 		(void *)snapshot, (void *)workspace);
 }
@@ -253,8 +272,25 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 		finish_detached_snapshot(snapshot);
 		finished = true;
 	}
-	if (finished) {
-		follow_final_focused_view(workspace);
+	if (!finished) {
+		sweets_view_sync_focus_borders(workspace);
+	}
+}
+
+void sweets_close_snapshots_supersede(struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	if (compositor == NULL || workspace == NULL) {
+		return;
+	}
+	struct close_snapshot *snapshot, *tmp;
+	wl_list_for_each_safe (
+		snapshot, tmp, &compositor->close_snapshots, link) {
+		if (snapshot->workspace != workspace) {
+			continue;
+		}
+		sweets_trace_reveal(
+			"close-snapshot=%p supersede", (void *)snapshot);
+		finish_detached_snapshot(snapshot);
 	}
 }
 
@@ -271,6 +307,58 @@ bool sweets_close_snapshots_active(struct sweets_compositor *compositor,
 		}
 	}
 	return false;
+}
+
+bool sweets_close_snapshots_block_occlusion(
+	struct sweets_compositor *compositor,
+	struct sweets_workspace *workspace) {
+	if (sweets_close_snapshots_active(compositor, workspace)) {
+		return true;
+	}
+	if (workspace == NULL) {
+		return false;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->close_requested && view->close_snapshot != NULL) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void sweets_close_snapshots_tick(struct sweets_output *output) {
+	if (output == NULL) {
+		return;
+	}
+	struct close_snapshot *snapshot;
+	wl_list_for_each (
+		snapshot, &output->compositor->close_snapshots, link) {
+		if (snapshot->workspace == NULL ||
+			snapshot->workspace->output != output) {
+			continue;
+		}
+		struct wlr_box visible = snapshot->bounds;
+		struct sweets_view *view;
+		wl_list_for_each (view, &snapshot->workspace->views, link) {
+			if (!view->move_anim_active) {
+				continue;
+			}
+			struct wlr_box blocker = sweets_reveal_blocker_with_gap(
+				sweets_anim_move_visual_box(view),
+				output->compositor->config->gap_inner);
+			struct wlr_box overlap;
+			if (!wlr_box_intersection(
+				    &overlap, &visible, &blocker)) {
+				continue;
+			}
+			if (!sweets_reveal_visible_box(
+				    visible, blocker, &visible)) {
+				visible = (struct wlr_box){0};
+			}
+		}
+		sweets_scene_snapshot_set_clip(snapshot->tree, &visible);
+	}
 }
 
 void sweets_close_snapshots_destroy_all(struct sweets_compositor *compositor) {

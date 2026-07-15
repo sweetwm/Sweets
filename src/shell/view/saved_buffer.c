@@ -20,12 +20,60 @@ bool sweets_view_save_buffer(struct sweets_view *view) {
 	if (view->saved_buffer == NULL) {
 		return false;
 	}
+	struct wlr_box geometry = sweets_view_geometry(view);
+	view->saved_buffer_surface_x = view->surface_tree->node.x;
+	view->saved_buffer_surface_y = view->surface_tree->node.y;
+	view->saved_buffer_x = view->saved_buffer_surface_x + geometry.x;
+	view->saved_buffer_y = view->saved_buffer_surface_y + geometry.y;
 
 	// Sit directly above the live surface, below the borders
 	wlr_scene_node_place_above(
 		&view->saved_buffer->node, &view->surface_tree->node);
 	wlr_scene_node_set_enabled(&view->surface_tree->node, false);
 	return true;
+}
+
+bool sweets_view_save_hidden_buffer(struct sweets_view *view) {
+	if (view == NULL || view->surface_tree == NULL) {
+		return false;
+	}
+	bool was_enabled = view->surface_tree->node.enabled;
+	if (!was_enabled) {
+		wlr_scene_node_set_enabled(&view->surface_tree->node, true);
+	}
+	bool saved = sweets_view_save_buffer(view);
+	if (!saved && !was_enabled) {
+		wlr_scene_node_set_enabled(&view->surface_tree->node, false);
+	}
+	return saved;
+}
+
+void sweets_view_clip_saved_buffer(
+	struct sweets_view *view, int width, int height) {
+	sweets_view_clip_saved_buffer_box(
+		view, (struct wlr_box){0, 0, width, height});
+}
+
+void sweets_view_clip_saved_buffer_box(
+	struct sweets_view *view, struct wlr_box box) {
+	if (view->saved_buffer == NULL) {
+		return;
+	}
+	if (box.width <= 0 || box.height <= 0) {
+		wlr_scene_node_set_enabled(&view->saved_buffer->node, false);
+		return;
+	}
+	wlr_scene_node_set_enabled(&view->saved_buffer->node, true);
+	wlr_scene_node_set_position(&view->saved_buffer->node,
+		view->surface_tree->node.x - view->saved_buffer_surface_x,
+		view->surface_tree->node.y - view->saved_buffer_surface_y);
+	struct wlr_box clip = {
+		.x = view->saved_buffer_x + box.x,
+		.y = view->saved_buffer_y + box.y,
+		.width = box.width,
+		.height = box.height,
+	};
+	sweets_scene_snapshot_set_clip(view->saved_buffer, &clip);
 }
 
 void sweets_view_remove_saved_buffer(struct sweets_view *view) {

@@ -1,6 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
+#include "anim/window_move.h"
 #include "anim/workspace_slide.h"
 #include "compositor/compositor.h"
 #include "input/input.h"
@@ -50,6 +51,7 @@ static void minimize(
 	}
 	sweets_view_set_activated(view, false);
 	sweets_txn_forget_view(view);
+	sweets_anim_move_forget(view);
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
 	view->revealed = false;
 

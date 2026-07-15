@@ -73,7 +73,10 @@ struct sweets_view {
 	struct wlr_scene_tree *close_snapshot;
 	struct wlr_scene_tree
 		*saved_buffer; // frozen content during a transaction
+	int saved_buffer_x, saved_buffer_y; // captured content origin
+	int saved_buffer_surface_x, saved_buffer_surface_y;
 	struct wlr_scene_rect *border[4];
+	float border_opacity; // whole-window fade multiplier for borders (1.0)
 
 	// Per-window capture
 	struct wlr_scene *capture_scene;
@@ -102,7 +105,24 @@ struct sweets_view {
 	bool slide_off; // slide hid this view past the output edge (transient)
 	bool slide_animating; // view is mid workspace-slide; its scene position
 			      // is a transient offset, not its resting slot
-	bool slide_masked; // hidden only while another output builds its frame
+	bool anim_output_masked; // hidden while another output builds its frame
+
+	bool open_anim_active; // open/layout reveal in progress (transient)
+	bool open_anim_layout_reveal; // uncovering an occluded layout member
+	struct timespec open_anim_start;
+
+	bool move_anim_active;
+	bool move_uses_saved_buffer;
+	bool move_anim_target_occluded;
+	bool move_anim_partition_fill; // hidden stack row follows winner split
+	bool move_anim_partition_horizontal;
+	bool move_anim_partition_reverse;   // hidden monocle row contracts
+	bool move_anim_partition_underlay;  // final tile below reverse movers
+	bool move_anim_stationary_underlay; // fixed slot below winner
+	struct timespec move_anim_start;
+	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
+	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box
+	int move_cur_x, move_cur_y, move_cur_w, move_cur_h; // last applied box
 
 	struct sweets_workspace *restore_ws;
 	struct sweets_view *restore_prev;
@@ -129,7 +149,11 @@ struct sweets_view {
 	bool txn_in_round;   // participating in the round currently in flight
 	bool txn_configured; // configure already sent for the round target
 	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
-	uint32_t txn_serial; // serial of the staged configure
+	bool txn_late_reveal; // timeout holds snapshot until target commit
+	bool txn_suppress_move_anim; // interactive resize owns live position
+	bool txn_reveal_handoff; // was an occluded hold, now uncovering into a
+				 // visible slot: reveal behind movers, no glide
+	uint32_t txn_serial;	 // serial of the staged configure
 	// Target queued while a round is in flight (continuous pointer resize)
 	bool txn_next_dirty;
 	int txn_next_x, txn_next_y, txn_next_w, txn_next_h;
@@ -181,6 +205,8 @@ void sweets_view_unmap_common(struct sweets_view *view);
 void sweets_view_place_mapped(struct sweets_view *view);
 
 void sweets_view_focus(struct sweets_view *view);
+
+void sweets_view_sync_focus_borders(struct sweets_workspace *workspace);
 
 // Keyboard focus
 void sweets_view_focus_active(struct sweets_compositor *compositor);

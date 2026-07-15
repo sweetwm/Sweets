@@ -42,6 +42,7 @@ lua = dependency('lua5.4')
 libinput = dependency('libinput')
 cairo = dependency('cairo')
 pangocairo = dependency('pangocairo')
+pixman = dependency('pixman-1')
 
 sweets_system_config_path = get_option('prefix') / get_option('datadir')
 sweets_system_config_path = sweets_system_config_path / 'sweets' / 'sweets.lua'
@@ -76,6 +77,7 @@ sweets_deps = [
     libinput,
     cairo,
     pangocairo,
+    pixman,
 ]
 
 # XWayland is built only when wlroots ships it and the xcb deps are present.
@@ -115,9 +117,17 @@ executable(
     files(
         'src/action/action.c',
         'src/anim/bezier.c',
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'src/anim/layout_morph.c',
+        'src/anim/output_mask.c',
+        'src/anim/reveal_geometry.c',
+        'src/anim/window_move.c',
+		'src/anim/window_move_mask.c',
+        'src/anim/window_open.c',
         'src/anim/workspace_slide.c',
         'src/anim/workspace_slide_clip.c',
-        'src/anim/workspace_slide_mask.c',
         'src/capture/screencapture.c',
         'src/capture/toplevel_capture.c',
         'src/compositor/compositor.c',
@@ -194,6 +204,8 @@ executable(
         'src/layout/resize/keyboard.c',
         'src/layout/resize/resize.c',
         'src/layout/resize/tile.c',
+        'src/layout/switch.c',
+        'src/layout/transition.c',
         'src/layout/group/group.c',
         'src/layout/group/tabs.c',
         'src/layout/tiles/centered_master.c',
@@ -232,6 +244,7 @@ executable(
         'src/shell/navigation/restore.c',
         'src/shell/rules.c',
         'src/shell/view/close.c',
+        'src/shell/view/close_focus.c',
         'src/shell/view/display_mode.c',
         'src/shell/view/focus.c',
         'src/shell/view/minimize.c',
@@ -520,3 +533,134 @@ test_output_commit = executable(
     include_directories: sweets_src_inc,
 )
 test('output_commit', test_output_commit)
+
+test_snapshot = executable(
+    'test_snapshot',
+    files(
+        'src/scene/snapshot.c',
+        'src/shell/view/saved_buffer.c',
+        'tests/snapshot_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server, pixman],
+)
+test('snapshot_clip', test_snapshot)
+
+test_reveal_geometry = executable(
+    'test_reveal_geometry',
+    files(
+        'src/anim/reveal_geometry.c',
+        'tests/reveal_geometry_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('reveal_geometry', test_reveal_geometry)
+
+test_window_move = executable(
+    'test_window_move',
+    files(
+        'src/anim/window_move.c',
+        'tests/window_move_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server, cc.find_library('m')],
+)
+test('window_move_commit', test_window_move)
+
+test_layout_morph = executable(
+    'test_layout_morph',
+    files(
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'src/anim/layout_morph.c',
+        'tests/layout_morph_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_morph', test_layout_morph)
+
+test_layout_cover = executable(
+    'test_layout_cover',
+    files(
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'tests/layout_cover_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_cover', test_layout_cover)
+
+test_layout_cover_deck = executable(
+    'test_layout_cover_deck',
+    files(
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'tests/layout_cover_deck_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_cover_deck', test_layout_cover_deck)
+
+test_layout_cover_tile = executable(
+    'test_layout_cover_tile',
+    files(
+        'src/anim/layout_cover.c',
+        'src/anim/layout_cover_geometry.c',
+        'src/anim/layout_cover_policy.c',
+        'tests/layout_cover_tile_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('layout_cover_tile', test_layout_cover_tile)
+
+test_layout_cover_geometry = executable(
+    'test_layout_cover_geometry',
+    files(
+        'src/anim/layout_cover_geometry.c',
+        'tests/layout_cover_geometry_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('layout_cover_geometry', test_layout_cover_geometry)
+
+test_layout_transition = executable(
+    'test_layout_transition',
+    files(
+        'src/layout/transition.c',
+        'tests/layout_transition_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wayland_server, wlroots],
+)
+test('layout_transition', test_layout_transition)
+
+test_close_focus = executable(
+    'test_close_focus',
+    files(
+        'src/shell/view/close_focus.c',
+        'tests/close_focus_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots],
+)
+test('close_focus_pointer', test_close_focus)
+
+test_output_mask = executable(
+    'test_output_mask',
+    files(
+        'src/anim/output_mask.c',
+        'tests/output_mask_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('animation_output_mask', test_output_mask)

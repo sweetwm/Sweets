@@ -33,6 +33,9 @@ struct sweets_grab {
 bool sweets_grab_view_moving(
 	struct sweets_compositor *compositor, struct sweets_view *view);
 
+// True while an interactive tiled/floating resize grab is in flight
+bool sweets_grab_resizing(struct sweets_compositor *compositor);
+
 void sweets_grab_begin_move(struct sweets_seat *seat, struct sweets_view *view);
 void sweets_grab_begin_resize(
 	struct sweets_seat *seat, struct sweets_view *view, uint32_t edges);

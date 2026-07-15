@@ -6,6 +6,7 @@
 #include <wayland-server-core.h>
 
 #include "layout/registry.h"
+#include "layout/transition.h"
 
 // Workspaces 1..10, bound to MOD+1..9 and MOD+0
 #define SWEETS_WORKSPACE_COUNT 10
@@ -13,6 +14,7 @@
 #define SWEETS_GRID_MAX_ROWS 16
 
 struct sweets_compositor;
+struct sweets_layout_cover;
 struct sweets_output;
 struct sweets_view;
 struct wlr_ext_workspace_handle_v1;
@@ -31,7 +33,11 @@ struct sweets_workspace {
 	double grid_row_weight[SWEETS_GRID_MAX_ROWS]; // grid row-height shares
 	enum sweets_layout_kind layout;
 	enum sweets_master_position master_position;
+	struct sweets_layout_transition layout_transition;
 	bool relayout_pending;
+	bool layout_morph_reverse_pending;
+	bool layout_cover_sync_pending;
+	struct sweets_layout_cover *layout_cover;
 	struct wlr_scene_tree *normal_tree;
 	struct wlr_scene_tree *float_tree;
 	struct wlr_scene_tree *group_bars_tree; // group tab strips, lazy
