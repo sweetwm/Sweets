@@ -1,7 +1,6 @@
 #include <lauxlib.h>
 #include <limits.h>
 #include <lua.h>
-#include <lualib.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +12,7 @@
 #include "config/binding.h"
 #include "config/config.h"
 #include "config/loader/loader_internal.h"
+#include "config/loader/sandbox.h"
 #include "config/model/internal.h"
 #include "config/schema/lua_sections.h"
 
@@ -269,7 +269,7 @@ static bool load_lua_file(struct config_loader *loader, const char *path,
 			error, NULL, "out of memory loading Lua");
 		return false;
 	}
-	luaL_openlibs(lua);
+	sweets_lua_sandbox_install(lua);
 	register_api(lua, loader);
 
 	// track the file dir so relative includes resolve against it

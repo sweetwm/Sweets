@@ -76,25 +76,28 @@ test_transaction_animation = executable(
 )
 test('transaction_animation', test_transaction_animation)
 
+# Everything a config-loading test needs: loader, sandbox, schema, model
+config_test_sources = files(
+    '../src/config/loader/include.c',
+    '../src/config/loader/loader.c',
+    '../src/config/loader/sandbox.c',
+    '../src/config/model/defaults.c',
+    '../src/config/model/error.c',
+    '../src/config/model/store.c',
+    '../src/config/parse/binding.c',
+    '../src/config/schema/env.c',
+    '../src/config/schema/exec.c',
+    '../src/config/schema/input.c',
+    '../src/config/schema/monitor.c',
+    '../src/config/schema/rules.c',
+    '../src/config/schema/sections.c',
+    '../src/config/schema/workspace.c',
+    '../src/layout/registry.c',
+)
+
 test_config = executable(
     'test_config',
-    files(
-        '../src/config/loader/include.c',
-        '../src/config/loader/loader.c',
-        '../src/config/model/defaults.c',
-        '../src/config/model/error.c',
-        '../src/config/model/store.c',
-        '../src/config/parse/binding.c',
-        '../src/config/schema/env.c',
-        '../src/config/schema/exec.c',
-        '../src/config/schema/input.c',
-        '../src/config/schema/monitor.c',
-        '../src/config/schema/rules.c',
-        '../src/config/schema/sections.c',
-        '../src/config/schema/workspace.c',
-        '../src/layout/registry.c',
-        'config/config_test.c',
-    ),
+    config_test_sources + files('config/config_test.c'),
     include_directories: sweets_src_inc,
     dependencies: [wlroots, xkbcommon, lua],
     c_args: [sweets_test_config_define],
@@ -103,28 +106,21 @@ test('config', test_config)
 
 test_config_validation = executable(
     'test_config_validation',
-    files(
-        '../src/config/loader/include.c',
-        '../src/config/loader/loader.c',
-        '../src/config/model/defaults.c',
-        '../src/config/model/error.c',
-        '../src/config/model/store.c',
-        '../src/config/parse/binding.c',
-        '../src/config/schema/env.c',
-        '../src/config/schema/exec.c',
-        '../src/config/schema/input.c',
-        '../src/config/schema/monitor.c',
-        '../src/config/schema/rules.c',
-        '../src/config/schema/sections.c',
-        '../src/config/schema/workspace.c',
-        '../src/layout/registry.c',
-        'config/config_validation_test.c',
-    ),
+    config_test_sources + files('config/config_validation_test.c'),
     include_directories: sweets_src_inc,
     dependencies: [wlroots, xkbcommon, lua],
     c_args: [sweets_test_config_define],
 )
 test('config_validation', test_config_validation)
+
+test_config_sandbox = executable(
+    'test_config_sandbox',
+    config_test_sources + files('config/config_sandbox_test.c'),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, xkbcommon, lua],
+    c_args: [sweets_test_config_define],
+)
+test('config_sandbox', test_config_sandbox)
 
 test_gaps = executable(
     'test_gaps',

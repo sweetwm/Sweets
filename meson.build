@@ -140,6 +140,7 @@ executable(
         'src/compositor/security_context.c',
         'src/config/loader/include.c',
         'src/config/loader/loader.c',
+        'src/config/loader/sandbox.c',
         'src/config/model/defaults.c',
         'src/config/model/error.c',
         'src/config/model/store.c',
