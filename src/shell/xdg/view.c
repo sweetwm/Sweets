@@ -24,8 +24,10 @@
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/saved_buffer.h"
+#include "shell/view/surface_clip.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
+#include "shell/xdg/decoration.h"
 #include "shell/xdg/popup.h"
 #include "shell/xdg/view.h"
 #include "workspace/workspace.h"
@@ -130,6 +132,9 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	if (view->xdg_toplevel->base->initial_commit) {
 		// A new window ends any in-progress interactive resize
 		sweets_resize_grab_abort(view->compositor);
+		// Fold server-side decoration into the first tiled configure
+		sweets_decoration_apply_for_toplevel(
+			view->compositor, view->xdg_toplevel);
 		// Resolve window rules and place the view before its first
 		// buffer
 		sweets_view_place_mapped(view);
@@ -185,6 +190,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	if (view->tile_w > 0 && view->tile_h > 0) {
 		// Keep the border pinned to the current slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
+		// Restore clip offsets after a settled fullscreen transition
+		sweets_view_clip_surface(view, view->tile_w, view->tile_h);
 	}
 	// Commits reset logical geometry; restore any transient visual box
 	sweets_anim_move_reapply(view);

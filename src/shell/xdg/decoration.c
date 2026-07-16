@@ -16,12 +16,15 @@ struct sweets_decoration {
 };
 
 // Force compositor-side decorations
-static void apply_server_side(struct sweets_decoration *deco) {
-	if (!deco->decoration->toplevel->base->initialized) {
+static void apply_server_side(
+	struct wlr_xdg_toplevel_decoration_v1 *decoration) {
+	if (!decoration->toplevel->base->initialized ||
+		decoration->scheduled_mode ==
+			WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE) {
 		return;
 	}
-	wlr_xdg_toplevel_decoration_v1_set_mode(deco->decoration,
-		WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	wlr_xdg_toplevel_decoration_v1_set_mode(
+		decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
 }
 
 // Assert the mode on the initial commit (the reliable moment)
@@ -30,7 +33,7 @@ static void decoration_handle_surface_commit(
 	struct sweets_decoration *deco =
 		wl_container_of(listener, deco, surface_commit);
 	if (deco->decoration->toplevel->base->initial_commit) {
-		apply_server_side(deco);
+		apply_server_side(deco->decoration);
 	}
 }
 
@@ -39,7 +42,7 @@ static void decoration_handle_request_mode(
 	struct wl_listener *listener, void *data) {
 	struct sweets_decoration *deco =
 		wl_container_of(listener, deco, request_mode);
-	apply_server_side(deco);
+	apply_server_side(deco->decoration);
 }
 
 static void decoration_handle_destroy(
@@ -72,7 +75,23 @@ static void handle_new_toplevel_decoration(
 	wl_signal_add(&decoration->events.destroy, &deco->destroy);
 
 	// In case the surface is already initialized
-	apply_server_side(deco);
+	apply_server_side(deco->decoration);
+}
+
+void sweets_decoration_apply_for_toplevel(struct sweets_compositor *compositor,
+	struct wlr_xdg_toplevel *toplevel) {
+	if (compositor->xdg_decoration_manager == NULL || toplevel == NULL) {
+		return;
+	}
+
+	struct wlr_xdg_toplevel_decoration_v1 *decoration;
+	wl_list_for_each (decoration,
+		&compositor->xdg_decoration_manager->decorations, link) {
+		if (decoration->toplevel == toplevel) {
+			apply_server_side(decoration);
+			return;
+		}
+	}
 }
 
 bool sweets_decoration_init(struct sweets_compositor *compositor) {

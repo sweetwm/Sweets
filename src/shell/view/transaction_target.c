@@ -27,9 +27,9 @@ bool sweets_txn_target_reached(struct sweets_view *view) {
 	struct wlr_surface *surface = xdg_surface->surface;
 	return sweets_txn_xdg_commit_covers(
 		xdg_surface->current.configure_serial, view->txn_serial,
-		geometry.width, geometry.height, surface->current.width,
-		surface->current.height, view->pending_w, view->pending_h,
-		!view->revealed);
+		geometry.x, geometry.y, geometry.width, geometry.height,
+		surface->current.width, surface->current.height,
+		view->pending_w, view->pending_h, !view->revealed);
 }
 
 void sweets_txn_log_view_target(struct sweets_view *view, const char *event) {
@@ -47,12 +47,13 @@ void sweets_txn_log_view_target(struct sweets_view *view, const char *event) {
 	struct wlr_xdg_surface *xdg_surface = view->xdg_toplevel->base;
 	struct wlr_surface *surface = xdg_surface->surface;
 	wlr_log(WLR_DEBUG,
-		"%s: app=%s revealed=%d serial=%u/%u geometry=%dx%d "
+		"%s: app=%s revealed=%d serial=%u/%u geometry=%d,%d %dx%d "
 		"surface=%dx%d target=%dx%d",
 		event, app_id ? app_id : "(none)", view->revealed,
 		xdg_surface->current.configure_serial, view->txn_serial,
-		geometry.width, geometry.height, surface->current.width,
-		surface->current.height, view->pending_w, view->pending_h);
+		geometry.x, geometry.y, geometry.width, geometry.height,
+		surface->current.width, surface->current.height,
+		view->pending_w, view->pending_h);
 }
 
 void sweets_txn_log_waiting_targets(

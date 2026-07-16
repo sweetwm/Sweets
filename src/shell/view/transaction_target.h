@@ -15,12 +15,15 @@ static inline bool sweets_txn_serial_reached(
 }
 
 static inline bool sweets_txn_xdg_commit_covers(uint32_t current_serial,
-	uint32_t target_serial, int geometry_width, int geometry_height,
-	int surface_width, int surface_height, int target_width,
-	int target_height, bool require_serial) {
+	uint32_t target_serial, int geometry_x, int geometry_y,
+	int geometry_width, int geometry_height, int surface_width,
+	int surface_height, int target_width, int target_height,
+	bool require_serial) {
 	bool geometry_covers = geometry_width >= target_width &&
 			       geometry_height >= target_height;
-	bool surface_covers = surface_width >= target_width &&
+	// A nonzero XDG inset is transparent CSD/shadow space, not content
+	bool surface_covers = geometry_x == 0 && geometry_y == 0 &&
+			      surface_width >= target_width &&
 			      surface_height >= target_height;
 	return (!require_serial || sweets_txn_serial_reached(
 					   current_serial, target_serial)) &&

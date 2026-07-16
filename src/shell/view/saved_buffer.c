@@ -23,8 +23,9 @@ bool sweets_view_save_buffer(struct sweets_view *view) {
 	struct wlr_box geometry = sweets_view_geometry(view);
 	view->saved_buffer_surface_x = view->surface_tree->node.x;
 	view->saved_buffer_surface_y = view->surface_tree->node.y;
-	view->saved_buffer_x = view->saved_buffer_surface_x + geometry.x;
-	view->saved_buffer_y = view->saved_buffer_surface_y + geometry.y;
+	// The XDG scene tree already cancels the window-geometry offset
+	view->saved_buffer_x = view->saved_buffer_surface_x;
+	view->saved_buffer_y = view->saved_buffer_surface_y;
 	view->saved_buffer_scale_source = (struct wlr_box){
 		.x = view->saved_buffer_surface_x,
 		.y = view->saved_buffer_surface_y,

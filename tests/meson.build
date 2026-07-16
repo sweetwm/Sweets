@@ -250,6 +250,7 @@ test_window_move = executable(
     'test_window_move',
     files(
         '../src/anim/view/move.c',
+        '../src/shell/view/surface_clip.c',
         'anim/window_move_test.c',
     ),
     include_directories: sweets_src_inc,

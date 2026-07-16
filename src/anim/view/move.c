@@ -20,6 +20,7 @@
 #include "scene/border.h"
 #include "shell/view/close.h"
 #include "shell/view/saved_buffer.h"
+#include "shell/view/surface_clip.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -76,20 +77,6 @@ struct wlr_box sweets_anim_move_visual_box(struct sweets_view *view) {
 	};
 }
 
-static void clip_live_surface(struct sweets_view *view, int w, int h) {
-	if (view->surface_tree == NULL) {
-		return;
-	}
-	struct wlr_box geo = sweets_view_geometry(view);
-	struct wlr_box clip = {
-		.x = geo.x,
-		.y = geo.y,
-		.width = w,
-		.height = h,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
-}
-
 static void finish_stationary_underlays(struct sweets_workspace *workspace) {
 	if (workspace == NULL) {
 		return;
@@ -127,7 +114,7 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 			sweets_view_clip_saved_buffer(view, w, h);
 		}
 	} else {
-		clip_live_surface(view, w, h);
+		sweets_view_clip_surface(view, w, h);
 	}
 	view->move_cur_x = x;
 	view->move_cur_y = y;
@@ -150,7 +137,7 @@ static void settle(struct sweets_view *view) {
 	}
 	view->move_uses_saved_buffer = false;
 	view->move_scales_saved_buffer = false;
-	clip_live_surface(view, view->move_to_w, view->move_to_h);
+	sweets_view_clip_surface(view, view->move_to_w, view->move_to_h);
 	sweets_layout_cover_update(view->workspace, view);
 
 	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
@@ -355,7 +342,7 @@ void sweets_anim_move_forget(struct sweets_view *view) {
 	view->move_anim_active = false;
 	view->move_uses_saved_buffer = false;
 	view->move_scales_saved_buffer = false;
-	clip_live_surface(view, view->tile_w, view->tile_h);
+	sweets_view_clip_surface(view, view->tile_w, view->tile_h);
 }
 
 static void reveal_layout_underlay_at_target(struct sweets_view *view) {
@@ -372,7 +359,7 @@ static void reveal_layout_underlay_at_target(struct sweets_view *view) {
 	}
 	sweets_border_set_content(view, view->tile_w, view->tile_h);
 	if (!sweets_view_has_saved_buffer(view)) {
-		clip_live_surface(view, view->tile_w, view->tile_h);
+		sweets_view_clip_surface(view, view->tile_w, view->tile_h);
 	}
 	sweets_trace_reveal("layout underlay reveal");
 }
@@ -392,7 +379,7 @@ static void reveal_stationary_underlay(struct sweets_view *view) {
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	sweets_border_set_content(view, view->tile_w, view->tile_h);
 	if (!sweets_view_has_saved_buffer(view)) {
-		clip_live_surface(view, view->tile_w, view->tile_h);
+		sweets_view_clip_surface(view, view->tile_w, view->tile_h);
 	}
 	sweets_trace_reveal("layout stationary underlay reveal");
 }

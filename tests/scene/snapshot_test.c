@@ -211,6 +211,34 @@ static void test_saved_buffer_accounts_for_border_origin(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_saved_buffer_crops_xdg_geometry_once(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	wlr_scene_node_set_position(&view.surface_tree->node, 3, 3);
+	struct test_buffer *buffer = test_buffer_create(120, 100);
+	struct wlr_scene_buffer *root =
+		wlr_scene_buffer_create(view.surface_tree, &buffer->base);
+	assert(root != NULL);
+	wlr_scene_node_set_position(&root->node, -10, -10);
+	mock_geometry =
+		(struct wlr_box){.x = 10, .y = 10, .width = 100, .height = 80};
+
+	assert(sweets_view_save_buffer(&view));
+	sweets_view_clip_saved_buffer(&view, 100, 80);
+	struct wlr_scene_buffer *copy = snapshot_buffer(view.saved_buffer);
+	assert(copy->node.x == 3 && copy->node.y == 3);
+	assert(copy->dst_width == 100 && copy->dst_height == 80);
+	assert(copy->src_box.x == 10.0 && copy->src_box.y == 10.0);
+	assert(copy->src_box.width == 100.0 && copy->src_box.height == 80.0);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_buffer_drop(&buffer->base);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 static void test_saved_buffer_tracks_border_change(void) {
 	struct wlr_scene *scene = wlr_scene_create();
 	assert(scene != NULL);
@@ -288,6 +316,7 @@ int main(void) {
 	test_box_scales_and_clips_buffer();
 	test_box_scales_rect_from_center();
 	test_saved_buffer_accounts_for_border_origin();
+	test_saved_buffer_crops_xdg_geometry_once();
 	test_saved_buffer_tracks_border_change();
 	test_saved_buffer_scales_to_mode_target();
 	test_hidden_saved_buffer_captures_disabled_surface();
