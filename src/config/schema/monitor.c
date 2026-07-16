@@ -7,39 +7,12 @@
 #include <string.h>
 
 #include "config/config.h"
+#include "config/schema/common.h"
 #include "config/schema/lua_sections.h"
 
 #define SWEETS_MAX_REFRESH_HZ 1000.0
 #define SWEETS_MIN_SCALE 0.1
 #define SWEETS_MAX_SCALE 16.0
-
-static struct sweets_config *upvalue_config(lua_State *lua) {
-	return lua_touserdata(lua, lua_upvalueindex(1));
-}
-
-static void validate_fields(lua_State *lua, int index, const char *section,
-	const char *const allowed[]) {
-	index = lua_absindex(lua, index);
-	lua_pushnil(lua);
-	while (lua_next(lua, index) != 0) {
-		if (lua_type(lua, -2) != LUA_TSTRING) {
-			luaL_error(
-				lua, "%s fields must use string keys", section);
-		}
-		const char *key = lua_tostring(lua, -2);
-		bool known = false;
-		for (size_t i = 0; allowed[i] != NULL; i++) {
-			if (strcmp(key, allowed[i]) == 0) {
-				known = true;
-				break;
-			}
-		}
-		if (!known) {
-			luaL_error(lua, "unknown %s field '%s'", section, key);
-		}
-		lua_pop(lua, 1);
-	}
-}
 
 static int check_table_integer(
 	lua_State *lua, int index, int field, const char *label) {
@@ -334,7 +307,7 @@ const char *sweets_transform_name(enum wl_output_transform transform) {
 }
 
 int sweets_lua_monitor(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	const char *name = luaL_checkstring(lua, 1);
 	luaL_checktype(lua, 2, LUA_TTABLE);
 
@@ -348,7 +321,7 @@ int sweets_lua_monitor(lua_State *lua) {
 		"adaptive_sync",
 		NULL,
 	};
-	validate_fields(lua, 2, "monitor", allowed);
+	sweets_schema_validate_fields(lua, 2, "monitor", allowed);
 
 	struct sweets_monitor_config monitor = {0};
 	read_position(lua, 2, &monitor);

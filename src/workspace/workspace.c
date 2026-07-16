@@ -25,25 +25,11 @@
 _Static_assert(SWEETS_CONFIG_WORKSPACE_MAX == SWEETS_WORKSPACE_COUNT,
 	"config workspace max must match compositor workspace count");
 
-static struct sweets_output *output_by_name(
-	struct sweets_compositor *compositor, const char *name) {
-	if (name == NULL) {
-		return NULL;
-	}
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		if (strcmp(output->wlr_output->name, name) == 0) {
-			return output;
-		}
-	}
-	return NULL;
-}
-
 struct sweets_output *sweets_ws_owner_output(
 	struct sweets_compositor *compositor, int index) {
 	const char *name =
 		sweets_config_workspace_monitor(compositor->config, index);
-	return output_by_name(compositor, name);
+	return sweets_output_by_name(compositor, name);
 }
 
 struct sweets_output *sweets_ws_output_showing(

@@ -4,12 +4,9 @@
 #include <string.h>
 
 #include "config/config.h"
+#include "config/schema/common.h"
 #include "config/schema/lua_sections.h"
 #include "workspace/workspace.h"
-
-static struct sweets_config *config_from(lua_State *lua) {
-	return lua_touserdata(lua, lua_upvalueindex(1));
-}
 
 static void check_string(lua_State *lua, const char *field) {
 	lua_getfield(lua, 1, field);
@@ -214,7 +211,7 @@ int sweets_lua_rule(lua_State *lua) {
 		free(rule.monitor);
 		return luaL_error(lua, "rule needs app_id, title, or backend");
 	}
-	if (!sweets_config_add_view_rule(config_from(lua), rule)) {
+	if (!sweets_config_add_view_rule(sweets_schema_config(lua), rule)) {
 		free(rule.app_id);
 		free(rule.title);
 		free(rule.monitor);

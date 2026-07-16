@@ -5,35 +5,8 @@
 #include <string.h>
 
 #include "config/config.h"
+#include "config/schema/common.h"
 #include "config/schema/lua_sections.h"
-
-static struct sweets_config *upvalue_config(lua_State *lua) {
-	return lua_touserdata(lua, lua_upvalueindex(1));
-}
-
-static void validate_fields(lua_State *lua, int index, const char *section,
-	const char *const allowed[]) {
-	index = lua_absindex(lua, index);
-	lua_pushnil(lua);
-	while (lua_next(lua, index) != 0) {
-		if (lua_type(lua, -2) != LUA_TSTRING) {
-			luaL_error(
-				lua, "%s fields must use string keys", section);
-		}
-		const char *key = lua_tostring(lua, -2);
-		bool known = false;
-		for (size_t i = 0; allowed[i] != NULL; i++) {
-			if (strcmp(key, allowed[i]) == 0) {
-				known = true;
-				break;
-			}
-		}
-		if (!known) {
-			luaL_error(lua, "unknown %s field '%s'", section, key);
-		}
-		lua_pop(lua, 1);
-	}
-}
 
 bool sweets_config_add_workspace(struct sweets_config *config,
 	struct sweets_workspace_config workspace) {
@@ -74,7 +47,7 @@ const char *sweets_config_workspace_monitor(
 }
 
 int sweets_lua_workspace(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	lua_Integer number = luaL_checkinteger(lua, 1);
 	if (number < 1 || number > SWEETS_CONFIG_WORKSPACE_MAX) {
 		return luaL_error(
@@ -82,7 +55,7 @@ int sweets_lua_workspace(lua_State *lua) {
 	}
 	luaL_checktype(lua, 2, LUA_TTABLE);
 	const char *const allowed[] = {"monitor", NULL};
-	validate_fields(lua, 2, "workspace", allowed);
+	sweets_schema_validate_fields(lua, 2, "workspace", allowed);
 
 	int type = lua_getfield(lua, 2, "monitor");
 	if (type != LUA_TSTRING) {

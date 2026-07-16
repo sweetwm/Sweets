@@ -152,17 +152,6 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	return false;
 }
 
-static struct sweets_output *output_by_name(
-	struct sweets_compositor *compositor, const char *name) {
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		if (strcmp(output->wlr_output->name, name) == 0) {
-			return output;
-		}
-	}
-	return NULL;
-}
-
 static bool parse_output_power_arg(
 	const char *prop, char **save, bool *enabled, FILE *out) {
 	if (strcmp(prop, "power") != 0 && strcmp(prop, "enabled") != 0) {
@@ -228,7 +217,7 @@ void sweets_ipc_cmd_output(struct sweets_compositor *compositor,
 	if (!set_output_property(monitor, prop, save, out)) {
 		return;
 	}
-	struct sweets_output *output = output_by_name(compositor, name);
+	struct sweets_output *output = sweets_output_by_name(compositor, name);
 	if (output != NULL && !sweets_output_reconfigure(compositor, output)) {
 		fprintf(out,
 			"ERR %s: commit failed (unsupported mode/scale?)\n",

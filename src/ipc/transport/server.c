@@ -11,6 +11,7 @@
 #include "ipc/event.h"
 #include "ipc/ipc.h"
 #include "ipc/transport/socket_path.h"
+#include "util/fd.h"
 
 #define SWEETS_IPC_MAX_REQUEST 4096
 
@@ -20,17 +21,6 @@ struct ipc_client {
 	int fd;
 	struct wl_event_source *source;
 };
-
-static void set_cloexec_nonblock(int fd) {
-	int fl = fcntl(fd, F_GETFL, 0);
-	if (fl >= 0) {
-		fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-	}
-	int fd_fl = fcntl(fd, F_GETFD, 0);
-	if (fd_fl >= 0) {
-		fcntl(fd, F_SETFD, fd_fl | FD_CLOEXEC);
-	}
-}
 
 static void client_destroy(struct ipc_client *client) {
 	wl_event_source_remove(client->source);
@@ -99,7 +89,7 @@ static int handle_accept(int fd, uint32_t mask, void *data) {
 	if (client_fd < 0) {
 		return 0;
 	}
-	set_cloexec_nonblock(client_fd);
+	sweets_fd_set_cloexec_nonblock(client_fd);
 
 	struct ipc_client *client = calloc(1, sizeof(*client));
 	if (client == NULL) {
@@ -141,7 +131,7 @@ struct sweets_ipc *sweets_ipc_create(struct sweets_compositor *compositor) {
 		free(ipc);
 		return NULL;
 	}
-	set_cloexec_nonblock(fd);
+	sweets_fd_set_cloexec_nonblock(fd);
 
 	struct sockaddr_un addr = {0};
 	addr.sun_family = AF_UNIX;

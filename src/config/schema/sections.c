@@ -11,6 +11,7 @@
 
 #include "config/binding.h"
 #include "config/config.h"
+#include "config/schema/common.h"
 #include "config/schema/lua_sections.h"
 
 #define SWEETS_MAX_GAP 4096
@@ -21,98 +22,6 @@
 #define SWEETS_MAX_CURSOR_SIZE 256
 #define SWEETS_MAX_REPEAT_RATE 1000
 #define SWEETS_MAX_REPEAT_DELAY 10000
-
-static struct sweets_config *upvalue_config(lua_State *lua) {
-	return lua_touserdata(lua, lua_upvalueindex(1));
-}
-
-static void validate_fields(lua_State *lua, int index, const char *section,
-	const char *const allowed[]) {
-	index = lua_absindex(lua, index);
-	lua_pushnil(lua);
-	while (lua_next(lua, index) != 0) {
-		if (lua_type(lua, -2) != LUA_TSTRING) {
-			luaL_error(
-				lua, "%s fields must use string keys", section);
-		}
-		const char *key = lua_tostring(lua, -2);
-		bool known = false;
-		for (size_t i = 0; allowed[i] != NULL; i++) {
-			if (strcmp(key, allowed[i]) == 0) {
-				known = true;
-				break;
-			}
-		}
-		if (!known) {
-			luaL_error(lua, "unknown %s field '%s'", section, key);
-		}
-		lua_pop(lua, 1);
-	}
-}
-
-static bool get_optional_integer(
-	lua_State *lua, int index, const char *field, int *value) {
-	int type = lua_getfield(lua, index, field);
-	if (type == LUA_TNIL) {
-		lua_pop(lua, 1);
-		return false;
-	}
-	if (!lua_isinteger(lua, -1)) {
-		luaL_error(lua, "%s must be an integer", field);
-	}
-	lua_Integer integer = lua_tointeger(lua, -1);
-	if (integer < INT_MIN || integer > INT_MAX) {
-		luaL_error(lua, "%s is out of range", field);
-	}
-	*value = (int)integer;
-	lua_pop(lua, 1);
-	return true;
-}
-
-static bool get_optional_number(
-	lua_State *lua, int index, const char *field, double *value) {
-	int type = lua_getfield(lua, index, field);
-	if (type == LUA_TNIL) {
-		lua_pop(lua, 1);
-		return false;
-	}
-	if (!lua_isnumber(lua, -1)) {
-		luaL_error(lua, "%s must be a number", field);
-	}
-	*value = lua_tonumber(lua, -1);
-	lua_pop(lua, 1);
-	return true;
-}
-
-static const char *get_optional_string(
-	lua_State *lua, int index, const char *field) {
-	int type = lua_getfield(lua, index, field);
-	if (type == LUA_TNIL) {
-		lua_pop(lua, 1);
-		return NULL;
-	}
-	if (type != LUA_TSTRING) {
-		luaL_error(lua, "%s must be a string", field);
-	}
-	const char *value = lua_tostring(lua, -1);
-	lua_pop(lua, 1);
-	return value;
-}
-
-static bool get_optional_boolean(
-	lua_State *lua, int index, const char *field, bool *value) {
-	int type = lua_getfield(lua, index, field);
-	if (type == LUA_TNIL) {
-		lua_pop(lua, 1);
-		return false;
-	}
-	if (type != LUA_TBOOLEAN) {
-		luaL_error(lua, "%s must be a boolean", field);
-	}
-	*value = lua_toboolean(lua, -1);
-	lua_pop(lua, 1);
-	return true;
-}
 
 static bool set_keyboard_name(lua_State *lua, int index, const char *field,
 	char **destination, bool allow_empty) {
@@ -180,15 +89,15 @@ static bool parse_color(const char *hex, float out[4]) {
 }
 
 int sweets_lua_general(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"mod_key", "background",
 		"workspace_mode", "workspace_count", "workspace_move_follow",
 		"focus_cross_monitor", "move_cross_monitor",
 		"drag_center_cursor", "allow_tearing", "explicit_sync", NULL};
-	validate_fields(lua, 1, "general", allowed);
+	sweets_schema_validate_fields(lua, 1, "general", allowed);
 
-	const char *mod_key = get_optional_string(lua, 1, "mod_key");
+	const char *mod_key = sweets_schema_optional_string(lua, 1, "mod_key");
 	if (mod_key != NULL) {
 		uint32_t mod = sweets_modifier_from_name(mod_key);
 		if (mod == 0) {
@@ -196,12 +105,14 @@ int sweets_lua_general(lua_State *lua) {
 		}
 		config->mod_key = mod;
 	}
-	const char *background = get_optional_string(lua, 1, "background");
+	const char *background =
+		sweets_schema_optional_string(lua, 1, "background");
 	if (background != NULL &&
 		!parse_color(background, config->background)) {
 		return luaL_error(lua, "invalid background color");
 	}
-	const char *mode = get_optional_string(lua, 1, "workspace_mode");
+	const char *mode =
+		sweets_schema_optional_string(lua, 1, "workspace_mode");
 	if (mode != NULL) {
 		if (strcasecmp(mode, "shared") == 0) {
 			config->workspace_mode = SWEETS_WORKSPACE_SHARED;
@@ -214,7 +125,7 @@ int sweets_lua_general(lua_State *lua) {
 		}
 	}
 	int count;
-	if (get_optional_integer(lua, 1, "workspace_count", &count)) {
+	if (sweets_schema_optional_integer(lua, 1, "workspace_count", &count)) {
 		if (count < 1 || count > SWEETS_CONFIG_WORKSPACE_MAX) {
 			return luaL_error(lua,
 				"workspace_count must be between 1 and %d",
@@ -223,26 +134,31 @@ int sweets_lua_general(lua_State *lua) {
 		config->workspace_limit = count;
 	}
 	bool follow;
-	if (get_optional_boolean(lua, 1, "workspace_move_follow", &follow)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "workspace_move_follow", &follow)) {
 		config->workspace_move_follow = follow;
 	}
 	bool cross;
-	if (get_optional_boolean(lua, 1, "focus_cross_monitor", &cross)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "focus_cross_monitor", &cross)) {
 		config->focus_cross_monitor = cross;
 	}
-	if (get_optional_boolean(lua, 1, "move_cross_monitor", &cross)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "move_cross_monitor", &cross)) {
 		config->move_cross_monitor = cross;
 	}
 	bool center;
-	if (get_optional_boolean(lua, 1, "drag_center_cursor", &center)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "drag_center_cursor", &center)) {
 		config->drag_center_cursor = center;
 	}
 	bool tearing;
-	if (get_optional_boolean(lua, 1, "allow_tearing", &tearing)) {
+	if (sweets_schema_optional_boolean(lua, 1, "allow_tearing", &tearing)) {
 		config->allow_tearing = tearing;
 	}
 	bool explicit_sync;
-	if (get_optional_boolean(lua, 1, "explicit_sync", &explicit_sync)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "explicit_sync", &explicit_sync)) {
 		config->explicit_sync = explicit_sync;
 	}
 	return 0;
@@ -297,14 +213,14 @@ static int parse_layout_cycle(lua_State *lua, struct sweets_config *config) {
 }
 
 int sweets_lua_layout(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"master", "new_window", "reorder_ratio",
 		"default", "master_position", "cycle", NULL};
-	validate_fields(lua, 1, "layout", allowed);
+	sweets_schema_validate_fields(lua, 1, "layout", allowed);
 
 	int master;
-	if (get_optional_integer(lua, 1, "master", &master)) {
+	if (sweets_schema_optional_integer(lua, 1, "master", &master)) {
 		if (master < 1 || master > 99) {
 			return luaL_error(
 				lua, "master must be between 1 and 99");
@@ -312,7 +228,7 @@ int sweets_lua_layout(lua_State *lua) {
 		config->master_percent = master;
 	}
 	double ratio;
-	if (get_optional_number(lua, 1, "reorder_ratio", &ratio)) {
+	if (sweets_schema_optional_number(lua, 1, "reorder_ratio", &ratio)) {
 		if (ratio < SWEETS_REORDER_RATIO_MIN ||
 			ratio > SWEETS_REORDER_RATIO_MAX) {
 			return luaL_error(lua,
@@ -320,7 +236,8 @@ int sweets_lua_layout(lua_State *lua) {
 		}
 		config->reorder_ratio = (float)ratio;
 	}
-	const char *placement = get_optional_string(lua, 1, "new_window");
+	const char *placement =
+		sweets_schema_optional_string(lua, 1, "new_window");
 	if (placement != NULL) {
 		if (strcasecmp(placement, "master") == 0) {
 			config->new_window = SWEETS_NEW_WINDOW_MASTER;
@@ -332,7 +249,8 @@ int sweets_lua_layout(lua_State *lua) {
 				"\"stack\")");
 		}
 	}
-	const char *default_layout = get_optional_string(lua, 1, "default");
+	const char *default_layout =
+		sweets_schema_optional_string(lua, 1, "default");
 	if (default_layout != NULL &&
 		!sweets_layout_kind_from_name(
 			default_layout, &config->default_layout)) {
@@ -342,7 +260,7 @@ int sweets_lua_layout(lua_State *lua) {
 			"or \"deck\")");
 	}
 	const char *master_position =
-		get_optional_string(lua, 1, "master_position");
+		sweets_schema_optional_string(lua, 1, "master_position");
 	if (master_position != NULL &&
 		!sweets_master_position_from_name(
 			master_position, &config->default_master_position)) {
@@ -459,7 +377,7 @@ static void parse_curve(
 static void parse_duration(
 	lua_State *lua, int block_index, const char *label, int *out) {
 	int ms;
-	if (get_optional_integer(lua, block_index, "duration", &ms)) {
+	if (sweets_schema_optional_integer(lua, block_index, "duration", &ms)) {
 		if (ms < 0 || ms > 5000) {
 			luaL_error(lua,
 				"%s duration must be between 0 and 5000 ms",
@@ -474,16 +392,18 @@ static void parse_workspace_switch(
 	block_index = lua_absindex(lua, block_index);
 	const char *const allowed[] = {
 		"enabled", "duration", "direction", "curve", NULL};
-	validate_fields(lua, block_index, "workspace_switch", allowed);
+	sweets_schema_validate_fields(
+		lua, block_index, "workspace_switch", allowed);
 
 	bool enabled;
-	if (get_optional_boolean(lua, block_index, "enabled", &enabled)) {
+	if (sweets_schema_optional_boolean(
+		    lua, block_index, "enabled", &enabled)) {
 		config->anim_workspace_enabled = enabled;
 	}
 	parse_duration(lua, block_index, "workspace_switch",
 		&config->anim_workspace_ms);
 	const char *direction =
-		get_optional_string(lua, block_index, "direction");
+		sweets_schema_optional_string(lua, block_index, "direction");
 	if (direction != NULL) {
 		config->anim_workspace_direction =
 			parse_direction(lua, direction);
@@ -496,13 +416,15 @@ static void parse_window_open(
 	block_index = lua_absindex(lua, block_index);
 	const char *const allowed[] = {
 		"enabled", "type", "initial_scale", "duration", "curve", NULL};
-	validate_fields(lua, block_index, "window_open", allowed);
+	sweets_schema_validate_fields(lua, block_index, "window_open", allowed);
 
 	bool enabled;
-	if (get_optional_boolean(lua, block_index, "enabled", &enabled)) {
+	if (sweets_schema_optional_boolean(
+		    lua, block_index, "enabled", &enabled)) {
 		config->anim_window_open_enabled = enabled;
 	}
-	const char *type = get_optional_string(lua, block_index, "type");
+	const char *type =
+		sweets_schema_optional_string(lua, block_index, "type");
 	if (type != NULL) {
 		if (strcmp(type, "fade") == 0) {
 			config->anim_window_open_type =
@@ -516,7 +438,7 @@ static void parse_window_open(
 		}
 	}
 	double initial_scale;
-	if (get_optional_number(
+	if (sweets_schema_optional_number(
 		    lua, block_index, "initial_scale", &initial_scale)) {
 		if (!isfinite(initial_scale) || initial_scale < 0.1 ||
 			initial_scale > 1.0) {
@@ -534,10 +456,11 @@ static void parse_window_move(
 	lua_State *lua, int block_index, struct sweets_config *config) {
 	block_index = lua_absindex(lua, block_index);
 	const char *const allowed[] = {"enabled", "duration", "curve", NULL};
-	validate_fields(lua, block_index, "window_move", allowed);
+	sweets_schema_validate_fields(lua, block_index, "window_move", allowed);
 
 	bool enabled;
-	if (get_optional_boolean(lua, block_index, "enabled", &enabled)) {
+	if (sweets_schema_optional_boolean(
+		    lua, block_index, "enabled", &enabled)) {
 		config->anim_window_move_enabled = enabled;
 	}
 	parse_duration(
@@ -562,14 +485,14 @@ static void parse_block(lua_State *lua, const char *name,
 }
 
 int sweets_lua_animations(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"enabled", "workspace_switch",
 		"window_open", "window_move", NULL};
-	validate_fields(lua, 1, "animations", allowed);
+	sweets_schema_validate_fields(lua, 1, "animations", allowed);
 
 	bool enabled;
-	if (get_optional_boolean(lua, 1, "enabled", &enabled)) {
+	if (sweets_schema_optional_boolean(lua, 1, "enabled", &enabled)) {
 		config->anim_enabled = enabled;
 	}
 
@@ -580,12 +503,12 @@ int sweets_lua_animations(lua_State *lua) {
 }
 
 int sweets_lua_special(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"dim", NULL};
-	validate_fields(lua, 1, "special", allowed);
+	sweets_schema_validate_fields(lua, 1, "special", allowed);
 
-	const char *dim = get_optional_string(lua, 1, "dim");
+	const char *dim = sweets_schema_optional_string(lua, 1, "dim");
 	if (dim != NULL && !parse_color(dim, config->special_dim)) {
 		return luaL_error(lua, "invalid special dim color");
 	}
@@ -593,13 +516,13 @@ int sweets_lua_special(lua_State *lua) {
 }
 
 int sweets_lua_gaps(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"inner", "outer", "smart", NULL};
-	validate_fields(lua, 1, "gaps", allowed);
+	sweets_schema_validate_fields(lua, 1, "gaps", allowed);
 
 	int inner;
-	if (get_optional_integer(lua, 1, "inner", &inner)) {
+	if (sweets_schema_optional_integer(lua, 1, "inner", &inner)) {
 		if (inner < 0 || inner > SWEETS_MAX_GAP) {
 			return luaL_error(lua,
 				"inner gap must be between 0 and %d",
@@ -608,7 +531,7 @@ int sweets_lua_gaps(lua_State *lua) {
 		config->gap_inner = inner;
 	}
 	int outer;
-	if (get_optional_integer(lua, 1, "outer", &outer)) {
+	if (sweets_schema_optional_integer(lua, 1, "outer", &outer)) {
 		if (outer < 0 || outer > SWEETS_MAX_GAP) {
 			return luaL_error(lua,
 				"outer gap must be between 0 and %d",
@@ -617,21 +540,21 @@ int sweets_lua_gaps(lua_State *lua) {
 		config->gap_outer = outer;
 	}
 	bool smart;
-	if (get_optional_boolean(lua, 1, "smart", &smart)) {
+	if (sweets_schema_optional_boolean(lua, 1, "smart", &smart)) {
 		config->smart_gaps = smart;
 	}
 	return 0;
 }
 
 int sweets_lua_border(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {
 		"width", "smart", "focused", "unfocused", "urgent", NULL};
-	validate_fields(lua, 1, "border", allowed);
+	sweets_schema_validate_fields(lua, 1, "border", allowed);
 
 	int width;
-	if (get_optional_integer(lua, 1, "width", &width)) {
+	if (sweets_schema_optional_integer(lua, 1, "width", &width)) {
 		if (width < 0 || width > SWEETS_MAX_BORDER) {
 			return luaL_error(lua,
 				"border width must be between 0 and %d",
@@ -640,19 +563,20 @@ int sweets_lua_border(lua_State *lua) {
 		config->border_width = width;
 	}
 	bool smart;
-	if (get_optional_boolean(lua, 1, "smart", &smart)) {
+	if (sweets_schema_optional_boolean(lua, 1, "smart", &smart)) {
 		config->smart_borders = smart;
 	}
-	const char *focused = get_optional_string(lua, 1, "focused");
+	const char *focused = sweets_schema_optional_string(lua, 1, "focused");
 	if (focused != NULL && !parse_color(focused, config->border_focused)) {
 		return luaL_error(lua, "invalid focused border color");
 	}
-	const char *unfocused = get_optional_string(lua, 1, "unfocused");
+	const char *unfocused =
+		sweets_schema_optional_string(lua, 1, "unfocused");
 	if (unfocused != NULL &&
 		!parse_color(unfocused, config->border_unfocused)) {
 		return luaL_error(lua, "invalid unfocused border color");
 	}
-	const char *urgent = get_optional_string(lua, 1, "urgent");
+	const char *urgent = sweets_schema_optional_string(lua, 1, "urgent");
 	if (urgent != NULL && !parse_color(urgent, config->border_urgent)) {
 		return luaL_error(lua, "invalid urgent border color");
 	}
@@ -660,15 +584,15 @@ int sweets_lua_border(lua_State *lua) {
 }
 
 int sweets_lua_tabbar(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"height", "gap", "content_gap", "font",
 		"active_bg", "active_fg", "inactive_bg", "inactive_fg",
 		"urgent_bg", "urgent_fg", NULL};
-	validate_fields(lua, 1, "tabbar", allowed);
+	sweets_schema_validate_fields(lua, 1, "tabbar", allowed);
 
 	int height;
-	if (get_optional_integer(lua, 1, "height", &height)) {
+	if (sweets_schema_optional_integer(lua, 1, "height", &height)) {
 		if (height < SWEETS_MIN_TABBAR_HEIGHT ||
 			height > SWEETS_MAX_TABBAR_HEIGHT) {
 			return luaL_error(lua,
@@ -679,7 +603,7 @@ int sweets_lua_tabbar(lua_State *lua) {
 		config->tabbar_height = height;
 	}
 	int gap;
-	if (get_optional_integer(lua, 1, "gap", &gap)) {
+	if (sweets_schema_optional_integer(lua, 1, "gap", &gap)) {
 		if (gap < 0 || gap > SWEETS_MAX_TABBAR_GAP) {
 			return luaL_error(lua,
 				"tabbar gap must be between 0 and %d",
@@ -688,7 +612,8 @@ int sweets_lua_tabbar(lua_State *lua) {
 		config->tabbar_gap = gap;
 	}
 	int content_gap;
-	if (get_optional_integer(lua, 1, "content_gap", &content_gap)) {
+	if (sweets_schema_optional_integer(
+		    lua, 1, "content_gap", &content_gap)) {
 		if (content_gap < 0 || content_gap > SWEETS_MAX_GAP) {
 			return luaL_error(lua,
 				"tabbar content_gap must be between 0 and %d",
@@ -696,37 +621,43 @@ int sweets_lua_tabbar(lua_State *lua) {
 		}
 		config->tabbar_content_gap = content_gap;
 	}
-	const char *active_bg = get_optional_string(lua, 1, "active_bg");
+	const char *active_bg =
+		sweets_schema_optional_string(lua, 1, "active_bg");
 	if (active_bg != NULL &&
 		!parse_color(active_bg, config->tabbar_active_bg)) {
 		return luaL_error(lua, "invalid tabbar active_bg color");
 	}
-	const char *active_fg = get_optional_string(lua, 1, "active_fg");
+	const char *active_fg =
+		sweets_schema_optional_string(lua, 1, "active_fg");
 	if (active_fg != NULL &&
 		!parse_color(active_fg, config->tabbar_active_fg)) {
 		return luaL_error(lua, "invalid tabbar active_fg color");
 	}
-	const char *inactive_bg = get_optional_string(lua, 1, "inactive_bg");
+	const char *inactive_bg =
+		sweets_schema_optional_string(lua, 1, "inactive_bg");
 	if (inactive_bg != NULL &&
 		!parse_color(inactive_bg, config->tabbar_inactive_bg)) {
 		return luaL_error(lua, "invalid tabbar inactive_bg color");
 	}
-	const char *inactive_fg = get_optional_string(lua, 1, "inactive_fg");
+	const char *inactive_fg =
+		sweets_schema_optional_string(lua, 1, "inactive_fg");
 	if (inactive_fg != NULL &&
 		!parse_color(inactive_fg, config->tabbar_inactive_fg)) {
 		return luaL_error(lua, "invalid tabbar inactive_fg color");
 	}
-	const char *urgent_bg = get_optional_string(lua, 1, "urgent_bg");
+	const char *urgent_bg =
+		sweets_schema_optional_string(lua, 1, "urgent_bg");
 	if (urgent_bg != NULL &&
 		!parse_color(urgent_bg, config->tabbar_urgent_bg)) {
 		return luaL_error(lua, "invalid tabbar urgent_bg color");
 	}
-	const char *urgent_fg = get_optional_string(lua, 1, "urgent_fg");
+	const char *urgent_fg =
+		sweets_schema_optional_string(lua, 1, "urgent_fg");
 	if (urgent_fg != NULL &&
 		!parse_color(urgent_fg, config->tabbar_urgent_fg)) {
 		return luaL_error(lua, "invalid tabbar urgent_fg color");
 	}
-	const char *font = get_optional_string(lua, 1, "font");
+	const char *font = sweets_schema_optional_string(lua, 1, "font");
 	if (font != NULL) {
 		char *owned = strdup(font);
 		if (owned == NULL) {
@@ -740,26 +671,27 @@ int sweets_lua_tabbar(lua_State *lua) {
 }
 
 int sweets_lua_notify(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {
 		"background", "text", "accent", "font", NULL};
-	validate_fields(lua, 1, "notify", allowed);
+	sweets_schema_validate_fields(lua, 1, "notify", allowed);
 
-	const char *background = get_optional_string(lua, 1, "background");
+	const char *background =
+		sweets_schema_optional_string(lua, 1, "background");
 	if (background != NULL &&
 		!parse_color(background, config->notify_background)) {
 		return luaL_error(lua, "invalid notify background color");
 	}
-	const char *text = get_optional_string(lua, 1, "text");
+	const char *text = sweets_schema_optional_string(lua, 1, "text");
 	if (text != NULL && !parse_color(text, config->notify_text)) {
 		return luaL_error(lua, "invalid notify text color");
 	}
-	const char *accent = get_optional_string(lua, 1, "accent");
+	const char *accent = sweets_schema_optional_string(lua, 1, "accent");
 	if (accent != NULL && !parse_color(accent, config->notify_accent)) {
 		return luaL_error(lua, "invalid notify accent color");
 	}
-	const char *font = get_optional_string(lua, 1, "font");
+	const char *font = sweets_schema_optional_string(lua, 1, "font");
 	if (font != NULL) {
 		char *owned = strdup(font);
 		if (owned == NULL) {
@@ -773,18 +705,18 @@ int sweets_lua_notify(lua_State *lua) {
 }
 
 int sweets_lua_keyboard(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"numlock", "repeat_rate", "repeat_delay",
 		"rules", "model", "layout", "variant", "options", NULL};
-	validate_fields(lua, 1, "keyboard", allowed);
+	sweets_schema_validate_fields(lua, 1, "keyboard", allowed);
 
 	bool numlock;
-	if (get_optional_boolean(lua, 1, "numlock", &numlock)) {
+	if (sweets_schema_optional_boolean(lua, 1, "numlock", &numlock)) {
 		config->keyboard_numlock = numlock;
 	}
 	int rate;
-	if (get_optional_integer(lua, 1, "repeat_rate", &rate)) {
+	if (sweets_schema_optional_integer(lua, 1, "repeat_rate", &rate)) {
 		if (rate < 0 || rate > SWEETS_MAX_REPEAT_RATE) {
 			return luaL_error(lua,
 				"repeat_rate must be between 0 and %d",
@@ -793,7 +725,7 @@ int sweets_lua_keyboard(lua_State *lua) {
 		config->keyboard_repeat_rate = rate;
 	}
 	int delay;
-	if (get_optional_integer(lua, 1, "repeat_delay", &delay)) {
+	if (sweets_schema_optional_integer(lua, 1, "repeat_delay", &delay)) {
 		if (delay < 0 || delay > SWEETS_MAX_REPEAT_DELAY) {
 			return luaL_error(lua,
 				"repeat_delay must be between 0 and %d",
@@ -810,13 +742,13 @@ int sweets_lua_keyboard(lua_State *lua) {
 }
 
 int sweets_lua_cursor(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {"size", "theme", NULL};
-	validate_fields(lua, 1, "cursor", allowed);
+	sweets_schema_validate_fields(lua, 1, "cursor", allowed);
 
 	int size;
-	if (get_optional_integer(lua, 1, "size", &size)) {
+	if (sweets_schema_optional_integer(lua, 1, "size", &size)) {
 		if (size < 1 || size > SWEETS_MAX_CURSOR_SIZE) {
 			return luaL_error(lua,
 				"cursor size must be between 1 and %d",
@@ -824,7 +756,7 @@ int sweets_lua_cursor(lua_State *lua) {
 		}
 		config->cursor_size = size;
 	}
-	const char *theme = get_optional_string(lua, 1, "theme");
+	const char *theme = sweets_schema_optional_string(lua, 1, "theme");
 	if (theme != NULL) {
 		char *owned = strdup(theme);
 		if (owned == NULL) {
@@ -838,7 +770,7 @@ int sweets_lua_cursor(lua_State *lua) {
 }
 
 int sweets_lua_pointer(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
 	const char *const allowed[] = {
 		"follow_focus",
@@ -848,22 +780,26 @@ int sweets_lua_pointer(lua_State *lua) {
 		"hide_when_following",
 		NULL,
 	};
-	validate_fields(lua, 1, "pointer", allowed);
+	sweets_schema_validate_fields(lua, 1, "pointer", allowed);
 
 	bool value;
-	if (get_optional_boolean(lua, 1, "follow_focus", &value)) {
+	if (sweets_schema_optional_boolean(lua, 1, "follow_focus", &value)) {
 		config->pointer_follow_focus = value;
 	}
-	if (get_optional_boolean(lua, 1, "follow_focus_restore", &value)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "follow_focus_restore", &value)) {
 		config->pointer_follow_focus_restore = value;
 	}
-	if (get_optional_boolean(lua, 1, "follow_workspace", &value)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "follow_workspace", &value)) {
 		config->pointer_follow_workspace = value;
 	}
-	if (get_optional_boolean(lua, 1, "follow_new_window", &value)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "follow_new_window", &value)) {
 		config->pointer_follow_new_window = value;
 	}
-	if (get_optional_boolean(lua, 1, "hide_when_following", &value)) {
+	if (sweets_schema_optional_boolean(
+		    lua, 1, "hide_when_following", &value)) {
 		config->pointer_hide_when_following = value;
 	}
 	return 0;
@@ -874,7 +810,7 @@ static bool lua_string_has_nul(const char *value, size_t len) {
 }
 
 int sweets_lua_env(lua_State *lua) {
-	struct sweets_config *config = upvalue_config(lua);
+	struct sweets_config *config = sweets_schema_config(lua);
 	size_t name_len = 0;
 	size_t value_len = 0;
 	luaL_checktype(lua, 1, LUA_TSTRING);

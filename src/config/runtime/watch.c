@@ -13,17 +13,7 @@
 
 #include "compositor/compositor.h"
 #include "config/runtime/watch_internal.h"
-
-static void set_cloexec_nonblock(int fd) {
-	int fl = fcntl(fd, F_GETFL, 0);
-	if (fl >= 0) {
-		fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-	}
-	int fd_fl = fcntl(fd, F_GETFD, 0);
-	if (fd_fl >= 0) {
-		fcntl(fd, F_SETFD, fd_fl | FD_CLOEXEC);
-	}
-}
+#include "util/fd.h"
 
 static const struct watch_entry *entry_for_wd(
 	const struct sweets_config_watcher *watcher, int wd) {
@@ -157,7 +147,7 @@ bool sweets_config_watch_start(struct sweets_compositor *compositor) {
 		free(watcher);
 		return false;
 	}
-	set_cloexec_nonblock(watcher->fd);
+	sweets_fd_set_cloexec_nonblock(watcher->fd);
 	compositor->config_watcher = watcher;
 
 	watcher->fd_source = wl_event_loop_add_fd(compositor->event_loop,

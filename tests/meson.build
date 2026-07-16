@@ -85,6 +85,7 @@ config_test_sources = files(
     '../src/config/model/error.c',
     '../src/config/model/store.c',
     '../src/config/parse/binding.c',
+    '../src/config/schema/common.c',
     '../src/config/schema/env.c',
     '../src/config/schema/exec.c',
     '../src/config/schema/input.c',

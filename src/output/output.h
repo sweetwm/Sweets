@@ -54,6 +54,10 @@ void sweets_output_refresh_layout(struct sweets_compositor *compositor);
 struct sweets_output *sweets_output_from_wlr(
 	struct sweets_compositor *compositor, struct wlr_output *wlr_output);
 
+// Find a connected output by connector name; NULL name matches nothing
+struct sweets_output *sweets_output_by_name(
+	struct sweets_compositor *compositor, const char *name);
+
 bool sweets_output_set_enabled(struct sweets_compositor *compositor,
 	struct sweets_output *output, bool enabled);
 
