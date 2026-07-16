@@ -257,6 +257,7 @@ executable(
         'src/shell/view/late_reveal.c',
         'src/shell/view/minimize.c',
         'src/shell/view/saved_buffer.c',
+        'src/shell/view/transaction_animation.c',
         'src/shell/view/transaction_engine.c',
         'src/shell/view/transaction_target.c',
         'src/shell/view/view.c',

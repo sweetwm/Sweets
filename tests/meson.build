@@ -55,6 +55,16 @@ test_late_reveal = executable(
 )
 test('late_reveal', test_late_reveal)
 
+test_transaction_animation = executable(
+    'test_transaction_animation',
+    files(
+        '../src/shell/view/transaction_animation.c',
+        'shell/transaction_animation_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('transaction_animation', test_transaction_animation)
+
 test_config = executable(
     'test_config',
     files(
