@@ -95,3 +95,42 @@ bool sweets_schema_optional_boolean(
 	lua_pop(lua, 1);
 	return true;
 }
+
+static int hex_nibble(char c) {
+	if (c >= '0' && c <= '9') {
+		return c - '0';
+	}
+	if (c >= 'a' && c <= 'f') {
+		return c - 'a' + 10;
+	}
+	if (c >= 'A' && c <= 'F') {
+		return c - 'A' + 10;
+	}
+	return -1;
+}
+
+bool sweets_schema_parse_color(const char *hex, float out[4]) {
+	if (hex == NULL) {
+		return false;
+	}
+	if (hex[0] == '#') {
+		hex++;
+	}
+	size_t len = strlen(hex);
+	if (len != 6 && len != 8) {
+		return false;
+	}
+	unsigned int channels[4] = {0, 0, 0, 255};
+	for (size_t i = 0; i < len; i += 2) {
+		int hi = hex_nibble(hex[i]);
+		int lo = hex_nibble(hex[i + 1]);
+		if (hi < 0 || lo < 0) {
+			return false;
+		}
+		channels[i / 2] = (unsigned int)(hi * 16 + lo);
+	}
+	for (int i = 0; i < 4; i++) {
+		out[i] = (float)channels[i] / 255.0f;
+	}
+	return true;
+}

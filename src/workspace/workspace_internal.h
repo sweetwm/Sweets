@@ -10,6 +10,12 @@ struct sweets_compositor;
 struct sweets_output;
 struct sweets_workspace;
 
+// First workspace index pinned to `output` by config, or -1
+int sweets_ws_first_owned(struct sweets_output *output);
+
+// First workspace index no config rule pins anywhere, or -1
+int sweets_ws_first_unowned(struct sweets_compositor *compositor);
+
 // Output that workspace `index` is pinned to via config, or NULL
 struct sweets_output *sweets_ws_owner_output(
 	struct sweets_compositor *compositor, int index);
