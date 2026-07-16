@@ -1,6 +1,7 @@
 #include "scene/snapshot.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
@@ -109,9 +110,14 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 			return false;
 		}
 		wlr_scene_node_set_position(&copy->node, lx, ly);
-		return snapshot_item_create(state, SWEETS_SNAPSHOT_ITEM_RECT,
-			       &copy->node, lx, ly, rect->width,
-			       rect->height) != NULL;
+		struct sweets_snapshot_item *item =
+			snapshot_item_create(state, SWEETS_SNAPSHOT_ITEM_RECT,
+				&copy->node, lx, ly, rect->width, rect->height);
+		if (item == NULL) {
+			return false;
+		}
+		memcpy(item->base_color, rect->color, sizeof(item->base_color));
+		return true;
 	}
 	case WLR_SCENE_NODE_BUFFER: {
 		struct wlr_scene_buffer *buffer =
@@ -142,6 +148,7 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 		if (item == NULL) {
 			return false;
 		}
+		item->base_opacity = copy->opacity;
 		item->source = copy->src_box;
 		if (wlr_fbox_empty(&item->source)) {
 			item->source = (struct wlr_fbox){
@@ -192,4 +199,34 @@ struct sweets_snapshot_state *sweets_scene_snapshot_state(
 	}
 	struct sweets_snapshot_state *state = snapshot->node.data;
 	return state->marker == &snapshot_marker ? state : NULL;
+}
+
+// Rects blend premultiplied, so every channel scales with the factor
+void sweets_scene_snapshot_set_opacity(
+	struct wlr_scene_tree *snapshot, float opacity) {
+	struct sweets_snapshot_state *state =
+		sweets_scene_snapshot_state(snapshot);
+	if (state == NULL) {
+		return;
+	}
+	if (opacity < 0.0f) {
+		opacity = 0.0f;
+	} else if (opacity > 1.0f) {
+		opacity = 1.0f;
+	}
+	struct sweets_snapshot_item *item;
+	wl_list_for_each (item, &state->items, link) {
+		if (item->type == SWEETS_SNAPSHOT_ITEM_BUFFER) {
+			wlr_scene_buffer_set_opacity(
+				wlr_scene_buffer_from_node(item->node),
+				item->base_opacity * opacity);
+			continue;
+		}
+		float color[4];
+		for (int i = 0; i < 4; i++) {
+			color[i] = item->base_color[i] * opacity;
+		}
+		wlr_scene_rect_set_color(
+			wlr_scene_rect_from_node(item->node), color);
+	}
 }

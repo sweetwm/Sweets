@@ -18,4 +18,8 @@ void sweets_scene_snapshot_set_box(struct wlr_scene_tree *snapshot,
 	const struct wlr_box *source, const struct wlr_box *destination,
 	const struct wlr_box *clip);
 
+// Fade the whole snapshot; 1.0 restores the captured buffer/rect state
+void sweets_scene_snapshot_set_opacity(
+	struct wlr_scene_tree *snapshot, float opacity);
+
 #endif

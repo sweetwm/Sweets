@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_buffer.h>
@@ -189,6 +190,56 @@ static void test_box_scales_rect_from_center(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static bool color_close(float have, float want) {
+	float diff = have - want;
+	return diff > -0.001f && diff < 0.001f;
+}
+
+// Fade must scale every rect channel (premultiplied) and buffer opacity
+static void test_opacity_scales_buffer_and_rect(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct wlr_scene_tree *source = wlr_scene_tree_create(&scene->tree);
+	assert(source != NULL);
+	const float color[4] = {0.8f, 0.4f, 0.2f, 1.0f};
+	assert(wlr_scene_rect_create(source, 10, 10, color) != NULL);
+	struct test_buffer *buffer = test_buffer_create(100, 80);
+	struct wlr_scene_buffer *scene_buffer =
+		wlr_scene_buffer_create(source, &buffer->base);
+	assert(scene_buffer != NULL);
+	wlr_scene_buffer_set_opacity(scene_buffer, 0.9f);
+
+	struct wlr_scene_tree *snapshot =
+		sweets_scene_snapshot(&source->node, &scene->tree);
+	assert(snapshot != NULL);
+	struct wlr_scene_rect *rect_copy = NULL;
+	struct wlr_scene_buffer *buffer_copy = NULL;
+	struct wlr_scene_node *node;
+	wl_list_for_each (node, &snapshot->children, link) {
+		if (node->type == WLR_SCENE_NODE_RECT) {
+			rect_copy = wlr_scene_rect_from_node(node);
+		} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+			buffer_copy = wlr_scene_buffer_from_node(node);
+		}
+	}
+	assert(rect_copy != NULL && buffer_copy != NULL);
+
+	sweets_scene_snapshot_set_opacity(snapshot, 0.5f);
+	assert(color_close(rect_copy->color[0], 0.4f));
+	assert(color_close(rect_copy->color[1], 0.2f));
+	assert(color_close(rect_copy->color[2], 0.1f));
+	assert(color_close(rect_copy->color[3], 0.5f));
+	assert(color_close(buffer_copy->opacity, 0.45f));
+
+	sweets_scene_snapshot_set_opacity(snapshot, 1.0f);
+	assert(color_close(rect_copy->color[0], 0.8f));
+	assert(color_close(rect_copy->color[3], 1.0f));
+	assert(color_close(buffer_copy->opacity, 0.9f));
+
+	wlr_buffer_drop(&buffer->base);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 static void test_saved_buffer_accounts_for_border_origin(void) {
 	struct wlr_scene *scene = wlr_scene_create();
 	assert(scene != NULL);
@@ -315,6 +366,7 @@ int main(void) {
 	test_buffer_clip_preserves_pixels();
 	test_box_scales_and_clips_buffer();
 	test_box_scales_rect_from_center();
+	test_opacity_scales_buffer_and_rect();
 	test_saved_buffer_accounts_for_border_origin();
 	test_saved_buffer_crops_xdg_geometry_once();
 	test_saved_buffer_tracks_border_change();

@@ -144,7 +144,8 @@ void sweets_grab_begin_move(
 		sweets_group_drag_eject(view);
 		bool cover_vacated_slot = drag_needs_vacated_cover(view);
 		if (cover_vacated_slot) {
-			sweets_view_snapshot_vacated_slot(view, workspace);
+			sweets_view_snapshot_vacated_slot(
+				view, workspace, false);
 		}
 		sweets_layout_arrange(seat->compositor);
 		sweets_txn_forget_view(view);

@@ -127,6 +127,14 @@ sweets.animations({
         duration = 250,
         curve = "0.33,1.0,0.68,1.0",
     },
+    -- window_close fades the closing window (content and border) out in place
+    -- while the survivors reclaim its slot. Refused closes never fade.
+    -- enabled/duration (ms, 0 = instant)/curve as above.
+    window_close = {
+        enabled = true,
+        duration = 200,
+        curve = "0.33,1.0,0.68,1.0",
+    },
 })
 
 -- Tab strip styling for tabbed groups. height is the strip height in pixels;

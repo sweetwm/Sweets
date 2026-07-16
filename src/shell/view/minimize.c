@@ -49,7 +49,7 @@ static void minimize(
 	sweets_mode_cover_forget_view(view);
 	view->minimized = true;
 	if (tiled) {
-		sweets_view_snapshot_vacated_slot(view, workspace);
+		sweets_view_snapshot_vacated_slot(view, workspace, false);
 	}
 	sweets_view_set_activated(view, false);
 	sweets_txn_forget_view(view);

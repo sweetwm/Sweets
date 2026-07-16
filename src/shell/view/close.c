@@ -5,6 +5,7 @@
 #include <wlr/util/log.h>
 
 #include "anim/reveal_geometry.h"
+#include "anim/view/close.h"
 #include "anim/view/move.h"
 #include "anim/view/open.h"
 #include "compositor/compositor.h"
@@ -32,6 +33,7 @@ struct close_snapshot {
 	struct wl_event_source *timer;
 	struct wlr_box box;
 	struct wlr_box bounds;
+	struct sweets_close_fade fade;
 };
 
 static void destroy_detached_snapshot(struct close_snapshot *snapshot) {
@@ -172,8 +174,8 @@ static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
 	return false;
 }
 
-void sweets_close_snapshot_detach(
-	struct sweets_view *view, struct sweets_workspace *workspace) {
+void sweets_close_snapshot_detach(struct sweets_view *view,
+	struct sweets_workspace *workspace, bool fade) {
 	if (view == NULL || view->close_snapshot == NULL) {
 		return;
 	}
@@ -236,13 +238,29 @@ void sweets_close_snapshot_detach(
 	if (config->anim_enabled && config->anim_window_move_enabled) {
 		timeout_ms += config->anim_window_move_ms + 250;
 	}
+	if (fade) {
+		sweets_anim_close_begin(&snapshot->fade, config);
+	}
+	if (snapshot->fade.active) {
+		// The timer is only the safety net; the fade must finish first
+		int fade_timeout = snapshot->fade.duration_ms + 250;
+		if (fade_timeout > timeout_ms) {
+			timeout_ms = fade_timeout;
+		}
+		if (workspace != NULL && workspace->output != NULL) {
+			wlr_output_schedule_frame(
+				workspace->output->wlr_output);
+		}
+		sweets_trace_reveal("close-fade begin dur=%dms",
+			snapshot->fade.duration_ms);
+	}
 	wl_event_source_timer_update(snapshot->timer, timeout_ms);
 	sweets_trace_reveal("close-snapshot=%p detach workspace=%p",
 		(void *)snapshot, (void *)workspace);
 }
 
-void sweets_view_snapshot_vacated_slot(
-	struct sweets_view *view, struct sweets_workspace *workspace) {
+void sweets_view_snapshot_vacated_slot(struct sweets_view *view,
+	struct sweets_workspace *workspace, bool fade) {
 	if (view == NULL || workspace == NULL || !view->revealed ||
 		!view->scene_tree->node.enabled ||
 		view->close_snapshot != NULL) {
@@ -254,7 +272,7 @@ void sweets_view_snapshot_vacated_slot(
 	if (view->close_snapshot == NULL) {
 		return;
 	}
-	sweets_close_snapshot_detach(view, workspace);
+	sweets_close_snapshot_detach(view, workspace, fade);
 }
 
 void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
@@ -268,6 +286,10 @@ void sweets_close_snapshots_maybe_finish(struct sweets_compositor *compositor,
 	wl_list_for_each_safe (
 		snapshot, tmp, &compositor->close_snapshots, link) {
 		if (snapshot->workspace != workspace) {
+			continue;
+		}
+		// A running fade owns the snapshot until it settles
+		if (snapshot->fade.active) {
 			continue;
 		}
 		sweets_trace_reveal(
@@ -330,16 +352,28 @@ bool sweets_close_snapshots_block_occlusion(
 	return false;
 }
 
-void sweets_close_snapshots_tick(struct sweets_output *output) {
+bool sweets_close_snapshots_tick(struct sweets_output *output) {
 	if (output == NULL) {
-		return;
+		return false;
 	}
-	struct close_snapshot *snapshot;
-	wl_list_for_each (
-		snapshot, &output->compositor->close_snapshots, link) {
+	bool any = false;
+	struct close_snapshot *snapshot, *tmp;
+	wl_list_for_each_safe (
+		snapshot, tmp, &output->compositor->close_snapshots, link) {
 		if (snapshot->workspace == NULL ||
 			snapshot->workspace->output != output) {
 			continue;
+		}
+		if (snapshot->fade.active) {
+			if (!sweets_anim_close_tick(
+				    &snapshot->fade, snapshot->tree)) {
+				sweets_trace_reveal("close-fade settle "
+						    "snapshot=%p",
+					(void *)snapshot);
+				finish_detached_snapshot(snapshot);
+				continue;
+			}
+			any = true;
 		}
 		struct wlr_box visible = snapshot->bounds;
 		struct sweets_view *view;
@@ -362,6 +396,7 @@ void sweets_close_snapshots_tick(struct sweets_output *output) {
 		}
 		sweets_scene_snapshot_set_clip(snapshot->tree, &visible);
 	}
+	return any;
 }
 
 void sweets_close_snapshots_destroy_all(struct sweets_compositor *compositor) {

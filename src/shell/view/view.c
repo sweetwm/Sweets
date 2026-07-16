@@ -218,11 +218,12 @@ void sweets_view_unmap_common(struct sweets_view *view) {
 	sweets_resize_grab_abort(compositor);
 	sweets_grab_cancel_view(compositor->seat, view);
 	sweets_mode_cover_forget_view(view);
+	// An unmap is a close on screen, so both snapshot paths fade
 	if (!view->close_requested && was_visible && !view->floating &&
 		!view->minimized && view->mode == SWEETS_VIEW_NORMAL) {
-		sweets_view_snapshot_vacated_slot(view, workspace);
+		sweets_view_snapshot_vacated_slot(view, workspace, true);
 	}
-	sweets_close_snapshot_detach(view, workspace);
+	sweets_close_snapshot_detach(view, workspace, true);
 
 	// Leave any tabbed group before unlinking from the workspace
 	sweets_group_remove(view);

@@ -259,7 +259,11 @@ struct sweets_config {
 	bool anim_window_move_enabled; // per-animation switch for move/resize
 	int anim_window_move_ms; // tiled move/resize duration, 0 = instant
 	struct sweets_bezier anim_window_move_curve; // move/resize easing curve
-	float reorder_ratio;			     // drag-drop
+	bool anim_window_close_enabled; // per-animation switch for window close
+	int anim_window_close_ms; // window-close fade duration, 0 = instant
+	struct sweets_bezier
+		anim_window_close_curve; // window-close easing curve
+	float reorder_ratio;		 // drag-drop
 	enum sweets_layout_kind
 		default_layout; // layout new workspaces start in
 	enum sweets_master_position

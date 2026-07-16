@@ -13,6 +13,7 @@
 #define SWEETS_DEFAULT_ANIM_WINDOW_OPEN_MS 200
 #define SWEETS_DEFAULT_ANIM_WINDOW_OPEN_SCALE 0.8f
 #define SWEETS_DEFAULT_ANIM_WINDOW_MOVE_MS 250
+#define SWEETS_DEFAULT_ANIM_WINDOW_CLOSE_MS 200
 #define SWEETS_DEFAULT_ANIM_CURVE ((struct sweets_bezier){0.33, 1.0, 0.68, 1.0})
 #define SWEETS_DEFAULT_BORDER 2
 #define SWEETS_DEFAULT_TABBAR_HEIGHT 24
@@ -72,6 +73,9 @@ struct sweets_config *sweets_config_new_base(void) {
 	config->anim_window_move_enabled = true;
 	config->anim_window_move_ms = SWEETS_DEFAULT_ANIM_WINDOW_MOVE_MS;
 	config->anim_window_move_curve = SWEETS_DEFAULT_ANIM_CURVE;
+	config->anim_window_close_enabled = true;
+	config->anim_window_close_ms = SWEETS_DEFAULT_ANIM_WINDOW_CLOSE_MS;
+	config->anim_window_close_curve = SWEETS_DEFAULT_ANIM_CURVE;
 	config->reorder_ratio = SWEETS_DEFAULT_REORDER_RATIO;
 	config->default_layout = SWEETS_LAYOUT_TILE;
 	config->default_master_position = SWEETS_MASTER_LEFT;
