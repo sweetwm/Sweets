@@ -95,9 +95,9 @@ void sweets_anim_open_begin(struct sweets_view *view) {
 	}
 
 	set_window_opacity(view, fade || zoom ? 0.0f : 1.0f);
-	view->open_anim_active = true;
-	view->open_anim_layout_reveal = false;
-	sweets_timer_start(&view->open_anim_start);
+	view->open_anim.active = true;
+	view->open_anim.layout_reveal = false;
+	sweets_timer_start(&view->open_anim.start);
 	if (view->workspace->output != NULL) {
 		wlr_output_schedule_frame(view->workspace->output->wlr_output);
 	}
@@ -111,8 +111,8 @@ static void finish_open(struct sweets_view *view) {
 	sweets_anim_open_zoom_finish(view);
 	set_window_opacity(view, 1.0f);
 	sweets_anim_open_restore_geometry(view);
-	view->open_anim_active = false;
-	view->open_anim_layout_reveal = false;
+	view->open_anim.active = false;
+	view->open_anim.layout_reveal = false;
 }
 
 bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
@@ -133,9 +133,9 @@ bool sweets_anim_open_begin_layout_reveal(struct sweets_view *view) {
 	}
 
 	set_window_opacity(view, 1.0f);
-	view->open_anim_active = true;
-	view->open_anim_layout_reveal = true;
-	sweets_timer_start(&view->open_anim_start);
+	view->open_anim.active = true;
+	view->open_anim.layout_reveal = true;
+	sweets_timer_start(&view->open_anim.start);
 	sweets_anim_open_apply_mask(view, visible);
 	if (view->workspace->output != NULL) {
 		wlr_output_schedule_frame(view->workspace->output->wlr_output);
@@ -155,7 +155,7 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 	bool any = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->open_anim_active) {
+		if (!view->open_anim.active) {
 			continue;
 		}
 		bool zoom = sweets_anim_open_zoom_tree(view) != NULL;
@@ -167,7 +167,7 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 		bool coordinated =
 			sweets_anim_open_coordinated_box(view, &visible);
 		double elapsed =
-			sweets_timer_elapsed_ms(&view->open_anim_start);
+			sweets_timer_elapsed_ms(&view->open_anim.start);
 		double effect_progress =
 			sweets_anim_open_effect_progress(elapsed, duration);
 		double effect_eased = sweets_bezier_eval(
@@ -182,7 +182,7 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 				any = true;
 				continue;
 			}
-			float opacity = !view->open_anim_layout_reveal &&
+			float opacity = !view->open_anim.layout_reveal &&
 							should_fade(view)
 						? (float)clamp01(effect_eased)
 						: 1.0f;
@@ -194,7 +194,7 @@ bool sweets_anim_open_tick(struct sweets_output *output) {
 			continue;
 		}
 		sweets_anim_open_restore_geometry(view);
-		if (view->open_anim_layout_reveal) {
+		if (view->open_anim.layout_reveal) {
 			finish_open(view);
 			sweets_trace_reveal("layout reveal settle");
 			continue;

@@ -108,7 +108,7 @@ void sweets_view_set_mode(
 
 	sweets_mode_cover_stage_destination(view->workspace);
 	sweets_layout_arrange(compositor);
-	view->txn_animation.stage_suppressed = false;
+	view->txn.animation.stage_suppressed = false;
 	sweets_mode_cover_maybe_finish(view->workspace);
 	sweets_foreign_toplevel_update_state(view);
 }
@@ -120,10 +120,10 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {
 	if (!fullscreen && view->mode != SWEETS_VIEW_FULLSCREEN) {
 		return;
 	}
-	view->txn_animation.stage_suppressed = true;
+	view->txn.animation.stage_suppressed = true;
 	sweets_view_set_mode(
 		view, fullscreen ? SWEETS_VIEW_FULLSCREEN : SWEETS_VIEW_NORMAL);
-	view->txn_animation.stage_suppressed = false;
+	view->txn.animation.stage_suppressed = false;
 }
 
 void sweets_view_toggle_fullscreen(struct sweets_view *view) {

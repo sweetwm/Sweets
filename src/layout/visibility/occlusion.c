@@ -13,8 +13,8 @@
 #include "workspace/workspace.h"
 
 static bool cover_settled(struct sweets_view *view) {
-	return view->revealed && !view->pending_dirty && !view->txn_member &&
-	       !view->move_anim_active;
+	return view->revealed && !view->pending_dirty && !view->txn.member &&
+	       !view->move_anim.active;
 }
 
 static struct sweets_view *monocle_top(struct sweets_compositor *compositor,
@@ -115,7 +115,7 @@ bool sweets_layout_relayout_inflight(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->txn_member) {
+		if (view->txn.member) {
 			return true;
 		}
 	}
@@ -149,8 +149,8 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		if (view->vacating_cover && view->mode == SWEETS_VIEW_NORMAL &&
-			!view->pending_dirty && !view->txn_member &&
-			!view->move_anim_active) {
+			!view->pending_dirty && !view->txn.member &&
+			!view->move_anim.active) {
 			view->vacating_cover = false;
 		}
 	}
@@ -195,7 +195,7 @@ static void apply_occlusion(struct sweets_workspace *workspace, bool force) {
 			!view->revealed) {
 			continue;
 		}
-		if (view->txn_member || view->move_anim_active ||
+		if (view->txn.member || view->move_anim.active ||
 			sweets_layout_cover_owns_view(view) ||
 			sweets_mode_cover_owns_view(view)) {
 			continue;

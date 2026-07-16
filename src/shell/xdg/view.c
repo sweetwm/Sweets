@@ -106,7 +106,7 @@ static void trace_view(struct sweets_view *view, const char *event) {
 		app_id ? app_id : "(none)", view->commit_count,
 		xdg_surface->initial_commit, surface->mapped, view->revealed,
 		view->pending_dirty, xdg_surface->current.configure_serial,
-		view->txn_serial, geo.x, geo.y, geo.width, geo.height,
+		view->txn.serial, geo.x, geo.y, geo.width, geo.height,
 		surface->current.width, surface->current.height,
 		view->pending_w, view->pending_h,
 		frame_callback_count(surface));

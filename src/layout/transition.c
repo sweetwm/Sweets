@@ -19,12 +19,12 @@ static bool transition_busy(struct sweets_workspace *workspace) {
 		bool hidden_monocle_sync =
 			workspace->layout == SWEETS_LAYOUT_MONOCLE &&
 			sweets_layout_view_target_occluded(view);
-		if (view->txn_member ||
-			((view->txn_late_reveal || view->pending_dirty) &&
+		if (view->txn.member ||
+			((view->txn.late_reveal || view->pending_dirty) &&
 				!hidden_monocle_sync) ||
-			view->move_anim_active ||
-			(view->open_anim_active &&
-				view->open_anim_layout_reveal)) {
+			view->move_anim.active ||
+			(view->open_anim.active &&
+				view->open_anim.layout_reveal)) {
 			return true;
 		}
 	}

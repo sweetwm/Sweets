@@ -42,14 +42,14 @@ static size_t snapshot_region_count(
 static struct wlr_box survivor_box(struct sweets_view *view) {
 	int border = sweets_border_width(view);
 	return (struct wlr_box){
-		.x = view->move_anim_active ? view->move_cur_x
+		.x = view->move_anim.active ? view->move_anim.cur_x
 					    : view->scene_tree->node.x,
-		.y = view->move_anim_active ? view->move_cur_y
+		.y = view->move_anim.active ? view->move_anim.cur_y
 					    : view->scene_tree->node.y,
-		.width = (view->move_anim_active ? view->move_cur_w
+		.width = (view->move_anim.active ? view->move_anim.cur_w
 						 : view->tile_w) +
 			 2 * border,
-		.height = (view->move_anim_active ? view->move_cur_h
+		.height = (view->move_anim.active ? view->move_anim.cur_h
 						  : view->tile_h) +
 			  2 * border,
 	};

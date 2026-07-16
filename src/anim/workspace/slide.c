@@ -71,15 +71,15 @@ static bool pick_axis(struct sweets_compositor *compositor,
 }
 
 static void capture_view_base(struct sweets_view *view) {
-	if (!view->floating && view->txn_member) {
-		view->slide_base_x = view->pending_x;
-		view->slide_base_y = view->pending_y;
+	if (!view->floating && view->txn.member) {
+		view->slide.base_x = view->pending_x;
+		view->slide.base_y = view->pending_y;
 	} else {
-		view->slide_base_x = view->scene_tree->node.x;
-		view->slide_base_y = view->scene_tree->node.y;
+		view->slide.base_x = view->scene_tree->node.x;
+		view->slide.base_y = view->scene_tree->node.y;
 	}
-	view->slide_off = false;
-	view->slide_animating = true;
+	view->slide.off = false;
+	view->slide.animating = true;
 	sweets_ws_slide_clip_capture(view);
 }
 
@@ -97,7 +97,7 @@ static void capture_base(struct sweets_output *output, int index) {
 static void clear_animating(struct sweets_output *output, int index) {
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {
-		view->slide_animating = false;
+		view->slide.animating = false;
 	}
 }
 
@@ -115,11 +115,11 @@ static void offset_workspace(
 		if (view->minimized) {
 			continue;
 		}
-		if (!view->slide_animating) {
+		if (!view->slide.animating) {
 			capture_view_base(view);
 		}
 		wlr_scene_node_set_position(&view->scene_tree->node,
-			view->slide_base_x + dx, view->slide_base_y + dy);
+			view->slide.base_x + dx, view->slide.base_y + dy);
 		sweets_ws_slide_clip_view(view, ob);
 	}
 	if (workspace->group_bars_tree != NULL &&

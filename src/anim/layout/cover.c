@@ -23,7 +23,7 @@ struct sweets_layout_cover {
 
 static bool snapshot_member(const struct sweets_view *view, const void *data) {
 	(void)data;
-	return view->move_anim_stationary_underlay;
+	return view->move_anim.stationary_underlay;
 }
 
 static struct wlr_scene_tree *normal_tree(struct sweets_workspace *workspace) {
@@ -189,7 +189,7 @@ bool sweets_layout_cover_prepare(struct sweets_workspace *workspace,
 		if (!live &&
 			sweets_layout_cover_entry_candidate(compositor, view) &&
 			sweets_layout_view_target_occluded(view)) {
-			view->move_anim_stationary_underlay = true;
+			view->move_anim.stationary_underlay = true;
 			held = true;
 		}
 	}
@@ -214,11 +214,11 @@ static bool stage_reverse_underlays(struct sweets_compositor *compositor,
 				    compositor, view)) {
 			continue;
 		}
-		view->move_anim_partition_fill = false;
-		view->move_anim_partition_horizontal = false;
-		view->move_anim_partition_reverse = false;
-		view->move_anim_partition_underlay = true;
-		view->move_anim_stationary_underlay = true;
+		view->move_anim.partition_fill = false;
+		view->move_anim.partition_horizontal = false;
+		view->move_anim.partition_reverse = false;
+		view->move_anim.partition_underlay = true;
+		view->move_anim.stationary_underlay = true;
 		held = true;
 	}
 	return held;
@@ -229,7 +229,7 @@ bool sweets_layout_cover_holds_geometry(const struct sweets_view *view) {
 	       view->workspace->layout_cover_sync_pending &&
 	       (view->workspace->layout == SWEETS_LAYOUT_MONOCLE ||
 		       view->workspace->layout == SWEETS_LAYOUT_DECK) &&
-	       view->move_anim_stationary_underlay;
+	       view->move_anim.stationary_underlay;
 }
 
 bool sweets_layout_cover_take_hidden_sync(struct sweets_workspace *workspace) {
@@ -240,21 +240,21 @@ bool sweets_layout_cover_take_hidden_sync(struct sweets_workspace *workspace) {
 	if (cover != NULL) {
 		for (size_t i = 0; i < survivor_count(cover); i++) {
 			struct sweets_view *view = cover->survivors[i];
-			if (view->txn_member || view->pending_dirty ||
-				view->txn_late_reveal) {
+			if (view->txn.member || view->pending_dirty ||
+				view->txn.late_reveal) {
 				return false;
 			}
 		}
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->move_anim_active) {
+		if (view->move_anim.active) {
 			return false;
 		}
 	}
 	workspace->layout_cover_sync_pending = false;
 	wl_list_for_each (view, &workspace->views, link) {
-		view->move_anim_stationary_underlay = false;
+		view->move_anim.stationary_underlay = false;
 	}
 	return true;
 }
@@ -327,7 +327,7 @@ bool sweets_layout_cover_owns_view(const struct sweets_view *view) {
 	}
 	struct sweets_layout_cover *cover = view->workspace->layout_cover;
 	return cover->snapshot != NULL && !is_survivor(cover, view) &&
-	       view->move_anim_stationary_underlay;
+	       view->move_anim.stationary_underlay;
 }
 
 void sweets_layout_cover_maybe_finish(struct sweets_workspace *workspace) {
@@ -337,8 +337,8 @@ void sweets_layout_cover_maybe_finish(struct sweets_workspace *workspace) {
 	struct sweets_layout_cover *cover = workspace->layout_cover;
 	for (size_t i = 0; i < survivor_count(cover); i++) {
 		struct sweets_view *view = cover->survivors[i];
-		if (view->move_anim_active || view->txn_member ||
-			view->pending_dirty || view->txn_late_reveal) {
+		if (view->move_anim.active || view->txn.member ||
+			view->pending_dirty || view->txn.late_reveal) {
 			return;
 		}
 	}

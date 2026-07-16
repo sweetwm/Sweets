@@ -54,7 +54,7 @@ static bool move_anim_eligible(
 	struct sweets_seat *seat = compositor->seat;
 	bool grabbed = seat != NULL && seat->grab.view == view &&
 		       seat->grab.mode != SWEETS_GRAB_NONE;
-	return view->revealed && !view->floating && !view->slide_animating &&
+	return view->revealed && !view->floating && !view->slide.animating &&
 	       view->depart_ws == NULL && !grabbed &&
 	       !sweets_mode_cover_owns_view(view);
 }
@@ -72,40 +72,47 @@ static void clear_departure(struct sweets_view *view) {
 	}
 }
 
+// The one home for clearing per-view round state; every leave/join path
+// must go through it so no flag drifts out of a hand-written reset list
+static void reset_txn_state(struct sweets_view *view) {
+	view->txn.member = false;
+	view->txn.in_round = false;
+	view->txn.configured = false;
+	view->txn.ready = false;
+	view->txn.late_reveal = false;
+	view->txn.interactive_resize = false;
+	sweets_txn_animation_reset(&view->txn.animation);
+	view->txn.reveal_handoff = false;
+	view->txn.next_dirty = false;
+}
+
 static void join(struct sweets_view *view) {
 	sweets_txn_late_reveal_cancel(view);
-	view->txn_member = true;
-	view->txn_in_round = false;
-	view->txn_configured = false;
-	view->txn_ready = false;
-	view->txn_late_reveal = false;
-	view->txn_interactive_resize = false;
-	sweets_txn_animation_reset(&view->txn_animation);
-	view->txn_reveal_handoff = false;
-	view->txn_next_dirty = false;
-	wl_list_insert(&view->compositor->txn_views, &view->txn_link);
+	reset_txn_state(view);
+	view->txn.member = true;
+	wl_list_insert(&view->compositor->txn_views, &view->txn.link);
 }
 
 void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 	struct sweets_compositor *compositor = view->compositor;
 	bool interactive_resize = sweets_grab_resizing(compositor);
 	bool suppress_move_anim =
-		interactive_resize || view->txn_animation.stage_suppressed;
+		interactive_resize || view->txn.animation.stage_suppressed;
 
 	if (compositor->txn_active) {
-		if (!view->txn_member) {
+		if (!view->txn.member) {
 			join(view);
 		}
 		sweets_txn_animation_queue_next(
-			&view->txn_animation, suppress_move_anim);
-		view->txn_interactive_resize = sweets_txn_resize_origin_merge(
-			view->txn_interactive_resize, interactive_resize);
-		view->txn_next_dirty =
+			&view->txn.animation, suppress_move_anim);
+		view->txn.interactive_resize = sweets_txn_resize_origin_merge(
+			view->txn.interactive_resize, interactive_resize);
+		view->txn.next_dirty =
 			sweets_txn_target_differs(view, x, y, w, h);
-		view->txn_next_x = x;
-		view->txn_next_y = y;
-		view->txn_next_w = w;
-		view->txn_next_h = h;
+		view->txn.next_x = x;
+		view->txn.next_y = y;
+		view->txn.next_w = w;
+		view->txn.next_h = h;
 		return;
 	}
 
@@ -115,22 +122,22 @@ void sweets_txn_stage(struct sweets_view *view, int x, int y, int w, int h) {
 	view->pending_w = w;
 	view->pending_h = h;
 	if (changed) {
-		view->txn_configured = false;
-		view->txn_ready = false;
+		view->txn.configured = false;
+		view->txn.ready = false;
 	}
-	if (view->txn_member) {
-		view->txn_interactive_resize = sweets_txn_resize_origin_merge(
-			view->txn_interactive_resize, interactive_resize);
+	if (view->txn.member) {
+		view->txn.interactive_resize = sweets_txn_resize_origin_merge(
+			view->txn.interactive_resize, interactive_resize);
 		sweets_txn_animation_merge_current(
-			&view->txn_animation, suppress_move_anim);
+			&view->txn.animation, suppress_move_anim);
 		return;
 	}
 	if (settled_in_slot(view)) {
 		return;
 	}
 	join(view);
-	view->txn_interactive_resize = interactive_resize;
-	sweets_txn_animation_begin(&view->txn_animation, suppress_move_anim);
+	view->txn.interactive_resize = interactive_resize;
+	sweets_txn_animation_begin(&view->txn.animation, suppress_move_anim);
 }
 
 static void send_configure(struct sweets_view *view) {
@@ -141,8 +148,8 @@ static void send_configure(struct sweets_view *view) {
 		.width = view->pending_w,
 		.height = view->pending_h,
 	};
-	view->txn_serial = sweets_view_configure(view, box);
-	view->txn_configured = true;
+	view->txn.serial = sweets_view_configure(view, box);
+	view->txn.configured = true;
 	view->pending_dirty = true;
 }
 
@@ -171,32 +178,32 @@ static void txn_apply(struct sweets_compositor *compositor) {
 
 	// Land every view in this round in the same frame
 	struct sweets_view *view;
-	wl_list_for_each (view, &compositor->txn_views, txn_link) {
-		if (!view->txn_in_round) {
+	wl_list_for_each (view, &compositor->txn_views, txn.link) {
+		if (!view->txn.in_round) {
 			continue;
 		}
-		bool anim = view->txn_ready &&
+		bool anim = view->txn.ready &&
 			    move_anim_eligible(compositor, view) &&
-			    !view->txn_animation.current_suppressed;
-		bool was_hold = view->move_anim_active &&
-				view->move_anim_target_occluded;
+			    !view->txn.animation.current_suppressed;
+		bool was_hold = view->move_anim.active &&
+				view->move_anim.target_occluded;
 		bool now_occluded = anim && view->scene_tree->node.enabled &&
 				    sweets_layout_view_target_occluded(view);
-		view->txn_reveal_handoff = was_hold && !now_occluded &&
-					   !view->move_anim_partition_reverse &&
-					   !view->move_anim_partition_underlay;
-		view->move_anim_target_occluded = now_occluded;
+		view->txn.reveal_handoff = was_hold && !now_occluded &&
+					   !view->move_anim.partition_reverse &&
+					   !view->move_anim.partition_underlay;
+		view->move_anim.target_occluded = now_occluded;
 	}
-	wl_list_for_each (view, &compositor->txn_views, txn_link) {
-		if (!view->txn_in_round) {
+	wl_list_for_each (view, &compositor->txn_views, txn.link) {
+		if (!view->txn.in_round) {
 			continue;
 		}
 		add_workspace(workspaces, &workspace_count, view->workspace);
 		add_workspace(workspaces, &workspace_count, view->depart_ws);
-		bool content_ready = view->txn_ready;
+		bool content_ready = view->txn.ready;
 		bool anim = content_ready &&
 			    move_anim_eligible(compositor, view) &&
-			    !view->txn_animation.current_suppressed;
+			    !view->txn.animation.current_suppressed;
 		int old_x = view->scene_tree->node.x;
 		int old_y = view->scene_tree->node.y;
 		int old_w = view->tile_w;
@@ -211,18 +218,18 @@ static void txn_apply(struct sweets_compositor *compositor) {
 		sweets_layout_commit_geometry(view, view->pending_x,
 			view->pending_y, view->pending_w, view->pending_h);
 		view->pending_dirty = !content_ready;
-		view->txn_configured = false;
-		view->txn_ready = false;
-		if (view->txn_reveal_handoff) {
+		view->txn.configured = false;
+		view->txn.ready = false;
+		if (view->txn.reveal_handoff) {
 			sweets_anim_move_forget(view);
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
-		} else if (anim && !view->move_anim_partition_underlay) {
+		} else if (anim && !view->move_anim.partition_underlay) {
 			sweets_anim_move_begin(
 				view, old_x, old_y, old_w, old_h);
 		}
 		bool release_resize = sweets_txn_release_resize_snapshot(
-			content_ready, view->txn_interactive_resize);
+			content_ready, view->txn.interactive_resize);
 		if (!release_resize && !content_ready &&
 			sweets_view_has_saved_buffer(view)) {
 			if (sweets_txn_late_reveal_begin(view)) {
@@ -233,17 +240,17 @@ static void txn_apply(struct sweets_compositor *compositor) {
 				sweets_view_remove_saved_buffer(view);
 			}
 		} else if (release_resize ||
-			   (!view->move_anim_active &&
-				   !view->move_anim_stationary_underlay)) {
+			   (!view->move_anim.active &&
+				   !view->move_anim.stationary_underlay)) {
 			view->pending_dirty = false;
 			sweets_view_remove_saved_buffer(view);
 		}
 	}
-	wl_list_for_each (view, &compositor->txn_views, txn_link) {
-		if (!view->txn_in_round) {
+	wl_list_for_each (view, &compositor->txn_views, txn.link) {
+		if (!view->txn.in_round) {
 			continue;
 		}
-		if (view->move_anim_partition_underlay) {
+		if (view->move_anim.partition_underlay) {
 			sweets_anim_move_begin_layout_underlay(view);
 		}
 		// Mode cover owns reverse reveal and snapshot timing
@@ -252,25 +259,25 @@ static void txn_apply(struct sweets_compositor *compositor) {
 			sweets_anim_open_begin_layout_reveal(view);
 		}
 		sweets_anim_move_apply_target_mask(view);
-		view->txn_reveal_handoff = false;
-		view->txn_in_round = false;
+		view->txn.reveal_handoff = false;
+		view->txn.in_round = false;
 	}
 	struct sweets_view *tmp;
-	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
-		if (view->txn_next_dirty) {
-			view->pending_x = view->txn_next_x;
-			view->pending_y = view->txn_next_y;
-			view->pending_w = view->txn_next_w;
-			view->pending_h = view->txn_next_h;
-			view->txn_next_dirty = false;
-			view->txn_configured = false;
-			view->txn_ready = false;
-			sweets_txn_animation_advance(&view->txn_animation);
+	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn.link) {
+		if (view->txn.next_dirty) {
+			view->pending_x = view->txn.next_x;
+			view->pending_y = view->txn.next_y;
+			view->pending_w = view->txn.next_w;
+			view->pending_h = view->txn.next_h;
+			view->txn.next_dirty = false;
+			view->txn.configured = false;
+			view->txn.ready = false;
+			sweets_txn_animation_advance(&view->txn.animation);
 			continue;
 		}
-		wl_list_remove(&view->txn_link);
-		view->txn_member = false;
-		sweets_txn_animation_reset(&view->txn_animation);
+		wl_list_remove(&view->txn.link);
+		view->txn.member = false;
+		sweets_txn_animation_reset(&view->txn.animation);
 		clear_departure(view);
 	}
 	compositor->txn_active = false;
@@ -328,26 +335,26 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 	size_t waiting = 0;
 	bool first_reveal = false;
 	struct sweets_view *view;
-	wl_list_for_each (view, &compositor->txn_views, txn_link) {
-		view->txn_in_round = true;
-		view->txn_ready = false;
+	wl_list_for_each (view, &compositor->txn_views, txn.link) {
+		view->txn.in_round = true;
+		view->txn.ready = false;
 		// Never freeze a partial first-open mask into the next layout
-		if (view->revealed && view->open_anim_active) {
+		if (view->revealed && view->open_anim.active) {
 			sweets_anim_open_forget(view);
 		}
-		if ((view->move_anim_partition_reverse ||
-			    view->move_anim_partition_underlay) &&
+		if ((view->move_anim.partition_reverse ||
+			    view->move_anim.partition_underlay) &&
 			!sweets_view_has_saved_buffer(view)) {
 			sweets_view_save_hidden_buffer(view);
 		}
 		if (!sweets_txn_needs_resize(view)) {
 			// Position-only moves wait for the atomic apply
-			view->txn_ready = true;
+			view->txn.ready = true;
 			view->pending_dirty = false;
 			continue;
 		}
 		if (view_occluded(view)) {
-			if (!view->txn_configured) {
+			if (!view->txn.configured) {
 				send_configure(view);
 			}
 			if (!stays_occluded(view) || cover_vacating(view)) {
@@ -355,7 +362,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 				waiting++;
 				continue;
 			}
-			view->txn_ready = true;
+			view->txn.ready = true;
 			continue;
 		}
 		if (view->revealed && !sweets_view_has_saved_buffer(view)) {
@@ -368,12 +375,12 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 		if (!view->revealed) {
 			first_reveal = true;
 		}
-		if (!view->txn_configured) {
+		if (!view->txn.configured) {
 			send_configure(view);
 			sweets_view_send_frame_done(view);
 		}
 		if (reuse_mode_source || sweets_txn_target_reached(view)) {
-			view->txn_ready = true;
+			view->txn.ready = true;
 			continue;
 		}
 		waiting++;
@@ -401,7 +408,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 
 bool sweets_txn_notify_ready(struct sweets_view *view) {
 	struct sweets_compositor *compositor = view->compositor;
-	if (view->txn_late_reveal) {
+	if (view->txn.late_reveal) {
 		if (sweets_txn_target_reached(view)) {
 			sweets_txn_late_reveal_finish(view);
 		} else {
@@ -409,12 +416,12 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 		}
 		return true;
 	}
-	if (!compositor->txn_active || !view->txn_member) {
+	if (!compositor->txn_active || !view->txn.member) {
 		return false;
 	}
-	if (view->txn_in_round && !view->txn_ready) {
+	if (view->txn.in_round && !view->txn.ready) {
 		if (sweets_txn_target_reached(view)) {
-			view->txn_ready = true;
+			view->txn.ready = true;
 			view->pending_dirty = false;
 		} else {
 			// Keep a frozen client committing until its buffer
@@ -429,8 +436,8 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 }
 
 void sweets_txn_forget_view(struct sweets_view *view) {
-	if (!view->txn_member) {
-		bool was_late_reveal = view->txn_late_reveal;
+	if (!view->txn.member) {
+		bool was_late_reveal = view->txn.late_reveal;
 		view->pending_dirty = false;
 		sweets_txn_late_reveal_forget(view);
 		if (was_late_reveal) {
@@ -439,16 +446,10 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
-	bool was_in_round = view->txn_in_round;
-	wl_list_remove(&view->txn_link);
-	view->txn_member = false;
-	view->txn_in_round = false;
-	view->txn_configured = false;
-	view->txn_ready = false;
+	bool was_in_round = view->txn.in_round;
+	wl_list_remove(&view->txn.link);
+	reset_txn_state(view);
 	sweets_txn_late_reveal_forget(view);
-	sweets_txn_animation_reset(&view->txn_animation);
-	view->txn_reveal_handoff = false;
-	view->txn_next_dirty = false;
 	view->pending_dirty = false;
 	clear_departure(view);
 	sweets_view_remove_saved_buffer(view);
@@ -469,16 +470,9 @@ void sweets_txn_forget_view(struct sweets_view *view) {
 
 void sweets_txn_destroy(struct sweets_compositor *compositor) {
 	struct sweets_view *view, *tmp;
-	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn_link) {
-		wl_list_remove(&view->txn_link);
-		view->txn_member = false;
-		view->txn_in_round = false;
-		view->txn_configured = false;
-		view->txn_ready = false;
-		view->txn_late_reveal = false;
-		sweets_txn_animation_reset(&view->txn_animation);
-		view->txn_reveal_handoff = false;
-		view->txn_next_dirty = false;
+	wl_list_for_each_safe (view, tmp, &compositor->txn_views, txn.link) {
+		wl_list_remove(&view->txn.link);
+		reset_txn_state(view);
 		view->pending_dirty = false;
 		clear_departure(view);
 	}

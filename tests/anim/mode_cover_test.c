@@ -190,12 +190,12 @@ static void test_maximize_captures_only_visible_tiled_members(void) {
 	assert(start.width == 500 && start.height == 380);
 
 	views[0].mode = SWEETS_VIEW_MAXIMIZED;
-	views[0].move_anim_active = true;
+	views[0].move_anim.active = true;
 	sweets_mode_cover_update(&views[0]);
 	assert(clip_updates >= 8);
 	sweets_mode_cover_maybe_finish(&workspace);
 	assert(workspace.mode_cover != NULL);
-	views[0].move_anim_active = false;
+	views[0].move_anim.active = false;
 	sweets_mode_cover_maybe_finish(&workspace);
 	assert(workspace.mode_cover == NULL);
 	assert(!views[1].scene_tree->node.enabled);
@@ -269,8 +269,8 @@ static void test_fullscreen_to_maximize_keeps_tiled_members_hidden(void) {
 	assert(normal_snapshots == 0 && floating_snapshots == 0);
 	assert(sweets_mode_cover_owns_view(&views[1]));
 	assert(sweets_mode_cover_owns_view(&views[2]));
-	assert(!views[1].mode_cover_snapshot_member);
-	assert(!views[2].mode_cover_snapshot_member);
+	assert(!views[1].mode_cover.snapshot_member);
+	assert(!views[2].mode_cover.snapshot_member);
 	assert(!sweets_mode_cover_owns_view(&views[3]));
 	struct wlr_box start;
 	assert(sweets_mode_cover_start_box(&views[0], &start));
@@ -301,9 +301,9 @@ static void test_maximize_to_fullscreen_freezes_floating_layer(void) {
 	assert(floating_snapshots == 1);
 	assert(floating_included_view);
 	assert(sweets_mode_cover_owns_view(&views[1]));
-	assert(!views[1].mode_cover_snapshot_member);
+	assert(!views[1].mode_cover.snapshot_member);
 	assert(sweets_mode_cover_owns_view(&views[3]));
-	assert(views[3].mode_cover_snapshot_member);
+	assert(views[3].mode_cover.snapshot_member);
 	assert(!views[3].scene_tree->node.enabled);
 
 	sweets_mode_cover_finish(&workspace, true);
@@ -343,13 +343,13 @@ static void test_unmaximize_captures_final_tiled_frame(void) {
 	assert(normal_included_member);
 	assert(!normal_included_hidden);
 	assert(!views[1].scene_tree->node.enabled);
-	assert(!views[2].mode_cover_member);
+	assert(!views[2].mode_cover.member);
 	assert(views[3].scene_tree->node.enabled);
 
-	views[0].move_anim_active = true;
+	views[0].move_anim.active = true;
 	sweets_mode_cover_maybe_finish(&workspace);
 	assert(workspace.mode_cover != NULL);
-	views[0].move_anim_active = false;
+	views[0].move_anim.active = false;
 	sweets_mode_cover_maybe_finish(&workspace);
 	assert(workspace.mode_cover == NULL);
 	assert(views[1].scene_tree->node.enabled);
@@ -369,13 +369,13 @@ static void test_rapid_reverse_hands_off_at_current_visual_box(void) {
 
 	assert(sweets_mode_cover_prepare_enter(&views[0], false));
 	views[0].mode = SWEETS_VIEW_MAXIMIZED;
-	views[0].move_anim_active = true;
-	views[0].move_cur_x = 120;
-	views[0].move_cur_y = 90;
-	views[0].move_cur_w = 840;
-	views[0].move_cur_h = 620;
-	views[0].txn_member = true;
-	views[1].txn_member = true;
+	views[0].move_anim.active = true;
+	views[0].move_anim.cur_x = 120;
+	views[0].move_anim.cur_y = 90;
+	views[0].move_anim.cur_w = 840;
+	views[0].move_anim.cur_h = 620;
+	views[0].txn.member = true;
+	views[1].txn.member = true;
 
 	assert(sweets_mode_cover_prepare_restore(&views[0]));
 	struct wlr_box start;
@@ -395,7 +395,7 @@ static void test_rapid_reverse_hands_off_at_current_visual_box(void) {
 	assert(start.width == 840 && start.height == 620);
 	assert(normal_snapshots == 3);
 	assert(!views[1].scene_tree->node.enabled);
-	views[0].move_anim_active = false;
+	views[0].move_anim.active = false;
 	views[0].tile_w = 0;
 	views[0].tile_h = 0;
 	views[0].mode = SWEETS_VIEW_MAXIMIZED;
@@ -403,8 +403,8 @@ static void test_rapid_reverse_hands_off_at_current_visual_box(void) {
 	assert(sweets_mode_cover_start_box(&views[0], &start));
 	assert(start.x == 120 && start.y == 90);
 	assert(start.width == 840 && start.height == 620);
-	views[0].txn_member = false;
-	views[1].txn_member = false;
+	views[0].txn.member = false;
+	views[1].txn.member = false;
 	cleanup(scene, views);
 }
 
@@ -453,7 +453,7 @@ static void test_capture_failure_keeps_geometry_fallback(void) {
 	assert(sweets_mode_cover_prepare_enter(&views[0], false));
 	assert(workspace.mode_cover != NULL);
 	assert(views[1].scene_tree->node.enabled);
-	assert(!views[1].mode_cover_member);
+	assert(!views[1].mode_cover.member);
 	struct wlr_box start;
 	assert(sweets_mode_cover_start_box(&views[0], &start));
 	assert(start.width == 500 && start.height == 380);
@@ -475,7 +475,7 @@ static void test_disabled_and_busy_paths_are_immediate(void) {
 	config.anim_enabled = false;
 	assert(!sweets_mode_cover_prepare_enter(&views[0], false));
 	config.anim_enabled = true;
-	views[1].txn_member = true;
+	views[1].txn.member = true;
 	assert(!sweets_mode_cover_prepare_enter(&views[0], false));
 	assert(views[1].scene_tree->node.enabled);
 	cleanup(scene, views);

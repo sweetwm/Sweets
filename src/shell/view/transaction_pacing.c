@@ -19,8 +19,8 @@ bool sweets_txn_release_resize_snapshot(
 
 bool sweets_txn_round_ready(struct sweets_compositor *compositor) {
 	struct sweets_view *view;
-	wl_list_for_each (view, &compositor->txn_views, txn_link) {
-		if (view->txn_in_round && !view->txn_ready) {
+	wl_list_for_each (view, &compositor->txn_views, txn.link) {
+		if (view->txn.in_round && !view->txn.ready) {
 			return false;
 		}
 	}
@@ -34,9 +34,9 @@ bool sweets_txn_pace_output(struct sweets_output *output) {
 
 	bool waiting = false;
 	struct sweets_view *view;
-	wl_list_for_each (view, &output->compositor->txn_views, txn_link) {
-		if (!view->txn_in_round || view->txn_ready ||
-			!view->txn_configured || view->workspace == NULL ||
+	wl_list_for_each (view, &output->compositor->txn_views, txn.link) {
+		if (!view->txn.in_round || view->txn.ready ||
+			!view->txn.configured || view->workspace == NULL ||
 			view->workspace->output != output) {
 			continue;
 		}

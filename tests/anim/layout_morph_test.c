@@ -115,28 +115,28 @@ static void test_horizontal_partition_fill_tracks_winner(void) {
 	target_monocle = true;
 	sweets_layout_morph_prepare(
 		&workspace, SWEETS_LAYOUT_TILE, SWEETS_LAYOUT_MONOCLE);
-	assert(!master.move_anim_partition_fill);
-	assert(!winner.move_anim_partition_fill);
-	assert(sibling.move_anim_partition_fill);
-	assert(sibling.move_anim_partition_horizontal);
+	assert(!master.move_anim.partition_fill);
+	assert(!winner.move_anim.partition_fill);
+	assert(sibling.move_anim.partition_fill);
+	assert(sibling.move_anim.partition_horizontal);
 
-	winner.move_anim_active = true;
-	winner.move_cur_x = 300;
-	winner.move_cur_w = 700;
-	sibling.move_from_x = 508;
-	sibling.move_from_y = 0;
-	sibling.move_from_w = 492;
-	sibling.move_from_h = 292;
+	winner.move_anim.active = true;
+	winner.move_anim.cur_x = 300;
+	winner.move_anim.cur_w = 700;
+	sibling.move_anim.from_x = 508;
+	sibling.move_anim.from_y = 0;
+	sibling.move_anim.from_w = 492;
+	sibling.move_anim.from_h = 292;
 	struct wlr_box fill;
 	assert(sweets_layout_morph_fill_box(&sibling, &fill));
 	assert(fill.x == 300 && fill.y == 0);
 	assert(fill.width == 700 && fill.height == 292);
 
-	sibling.move_anim_active = true;
+	sibling.move_anim.active = true;
 	sweets_layout_morph_prepare(
 		&workspace, SWEETS_LAYOUT_MONOCLE, SWEETS_LAYOUT_TILE);
-	assert(sibling.move_anim_partition_fill);
-	sibling.move_anim_active = false;
+	assert(sibling.move_anim.partition_fill);
+	sibling.move_anim.active = false;
 	target_monocle = false;
 	wlr_scene_node_set_enabled(&master.scene_tree->node, false);
 	wlr_scene_node_set_enabled(&sibling.scene_tree->node, false);
@@ -154,15 +154,15 @@ static void test_horizontal_partition_fill_tracks_winner(void) {
 	sibling.pending_h = 292;
 	workspace.layout = SWEETS_LAYOUT_TILE;
 	sweets_layout_morph_prepare_staged(&workspace);
-	assert(!master.move_anim_partition_fill);
-	assert(master.move_anim_partition_underlay);
-	assert(master.move_anim_stationary_underlay);
-	assert(!master.move_anim_partition_horizontal);
-	assert(!winner.move_anim_partition_fill);
-	assert(!sibling.move_anim_partition_fill);
-	assert(sibling.move_anim_partition_underlay);
-	assert(sibling.move_anim_stationary_underlay);
-	assert(!sibling.move_anim_partition_horizontal);
+	assert(!master.move_anim.partition_fill);
+	assert(master.move_anim.partition_underlay);
+	assert(master.move_anim.stationary_underlay);
+	assert(!master.move_anim.partition_horizontal);
+	assert(!winner.move_anim.partition_fill);
+	assert(!sibling.move_anim.partition_fill);
+	assert(sibling.move_anim.partition_underlay);
+	assert(sibling.move_anim.stationary_underlay);
+	assert(!sibling.move_anim.partition_horizontal);
 	remove_views(scene, &master, &winner, &sibling);
 }
 
@@ -192,17 +192,17 @@ static void test_vertical_partition_fill_tracks_winner(void) {
 	target_monocle = true;
 	sweets_layout_morph_prepare(
 		&workspace, SWEETS_LAYOUT_TILE, SWEETS_LAYOUT_MONOCLE);
-	assert(!master.move_anim_partition_fill);
-	assert(sibling.move_anim_partition_fill);
-	assert(!sibling.move_anim_partition_horizontal);
+	assert(!master.move_anim.partition_fill);
+	assert(sibling.move_anim.partition_fill);
+	assert(!sibling.move_anim.partition_horizontal);
 
-	winner.move_anim_active = true;
-	winner.move_cur_y = 300;
-	winner.move_cur_h = 700;
-	sibling.move_from_x = 0;
-	sibling.move_from_y = 508;
-	sibling.move_from_w = 292;
-	sibling.move_from_h = 492;
+	winner.move_anim.active = true;
+	winner.move_anim.cur_y = 300;
+	winner.move_anim.cur_h = 700;
+	sibling.move_anim.from_x = 0;
+	sibling.move_anim.from_y = 508;
+	sibling.move_anim.from_w = 292;
+	sibling.move_anim.from_h = 492;
 	struct wlr_box fill;
 	assert(sweets_layout_morph_fill_box(&sibling, &fill));
 	assert(fill.x == 0 && fill.y == 300);
@@ -227,14 +227,14 @@ static void test_vertical_partition_fill_tracks_winner(void) {
 	sibling.pending_h = 492;
 	workspace.layout = SWEETS_LAYOUT_TILE;
 	sweets_layout_morph_prepare_staged(&workspace);
-	assert(!master.move_anim_partition_fill);
-	assert(master.move_anim_partition_underlay);
-	assert(master.move_anim_stationary_underlay);
-	assert(!master.move_anim_partition_horizontal);
-	assert(!sibling.move_anim_partition_fill);
-	assert(sibling.move_anim_partition_underlay);
-	assert(sibling.move_anim_stationary_underlay);
-	assert(!sibling.move_anim_partition_horizontal);
+	assert(!master.move_anim.partition_fill);
+	assert(master.move_anim.partition_underlay);
+	assert(master.move_anim.stationary_underlay);
+	assert(!master.move_anim.partition_horizontal);
+	assert(!sibling.move_anim.partition_fill);
+	assert(sibling.move_anim.partition_underlay);
+	assert(sibling.move_anim.stationary_underlay);
+	assert(!sibling.move_anim.partition_horizontal);
 	remove_views(scene, &master, &winner, &sibling);
 }
 
@@ -242,39 +242,39 @@ static void test_high_side_underlay_tracks_winner(void) {
 	struct sweets_workspace workspace;
 	struct sweets_view winner = {
 		.workspace = &workspace,
-		.move_anim_active = true,
+		.move_anim.active = true,
 	};
 	struct sweets_view underlay = {
 		.workspace = &workspace,
-		.move_anim_partition_underlay = true,
-		.move_anim_partition_horizontal = true,
+		.move_anim.partition_underlay = true,
+		.move_anim.partition_horizontal = true,
 	};
 	wl_list_init(&workspace.views);
 	wl_list_insert(&workspace.views, &winner.link);
 	wl_list_insert(workspace.views.prev, &underlay.link);
 
-	winner.move_cur_x = 0;
-	winner.move_cur_w = 700;
-	winner.move_to_x = 0;
-	winner.move_to_w = 500;
-	underlay.move_to_x = 508;
-	underlay.move_to_y = 0;
-	underlay.move_to_w = 492;
-	underlay.move_to_h = 1000;
+	winner.move_anim.cur_x = 0;
+	winner.move_anim.cur_w = 700;
+	winner.move_anim.to_x = 0;
+	winner.move_anim.to_w = 500;
+	underlay.move_anim.to_x = 508;
+	underlay.move_anim.to_y = 0;
+	underlay.move_anim.to_w = 492;
+	underlay.move_anim.to_h = 1000;
 	struct wlr_box box;
 	assert(sweets_layout_morph_fill_box(&underlay, &box));
 	assert(box.x == 708 && box.y == 0);
 	assert(box.width == 292 && box.height == 1000);
 
-	underlay.move_anim_partition_horizontal = false;
-	winner.move_cur_y = 0;
-	winner.move_cur_h = 700;
-	winner.move_to_y = 0;
-	winner.move_to_h = 500;
-	underlay.move_to_x = 0;
-	underlay.move_to_y = 508;
-	underlay.move_to_w = 1000;
-	underlay.move_to_h = 492;
+	underlay.move_anim.partition_horizontal = false;
+	winner.move_anim.cur_y = 0;
+	winner.move_anim.cur_h = 700;
+	winner.move_anim.to_y = 0;
+	winner.move_anim.to_h = 500;
+	underlay.move_anim.to_x = 0;
+	underlay.move_anim.to_y = 508;
+	underlay.move_anim.to_w = 1000;
+	underlay.move_anim.to_h = 492;
 	assert(sweets_layout_morph_fill_box(&underlay, &box));
 	assert(box.x == 0 && box.y == 708);
 	assert(box.width == 1000 && box.height == 292);

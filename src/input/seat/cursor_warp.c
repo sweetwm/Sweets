@@ -100,9 +100,9 @@ void sweets_cursor_warp_to_output_center(
 static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 	int x = view->scene_tree->node.x;
 	int y = view->scene_tree->node.y;
-	if (view->slide_animating) {
-		x = view->slide_base_x;
-		y = view->slide_base_y;
+	if (view->slide.animating) {
+		x = view->slide.base_x;
+		y = view->slide.base_y;
 	}
 	int width;
 	int height;
@@ -112,7 +112,7 @@ static bool view_effective_box(struct sweets_view *view, struct wlr_box *box) {
 		height = geo.height;
 	} else {
 		int border = sweets_border_width(view);
-		if (view->pending_dirty || view->txn_member) {
+		if (view->pending_dirty || view->txn.member) {
 			x = view->pending_x;
 			y = view->pending_y;
 			width = view->pending_w + 2 * border;

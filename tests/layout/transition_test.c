@@ -50,7 +50,7 @@ static void test_reversal_is_latest_pending(void) {
 static void test_busy_transition_cannot_dispatch(void) {
 	struct sweets_workspace workspace;
 	workspace_init(&workspace, SWEETS_LAYOUT_MONOCLE);
-	struct sweets_view view = {.txn_member = true};
+	struct sweets_view view = {.txn.member = true};
 	wl_list_init(&view.link);
 	wl_list_insert(&workspace.views, &view.link);
 
@@ -63,10 +63,10 @@ static void test_busy_transition_cannot_dispatch(void) {
 
 	enum sweets_layout_kind next;
 	assert(!sweets_layout_transition_take_settled(&workspace, &next));
-	view.txn_member = false;
-	view.move_anim_active = true;
+	view.txn.member = false;
+	view.move_anim.active = true;
 	assert(!sweets_layout_transition_take_settled(&workspace, &next));
-	view.move_anim_active = false;
+	view.move_anim.active = false;
 	assert(sweets_layout_transition_take_settled(&workspace, &next));
 	assert(next == SWEETS_LAYOUT_MONOCLE);
 
@@ -78,7 +78,7 @@ static void test_hidden_monocle_sync_does_not_block_reversal(void) {
 	workspace_init(&workspace, SWEETS_LAYOUT_GRID);
 	struct sweets_view view = {
 		.pending_dirty = true,
-		.txn_late_reveal = true,
+		.txn.late_reveal = true,
 	};
 	wl_list_init(&view.link);
 	wl_list_insert(&workspace.views, &view.link);

@@ -30,9 +30,9 @@ static bool should_move_anim(struct sweets_view *view) {
 		return false;
 	}
 	bool reverse_reveal =
-		(view->move_anim_partition_reverse &&
+		(view->move_anim.partition_reverse &&
 			sweets_view_has_saved_buffer(view)) ||
-		(view->move_anim_partition_underlay && !view->pending_dirty);
+		(view->move_anim.partition_underlay && !view->pending_dirty);
 	if (!view->scene_tree->node.enabled && !reverse_reveal) {
 		return false;
 	}
@@ -49,12 +49,12 @@ static int lerp_i(int a, int b, double t) {
 }
 
 double sweets_anim_move_progress(struct sweets_view *view) {
-	if (view == NULL || !view->move_anim_active) {
+	if (view == NULL || !view->move_anim.active) {
 		return 1.0;
 	}
-	double duration = view->move_anim_duration_ms;
+	double duration = view->move_anim.duration_ms;
 	double t = duration > 0.0
-			   ? sweets_timer_elapsed_ms(&view->move_anim_start) /
+			   ? sweets_timer_elapsed_ms(&view->move_anim.start) /
 				     duration
 			   : 1.0;
 	if (t <= 0.0) {
@@ -70,10 +70,10 @@ double sweets_anim_move_progress(struct sweets_view *view) {
 struct wlr_box sweets_anim_move_visual_box(struct sweets_view *view) {
 	int border = sweets_border_width(view);
 	return (struct wlr_box){
-		.x = view->move_cur_x,
-		.y = view->move_cur_y,
-		.width = view->move_cur_w + 2 * border,
-		.height = view->move_cur_h + 2 * border,
+		.x = view->move_anim.cur_x,
+		.y = view->move_anim.cur_y,
+		.width = view->move_anim.cur_w + 2 * border,
+		.height = view->move_anim.cur_h + 2 * border,
 	};
 }
 
@@ -83,13 +83,13 @@ static void finish_stationary_underlays(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->move_anim_active) {
+		if (view->move_anim.active) {
 			return;
 		}
 	}
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->move_anim_stationary_underlay ||
-			!view->move_anim_partition_underlay) {
+		if (!view->move_anim.stationary_underlay ||
+			!view->move_anim.partition_underlay) {
 			continue;
 		}
 		sweets_view_remove_saved_buffer(view);
@@ -107,8 +107,8 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	}
 	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 	sweets_border_set_content(view, w, h);
-	if (view->move_uses_saved_buffer) {
-		if (view->move_scales_saved_buffer) {
+	if (view->move_anim.uses_saved_buffer) {
+		if (view->move_anim.scales_saved_buffer) {
 			sweets_view_scale_saved_buffer(view, w, h);
 		} else {
 			sweets_view_clip_saved_buffer(view, w, h);
@@ -116,28 +116,30 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	} else {
 		sweets_view_clip_surface(view, w, h);
 	}
-	view->move_cur_x = x;
-	view->move_cur_y = y;
-	view->move_cur_w = w;
-	view->move_cur_h = h;
+	view->move_anim.cur_x = x;
+	view->move_anim.cur_y = y;
+	view->move_anim.cur_w = w;
+	view->move_anim.cur_h = h;
 	sweets_layout_cover_update(view->workspace, view);
 	sweets_mode_cover_update(view);
 }
 
 // Land the committed target: natural buffer, real slot clip, occlusion re-run
 static void settle(struct sweets_view *view) {
-	view->move_anim_active = false;
-	view->move_anim_target_occluded = false;
+	view->move_anim.active = false;
+	view->move_anim.target_occluded = false;
 	sweets_layout_morph_forget_view(view);
-	wlr_scene_node_set_position(
-		&view->scene_tree->node, view->move_to_x, view->move_to_y);
-	sweets_border_set_content(view, view->move_to_w, view->move_to_h);
-	if (view->move_uses_saved_buffer) {
+	wlr_scene_node_set_position(&view->scene_tree->node,
+		view->move_anim.to_x, view->move_anim.to_y);
+	sweets_border_set_content(
+		view, view->move_anim.to_w, view->move_anim.to_h);
+	if (view->move_anim.uses_saved_buffer) {
 		sweets_view_remove_saved_buffer(view);
 	}
-	view->move_uses_saved_buffer = false;
-	view->move_scales_saved_buffer = false;
-	sweets_view_clip_surface(view, view->move_to_w, view->move_to_h);
+	view->move_anim.uses_saved_buffer = false;
+	view->move_anim.scales_saved_buffer = false;
+	sweets_view_clip_surface(
+		view, view->move_anim.to_w, view->move_anim.to_h);
 	sweets_layout_cover_update(view->workspace, view);
 
 	bool sync_cover = sweets_layout_cover_take_hidden_sync(view->workspace);
@@ -165,21 +167,21 @@ void sweets_anim_move_begin(
 	int th = view->tile_h;
 
 	// An interrupted animation continues from its current visual box
-	if (view->move_anim_active) {
-		fx = view->move_cur_x;
-		fy = view->move_cur_y;
-		fw = view->move_cur_w;
-		fh = view->move_cur_h;
+	if (view->move_anim.active) {
+		fx = view->move_anim.cur_x;
+		fy = view->move_anim.cur_y;
+		fw = view->move_anim.cur_w;
+		fh = view->move_anim.cur_h;
 	}
-	view->move_to_x = tx;
-	view->move_to_y = ty;
-	view->move_to_w = tw;
-	view->move_to_h = th;
+	view->move_anim.to_x = tx;
+	view->move_anim.to_y = ty;
+	view->move_anim.to_w = tw;
+	view->move_anim.to_h = th;
 	if (fx == tx && fy == ty && fw == tw && fh == th) {
-		if (view->move_anim_active) {
+		if (view->move_anim.active) {
 			settle(view);
 		} else {
-			view->move_anim_target_occluded = false;
+			view->move_anim.target_occluded = false;
 		}
 		return;
 	}
@@ -189,20 +191,20 @@ void sweets_anim_move_begin(
 	bool grow = fw <= tw && fh <= th;
 	bool reusable_mode_source =
 		sweets_mode_cover_can_reuse_source(view, tw, th);
-	view->move_uses_saved_buffer =
+	view->move_anim.uses_saved_buffer =
 		size_changed &&
-		(!view->move_anim_partition_fill ||
-			view->move_anim_partition_reverse) &&
-		(shrink || view->move_anim_target_occluded ||
+		(!view->move_anim.partition_fill ||
+			view->move_anim.partition_reverse) &&
+		(shrink || view->move_anim.target_occluded ||
 			reusable_mode_source) &&
 		sweets_view_has_saved_buffer(view);
-	view->move_scales_saved_buffer =
-		view->move_uses_saved_buffer && reusable_mode_source;
-	if (!view->move_uses_saved_buffer) {
+	view->move_anim.scales_saved_buffer =
+		view->move_anim.uses_saved_buffer && reusable_mode_source;
+	if (!view->move_anim.uses_saved_buffer) {
 		sweets_view_remove_saved_buffer(view);
 	}
 	if (size_changed && !shrink && !grow &&
-		!view->move_anim_target_occluded) {
+		!view->move_anim.target_occluded) {
 		// Mixed-axis resize has no single natural buffer that covers
 		// every intermediate box; snap size but preserve the positional
 		// glide
@@ -210,10 +212,10 @@ void sweets_anim_move_begin(
 		fh = th;
 	}
 
-	view->move_from_x = fx;
-	view->move_from_y = fy;
-	view->move_from_w = fw;
-	view->move_from_h = fh;
+	view->move_anim.from_x = fx;
+	view->move_anim.from_y = fy;
+	view->move_anim.from_w = fw;
+	view->move_anim.from_h = fh;
 	double duration = view->compositor->config->anim_window_move_ms;
 	struct timespec mode_started_at;
 	if (sweets_mode_cover_move_started_at(view, &mode_started_at)) {
@@ -222,14 +224,14 @@ void sweets_anim_move_begin(
 			duration = 0.0;
 		}
 	}
-	view->move_anim_duration_ms = duration;
-	view->move_anim_active = true;
-	if (view->move_anim_partition_reverse ||
-		view->move_anim_partition_underlay) {
+	view->move_anim.duration_ms = duration;
+	view->move_anim.active = true;
+	if (view->move_anim.partition_reverse ||
+		view->move_anim.partition_underlay) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	}
-	sweets_timer_start(&view->move_anim_start);
-	if (duration <= 0.0 && !view->move_anim_target_occluded) {
+	sweets_timer_start(&view->move_anim.start);
+	if (duration <= 0.0 && !view->move_anim.target_occluded) {
 		settle(view);
 		return;
 	}
@@ -251,56 +253,61 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 	bool any = false;
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (!view->move_anim_active) {
+		if (!view->move_anim.active) {
 			continue;
 		}
-		double duration = view->move_anim_duration_ms;
+		double duration = view->move_anim.duration_ms;
 		double elapsed =
-			sweets_timer_elapsed_ms(&view->move_anim_start);
+			sweets_timer_elapsed_ms(&view->move_anim.start);
 		if ((duration <= 0.0 || elapsed >= duration) &&
-			!view->move_anim_target_occluded) {
+			!view->move_anim.target_occluded) {
 			settle(view);
 			continue;
 		}
-		if (view->move_anim_target_occluded) {
-			apply_box(view, view->move_from_x, view->move_from_y,
-				view->move_from_w, view->move_from_h);
+		if (view->move_anim.target_occluded) {
+			apply_box(view, view->move_anim.from_x,
+				view->move_anim.from_y, view->move_anim.from_w,
+				view->move_anim.from_h);
 		} else {
 			double e = sweets_anim_move_progress(view);
 			apply_box(view,
-				lerp_i(view->move_from_x, view->move_to_x, e),
-				lerp_i(view->move_from_y, view->move_to_y, e),
-				lerp_i(view->move_from_w, view->move_to_w, e),
-				lerp_i(view->move_from_h, view->move_to_h, e));
+				lerp_i(view->move_anim.from_x,
+					view->move_anim.to_x, e),
+				lerp_i(view->move_anim.from_y,
+					view->move_anim.to_y, e),
+				lerp_i(view->move_anim.from_w,
+					view->move_anim.to_w, e),
+				lerp_i(view->move_anim.from_h,
+					view->move_anim.to_h, e));
 		}
 		any = true;
 	}
 	wl_list_for_each (view, &workspace->views, link) {
 		struct wlr_box box;
-		if (view->move_anim_active &&
+		if (view->move_anim.active &&
 			sweets_layout_morph_fill_box(view, &box)) {
 			apply_box(view, box.x, box.y, box.width, box.height);
 		}
 	}
 	bool visible_active = false;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->move_anim_active &&
-			!view->move_anim_target_occluded) {
+		if (view->move_anim.active &&
+			!view->move_anim.target_occluded) {
 			visible_active = true;
 		}
-		if (view->move_anim_target_occluded) {
+		if (view->move_anim.target_occluded) {
 			sweets_anim_move_apply_target_mask(view);
 		}
 	}
 	if (!visible_active) {
 		struct sweets_view *tmp;
 		wl_list_for_each_safe (view, tmp, &workspace->views, link) {
-			double duration = view->move_anim_duration_ms;
-			if (view->move_anim_active &&
-				view->move_anim_target_occluded &&
+			double duration = view->move_anim.duration_ms;
+			if (view->move_anim.active &&
+				view->move_anim.target_occluded &&
 				(duration <= 0.0 ||
 					sweets_timer_elapsed_ms(
-						&view->move_anim_start) >=
+						&view->move_anim.start) >=
 						duration)) {
 				settle(view);
 			}
@@ -310,11 +317,11 @@ bool sweets_anim_move_tick(struct sweets_output *output) {
 }
 
 void sweets_anim_move_reapply(struct sweets_view *view) {
-	if (view == NULL || !view->move_anim_active) {
+	if (view == NULL || !view->move_anim.active) {
 		return;
 	}
-	apply_box(view, view->move_cur_x, view->move_cur_y, view->move_cur_w,
-		view->move_cur_h);
+	apply_box(view, view->move_anim.cur_x, view->move_anim.cur_y,
+		view->move_anim.cur_w, view->move_anim.cur_h);
 	sweets_anim_move_apply_target_mask(view);
 }
 
@@ -324,7 +331,7 @@ void sweets_anim_move_finish_workspace(struct sweets_workspace *workspace) {
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->move_anim_active) {
+		if (view->move_anim.active) {
 			settle(view);
 		}
 	}
@@ -334,14 +341,14 @@ void sweets_anim_move_forget(struct sweets_view *view) {
 	if (view == NULL) {
 		return;
 	}
-	view->move_anim_target_occluded = false;
+	view->move_anim.target_occluded = false;
 	sweets_layout_morph_forget_view(view);
-	if (!view->move_anim_active) {
+	if (!view->move_anim.active) {
 		return;
 	}
-	view->move_anim_active = false;
-	view->move_uses_saved_buffer = false;
-	view->move_scales_saved_buffer = false;
+	view->move_anim.active = false;
+	view->move_anim.uses_saved_buffer = false;
+	view->move_anim.scales_saved_buffer = false;
 	sweets_view_clip_surface(view, view->tile_w, view->tile_h);
 }
 
@@ -350,7 +357,7 @@ static void reveal_layout_underlay_at_target(struct sweets_view *view) {
 		return;
 	}
 	sweets_layout_morph_forget_view(view);
-	if (!view->txn_late_reveal) {
+	if (!view->txn.late_reveal) {
 		sweets_view_remove_saved_buffer(view);
 	}
 	wlr_scene_node_set_enabled(&view->scene_tree->node, true);
@@ -365,7 +372,7 @@ static void reveal_layout_underlay_at_target(struct sweets_view *view) {
 }
 
 static void refresh_stationary_buffer(struct sweets_view *view) {
-	if (!view->txn_late_reveal) {
+	if (!view->txn.late_reveal) {
 		sweets_view_remove_saved_buffer(view);
 		sweets_view_save_hidden_buffer(view);
 	}
@@ -385,7 +392,7 @@ static void reveal_stationary_underlay(struct sweets_view *view) {
 }
 
 void sweets_anim_move_finish_late_reveal(struct sweets_view *view) {
-	if (view->move_anim_stationary_underlay) {
+	if (view->move_anim.stationary_underlay) {
 		refresh_stationary_buffer(view);
 		sweets_layout_cover_capture_staged(view->workspace);
 	} else {
@@ -402,26 +409,26 @@ void sweets_anim_move_finish_late_reveal(struct sweets_view *view) {
 
 void sweets_anim_move_begin_layout_underlay(struct sweets_view *view) {
 	if (view == NULL || view->scene_tree == NULL ||
-		!view->move_anim_partition_underlay) {
+		!view->move_anim.partition_underlay) {
 		return;
 	}
-	if (view->move_anim_stationary_underlay) {
+	if (view->move_anim.stationary_underlay) {
 		reveal_stationary_underlay(view);
 		return;
 	}
-	view->move_to_x = view->scene_tree->node.x;
-	view->move_to_y = view->scene_tree->node.y;
-	view->move_to_w = view->tile_w;
-	view->move_to_h = view->tile_h;
+	view->move_anim.to_x = view->scene_tree->node.x;
+	view->move_anim.to_y = view->scene_tree->node.y;
+	view->move_anim.to_w = view->tile_w;
+	view->move_anim.to_h = view->tile_h;
 	struct wlr_box box;
-	if (view->txn_late_reveal ||
+	if (view->txn.late_reveal ||
 		!sweets_layout_morph_fill_box(view, &box)) {
 		reveal_layout_underlay_at_target(view);
 		return;
 	}
-	if (view->move_anim_active) {
-		view->move_anim_active = false;
-		view->move_anim_target_occluded = false;
+	if (view->move_anim.active) {
+		view->move_anim.active = false;
+		view->move_anim.target_occluded = false;
 	}
 	sweets_anim_move_begin(view, box.x, box.y, box.width, box.height);
 }

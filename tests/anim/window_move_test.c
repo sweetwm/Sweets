@@ -165,23 +165,23 @@ void sweets_trace_reveal(const char *fmt, ...) {
 }
 
 void sweets_layout_morph_forget_view(struct sweets_view *view) {
-	view->move_anim_partition_fill = false;
-	view->move_anim_partition_horizontal = false;
-	view->move_anim_partition_reverse = false;
-	view->move_anim_partition_underlay = false;
-	view->move_anim_stationary_underlay = false;
+	view->move_anim.partition_fill = false;
+	view->move_anim.partition_horizontal = false;
+	view->move_anim.partition_reverse = false;
+	view->move_anim.partition_underlay = false;
+	view->move_anim.stationary_underlay = false;
 }
 
 bool sweets_layout_morph_fill_box(
 	struct sweets_view *view, struct wlr_box *box) {
-	if (!morph_box_available || !view->move_anim_partition_underlay) {
+	if (!morph_box_available || !view->move_anim.partition_underlay) {
 		return false;
 	}
 	morph_saw_committed_target =
-		view->move_to_x == view->scene_tree->node.x &&
-		view->move_to_y == view->scene_tree->node.y &&
-		view->move_to_w == view->tile_w &&
-		view->move_to_h == view->tile_h;
+		view->move_anim.to_x == view->scene_tree->node.x &&
+		view->move_anim.to_y == view->scene_tree->node.y &&
+		view->move_anim.to_w == view->tile_w &&
+		view->move_anim.to_h == view->tile_h;
 	*box = morph_box;
 	return true;
 }
@@ -191,11 +191,11 @@ static void test_commit_restores_transient_box(void) {
 	assert(scene != NULL);
 	struct sweets_view view = {
 		.scene_tree = wlr_scene_tree_create(&scene->tree),
-		.move_anim_active = true,
-		.move_cur_x = 1930,
-		.move_cur_y = 8,
-		.move_cur_w = 622,
-		.move_cur_h = 698,
+		.move_anim.active = true,
+		.move_anim.cur_x = 1930,
+		.move_anim.cur_y = 8,
+		.move_anim.cur_w = 622,
+		.move_anim.cur_h = 698,
 	};
 	assert(view.scene_tree != NULL);
 
@@ -218,10 +218,10 @@ static void test_inactive_move_keeps_logical_box(void) {
 	assert(scene != NULL);
 	struct sweets_view view = {
 		.scene_tree = wlr_scene_tree_create(&scene->tree),
-		.move_cur_x = 1930,
-		.move_cur_y = 8,
-		.move_cur_w = 622,
-		.move_cur_h = 698,
+		.move_anim.cur_x = 1930,
+		.move_anim.cur_y = 8,
+		.move_anim.cur_w = 622,
+		.move_anim.cur_h = 698,
 	};
 	assert(view.scene_tree != NULL);
 	wlr_scene_node_set_position(&view.scene_tree->node, 1288, 8);
@@ -260,7 +260,7 @@ static void test_occluded_view_does_not_animate(void) {
 
 	sweets_anim_move_begin(&view, 20, 10, 640, 720);
 
-	assert(!view.move_anim_active);
+	assert(!view.move_anim.active);
 	assert(view.scene_tree->node.x == 200);
 	assert(view.scene_tree->node.y == 100);
 	wlr_scene_node_destroy(&scene->tree.node);
@@ -299,11 +299,11 @@ static void test_mode_transition_counts_configure_wait(void) {
 
 	sweets_anim_move_begin(&view, 0, 0, 100, 100);
 
-	assert(view.move_anim_active);
-	assert(view.move_cur_x == 0 && view.move_cur_y == 0);
-	assert(view.move_cur_w == 100 && view.move_cur_h == 100);
-	assert(view.move_anim_duration_ms >= 490.0);
-	assert(view.move_anim_duration_ms <= 510.0);
+	assert(view.move_anim.active);
+	assert(view.move_anim.cur_x == 0 && view.move_anim.cur_y == 0);
+	assert(view.move_anim.cur_w == 100 && view.move_anim.cur_h == 100);
+	assert(view.move_anim.duration_ms >= 490.0);
+	assert(view.move_anim.duration_ms <= 510.0);
 	sweets_anim_move_forget(&view);
 	use_mode_clock = false;
 	wl_list_remove(&view.link);
@@ -339,9 +339,9 @@ static void test_mode_border_growth_scales_saved_frame(void) {
 
 	sweets_anim_move_begin(&view, 0, 0, 500, 380);
 
-	assert(view.move_anim_active);
-	assert(view.move_uses_saved_buffer);
-	assert(view.move_scales_saved_buffer);
+	assert(view.move_anim.active);
+	assert(view.move_anim.uses_saved_buffer);
+	assert(view.move_anim.scales_saved_buffer);
 	assert(scaled_buffer_w == 500 && scaled_buffer_h == 380);
 	sweets_anim_move_forget(&view);
 	has_saved_buffer = false;
@@ -369,7 +369,7 @@ static void test_target_occluded_view_holds_source_box(void) {
 		.tile_w = 900,
 		.tile_h = 700,
 		.revealed = true,
-		.move_anim_target_occluded = true,
+		.move_anim.target_occluded = true,
 	};
 	assert(view.scene_tree != NULL);
 	wl_list_insert(&workspace.views, &view.link);
@@ -378,7 +378,7 @@ static void test_target_occluded_view_holds_source_box(void) {
 	active_workspace = &workspace;
 
 	sweets_anim_move_begin(&view, 100, 10, 200, 700);
-	assert(view.move_anim_active);
+	assert(view.move_anim.active);
 	assert(sweets_anim_move_tick(&output));
 	assert(view.scene_tree->node.x == 100);
 	assert(view.scene_tree->node.y == 10);
@@ -406,21 +406,21 @@ static void test_reversed_hold_settles_new_target(void) {
 		.workspace = &workspace,
 		.scene_tree = wlr_scene_tree_create(&scene->tree),
 		.revealed = true,
-		.move_anim_active = true,
-		.move_anim_target_occluded = true,
-		.move_cur_x = 100,
-		.move_cur_y = 10,
-		.move_cur_w = 200,
-		.move_cur_h = 700,
-		.move_from_x = 100,
-		.move_from_y = 10,
-		.move_from_w = 200,
-		.move_from_h = 700,
+		.move_anim.active = true,
+		.move_anim.target_occluded = true,
+		.move_anim.cur_x = 100,
+		.move_anim.cur_y = 10,
+		.move_anim.cur_w = 200,
+		.move_anim.cur_h = 700,
+		.move_anim.from_x = 100,
+		.move_anim.from_y = 10,
+		.move_anim.from_w = 200,
+		.move_anim.from_h = 700,
 		// Stale shared-slot destination from the superseded round
-		.move_to_x = 644,
-		.move_to_y = 8,
-		.move_to_w = 900,
-		.move_to_h = 700,
+		.move_anim.to_x = 644,
+		.move_anim.to_y = 8,
+		.move_anim.to_w = 900,
+		.move_anim.to_h = 700,
 		// New committed slot equals the frozen source box
 		.tile_w = 200,
 		.tile_h = 700,
@@ -433,8 +433,8 @@ static void test_reversed_hold_settles_new_target(void) {
 
 	sweets_anim_move_begin(&view, 100, 10, 200, 700);
 
-	assert(!view.move_anim_active);
-	assert(!view.move_anim_target_occluded);
+	assert(!view.move_anim.active);
+	assert(!view.move_anim.target_occluded);
 	assert(view.scene_tree->node.x == 100);
 	assert(view.scene_tree->node.y == 10);
 	assert(border_w == 200);
@@ -462,9 +462,9 @@ static void test_hidden_reverse_partition_uses_snapshot(void) {
 		.tile_w = 492,
 		.tile_h = 292,
 		.revealed = true,
-		.move_anim_partition_fill = true,
-		.move_anim_partition_horizontal = true,
-		.move_anim_partition_reverse = true,
+		.move_anim.partition_fill = true,
+		.move_anim.partition_horizontal = true,
+		.move_anim.partition_reverse = true,
 	};
 	assert(view.scene_tree != NULL);
 	wlr_scene_node_set_position(&view.scene_tree->node, 508, 0);
@@ -474,11 +474,11 @@ static void test_hidden_reverse_partition_uses_snapshot(void) {
 
 	sweets_anim_move_begin(&view, 0, 0, 1000, 1000);
 
-	assert(view.move_anim_active);
-	assert(view.move_uses_saved_buffer);
+	assert(view.move_anim.active);
+	assert(view.move_anim.uses_saved_buffer);
 	assert(view.scene_tree->node.enabled);
-	assert(view.move_from_w == 1000 && view.move_from_h == 1000);
-	assert(view.move_to_w == 492 && view.move_to_h == 292);
+	assert(view.move_anim.from_w == 1000 && view.move_anim.from_h == 1000);
+	assert(view.move_anim.to_w == 492 && view.move_anim.to_h == 292);
 	sweets_anim_move_forget(&view);
 	has_saved_buffer = false;
 	wlr_scene_node_destroy(&scene->tree.node);
@@ -501,7 +501,7 @@ static void test_underlay_begins_from_moving_contact_edge(void) {
 		.tile_w = 500,
 		.tile_h = 1000,
 		.revealed = true,
-		.move_anim_partition_underlay = true,
+		.move_anim.partition_underlay = true,
 	};
 	assert(view.scene_tree != NULL);
 	wlr_scene_node_set_position(&view.scene_tree->node, 0, 0);
@@ -514,11 +514,11 @@ static void test_underlay_begins_from_moving_contact_edge(void) {
 	sweets_anim_move_begin_layout_underlay(&view);
 
 	assert(morph_saw_committed_target);
-	assert(view.move_anim_active);
+	assert(view.move_anim.active);
 	assert(view.scene_tree->node.enabled);
-	assert(view.move_from_x == 0 && view.move_from_y == 0);
-	assert(view.move_from_w == 292 && view.move_from_h == 1000);
-	assert(view.move_to_w == 500 && view.move_to_h == 1000);
+	assert(view.move_anim.from_x == 0 && view.move_anim.from_y == 0);
+	assert(view.move_anim.from_w == 292 && view.move_anim.from_h == 1000);
+	assert(view.move_anim.to_w == 500 && view.move_anim.to_h == 1000);
 	assert(border_w == 292 && border_h == 1000);
 	sweets_anim_move_forget(&view);
 	morph_box_available = false;
@@ -536,8 +536,8 @@ static void test_stationary_underlay_keeps_final_snapshot(void) {
 		.scene_tree = wlr_scene_tree_create(&scene->tree),
 		.tile_w = 400,
 		.tile_h = 300,
-		.move_anim_partition_underlay = true,
-		.move_anim_stationary_underlay = true,
+		.move_anim.partition_underlay = true,
+		.move_anim.stationary_underlay = true,
 	};
 	assert(view.scene_tree != NULL);
 	wlr_scene_node_set_enabled(&view.scene_tree->node, false);
@@ -546,12 +546,12 @@ static void test_stationary_underlay_keeps_final_snapshot(void) {
 	sweets_anim_move_begin_layout_underlay(&view);
 
 	assert(view.scene_tree->node.enabled);
-	assert(!view.move_anim_active);
+	assert(!view.move_anim.active);
 	assert(has_saved_buffer);
 	assert(border_w == 400 && border_h == 300);
 	sweets_anim_move_finish_late_reveal(&view);
 	assert(has_saved_buffer);
-	view.move_anim_stationary_underlay = false;
+	view.move_anim.stationary_underlay = false;
 	sweets_anim_move_finish_late_reveal(&view);
 	assert(!has_saved_buffer);
 	wlr_scene_node_destroy(&scene->tree.node);

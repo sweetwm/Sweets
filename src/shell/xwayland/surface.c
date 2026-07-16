@@ -91,7 +91,7 @@ void sweets_xwayland_view_map(struct sweets_xwayland_view *xwl) {
 		sweets_view_set_mode(view, SWEETS_VIEW_MAXIMIZED);
 	}
 	sweets_xwayland_view_update_urgency(xwl);
-	if (!view->open_anim_active) {
+	if (!view->open_anim.active) {
 		sweets_anim_open_begin(view);
 	}
 }

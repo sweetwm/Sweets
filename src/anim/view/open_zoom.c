@@ -28,27 +28,27 @@ bool sweets_anim_open_zoom_begin(
 		source_box.width <= 0 || source_box.height <= 0) {
 		return false;
 	}
-	view->open_zoom_snapshot = sweets_scene_snapshot(
+	view->open_anim.zoom_snapshot = sweets_scene_snapshot(
 		&view->scene_tree->node, view->scene_tree->node.parent);
-	if (view->open_zoom_snapshot == NULL) {
+	if (view->open_anim.zoom_snapshot == NULL) {
 		wlr_log(WLR_ERROR, "failed to capture window-open zoom");
 		return false;
 	}
-	view->open_zoom_source_box = source_box;
-	view->open_zoom_initial_scale =
+	view->open_anim.zoom_source_box = source_box;
+	view->open_anim.zoom_initial_scale =
 		view->compositor->config->anim_window_open_initial_scale;
 	wlr_scene_node_place_above(
-		&view->open_zoom_snapshot->node, &view->scene_tree->node);
+		&view->open_anim.zoom_snapshot->node, &view->scene_tree->node);
 	return true;
 }
 
 void sweets_anim_open_zoom_apply(struct sweets_view *view,
 	struct wlr_box target_box, double progress,
 	const struct wlr_box *clip) {
-	if (view == NULL || view->open_zoom_snapshot == NULL) {
+	if (view == NULL || view->open_anim.zoom_snapshot == NULL) {
 		return;
 	}
-	double initial = view->open_zoom_initial_scale;
+	double initial = view->open_anim.zoom_initial_scale;
 	double scale = clamp_scale(initial + (1.0 - initial) * progress);
 	int width = (int)lround(target_box.width * scale);
 	int height = (int)lround(target_box.height * scale);
@@ -64,20 +64,20 @@ void sweets_anim_open_zoom_apply(struct sweets_view *view,
 		.width = width,
 		.height = height,
 	};
-	sweets_scene_snapshot_set_box(view->open_zoom_snapshot,
-		&view->open_zoom_source_box, &destination, clip);
+	sweets_scene_snapshot_set_box(view->open_anim.zoom_snapshot,
+		&view->open_anim.zoom_source_box, &destination, clip);
 }
 
 void sweets_anim_open_zoom_finish(struct sweets_view *view) {
-	if (view == NULL || view->open_zoom_snapshot == NULL) {
+	if (view == NULL || view->open_anim.zoom_snapshot == NULL) {
 		return;
 	}
-	wlr_scene_node_destroy(&view->open_zoom_snapshot->node);
-	view->open_zoom_snapshot = NULL;
-	view->open_zoom_source_box = (struct wlr_box){0};
-	view->open_zoom_initial_scale = 0.0f;
+	wlr_scene_node_destroy(&view->open_anim.zoom_snapshot->node);
+	view->open_anim.zoom_snapshot = NULL;
+	view->open_anim.zoom_source_box = (struct wlr_box){0};
+	view->open_anim.zoom_initial_scale = 0.0f;
 }
 
 struct wlr_scene_tree *sweets_anim_open_zoom_tree(struct sweets_view *view) {
-	return view != NULL ? view->open_zoom_snapshot : NULL;
+	return view != NULL ? view->open_anim.zoom_snapshot : NULL;
 }
