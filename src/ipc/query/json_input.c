@@ -13,17 +13,6 @@
 #include "ipc/query/json.h"
 #include "util/json.h"
 
-static const char *jbool(bool value) {
-	return value ? "true" : "false";
-}
-
-static struct libinput_device *libinput_handle(
-	struct wlr_input_device *device) {
-	return wlr_input_device_is_libinput(device)
-		       ? wlr_libinput_get_device_handle(device)
-		       : NULL;
-}
-
 static const char *accel_profile_name(
 	enum libinput_config_accel_profile value) {
 	if (value == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT) {
@@ -39,7 +28,8 @@ static const char *accel_profile_name(
 }
 
 static const char *pointer_type(struct wlr_input_device *device) {
-	struct libinput_device *libinput_device = libinput_handle(device);
+	struct libinput_device *libinput_device =
+		sweets_ipc_input_libinput_handle(device);
 	if (libinput_device == NULL ||
 		!libinput_device_has_capability(
 			libinput_device, LIBINPUT_DEVICE_CAP_POINTER)) {
@@ -61,15 +51,16 @@ static void json_device(FILE *out, bool *first, const char *kind,
 	}
 	fprintf(out, ",\"name\":");
 	sweets_json_write_string(out, name);
-	fprintf(out, ",\"libinput\":%s}", jbool(libinput));
+	fprintf(out, ",\"libinput\":%s}", sweets_json_bool(libinput));
 }
 
 static void json_bool_setting(
 	FILE *out, const char *key, bool supported, bool current, bool def) {
-	fprintf(out, ",\"%s\":{\"supported\":%s", key, jbool(supported));
+	fprintf(out, ",\"%s\":{\"supported\":%s", key,
+		sweets_json_bool(supported));
 	if (supported) {
-		fprintf(out, ",\"current\":%s,\"default\":%s", jbool(current),
-			jbool(def));
+		fprintf(out, ",\"current\":%s,\"default\":%s",
+			sweets_json_bool(current), sweets_json_bool(def));
 	}
 	fprintf(out, "}");
 }
@@ -122,7 +113,7 @@ static void json_toggles(FILE *out, struct libinput_device *device) {
 
 static void json_accel(FILE *out, struct libinput_device *device) {
 	bool accel = libinput_device_config_accel_is_available(device);
-	fprintf(out, ",\"accel\":{\"supported\":%s", jbool(accel));
+	fprintf(out, ",\"accel\":{\"supported\":%s", sweets_json_bool(accel));
 	if (accel) {
 		fprintf(out,
 			",\"current\":%.3f,\"default\":%.3f,\"profiles\":[",
@@ -169,7 +160,8 @@ static void json_detail(FILE *out, const char *kind,
 	}
 	fprintf(out, ",\"name\":");
 	sweets_json_write_string(out, device->name);
-	fprintf(out, ",\"libinput\":%s", jbool(libinput_device != NULL));
+	fprintf(out, ",\"libinput\":%s",
+		sweets_json_bool(libinput_device != NULL));
 	if (libinput_device == NULL) {
 		fprintf(out, "}\n");
 		return;
@@ -270,5 +262,5 @@ void sweets_ipc_json_input(
 		return;
 	}
 	json_detail(out, sweets_ipc_input_kind_name(found.kind), found.device,
-		libinput_handle(found.device));
+		sweets_ipc_input_libinput_handle(found.device));
 }

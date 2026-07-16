@@ -172,9 +172,3 @@ void sweets_ext_workspace_update(struct sweets_workspace *workspace) {
 		workspace->ext_workspace, disabled);
 	wlr_ext_workspace_handle_v1_set_urgent(workspace->ext_workspace, false);
 }
-
-void sweets_ext_workspace_update_output(struct sweets_output *output) {
-	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
-		sweets_ext_workspace_update(&output->workspaces[i]);
-	}
-}

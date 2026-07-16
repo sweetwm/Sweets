@@ -17,10 +17,6 @@
 #include "workspace/special.h"
 #include "workspace/workspace.h"
 
-static const char *jbool(bool value) {
-	return value ? "true" : "false";
-}
-
 // Format an RGBA color as a #RRGGBB or #RRGGBBAA hex string
 static void color_hex(char buf[10], const float color[4]) {
 	int r = (int)(color[0] * 255.0f + 0.5f);
@@ -85,7 +81,7 @@ void sweets_ipc_json_output(
 		fprintf(out, "\"name\":");
 		sweets_json_write_string(out, output->wlr_output->name);
 		fprintf(out, ",\"enabled\":%s",
-			jbool(output->wlr_output->enabled));
+			sweets_json_bool(output->wlr_output->enabled));
 		fprintf(out,
 			",\"x\":%d,\"y\":%d,\"width\":%d,\"height\":%d,"
 			"\"refresh\":%.3f,\"scale\":%.2f",
@@ -96,7 +92,7 @@ void sweets_ipc_json_output(
 		fprintf(out, ",\"transform\":");
 		sweets_json_write_string(out,
 			sweets_transform_name(output->wlr_output->transform));
-		fprintf(out, ",\"adaptive_sync\":%s", jbool(vrr));
+		fprintf(out, ",\"adaptive_sync\":%s", sweets_json_bool(vrr));
 		fprintf(out,
 			",\"usable\":{\"x\":%d,\"y\":%d,\"width\":%d,"
 			"\"height\":%d}",
@@ -118,7 +114,7 @@ static void json_workspace_entry(FILE *out, const char *output_name, int index,
 	fprintf(out, ",\"master_position\":");
 	sweets_json_write_string(
 		out, sweets_master_position_name(ws->master_position));
-	fprintf(out, ",\"active\":%s}", jbool(active));
+	fprintf(out, ",\"active\":%s}", sweets_json_bool(active));
 }
 
 void sweets_ipc_json_workspaces(
@@ -157,7 +153,7 @@ void sweets_ipc_json_workspaces(
 	sweets_json_write_string(
 		out, sweets_master_position_name(special->master_position));
 	fprintf(out, ",\"visible\":%s}}\n",
-		jbool(sweets_special_workspace_visible(compositor)));
+		sweets_json_bool(sweets_special_workspace_visible(compositor)));
 }
 
 void sweets_ipc_json_views(struct sweets_compositor *compositor, FILE *out) {
@@ -191,13 +187,15 @@ void sweets_ipc_json_views(struct sweets_compositor *compositor, FILE *out) {
 					",\"floating\":%s,\"minimized\":%s,"
 					"\"fullscreen\":%s,\"maximized\":%s,"
 					"\"focused\":%s,\"icon\":",
-					jbool(view->floating),
-					jbool(view->minimized),
-					jbool(view->mode ==
+					sweets_json_bool(view->floating),
+					sweets_json_bool(view->minimized),
+					sweets_json_bool(
+						view->mode ==
 						SWEETS_VIEW_FULLSCREEN),
-					jbool(view->mode ==
-						SWEETS_VIEW_MAXIMIZED),
-					jbool(view->surface == focused));
+					sweets_json_bool(view->mode ==
+							 SWEETS_VIEW_MAXIMIZED),
+					sweets_json_bool(
+						view->surface == focused));
 				if (view->icon_name != NULL) {
 					sweets_json_write_string(
 						out, view->icon_name);
@@ -222,12 +220,12 @@ void sweets_ipc_json_config(struct sweets_compositor *compositor, FILE *out) {
 	fprintf(out,
 		",\"gap_inner\":%d,\"gap_outer\":%d,\"smart_gaps\":%s,"
 		"\"master\":%d,\"new_window\":",
-		c->gap_inner, c->gap_outer, jbool(c->smart_gaps),
+		c->gap_inner, c->gap_outer, sweets_json_bool(c->smart_gaps),
 		c->master_percent);
 	sweets_json_write_string(out,
 		c->new_window == SWEETS_NEW_WINDOW_MASTER ? "master" : "stack");
 	fprintf(out, ",\"border_width\":%d,\"smart_borders\":%s,",
-		c->border_width, jbool(c->smart_borders));
+		c->border_width, sweets_json_bool(c->smart_borders));
 	json_color(out, "border_focused", c->border_focused);
 	fprintf(out, ",");
 	json_color(out, "border_unfocused", c->border_unfocused);
@@ -237,11 +235,11 @@ void sweets_ipc_json_config(struct sweets_compositor *compositor, FILE *out) {
 		"\"pointer_follow_workspace\":%s,"
 		"\"pointer_follow_new_window\":%s,"
 		"\"pointer_hide_when_following\":%s,",
-		jbool(c->pointer_follow_focus),
-		jbool(c->pointer_follow_focus_restore),
-		jbool(c->pointer_follow_workspace),
-		jbool(c->pointer_follow_new_window),
-		jbool(c->pointer_hide_when_following));
+		sweets_json_bool(c->pointer_follow_focus),
+		sweets_json_bool(c->pointer_follow_focus_restore),
+		sweets_json_bool(c->pointer_follow_workspace),
+		sweets_json_bool(c->pointer_follow_new_window),
+		sweets_json_bool(c->pointer_hide_when_following));
 	json_color(out, "notify_background", c->notify_background);
 	fprintf(out, ",");
 	json_color(out, "notify_text", c->notify_text);
@@ -270,7 +268,7 @@ void sweets_ipc_json_config_sources(
 void sweets_ipc_json_config_error(
 	struct sweets_compositor *compositor, FILE *out) {
 	const struct sweets_config_error *e = &compositor->config_error;
-	fprintf(out, "OK\n{\"error\":%s", jbool(e->set));
+	fprintf(out, "OK\n{\"error\":%s", sweets_json_bool(e->set));
 	if (!e->set) {
 		fprintf(out, "}\n");
 		return;

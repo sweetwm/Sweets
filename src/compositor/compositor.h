@@ -96,7 +96,7 @@ struct sweets_compositor {
 
 	// Atomic layout transaction (see transaction_engine.c). Covers discrete
 	// relayouts and continuous pointer resize (queued rounds)
-	struct wl_list txn_views; // sweets_view.txn_link
+	struct wl_list txn_views; // sweets_view.txn.link
 	struct wl_event_source *txn_timer;
 	bool txn_active; // a round is in flight, waiting for client buffers
 

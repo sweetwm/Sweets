@@ -14,6 +14,5 @@ bool sweets_ext_workspace_output_create(struct sweets_output *output);
 void sweets_ext_workspace_output_destroy(struct sweets_output *output);
 
 void sweets_ext_workspace_update(struct sweets_workspace *workspace);
-void sweets_ext_workspace_update_output(struct sweets_output *output);
 
 #endif

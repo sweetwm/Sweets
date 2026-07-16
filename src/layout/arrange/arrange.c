@@ -35,12 +35,10 @@
 #include "workspace/special.h"
 #include "workspace/workspace.h"
 
-static void apply_scene_geometry(struct sweets_view *view, int x, int y,
-	int content_w, int content_h, bool update_size, bool reveal) {
-	if (update_size) {
-		view->tile_w = content_w;
-		view->tile_h = content_h;
-	}
+void sweets_layout_commit_geometry(
+	struct sweets_view *view, int x, int y, int content_w, int content_h) {
+	view->tile_w = content_w;
+	view->tile_h = content_h;
 	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 	sweets_border_set_content(view, content_w, content_h);
 
@@ -52,22 +50,12 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 			view, sweets_view_focused(view->compositor) == view);
 	}
 
-	if (reveal && !view->revealed) {
+	if (!view->revealed) {
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 		view->revealed = true;
 		sweets_view_sync_focus_borders(view->workspace);
 		sweets_anim_open_begin(view);
 	}
-}
-
-void sweets_layout_commit_geometry(
-	struct sweets_view *view, int x, int y, int content_w, int content_h) {
-	apply_scene_geometry(view, x, y, content_w, content_h, true, true);
-}
-
-void sweets_layout_stage_geometry(
-	struct sweets_view *view, int x, int y, int content_w, int content_h) {
-	apply_scene_geometry(view, x, y, content_w, content_h, false, false);
 }
 
 void sweets_arrange_apply_geometry(struct sweets_compositor *compositor,

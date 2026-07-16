@@ -8,7 +8,7 @@
 #include "workspace/workspace.h"
 
 static void mask_view(struct sweets_view *view) {
-	struct wlr_scene_tree *zoom = view->open_zoom_snapshot;
+	struct wlr_scene_tree *zoom = view->open_anim.zoom_snapshot;
 	if (zoom != NULL) {
 		wlr_scene_node_set_enabled(&zoom->node, false);
 	}
@@ -20,7 +20,7 @@ static void mask_view(struct sweets_view *view) {
 }
 
 static void restore_view(struct sweets_view *view) {
-	struct wlr_scene_tree *zoom = view->open_zoom_snapshot;
+	struct wlr_scene_tree *zoom = view->open_anim.zoom_snapshot;
 	if (zoom != NULL) {
 		wlr_scene_node_set_enabled(&zoom->node, true);
 	}
@@ -62,8 +62,8 @@ static void mask_view_animations(struct sweets_output *owner) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		struct sweets_view *view;
 		wl_list_for_each (view, &owner->workspaces[i].views, link) {
-			if (view->move_anim_active ||
-				view->open_zoom_snapshot != NULL) {
+			if (view->move_anim.active ||
+				view->open_anim.zoom_snapshot != NULL) {
 				mask_view(view);
 			}
 		}

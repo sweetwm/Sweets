@@ -1,5 +1,8 @@
 #include "ipc/input/match.h"
 
+#include <libinput.h>
+#include <wlr/backend/libinput.h>
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
@@ -107,4 +110,11 @@ enum sweets_ipc_input_match_status sweets_ipc_find_input(
 	return matches == 0   ? SWEETS_IPC_INPUT_MATCH_NONE
 	       : matches == 1 ? SWEETS_IPC_INPUT_MATCH_ONE
 			      : SWEETS_IPC_INPUT_MATCH_MULTIPLE;
+}
+
+struct libinput_device *sweets_ipc_input_libinput_handle(
+	struct wlr_input_device *device) {
+	return wlr_input_device_is_libinput(device)
+		       ? wlr_libinput_get_device_handle(device)
+		       : NULL;
 }

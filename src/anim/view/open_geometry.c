@@ -37,7 +37,7 @@ bool sweets_anim_open_coordinated_box(
 	bool coordinated = false;
 	struct sweets_view *other;
 	wl_list_for_each (other, &view->workspace->views, link) {
-		if (other == view || !other->move_anim_active) {
+		if (other == view || !other->move_anim.active) {
 			continue;
 		}
 		struct wlr_box blocker = sweets_reveal_blocker_with_gap(

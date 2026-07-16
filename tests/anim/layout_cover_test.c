@@ -142,18 +142,18 @@ static void test_grid_to_monocle_holds_losers(void) {
 	assert(sweets_layout_cover_prepare(
 		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
 	for (size_t i = 0; i < 4; i++) {
-		assert(views[i].move_anim_stationary_underlay == (i != 2));
-		assert(!views[i].move_anim_partition_underlay);
+		assert(views[i].move_anim.stationary_underlay == (i != 2));
+		assert(!views[i].move_anim.partition_underlay);
 		assert(sweets_layout_cover_holds_geometry(&views[i]) ==
 			(i != 2));
 	}
-	views[2].move_anim_active = true;
+	views[2].move_anim.active = true;
 	assert(!sweets_layout_cover_take_hidden_sync(&workspace));
-	views[2].move_anim_active = false;
+	views[2].move_anim.active = false;
 	assert(sweets_layout_cover_take_hidden_sync(&workspace));
 	assert(!workspace.layout_cover_sync_pending);
 	for (size_t i = 0; i < 4; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
 	}
 	remove_views(scene, views, 4);
 }
@@ -198,8 +198,8 @@ static void test_monocle_to_grid_reveals_final_slots(void) {
 	workspace.layout = SWEETS_LAYOUT_GRID;
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	for (size_t i = 0; i < 4; i++) {
-		assert(views[i].move_anim_stationary_underlay == (i != 1));
-		assert(views[i].move_anim_partition_underlay == (i != 1));
+		assert(views[i].move_anim.stationary_underlay == (i != 1));
+		assert(views[i].move_anim.partition_underlay == (i != 1));
 	}
 	remove_views(scene, views, 4);
 }
@@ -228,16 +228,16 @@ static void test_grid_to_deck_holds_losers_until_both_survivors_settle(void) {
 	assert(!deck_snapshot_included_survivor);
 	for (size_t i = 0; i < 4; i++) {
 		bool loser = i == 1 || i == 2;
-		assert(views[i].move_anim_stationary_underlay == loser);
+		assert(views[i].move_anim.stationary_underlay == loser);
 		assert(sweets_layout_cover_holds_geometry(&views[i]) == loser);
 	}
-	views[0].move_anim_active = true;
-	views[3].move_anim_active = true;
+	views[0].move_anim.active = true;
+	views[3].move_anim.active = true;
 	assert(!sweets_layout_cover_take_hidden_sync(&workspace));
-	views[0].move_anim_active = false;
+	views[0].move_anim.active = false;
 	sweets_layout_cover_maybe_finish(&workspace);
 	assert(workspace.layout_cover != NULL);
-	views[3].move_anim_active = false;
+	views[3].move_anim.active = false;
 	assert(sweets_layout_cover_take_hidden_sync(&workspace));
 	sweets_layout_cover_maybe_finish(&workspace);
 	assert(workspace.layout_cover == NULL);
@@ -264,7 +264,7 @@ static void test_deck_to_monocle_holds_visible_partner(size_t winner_index) {
 	assert(workspace.layout_cover_sync_pending);
 	for (size_t i = 0; i < 4; i++) {
 		bool partner = i < 2 && i != winner_index;
-		assert(views[i].move_anim_stationary_underlay == partner);
+		assert(views[i].move_anim.stationary_underlay == partner);
 	}
 	remove_views(scene, views, 4);
 }
@@ -306,7 +306,7 @@ static void test_master_layout_stack_to_monocle_holds_losers(
 		&workspace, layout, SWEETS_LAYOUT_MONOCLE));
 	assert(workspace.layout_cover_sync_pending);
 	for (size_t i = 0; i < 4; i++) {
-		assert(views[i].move_anim_stationary_underlay == (i != 2));
+		assert(views[i].move_anim.stationary_underlay == (i != 2));
 	}
 	remove_views(scene, views, 4);
 }
@@ -328,7 +328,7 @@ static void test_master_layout_master_keeps_standard_transition(
 		&workspace, layout, SWEETS_LAYOUT_MONOCLE));
 	assert(!workspace.layout_cover_sync_pending);
 	for (size_t i = 0; i < 4; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
 	}
 	remove_views(scene, views, 4);
 }
@@ -375,8 +375,8 @@ static void test_monocle_to_master_layout_stack_reveals_final_slots(
 	assert(workspace.layout_morph_reverse_pending);
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	for (size_t i = 0; i < 4; i++) {
-		assert(views[i].move_anim_stationary_underlay == (i != 2));
-		assert(views[i].move_anim_partition_underlay == (i != 2));
+		assert(views[i].move_anim.stationary_underlay == (i != 2));
+		assert(views[i].move_anim.partition_underlay == (i != 2));
 	}
 	remove_views(scene, views, 4);
 }
@@ -424,8 +424,8 @@ static void test_disabled_animation_keeps_immediate_path(void) {
 
 		assert(sweets_layout_cover_prepare(
 			&workspace, layouts[i], SWEETS_LAYOUT_MONOCLE));
-		assert(!views[0].move_anim_stationary_underlay);
-		assert(!views[1].move_anim_stationary_underlay);
+		assert(!views[0].move_anim.stationary_underlay);
+		assert(!views[1].move_anim.stationary_underlay);
 		remove_views(scene, views, 2);
 	}
 }
@@ -448,7 +448,7 @@ static void test_disabled_master_layout_stack_keeps_immediate_path(
 		&workspace, layout, SWEETS_LAYOUT_MONOCLE));
 	assert(!workspace.layout_cover_sync_pending);
 	for (size_t i = 0; i < 3; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
 		wlr_scene_node_set_enabled(&views[i].scene_tree->node, i == 2);
 	}
 	target_monocle = false;
@@ -458,7 +458,7 @@ static void test_disabled_master_layout_stack_keeps_immediate_path(
 	assert(workspace.layout_morph_reverse_pending);
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	for (size_t i = 0; i < 3; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
 	}
 	remove_views(scene, views, 3);
 }
@@ -478,7 +478,7 @@ static void test_single_grid_view_needs_no_hidden_sync(void) {
 	assert(sweets_layout_cover_prepare(
 		&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
 	assert(!workspace.layout_cover_sync_pending);
-	assert(!view.move_anim_stationary_underlay);
+	assert(!view.move_anim.stationary_underlay);
 	remove_views(scene, &view, 1);
 }
 

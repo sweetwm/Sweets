@@ -18,7 +18,7 @@
 
 void sweets_txn_prepare_first_reveals(struct sweets_compositor *compositor) {
 	struct sweets_view *view;
-	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+	wl_list_for_each (view, &compositor->txn_views, txn.link) {
 		if (view->revealed || view->workspace == NULL ||
 			!sweets_close_snapshots_active(
 				compositor, view->workspace)) {
@@ -30,13 +30,13 @@ void sweets_txn_prepare_first_reveals(struct sweets_compositor *compositor) {
 }
 
 static void settle(struct sweets_view *view, bool timed_out) {
-	if (!view->txn_late_reveal) {
+	if (!view->txn.late_reveal) {
 		return;
 	}
-	if (view->txn_late_reveal_timer != NULL) {
-		wl_event_source_timer_update(view->txn_late_reveal_timer, -1);
+	if (view->txn.late_reveal_timer != NULL) {
+		wl_event_source_timer_update(view->txn.late_reveal_timer, -1);
 	}
-	view->txn_late_reveal = false;
+	view->txn.late_reveal = false;
 	view->pending_dirty = false;
 
 	if (view->workspace != NULL) {
@@ -63,16 +63,16 @@ static int handle_timeout(void *data) {
 }
 
 bool sweets_txn_late_reveal_begin(struct sweets_view *view) {
-	view->txn_late_reveal = true;
-	if (view->txn_late_reveal_timer == NULL) {
-		view->txn_late_reveal_timer = wl_event_loop_add_timer(
+	view->txn.late_reveal = true;
+	if (view->txn.late_reveal_timer == NULL) {
+		view->txn.late_reveal_timer = wl_event_loop_add_timer(
 			view->compositor->event_loop, handle_timeout, view);
 	}
-	if (view->txn_late_reveal_timer == NULL ||
-		wl_event_source_timer_update(view->txn_late_reveal_timer,
+	if (view->txn.late_reveal_timer == NULL ||
+		wl_event_source_timer_update(view->txn.late_reveal_timer,
 			SWEETS_TXN_LATE_REVEAL_TIMEOUT_MS) < 0) {
 		wlr_log(WLR_ERROR, "failed to arm late reveal timer");
-		view->txn_late_reveal = false;
+		view->txn.late_reveal = false;
 		return false;
 	}
 	return true;
@@ -83,16 +83,16 @@ void sweets_txn_late_reveal_finish(struct sweets_view *view) {
 }
 
 void sweets_txn_late_reveal_cancel(struct sweets_view *view) {
-	if (view->txn_late_reveal_timer != NULL) {
-		wl_event_source_timer_update(view->txn_late_reveal_timer, -1);
+	if (view->txn.late_reveal_timer != NULL) {
+		wl_event_source_timer_update(view->txn.late_reveal_timer, -1);
 	}
-	view->txn_late_reveal = false;
+	view->txn.late_reveal = false;
 }
 
 void sweets_txn_late_reveal_forget(struct sweets_view *view) {
-	view->txn_late_reveal = false;
-	if (view->txn_late_reveal_timer != NULL) {
-		wl_event_source_remove(view->txn_late_reveal_timer);
-		view->txn_late_reveal_timer = NULL;
+	view->txn.late_reveal = false;
+	if (view->txn.late_reveal_timer != NULL) {
+		wl_event_source_remove(view->txn.late_reveal_timer);
+		view->txn.late_reveal_timer = NULL;
 	}
 }

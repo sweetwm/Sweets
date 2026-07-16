@@ -11,11 +11,11 @@ static int imax(int a, int b) {
 
 void sweets_ws_slide_clip_capture(struct sweets_view *view) {
 	if (!view->floating && view->tile_w > 0) {
-		view->slide_content_w = view->tile_w;
-		view->slide_content_h = view->tile_h;
+		view->slide.content_w = view->tile_w;
+		view->slide.content_h = view->tile_h;
 	} else {
 		sweets_border_content_size(
-			view, &view->slide_content_w, &view->slide_content_h);
+			view, &view->slide.content_w, &view->slide.content_h);
 	}
 }
 
@@ -27,8 +27,8 @@ void sweets_ws_slide_clip_view(
 	int border = sweets_border_width(view);
 	int nx = view->scene_tree->node.x;
 	int ny = view->scene_tree->node.y;
-	int content_w = view->slide_content_w;
-	int content_h = view->slide_content_h;
+	int content_w = view->slide.content_w;
+	int content_h = view->slide.content_h;
 	int outer_w = content_w + 2 * border;
 	int outer_h = content_h + 2 * border;
 
@@ -47,14 +47,14 @@ void sweets_ws_slide_clip_view(
 
 	if (visible_w <= 0 || visible_h <= 0) {
 		if (view->scene_tree->node.enabled) {
-			view->slide_off = true;
+			view->slide.off = true;
 			wlr_scene_node_set_enabled(
 				&view->scene_tree->node, false);
 		}
 		return;
 	}
-	if (view->slide_off) {
-		view->slide_off = false;
+	if (view->slide.off) {
+		view->slide.off = false;
 		wlr_scene_node_set_enabled(&view->scene_tree->node, true);
 	}
 	if (!view->scene_tree->node.enabled) {

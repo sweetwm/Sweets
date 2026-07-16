@@ -1,4 +1,5 @@
 #include "layout/resize/grid.h"
+#include "layout/resize/common.h"
 
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
@@ -14,38 +15,6 @@
 #include "workspace/workspace.h"
 
 #define SWEETS_GRID_WEIGHT_MIN 0.1
-
-static struct sweets_workspace *grid_workspace(struct sweets_view *view) {
-	if (view->floating || view->workspace == NULL) {
-		return NULL;
-	}
-	struct sweets_workspace *ws =
-		view->workspace->special ? view->workspace
-					 : sweets_output_active_workspace(
-						   view->workspace->output);
-	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_GRID) {
-		return NULL;
-	}
-	return ws;
-}
-
-static int tiled_index(struct sweets_compositor *compositor,
-	struct sweets_workspace *ws, struct sweets_view *view, int *count_out) {
-	int idx = -1;
-	int count = 0;
-	struct sweets_view *v;
-	wl_list_for_each (v, &ws->views, link) {
-		if (sweets_arrange_view_skips_tiling(compositor, v)) {
-			continue;
-		}
-		if (v == view) {
-			idx = count;
-		}
-		count++;
-	}
-	*count_out = count;
-	return idx;
-}
 
 static struct sweets_view *view_at_index(struct sweets_compositor *compositor,
 	struct sweets_workspace *ws, int target) {
@@ -101,12 +70,13 @@ bool sweets_layout_grid_drag_start(struct sweets_view *view, uint32_t edges,
 	*col_other = 0.0;
 	*row_self = 0.0;
 	*row_other = 0.0;
-	struct sweets_workspace *ws = grid_workspace(view);
+	struct sweets_workspace *ws =
+		sweets_resize_workspace_for(view, SWEETS_LAYOUT_GRID);
 	if (ws == NULL) {
 		return false;
 	}
 	int count = 0;
-	int idx = tiled_index(view->compositor, ws, view, &count);
+	int idx = sweets_resize_tiled_index(view->compositor, ws, view, &count);
 	if (idx < 0) {
 		return true;
 	}
@@ -128,13 +98,14 @@ bool sweets_layout_grid_drag_start(struct sweets_view *view, uint32_t edges,
 void sweets_layout_resize_grid(struct sweets_view *view, uint32_t edges,
 	double start_col_self, double start_col_other, double start_row_self,
 	double start_row_other, int dx, int dy) {
-	struct sweets_workspace *ws = grid_workspace(view);
+	struct sweets_workspace *ws =
+		sweets_resize_workspace_for(view, SWEETS_LAYOUT_GRID);
 	if (ws == NULL) {
 		return;
 	}
 	struct sweets_compositor *compositor = view->compositor;
 	int count = 0;
-	int idx = tiled_index(compositor, ws, view, &count);
+	int idx = sweets_resize_tiled_index(compositor, ws, view, &count);
 	if (idx < 0) {
 		return;
 	}
@@ -195,12 +166,13 @@ void sweets_layout_resize_grid(struct sweets_view *view, uint32_t edges,
 
 bool sweets_layout_resize_grid_keyboard(
 	struct sweets_view *view, bool vertical, bool grow) {
-	struct sweets_workspace *ws = grid_workspace(view);
+	struct sweets_workspace *ws =
+		sweets_resize_workspace_for(view, SWEETS_LAYOUT_GRID);
 	if (ws == NULL) {
 		return false;
 	}
 	int count = 0;
-	int idx = tiled_index(view->compositor, ws, view, &count);
+	int idx = sweets_resize_tiled_index(view->compositor, ws, view, &count);
 	if (idx < 0) {
 		return false;
 	}

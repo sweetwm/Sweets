@@ -35,34 +35,34 @@ int main(void) {
 	struct sweets_workspace other_workspace = {.output = &other_output};
 	struct sweets_view waiting = {
 		.workspace = &workspace,
-		.txn_in_round = true,
-		.txn_configured = true,
+		.txn.in_round = true,
+		.txn.configured = true,
 	};
 	struct sweets_view ready = {
 		.workspace = &workspace,
-		.txn_in_round = true,
-		.txn_configured = true,
-		.txn_ready = true,
+		.txn.in_round = true,
+		.txn.configured = true,
+		.txn.ready = true,
 	};
 	struct sweets_view queued = {
 		.workspace = &workspace,
-		.txn_configured = true,
+		.txn.configured = true,
 	};
 	struct sweets_view unconfigured = {
 		.workspace = &workspace,
-		.txn_in_round = true,
+		.txn.in_round = true,
 	};
 	struct sweets_view elsewhere = {
 		.workspace = &other_workspace,
-		.txn_in_round = true,
-		.txn_configured = true,
+		.txn.in_round = true,
+		.txn.configured = true,
 	};
 
-	wl_list_insert(&compositor.txn_views, &waiting.txn_link);
-	wl_list_insert(&compositor.txn_views, &ready.txn_link);
-	wl_list_insert(&compositor.txn_views, &queued.txn_link);
-	wl_list_insert(&compositor.txn_views, &unconfigured.txn_link);
-	wl_list_insert(&compositor.txn_views, &elsewhere.txn_link);
+	wl_list_insert(&compositor.txn_views, &waiting.txn.link);
+	wl_list_insert(&compositor.txn_views, &ready.txn.link);
+	wl_list_insert(&compositor.txn_views, &queued.txn.link);
+	wl_list_insert(&compositor.txn_views, &unconfigured.txn.link);
+	wl_list_insert(&compositor.txn_views, &elsewhere.txn.link);
 
 	assert(!sweets_txn_round_ready(&compositor));
 	assert(sweets_txn_pace_output(&output));
@@ -70,9 +70,9 @@ int main(void) {
 	assert(sweets_txn_pace_output(&other_output));
 	assert(frame_done_count == 2);
 
-	waiting.txn_ready = true;
-	elsewhere.txn_in_round = false;
-	unconfigured.txn_ready = true;
+	waiting.txn.ready = true;
+	elsewhere.txn.in_round = false;
+	unconfigured.txn.ready = true;
 	assert(sweets_txn_round_ready(&compositor));
 	assert(!sweets_txn_pace_output(&output));
 	assert(!sweets_txn_pace_output(&other_output));

@@ -29,9 +29,6 @@ bool sweets_layout_view_is_sole_tiled(struct sweets_view *view);
 void sweets_layout_commit_geometry(
 	struct sweets_view *view, int x, int y, int content_w, int content_h);
 
-void sweets_layout_stage_geometry(
-	struct sweets_view *view, int x, int y, int content_w, int content_h);
-
 void sweets_layout_set_kind(
 	struct sweets_compositor *compositor, enum sweets_layout_kind kind);
 

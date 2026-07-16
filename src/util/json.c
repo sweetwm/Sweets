@@ -40,3 +40,7 @@ void sweets_json_write_string(FILE *out, const char *s) {
 	}
 	fputc('"', out);
 }
+
+const char *sweets_json_bool(bool value) {
+	return value ? "true" : "false";
+}

@@ -18,7 +18,7 @@ static bool visible_target_blocker(
 	       other->scene_tree->node.enabled && other->revealed &&
 	       !other->floating && !other->minimized &&
 	       !other->close_requested && other->mode == SWEETS_VIEW_NORMAL &&
-	       !other->move_anim_target_occluded;
+	       !other->move_anim.target_occluded;
 }
 
 static struct wlr_box resting_outer_box(struct sweets_view *view) {
@@ -32,7 +32,7 @@ static struct wlr_box resting_outer_box(struct sweets_view *view) {
 }
 
 static struct wlr_box blocker_box(struct sweets_view *view) {
-	return view->move_anim_active ? sweets_anim_move_visual_box(view)
+	return view->move_anim.active ? sweets_anim_move_visual_box(view)
 				      : resting_outer_box(view);
 }
 
@@ -58,12 +58,12 @@ static void apply_content_mask(
 	struct wlr_box content = {
 		.x = border,
 		.y = border,
-		.width = view->move_cur_w,
-		.height = view->move_cur_h,
+		.width = view->move_anim.cur_w,
+		.height = view->move_anim.cur_h,
 	};
 	struct wlr_box content_visible;
 	bool shown = wlr_box_intersection(&content_visible, &content, &visible);
-	if (view->move_uses_saved_buffer) {
+	if (view->move_anim.uses_saved_buffer) {
 		struct wlr_box clip = {0};
 		if (shown) {
 			clip = (struct wlr_box){
@@ -92,8 +92,8 @@ static void apply_content_mask(
 }
 
 void sweets_anim_move_apply_target_mask(struct sweets_view *view) {
-	if (view == NULL || !view->move_anim_active ||
-		!view->move_anim_target_occluded ||
+	if (view == NULL || !view->move_anim.active ||
+		!view->move_anim.target_occluded ||
 		view->surface_tree == NULL) {
 		return;
 	}
@@ -102,7 +102,9 @@ void sweets_anim_move_apply_target_mask(struct sweets_view *view) {
 	visible.x -= outer.x;
 	visible.y -= outer.y;
 	int border = sweets_border_width(view);
-	sweets_border_set_content(view, view->move_cur_w, view->move_cur_h);
-	sweets_border_clip(view, view->move_cur_w, view->move_cur_h, visible);
+	sweets_border_set_content(
+		view, view->move_anim.cur_w, view->move_anim.cur_h);
+	sweets_border_clip(
+		view, view->move_anim.cur_w, view->move_anim.cur_h, visible);
 	apply_content_mask(view, visible, border);
 }

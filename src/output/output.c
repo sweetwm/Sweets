@@ -2,6 +2,7 @@
 
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -411,4 +412,18 @@ bool sweets_output_set_enabled(struct sweets_compositor *compositor,
 	}
 	sweets_monitor_config_set_enabled(monitor, enabled);
 	return sweets_output_reconfigure(compositor, output);
+}
+
+struct sweets_output *sweets_output_by_name(
+	struct sweets_compositor *compositor, const char *name) {
+	if (name == NULL) {
+		return NULL;
+	}
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		if (strcmp(output->wlr_output->name, name) == 0) {
+			return output;
+		}
+	}
+	return NULL;
 }

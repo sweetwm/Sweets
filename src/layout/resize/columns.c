@@ -1,4 +1,5 @@
 #include "layout/resize/columns.h"
+#include "layout/resize/common.h"
 
 #include <wlr/util/edges.h>
 
@@ -13,20 +14,6 @@
 #include "workspace/workspace.h"
 
 #define SWEETS_COLUMNS_WEIGHT_MIN 0.1
-
-static struct sweets_workspace *columns_workspace(struct sweets_view *view) {
-	if (view->floating || view->workspace == NULL) {
-		return NULL;
-	}
-	struct sweets_workspace *ws =
-		view->workspace->special ? view->workspace
-					 : sweets_output_active_workspace(
-						   view->workspace->output);
-	if (view->workspace != ws || ws->layout != SWEETS_LAYOUT_COLUMNS) {
-		return NULL;
-	}
-	return ws;
-}
 
 static void columns_axis(
 	struct sweets_workspace *ws, bool *horizontal, bool *reversed) {
@@ -63,7 +50,8 @@ static void list_neighbors(struct sweets_compositor *compositor,
 
 struct sweets_view *sweets_layout_columns_neighbor(
 	struct sweets_view *view, uint32_t edges) {
-	struct sweets_workspace *ws = columns_workspace(view);
+	struct sweets_workspace *ws =
+		sweets_resize_workspace_for(view, SWEETS_LAYOUT_COLUMNS);
 	if (ws == NULL) {
 		return NULL;
 	}
@@ -110,7 +98,8 @@ void sweets_layout_resize_columns(struct sweets_view *view, uint32_t edges,
 	if (neighbor == NULL) {
 		return;
 	}
-	struct sweets_workspace *ws = columns_workspace(view);
+	struct sweets_workspace *ws =
+		sweets_resize_workspace_for(view, SWEETS_LAYOUT_COLUMNS);
 	struct sweets_compositor *compositor = view->compositor;
 	bool horizontal;
 	bool reversed;
@@ -148,7 +137,8 @@ void sweets_layout_resize_columns(struct sweets_view *view, uint32_t edges,
 
 bool sweets_layout_resize_columns_keyboard(
 	struct sweets_view *view, bool vertical, bool grow) {
-	struct sweets_workspace *ws = columns_workspace(view);
+	struct sweets_workspace *ws =
+		sweets_resize_workspace_for(view, SWEETS_LAYOUT_COLUMNS);
 	if (ws == NULL) {
 		return false;
 	}

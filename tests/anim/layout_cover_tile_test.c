@@ -128,11 +128,11 @@ static void test_monocle_to_tile_freezes_final_slots(size_t winner_index) {
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	for (size_t i = 0; i < 4; i++) {
 		bool frozen = i != winner_index;
-		assert(views[i].move_anim_stationary_underlay == frozen);
-		assert(views[i].move_anim_partition_underlay == frozen);
+		assert(views[i].move_anim.stationary_underlay == frozen);
+		assert(views[i].move_anim.partition_underlay == frozen);
 	}
 
-	views[winner_index].move_anim_active = true;
+	views[winner_index].move_anim.active = true;
 	sweets_layout_cover_capture_staged(&workspace);
 	assert(!snapshot_included_survivor);
 	for (size_t i = 0; i < 4; i++) {
@@ -141,7 +141,7 @@ static void test_monocle_to_tile_freezes_final_slots(size_t winner_index) {
 		assert(views[i].scene_tree->node.enabled == !frozen);
 	}
 
-	views[winner_index].move_anim_active = false;
+	views[winner_index].move_anim.active = false;
 	sweets_layout_cover_maybe_finish(&workspace);
 	for (size_t i = 0; i < 4; i++) {
 		assert(views[i].scene_tree->node.enabled);
@@ -165,8 +165,8 @@ static void test_disabled_monocle_to_tile_uses_immediate_path(void) {
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	assert(workspace.layout_cover == NULL);
 	for (size_t i = 0; i < 4; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
-		assert(!views[i].move_anim_partition_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
+		assert(!views[i].move_anim.partition_underlay);
 	}
 	cleanup(scene, views);
 }

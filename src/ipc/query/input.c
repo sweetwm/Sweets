@@ -38,13 +38,6 @@ static void print_quoted(FILE *out, const char *value) {
 	fputc('"', out);
 }
 
-static struct libinput_device *libinput_handle(
-	struct wlr_input_device *device) {
-	return wlr_input_device_is_libinput(device)
-		       ? wlr_libinput_get_device_handle(device)
-		       : NULL;
-}
-
 static const char *accel_profile_name(
 	enum libinput_config_accel_profile value) {
 	if (value == LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT) {
@@ -60,7 +53,8 @@ static const char *accel_profile_name(
 }
 
 static const char *pointer_type(struct wlr_input_device *device) {
-	struct libinput_device *libinput_device = libinput_handle(device);
+	struct libinput_device *libinput_device =
+		sweets_ipc_input_libinput_handle(device);
 	if (libinput_device == NULL ||
 		!libinput_device_has_capability(
 			libinput_device, LIBINPUT_DEVICE_CAP_POINTER)) {
@@ -288,5 +282,5 @@ void sweets_ipc_query_input(
 	}
 
 	print_input_detail(out, sweets_ipc_input_kind_name(found.kind),
-		found.device, libinput_handle(found.device));
+		found.device, sweets_ipc_input_libinput_handle(found.device));
 }

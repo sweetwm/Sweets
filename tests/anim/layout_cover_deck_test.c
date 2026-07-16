@@ -140,21 +140,21 @@ static void test_deck_to_partitioned_freezes_hidden_target_cells(
 	assert(sweets_layout_cover_prepare_staged(&workspace));
 	for (size_t i = 0; i < 6; i++) {
 		bool underlay = i != 0 && i != 4;
-		assert(views[i].move_anim_stationary_underlay == underlay);
-		assert(views[i].move_anim_partition_underlay == underlay);
+		assert(views[i].move_anim.stationary_underlay == underlay);
+		assert(views[i].move_anim.partition_underlay == underlay);
 	}
 
-	views[0].move_anim_active = true;
-	views[4].move_anim_active = true;
+	views[0].move_anim.active = true;
+	views[4].move_anim.active = true;
 	sweets_layout_cover_capture_staged(&workspace);
 	assert(!snapshot_included_survivor);
 	assert(sweets_layout_cover_owns_view(&views[2]));
 	assert(!views[2].scene_tree->node.enabled);
 
-	views[0].move_anim_active = false;
+	views[0].move_anim.active = false;
 	sweets_layout_cover_maybe_finish(&workspace);
 	assert(sweets_layout_cover_owns_view(&views[2]));
-	views[4].move_anim_active = false;
+	views[4].move_anim.active = false;
 	sweets_layout_cover_maybe_finish(&workspace);
 	for (size_t i = 0; i < 6; i++) {
 		assert(views[i].scene_tree->node.enabled);
@@ -180,24 +180,24 @@ static void test_dwindle_to_deck_freezes_losing_branches(bool focus_master) {
 	assert(!snapshot_included_survivor);
 	for (size_t i = 0; i < 6; i++) {
 		bool underlay = i != 0 && i != 4;
-		assert(views[i].move_anim_stationary_underlay == underlay);
+		assert(views[i].move_anim.stationary_underlay == underlay);
 		assert(sweets_layout_cover_holds_geometry(&views[i]) ==
 			underlay);
 	}
 
-	views[0].move_anim_active = true;
-	views[4].move_anim_active = true;
+	views[0].move_anim.active = true;
+	views[4].move_anim.active = true;
 	assert(!sweets_layout_cover_take_hidden_sync(&workspace));
 	assert(sweets_layout_cover_owns_view(&views[2]));
 
-	views[0].move_anim_active = false;
+	views[0].move_anim.active = false;
 	sweets_layout_cover_maybe_finish(&workspace);
 	assert(sweets_layout_cover_owns_view(&views[2]));
-	views[4].move_anim_active = false;
+	views[4].move_anim.active = false;
 	assert(sweets_layout_cover_take_hidden_sync(&workspace));
 	sweets_layout_cover_maybe_finish(&workspace);
 	for (size_t i = 0; i < 6; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
 		assert(views[i].scene_tree->node.enabled == (i == 0 || i == 4));
 	}
 	cleanup(scene, views);
@@ -225,8 +225,8 @@ static void test_disabled_deck_to_partitioned_uses_immediate_path(void) {
 			&workspace, SWEETS_LAYOUT_DECK, targets[target]));
 		assert(sweets_layout_cover_prepare_staged(&workspace));
 		for (size_t i = 0; i < 6; i++) {
-			assert(!views[i].move_anim_stationary_underlay);
-			assert(!views[i].move_anim_partition_underlay);
+			assert(!views[i].move_anim.stationary_underlay);
+			assert(!views[i].move_anim.partition_underlay);
 		}
 		cleanup(scene, views);
 	}
@@ -250,7 +250,7 @@ static void test_disabled_dwindle_to_deck_uses_immediate_path(void) {
 	assert(workspace.layout_cover == NULL);
 	assert(!workspace.layout_cover_sync_pending);
 	for (size_t i = 0; i < 6; i++) {
-		assert(!views[i].move_anim_stationary_underlay);
+		assert(!views[i].move_anim.stationary_underlay);
 	}
 	cleanup(scene, views);
 }

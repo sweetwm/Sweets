@@ -25,25 +25,11 @@
 _Static_assert(SWEETS_CONFIG_WORKSPACE_MAX == SWEETS_WORKSPACE_COUNT,
 	"config workspace max must match compositor workspace count");
 
-static struct sweets_output *output_by_name(
-	struct sweets_compositor *compositor, const char *name) {
-	if (name == NULL) {
-		return NULL;
-	}
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		if (strcmp(output->wlr_output->name, name) == 0) {
-			return output;
-		}
-	}
-	return NULL;
-}
-
 struct sweets_output *sweets_ws_owner_output(
 	struct sweets_compositor *compositor, int index) {
 	const char *name =
 		sweets_config_workspace_monitor(compositor->config, index);
-	return output_by_name(compositor, name);
+	return sweets_output_by_name(compositor, name);
 }
 
 struct sweets_output *sweets_ws_output_showing(
@@ -74,7 +60,7 @@ static bool output_owns_workspace(struct sweets_output *output, int index) {
 	return name != NULL && strcmp(name, output->wlr_output->name) == 0;
 }
 
-static int first_owned_workspace(struct sweets_output *output) {
+int sweets_ws_first_owned(struct sweets_output *output) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		if (output_owns_workspace(output, i)) {
 			return i;
@@ -83,7 +69,7 @@ static int first_owned_workspace(struct sweets_output *output) {
 	return -1;
 }
 
-static int first_unowned_workspace(struct sweets_compositor *compositor) {
+int sweets_ws_first_unowned(struct sweets_compositor *compositor) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		if (sweets_config_workspace_monitor(compositor->config, i) ==
 			NULL) {
@@ -135,7 +121,7 @@ void sweets_workspace_init(struct sweets_output *output) {
 		output->workspaces[i].cursor_saved = false;
 		wl_list_init(&output->workspaces[i].views);
 	}
-	int owned = first_owned_workspace(output);
+	int owned = sweets_ws_first_owned(output);
 	if (owned >= 0) {
 		output->active_workspace = owned;
 	} else if (output->compositor->config->workspace_mode ==
@@ -190,102 +176,6 @@ bool sweets_workspace_is_visible(const struct sweets_workspace *workspace) {
 		return workspace->visible;
 	}
 	return workspace->index == workspace->output->active_workspace;
-}
-
-double sweets_workspace_master_percent(
-	const struct sweets_workspace *workspace) {
-	if (workspace == NULL) {
-		return 0.0;
-	}
-	if (workspace->special) {
-		return workspace->master_percent;
-	}
-	return workspace->output != NULL ? workspace->output->master_percent
-					 : 0.0;
-}
-
-void sweets_workspace_set_master_percent(
-	struct sweets_workspace *workspace, double percent) {
-	if (workspace == NULL) {
-		return;
-	}
-	if (workspace->special) {
-		workspace->master_percent = percent;
-	} else if (workspace->output != NULL) {
-		workspace->output->master_percent = percent;
-	}
-}
-
-static double *dwindle_ratio_store(struct sweets_workspace *workspace) {
-	if (workspace->special) {
-		return workspace->dwindle_ratio;
-	}
-	return workspace->output != NULL ? workspace->output->dwindle_ratio
-					 : NULL;
-}
-
-double sweets_workspace_dwindle_ratio(
-	const struct sweets_workspace *workspace, int split) {
-	if (workspace == NULL) {
-		return 50.0;
-	}
-	// Split 0 is the master column, shared with tile
-	if (split <= 0) {
-		return sweets_workspace_master_percent(workspace);
-	}
-	if (split >= SWEETS_DWINDLE_MAX_SPLITS) {
-		return 50.0;
-	}
-	const double *store =
-		dwindle_ratio_store((struct sweets_workspace *)workspace);
-	return store != NULL ? store[split] : 50.0;
-}
-
-void sweets_workspace_set_dwindle_ratio(
-	struct sweets_workspace *workspace, int split, double percent) {
-	if (workspace == NULL) {
-		return;
-	}
-	if (split <= 0) {
-		sweets_workspace_set_master_percent(workspace, percent);
-		return;
-	}
-	if (split >= SWEETS_DWINDLE_MAX_SPLITS) {
-		return;
-	}
-	double *store = dwindle_ratio_store(workspace);
-	if (store != NULL) {
-		store[split] = percent;
-	}
-}
-
-static double *grid_row_weight_store(struct sweets_workspace *workspace) {
-	if (workspace->special) {
-		return workspace->grid_row_weight;
-	}
-	return workspace->output != NULL ? workspace->output->grid_row_weight
-					 : NULL;
-}
-
-double sweets_workspace_grid_row_weight(
-	const struct sweets_workspace *workspace, int row) {
-	if (workspace == NULL || row < 0 || row >= SWEETS_GRID_MAX_ROWS) {
-		return 1.0;
-	}
-	const double *store =
-		grid_row_weight_store((struct sweets_workspace *)workspace);
-	return store != NULL ? store[row] : 1.0;
-}
-
-void sweets_workspace_set_grid_row_weight(
-	struct sweets_workspace *workspace, int row, double weight) {
-	if (workspace == NULL || row < 0 || row >= SWEETS_GRID_MAX_ROWS) {
-		return;
-	}
-	double *store = grid_row_weight_store(workspace);
-	if (store != NULL) {
-		store[row] = weight;
-	}
 }
 
 struct wlr_scene_tree *sweets_workspace_normal_tree(
@@ -393,162 +283,4 @@ void sweets_ws_show(struct sweets_compositor *compositor,
 	}
 	sweets_ext_workspace_update(&output->workspaces[old_index]);
 	sweets_ext_workspace_update(&output->workspaces[index]);
-}
-
-void sweets_ws_migrate_views(struct sweets_compositor *compositor,
-	struct sweets_output *src, struct sweets_output *dst, int index) {
-	struct sweets_view *view, *tmp;
-	sweets_resize_grab_abort(compositor);
-	sweets_ws_slide_abort(src);
-	sweets_ws_slide_abort(dst);
-	wl_list_for_each_safe (view, tmp, &src->workspaces[index].views, link) {
-		wl_list_remove(&view->link);
-		view->workspace = &dst->workspaces[index];
-		wl_list_insert(&dst->workspaces[index].views, &view->link);
-		sweets_foreign_toplevel_update_outputs(view);
-		sweets_foreign_toplevel_update_state(view);
-		wlr_scene_node_set_enabled(&view->scene_tree->node,
-			index == dst->active_workspace && !view->minimized);
-	}
-}
-
-static void migrate_workspace_to_owner(
-	struct sweets_compositor *compositor, int index) {
-	struct sweets_output *owner = sweets_ws_owner_output(compositor, index);
-	if (owner == NULL) {
-		return;
-	}
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		if (output != owner) {
-			sweets_ws_migrate_views(
-				compositor, output, owner, index);
-		}
-	}
-}
-
-// In shared mode no two outputs may show the same workspace; move collisions to
-// a free workspace so every monitor stays on a distinct one
-static void dedup_shared_workspaces(struct sweets_compositor *compositor) {
-	bool taken[SWEETS_WORKSPACE_COUNT] = {false};
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		if (!taken[output->active_workspace]) {
-			taken[output->active_workspace] = true;
-			continue;
-		}
-		for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
-			if (taken[i]) {
-				continue;
-			}
-			struct sweets_output *owner =
-				sweets_ws_owner_output(compositor, i);
-			if (owner != NULL && owner != output) {
-				continue;
-			}
-			sweets_ws_show(compositor, output, i);
-			taken[i] = true;
-			break;
-		}
-	}
-}
-
-static void evacuate_disabled_workspaces(struct sweets_compositor *compositor) {
-	int limit = compositor->config->workspace_limit;
-	if (limit >= SWEETS_WORKSPACE_COUNT) {
-		return;
-	}
-	int target_index = limit - 1;
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		struct sweets_workspace *target =
-			&output->workspaces[target_index];
-		for (int i = limit; i < SWEETS_WORKSPACE_COUNT; i++) {
-			struct sweets_view *view, *tmp;
-			wl_list_for_each_safe (
-				view, tmp, &output->workspaces[i].views, link) {
-				wl_list_remove(&view->link);
-				view->workspace = target;
-				wl_list_insert(&target->views, &view->link);
-				sweets_workspace_reparent_view(view);
-				sweets_foreign_toplevel_update_outputs(view);
-				sweets_foreign_toplevel_update_state(view);
-				wlr_scene_node_set_enabled(
-					&view->scene_tree->node,
-					target_index == output->active_workspace &&
-						!view->minimized);
-			}
-		}
-		if (output->active_workspace >= limit) {
-			sweets_ws_show(compositor, output, target_index);
-		}
-	}
-}
-
-void sweets_workspace_apply_config(struct sweets_compositor *compositor) {
-	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
-		migrate_workspace_to_owner(compositor, i);
-	}
-
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		int first_owned = first_owned_workspace(output);
-
-		struct sweets_output *active_owner = sweets_ws_owner_output(
-			compositor, output->active_workspace);
-		bool active_owned_by_other =
-			active_owner != NULL && active_owner != output;
-		if (first_owned >= 0 && active_owned_by_other) {
-			sweets_ws_show(compositor, output, first_owned);
-		} else if (first_owned < 0 && active_owned_by_other) {
-			sweets_ws_show(compositor, output,
-				first_unowned_workspace(compositor));
-		}
-	}
-	if (compositor->config->workspace_mode == SWEETS_WORKSPACE_SHARED) {
-		dedup_shared_workspaces(compositor);
-	}
-	evacuate_disabled_workspaces(compositor);
-	sweets_layout_arrange(compositor);
-
-	if (sweets_view_focused(compositor) == NULL) {
-		struct sweets_output *current =
-			sweets_output_current(compositor);
-		if (current != NULL) {
-			sweets_ws_focus(compositor,
-				&current->workspaces[current
-						->active_workspace]);
-		}
-	}
-}
-
-void sweets_view_assign_workspace_on(struct sweets_compositor *compositor,
-	struct sweets_view *view, struct sweets_output *output, int index) {
-	if (output == NULL) {
-		// No outputs yet: keep the view detached but safely unlinked
-		view->workspace = NULL;
-		wl_list_init(&view->link);
-		wlr_scene_node_set_enabled(&view->scene_tree->node, false);
-		sweets_foreign_toplevel_update_outputs(view);
-		sweets_foreign_toplevel_update_state(view);
-		return;
-	}
-	struct sweets_workspace *workspace = &output->workspaces[index];
-	view->workspace = workspace;
-	sweets_workspace_reparent_view(view);
-	sweets_foreign_toplevel_update_outputs(view);
-	sweets_foreign_toplevel_update_state(view);
-	// A focused group absorbs the new window as a tab next to its members;
-	// otherwise it becomes master or appends to the stack
-	struct sweets_group *group =
-		sweets_group_insertion_target(compositor, workspace);
-	if (group != NULL) {
-		struct sweets_view *anchor = sweets_view_focused(compositor);
-		wl_list_insert(&anchor->link, &view->link);
-		sweets_group_add(group, view);
-	} else if (compositor->config->new_window == SWEETS_NEW_WINDOW_STACK) {
-		wl_list_insert(workspace->views.prev, &view->link);
-	} else {
-		wl_list_insert(&workspace->views, &view->link);
-	}
 }

@@ -101,7 +101,7 @@ void sweets_view_prepare_close_snapshot(struct sweets_view *view) {
 		view->close_snapshot != NULL) {
 		return;
 	}
-	if (view->open_anim_active) {
+	if (view->open_anim.active) {
 		sweets_anim_open_forget(view);
 	}
 	view->close_snapshot = sweets_scene_snapshot(
@@ -124,7 +124,7 @@ void sweets_view_close(struct sweets_view *view) {
 	if (first_request && view->workspace != NULL) {
 		sweets_anim_move_finish_workspace(view->workspace);
 	}
-	if (first_request && view->open_anim_active) {
+	if (first_request && view->open_anim.active) {
 		sweets_anim_open_forget(view);
 	}
 	struct sweets_close_focus_plan focus = sweets_close_focus_prepare(view);
@@ -164,8 +164,8 @@ static bool workspace_has_pending_layout(struct sweets_workspace *workspace) {
 
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
-		if (view->pending_dirty || view->txn_member ||
-			view->move_anim_active) {
+		if (view->pending_dirty || view->txn.member ||
+			view->move_anim.active) {
 			return true;
 		}
 	}
@@ -344,7 +344,7 @@ void sweets_close_snapshots_tick(struct sweets_output *output) {
 		struct wlr_box visible = snapshot->bounds;
 		struct sweets_view *view;
 		wl_list_for_each (view, &snapshot->workspace->views, link) {
-			if (!view->move_anim_active) {
+			if (!view->move_anim.active) {
 				continue;
 			}
 			struct wlr_box blocker = sweets_reveal_blocker_with_gap(

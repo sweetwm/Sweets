@@ -39,8 +39,8 @@ static bool workspace_busy(struct sweets_workspace *workspace,
 	struct sweets_view *view;
 	wl_list_for_each (view, &workspace->views, link) {
 		bool owned = handoff &&
-			     (view == survivor || view->mode_cover_member);
-		if (!owned && (view->txn_member || view->move_anim_active)) {
+			     (view == survivor || view->mode_cover.member);
+		if (!owned && (view->txn.member || view->move_anim.active)) {
 			return true;
 		}
 	}
@@ -49,13 +49,13 @@ static bool workspace_busy(struct sweets_workspace *workspace,
 
 static struct wlr_box visual_box(struct sweets_view *view) {
 	return (struct wlr_box){
-		.x = view->move_anim_active ? view->move_cur_x
+		.x = view->move_anim.active ? view->move_anim.cur_x
 					    : view->scene_tree->node.x,
-		.y = view->move_anim_active ? view->move_cur_y
+		.y = view->move_anim.active ? view->move_anim.cur_y
 					    : view->scene_tree->node.y,
-		.width = view->move_anim_active ? view->move_cur_w
+		.width = view->move_anim.active ? view->move_anim.cur_w
 						: view->tile_w,
-		.height = view->move_anim_active ? view->move_cur_h
+		.height = view->move_anim.active ? view->move_anim.cur_h
 						 : view->tile_h,
 	};
 }
@@ -83,7 +83,7 @@ static bool prepare(
 		if (workspace->mode_cover->survivor != view) {
 			return false;
 		}
-		if (!view->move_anim_active) {
+		if (!view->move_anim.active) {
 			start_box = workspace->mode_cover->start_box;
 		}
 	}
@@ -234,7 +234,7 @@ bool sweets_mode_cover_can_reuse_source(
 
 bool sweets_mode_cover_owns_view(const struct sweets_view *view) {
 	return view != NULL && view->workspace != NULL &&
-	       view->workspace->mode_cover != NULL && view->mode_cover_member;
+	       view->workspace->mode_cover != NULL && view->mode_cover.member;
 }
 
 void sweets_mode_cover_finish(
@@ -262,9 +262,9 @@ void sweets_mode_cover_maybe_finish(struct sweets_workspace *workspace) {
 		sweets_mode_cover_finish(workspace, true);
 		return;
 	}
-	if (cover->capture_pending || survivor->move_anim_active ||
-		survivor->txn_member || survivor->pending_dirty ||
-		survivor->txn_late_reveal) {
+	if (cover->capture_pending || survivor->move_anim.active ||
+		survivor->txn.member || survivor->pending_dirty ||
+		survivor->txn.late_reveal) {
 		return;
 	}
 	sweets_mode_cover_finish(workspace, cover->restore_members);
@@ -280,6 +280,6 @@ void sweets_mode_cover_forget_view(struct sweets_view *view) {
 		sweets_mode_cover_finish(workspace, true);
 		return;
 	}
-	view->mode_cover_member = false;
-	view->mode_cover_snapshot_member = false;
+	view->mode_cover.member = false;
+	view->mode_cover.snapshot_member = false;
 }
