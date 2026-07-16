@@ -17,6 +17,9 @@ void sweets_view_clip_saved_buffer(
 void sweets_view_clip_saved_buffer_box(
 	struct sweets_view *view, struct wlr_box box);
 
+void sweets_view_scale_saved_buffer(
+	struct sweets_view *view, int width, int height);
+
 // Drop the frozen snapshot and show the live surface again. Safe if none held
 void sweets_view_remove_saved_buffer(struct sweets_view *view);
 

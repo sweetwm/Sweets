@@ -8,6 +8,10 @@
 #include "workspace/workspace.h"
 
 static void mask_view(struct sweets_view *view) {
+	struct wlr_scene_tree *zoom = view->open_zoom_snapshot;
+	if (zoom != NULL) {
+		wlr_scene_node_set_enabled(&zoom->node, false);
+	}
 	if (!view->scene_tree->node.enabled || view->anim_output_masked) {
 		return;
 	}
@@ -16,6 +20,10 @@ static void mask_view(struct sweets_view *view) {
 }
 
 static void restore_view(struct sweets_view *view) {
+	struct wlr_scene_tree *zoom = view->open_zoom_snapshot;
+	if (zoom != NULL) {
+		wlr_scene_node_set_enabled(&zoom->node, true);
+	}
 	if (!view->anim_output_masked) {
 		return;
 	}
@@ -50,18 +58,19 @@ static void restore_workspace(
 	*bars_masked = false;
 }
 
-static void mask_move_views(struct sweets_output *owner) {
+static void mask_view_animations(struct sweets_output *owner) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		struct sweets_view *view;
 		wl_list_for_each (view, &owner->workspaces[i].views, link) {
-			if (view->move_anim_active) {
+			if (view->move_anim_active ||
+				view->open_zoom_snapshot != NULL) {
 				mask_view(view);
 			}
 		}
 	}
 }
 
-static void restore_move_views(struct sweets_output *owner) {
+static void restore_view_animations(struct sweets_output *owner) {
 	for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
 		struct sweets_view *view;
 		wl_list_for_each (view, &owner->workspaces[i].views, link) {
@@ -84,7 +93,7 @@ void sweets_anim_output_mask_begin(struct sweets_output *render_output) {
 				&owner->workspaces[owner->ws_slide.in_index],
 				&owner->ws_slide.in_bars_masked);
 		}
-		mask_move_views(owner);
+		mask_view_animations(owner);
 	}
 }
 
@@ -102,6 +111,6 @@ void sweets_anim_output_mask_end(struct sweets_output *render_output) {
 				&owner->workspaces[owner->ws_slide.in_index],
 				&owner->ws_slide.in_bars_masked);
 		}
-		restore_move_views(owner);
+		restore_view_animations(owner);
 	}
 }

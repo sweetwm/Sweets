@@ -7,9 +7,11 @@
 #include "anim/view/mode_cover_internal.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "diagnostics/timing.h"
 #include "diagnostics/trace.h"
 #include "layout/transition.h"
 #include "output/output.h"
+#include "scene/border.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
@@ -99,7 +101,9 @@ static bool prepare(
 	cover->workspace = workspace;
 	cover->survivor = view;
 	cover->start_box = start_box;
+	cover->start_border = sweets_border_width(view);
 	cover->bounds = cover_bounds(view, include_floating);
+	sweets_timer_start(&cover->started_at);
 	cover->restore_members = restore_members;
 	cover->include_floating = include_floating;
 	cover->capture_pending = restore_members;
@@ -195,7 +199,37 @@ bool sweets_mode_cover_start_box(
 		return false;
 	}
 	*box = view->workspace->mode_cover->start_box;
+	int border_delta = view->workspace->mode_cover->start_border -
+			   sweets_border_width((struct sweets_view *)view);
+	box->width += 2 * border_delta;
+	box->height += 2 * border_delta;
 	return true;
+}
+
+bool sweets_mode_cover_move_started_at(
+	const struct sweets_view *view, struct timespec *started_at) {
+	if (view == NULL || started_at == NULL || view->workspace == NULL ||
+		view->workspace->mode_cover == NULL ||
+		view->workspace->mode_cover->survivor != view) {
+		return false;
+	}
+	*started_at = view->workspace->mode_cover->started_at;
+	return true;
+}
+
+bool sweets_mode_cover_can_reuse_source(
+	struct sweets_view *view, int target_width, int target_height) {
+	if (view == NULL || view->workspace == NULL ||
+		view->workspace->mode_cover == NULL ||
+		view->workspace->mode_cover->survivor != view) {
+		return false;
+	}
+	const struct sweets_mode_cover *cover = view->workspace->mode_cover;
+	int target_border = sweets_border_width(view);
+	return cover->start_box.width + 2 * cover->start_border >=
+		       target_width + 2 * target_border &&
+	       cover->start_box.height + 2 * cover->start_border >=
+		       target_height + 2 * target_border;
 }
 
 bool sweets_mode_cover_owns_view(const struct sweets_view *view) {

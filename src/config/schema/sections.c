@@ -494,12 +494,36 @@ static void parse_workspace_switch(
 static void parse_window_open(
 	lua_State *lua, int block_index, struct sweets_config *config) {
 	block_index = lua_absindex(lua, block_index);
-	const char *const allowed[] = {"enabled", "duration", "curve", NULL};
+	const char *const allowed[] = {
+		"enabled", "type", "initial_scale", "duration", "curve", NULL};
 	validate_fields(lua, block_index, "window_open", allowed);
 
 	bool enabled;
 	if (get_optional_boolean(lua, block_index, "enabled", &enabled)) {
 		config->anim_window_open_enabled = enabled;
+	}
+	const char *type = get_optional_string(lua, block_index, "type");
+	if (type != NULL) {
+		if (strcmp(type, "fade") == 0) {
+			config->anim_window_open_type =
+				SWEETS_ANIM_WINDOW_OPEN_FADE;
+		} else if (strcmp(type, "zoom") == 0) {
+			config->anim_window_open_type =
+				SWEETS_ANIM_WINDOW_OPEN_ZOOM;
+		} else {
+			luaL_error(lua,
+				"window_open type must be 'fade' or 'zoom'");
+		}
+	}
+	double initial_scale;
+	if (get_optional_number(
+		    lua, block_index, "initial_scale", &initial_scale)) {
+		if (!isfinite(initial_scale) || initial_scale < 0.1 ||
+			initial_scale > 1.0) {
+			luaL_error(lua, "window_open initial_scale must be "
+					"between 0.1 and 1.0");
+		}
+		config->anim_window_open_initial_scale = (float)initial_scale;
 	}
 	parse_duration(
 		lua, block_index, "window_open", &config->anim_window_open_ms);

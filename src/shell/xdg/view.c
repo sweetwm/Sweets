@@ -24,8 +24,10 @@
 #include "shell/view/close.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/saved_buffer.h"
+#include "shell/view/surface_clip.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
+#include "shell/xdg/decoration.h"
 #include "shell/xdg/popup.h"
 #include "shell/xdg/view.h"
 #include "workspace/workspace.h"
@@ -98,13 +100,16 @@ static void trace_view(struct sweets_view *view, const char *event) {
 	const char *app_id = view->xdg_toplevel->app_id;
 	sweets_trace_reveal(
 		"view=%p +%.1fms %s app=%s commits=%u initial=%d mapped=%d "
-		"revealed=%d pending=%d geo=%dx%d pending_slot=%dx%d "
-		"frame_callbacks=%d",
+		"revealed=%d pending=%d serial=%u/%u geo=%d,%d %dx%d "
+		"surface=%dx%d pending_slot=%dx%d frame_callbacks=%d",
 		(void *)view, sweets_timer_elapsed_ms(&view->created_at), event,
 		app_id ? app_id : "(none)", view->commit_count,
 		xdg_surface->initial_commit, surface->mapped, view->revealed,
-		view->pending_dirty, geo.width, geo.height, view->pending_w,
-		view->pending_h, frame_callback_count(surface));
+		view->pending_dirty, xdg_surface->current.configure_serial,
+		view->txn_serial, geo.x, geo.y, geo.width, geo.height,
+		surface->current.width, surface->current.height,
+		view->pending_w, view->pending_h,
+		frame_callback_count(surface));
 }
 
 static void view_handle_map(struct wl_listener *listener, void *data) {
@@ -127,6 +132,9 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	if (view->xdg_toplevel->base->initial_commit) {
 		// A new window ends any in-progress interactive resize
 		sweets_resize_grab_abort(view->compositor);
+		// Fold server-side decoration into the first tiled configure
+		sweets_decoration_apply_for_toplevel(
+			view->compositor, view->xdg_toplevel);
 		// Resolve window rules and place the view before its first
 		// buffer
 		sweets_view_place_mapped(view);
@@ -182,6 +190,8 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 	if (view->tile_w > 0 && view->tile_h > 0) {
 		// Keep the border pinned to the current slot
 		sweets_border_set_content(view, view->tile_w, view->tile_h);
+		// Restore clip offsets after a settled fullscreen transition
+		sweets_view_clip_surface(view, view->tile_w, view->tile_h);
 	}
 	// Commits reset logical geometry; restore any transient visual box
 	sweets_anim_move_reapply(view);
@@ -224,6 +234,7 @@ static void view_handle_request_fullscreen(
 static void view_handle_destroy(struct wl_listener *listener, void *data) {
 	struct sweets_view *view = wl_container_of(listener, view, destroy);
 	trace_view(view, "destroy");
+	sweets_anim_open_forget(view);
 	sweets_grab_cancel_view(view->compositor->seat, view);
 	sweets_view_slot_forget(view->compositor, view);
 

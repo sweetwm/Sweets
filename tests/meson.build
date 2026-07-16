@@ -23,6 +23,17 @@ test_bezier = executable(
 )
 test('bezier', test_bezier)
 
+test_open_timing = executable(
+    'test_open_timing',
+    files(
+        '../src/anim/view/open_timing.c',
+        'anim/open_timing_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [cc.find_library('m', required: false)],
+)
+test('open_timing', test_open_timing)
+
 # list.c is self-contained intrusive-list logic, links against libwayland only
 test_list = executable(
     'test_list',
@@ -34,6 +45,36 @@ test_list = executable(
     dependencies: [wayland_server],
 )
 test('list_swap', test_list)
+
+test_late_reveal = executable(
+    'test_late_reveal',
+    files(
+        'shell/late_reveal_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('late_reveal', test_late_reveal)
+
+test_transaction_pacing = executable(
+    'test_transaction_pacing',
+    files(
+        '../src/shell/view/transaction_pacing.c',
+        'shell/transaction_pacing_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('transaction_pacing', test_transaction_pacing)
+
+test_transaction_animation = executable(
+    'test_transaction_animation',
+    files(
+        '../src/shell/view/transaction_animation.c',
+        'shell/transaction_animation_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('transaction_animation', test_transaction_animation)
 
 test_config = executable(
     'test_config',
@@ -196,6 +237,7 @@ test_snapshot = executable(
     'test_snapshot',
     files(
         '../src/scene/snapshot.c',
+        '../src/scene/snapshot_transform.c',
         '../src/shell/view/saved_buffer.c',
         'scene/snapshot_test.c',
     ),
@@ -219,6 +261,7 @@ test_window_move = executable(
     'test_window_move',
     files(
         '../src/anim/view/move.c',
+        '../src/shell/view/surface_clip.c',
         'anim/window_move_test.c',
     ),
     include_directories: sweets_src_inc,

@@ -29,6 +29,7 @@
 #include "scene/border.h"
 #include "scene/tabbar.h"
 #include "shell/view/close.h"
+#include "shell/view/surface_clip.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "workspace/special.h"
@@ -44,14 +45,7 @@ static void apply_scene_geometry(struct sweets_view *view, int x, int y,
 	sweets_border_set_content(view, content_w, content_h);
 
 	// Keep oversized client buffers inside their assigned slot
-	struct wlr_box window = sweets_view_geometry(view);
-	struct wlr_box clip = {
-		.x = window.x,
-		.y = window.y,
-		.width = content_w,
-		.height = content_h,
-	};
-	wlr_scene_subsurface_tree_set_clip(&view->surface_tree->node, &clip);
+	sweets_view_clip_surface(view, content_w, content_h);
 
 	if (!sweets_close_snapshots_active(view->compositor, view->workspace)) {
 		sweets_border_set_focused(

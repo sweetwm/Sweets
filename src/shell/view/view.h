@@ -8,6 +8,7 @@
 #include <wlr/util/box.h>
 
 #include "config/config.h" // enum sweets_window_anchor
+#include "shell/view/transaction_animation.h"
 
 struct sweets_compositor;
 struct sweets_workspace;
@@ -75,6 +76,7 @@ struct sweets_view {
 		*saved_buffer; // frozen content during a transaction
 	int saved_buffer_x, saved_buffer_y; // captured content origin
 	int saved_buffer_surface_x, saved_buffer_surface_y;
+	struct wlr_box saved_buffer_scale_source;
 	struct wlr_scene_rect *border[4];
 	float border_opacity; // whole-window fade multiplier for borders (1.0)
 
@@ -110,9 +112,13 @@ struct sweets_view {
 	bool open_anim_active; // open/layout reveal in progress (transient)
 	bool open_anim_layout_reveal; // uncovering an occluded layout member
 	struct timespec open_anim_start;
+	struct wlr_scene_tree *open_zoom_snapshot; // owned transient visual
+	struct wlr_box open_zoom_source_box;
+	float open_zoom_initial_scale;
 
 	bool move_anim_active;
 	bool move_uses_saved_buffer;
+	bool move_scales_saved_buffer;
 	bool move_anim_target_occluded;
 	bool move_anim_partition_fill; // hidden stack row follows winner split
 	bool move_anim_partition_horizontal;
@@ -122,6 +128,7 @@ struct sweets_view {
 	bool mode_cover_member; // frozen below an entering maximized view
 	bool mode_cover_snapshot_member; // included in the frozen frame
 	struct timespec move_anim_start;
+	double move_anim_duration_ms;
 	int move_from_x, move_from_y, move_from_w, move_from_h; // start box
 	int move_to_x, move_to_y, move_to_w, move_to_h;		// target box
 	int move_cur_x, move_cur_y, move_cur_w, move_cur_h; // last applied box
@@ -152,7 +159,8 @@ struct sweets_view {
 	bool txn_configured; // configure already sent for the round target
 	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
 	bool txn_late_reveal; // timeout holds snapshot until target commit
-	bool txn_suppress_move_anim; // interactive resize owns live position
+	bool txn_interactive_resize; // round originated from pointer resize
+	struct sweets_txn_animation txn_animation;
 	bool txn_reveal_handoff; // was an occluded hold, now uncovering into a
 				 // visible slot: reveal behind movers, no glide
 	uint32_t txn_serial;	 // serial of the staged configure
@@ -180,6 +188,9 @@ struct sweets_view {
 	struct wl_listener foreign_set_title;
 	struct wl_listener foreign_set_app_id;
 	struct wl_listener ext_foreign_destroy;
+	// Bounds a timed-out snapshot hold so input always returns to live
+	// content
+	struct wl_event_source *txn_late_reveal_timer;
 	struct wl_event_source *close_snapshot_timer;
 };
 

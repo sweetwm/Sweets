@@ -38,23 +38,40 @@ static void test_other_output_move_is_masked(void) {
 	init_output(&compositor, &owner);
 
 	struct sweets_view moving = {0};
+	struct sweets_view zooming = {0};
 	struct sweets_view resting = {0};
 	struct sweets_view local_move = {0};
+	struct sweets_view local_zoom = {0};
 	add_view(scene, &owner.workspaces[0], &moving, true);
+	add_view(scene, &owner.workspaces[0], &zooming, false);
+	zooming.open_zoom_snapshot = wlr_scene_tree_create(&scene->tree);
+	assert(zooming.open_zoom_snapshot != NULL);
 	add_view(scene, &owner.workspaces[0], &resting, false);
 	add_view(scene, &render.workspaces[0], &local_move, true);
+	add_view(scene, &render.workspaces[0], &local_zoom, false);
+	local_zoom.open_zoom_snapshot = wlr_scene_tree_create(&scene->tree);
+	assert(local_zoom.open_zoom_snapshot != NULL);
 
 	sweets_anim_output_mask_begin(&render);
 	assert(!moving.scene_tree->node.enabled);
 	assert(moving.anim_output_masked);
+	assert(!zooming.scene_tree->node.enabled);
+	assert(!zooming.open_zoom_snapshot->node.enabled);
+	assert(zooming.anim_output_masked);
 	assert(resting.scene_tree->node.enabled);
 	assert(!resting.anim_output_masked);
 	assert(local_move.scene_tree->node.enabled);
 	assert(!local_move.anim_output_masked);
+	assert(local_zoom.scene_tree->node.enabled);
+	assert(local_zoom.open_zoom_snapshot->node.enabled);
+	assert(!local_zoom.anim_output_masked);
 
 	sweets_anim_output_mask_end(&render);
 	assert(moving.scene_tree->node.enabled);
 	assert(!moving.anim_output_masked);
+	assert(zooming.scene_tree->node.enabled);
+	assert(zooming.open_zoom_snapshot->node.enabled);
+	assert(!zooming.anim_output_masked);
 	assert(resting.scene_tree->node.enabled);
 	assert(local_move.scene_tree->node.enabled);
 

@@ -23,8 +23,15 @@ bool sweets_view_save_buffer(struct sweets_view *view) {
 	struct wlr_box geometry = sweets_view_geometry(view);
 	view->saved_buffer_surface_x = view->surface_tree->node.x;
 	view->saved_buffer_surface_y = view->surface_tree->node.y;
-	view->saved_buffer_x = view->saved_buffer_surface_x + geometry.x;
-	view->saved_buffer_y = view->saved_buffer_surface_y + geometry.y;
+	// The XDG scene tree already cancels the window-geometry offset
+	view->saved_buffer_x = view->saved_buffer_surface_x;
+	view->saved_buffer_y = view->saved_buffer_surface_y;
+	view->saved_buffer_scale_source = (struct wlr_box){
+		.x = view->saved_buffer_surface_x,
+		.y = view->saved_buffer_surface_y,
+		.width = geometry.width > 0 ? geometry.width : view->tile_w,
+		.height = geometry.height > 0 ? geometry.height : view->tile_h,
+	};
 
 	// Sit directly above the live surface, below the borders
 	wlr_scene_node_place_above(
@@ -76,12 +83,31 @@ void sweets_view_clip_saved_buffer_box(
 	sweets_scene_snapshot_set_clip(view->saved_buffer, &clip);
 }
 
+void sweets_view_scale_saved_buffer(
+	struct sweets_view *view, int width, int height) {
+	if (view->saved_buffer == NULL || width <= 0 || height <= 0 ||
+		view->saved_buffer_scale_source.width <= 0 ||
+		view->saved_buffer_scale_source.height <= 0) {
+		return;
+	}
+	wlr_scene_node_set_enabled(&view->saved_buffer->node, true);
+	wlr_scene_node_set_position(&view->saved_buffer->node,
+		view->surface_tree->node.x - view->saved_buffer_surface_x,
+		view->surface_tree->node.y - view->saved_buffer_surface_y);
+	struct wlr_box destination = view->saved_buffer_scale_source;
+	destination.width = width;
+	destination.height = height;
+	sweets_scene_snapshot_set_box(view->saved_buffer,
+		&view->saved_buffer_scale_source, &destination, &destination);
+}
+
 void sweets_view_remove_saved_buffer(struct sweets_view *view) {
 	if (view->saved_buffer == NULL) {
 		return;
 	}
 	wlr_scene_node_destroy(&view->saved_buffer->node);
 	view->saved_buffer = NULL;
+	view->saved_buffer_scale_source = (struct wlr_box){0};
 	if (view->surface_tree != NULL) {
 		wlr_scene_node_set_enabled(&view->surface_tree->node, true);
 	}

@@ -2,7 +2,6 @@
 
 #include <limits.h>
 #include <stdlib.h>
-#include <time.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -22,6 +21,7 @@
 #include "diagnostics/trace.h"
 #include "input/seat/grab.h"
 #include "layout/layout.h"
+#include "output/frame.h"
 #include "output/management.h"
 #include "output/tearing.h"
 #include "scene/background.h"
@@ -170,90 +170,6 @@ static struct wlr_output_layout_output *place_output(
 		compositor->output_layout, wlr_output);
 }
 
-static void log_commit_report(struct sweets_output *output,
-	const struct sweets_output_commit_report *report) {
-	double duration_ms = (double)report->duration_us / 1000.0;
-	if (report->recovered) {
-		sweets_log_warn(
-			"output %s scene commit recovered after %llu failures "
-			"across %llu frames in %.3f ms",
-			output->wlr_output->name,
-			(unsigned long long)report->failure_count,
-			(unsigned long long)report->frame_count, duration_ms);
-		return;
-	}
-
-	sweets_log_warn("output %s scene commits: %llu failures across %llu "
-			"frames in %.3f ms",
-		output->wlr_output->name,
-		(unsigned long long)report->failure_count,
-		(unsigned long long)report->frame_count, duration_ms);
-}
-
-static bool commit_output_frame(struct sweets_output *output) {
-	struct wlr_scene_output *scene_output = output->scene_output;
-	if (sweets_output_wants_tearing(output)) {
-		struct wlr_output_state state;
-		wlr_output_state_init(&state);
-		if (wlr_scene_output_build_state(scene_output, &state, NULL)) {
-			state.tearing_page_flip = true;
-			if (!wlr_output_test_state(
-				    output->wlr_output, &state)) {
-				state.tearing_page_flip = false;
-			}
-			bool committed = wlr_output_commit_state(
-				output->wlr_output, &state);
-			wlr_output_state_finish(&state);
-			return committed;
-		}
-		wlr_output_state_finish(&state);
-	}
-	return wlr_scene_output_commit(scene_output, NULL);
-}
-
-static void output_handle_frame(struct wl_listener *listener, void *data) {
-	struct sweets_output *output = wl_container_of(listener, output, frame);
-	struct wlr_scene_output *scene_output = output->scene_output;
-
-	// advance the workspace-switch slide, then keep the frames coming while
-	// it runs (vsync-paced, no timer)
-	if (sweets_ws_slide_tick(output)) {
-		wlr_output_schedule_frame(output->wlr_output);
-	}
-	// tiled move/resize animations, also per-view and vsync-paced
-	if (sweets_anim_move_tick(output)) {
-		wlr_output_schedule_frame(output->wlr_output);
-	}
-	sweets_close_snapshots_tick(output);
-	// open reveals follow the freshly-advanced tiled movement edge
-	if (sweets_anim_open_tick(output)) {
-		wlr_output_schedule_frame(output->wlr_output);
-	}
-	sweets_layout_transition_poll(
-		output->compositor, sweets_output_active_workspace(output));
-
-	struct timespec now;
-	sweets_anim_output_mask_begin(output);
-	bool committed = commit_output_frame(output);
-	sweets_anim_output_mask_end(output);
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	struct sweets_output_commit_report report;
-	if (sweets_output_commit_record(
-		    &output->commit_diagnostics, committed, &now, &report)) {
-		log_commit_report(output, &report);
-	}
-	wlr_scene_output_send_frame_done(scene_output, &now);
-	sweets_trace_reveal("output=%s frame-done", output->wlr_output->name);
-
-	// Startup time-to-first-frame
-	if (!output->compositor->first_frame_logged) {
-		output->compositor->first_frame_logged = true;
-		wlr_log(WLR_INFO, "first frame in %.1f ms",
-			sweets_timer_elapsed_ms(
-				&output->compositor->start_time));
-	}
-}
-
 static void output_handle_request_state(
 	struct wl_listener *listener, void *data) {
 	struct sweets_output *output =
@@ -391,7 +307,7 @@ static void server_handle_new_output(struct wl_listener *listener, void *data) {
 		return;
 	}
 
-	output->frame.notify = output_handle_frame;
+	output->frame.notify = sweets_output_handle_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);
 	output->request_state.notify = output_handle_request_state;
 	wl_signal_add(

@@ -13,4 +13,9 @@ struct wlr_scene_tree *sweets_scene_snapshot(
 void sweets_scene_snapshot_set_clip(
 	struct wlr_scene_tree *snapshot, const struct wlr_box *clip);
 
+// Scale a snapshot from one box into another, optionally clipping the result
+void sweets_scene_snapshot_set_box(struct wlr_scene_tree *snapshot,
+	const struct wlr_box *source, const struct wlr_box *destination,
+	const struct wlr_box *clip);
+
 #endif

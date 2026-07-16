@@ -100,6 +100,11 @@ enum sweets_anim_direction {
 	SWEETS_ANIM_DIR_VERTICAL,
 };
 
+enum sweets_anim_window_open_type {
+	SWEETS_ANIM_WINDOW_OPEN_FADE,
+	SWEETS_ANIM_WINDOW_OPEN_ZOOM,
+};
+
 enum sweets_input_accel_profile {
 	SWEETS_INPUT_ACCEL_UNSET,
 	SWEETS_INPUT_ACCEL_ADAPTIVE,
@@ -247,8 +252,10 @@ struct sweets_config {
 	enum sweets_anim_direction anim_workspace_direction; // slide axis
 	struct sweets_bezier anim_workspace_curve; // slide easing curve
 	bool anim_window_open_enabled; // per-animation switch for window open
-	int anim_window_open_ms;       // window-open fade duration, 0 = instant
-	struct sweets_bezier anim_window_open_curve; // open-fade easing curve
+	enum sweets_anim_window_open_type anim_window_open_type;
+	float anim_window_open_initial_scale; // zoom start ratio
+	int anim_window_open_ms; // window-open duration, 0 = instant
+	struct sweets_bezier anim_window_open_curve; // window-open easing curve
 	bool anim_window_move_enabled; // per-animation switch for move/resize
 	int anim_window_move_ms; // tiled move/resize duration, 0 = instant
 	struct sweets_bezier anim_window_move_curve; // move/resize easing curve
