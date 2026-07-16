@@ -27,6 +27,9 @@ bool sweets_mode_cover_start_box(
 bool sweets_mode_cover_move_started_at(
 	const struct sweets_view *view, struct timespec *started_at);
 
+bool sweets_mode_cover_can_reuse_source(
+	struct sweets_view *view, int target_width, int target_height);
+
 bool sweets_mode_cover_owns_view(const struct sweets_view *view);
 
 void sweets_mode_cover_maybe_finish(struct sweets_workspace *workspace);

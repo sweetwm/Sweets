@@ -330,8 +330,7 @@ static int handle_timeout(void *data) {
 }
 
 void sweets_txn_commit(struct sweets_compositor *compositor) {
-	// A round in flight owns the cycle; it re-commits queued targets on
-	// apply
+	// The active round re-commits queued targets on apply
 	if (compositor->txn_active || wl_list_empty(&compositor->txn_views)) {
 		return;
 	}
@@ -353,8 +352,7 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 			sweets_view_save_hidden_buffer(view);
 		}
 		if (!sweets_txn_needs_resize(view)) {
-			// Position-only: hold the move until apply, no client
-			// wait
+			// Position-only moves wait for the atomic apply
 			view->txn_ready = true;
 			view->pending_dirty = false;
 			continue;
@@ -374,12 +372,20 @@ void sweets_txn_commit(struct sweets_compositor *compositor) {
 		if (view->revealed && !sweets_view_has_saved_buffer(view)) {
 			sweets_view_save_buffer(view);
 		}
+		bool reuse_mode_source =
+			sweets_view_has_saved_buffer(view) &&
+			sweets_mode_cover_can_reuse_source(
+				view, view->pending_w, view->pending_h);
 		if (!view->revealed) {
 			first_reveal = true;
 		}
 		if (!view->txn_configured) {
 			send_configure(view);
 			sweets_view_send_frame_done(view);
+		}
+		if (reuse_mode_source || sweets_txn_target_reached(view)) {
+			view->txn_ready = true;
+			continue;
 		}
 		waiting++;
 	}

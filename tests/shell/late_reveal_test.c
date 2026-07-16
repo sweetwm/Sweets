@@ -19,6 +19,8 @@ int main(void) {
 		41, 42, 1920, 1080, 1920, 1080, 1920, 1080, true));
 	assert(sweets_txn_xdg_commit_covers(
 		41, 42, 1920, 1080, 1920, 1080, 1920, 1080, false));
+	assert(sweets_txn_xdg_commit_covers(
+		41, 42, 2560, 1440, 2560, 1440, 2558, 1438, false));
 	assert(!sweets_txn_xdg_commit_covers(
 		42, 42, 1918, 1078, 1918, 1078, 1920, 1080, true));
 	assert(!sweets_txn_xdg_commit_covers(

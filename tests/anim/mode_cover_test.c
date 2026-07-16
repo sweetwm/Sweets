@@ -27,8 +27,7 @@ static struct sweets_view *member;
 static struct sweets_view *floating;
 
 int sweets_border_width(struct sweets_view *view) {
-	(void)view;
-	return 2;
+	return view->mode == SWEETS_VIEW_FULLSCREEN ? 0 : 2;
 }
 
 struct wlr_scene_tree *sweets_scene_snapshot(
@@ -228,6 +227,26 @@ static void test_fullscreen_captures_tiled_and_floating_layers(void) {
 	assert(workspace.mode_cover == NULL);
 	assert(!views[1].scene_tree->node.enabled);
 	assert(!views[3].scene_tree->node.enabled);
+	cleanup(scene, views);
+}
+
+static void test_border_only_fullscreen_reuses_source_frame(void) {
+	struct sweets_config config;
+	struct sweets_compositor compositor;
+	struct sweets_output output;
+	struct sweets_workspace workspace;
+	struct wlr_scene *scene;
+	struct sweets_view views[4];
+	setup(&config, &compositor, &output, &workspace, &scene, views);
+
+	assert(sweets_mode_cover_prepare_enter(&views[0], true));
+	views[0].mode = SWEETS_VIEW_FULLSCREEN;
+	struct wlr_box start;
+	assert(sweets_mode_cover_start_box(&views[0], &start));
+	assert(start.width == 504 && start.height == 384);
+	assert(sweets_mode_cover_can_reuse_source(&views[0], 504, 384));
+	assert(!sweets_mode_cover_can_reuse_source(&views[0], 505, 384));
+	assert(!sweets_mode_cover_can_reuse_source(&views[0], 504, 385));
 	cleanup(scene, views);
 }
 
@@ -482,6 +501,7 @@ static void test_survivor_removal_restores_members(void) {
 int main(void) {
 	test_maximize_captures_only_visible_tiled_members();
 	test_fullscreen_captures_tiled_and_floating_layers();
+	test_border_only_fullscreen_reuses_source_frame();
 	test_fullscreen_to_maximize_keeps_tiled_members_hidden();
 	test_maximize_to_fullscreen_freezes_floating_layer();
 	test_unmaximize_captures_final_tiled_frame();

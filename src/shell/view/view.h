@@ -75,6 +75,7 @@ struct sweets_view {
 		*saved_buffer; // frozen content during a transaction
 	int saved_buffer_x, saved_buffer_y; // captured content origin
 	int saved_buffer_surface_x, saved_buffer_surface_y;
+	struct wlr_box saved_buffer_scale_source;
 	struct wlr_scene_rect *border[4];
 	float border_opacity; // whole-window fade multiplier for borders (1.0)
 
@@ -116,6 +117,7 @@ struct sweets_view {
 
 	bool move_anim_active;
 	bool move_uses_saved_buffer;
+	bool move_scales_saved_buffer;
 	bool move_anim_target_occluded;
 	bool move_anim_partition_fill; // hidden stack row follows winner split
 	bool move_anim_partition_horizontal;

@@ -121,7 +121,11 @@ static void apply_box(struct sweets_view *view, int x, int y, int w, int h) {
 	wlr_scene_node_set_position(&view->scene_tree->node, x, y);
 	sweets_border_set_content(view, w, h);
 	if (view->move_uses_saved_buffer) {
-		sweets_view_clip_saved_buffer(view, w, h);
+		if (view->move_scales_saved_buffer) {
+			sweets_view_scale_saved_buffer(view, w, h);
+		} else {
+			sweets_view_clip_saved_buffer(view, w, h);
+		}
 	} else {
 		clip_live_surface(view, w, h);
 	}
@@ -145,6 +149,7 @@ static void settle(struct sweets_view *view) {
 		sweets_view_remove_saved_buffer(view);
 	}
 	view->move_uses_saved_buffer = false;
+	view->move_scales_saved_buffer = false;
 	clip_live_surface(view, view->move_to_w, view->move_to_h);
 	sweets_layout_cover_update(view->workspace, view);
 
@@ -195,12 +200,17 @@ void sweets_anim_move_begin(
 	bool size_changed = fw != tw || fh != th;
 	bool shrink = fw >= tw && fh >= th;
 	bool grow = fw <= tw && fh <= th;
+	bool reusable_mode_source =
+		sweets_mode_cover_can_reuse_source(view, tw, th);
 	view->move_uses_saved_buffer =
 		size_changed &&
 		(!view->move_anim_partition_fill ||
 			view->move_anim_partition_reverse) &&
-		(shrink || view->move_anim_target_occluded) &&
+		(shrink || view->move_anim_target_occluded ||
+			reusable_mode_source) &&
 		sweets_view_has_saved_buffer(view);
+	view->move_scales_saved_buffer =
+		view->move_uses_saved_buffer && reusable_mode_source;
 	if (!view->move_uses_saved_buffer) {
 		sweets_view_remove_saved_buffer(view);
 	}
@@ -344,6 +354,7 @@ void sweets_anim_move_forget(struct sweets_view *view) {
 	}
 	view->move_anim_active = false;
 	view->move_uses_saved_buffer = false;
+	view->move_scales_saved_buffer = false;
 	clip_live_surface(view, view->tile_w, view->tile_h);
 }
 

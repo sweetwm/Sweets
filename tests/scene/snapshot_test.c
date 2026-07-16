@@ -235,6 +235,31 @@ static void test_saved_buffer_tracks_border_change(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_saved_buffer_scales_to_mode_target(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_view view = {0};
+	view.scene_tree = wlr_scene_tree_create(&scene->tree);
+	view.surface_tree = wlr_scene_tree_create(view.scene_tree);
+	assert(view.scene_tree != NULL && view.surface_tree != NULL);
+	wlr_scene_node_set_position(&view.surface_tree->node, 2, 2);
+	const float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+	assert(wlr_scene_rect_create(view.surface_tree, 100, 80, color) !=
+		NULL);
+	mock_geometry = (struct wlr_box){.width = 100, .height = 80};
+
+	assert(sweets_view_save_buffer(&view));
+	wlr_scene_node_set_position(&view.surface_tree->node, 0, 0);
+	sweets_view_scale_saved_buffer(&view, 104, 84);
+	struct wlr_scene_rect *copy = snapshot_rect(view.saved_buffer);
+	assert(view.saved_buffer->node.x == -2 &&
+		view.saved_buffer->node.y == -2);
+	assert(copy->node.x == 2 && copy->node.y == 2);
+	assert(copy->width == 104 && copy->height == 84);
+	sweets_view_remove_saved_buffer(&view);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 static void test_hidden_saved_buffer_captures_disabled_surface(void) {
 	struct wlr_scene *scene = wlr_scene_create();
 	assert(scene != NULL);
@@ -264,6 +289,7 @@ int main(void) {
 	test_box_scales_rect_from_center();
 	test_saved_buffer_accounts_for_border_origin();
 	test_saved_buffer_tracks_border_change();
+	test_saved_buffer_scales_to_mode_target();
 	test_hidden_saved_buffer_captures_disabled_surface();
 	return 0;
 }

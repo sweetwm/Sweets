@@ -30,6 +30,7 @@ struct sweets_mode_cover {
 	struct wlr_box start_box;
 	struct wlr_box bounds;
 	struct timespec started_at;
+	int start_border;
 	bool restore_members;
 	bool include_floating;
 	bool capture_pending;
