@@ -159,6 +159,7 @@ struct sweets_view {
 	bool txn_configured; // configure already sent for the round target
 	bool txn_ready;	     // round target satisfied (buffer landed/no resize)
 	bool txn_late_reveal; // timeout holds snapshot until target commit
+	bool txn_interactive_resize; // round originated from pointer resize
 	struct sweets_txn_animation txn_animation;
 	bool txn_reveal_handoff; // was an occluded hold, now uncovering into a
 				 // visible slot: reveal behind movers, no glide

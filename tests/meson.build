@@ -55,6 +55,17 @@ test_late_reveal = executable(
 )
 test('late_reveal', test_late_reveal)
 
+test_transaction_pacing = executable(
+    'test_transaction_pacing',
+    files(
+        '../src/shell/view/transaction_pacing.c',
+        'shell/transaction_pacing_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('transaction_pacing', test_transaction_pacing)
+
 test_transaction_animation = executable(
     'test_transaction_animation',
     files(

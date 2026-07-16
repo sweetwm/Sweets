@@ -8,12 +8,26 @@
 #include "diagnostics/trace.h"
 #include "input/input.h"
 #include "output/output.h"
+#include "shell/view/close.h"
 #include "shell/view/saved_buffer.h"
 #include "shell/view/transaction_target.h"
 #include "shell/view/view.h"
 #include "workspace/workspace.h"
 
 #define SWEETS_TXN_LATE_REVEAL_TIMEOUT_MS 1000
+
+void sweets_txn_prepare_first_reveals(struct sweets_compositor *compositor) {
+	struct sweets_view *view;
+	wl_list_for_each (view, &compositor->txn_views, txn_link) {
+		if (view->revealed || view->workspace == NULL ||
+			!sweets_close_snapshots_active(
+				compositor, view->workspace)) {
+			continue;
+		}
+		sweets_anim_move_finish_workspace(view->workspace);
+		sweets_close_snapshots_supersede(compositor, view->workspace);
+	}
+}
 
 static void settle(struct sweets_view *view, bool timed_out) {
 	if (!view->txn_late_reveal) {
