@@ -17,6 +17,7 @@
 #include "output/output.h"
 #include "scene/tabbar.h"
 #include "shell/foreign_toplevel.h"
+#include "shell/view/close.h"
 #include "shell/view/view.h"
 #include "workspace/ext_workspace.h"
 #include "workspace/workspace.h"
@@ -248,6 +249,9 @@ void sweets_ws_set_visible(
 	if (!visible) {
 		sweets_layout_cover_finish(&output->workspaces[index]);
 		sweets_mode_cover_finish(&output->workspaces[index], false);
+		// A hidden workspace must not leave a fading ghost behind
+		sweets_close_snapshots_supersede(
+			output->compositor, &output->workspaces[index]);
 	}
 	struct sweets_view *view;
 	wl_list_for_each (view, &output->workspaces[index].views, link) {

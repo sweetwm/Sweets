@@ -84,6 +84,8 @@ static void test_separate_config_sections(void) {
 		"curve = '0.1,0.2,0.3,0.4' }, window_open = { "
 		"enabled = false, type = 'zoom', initial_scale = 0.65, "
 		"duration = 150, curve = '0.5,0.6,0.7,0.8' "
+		"}, window_close = { "
+		"enabled = false, duration = 175, curve = '0.2,0.4,0.6,0.9' "
 		"} })\n"
 		"sweets.layout({ master = 60, new_window = 'stack', "
 		"reorder_ratio = 0.6, default = 'monocle' })\n"
@@ -138,6 +140,10 @@ static void test_separate_config_sections(void) {
 	assert(config->anim_window_open_ms == 150);
 	assert(close_enough((float)config->anim_window_open_curve.x1, 0.5f));
 	assert(close_enough((float)config->anim_window_open_curve.y2, 0.8f));
+	assert(!config->anim_window_close_enabled);
+	assert(config->anim_window_close_ms == 175);
+	assert(close_enough((float)config->anim_window_close_curve.x1, 0.2f));
+	assert(close_enough((float)config->anim_window_close_curve.y2, 0.9f));
 	assert(close_enough(config->reorder_ratio, 0.6f));
 	assert(config->new_window == SWEETS_NEW_WINDOW_STACK);
 	assert(config->default_layout == SWEETS_LAYOUT_MONOCLE);
@@ -672,6 +678,8 @@ static void test_defaults(void) {
 	assert(config->anim_enabled);
 	assert(config->anim_window_open_type == SWEETS_ANIM_WINDOW_OPEN_FADE);
 	assert(close_enough(config->anim_window_open_initial_scale, 0.8f));
+	assert(config->anim_window_close_enabled);
+	assert(config->anim_window_close_ms == 200);
 	sweets_config_destroy(config);
 }
 

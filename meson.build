@@ -124,6 +124,7 @@ executable(
         'src/anim/layout/morph.c',
         'src/anim/output_mask.c',
         'src/anim/reveal_geometry.c',
+        'src/anim/view/close.c',
         'src/anim/view/move.c',
         'src/anim/view/move_mask.c',
         'src/anim/view/mode_cover.c',

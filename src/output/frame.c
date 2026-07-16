@@ -73,7 +73,9 @@ void sweets_output_handle_frame(struct wl_listener *listener, void *data) {
 	if (sweets_anim_move_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}
-	sweets_close_snapshots_tick(output);
+	if (sweets_close_snapshots_tick(output)) {
+		wlr_output_schedule_frame(output->wlr_output);
+	}
 	if (sweets_anim_open_tick(output)) {
 		wlr_output_schedule_frame(output->wlr_output);
 	}

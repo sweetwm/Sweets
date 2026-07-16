@@ -17,6 +17,8 @@ struct sweets_snapshot_item {
 	int x, y, width, height;
 	struct wlr_fbox source;
 	pixman_region32_t opaque;
+	float base_opacity;  // buffer opacity as captured
+	float base_color[4]; // rect color as captured
 };
 
 struct sweets_snapshot_state {

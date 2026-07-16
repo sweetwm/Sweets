@@ -205,7 +205,7 @@ void sweets_view_toggle_floating(struct sweets_view *view) {
 	}
 
 	if (to_floating) {
-		sweets_view_snapshot_vacated_slot(view, view->workspace);
+		sweets_view_snapshot_vacated_slot(view, view->workspace, false);
 	}
 
 	view->floating = !view->floating;
