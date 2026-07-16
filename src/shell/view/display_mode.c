@@ -117,13 +117,13 @@ void sweets_view_set_fullscreen(struct sweets_view *view, bool fullscreen) {
 	if (view == NULL) {
 		return;
 	}
-	if (fullscreen) {
-		sweets_view_set_mode(view, SWEETS_VIEW_FULLSCREEN);
-	} else if (view->mode == SWEETS_VIEW_FULLSCREEN) {
-		view->txn_animation.stage_suppressed = true;
-		sweets_view_set_mode(view, SWEETS_VIEW_NORMAL);
-		view->txn_animation.stage_suppressed = false;
+	if (!fullscreen && view->mode != SWEETS_VIEW_FULLSCREEN) {
+		return;
 	}
+	view->txn_animation.stage_suppressed = true;
+	sweets_view_set_mode(
+		view, fullscreen ? SWEETS_VIEW_FULLSCREEN : SWEETS_VIEW_NORMAL);
+	view->txn_animation.stage_suppressed = false;
 }
 
 void sweets_view_toggle_fullscreen(struct sweets_view *view) {
