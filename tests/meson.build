@@ -93,7 +93,9 @@ config_test_sources = files(
     '../src/config/loader/loader.c',
     '../src/config/loader/sandbox.c',
     '../src/config/model/defaults.c',
+    '../src/config/model/destroy.c',
     '../src/config/model/error.c',
+    '../src/config/model/sources.c',
     '../src/config/model/store.c',
     '../src/config/parse/binding.c',
     '../src/config/schema/animations.c',
@@ -137,6 +139,19 @@ test_config_sandbox = executable(
     c_args: [sweets_test_config_define],
 )
 test('config_sandbox', test_config_sandbox)
+
+test_config_include_ownership = executable(
+    'test_config_include_ownership',
+    files(
+        '../src/config/loader/include.c',
+        '../src/config/model/destroy.c',
+        '../src/config/model/sources.c',
+        'config/include_ownership_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, lua],
+)
+test('config_include_ownership', test_config_include_ownership)
 
 test_gaps = executable(
     'test_gaps',
