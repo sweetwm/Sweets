@@ -95,6 +95,7 @@ config_test_sources = files(
     '../src/config/model/defaults.c',
     '../src/config/model/destroy.c',
     '../src/config/model/error.c',
+	'../src/config/model/monitor_transaction.c',
     '../src/config/model/sources.c',
     '../src/config/model/store.c',
     '../src/config/parse/binding.c',
@@ -480,6 +481,17 @@ test_output_transaction = executable(
 )
 test('output_transaction', test_output_transaction)
 
+test_output_config_state = executable(
+	'test_output_config_state',
+	files(
+		'../src/output/config_state.c',
+		'output/config_state_test.c',
+	),
+	include_directories: sweets_src_inc,
+	dependencies: [wlroots, wayland_server],
+)
+test('output_config_state', test_output_config_state)
+
 test_session_lock_surface = executable(
     'test_session_lock_surface',
     files(
@@ -605,8 +617,12 @@ endif
 
 test_output_headless = find_program('output/headless_lifecycle_test.sh')
 test(
-    'output_headless_lifecycle',
-    test_output_headless,
-    args: [sweets_executable, meson.project_source_root() / 'config/sweets.lua'],
+	'output_headless_lifecycle',
+	test_output_headless,
+	args: [
+		sweets_executable,
+		sweetctl_executable,
+		meson.project_source_root() / 'config/sweets.lua',
+	],
     timeout: 30,
 )

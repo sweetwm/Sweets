@@ -29,10 +29,21 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_config_watch_note_reload(compositor);
 		return false;
 	}
-	sweets_config_destroy(compositor->config);
+	if (!sweets_output_config_test_and_commit(compositor, fresh)) {
+		wlr_log(WLR_ERROR,
+			"config output apply failed; keeping current config");
+		sweets_config_error_set(&compositor->config_error, NULL,
+			"output configuration rejected; kept current config");
+		sweets_config_error_notify(compositor);
+		sweets_config_destroy(fresh);
+		sweets_config_watch_note_reload(compositor);
+		return false;
+	}
+	struct sweets_config *old = compositor->config;
 	compositor->config = fresh;
+	sweets_config_destroy(old);
 	sweets_keybindings_reset(compositor);
-	sweets_output_apply_config(compositor);
+	sweets_output_config_publish(compositor);
 	sweets_workspace_apply_config(compositor);
 	sweets_keyboard_apply_config(compositor);
 	sweets_cursor_apply_config(compositor);

@@ -11,6 +11,8 @@
 #include "workspace/workspace.h"
 
 struct sweets_compositor;
+struct sweets_config;
+struct sweets_monitor_config;
 struct wlr_ext_workspace_group_handle_v1;
 struct wlr_output;
 
@@ -42,11 +44,15 @@ struct sweets_output {
 // Initialize the output list and start listening for new outputs
 void sweets_output_init(struct sweets_compositor *compositor);
 
-// Apply current monitor config to all connected outputs
-void sweets_output_apply_config(struct sweets_compositor *compositor);
+// Test and commit staged state without publishing config or layout
+bool sweets_output_config_test_and_commit(struct sweets_compositor *compositor,
+	const struct sweets_config *config);
+bool sweets_output_monitor_test_and_commit(struct sweets_output *output,
+	const struct sweets_monitor_config *monitor);
 
-// Re-commit one output's configured state; returns whether the commit took
-bool sweets_output_reconfigure(
+// Publish layout and protocol state after the active config has been updated
+void sweets_output_config_publish(struct sweets_compositor *compositor);
+void sweets_output_monitor_publish(
 	struct sweets_compositor *compositor, struct sweets_output *output);
 
 void sweets_output_refresh_layout(struct sweets_compositor *compositor);
@@ -59,6 +65,8 @@ struct sweets_output *sweets_output_by_name(
 	struct sweets_compositor *compositor, const char *name);
 
 bool sweets_output_set_enabled(struct sweets_compositor *compositor,
+	struct sweets_output *output, bool enabled);
+bool sweets_output_set_enabled_deferred(struct sweets_compositor *compositor,
 	struct sweets_output *output, bool enabled);
 
 void sweets_output_schedule_frame(struct sweets_output *output);

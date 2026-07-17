@@ -1,13 +1,14 @@
 #!/usr/bin/env sh
 set -eu
 
-if [ "$#" -ne 2 ]; then
-	printf 'usage: %s SWEETS CONFIG\n' "$0" >&2
+if [ "$#" -ne 3 ]; then
+	printf 'usage: %s SWEETS SWEETCTL CONFIG\n' "$0" >&2
 	exit 2
 fi
 
 sweets=$1
-config_source=$2
+sweetctl=$2
+config_source=$3
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sweets-output-test.XXXXXX")
 runtime_dir=$test_root/runtime
 config_dir=$test_root/config/sweets
@@ -44,6 +45,8 @@ trap cleanup EXIT INT TERM
 mkdir -m 0700 "$runtime_dir"
 mkdir -p "$config_dir" "$state_dir"
 cp "$config_source" "$config_dir/sweets.lua"
+printf '\nsweets.monitor("HEADLESS-1", { adaptive_sync = true })\n' \
+	>>"$config_dir/sweets.lua"
 
 if [ "${SWEETS_TEST_VALGRIND:-0}" = 1 ]; then
 	HOME=$test_root \
@@ -73,10 +76,11 @@ fi
 pid=$!
 
 ready=false
+socket=
 attempt=0
 attempt_limit=300
 if [ "${SWEETS_TEST_VALGRIND:-0}" = 1 ]; then
-	attempt_limit=1500
+	attempt_limit=6000
 fi
 while [ "$attempt" -lt "$attempt_limit" ]; do
 	if ! kill -0 "$pid" 2>/dev/null; then
@@ -85,7 +89,9 @@ while [ "$attempt" -lt "$attempt_limit" ]; do
 		printf 'sweets exited before both outputs were published\n' >&2
 		exit 1
 	fi
-	if [ -f "$log_file" ] &&
+	socket=$(find "$runtime_dir" -maxdepth 1 -name 'sweets-*.sock' \
+		-print -quit)
+	if [ -n "$socket" ] && [ -f "$log_file" ] &&
 		[ "$(grep -c 'new output ' "$log_file" || true)" -ge 2 ] &&
 		grep -q 'ready on WAYLAND_DISPLAY=' "$log_file"; then
 		ready=true
@@ -99,6 +105,49 @@ if [ "$ready" != true ]; then
 	printf 'timed out waiting for both outputs\n' >&2
 	exit 1
 fi
+
+if [ -z "$socket" ]; then
+	printf 'output test IPC socket was not created\n' >&2
+	exit 1
+fi
+
+ctl() {
+	SWEETS_SOCKET=$socket XDG_RUNTIME_DIR=$runtime_dir "$sweetctl" "$@"
+}
+
+ctl output all power off >/dev/null
+if response=$(ctl output all power on 2>&1); then
+	printf 'output all unexpectedly accepted every output\n' >&2
+	exit 1
+fi
+printf '%s\n' "$response" | grep -q '^ERR output all partially applied$'
+printf '%s\n' "$response" | grep -q '^HEADLESS-1 ERR not applied$'
+printf '%s\n' "$response" | grep -q '^HEADLESS-2 OK$'
+ctl output HEADLESS-1 | grep -q '^enabled false$'
+ctl output HEADLESS-2 | grep -q '^enabled true$'
+
+# Clear the rejected startup request while disabled, then power back on
+ctl output HEADLESS-1 adaptive_sync off >/dev/null
+ctl output HEADLESS-1 power on >/dev/null
+
+if response=$(ctl output HEADLESS-2 adaptive_sync on 2>&1); then
+	printf 'unsupported adaptive sync was unexpectedly accepted\n' >&2
+	exit 1
+fi
+printf '%s\n' "$response" | grep -q 'active config unchanged'
+ctl output HEADLESS-2 scale 1.5 >/dev/null
+ctl output HEADLESS-2 | grep -q '^scale 1.50$'
+
+# Reload must reject the file request and preserve the runtime state above
+if response=$(ctl reload 2>&1); then
+	printf 'reload unexpectedly accepted unsupported output state\n' >&2
+	exit 1
+fi
+printf '%s\n' "$response" | grep -q '^ERR config reload failed; kept current$'
+ctl config-error | grep -q \
+	'^message output configuration rejected; kept current config$'
+ctl output HEADLESS-1 | grep -q '^enabled true$'
+ctl output HEADLESS-2 | grep -q '^scale 1.50$'
 
 kill -TERM "$pid"
 if ! wait "$pid"; then

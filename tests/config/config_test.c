@@ -9,6 +9,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "config/config.h"
+#include "config/monitor_transaction.h"
 
 static struct sweets_config *load_source(const char *source) {
 	char path[] = "/tmp/sweets-config-test-XXXXXX";
@@ -325,6 +326,55 @@ static void test_monitor_config(void) {
 	assert(monitor->has_enabled);
 	assert(!monitor->enabled);
 	assert(sweets_config_find_monitor(config, "DP-2") == NULL);
+	sweets_config_destroy(config);
+}
+
+static void test_monitor_transaction(void) {
+	struct sweets_config *config =
+		load_source("sweets.monitor('DP-1', { scale = 1.25 })\n");
+	assert(config != NULL);
+	const struct sweets_monitor_config *original =
+		sweets_config_find_monitor(config, "DP-1");
+	assert(original != NULL);
+	char *original_name = original->name;
+
+	struct sweets_monitor_transaction transaction;
+	assert(sweets_monitor_transaction_init(&transaction, config));
+	struct sweets_config *staged =
+		sweets_monitor_transaction_config(&transaction);
+	struct sweets_monitor_config *monitor =
+		sweets_config_monitor_mut(staged, "DP-1");
+	assert(monitor != NULL);
+	assert(monitor->name != original_name);
+	assert(sweets_monitor_config_set_scale(monitor, 2.0));
+	struct sweets_monitor_config *added =
+		sweets_config_monitor_mut(staged, "DP-2");
+	assert(added != NULL);
+	assert(sweets_monitor_config_set_enabled(added, false));
+	assert(close_enough(
+		sweets_config_find_monitor(config, "DP-1")->scale, 1.25f));
+	assert(sweets_config_find_monitor(config, "DP-2") == NULL);
+	sweets_monitor_transaction_finish(&transaction);
+	assert(close_enough(
+		sweets_config_find_monitor(config, "DP-1")->scale, 1.25f));
+
+	assert(sweets_monitor_transaction_init(&transaction, config));
+	staged = sweets_monitor_transaction_config(&transaction);
+	monitor = sweets_config_monitor_mut(staged, "DP-1");
+	assert(monitor != NULL);
+	assert(sweets_monitor_config_set_scale(monitor, 2.0));
+	added = sweets_config_monitor_mut(staged, "DP-2");
+	assert(added != NULL);
+	assert(sweets_monitor_config_set_enabled(added, false));
+	sweets_monitor_transaction_commit(&transaction);
+	assert(close_enough(
+		sweets_config_find_monitor(config, "DP-1")->scale, 2.0f));
+	const struct sweets_monitor_config *committed =
+		sweets_config_find_monitor(config, "DP-2");
+	assert(committed != NULL);
+	assert(committed->has_enabled);
+	assert(!committed->enabled);
+	sweets_monitor_transaction_finish(&transaction);
 	sweets_config_destroy(config);
 }
 
@@ -961,6 +1011,7 @@ int main(void) {
 	test_defaults();
 	test_reorder_ratio_bounds();
 	test_monitor_config();
+	test_monitor_transaction();
 	test_workspace_config();
 	test_env_config();
 	test_exec_once_config();

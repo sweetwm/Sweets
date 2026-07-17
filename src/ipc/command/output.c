@@ -1,11 +1,13 @@
 #include "ipc/command/output.h"
 
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wlr/types/wlr_output.h>
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "config/monitor_transaction.h"
 #include "ipc/query/json.h"
 #include "ipc/query/query.h"
 #include "output/output.h"
@@ -147,21 +149,49 @@ static void cmd_output_all(struct sweets_compositor *compositor,
 		return;
 	}
 
-	bool saw_output = false;
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		saw_output = true;
-		if (!sweets_output_set_enabled(compositor, output, enabled)) {
-			fprintf(out, "ERR %s: commit failed\n",
-				output->wlr_output->name);
-			return;
-		}
-	}
-	if (!saw_output) {
+	size_t output_count = wl_list_length(&compositor->outputs);
+	if (output_count == 0) {
 		fprintf(out, "ERR no connected outputs\n");
 		return;
 	}
-	fprintf(out, "OK\n");
+	struct output_result {
+		const char *name;
+		bool committed;
+	};
+	struct output_result *results = calloc(output_count, sizeof(*results));
+	if (results == NULL) {
+		fprintf(out, "ERR out of memory\n");
+		return;
+	}
+
+	size_t index = 0;
+	bool all_committed = true;
+	bool any_committed = false;
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		results[index].name = output->wlr_output->name;
+		results[index].committed = sweets_output_set_enabled_deferred(
+			compositor, output, enabled);
+		all_committed = all_committed && results[index].committed;
+		any_committed = any_committed || results[index].committed;
+		index++;
+	}
+	if (any_committed) {
+		sweets_output_config_publish(compositor);
+	}
+	if (all_committed) {
+		fprintf(out, "OK\n");
+	} else {
+		fprintf(out, any_committed
+				     ? "ERR output all partially applied\n"
+				     : "ERR output all failed\n");
+		for (size_t i = 0; i < output_count; i++) {
+			fprintf(out, "%s %s\n", results[i].name,
+				results[i].committed ? "OK"
+						     : "ERR not applied");
+		}
+	}
+	free(results);
 }
 
 void sweets_ipc_cmd_output(struct sweets_compositor *compositor,
@@ -183,21 +213,37 @@ void sweets_ipc_cmd_output(struct sweets_compositor *compositor,
 		cmd_output_all(compositor, prop, save, out);
 		return;
 	}
+	struct sweets_monitor_transaction transaction;
+	if (!sweets_monitor_transaction_init(
+		    &transaction, compositor->config)) {
+		fprintf(out, "ERR out of memory\n");
+		return;
+	}
+	struct sweets_config *staged =
+		sweets_monitor_transaction_config(&transaction);
 	struct sweets_monitor_config *monitor =
-		sweets_config_monitor_mut(compositor->config, name);
+		sweets_config_monitor_mut(staged, name);
 	if (monitor == NULL) {
+		sweets_monitor_transaction_finish(&transaction);
 		fprintf(out, "ERR out of memory\n");
 		return;
 	}
 	if (!set_output_property(monitor, prop, save, out)) {
+		sweets_monitor_transaction_finish(&transaction);
 		return;
 	}
 	struct sweets_output *output = sweets_output_by_name(compositor, name);
-	if (output != NULL && !sweets_output_reconfigure(compositor, output)) {
+	if (output != NULL &&
+		!sweets_output_monitor_test_and_commit(output, monitor)) {
+		sweets_monitor_transaction_finish(&transaction);
 		fprintf(out,
-			"ERR %s: commit failed (unsupported mode/scale?)\n",
+			"ERR %s: state rejected; active config unchanged\n",
 			name);
 		return;
+	}
+	sweets_monitor_transaction_commit(&transaction);
+	if (output != NULL) {
+		sweets_output_monitor_publish(compositor, output);
 	}
 	fprintf(out, "OK\n");
 }

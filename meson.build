@@ -149,6 +149,7 @@ sweets_executable = executable(
         'src/config/model/defaults.c',
         'src/config/model/destroy.c',
         'src/config/model/error.c',
+		'src/config/model/monitor_transaction.c',
         'src/config/model/sources.c',
         'src/config/model/store.c',
         'src/config/parse/binding.c',
@@ -243,13 +244,15 @@ sweets_executable = executable(
         'src/layout/visibility/occlusion.c',
         'src/main.c',
         'src/notify/config_error.c',
-        'src/output/configure.c',
+		'src/output/config_state.c',
+		'src/output/configure.c',
         'src/output/frame.c',
         'src/output/gamma.c',
         'src/output/lifecycle.c',
         'src/output/management.c',
         'src/output/output.c',
         'src/output/power.c',
+		'src/output/reconfigure.c',
         'src/output/tearing.c',
         'src/output/transaction.c',
         'src/process/spawn.c',
@@ -334,7 +337,7 @@ install_data(
 )
 
 # CLI client. Dependency-free: talks to the compositor over the IPC socket.
-executable(
+sweetctl_executable = executable(
     'sweetctl',
     files(
         'src/ipc/client/client.c',
