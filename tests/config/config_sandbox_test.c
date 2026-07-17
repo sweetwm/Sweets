@@ -1,11 +1,13 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "config/config.h"
 
-static struct sweets_config *load_source(const char *source) {
+static struct sweets_config *load_source_report(
+	const char *source, struct sweets_config_error *error) {
 	char path[] = "/tmp/sweets-config-sandbox-test-XXXXXX";
 	int fd = mkstemp(path);
 	assert(fd >= 0);
@@ -14,9 +16,13 @@ static struct sweets_config *load_source(const char *source) {
 	assert(fputs(source, file) >= 0);
 	assert(fclose(file) == 0);
 
-	struct sweets_config *config = sweets_config_load(path);
+	struct sweets_config *config = sweets_config_load_report(path, error);
 	assert(unlink(path) == 0);
 	return config;
+}
+
+static struct sweets_config *load_source(const char *source) {
+	return load_source_report(source, NULL);
 }
 
 int main(void) {
@@ -26,6 +32,23 @@ int main(void) {
 	// A runaway config aborts via the instruction budget instead of
 	// wedging the event loop
 	assert(load_source("while true do end\n") == NULL);
+	// Protected calls cannot swallow the budget error and disarm the hook
+	assert(load_source("pcall(function() while true do end end)\n"
+			   "while true do end\n") == NULL);
+	assert(load_source("xpcall(function() while true do end end, "
+			   "function() end)\n"
+			   "while true do end\n") == NULL);
+
+	struct sweets_config_error memory_error = {0};
+	assert(load_source_report("local values = {}\n"
+				  "for i = 1, 100000 do\n"
+				  "  values[i] = string.rep('x', 4096)\n"
+				  "end\n",
+		       &memory_error) == NULL);
+	assert(memory_error.set);
+	assert(memory_error.message != NULL);
+	assert(strstr(memory_error.message, "memory") != NULL);
+	sweets_config_error_clear(&memory_error);
 
 	struct sweets_config *stripped =
 		load_source("assert(io == nil)\n"
@@ -35,6 +58,8 @@ int main(void) {
 			    "assert(dofile == nil)\n"
 			    "assert(loadfile == nil)\n"
 			    "assert(load == nil)\n"
+			    "assert(pcall == nil)\n"
+			    "assert(xpcall == nil)\n"
 			    "assert(os.execute == nil)\n"
 			    "assert(os.exit == nil)\n"
 			    "assert(os.setlocale == nil)\n"
