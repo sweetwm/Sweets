@@ -223,6 +223,7 @@ test_ipc_server = executable(
     files(
         '../src/ipc/events/parse.c',
         '../src/ipc/transport/connection.c',
+        '../src/ipc/transport/security.c',
         '../src/ipc/transport/server.c',
         '../src/ipc/transport/socket_path.c',
         '../src/util/fd.c',
@@ -232,6 +233,23 @@ test_ipc_server = executable(
     dependencies: [wayland_server, wlroots],
 )
 test('ipc_server', test_ipc_server)
+
+test_ipc_security = executable(
+    'test_ipc_security',
+    files(
+        '../src/ipc/transport/security.c',
+        'ipc/security_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('ipc_security', test_ipc_security)
+
+test_session_launcher = find_program('packaging/session_test.sh')
+test(
+    'session_launcher',
+    test_session_launcher,
+    args: [meson.project_source_root() / 'packaging/sweets-session'],
+)
 
 test_ipc_json = executable(
     'test_ipc_json',

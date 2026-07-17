@@ -1,8 +1,11 @@
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
@@ -53,6 +56,20 @@ static int connect_client(const char *path) {
 	return fd;
 }
 
+static void compositor_init(
+	struct sweets_compositor *compositor, const char *socket) {
+	*compositor = (struct sweets_compositor){0};
+	compositor->wl_display = wl_display_create();
+	assert(compositor->wl_display != NULL);
+	compositor->event_loop =
+		wl_display_get_event_loop(compositor->wl_display);
+	compositor->socket = socket;
+}
+
+static void compositor_finish(struct sweets_compositor *compositor) {
+	wl_display_destroy(compositor->wl_display);
+}
+
 static void test_accept_cap_and_destroy(void) {
 	char runtime[] = "/tmp/sweets-ipc-test-XXXXXX";
 	assert(mkdtemp(runtime) != NULL);
@@ -60,12 +77,8 @@ static void test_accept_cap_and_destroy(void) {
 	char *old_socket = copy_env("SWEETS_SOCKET");
 	assert(setenv("XDG_RUNTIME_DIR", runtime, 1) == 0);
 
-	struct sweets_compositor compositor = {0};
-	compositor.wl_display = wl_display_create();
-	assert(compositor.wl_display != NULL);
-	compositor.event_loop =
-		wl_display_get_event_loop(compositor.wl_display);
-	compositor.socket = "h02-test";
+	struct sweets_compositor compositor;
+	compositor_init(&compositor, "m05-test");
 
 	struct sweets_ipc *ipc = sweets_ipc_create(&compositor);
 	assert(ipc != NULL);
@@ -73,6 +86,11 @@ static void test_accept_cap_and_destroy(void) {
 	ipc->connection_limit = 2;
 	char socket_path[sizeof(ipc->path)];
 	memcpy(socket_path, ipc->path, sizeof(socket_path));
+	struct stat socket_state;
+	assert(lstat(ipc->path, &socket_state) == 0);
+	assert(S_ISSOCK(socket_state.st_mode));
+	assert(socket_state.st_uid == geteuid());
+	assert((socket_state.st_mode & 0777) == 0600);
 
 	int clients[3];
 	for (size_t i = 0; i < 3; i++) {
@@ -96,8 +114,86 @@ static void test_accept_cap_and_destroy(void) {
 		close(clients[i]);
 	}
 	assert(access(socket_path, F_OK) < 0 && errno == ENOENT);
-	wl_display_destroy(compositor.wl_display);
+	compositor_finish(&compositor);
 
+	restore_env("SWEETS_SOCKET", old_socket);
+	restore_env("XDG_RUNTIME_DIR", old_runtime);
+	assert(rmdir(runtime) == 0);
+}
+
+static void test_insecure_runtime_disables_ipc(void) {
+	char runtime[] = "/tmp/sweets-ipc-insecure-XXXXXX";
+	assert(mkdtemp(runtime) != NULL);
+	assert(chmod(runtime, 0755) == 0);
+	char *old_runtime = copy_env("XDG_RUNTIME_DIR");
+	char *old_socket = copy_env("SWEETS_SOCKET");
+	assert(setenv("XDG_RUNTIME_DIR", runtime, 1) == 0);
+	assert(setenv("SWEETS_SOCKET", "/tmp/untrusted.sock", 1) == 0);
+
+	struct sweets_compositor compositor;
+	compositor_init(&compositor, "m05-insecure");
+	assert(sweets_ipc_create(&compositor) == NULL);
+	assert(getenv("SWEETS_SOCKET") == NULL);
+	compositor_finish(&compositor);
+
+	restore_env("SWEETS_SOCKET", old_socket);
+	restore_env("XDG_RUNTIME_DIR", old_runtime);
+	assert(chmod(runtime, 0700) == 0);
+	assert(rmdir(runtime) == 0);
+}
+
+static void test_existing_regular_path_is_preserved(void) {
+	char runtime[] = "/tmp/sweets-ipc-regular-XXXXXX";
+	assert(mkdtemp(runtime) != NULL);
+	char *old_runtime = copy_env("XDG_RUNTIME_DIR");
+	char *old_socket = copy_env("SWEETS_SOCKET");
+	assert(setenv("XDG_RUNTIME_DIR", runtime, 1) == 0);
+	char path[256];
+	int written = snprintf(
+		path, sizeof(path), "%s/sweets-m05-regular.sock", runtime);
+	assert(written > 0 && (size_t)written < sizeof(path));
+	int file = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+	assert(file >= 0);
+	close(file);
+
+	struct sweets_compositor compositor;
+	compositor_init(&compositor, "m05-regular");
+	assert(sweets_ipc_create(&compositor) == NULL);
+	struct stat state;
+	assert(lstat(path, &state) == 0 && S_ISREG(state.st_mode));
+	compositor_finish(&compositor);
+
+	assert(unlink(path) == 0);
+	restore_env("SWEETS_SOCKET", old_socket);
+	restore_env("XDG_RUNTIME_DIR", old_runtime);
+	assert(rmdir(runtime) == 0);
+}
+
+static void test_replaced_path_is_preserved_on_destroy(void) {
+	char runtime[] = "/tmp/sweets-ipc-replaced-XXXXXX";
+	assert(mkdtemp(runtime) != NULL);
+	char *old_runtime = copy_env("XDG_RUNTIME_DIR");
+	char *old_socket = copy_env("SWEETS_SOCKET");
+	assert(setenv("XDG_RUNTIME_DIR", runtime, 1) == 0);
+
+	struct sweets_compositor compositor;
+	compositor_init(&compositor, "m05-replaced");
+	struct sweets_ipc *ipc = sweets_ipc_create(&compositor);
+	assert(ipc != NULL);
+	char path[sizeof(ipc->path)];
+	memcpy(path, ipc->path, sizeof(path));
+	assert(unlink(path) == 0);
+	int file = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
+	assert(file >= 0);
+	close(file);
+
+	sweets_ipc_destroy(ipc);
+	struct stat state;
+	assert(lstat(path, &state) == 0 && S_ISREG(state.st_mode));
+	assert(getenv("SWEETS_SOCKET") == NULL);
+	compositor_finish(&compositor);
+
+	assert(unlink(path) == 0);
 	restore_env("SWEETS_SOCKET", old_socket);
 	restore_env("XDG_RUNTIME_DIR", old_runtime);
 	assert(rmdir(runtime) == 0);
@@ -105,5 +201,8 @@ static void test_accept_cap_and_destroy(void) {
 
 int main(void) {
 	test_accept_cap_and_destroy();
+	test_insecure_runtime_disables_ipc();
+	test_existing_regular_path_is_preserved();
+	test_replaced_path_is_preserved_on_destroy();
 	return 0;
 }

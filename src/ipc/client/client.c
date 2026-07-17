@@ -10,6 +10,7 @@
 
 #include "ipc/client/io.h"
 #include "ipc/transport/protocol.h"
+#include "ipc/transport/security.h"
 #include "ipc/transport/socket_path.h"
 
 #define SWEETS_CTL_BUF 4096
@@ -24,6 +25,10 @@ static bool resolve_path(char *buf, size_t len) {
 		}
 		snprintf(buf, len, "%s", env);
 		return true;
+	}
+	if (!sweets_ipc_runtime_dir_is_secure(
+		    getenv("XDG_RUNTIME_DIR"), geteuid())) {
+		return false;
 	}
 	return sweets_ipc_socket_path(buf, len, getenv("WAYLAND_DISPLAY"));
 }

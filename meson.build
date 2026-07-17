@@ -201,6 +201,7 @@ executable(
         'src/ipc/query/json_input.c',
         'src/ipc/query/query.c',
         'src/ipc/transport/connection.c',
+        'src/ipc/transport/security.c',
         'src/ipc/transport/server.c',
         'src/ipc/transport/socket_path.c',
         'src/layout/arrange/arrange.c',
@@ -321,6 +322,7 @@ executable(
     files(
         'src/ipc/client/client.c',
         'src/ipc/client/io.c',
+        'src/ipc/transport/security.c',
         'src/ipc/transport/socket_path.c',
     ),
     include_directories: sweets_src_inc,

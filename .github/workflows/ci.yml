@@ -67,7 +67,8 @@ jobs:
             scripts/sanitize \
             scripts/tidy \
             scripts/valgrind \
-            packaging/sweets-session
+            packaging/sweets-session \
+            tests/packaging/session_test.sh
 
   format:
     name: Format
