@@ -61,7 +61,7 @@ void sweets_session_spawn_autostart(
 		return;
 	}
 	if (!session_slice_available(compositor)) {
-		sweets_spawn_detached(cmd);
+		sweets_spawn_supervised(compositor->processes, cmd);
 		return;
 	}
 	char slice[128];
@@ -71,19 +71,30 @@ void sweets_session_spawn_autostart(
 	const char *argv[] = {"systemd-run", "--user", "--scope", "--quiet",
 		"--collect", slice_arg, "--property=TimeoutStopSec=5s",
 		"/bin/sh", "-c", cmd, NULL};
-	sweets_spawn_detached_argv(argv);
+	sweets_spawn_detached_argv(compositor->processes, argv);
 }
 
-void sweets_session_reset_autostart(struct sweets_compositor *compositor) {
+void sweets_session_reset_autostart(struct sweets_compositor *compositor,
+	sweets_process_exit_func on_complete, void *data) {
 	if (!session_slice_available(compositor)) {
+		if (on_complete != NULL) {
+			on_complete(data, 0);
+		}
 		return;
 	}
 	char slice[128];
 	session_slice_name(compositor, slice, sizeof(slice));
-	char cmd[256];
-	snprintf(cmd, sizeof(cmd),
-		"systemctl --user stop %s 2>/dev/null; :", slice);
-	sweets_spawn_sync(cmd);
+	const char *argv[] = {"systemctl", "--user", "stop", slice, NULL};
+	const struct sweets_spawn_options options = {
+		.stdin_fd = -1,
+		.on_exit = on_complete,
+		.data = data,
+	};
+	if (sweets_process_spawn_argv(compositor->processes, argv, &options) ==
+			NULL &&
+		on_complete != NULL) {
+		on_complete(data, -1);
+	}
 }
 
 void sweets_session_start(struct sweets_compositor *compositor) {
@@ -99,7 +110,7 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 			"env sync, session target start, and portal refresh "
 			"(WAYLAND_DISPLAY=%s)",
 			compositor->socket);
-		sweets_spawn_detached(
+		sweets_spawn_detached(compositor->processes,
 			"dbus-update-activation-environment "
 			"--systemd " SWEETS_SESSION_ENV_VARS
 			" && systemctl --user start "
@@ -114,7 +125,7 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 		const char *argv[] = {"dbus-update-activation-environment",
 			"WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP",
 			"XDG_SESSION_TYPE", NULL};
-		sweets_spawn_detached_argv(argv);
+		sweets_spawn_detached_argv(compositor->processes, argv);
 	} else {
 		wlr_log(WLR_INFO, "session integration: dbus activation "
 				  "updater unavailable; "
@@ -127,7 +138,7 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 			"portal refresh skipped without activation env sync");
 		const char *start_argv[] = {"systemctl", "--user", "start",
 			"--no-block", SWEETS_SESSION_TARGET, NULL};
-		sweets_spawn_detached_argv(start_argv);
+		sweets_spawn_detached_argv(compositor->processes, start_argv);
 	} else if (!plan.manage_target) {
 		wlr_log(WLR_INFO, "session integration: systemd user manager "
 				  "unavailable; "
@@ -150,10 +161,10 @@ void sweets_session_stop(struct sweets_compositor *compositor) {
 		session_slice_name(compositor, slice, sizeof(slice));
 		const char *argv[] = {"systemctl", "--user", "stop",
 			"--no-block", slice, SWEETS_SESSION_TARGET, NULL};
-		sweets_spawn_detached_argv(argv);
+		sweets_spawn_detached_argv(compositor->processes, argv);
 	} else {
 		const char *argv[] = {"systemctl", "--user", "stop",
 			"--no-block", SWEETS_SESSION_TARGET, NULL};
-		sweets_spawn_detached_argv(argv);
+		sweets_spawn_detached_argv(compositor->processes, argv);
 	}
 }

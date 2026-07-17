@@ -290,6 +290,21 @@ test_session_capabilities = executable(
 )
 test('session_capabilities', test_session_capabilities)
 
+test_process_supervisor = executable(
+    'test_process_supervisor',
+    files(
+        '../src/notify/message.c',
+        '../src/process/pipe_writer.c',
+        '../src/process/spawn.c',
+        '../src/process/supervisor.c',
+        '../src/process/supervisor_shutdown.c',
+        'process/supervisor_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wayland_server, wlroots],
+)
+test('process_supervisor', test_process_supervisor, timeout: 10)
+
 test_ipc_json = executable(
     'test_ipc_json',
     files(

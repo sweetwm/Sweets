@@ -49,6 +49,8 @@ sweets_system_config_path = sweets_system_config_path / 'sweets' / 'sweets.lua'
 sweets_system_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
     sweets_system_config_path,
 )
+sweets_nag_path = get_option('prefix') / get_option('bindir') / 'sweetnag'
+sweets_nag_path_define = '-DSWEETS_NAG_PATH="@0@"'.format(sweets_nag_path)
 sweets_test_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
     meson.current_source_dir() / 'config' / 'sweets.lua',
 )
@@ -245,6 +247,7 @@ sweets_executable = executable(
         'src/layout/visibility/occlusion.c',
         'src/main.c',
         'src/notify/config_error.c',
+        'src/notify/message.c',
 		'src/output/config_state.c',
 		'src/output/configure.c',
         'src/output/frame.c',
@@ -256,8 +259,11 @@ sweets_executable = executable(
 		'src/output/reconfigure.c',
         'src/output/tearing.c',
         'src/output/transaction.c',
+        'src/process/pipe_writer.c',
         'src/process/spawn.c',
         'src/process/startup.c',
+        'src/process/supervisor.c',
+        'src/process/supervisor_shutdown.c',
         'src/scene/background.c',
         'src/scene/border.c',
         'src/scene/color_management.c',
@@ -318,7 +324,7 @@ sweets_executable = executable(
     + xwayland_files,
     include_directories: sweets_src_inc,
     dependencies: sweets_deps,
-    c_args: [sweets_system_config_define],
+    c_args: [sweets_system_config_define, sweets_nag_path_define],
     # Export symbols so crash backtraces resolve to function names.
     export_dynamic: true,
     install: true,

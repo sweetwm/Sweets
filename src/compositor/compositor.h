@@ -16,6 +16,8 @@ struct sweets_config_watcher;
 struct sweets_idle;
 struct sweets_ipc;
 struct sweets_output;
+struct sweets_process_supervisor;
+struct sweets_config_error_nag;
 struct sweets_special_workspace;
 struct sweets_xwayland;
 struct sweets_session_lock;
@@ -174,7 +176,8 @@ struct sweets_compositor {
 	struct sweets_config *config;
 	struct sweets_config_watcher *config_watcher;
 	struct sweets_config_error config_error; // last load/reload failure
-	pid_t config_error_nag;			 // sweetnag bar pid, 0 if none
+	struct sweets_config_error_nag *config_error_nag;
+	struct sweets_process_supervisor *processes;
 	struct sweets_ipc *ipc;
 	struct sweets_idle *idle;
 	struct sweets_session_lock *session_lock;

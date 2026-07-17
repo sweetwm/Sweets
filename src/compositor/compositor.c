@@ -29,6 +29,7 @@
 #include "output/management.h"
 #include "output/output.h"
 #include "output/power.h"
+#include "process/supervisor.h"
 #include "session/idle.h"
 #include "session/lock.h"
 #include "session/session.h"
@@ -62,6 +63,12 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	}
 	compositor->event_loop =
 		wl_display_get_event_loop(compositor->wl_display);
+	compositor->processes =
+		sweets_process_supervisor_create(compositor->event_loop);
+	if (compositor->processes == NULL) {
+		wlr_log(WLR_ERROR, "failed to create child-process supervisor");
+		return false;
+	}
 	wl_list_init(&compositor->close_snapshots);
 	wl_list_init(&compositor->txn_views);
 	wl_list_init(&compositor->unmanaged_surfaces);
@@ -217,6 +224,7 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	// Output destroy fires during backend teardown below
 	compositor->shutting_down = true;
 
+	sweets_config_error_notify_finish(compositor);
 	sweets_session_stop(compositor);
 
 #ifdef SWEETS_HAS_XWAYLAND
@@ -274,10 +282,11 @@ void sweets_compositor_finish(struct sweets_compositor *compositor) {
 	if (compositor->renderer) {
 		wlr_renderer_destroy(compositor->renderer);
 	}
+	sweets_process_supervisor_destroy(compositor->processes);
+	compositor->processes = NULL;
 
 	wl_display_destroy(compositor->wl_display);
 
 	sweets_config_destroy(compositor->config);
 	sweets_config_error_clear(&compositor->config_error);
-	sweets_config_error_notify_finish(compositor);
 }
