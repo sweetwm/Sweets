@@ -258,6 +258,8 @@ sweets_executable = executable(
         'src/scene/text/text_buffer.c',
         'src/session/idle.c',
         'src/session/lock.c',
+        'src/session/lock_output.c',
+        'src/session/lock_surface.c',
         'src/session/session.c',
         'src/shell/foreign_toplevel.c',
         'src/shell/layer_shell.c',

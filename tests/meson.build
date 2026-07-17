@@ -480,6 +480,17 @@ test_output_transaction = executable(
 )
 test('output_transaction', test_output_transaction)
 
+test_session_lock_surface = executable(
+    'test_session_lock_surface',
+    files(
+        '../src/session/lock_surface.c',
+        'session/lock_surface_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+)
+test('session_lock_surface', test_session_lock_surface)
+
 if xwayland_files.length() > 0
     test_xwayland_view_construction = executable(
         'test_xwayland_view_construction',
