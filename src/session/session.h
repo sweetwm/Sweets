@@ -5,7 +5,7 @@
 
 struct sweets_compositor;
 
-// True when launched under the systemd user session (SWEETS_SESSION=1)
+// True when launched as a real login session through sweets-session
 bool sweets_session_managed(void);
 
 void sweets_session_start(struct sweets_compositor *compositor);

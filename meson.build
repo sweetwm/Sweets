@@ -267,6 +267,7 @@ sweets_executable = executable(
         'src/scene/tabbar.c',
         'src/scene/text/cairo_buffer.c',
         'src/scene/text/text_buffer.c',
+        'src/session/capabilities.c',
         'src/session/idle.c',
         'src/session/lock.c',
         'src/session/lock_output.c',

@@ -3,11 +3,11 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
 #include "process/spawn.h"
+#include "session/capabilities.h"
 
 #define SWEETS_SESSION_ENV_VARS                                                \
 	"WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE"
@@ -27,11 +27,16 @@ static bool session_is_real(struct sweets_compositor *compositor) {
 	return sweets_session_managed() && compositor->session != NULL;
 }
 
-// fall back to plain spawning elsewhere (Artix runit/OpenRC/
-// dinit, FreeBSD, ...)
+static struct sweets_session_plan session_plan_for(
+	struct sweets_compositor *compositor) {
+	struct sweets_session_capabilities capabilities;
+	sweets_session_capabilities_detect(&capabilities);
+	return sweets_session_plan_build(
+		session_is_real(compositor), &capabilities);
+}
+
 static bool session_slice_available(struct sweets_compositor *compositor) {
-	return session_is_real(compositor) &&
-	       access("/run/systemd/system/", F_OK) == 0;
+	return session_plan_for(compositor).use_scope;
 }
 
 static void session_slice_name(
@@ -85,33 +90,70 @@ void sweets_session_start(struct sweets_compositor *compositor) {
 	if (!session_is_real(compositor)) {
 		return;
 	}
+	struct sweets_session_plan plan = session_plan_for(compositor);
 
-	sweets_spawn_detached(
-		"command -v dbus-update-activation-environment >/dev/null "
-		"2>&1 && "
-		"dbus-update-activation-environment "
-		"--systemd " SWEETS_SESSION_ENV_VARS
-		"; command -v systemctl >/dev/null 2>&1 && "
-		"systemctl --user start --no-block " SWEETS_SESSION_TARGET
-		" && systemctl --user try-restart "
-		"--no-block " SWEETS_SESSION_PORTAL_UNITS);
-	wlr_log(WLR_INFO,
-		"session integration: synced activation env, started "
-		"sweets-session.target, refreshed portals "
-		"(WAYLAND_DISPLAY=%s)",
-		compositor->socket);
+	if (plan.sync_systemd) {
+		wlr_log(WLR_INFO,
+			"session integration: requesting D-Bus/systemd "
+			"activation "
+			"env sync, session target start, and portal refresh "
+			"(WAYLAND_DISPLAY=%s)",
+			compositor->socket);
+		sweets_spawn_detached(
+			"dbus-update-activation-environment "
+			"--systemd " SWEETS_SESSION_ENV_VARS
+			" && systemctl --user start "
+			"--no-block " SWEETS_SESSION_TARGET
+			" && systemctl --user try-restart "
+			"--no-block " SWEETS_SESSION_PORTAL_UNITS);
+	} else if (plan.sync_activation) {
+		wlr_log(WLR_INFO,
+			"session integration: requesting D-Bus activation env "
+			"sync (WAYLAND_DISPLAY=%s)",
+			compositor->socket);
+		const char *argv[] = {"dbus-update-activation-environment",
+			"WAYLAND_DISPLAY", "XDG_CURRENT_DESKTOP",
+			"XDG_SESSION_TYPE", NULL};
+		sweets_spawn_detached_argv(argv);
+	} else {
+		wlr_log(WLR_INFO, "session integration: dbus activation "
+				  "updater unavailable; "
+				  "environment sync skipped");
+	}
+
+	if (plan.manage_target && !plan.sync_systemd) {
+		wlr_log(WLR_INFO,
+			"session integration: requesting session target start; "
+			"portal refresh skipped without activation env sync");
+		const char *start_argv[] = {"systemctl", "--user", "start",
+			"--no-block", SWEETS_SESSION_TARGET, NULL};
+		sweets_spawn_detached_argv(start_argv);
+	} else if (!plan.manage_target) {
+		wlr_log(WLR_INFO, "session integration: systemd user manager "
+				  "unavailable; "
+				  "session target and portal refresh skipped");
+	}
+	if (!plan.use_scope) {
+		wlr_log(WLR_INFO,
+			"session integration: systemd scopes unavailable; "
+			"exec_once uses direct spawning");
+	}
 }
 
 void sweets_session_stop(struct sweets_compositor *compositor) {
-	if (!session_is_real(compositor)) {
+	struct sweets_session_plan plan = session_plan_for(compositor);
+	if (!plan.manage_target) {
 		return;
 	}
-	char slice[128];
-	session_slice_name(compositor, slice, sizeof(slice));
-	char cmd[512];
-	snprintf(cmd, sizeof(cmd),
-		"command -v systemctl >/dev/null 2>&1 && "
-		"systemctl --user stop --no-block %s " SWEETS_SESSION_TARGET,
-		slice);
-	sweets_spawn_detached(cmd);
+	if (plan.use_scope) {
+		char slice[128];
+		session_slice_name(compositor, slice, sizeof(slice));
+		const char *argv[] = {"systemctl", "--user", "stop",
+			"--no-block", slice, SWEETS_SESSION_TARGET, NULL};
+		sweets_spawn_detached_argv(argv);
+	} else {
+		const char *argv[] = {"systemctl", "--user", "stop",
+			"--no-block", SWEETS_SESSION_TARGET, NULL};
+		sweets_spawn_detached_argv(argv);
+	}
 }

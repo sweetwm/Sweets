@@ -280,6 +280,16 @@ test(
     args: [meson.project_source_root() / 'packaging/sweets-session'],
 )
 
+test_session_capabilities = executable(
+    'test_session_capabilities',
+    files(
+        '../src/session/capabilities.c',
+        'session/capabilities_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('session_capabilities', test_session_capabilities)
+
 test_ipc_json = executable(
     'test_ipc_json',
     files(
