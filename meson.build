@@ -112,7 +112,7 @@ endif
 
 sweets_src_inc = include_directories('src')
 
-executable(
+sweets_executable = executable(
     'sweets',
     files(
         'src/action/action.c',
@@ -234,12 +234,15 @@ executable(
         'src/layout/visibility/occlusion.c',
         'src/main.c',
         'src/notify/config_error.c',
+        'src/output/configure.c',
         'src/output/frame.c',
         'src/output/gamma.c',
+        'src/output/lifecycle.c',
         'src/output/management.c',
         'src/output/output.c',
         'src/output/power.c',
         'src/output/tearing.c',
+        'src/output/transaction.c',
         'src/process/spawn.c',
         'src/process/startup.c',
         'src/scene/background.c',

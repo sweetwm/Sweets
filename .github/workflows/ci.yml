@@ -68,6 +68,7 @@ jobs:
             scripts/tidy \
             scripts/valgrind \
             packaging/sweets-session \
+            tests/output/headless_lifecycle_test.sh \
             tests/packaging/session_test.sh
 
   format:

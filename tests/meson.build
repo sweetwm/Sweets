@@ -454,3 +454,21 @@ test_output_mask = executable(
     dependencies: [wlroots, wayland_server],
 )
 test('animation_output_mask', test_output_mask)
+
+test_output_transaction = executable(
+    'test_output_transaction',
+    files(
+        '../src/output/transaction.c',
+        'output/transaction_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('output_transaction', test_output_transaction)
+
+test_output_headless = find_program('output/headless_lifecycle_test.sh')
+test(
+    'output_headless_lifecycle',
+    test_output_headless,
+    args: [sweets_executable, meson.project_source_root() / 'config/sweets.lua'],
+    timeout: 30,
+)
