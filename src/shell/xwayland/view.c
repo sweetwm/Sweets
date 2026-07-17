@@ -80,7 +80,12 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	}
 	view->scene_tree->node.data = view;
 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
-	sweets_border_create(view);
+	if (!sweets_border_create(view)) {
+		wlr_log(WLR_ERROR, "failed to create xwayland view borders");
+		wlr_scene_node_destroy(&view->scene_tree->node);
+		free(xwl);
+		return;
+	}
 
 	xwl->associate.notify = sweets_xwayland_view_handle_associate;
 	wl_signal_add(&xsurface->events.associate, &xwl->associate);

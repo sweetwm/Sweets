@@ -53,8 +53,9 @@ void sweets_view_remove_saved_buffer(struct sweets_view *view) {
 	unexpected_callback();
 }
 
-void sweets_border_create(struct sweets_view *view) {
+bool sweets_border_create(struct sweets_view *view) {
 	unexpected_callback();
+	return false;
 }
 
 void sweets_xwayland_view_associate(struct sweets_xwayland_view *xwl) {

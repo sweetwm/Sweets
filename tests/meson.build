@@ -491,6 +491,69 @@ test_session_lock_surface = executable(
 )
 test('session_lock_surface', test_session_lock_surface)
 
+test_scene_stack = executable(
+    'test_scene_stack',
+    files(
+        '../src/compositor/scene_stack.c',
+        'compositor/scene_stack_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+    c_args: [
+        '-Dwlr_scene_tree_create=sweets_test_scene_tree_create',
+        '-Dwlr_scene_node_set_enabled=sweets_test_scene_node_set_enabled',
+    ],
+)
+test('scene_stack_construction', test_scene_stack)
+
+test_border_construction = executable(
+    'test_border_construction',
+    files(
+        '../src/scene/border.c',
+        'scene/border_construction_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+    c_args: [
+        '-Dwlr_scene_rect_create=sweets_test_scene_rect_create',
+        '-Dwlr_scene_node_destroy=sweets_test_scene_node_destroy',
+    ],
+)
+test('border_construction', test_border_construction)
+
+test_drag_construction = executable(
+    'test_drag_construction',
+    files(
+        '../src/input/seat/drag.c',
+        'input/drag_construction_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server, cc.find_library('m')],
+    c_args: [
+        '-Dwlr_scene_tree_create=sweets_test_scene_tree_create',
+        '-Dwlr_scene_node_set_enabled=sweets_test_scene_node_set_enabled',
+        '-Dwlr_scene_node_destroy=sweets_test_scene_node_destroy',
+    ],
+)
+test('drag_construction', test_drag_construction)
+
+test_xdg_view_construction = executable(
+    'test_xdg_view_construction',
+    files(
+        '../src/shell/xdg/construction.c',
+        'shell/xdg_view_construction_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+    c_args: [
+        '-Dwlr_scene_tree_create=sweets_test_scene_tree_create',
+        '-Dwlr_scene_xdg_surface_create=sweets_test_scene_xdg_surface_create',
+        '-Dwlr_scene_node_set_enabled=sweets_test_scene_node_set_enabled',
+        '-Dwlr_scene_node_destroy=sweets_test_scene_node_destroy',
+    ],
+)
+test('xdg_view_construction', test_xdg_view_construction)
+
 if xwayland_files.length() > 0
     test_xwayland_view_construction = executable(
         'test_xwayland_view_construction',

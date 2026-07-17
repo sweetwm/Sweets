@@ -252,7 +252,19 @@ struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor) {
 	wl_signal_add(&seat->wlr_seat->events.request_set_primary_selection,
 		&seat->request_set_primary_selection);
 
-	sweets_drag_init(seat);
+	if (!sweets_drag_init(seat)) {
+		wl_list_remove(&seat->request_set_primary_selection.link);
+		wl_list_remove(&seat->request_set_selection.link);
+		wl_list_remove(&seat->request_set_shape.link);
+		wl_list_remove(&seat->request_set_cursor.link);
+		wl_list_remove(&seat->new_input.link);
+		sweets_gestures_finish(seat);
+		sweets_cursor_finish(seat);
+		sweets_keybindings_finish(seat);
+		wlr_seat_destroy(seat->wlr_seat);
+		free(seat);
+		return NULL;
+	}
 
 	sweets_seat_update_capabilities(seat);
 	return seat;

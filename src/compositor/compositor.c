@@ -5,24 +5,13 @@
 #include <wlr/backend.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
-#include <wlr/types/wlr_alpha_modifier_v1.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_content_type_v1.h>
-#include <wlr/types/wlr_data_device.h>
-#include <wlr/types/wlr_fractional_scale_v1.h>
-#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
-#include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_single_pixel_buffer_v1.h>
-#include <wlr/types/wlr_subcompositor.h>
-#include <wlr/types/wlr_tablet_v2.h>
-#include <wlr/types/wlr_viewporter.h>
-#include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 
 #include "capture/screencapture.h"
 #include "capture/toplevel_capture.h"
+#include "compositor/globals.h"
+#include "compositor/scene_setup.h"
 #include "compositor/security_context.h"
 #include "config/config.h"
 #include "config/reload.h"
@@ -30,7 +19,6 @@
 #include "input/input.h"
 #include "input/protocols/ime.h"
 #include "input/protocols/pointer_constraints.h"
-#include "input/protocols/selection.h"
 #include "input/protocols/shortcuts_inhibit.h"
 #include "input/protocols/virtual_keyboard.h"
 #include "input/protocols/virtual_pointer.h"
@@ -40,10 +28,6 @@
 #include "output/management.h"
 #include "output/output.h"
 #include "output/power.h"
-#include "output/tearing.h"
-#include "process/startup.h"
-#include "scene/background.h"
-#include "scene/color_management.h"
 #include "session/idle.h"
 #include "session/lock.h"
 #include "session/session.h"
@@ -61,9 +45,6 @@
 #endif
 #include "workspace/ext_workspace.h"
 #include "workspace/special.h"
-
-// wl_compositor global version advertised to clients
-#define SWEETS_WLR_COMPOSITOR_VERSION 6
 
 static int handle_terminate(int signal, void *data) {
 	struct wl_display *wl_display = data;
@@ -132,122 +113,10 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		return false;
 	}
 
-	// Core globals
-	compositor->wlr_compositor =
-		wlr_compositor_create(compositor->wl_display,
-			SWEETS_WLR_COMPOSITOR_VERSION, compositor->renderer);
-	compositor->subcompositor =
-		wlr_subcompositor_create(compositor->wl_display);
-	compositor->data_device_manager =
-		wlr_data_device_manager_create(compositor->wl_display);
-	if (compositor->data_device_manager == NULL) {
-		wlr_log(WLR_ERROR, "failed to create data-device manager");
+	if (!sweets_compositor_globals_init(compositor) ||
+		!sweets_compositor_scene_init(compositor)) {
 		return false;
 	}
-	if (!sweets_selection_init(compositor)) {
-		return false;
-	}
-	compositor->tablet_manager =
-		wlr_tablet_v2_create(compositor->wl_display);
-	if (compositor->tablet_manager == NULL) {
-		wlr_log(WLR_ERROR, "failed to create tablet-v2 manager");
-		return false;
-	}
-
-	wlr_viewporter_create(compositor->wl_display);
-	wlr_fractional_scale_manager_v1_create(compositor->wl_display, 1);
-	if (wlr_single_pixel_buffer_manager_v1_create(compositor->wl_display) ==
-		NULL) {
-		wlr_log(WLR_ERROR,
-			"failed to create single-pixel-buffer manager");
-		return false;
-	}
-	// alpha-modifier: scene graph applies per-surface opacity automatically
-	if (wlr_alpha_modifier_v1_create(compositor->wl_display) == NULL) {
-		wlr_log(WLR_ERROR, "failed to create alpha-modifier manager");
-		return false;
-	}
-	// presentation-time: scene graph sends feedback automatically
-	if (!wlr_presentation_create(
-		    compositor->wl_display, compositor->backend, 2)) {
-		wlr_log(WLR_ERROR,
-			"failed to create presentation-time manager");
-		return false;
-	}
-	if (!sweets_tearing_init(compositor)) {
-		return false;
-	}
-	compositor->content_type_manager =
-		wlr_content_type_manager_v1_create(compositor->wl_display, 1);
-	if (compositor->content_type_manager == NULL) {
-		wlr_log(WLR_ERROR, "failed to create content-type manager");
-		return false;
-	}
-
-	int drm_fd = wlr_renderer_get_drm_fd(compositor->renderer);
-	if (compositor->config->explicit_sync && drm_fd >= 0 &&
-		compositor->renderer->features.timeline &&
-		compositor->backend->features.timeline) {
-		if (wlr_linux_drm_syncobj_manager_v1_create(
-			    compositor->wl_display, 1, drm_fd) == NULL) {
-			wlr_log(WLR_ERROR,
-				"failed to create linux-drm-syncobj manager");
-		}
-	} else if (!compositor->config->explicit_sync) {
-		wlr_log(WLR_INFO, "explicit sync disabled by config");
-	}
-
-	compositor->output_layout =
-		wlr_output_layout_create(compositor->wl_display);
-	// xdg-output: lets bars enumerate output geometry
-	wlr_xdg_output_manager_v1_create(
-		compositor->wl_display, compositor->output_layout);
-	if (!sweets_output_management_init(compositor)) {
-		return false;
-	}
-
-	compositor->scene = wlr_scene_create();
-	compositor->scene_layout = wlr_scene_attach_output_layout(
-		compositor->scene, compositor->output_layout);
-	if (!sweets_output_gamma_init(compositor)) {
-		return false;
-	}
-	// color-management-v1: scene handles conversion + surface feedback
-	if (!sweets_color_management_init(compositor)) {
-		return false;
-	}
-
-	// Solid background fill sits below the layer trees
-	if (!sweets_background_create(compositor)) {
-		wlr_log(WLR_ERROR, "failed to create background");
-		return false;
-	}
-
-	compositor->layer_trees[0] =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->layer_trees[1] =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->normal_tree =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->float_tree =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->layer_trees[2] =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	if (!sweets_special_workspace_init(compositor)) {
-		return false;
-	}
-	compositor->layer_trees[3] =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	// above every layer so a bottom/background panel's menu is not occluded
-	compositor->layer_popup_tree =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->fullscreen_tree =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->unmanaged_tree =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	compositor->session_lock_tree =
-		wlr_scene_tree_create(&compositor->scene->tree);
-	wlr_scene_node_set_enabled(&compositor->session_lock_tree->node, false);
 
 	compositor->seat = sweets_seat_create(compositor);
 	if (compositor->seat == NULL) {
@@ -322,43 +191,21 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	compositor->sigint_source =
 		wl_event_loop_add_signal(compositor->event_loop, SIGINT,
 			handle_terminate, compositor->wl_display);
+	if (compositor->sigint_source == NULL) {
+		wlr_log(WLR_ERROR, "failed to register SIGINT handler");
+		return false;
+	}
 	compositor->sigterm_source =
 		wl_event_loop_add_signal(compositor->event_loop, SIGTERM,
 			handle_terminate, compositor->wl_display);
+	if (compositor->sigterm_source == NULL) {
+		wlr_log(WLR_ERROR, "failed to register SIGTERM handler");
+		return false;
+	}
 
 	wlr_log(WLR_INFO, "compositor initialized in %.1f ms",
 		sweets_timer_elapsed_ms(&compositor->start_time));
 	return true;
-}
-
-bool sweets_compositor_start(struct sweets_compositor *compositor) {
-	compositor->socket = wl_display_add_socket_auto(compositor->wl_display);
-	if (!compositor->socket) {
-		wlr_log(WLR_ERROR, "failed to open wayland socket");
-		return false;
-	}
-
-	if (!wlr_backend_start(compositor->backend)) {
-		wlr_log(WLR_ERROR, "failed to start backend");
-		return false;
-	}
-
-	setenv("WAYLAND_DISPLAY", compositor->socket, true);
-	wlr_log(WLR_INFO, "ready on WAYLAND_DISPLAY=%s in %.1f ms",
-		compositor->socket,
-		sweets_timer_elapsed_ms(&compositor->start_time));
-
-	sweets_session_start(compositor);
-
-	compositor->ipc = sweets_ipc_create(compositor);
-	sweets_startup_run(compositor);
-	// Socket and WAYLAND_DISPLAY are up: surface any startup config error
-	sweets_config_error_notify(compositor);
-	return true;
-}
-
-void sweets_compositor_run(struct sweets_compositor *compositor) {
-	wl_display_run(compositor->wl_display);
 }
 
 void sweets_compositor_finish(struct sweets_compositor *compositor) {

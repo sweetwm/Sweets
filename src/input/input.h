@@ -80,7 +80,7 @@ struct sweets_seat {
 	struct wl_listener request_set_primary_selection;
 };
 
-void sweets_drag_init(struct sweets_seat *seat);
+bool sweets_drag_init(struct sweets_seat *seat);
 void sweets_drag_finish(struct sweets_seat *seat);
 void sweets_drag_icons_move(struct sweets_seat *seat, double x, double y);
 
