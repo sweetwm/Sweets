@@ -142,6 +142,17 @@ test_config_sandbox = executable(
 )
 test('config_sandbox', test_config_sandbox)
 
+test_monitor_compare = executable(
+    'test_monitor_compare',
+    files(
+        '../src/config/model/monitor_compare.c',
+        'config/monitor_compare_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, xkbcommon],
+)
+test('monitor_compare', test_monitor_compare)
+
 test_config_include_ownership = executable(
     'test_config_include_ownership',
     files(

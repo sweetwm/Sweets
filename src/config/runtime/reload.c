@@ -6,6 +6,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "config/environment.h"
+#include "config/monitor_compare.h"
 #include "input/input.h"
 #include "input/keyboard/keybindings.h"
 #include "notify/config_error.h"
@@ -21,6 +22,8 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_config_watch_note_reload(compositor);
 		return false;
 	}
+	bool monitor_rules_changed =
+		!sweets_monitor_rules_equal(compositor->config, fresh);
 	struct sweets_env_transaction env_transaction = {0};
 	if (!sweets_env_transaction_start(
 		    &env_transaction, compositor->config, fresh)) {
@@ -33,7 +36,8 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_config_watch_note_reload(compositor);
 		return false;
 	}
-	if (!sweets_output_config_test_and_commit(compositor, fresh)) {
+	if (monitor_rules_changed &&
+		!sweets_output_config_test_and_commit(compositor, fresh)) {
 		wlr_log(WLR_ERROR,
 			"config output apply failed; keeping current config");
 		if (!sweets_env_transaction_rollback(&env_transaction)) {
@@ -54,7 +58,9 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 	sweets_env_transaction_finish(&env_transaction);
 	sweets_config_destroy(old);
 	sweets_keybindings_reset(compositor);
-	sweets_output_config_publish(compositor);
+	if (monitor_rules_changed) {
+		sweets_output_config_publish(compositor);
+	}
 	sweets_workspace_apply_config(compositor);
 	sweets_keyboard_apply_config(compositor);
 	sweets_cursor_apply_config(compositor);

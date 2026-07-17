@@ -150,6 +150,15 @@ capture_environment() {
 	return 1
 }
 
+# An unchanged unsupported startup fallback must not poison a watched save
+reloads=$(grep -c 'config reloaded' "$log_file" || true)
+candidate=$config_dir/sweets.lua.next
+cp "$config_dir/sweets.lua" "$candidate"
+printf '\n-- unchanged monitor reload regression\n' >>"$candidate"
+mv "$candidate" "$config_dir/sweets.lua"
+wait_for_log_count 'config reloaded' $((reloads + 1))
+ctl config-error | grep -q '^error false$'
+
 ctl output all power off >/dev/null
 if response=$(ctl output all power on 2>&1); then
 	printf 'output all unexpectedly accepted every output\n' >&2
@@ -186,7 +195,6 @@ ctl output HEADLESS-2 | grep -q '^scale 1.50$'
 
 # A later output rejection must roll back staged environment changes
 failures=$(grep -c 'config output apply failed' "$log_file" || true)
-candidate=$config_dir/sweets.lua.next
 sed -e 's/SWEETS_TEST_ENV_VALUE", "startup/SWEETS_TEST_ENV_VALUE", "candidate/' \
 	-e '/SWEETS_TEST_ENV_REMOVED/d' "$config_dir/sweets.lua" >"$candidate"
 mv "$candidate" "$config_dir/sweets.lua"

@@ -151,6 +151,7 @@ sweets_executable = executable(
         'src/config/model/defaults.c',
         'src/config/model/destroy.c',
         'src/config/model/error.c',
+        'src/config/model/monitor_compare.c',
         'src/config/model/monitor_transaction.c',
         'src/config/model/sources.c',
         'src/config/model/store.c',
