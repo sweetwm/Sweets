@@ -10,6 +10,7 @@ project(
     ],
 )
 
+fs = import('fs')
 cc = meson.get_compiler('c')
 
 add_project_arguments(
@@ -52,9 +53,6 @@ sweets_system_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
 )
 sweets_nag_path = get_option('prefix') / get_option('bindir') / 'sweetnag'
 sweets_nag_path_define = '-DSWEETS_NAG_PATH="@0@"'.format(sweets_nag_path)
-sweets_test_config_define = '-DSWEETS_SYSTEM_CONFIG_PATH="@0@"'.format(
-    meson.current_source_dir() / 'config' / 'sweets.lua',
-)
 
 # Generate server headers for protocols wlroots implements but doesn't install
 wayland_scanner = find_program('wayland-scanner')
@@ -411,20 +409,6 @@ executable(
     install: true,
 )
 
-session_lock_client_protocol = []
-session_lock_dir = wl_protocol_dir / 'staging' / 'ext-session-lock'
-session_lock_xml = session_lock_dir / 'ext-session-lock-v1.xml'
-session_lock_client_protocol += custom_target(
-    'ext_session_lock_v1_client_h',
-    input: session_lock_xml,
-    output: 'ext-session-lock-v1-client-protocol.h',
-    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
-)
-session_lock_client_protocol += custom_target(
-    'ext_session_lock_v1_private_c',
-    input: session_lock_xml,
-    output: 'ext-session-lock-v1-protocol.c',
-    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
-)
-
-subdir('tests')
+if fs.is_dir(meson.project_source_root() / 'tests')
+    subdir('tests')
+endif

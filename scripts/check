@@ -13,8 +13,8 @@ fi
 
 ninja -C build
 
-if meson test -C build --list >/dev/null 2>&1; then
+if [ -d tests ]; then
 	meson test -C build --print-errorlogs
 else
-	printf 'No tests defined yet; skipping.\n'
+	printf 'Local test suite not found; skipping tests.\n'
 fi

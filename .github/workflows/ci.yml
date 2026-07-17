@@ -67,11 +67,7 @@ jobs:
             scripts/sanitize \
             scripts/tidy \
             scripts/valgrind \
-            tests/diagnostics/crash_test.sh \
-            tests/integration/compositor_lifecycle_test.sh \
-            packaging/sweets-session \
-            tests/output/headless_lifecycle_test.sh \
-            tests/packaging/session_test.sh
+            packaging/sweets-session
 
   format:
     name: Format
@@ -92,10 +88,10 @@ jobs:
       - run: ./scripts/format check
 
   check:
-    name: Check
+    name: Build Check
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Build+test under both compilers
+    # Build under both compilers
     strategy:
       fail-fast: false
       matrix:
@@ -157,7 +153,7 @@ jobs:
       - run: ./scripts/tidy
 
   sanitizers:
-    name: Sanitizers
+    name: Sanitizer Smoke
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -186,7 +182,7 @@ jobs:
       - run: ./scripts/sanitize
 
   valgrind:
-    name: Valgrind Lifecycle
+    name: Valgrind Smoke
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:

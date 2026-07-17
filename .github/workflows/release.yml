@@ -58,9 +58,6 @@ jobs:
       - name: Build
         run: ninja -C build-release
 
-      - name: Test
-        run: meson test -C build-release --print-errorlogs
-
       - name: Stage install tree
         shell: bash
         run: |

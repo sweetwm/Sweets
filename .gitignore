@@ -5,6 +5,9 @@ build-asan
 build-release
 build-valgrind
 
+# Private local test suite
+/tests
+
 /subprojects/*/
 !/subprojects/*.wrap
 
