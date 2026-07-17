@@ -16,6 +16,7 @@ state_dir=$test_root/state
 log_file=$test_root/sweets.log
 process_log=$test_root/process.log
 valgrind_log=$test_root/valgrind.log
+env_log=$test_root/environment.log
 pid=
 
 dump_logs() {
@@ -45,7 +46,10 @@ trap cleanup EXIT INT TERM
 mkdir -m 0700 "$runtime_dir"
 mkdir -p "$config_dir" "$state_dir"
 cp "$config_source" "$config_dir/sweets.lua"
-printf '\nsweets.monitor("HEADLESS-1", { adaptive_sync = true })\n' \
+printf '\n%s\n%s\n%s\n' \
+	'sweets.env("SWEETS_TEST_ENV_VALUE", "startup")' \
+	'sweets.env("SWEETS_TEST_ENV_REMOVED", "startup")' \
+	'sweets.monitor("HEADLESS-1", { adaptive_sync = true })' \
 	>>"$config_dir/sweets.lua"
 
 if [ "${SWEETS_TEST_VALGRIND:-0}" = 1 ]; then
@@ -115,6 +119,37 @@ ctl() {
 	SWEETS_SOCKET=$socket XDG_RUNTIME_DIR=$runtime_dir "$sweetctl" "$@"
 }
 
+wait_for_log_count() {
+	pattern=$1
+	minimum=$2
+	attempt=0
+	while [ "$attempt" -lt 300 ]; do
+		count=$(grep -c "$pattern" "$log_file" || true)
+		if [ "$count" -ge "$minimum" ]; then
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		sleep 0.02
+	done
+	printf 'timed out waiting for log pattern: %s\n' "$pattern" >&2
+	return 1
+}
+
+capture_environment() {
+	rm -f -- "$env_log"
+	ctl action spawn "env > '$env_log'" >/dev/null
+	attempt=0
+	while [ "$attempt" -lt 300 ]; do
+		if [ -s "$env_log" ]; then
+			return 0
+		fi
+		attempt=$((attempt + 1))
+		sleep 0.02
+	done
+	printf 'timed out waiting for spawned environment capture\n' >&2
+	return 1
+}
+
 ctl output all power off >/dev/null
 if response=$(ctl output all power on 2>&1); then
 	printf 'output all unexpectedly accepted every output\n' >&2
@@ -148,6 +183,30 @@ ctl config-error | grep -q \
 	'^message output configuration rejected; kept current config$'
 ctl output HEADLESS-1 | grep -q '^enabled true$'
 ctl output HEADLESS-2 | grep -q '^scale 1.50$'
+
+# A later output rejection must roll back staged environment changes
+failures=$(grep -c 'config output apply failed' "$log_file" || true)
+candidate=$config_dir/sweets.lua.next
+sed -e 's/SWEETS_TEST_ENV_VALUE", "startup/SWEETS_TEST_ENV_VALUE", "candidate/' \
+	-e '/SWEETS_TEST_ENV_REMOVED/d' "$config_dir/sweets.lua" >"$candidate"
+mv "$candidate" "$config_dir/sweets.lua"
+wait_for_log_count 'config output apply failed' $((failures + 1))
+capture_environment
+grep -q '^SWEETS_TEST_ENV_VALUE=startup$' "$env_log"
+grep -q '^SWEETS_TEST_ENV_REMOVED=startup$' "$env_log"
+
+# Once the full reload succeeds, changed values commit and removed keys unset
+reloads=$(grep -c 'config reloaded' "$log_file" || true)
+sed 's/HEADLESS-1", { adaptive_sync = true/HEADLESS-1", { adaptive_sync = false/' \
+	"$config_dir/sweets.lua" >"$candidate"
+mv "$candidate" "$config_dir/sweets.lua"
+wait_for_log_count 'config reloaded' $((reloads + 1))
+capture_environment
+grep -q '^SWEETS_TEST_ENV_VALUE=candidate$' "$env_log"
+if grep -q '^SWEETS_TEST_ENV_REMOVED=' "$env_log"; then
+	printf 'removed config environment key remained exported\n' >&2
+	exit 1
+fi
 
 kill -TERM "$pid"
 if ! wait "$pid"; then

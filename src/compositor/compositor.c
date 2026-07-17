@@ -14,6 +14,7 @@
 #include "compositor/scene_setup.h"
 #include "compositor/security_context.h"
 #include "config/config.h"
+#include "config/environment.h"
 #include "config/reload.h"
 #include "diagnostics/timing.h"
 #include "input/input.h"
@@ -78,7 +79,7 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_log(WLR_ERROR, "failed to build config");
 		return false;
 	}
-	if (!sweets_config_apply_env(compositor->config)) {
+	if (!sweets_env_apply_initial(compositor->config)) {
 		return false;
 	}
 	if (!sweets_config_watch_start(compositor)) {

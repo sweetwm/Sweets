@@ -433,8 +433,6 @@ bool sweets_config_add_env(struct sweets_config *config, struct sweets_env env);
 const struct sweets_env *sweets_config_find_env(
 	const struct sweets_config *config, const char *name);
 
-bool sweets_config_apply_env(const struct sweets_config *config);
-
 bool sweets_config_add_startup_command(
 	struct sweets_config *config, struct sweets_startup_command command);
 

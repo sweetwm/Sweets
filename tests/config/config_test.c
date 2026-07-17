@@ -9,6 +9,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 #include "config/config.h"
+#include "config/environment.h"
 #include "config/monitor_transaction.h"
 
 static struct sweets_config *load_source(const char *source) {
@@ -408,12 +409,68 @@ static void test_env_config(void) {
 	assert(strcmp(moz->value, "1") == 0);
 	assert(sweets_config_find_env(config, "GDK_BACKEND") == NULL);
 
-	assert(setenv("GTK_IM_MODULE", "original", 1) == 0);
-	assert(sweets_config_apply_env(config));
-	assert(strcmp(getenv("GTK_IM_MODULE"), "fcitx") == 0);
-	assert(strcmp(getenv("MOZ_ENABLE_WAYLAND"), "1") == 0);
-	unsetenv("GTK_IM_MODULE");
-	unsetenv("MOZ_ENABLE_WAYLAND");
+	sweets_config_destroy(config);
+}
+
+static void test_env_transaction(void) {
+	const char *keep = "SWEETS_TEST_ENV_KEEP";
+	const char *remove = "SWEETS_TEST_ENV_REMOVE";
+	const char *empty = "SWEETS_TEST_ENV_EMPTY";
+	struct sweets_config *current = load_source(
+		"sweets.env('SWEETS_TEST_ENV_KEEP', 'configured-before')\n"
+		"sweets.env('SWEETS_TEST_ENV_REMOVE', 'configured-before')\n");
+	struct sweets_config *next =
+		load_source("sweets.env('SWEETS_TEST_ENV_KEEP', 'after')\n"
+			    "sweets.env('SWEETS_TEST_ENV_EMPTY', '')\n");
+	assert(current != NULL);
+	assert(next != NULL);
+	assert(setenv(keep, "process-before", 1) == 0);
+	assert(setenv(remove, "remove-before", 1) == 0);
+	assert(unsetenv(empty) == 0);
+
+	struct sweets_env_transaction transaction = {0};
+	assert(sweets_env_transaction_start(&transaction, current, next));
+	assert(strcmp(getenv(keep), "after") == 0);
+	assert(getenv(remove) == NULL);
+	assert(getenv(empty) != NULL && strcmp(getenv(empty), "") == 0);
+	assert(sweets_env_transaction_rollback(&transaction));
+	assert(strcmp(getenv(keep), "process-before") == 0);
+	assert(strcmp(getenv(remove), "remove-before") == 0);
+	assert(getenv(empty) == NULL);
+	sweets_env_transaction_finish(&transaction);
+
+	assert(sweets_env_transaction_start(&transaction, current, next));
+	sweets_env_transaction_commit(&transaction);
+	sweets_env_transaction_finish(&transaction);
+	assert(strcmp(getenv(keep), "after") == 0);
+	assert(getenv(remove) == NULL);
+	assert(getenv(empty) != NULL && strcmp(getenv(empty), "") == 0);
+
+	assert(unsetenv(keep) == 0);
+	assert(unsetenv(remove) == 0);
+	assert(unsetenv(empty) == 0);
+	sweets_config_destroy(next);
+	sweets_config_destroy(current);
+}
+
+static void test_env_apply_failure_rolls_back(void) {
+	const char *name = "SWEETS_TEST_ENV_ROLLBACK";
+	struct sweets_config *config = load_source(
+		"sweets.env('SWEETS_TEST_ENV_ROLLBACK', 'after')\n");
+	assert(config != NULL);
+	struct sweets_env invalid = {
+		.name = strdup("SWEETS_TEST_INVALID=NAME"),
+		.value = strdup("value"),
+	};
+	assert(invalid.name != NULL);
+	assert(invalid.value != NULL);
+	assert(sweets_config_add_env(config, invalid));
+	assert(setenv(name, "before", 1) == 0);
+
+	assert(!sweets_env_apply_initial(config));
+	assert(strcmp(getenv(name), "before") == 0);
+
+	assert(unsetenv(name) == 0);
 	sweets_config_destroy(config);
 }
 
@@ -1014,6 +1071,8 @@ int main(void) {
 	test_monitor_transaction();
 	test_workspace_config();
 	test_env_config();
+	test_env_transaction();
+	test_env_apply_failure_rolls_back();
 	test_exec_once_config();
 	test_view_rules();
 	test_workspace_mode();
