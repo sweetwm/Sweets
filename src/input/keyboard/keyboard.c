@@ -216,11 +216,3 @@ void sweets_keyboard_apply_config(struct sweets_compositor *compositor) {
 		xkb_keymap_unref(keymap);
 	}
 }
-
-void sweets_keyboard_destroy(struct sweets_keyboard *keyboard) {
-	wl_list_remove(&keyboard->modifiers.link);
-	wl_list_remove(&keyboard->key.link);
-	wl_list_remove(&keyboard->destroy.link);
-	wl_list_remove(&keyboard->link);
-	free(keyboard);
-}

@@ -169,10 +169,10 @@ struct sweets_switch {
 	struct wl_listener destroy;
 };
 
-// Create the seat: wlr_seat, cursor, xcursor theme, and the new_input listener
+// Create the seat and all required protocol listeners
 struct sweets_seat *sweets_seat_create(struct sweets_compositor *compositor);
 
-// Tear down the seat and all attached keyboards
+// Tear down the seat and all attached input devices
 void sweets_seat_destroy(struct sweets_seat *seat);
 
 // Refresh the advertised seat capabilities from the current device set

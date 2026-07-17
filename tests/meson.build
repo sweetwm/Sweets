@@ -537,6 +537,39 @@ test_drag_construction = executable(
 )
 test('drag_construction', test_drag_construction)
 
+test_seat_lifecycle = executable(
+    'test_seat_lifecycle',
+    files(
+        '../src/input/seat/lifecycle.c',
+        'input/seat_lifecycle_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+    c_args: [
+        '-Dwlr_seat_create=sweets_test_wlr_seat_create',
+        '-Dwlr_seat_destroy=sweets_test_wlr_seat_destroy',
+        '-Dwlr_cursor_shape_manager_v1_create=sweets_test_cursor_shape_create',
+    ],
+)
+test('seat_lifecycle', test_seat_lifecycle)
+
+test_keyboard_lifecycle = executable(
+    'test_keyboard_lifecycle',
+    files(
+        '../src/input/keyboard/lifecycle.c',
+        '../src/input/seat/seat.c',
+        'input/keyboard_lifecycle_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server],
+    c_args: [
+        '-Dwlr_seat_get_keyboard=sweets_test_get_keyboard',
+        '-Dwlr_seat_set_keyboard=sweets_test_set_keyboard',
+        '-Dwlr_seat_set_capabilities=sweets_test_set_capabilities',
+    ],
+)
+test('keyboard_lifecycle', test_keyboard_lifecycle)
+
 test_xdg_view_construction = executable(
     'test_xdg_view_construction',
     files(
