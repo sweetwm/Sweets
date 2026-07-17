@@ -70,7 +70,6 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 	view->stack_weight = 1.0;
 	view->grid_weight = 1.0;
 	xwl->xsurface = xsurface;
-	xsurface->data = view;
 	sweets_timer_start(&view->created_at);
 
 	view->scene_tree = wlr_scene_tree_create(compositor->normal_tree);
@@ -118,6 +117,9 @@ void sweets_xwayland_view_create(struct sweets_compositor *compositor,
 		sweets_xwayland_view_handle_set_override_redirect;
 	wl_signal_add(&xsurface->events.set_override_redirect,
 		&xwl->set_override_redirect);
+
+	// Publish only after construction and listener wiring succeed
+	xsurface->data = view;
 
 	// On an override-redirect transition the surface is already associated
 	// (and possibly mapped); replay those steps the normal flow would emit

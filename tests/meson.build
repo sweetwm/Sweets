@@ -480,6 +480,22 @@ test_output_transaction = executable(
 )
 test('output_transaction', test_output_transaction)
 
+if xwayland_files.length() > 0
+    test_xwayland_view_construction = executable(
+        'test_xwayland_view_construction',
+        files(
+            '../src/shell/xwayland/view.c',
+            'shell/xwayland_view_construction_test.c',
+        ),
+        include_directories: sweets_src_inc,
+        dependencies: [wlroots, wayland_server],
+        c_args: [
+            '-Dwlr_scene_tree_create=sweets_test_scene_tree_create',
+        ],
+    )
+    test('xwayland_view_construction', test_xwayland_view_construction)
+endif
+
 test_output_headless = find_program('output/headless_lifecycle_test.sh')
 test(
     'output_headless_lifecycle',

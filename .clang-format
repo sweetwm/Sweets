@@ -20,4 +20,3 @@ ForEachMacros:
   - wl_list_for_each_safe
   - wl_list_for_each_reverse
   - wl_list_for_each_reverse_safe
-  - wl_signal_emit_mutable
