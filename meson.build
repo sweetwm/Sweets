@@ -282,6 +282,7 @@ executable(
         'src/util/fd.c',
         'src/util/json.c',
         'src/util/list.c',
+        'src/util/number.c',
         'src/workspace/apply.c',
         'src/workspace/ext_workspace.c',
         'src/workspace/navigation.c',

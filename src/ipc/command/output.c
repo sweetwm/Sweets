@@ -1,9 +1,6 @@
 #include "ipc/command/output.h"
 
-#include <limits.h>
-#include <math.h>
 #include <stdbool.h>
-#include <stdlib.h>
 #include <string.h>
 #include <wlr/types/wlr_output.h>
 
@@ -12,33 +9,7 @@
 #include "ipc/query/json.h"
 #include "ipc/query/query.h"
 #include "output/output.h"
-
-static bool parse_int_tok(const char *tok, int *value) {
-	if (tok == NULL) {
-		return false;
-	}
-	char *end = NULL;
-	long parsed = strtol(tok, &end, 10);
-	if (end == tok || *end != '\0' || parsed < INT_MIN ||
-		parsed > INT_MAX) {
-		return false;
-	}
-	*value = (int)parsed;
-	return true;
-}
-
-static bool parse_double_tok(const char *tok, double *value) {
-	if (tok == NULL) {
-		return false;
-	}
-	char *end = NULL;
-	double parsed = strtod(tok, &end);
-	if (end == tok || *end != '\0') {
-		return false;
-	}
-	*value = parsed;
-	return true;
-}
+#include "util/number.h"
 
 static bool parse_bool_tok(const char *tok, bool *value) {
 	if (tok == NULL) {
@@ -59,7 +30,8 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	const char *prop, char **save, FILE *out) {
 	if (strcmp(prop, "scale") == 0) {
 		double scale;
-		if (!parse_double_tok(strtok_r(NULL, " \t", save), &scale)) {
+		if (!sweets_parse_finite_double(
+			    strtok_r(NULL, " \t", save), &scale)) {
 			fprintf(out, "ERR scale requires a number\n");
 			return false;
 		}
@@ -114,8 +86,8 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	}
 	if (strcmp(prop, "position") == 0) {
 		int x, y;
-		if (!parse_int_tok(strtok_r(NULL, " \t", save), &x) ||
-			!parse_int_tok(strtok_r(NULL, " \t", save), &y)) {
+		if (!sweets_parse_int(strtok_r(NULL, " \t", save), &x) ||
+			!sweets_parse_int(strtok_r(NULL, " \t", save), &y)) {
 			fprintf(out, "ERR position requires integer x and y\n");
 			return false;
 		}
@@ -124,8 +96,9 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	}
 	if (strcmp(prop, "mode") == 0) {
 		int width, height;
-		if (!parse_int_tok(strtok_r(NULL, " \t", save), &width) ||
-			!parse_int_tok(strtok_r(NULL, " \t", save), &height)) {
+		if (!sweets_parse_int(strtok_r(NULL, " \t", save), &width) ||
+			!sweets_parse_int(
+				strtok_r(NULL, " \t", save), &height)) {
 			fprintf(out, "ERR mode requires width and height\n");
 			return false;
 		}
@@ -133,12 +106,14 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 		const char *refresh = strtok_r(NULL, " \t", save);
 		if (refresh != NULL) {
 			double hz;
-			if (!parse_double_tok(refresh, &hz) || hz <= 0.0) {
-				fprintf(out, "ERR refresh must be a positive "
-					     "number\n");
+			if (!sweets_parse_finite_double(refresh, &hz) ||
+				!sweets_monitor_refresh_from_hz(
+					hz, &refresh_mhz)) {
+				fprintf(out,
+					"ERR refresh must be between 0.001 and "
+					"1000 Hz\n");
 				return false;
 			}
-			refresh_mhz = (int)lround(hz * 1000.0);
 		}
 		if (!sweets_monitor_config_set_mode(
 			    monitor, width, height, refresh_mhz)) {

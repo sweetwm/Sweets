@@ -1,14 +1,12 @@
 #include "input/libinput/config.h"
 
-#include <errno.h>
-#include <math.h>
 #include <stdbool.h>
-#include <stdlib.h>
 #include <string.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_input_device.h>
 
 #include "config/config.h"
+#include "util/number.h"
 
 static bool parse_bool(const char *value, bool *parsed) {
 	if (strcmp(value, "true") == 0 || strcmp(value, "on") == 0) {
@@ -23,11 +21,9 @@ static bool parse_bool(const char *value, bool *parsed) {
 }
 
 static bool parse_accel_speed(const char *value, double *speed) {
-	errno = 0;
-	char *end = NULL;
-	double parsed = strtod(value, &end);
-	if (errno != 0 || end == value || *end != '\0' || !isfinite(parsed) ||
-		parsed < -1.0 || parsed > 1.0) {
+	double parsed;
+	if (!sweets_parse_finite_double(value, &parsed) || parsed < -1.0 ||
+		parsed > 1.0) {
 		return false;
 	}
 	*speed = parsed;

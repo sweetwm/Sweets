@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -19,7 +20,28 @@ static struct sweets_config *load_source(const char *source) {
 	return config;
 }
 
+static void test_monitor_numeric_helpers(void) {
+	struct sweets_monitor_config monitor = {0};
+	assert(!sweets_monitor_config_set_scale(&monitor, NAN));
+	assert(!sweets_monitor_config_set_scale(&monitor, INFINITY));
+	assert(!sweets_monitor_config_set_scale(&monitor, -INFINITY));
+	assert(!sweets_monitor_config_set_scale(&monitor, 0.099));
+	assert(!sweets_monitor_config_set_scale(&monitor, 16.001));
+	assert(sweets_monitor_config_set_scale(&monitor, 1.5));
+
+	int refresh_mhz = 0;
+	assert(!sweets_monitor_refresh_from_hz(NAN, &refresh_mhz));
+	assert(!sweets_monitor_refresh_from_hz(INFINITY, &refresh_mhz));
+	assert(!sweets_monitor_refresh_from_hz(-INFINITY, &refresh_mhz));
+	assert(!sweets_monitor_refresh_from_hz(0.0, &refresh_mhz));
+	assert(!sweets_monitor_refresh_from_hz(0.0004, &refresh_mhz));
+	assert(!sweets_monitor_refresh_from_hz(1000.001, &refresh_mhz));
+	assert(sweets_monitor_refresh_from_hz(59.94, &refresh_mhz));
+	assert(refresh_mhz == 59940);
+}
+
 int main(void) {
+	test_monitor_numeric_helpers();
 	assert(load_source("sweets.layout({ border = 3 })\n") == NULL);
 	assert(load_source("sweets.layout({ gaps = 8 })\n") == NULL);
 	assert(load_source("sweets.gaps({ smart = 1 })\n") == NULL);
@@ -34,6 +56,15 @@ int main(void) {
 		NULL);
 	assert(load_source("sweets.layout({ reorder_ratio = 1.5 })\n") == NULL);
 	assert(load_source("sweets.layout({ reorder_ratio = 'half' })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 0/0 })\n") == NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = math.huge })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = -math.huge })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 1e9999 })\n") ==
+		NULL);
+	assert(load_source("sweets.layout({ reorder_ratio = 1e-9999 })\n") ==
 		NULL);
 	assert(load_source("sweets.layout({ default = 'spiral' })\n") == NULL);
 	// "tabbed" is not a layout name
@@ -88,6 +119,10 @@ int main(void) {
 		NULL);
 	assert(load_source("sweets.animations({ workspace_switch = "
 			   "{ curve = 42 } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = {0/0, 0, 0.5, 1} } })\n") == NULL);
+	assert(load_source("sweets.animations({ workspace_switch = "
+			   "{ curve = '0,inf,0.5,1' } })\n") == NULL);
 	// a valid overshoot curve (y past 1) loads fine
 	struct sweets_config *overshoot =
 		load_source("sweets.animations({ workspace_switch = "
@@ -159,6 +194,11 @@ int main(void) {
 	assert(load_source("sweets.input({ tap = 1 })\n") == NULL);
 	assert(load_source("sweets.input({ accel_speed = -1.1 })\n") == NULL);
 	assert(load_source("sweets.input({ accel_speed = 1.1 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_speed = 0/0 })\n") == NULL);
+	assert(load_source("sweets.input({ accel_speed = math.huge })\n") ==
+		NULL);
+	assert(load_source("sweets.input({ accel_speed = -math.huge })\n") ==
+		NULL);
 	assert(load_source("sweets.input({ accel_profile = 'fast' })\n") ==
 		NULL);
 	assert(load_source("sweets.input({ scroll = true })\n") == NULL);
@@ -194,11 +234,25 @@ int main(void) {
 	assert(load_source("sweets.monitor('DP-1', { position = { 0 } })\n") ==
 		NULL);
 	assert(load_source("sweets.monitor('DP-1', { scale = 0 })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { scale = 16.001 })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { scale = 0/0 })\n") ==
+		NULL);
+	assert(load_source("sweets.monitor('DP-1', { scale = math.huge })\n") ==
+		NULL);
 	assert(load_source(
 		       "sweets.monitor('DP-1', { mode = { 0, 1440 } })\n") ==
 		NULL);
 	assert(load_source("sweets.monitor('DP-1', { refresh_hz = 60 })\n") ==
 		NULL);
+	assert(load_source("sweets.monitor('DP-1', { mode = { 1920, 1080 }, "
+			   "refresh_hz = 0/0 })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { mode = { 1920, 1080 }, "
+			   "refresh_hz = math.huge })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { mode = { 1920, 1080 }, "
+			   "refresh_hz = -math.huge })\n") == NULL);
+	assert(load_source("sweets.monitor('DP-1', { mode = { 1920, 1080 }, "
+			   "refresh_hz = 1000.001 })\n") == NULL);
 	assert(load_source("sweets.monitor('DP-1', { transform = 'sideways' "
 			   "})\n") == NULL);
 	assert(load_source("sweets.monitor('DP-1', { enabled = 1 })\n") ==
@@ -249,6 +303,12 @@ int main(void) {
 			   "})\n") == NULL);
 	assert(load_source("sweets.rule({ app_id = 'x', size = { -0.5, 0.5 } "
 			   "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = { 0/0, 0.5 } "
+			   "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = { math.huge, "
+			   "0.5 } })\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', size = { 0.5, "
+			   "32767.001 } })\n") == NULL);
 	assert(load_source("sweets.rule({ app_id = 'x', position = 'middle' "
 			   "})\n") == NULL);
 	assert(load_source("sweets.rule({ app_id = 'x', position = 42 })\n") ==
@@ -260,6 +320,12 @@ int main(void) {
 	assert(load_source(
 		       "sweets.rule({ app_id = 'x', position = { 0, 99999 } "
 		       "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', position = { 0/0, 0 } "
+			   "})\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', position = { 0, "
+			   "math.huge } })\n") == NULL);
+	assert(load_source("sweets.rule({ app_id = 'x', position = { 0, "
+			   "32767.001 } })\n") == NULL);
 	assert(load_source("sweets.rule({ app_id = 'x', maximized = 1 })\n") ==
 		NULL);
 	assert(load_source("sweets.rule({ maximized = true })\n") == NULL);

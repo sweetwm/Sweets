@@ -402,6 +402,7 @@ struct sweets_monitor_config *sweets_config_monitor_mut(
 // Validated field setters for runtime monitor changes; false rejects the value
 bool sweets_monitor_config_set_scale(
 	struct sweets_monitor_config *monitor, double scale);
+bool sweets_monitor_refresh_from_hz(double hz, int *refresh_mhz);
 bool sweets_monitor_config_set_mode(struct sweets_monitor_config *monitor,
 	int width, int height, int refresh_mhz);
 bool sweets_monitor_config_set_position(

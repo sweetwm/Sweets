@@ -46,6 +46,17 @@ test_list = executable(
 )
 test('list_swap', test_list)
 
+test_number = executable(
+    'test_number',
+    files(
+        '../src/util/number.c',
+        'util/number_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [cc.find_library('m', required: false)],
+)
+test('ipc_numeric', test_number)
+
 test_late_reveal = executable(
     'test_late_reveal',
     files(
@@ -97,6 +108,7 @@ config_test_sources = files(
     '../src/config/schema/sections.c',
     '../src/config/schema/workspace.c',
     '../src/layout/registry.c',
+    '../src/util/number.c',
 )
 
 test_config = executable(
