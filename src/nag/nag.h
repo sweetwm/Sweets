@@ -46,12 +46,13 @@ struct sweets_nag {
 	struct wl_seat *seat;
 	struct wl_pointer *pointer;
 
-	struct wl_list bars; // sweets_nag_bar.link, one per output
-	bool ready;	     // initial bars built; later outputs build at once
-	bool running;	     // cleared on dismiss or surface close
+	struct wl_list bars;	// sweets_nag_bar.link, one per output
+	struct wl_list buffers; // private sweets_nag_buffer ownership
+	bool ready;   // initial bars built; later outputs build at once
+	bool running; // cleared on dismiss or surface close
 };
 
-void sweets_nag_registry_init(struct sweets_nag *nag);
+bool sweets_nag_registry_init(struct sweets_nag *nag);
 void sweets_nag_registry_finish(struct sweets_nag *nag);
 
 struct sweets_nag_bar *sweets_nag_add_output(
@@ -59,10 +60,11 @@ struct sweets_nag_bar *sweets_nag_add_output(
 void sweets_nag_remove_output(struct sweets_nag *nag, uint32_t name);
 
 bool sweets_nag_bar_materialize(struct sweets_nag_bar *bar);
-void sweets_nag_materialize_all(struct sweets_nag *nag);
+bool sweets_nag_materialize_all(struct sweets_nag *nag);
 void sweets_nag_bar_destroy(struct sweets_nag_bar *bar);
 
-int sweets_nag_content_height(struct sweets_nag_bar *bar, int logical_width);
+bool sweets_nag_content_height(
+	struct sweets_nag_bar *bar, int logical_width, int *height);
 bool sweets_nag_render(struct sweets_nag_bar *bar);
 
 #endif

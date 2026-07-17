@@ -641,6 +641,17 @@ if xwayland_files.length() > 0
     test('xwayland_view_construction', test_xwayland_view_construction)
 endif
 
+test_nag_safety = executable(
+    'test_nag_safety',
+    files(
+        '../src/nag/input.c',
+        '../src/nag/render_limits.c',
+        'nag/safety_test.c',
+    ),
+    include_directories: sweets_src_inc,
+)
+test('nag_safety', test_nag_safety)
+
 test_output_headless = find_program('output/headless_lifecycle_test.sh')
 test(
 	'output_headless_lifecycle',

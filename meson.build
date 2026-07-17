@@ -385,13 +385,16 @@ endforeach
 executable(
     'sweetnag',
     files(
+        'src/nag/buffer.c',
+        'src/nag/input.c',
+        'src/nag/render_limits.c',
         'src/nag/main.c',
         'src/nag/registry.c',
         'src/nag/render.c',
         'src/nag/surface.c',
     )
     + nag_protocol_src,
-    include_directories: include_directories('src/nag'),
+    include_directories: sweets_src_inc,
     dependencies: [wayland_client, cairo, pangocairo],
     c_args: ['-D_GNU_SOURCE'], # memfd_create
     install: true,
