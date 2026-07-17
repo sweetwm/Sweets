@@ -350,6 +350,46 @@ static void test_mode_border_growth_scales_saved_frame(void) {
 	wlr_scene_node_destroy(&scene->tree.node);
 }
 
+static void test_mode_restore_crops_saved_frame(void) {
+	struct wlr_scene *scene = wlr_scene_create();
+	assert(scene != NULL);
+	struct sweets_config config = {
+		.anim_enabled = true,
+		.anim_window_move_enabled = true,
+		.anim_window_move_ms = 100000,
+	};
+	struct sweets_compositor compositor = {.config = &config};
+	struct sweets_workspace workspace = {.output = NULL};
+	wl_list_init(&workspace.views);
+	struct sweets_view view = {
+		.compositor = &compositor,
+		.workspace = &workspace,
+		.scene_tree = wlr_scene_tree_create(&scene->tree),
+		.tile_w = 500,
+		.tile_h = 380,
+		.revealed = true,
+	};
+	assert(view.scene_tree != NULL);
+	wl_list_insert(&workspace.views, &view.link);
+	workspace_visible = true;
+	has_saved_buffer = true;
+	reuse_mode_source = true;
+	scaled_buffer_w = 0;
+	scaled_buffer_h = 0;
+
+	sweets_anim_move_begin(&view, 0, 0, 1000, 760);
+
+	assert(view.move_anim.active);
+	assert(view.move_anim.uses_saved_buffer);
+	assert(!view.move_anim.scales_saved_buffer);
+	assert(scaled_buffer_w == 0 && scaled_buffer_h == 0);
+	sweets_anim_move_forget(&view);
+	has_saved_buffer = false;
+	reuse_mode_source = false;
+	wl_list_remove(&view.link);
+	wlr_scene_node_destroy(&scene->tree.node);
+}
+
 static void test_target_occluded_view_holds_source_box(void) {
 	struct wlr_scene *scene = wlr_scene_create();
 	assert(scene != NULL);
@@ -563,6 +603,7 @@ int main(void) {
 	test_occluded_view_does_not_animate();
 	test_mode_transition_counts_configure_wait();
 	test_mode_border_growth_scales_saved_frame();
+	test_mode_restore_crops_saved_frame();
 	test_target_occluded_view_holds_source_box();
 	test_reversed_hold_settles_new_target();
 	test_hidden_reverse_partition_uses_snapshot();
