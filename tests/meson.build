@@ -204,6 +204,35 @@ test_ipc_event = executable(
 )
 test('ipc_event', test_ipc_event)
 
+test_ipc_transport = executable(
+    'test_ipc_transport',
+    files(
+        '../src/ipc/client/io.c',
+        '../src/ipc/events/parse.c',
+        '../src/ipc/transport/connection.c',
+        '../src/util/fd.c',
+        'ipc/transport_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wayland_server, wlroots, dependency('threads')],
+)
+test('ipc_transport', test_ipc_transport)
+
+test_ipc_server = executable(
+    'test_ipc_server',
+    files(
+        '../src/ipc/events/parse.c',
+        '../src/ipc/transport/connection.c',
+        '../src/ipc/transport/server.c',
+        '../src/ipc/transport/socket_path.c',
+        '../src/util/fd.c',
+        'ipc/server_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    dependencies: [wayland_server, wlroots],
+)
+test('ipc_server', test_ipc_server)
+
 test_ipc_json = executable(
     'test_ipc_json',
     files(

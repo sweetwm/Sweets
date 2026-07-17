@@ -1,8 +1,9 @@
 #include "ipc/events/internal.h"
 
 #include <stdbool.h>
-#include <stdio.h>
 #include <string.h>
+
+#include "ipc/transport/protocol.h"
 
 static const struct {
 	const char *name;
@@ -31,8 +32,15 @@ const char *sweets_ipc_event_label(enum sweets_ipc_event event) {
 }
 
 int sweets_ipc_event_parse_subscribe(const char *request, uint32_t *mask_out) {
-	char line[1024];
-	snprintf(line, sizeof(line), "%s", request);
+	if (request == NULL) {
+		return 0;
+	}
+	size_t request_len = strnlen(request, SWEETS_IPC_MAX_REQUEST_SIZE + 1);
+	if (request_len > SWEETS_IPC_MAX_REQUEST_SIZE) {
+		return -1;
+	}
+	char line[SWEETS_IPC_MAX_REQUEST_SIZE + 1];
+	memcpy(line, request, request_len + 1);
 	line[strcspn(line, "\r\n")] = '\0';
 
 	char *save = NULL;

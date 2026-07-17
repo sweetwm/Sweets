@@ -1,6 +1,8 @@
 #include <assert.h>
+#include <string.h>
 
 #include "ipc/events/internal.h"
+#include "ipc/transport/protocol.h"
 
 static void test_single_event(void) {
 	uint32_t mask = 0;
@@ -57,6 +59,14 @@ static void test_rejects_bad_subscribe(void) {
 	assert(sweets_ipc_event_parse_subscribe("subscribe", &mask) == -1);
 }
 
+static void test_rejects_overlong_request(void) {
+	char request[SWEETS_IPC_MAX_REQUEST_SIZE + 2];
+	memset(request, 'x', sizeof(request) - 1);
+	request[sizeof(request) - 1] = '\0';
+	uint32_t mask = 0;
+	assert(sweets_ipc_event_parse_subscribe(request, &mask) == -1);
+}
+
 static void test_labels_round_trip(void) {
 	assert(sweets_ipc_event_label(SWEETS_IPC_EVENT_FOCUS)[0] == 'f');
 	assert(sweets_ipc_event_label(SWEETS_IPC_EVENT_WORKSPACE)[0] == 'w');
@@ -70,6 +80,7 @@ int main(void) {
 	test_trailing_newline_and_tabs();
 	test_not_a_subscribe();
 	test_rejects_bad_subscribe();
+	test_rejects_overlong_request();
 	test_labels_round_trip();
 	return 0;
 }

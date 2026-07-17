@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,6 +8,8 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "ipc/client/io.h"
+#include "ipc/transport/protocol.h"
 #include "ipc/transport/socket_path.h"
 
 #define SWEETS_CTL_BUF 4096
@@ -29,11 +33,18 @@ static int read_response_json(int fd) {
 	size_t len = 0, cap = 0;
 	char chunk[SWEETS_CTL_BUF];
 	ssize_t n;
-	while ((n = recv(fd, chunk, sizeof(chunk), 0)) > 0) {
+	while ((n = sweets_ipc_client_recv(fd, chunk, sizeof(chunk))) > 0) {
+		if ((size_t)n > SWEETS_IPC_MAX_RESPONSE_SIZE - len) {
+			free(resp);
+			fprintf(stderr, "sweetctl: response too large\n");
+			return 1;
+		}
 		if (len + (size_t)n > cap) {
 			size_t want = cap != 0 ? cap : SWEETS_CTL_BUF;
 			while (want < len + (size_t)n) {
-				want *= 2;
+				want = want > SWEETS_IPC_MAX_RESPONSE_SIZE / 2
+					       ? SWEETS_IPC_MAX_RESPONSE_SIZE
+					       : want * 2;
 			}
 			char *grown = realloc(resp, want);
 			if (grown == NULL) {
@@ -46,6 +57,16 @@ static int read_response_json(int fd) {
 		}
 		memcpy(resp + len, chunk, (size_t)n);
 		len += (size_t)n;
+	}
+	if (n < 0) {
+		free(resp);
+		perror("sweetctl: receive");
+		return 1;
+	}
+	if (len == 0) {
+		free(resp);
+		fprintf(stderr, "sweetctl: empty response\n");
+		return 1;
 	}
 
 	bool is_error = len >= 3 && memcmp(resp, "ERR", 3) == 0;
@@ -65,6 +86,26 @@ static int read_response_json(int fd) {
 	}
 	free(resp);
 	return 0;
+}
+
+static int create_socket(void) {
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd >= 0 || errno != EINVAL) {
+		return fd;
+	}
+
+	fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (fd < 0) {
+		return -1;
+	}
+	int flags = fcntl(fd, F_GETFD, 0);
+	if (flags < 0 || fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+		int saved_errno = errno;
+		close(fd);
+		errno = saved_errno;
+		return -1;
+	}
+	return fd;
 }
 
 int main(int argc, char *argv[]) {
@@ -101,19 +142,30 @@ int main(int argc, char *argv[]) {
 	}
 
 	// Join argv[1..] into a single request line
-	char request[SWEETS_CTL_BUF];
+	char request[SWEETS_IPC_MAX_REQUEST_SIZE + 2];
 	size_t off = 0;
 	for (int i = 1; i < argc; i++) {
-		int w = snprintf(request + off, sizeof(request) - off, "%s%s",
-			i > 1 ? " " : "", argv[i]);
-		if (w < 0 || (size_t)w >= sizeof(request) - off) {
+		if (strchr(argv[i], '\n') != NULL ||
+			strchr(argv[i], '\r') != NULL) {
+			fprintf(stderr, "sweetctl: arguments cannot contain "
+					"newlines\n");
+			return 2;
+		}
+		size_t arg_len = strlen(argv[i]);
+		size_t separator = i > 1 ? 1 : 0;
+		if (separator + arg_len > SWEETS_IPC_MAX_REQUEST_SIZE - off) {
 			fprintf(stderr, "sweetctl: request too long\n");
 			return 2;
 		}
-		off += (size_t)w;
+		if (separator != 0) {
+			request[off++] = ' ';
+		}
+		memcpy(request + off, argv[i], arg_len);
+		off += arg_len;
 	}
+	request[off++] = '\n';
 
-	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	int fd = create_socket();
 	if (fd < 0) {
 		perror("sweetctl: socket");
 		return 1;
@@ -136,7 +188,7 @@ int main(int argc, char *argv[]) {
 		return 1;
 	}
 
-	if (send(fd, request, off, 0) < 0) {
+	if (!sweets_ipc_client_send_all(fd, request, off)) {
 		perror("sweetctl: send");
 		close(fd);
 		return 1;
@@ -150,21 +202,35 @@ int main(int argc, char *argv[]) {
 
 	// Default: stream the raw response through (keeps `subscribe` live)
 	char response[SWEETS_CTL_BUF];
-	char head[4] = {0};
-	bool is_error = false;
-	bool first = true;
+	char head[3];
+	size_t head_len = 0;
 	ssize_t n;
-	while ((n = recv(fd, response, sizeof(response), 0)) > 0) {
-		if (first) {
-			size_t k = n < 3 ? (size_t)n : 3;
-			memcpy(head, response, k);
-			is_error = strcmp(head, "ERR") == 0;
-			first = false;
+	while ((n = sweets_ipc_client_recv(fd, response, sizeof(response))) >
+		0) {
+		if (head_len < sizeof(head)) {
+			size_t available = (size_t)n;
+			size_t copy = sizeof(head) - head_len;
+			if (copy > available) {
+				copy = available;
+			}
+			memcpy(head + head_len, response, copy);
+			head_len += copy;
 		}
-		fwrite(response, 1, (size_t)n, stdout);
-		fflush(stdout);
+		if (fwrite(response, 1, (size_t)n, stdout) != (size_t)n ||
+			fflush(stdout) != 0) {
+			close(fd);
+			return 1;
+		}
 	}
 	close(fd);
+	if (n < 0) {
+		perror("sweetctl: receive");
+		return 1;
+	}
+	if (head_len == 0) {
+		fprintf(stderr, "sweetctl: empty response\n");
+		return 1;
+	}
 
-	return is_error ? 1 : 0;
+	return head_len == sizeof(head) && memcmp(head, "ERR", 3) == 0;
 }

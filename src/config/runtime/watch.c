@@ -140,14 +140,23 @@ bool sweets_config_watch_start(struct sweets_compositor *compositor) {
 		return false;
 	}
 	watcher->compositor = compositor;
-	watcher->fd = inotify_init();
+	watcher->fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	if (watcher->fd < 0 && (errno == ENOSYS || errno == EINVAL)) {
+		watcher->fd = inotify_init();
+		if (watcher->fd >= 0 &&
+			!sweets_fd_set_cloexec_nonblock(watcher->fd)) {
+			int saved_errno = errno;
+			close(watcher->fd);
+			watcher->fd = -1;
+			errno = saved_errno;
+		}
+	}
 	if (watcher->fd < 0) {
-		wlr_log(WLR_ERROR, "config watch inotify_init failed: %s",
+		wlr_log(WLR_ERROR, "config watch inotify setup failed: %s",
 			strerror(errno));
 		free(watcher);
 		return false;
 	}
-	sweets_fd_set_cloexec_nonblock(watcher->fd);
 	compositor->config_watcher = watcher;
 
 	watcher->fd_source = wl_event_loop_add_fd(compositor->event_loop,
