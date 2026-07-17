@@ -16,6 +16,7 @@ add_project_arguments(
     [
         '-DWLR_USE_UNSTABLE',
         '-D_POSIX_C_SOURCE=200809L',
+        '-D_XOPEN_SOURCE=700',
         '-DSWEETS_VERSION="@0@"'.format(meson.project_version()),
     ],
     language: 'c',
@@ -337,8 +338,6 @@ sweets_executable = executable(
     'sweets',
     'src/main.c',
     dependencies: sweets_core_dependency,
-    # Export symbols so crash backtraces resolve to function names.
-    export_dynamic: true,
     install: true,
 )
 

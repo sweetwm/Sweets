@@ -347,6 +347,22 @@ test_log_session = executable(
 )
 test('log_session', test_log_session)
 
+test_crash_handler_helper = executable(
+    'test_crash_handler_helper',
+    files(
+        '../src/diagnostics/crash.c',
+        'diagnostics/crash_test.c',
+    ),
+    include_directories: sweets_src_inc,
+    override_options: ['b_sanitize=none'],
+)
+test_crash_handler = find_program('diagnostics/crash_test.sh')
+test(
+    'crash_handler',
+    test_crash_handler,
+    args: [test_crash_handler_helper],
+)
+
 test_output_commit = executable(
     'test_output_commit',
     files(

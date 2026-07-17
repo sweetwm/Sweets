@@ -67,6 +67,7 @@ jobs:
             scripts/sanitize \
             scripts/tidy \
             scripts/valgrind \
+            tests/diagnostics/crash_test.sh \
             tests/integration/compositor_lifecycle_test.sh \
             packaging/sweets-session \
             tests/output/headless_lifecycle_test.sh \
