@@ -277,6 +277,7 @@ executable(
         'src/shell/xdg/activation.c',
         'src/shell/xdg/decoration.c',
         'src/shell/xdg/foreign.c',
+        'src/shell/xdg/interactive.c',
         'src/shell/xdg/popup.c',
         'src/shell/xdg/shell.c',
         'src/shell/xdg/toplevel_icon.c',

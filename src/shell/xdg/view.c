@@ -28,6 +28,7 @@
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
 #include "shell/xdg/decoration.h"
+#include "shell/xdg/interactive.h"
 #include "shell/xdg/popup.h"
 #include "shell/xdg/view.h"
 #include "workspace/workspace.h"
@@ -212,6 +213,14 @@ static void view_handle_new_popup(struct wl_listener *listener, void *data) {
 static void view_handle_request_move(struct wl_listener *listener, void *data) {
 	struct sweets_view *view =
 		wl_container_of(listener, view, request_move);
+	struct wlr_xdg_toplevel_move_event *event = data;
+	struct wlr_seat *seat = view->compositor->seat->wlr_seat;
+	if (event->toplevel != view->xdg_toplevel ||
+		!sweets_xdg_interactive_request_valid(
+			seat, event->seat, view->surface, event->serial)) {
+		wlr_log(WLR_DEBUG, "ignoring unauthorized XDG move request");
+		return;
+	}
 	sweets_grab_begin_move(view->compositor->seat, view);
 }
 
@@ -220,6 +229,14 @@ static void view_handle_request_resize(
 	struct sweets_view *view =
 		wl_container_of(listener, view, request_resize);
 	struct wlr_xdg_toplevel_resize_event *event = data;
+	struct wlr_seat *seat = view->compositor->seat->wlr_seat;
+	if (event->toplevel != view->xdg_toplevel ||
+		!sweets_xdg_resize_edges_valid(event->edges) ||
+		!sweets_xdg_interactive_request_valid(
+			seat, event->seat, view->surface, event->serial)) {
+		wlr_log(WLR_DEBUG, "ignoring unauthorized XDG resize request");
+		return;
+	}
 	sweets_grab_begin_resize(view->compositor->seat, view, event->edges);
 }
 

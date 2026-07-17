@@ -194,6 +194,18 @@ test_restore = executable(
 )
 test('restore', test_restore)
 
+test_xdg_interactive = executable(
+    'test_xdg_interactive',
+    files(
+        '../src/shell/xdg/interactive.c',
+        'shell/xdg_interactive_test.c',
+    )
+    + [nag_protocol_src[0], nag_protocol_src[1]],
+    include_directories: sweets_src_inc,
+    dependencies: [wlroots, wayland_server, wayland_client, dependency('threads')],
+)
+test('xdg_interactive', test_xdg_interactive)
+
 test_ipc_event = executable(
     'test_ipc_event',
     files(
