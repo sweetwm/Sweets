@@ -67,6 +67,7 @@ jobs:
             scripts/sanitize \
             scripts/tidy \
             scripts/valgrind \
+            tests/integration/compositor_lifecycle_test.sh \
             packaging/sweets-session \
             tests/output/headless_lifecycle_test.sh \
             tests/packaging/session_test.sh
@@ -182,6 +183,24 @@ jobs:
             ccache-sanitizers-
 
       - run: ./scripts/sanitize
+
+  valgrind:
+    name: Valgrind Lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          # shellcheck disable=SC2086
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_DEPS valgrind
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - run: ./scripts/valgrind
 
   release-check:
     name: Release Check

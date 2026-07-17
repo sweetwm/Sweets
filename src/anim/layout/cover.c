@@ -48,6 +48,14 @@ static bool is_survivor(const struct sweets_layout_cover *cover,
 	return false;
 }
 
+static void forget_member(struct sweets_view *view) {
+	view->move_anim.partition_fill = false;
+	view->move_anim.partition_horizontal = false;
+	view->move_anim.partition_reverse = false;
+	view->move_anim.partition_underlay = false;
+	view->move_anim.stationary_underlay = false;
+}
+
 static bool capture_snapshot(struct sweets_workspace *workspace) {
 	struct sweets_layout_cover *cover = workspace->layout_cover;
 	if (cover == NULL) {
@@ -318,6 +326,26 @@ void sweets_layout_cover_update(
 		return;
 	}
 	sweets_cover_snapshot_update(cover->snapshot);
+}
+
+void sweets_layout_cover_forget_view(struct sweets_view *view) {
+	if (view == NULL || view->workspace == NULL ||
+		view->workspace->layout_cover == NULL) {
+		return;
+	}
+	struct sweets_workspace *workspace = view->workspace;
+	struct sweets_layout_cover *cover = workspace->layout_cover;
+	if (!is_survivor(cover, view) && !view->move_anim.stationary_underlay) {
+		return;
+	}
+
+	sweets_layout_cover_finish(workspace);
+	workspace->layout_cover_sync_pending = false;
+	workspace->layout_morph_reverse_pending = false;
+	struct sweets_view *member;
+	wl_list_for_each (member, &workspace->views, link) {
+		forget_member(member);
+	}
 }
 
 bool sweets_layout_cover_owns_view(const struct sweets_view *view) {

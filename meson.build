@@ -114,8 +114,8 @@ endif
 
 sweets_src_inc = include_directories('src')
 
-sweets_executable = executable(
-    'sweets',
+sweets_core_library = static_library(
+    'sweets-core',
     files(
         'src/action/action.c',
         'src/anim/bezier.c',
@@ -246,7 +246,6 @@ sweets_executable = executable(
         'src/layout/tiles/monocle.c',
         'src/layout/tiles/tile.c',
         'src/layout/visibility/occlusion.c',
-        'src/main.c',
         'src/notify/config_error.c',
         'src/notify/message.c',
 		'src/output/config_state.c',
@@ -326,6 +325,18 @@ sweets_executable = executable(
     include_directories: sweets_src_inc,
     dependencies: sweets_deps,
     c_args: [sweets_system_config_define, sweets_nag_path_define],
+)
+
+sweets_core_dependency = declare_dependency(
+    link_with: sweets_core_library,
+    include_directories: sweets_src_inc,
+    dependencies: sweets_deps,
+)
+
+sweets_executable = executable(
+    'sweets',
+    'src/main.c',
+    dependencies: sweets_core_dependency,
     # Export symbols so crash backtraces resolve to function names.
     export_dynamic: true,
     install: true,
@@ -399,6 +410,22 @@ executable(
     dependencies: [wayland_client, cairo, pangocairo],
     c_args: ['-D_GNU_SOURCE'], # memfd_create
     install: true,
+)
+
+session_lock_client_protocol = []
+session_lock_dir = wl_protocol_dir / 'staging' / 'ext-session-lock'
+session_lock_xml = session_lock_dir / 'ext-session-lock-v1.xml'
+session_lock_client_protocol += custom_target(
+    'ext_session_lock_v1_client_h',
+    input: session_lock_xml,
+    output: 'ext-session-lock-v1-client-protocol.h',
+    command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+)
+session_lock_client_protocol += custom_target(
+    'ext_session_lock_v1_private_c',
+    input: session_lock_xml,
+    output: 'ext-session-lock-v1-protocol.c',
+    command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
 )
 
 subdir('tests')

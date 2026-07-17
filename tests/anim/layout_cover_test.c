@@ -482,6 +482,35 @@ static void test_single_grid_view_needs_no_hidden_sync(void) {
 	remove_views(scene, &view, 1);
 }
 
+static void test_referenced_view_forget_aborts_cover(void) {
+	for (size_t forgotten = 0; forgotten < 2; forgotten++) {
+		struct sweets_config config;
+		struct sweets_compositor compositor;
+		struct sweets_output output;
+		struct sweets_workspace workspace;
+		struct wlr_scene *scene;
+		struct sweets_view views[3];
+		setup(&config, &compositor, &output, &workspace, &scene, views,
+			3);
+		workspace.layout = SWEETS_LAYOUT_MONOCLE;
+		target_monocle = true;
+		target_winner = &views[0];
+
+		assert(sweets_layout_cover_prepare(
+			&workspace, SWEETS_LAYOUT_GRID, SWEETS_LAYOUT_MONOCLE));
+		assert(workspace.layout_cover != NULL);
+		assert(workspace.layout_cover_sync_pending);
+		sweets_layout_cover_forget_view(&views[forgotten]);
+		assert(workspace.layout_cover == NULL);
+		assert(!workspace.layout_cover_sync_pending);
+		for (size_t i = 0; i < 3; i++) {
+			assert(!views[i].move_anim.partition_underlay);
+			assert(!views[i].move_anim.stationary_underlay);
+		}
+		remove_views(scene, views, 3);
+	}
+}
+
 int main(void) {
 	const enum sweets_layout_kind master_layouts[] = {
 		SWEETS_LAYOUT_CENTERED_MASTER,
@@ -508,5 +537,6 @@ int main(void) {
 		test_disabled_master_layout_stack_keeps_immediate_path(layout);
 	}
 	test_single_grid_view_needs_no_hidden_sync();
+	test_referenced_view_forget_aborts_cover();
 	return 0;
 }

@@ -672,5 +672,52 @@ test(
 		sweetctl_executable,
 		meson.project_source_root() / 'config/sweets.lua',
 	],
-    timeout: 30,
+    timeout: 120,
 )
+
+test_lifecycle_server = executable(
+    'test_lifecycle_server',
+    files('integration/headless_server.c'),
+    dependencies: sweets_core_dependency,
+)
+
+test_lifecycle_xdg_client = executable(
+    'test_lifecycle_xdg_client',
+    files(
+        'integration/buffer.c',
+        'integration/client.c',
+        'integration/xdg_client.c',
+    )
+    + [nag_protocol_src[0], nag_protocol_src[1]],
+    dependencies: [wayland_client],
+)
+
+test_lifecycle_lock_client = executable(
+    'test_lifecycle_lock_client',
+    files(
+        'integration/buffer.c',
+        'integration/client.c',
+        'integration/lock_client.c',
+    )
+    + session_lock_client_protocol,
+    dependencies: [wayland_client],
+)
+
+test_compositor_lifecycle = find_program(
+    'integration/compositor_lifecycle_test.sh',
+)
+foreach animations : ['true', 'false']
+    test(
+        'compositor_lifecycle_animations_' + animations,
+        test_compositor_lifecycle,
+        args: [
+            test_lifecycle_server,
+            sweetctl_executable,
+            test_lifecycle_xdg_client,
+            test_lifecycle_lock_client,
+            meson.project_source_root() / 'config/sweets.lua',
+            animations,
+        ],
+        timeout: 180,
+    )
+endforeach

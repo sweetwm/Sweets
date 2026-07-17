@@ -28,6 +28,9 @@ void sweets_layout_cover_capture_staged(struct sweets_workspace *workspace);
 void sweets_layout_cover_update(
 	struct sweets_workspace *workspace, struct sweets_view *winner);
 
+// Abort a cover before a referenced view leaves its workspace
+void sweets_layout_cover_forget_view(struct sweets_view *view);
+
 // Release a cover once every live survivor has settled
 void sweets_layout_cover_maybe_finish(struct sweets_workspace *workspace);
 
