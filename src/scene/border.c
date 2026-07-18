@@ -1,7 +1,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 #ifdef SWEETS_RADIUS_SPIKE
-#include <wlr/render/gles2.h>
+#include <wlr/render/wlr_renderer.h>
 #endif
 
 #include "compositor/compositor.h"
@@ -23,7 +23,7 @@ enum {
 
 static bool spike_enabled(struct sweets_view *view, int border_width) {
 	if (border_width <= 0 || view->type != SWEETS_VIEW_XDG ||
-		!wlr_renderer_is_gles2(view->compositor->renderer)) {
+		!view->compositor->renderer->features.rounded_primitives) {
 		return false;
 	}
 	return true;

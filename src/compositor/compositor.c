@@ -100,6 +100,13 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 		wlr_log(WLR_ERROR, "failed to create renderer");
 		return false;
 	}
+#ifdef SWEETS_RADIUS_SPIKE
+	if (!compositor->renderer->features.rounded_primitives) {
+		wlr_log(WLR_ERROR, "rounded-corner spike unsupported by the "
+				   "active renderer");
+		return false;
+	}
+#endif
 	if (!wlr_renderer_init_wl_display(
 		    compositor->renderer, compositor->wl_display)) {
 		wlr_log(WLR_ERROR, "failed to init renderer on wl_display");
