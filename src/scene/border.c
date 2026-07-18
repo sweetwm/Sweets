@@ -281,14 +281,31 @@ void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
 	struct sweets_corner_model corner =
 		view_corner_model(view, outer_w, outer_h, width);
 	if (corner.outer_radius > 0.0f) {
-		bool full = vis.x <= 0 && vis.y <= 0 &&
-			    vis.x + vis.width >= outer_w &&
-			    vis.y + vis.height >= outer_h;
-		wlr_scene_node_set_enabled(&view->rounded_border->node, full);
 		for (int i = 0; i < 4; i++) {
 			wlr_scene_node_set_enabled(
 				&view->border[i]->node, false);
 		}
+		struct wlr_box outer = {.width = outer_w, .height = outer_h};
+		struct wlr_box visible;
+		bool enabled = wlr_box_intersection(&visible, &outer, &vis);
+		wlr_scene_node_set_enabled(
+			&view->rounded_border->node, enabled);
+		if (!enabled) {
+			return;
+		}
+		wlr_scene_node_set_position(
+			&view->rounded_border->node, visible.x, visible.y);
+		wlr_scene_rect_set_size(
+			view->rounded_border, visible.width, visible.height);
+		struct wlr_box shape = {
+			.x = -visible.x,
+			.y = -visible.y,
+			.width = outer_w,
+			.height = outer_h,
+		};
+		wlr_scene_rect_set_rounded_border_box(view->rounded_border,
+			&shape, corner.outer_radius,
+			(float)corner.border_width);
 		return;
 	}
 #endif
