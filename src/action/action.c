@@ -9,7 +9,7 @@
 #include "layout/group/group.h"
 #include "layout/layout.h"
 #include "layout/placement/floating.h"
-#include "layout/resize/keyboard.h"
+#include "layout/resize/handlers.h"
 #include "notify/config_error.h"
 #include "output/output.h"
 #include "process/spawn.h"

@@ -1,5 +1,5 @@
-#include "layout/resize/grid.h"
 #include "layout/resize/common.h"
+#include "layout/resize/handlers.h"
 
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
