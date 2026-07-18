@@ -1,4 +1,4 @@
-#include "layout/tiles/monocle.h"
+#include "layout/tiles/tiles.h"
 
 #include <wlr/util/box.h>
 
