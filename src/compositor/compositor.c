@@ -10,9 +10,7 @@
 
 #include "capture/screencapture.h"
 #include "capture/toplevel_capture.h"
-#include "compositor/globals.h"
-#include "compositor/scene_setup.h"
-#include "compositor/security_context.h"
+#include "compositor/setup.h"
 #include "config/config.h"
 #include "config/environment.h"
 #include "config/reload.h"

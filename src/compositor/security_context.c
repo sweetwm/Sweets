@@ -1,4 +1,4 @@
-#include "compositor/security_context.h"
+#include "compositor/setup.h"
 
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_data_control_v1.h>

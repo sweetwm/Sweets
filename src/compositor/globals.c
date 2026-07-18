@@ -1,4 +1,4 @@
-#include "compositor/globals.h"
+#include "compositor/setup.h"
 
 #include <wlr/backend.h>
 #include <wlr/render/wlr_renderer.h>

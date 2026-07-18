@@ -1,4 +1,4 @@
-#include "compositor/scene_setup.h"
+#include "compositor/setup.h"
 
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
