@@ -261,6 +261,7 @@ sweets_core_library = static_library(
         'src/process/supervisor_shutdown.c',
         'src/scene/background.c',
         'src/scene/border.c',
+        'src/scene/corner.c',
         'src/scene/snapshot.c',
         'src/scene/snapshot_transform.c',
         'src/scene/tab_strip.c',

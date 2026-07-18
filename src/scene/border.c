@@ -8,6 +8,7 @@
 #include "config/config.h"
 #include "layout/layout.h"
 #include "scene/border.h"
+#include "scene/corner.h"
 #include "shell/view/view.h"
 
 enum {
@@ -20,17 +21,25 @@ enum {
 #ifdef SWEETS_RADIUS_SPIKE
 #define RADIUS_SPIKE_OUTER 12
 
-static int spike_radius(struct sweets_view *view, int border_width) {
+static bool spike_enabled(struct sweets_view *view, int border_width) {
 	if (border_width <= 0 || view->type != SWEETS_VIEW_XDG ||
 		!wlr_renderer_is_gles2(view->compositor->renderer)) {
-		return 0;
+		return false;
 	}
-	return RADIUS_SPIKE_OUTER;
+	return true;
+}
+
+static struct sweets_corner_model spike_corner_model(
+	struct sweets_view *view, int width, int height, int border_width) {
+	int requested_radius =
+		spike_enabled(view, border_width) ? RADIUS_SPIKE_OUTER : 0;
+	return sweets_corner_model_make(
+		width, height, border_width, requested_radius);
 }
 
 struct spike_buffer_radius {
 	struct wlr_surface *root;
-	int radius;
+	float radius;
 };
 
 static void apply_spike_buffer_radius(
@@ -46,12 +55,10 @@ static void apply_spike_buffer_radius(
 }
 
 static void set_spike_content_radius(
-	struct sweets_view *view, int outer_radius, int border_width) {
+	struct sweets_view *view, float inner_radius) {
 	struct spike_buffer_radius state = {
 		.root = view->surface,
-		.radius = outer_radius > border_width
-				  ? outer_radius - border_width
-				  : 0,
+		.radius = inner_radius,
 	};
 	wlr_scene_node_for_each_buffer(
 		&view->surface_tree->node, apply_spike_buffer_radius, &state);
@@ -150,8 +157,9 @@ void sweets_border_set_content(
 	outer_h = content_h + 2 * width;
 
 #ifdef SWEETS_RADIUS_SPIKE
-	int radius = spike_radius(view, width);
-	bool rounded = radius > 0;
+	struct sweets_corner_model corner =
+		spike_corner_model(view, outer_w, outer_h, width);
+	bool rounded = corner.outer_radius > 0.0f;
 #else
 	bool rounded = false;
 #endif
@@ -167,10 +175,10 @@ void sweets_border_set_content(
 	if (rounded) {
 		wlr_scene_rect_set_size(view->rounded_border, outer_w, outer_h);
 		wlr_scene_node_set_position(&view->rounded_border->node, 0, 0);
-		wlr_scene_rect_set_rounded_border(
-			view->rounded_border, radius, width);
+		wlr_scene_rect_set_rounded_border(view->rounded_border,
+			corner.outer_radius, corner.border_width);
 	}
-	set_spike_content_radius(view, radius, width);
+	set_spike_content_radius(view, corner.inner_radius);
 #endif
 
 	if (!enabled) {
@@ -227,7 +235,9 @@ void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
 	int outer_w = content_w + 2 * width;
 	int outer_h = content_h + 2 * width;
 #ifdef SWEETS_RADIUS_SPIKE
-	if (spike_radius(view, width) > 0) {
+	struct sweets_corner_model corner =
+		spike_corner_model(view, outer_w, outer_h, width);
+	if (corner.outer_radius > 0.0f) {
 		bool full = vis.x <= 0 && vis.y <= 0 &&
 			    vis.x + vis.width >= outer_w &&
 			    vis.y + vis.height >= outer_h;
