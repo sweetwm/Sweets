@@ -1,4 +1,4 @@
-#include "input/protocols/virtual_pointer.h"
+#include "input/protocols/globals.h"
 
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_input_device.h>
