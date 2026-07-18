@@ -37,11 +37,8 @@
 #include "shell/layer_shell.h"
 #include "shell/view/close.h"
 #include "shell/view/transaction_engine.h"
-#include "shell/xdg/activation.h"
 #include "shell/xdg/decoration.h"
-#include "shell/xdg/foreign.h"
-#include "shell/xdg/shell.h"
-#include "shell/xdg/toplevel_icon.h"
+#include "shell/xdg/protocols.h"
 #ifdef SWEETS_HAS_XWAYLAND
 #include "shell/xwayland/server.h"
 #endif

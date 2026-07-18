@@ -1,4 +1,4 @@
-#include "shell/xdg/toplevel_icon.h"
+#include "shell/xdg/protocols.h"
 
 #include <stdlib.h>
 #include <string.h>
