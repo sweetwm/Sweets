@@ -22,3 +22,14 @@ valgrind \
 	--track-origins=yes \
 	--error-exitcode=125 \
 	./build-valgrind/sweets -V
+
+if [ -d tests ]; then
+	SWEETS_TEST_VALGRIND=1 meson test -C build-valgrind \
+		--num-processes 1 \
+		--print-errorlogs \
+		output_headless_lifecycle \
+		compositor_lifecycle_animations_true \
+		compositor_lifecycle_animations_false
+else
+	printf 'Local test suite not found; skipping lifecycle tests.\n'
+fi

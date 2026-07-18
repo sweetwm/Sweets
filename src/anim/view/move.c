@@ -199,7 +199,8 @@ void sweets_anim_move_begin(
 			reusable_mode_source) &&
 		sweets_view_has_saved_buffer(view);
 	view->move_anim.scales_saved_buffer =
-		view->move_anim.uses_saved_buffer && reusable_mode_source;
+		view->move_anim.uses_saved_buffer && reusable_mode_source &&
+		!shrink;
 	if (!view->move_anim.uses_saved_buffer) {
 		sweets_view_remove_saved_buffer(view);
 	}

@@ -436,6 +436,7 @@ bool sweets_txn_notify_ready(struct sweets_view *view) {
 }
 
 void sweets_txn_forget_view(struct sweets_view *view) {
+	sweets_layout_cover_forget_view(view);
 	if (!view->txn.member) {
 		bool was_late_reveal = view->txn.late_reveal;
 		view->pending_dirty = false;

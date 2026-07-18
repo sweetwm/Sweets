@@ -70,7 +70,7 @@ void sweets_action_run(struct sweets_compositor *compositor,
 	enum sweets_action action, int arg, const char *spawn_command) {
 	switch (action) {
 	case SWEETS_ACTION_SPAWN:
-		sweets_spawn_detached(spawn_command);
+		sweets_spawn_detached(compositor->processes, spawn_command);
 		break;
 	case SWEETS_ACTION_CLOSE:
 		sweets_view_close(sweets_view_focused(compositor));

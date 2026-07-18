@@ -1,6 +1,6 @@
 #include <string.h>
 
-#include "nag.h"
+#include "nag/nag.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
 // Any button press dismisses the bar
@@ -40,7 +40,12 @@ static void seat_capabilities(
 	bool has_pointer = (capabilities & WL_SEAT_CAPABILITY_POINTER) != 0;
 	if (has_pointer && nag->pointer == NULL) {
 		nag->pointer = wl_seat_get_pointer(seat);
-		wl_pointer_add_listener(nag->pointer, &pointer_listener, nag);
+		if (nag->pointer != NULL &&
+			wl_pointer_add_listener(
+				nag->pointer, &pointer_listener, nag) < 0) {
+			wl_pointer_destroy(nag->pointer);
+			nag->pointer = NULL;
+		}
 	} else if (!has_pointer && nag->pointer != NULL) {
 		wl_pointer_destroy(nag->pointer);
 		nag->pointer = NULL;
@@ -72,7 +77,11 @@ static void registry_global(void *data, struct wl_registry *registry,
 	} else if (strcmp(interface, wl_seat_interface.name) == 0) {
 		nag->seat =
 			wl_registry_bind(registry, name, &wl_seat_interface, 1);
-		wl_seat_add_listener(nag->seat, &seat_listener, nag);
+		if (nag->seat != NULL && wl_seat_add_listener(nag->seat,
+						 &seat_listener, nag) < 0) {
+			wl_seat_destroy(nag->seat);
+			nag->seat = NULL;
+		}
 	} else if (strcmp(interface, wl_output_interface.name) == 0) {
 		struct wl_output *output = wl_registry_bind(
 			registry, name, &wl_output_interface, 1);
@@ -98,9 +107,18 @@ static const struct wl_registry_listener registry_listener = {
 	.global_remove = registry_remove,
 };
 
-void sweets_nag_registry_init(struct sweets_nag *nag) {
+bool sweets_nag_registry_init(struct sweets_nag *nag) {
 	nag->registry = wl_display_get_registry(nag->display);
-	wl_registry_add_listener(nag->registry, &registry_listener, nag);
+	if (nag->registry == NULL) {
+		return false;
+	}
+	if (wl_registry_add_listener(nag->registry, &registry_listener, nag) <
+		0) {
+		wl_registry_destroy(nag->registry);
+		nag->registry = NULL;
+		return false;
+	}
+	return true;
 }
 
 void sweets_nag_registry_finish(struct sweets_nag *nag) {

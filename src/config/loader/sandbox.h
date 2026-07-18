@@ -3,6 +3,8 @@
 
 #include <lua.h>
 
-void sweets_lua_sandbox_install(lua_State *lua);
+lua_State *sweets_lua_sandbox_create(void);
+
+void sweets_lua_sandbox_destroy(lua_State *lua);
 
 #endif

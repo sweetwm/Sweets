@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wlr/util/log.h>
 
+#include "diagnostics/crash.h"
 #include "diagnostics/log.h"
 #include "diagnostics/log_session.h"
 
@@ -329,16 +330,14 @@ void sweets_log_init(enum wlr_log_importance level, const char *path) {
 	}
 
 	wlr_log_init(level, log_callback);
+	sweets_crash_handler_set_log_fd(g_log_fd);
 	if (g_log_fd >= 0) {
 		wlr_log(WLR_INFO, "logging to %s", path);
 	}
 }
 
-int sweets_log_fd(void) {
-	return g_log_fd;
-}
-
 void sweets_log_finish(void) {
+	sweets_crash_handler_set_log_fd(-1);
 	if (g_log_fd >= 0) {
 		close(g_log_fd);
 		g_log_fd = -1;

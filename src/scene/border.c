@@ -48,12 +48,19 @@ static void apply_border_color(struct sweets_view *view, const float *color) {
 	}
 }
 
-void sweets_border_create(struct sweets_view *view) {
+bool sweets_border_create(struct sweets_view *view) {
 	view->border_opacity = 1.0f;
 	const float *color = view->compositor->config->border_unfocused;
 	for (int i = 0; i < 4; i++) {
 		view->border[i] =
 			wlr_scene_rect_create(view->scene_tree, 0, 0, color);
+		if (view->border[i] == NULL) {
+			for (int j = 0; j < i; j++) {
+				wlr_scene_node_destroy(&view->border[j]->node);
+				view->border[j] = NULL;
+			}
+			return false;
+		}
 	}
 
 	if (view->surface_tree != NULL) {
@@ -61,6 +68,7 @@ void sweets_border_create(struct sweets_view *view) {
 		wlr_scene_node_set_position(
 			&view->surface_tree->node, width, width);
 	}
+	return true;
 }
 
 // Border rects wrap the client content box

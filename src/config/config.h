@@ -402,6 +402,7 @@ struct sweets_monitor_config *sweets_config_monitor_mut(
 // Validated field setters for runtime monitor changes; false rejects the value
 bool sweets_monitor_config_set_scale(
 	struct sweets_monitor_config *monitor, double scale);
+bool sweets_monitor_refresh_from_hz(double hz, int *refresh_mhz);
 bool sweets_monitor_config_set_mode(struct sweets_monitor_config *monitor,
 	int width, int height, int refresh_mhz);
 bool sweets_monitor_config_set_position(
@@ -431,8 +432,6 @@ bool sweets_config_add_env(struct sweets_config *config, struct sweets_env env);
 
 const struct sweets_env *sweets_config_find_env(
 	const struct sweets_config *config, const char *name);
-
-bool sweets_config_apply_env(const struct sweets_config *config);
 
 bool sweets_config_add_startup_command(
 	struct sweets_config *config, struct sweets_startup_command command);

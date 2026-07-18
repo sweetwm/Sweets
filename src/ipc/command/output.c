@@ -1,7 +1,5 @@
 #include "ipc/command/output.h"
 
-#include <limits.h>
-#include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,36 +7,11 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "config/monitor_transaction.h"
 #include "ipc/query/json.h"
 #include "ipc/query/query.h"
 #include "output/output.h"
-
-static bool parse_int_tok(const char *tok, int *value) {
-	if (tok == NULL) {
-		return false;
-	}
-	char *end = NULL;
-	long parsed = strtol(tok, &end, 10);
-	if (end == tok || *end != '\0' || parsed < INT_MIN ||
-		parsed > INT_MAX) {
-		return false;
-	}
-	*value = (int)parsed;
-	return true;
-}
-
-static bool parse_double_tok(const char *tok, double *value) {
-	if (tok == NULL) {
-		return false;
-	}
-	char *end = NULL;
-	double parsed = strtod(tok, &end);
-	if (end == tok || *end != '\0') {
-		return false;
-	}
-	*value = parsed;
-	return true;
-}
+#include "util/util.h"
 
 static bool parse_bool_tok(const char *tok, bool *value) {
 	if (tok == NULL) {
@@ -59,7 +32,8 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	const char *prop, char **save, FILE *out) {
 	if (strcmp(prop, "scale") == 0) {
 		double scale;
-		if (!parse_double_tok(strtok_r(NULL, " \t", save), &scale)) {
+		if (!sweets_parse_finite_double(
+			    strtok_r(NULL, " \t", save), &scale)) {
 			fprintf(out, "ERR scale requires a number\n");
 			return false;
 		}
@@ -114,8 +88,8 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	}
 	if (strcmp(prop, "position") == 0) {
 		int x, y;
-		if (!parse_int_tok(strtok_r(NULL, " \t", save), &x) ||
-			!parse_int_tok(strtok_r(NULL, " \t", save), &y)) {
+		if (!sweets_parse_int(strtok_r(NULL, " \t", save), &x) ||
+			!sweets_parse_int(strtok_r(NULL, " \t", save), &y)) {
 			fprintf(out, "ERR position requires integer x and y\n");
 			return false;
 		}
@@ -124,8 +98,9 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 	}
 	if (strcmp(prop, "mode") == 0) {
 		int width, height;
-		if (!parse_int_tok(strtok_r(NULL, " \t", save), &width) ||
-			!parse_int_tok(strtok_r(NULL, " \t", save), &height)) {
+		if (!sweets_parse_int(strtok_r(NULL, " \t", save), &width) ||
+			!sweets_parse_int(
+				strtok_r(NULL, " \t", save), &height)) {
 			fprintf(out, "ERR mode requires width and height\n");
 			return false;
 		}
@@ -133,12 +108,14 @@ static bool set_output_property(struct sweets_monitor_config *monitor,
 		const char *refresh = strtok_r(NULL, " \t", save);
 		if (refresh != NULL) {
 			double hz;
-			if (!parse_double_tok(refresh, &hz) || hz <= 0.0) {
-				fprintf(out, "ERR refresh must be a positive "
-					     "number\n");
+			if (!sweets_parse_finite_double(refresh, &hz) ||
+				!sweets_monitor_refresh_from_hz(
+					hz, &refresh_mhz)) {
+				fprintf(out,
+					"ERR refresh must be between 0.001 and "
+					"1000 Hz\n");
 				return false;
 			}
-			refresh_mhz = (int)lround(hz * 1000.0);
 		}
 		if (!sweets_monitor_config_set_mode(
 			    monitor, width, height, refresh_mhz)) {
@@ -172,21 +149,49 @@ static void cmd_output_all(struct sweets_compositor *compositor,
 		return;
 	}
 
-	bool saw_output = false;
-	struct sweets_output *output;
-	wl_list_for_each (output, &compositor->outputs, link) {
-		saw_output = true;
-		if (!sweets_output_set_enabled(compositor, output, enabled)) {
-			fprintf(out, "ERR %s: commit failed\n",
-				output->wlr_output->name);
-			return;
-		}
-	}
-	if (!saw_output) {
+	size_t output_count = wl_list_length(&compositor->outputs);
+	if (output_count == 0) {
 		fprintf(out, "ERR no connected outputs\n");
 		return;
 	}
-	fprintf(out, "OK\n");
+	struct output_result {
+		const char *name;
+		bool committed;
+	};
+	struct output_result *results = calloc(output_count, sizeof(*results));
+	if (results == NULL) {
+		fprintf(out, "ERR out of memory\n");
+		return;
+	}
+
+	size_t index = 0;
+	bool all_committed = true;
+	bool any_committed = false;
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		results[index].name = output->wlr_output->name;
+		results[index].committed = sweets_output_set_enabled_deferred(
+			compositor, output, enabled);
+		all_committed = all_committed && results[index].committed;
+		any_committed = any_committed || results[index].committed;
+		index++;
+	}
+	if (any_committed) {
+		sweets_output_config_publish(compositor);
+	}
+	if (all_committed) {
+		fprintf(out, "OK\n");
+	} else {
+		fprintf(out, any_committed
+				     ? "ERR output all partially applied\n"
+				     : "ERR output all failed\n");
+		for (size_t i = 0; i < output_count; i++) {
+			fprintf(out, "%s %s\n", results[i].name,
+				results[i].committed ? "OK"
+						     : "ERR not applied");
+		}
+	}
+	free(results);
 }
 
 void sweets_ipc_cmd_output(struct sweets_compositor *compositor,
@@ -208,21 +213,37 @@ void sweets_ipc_cmd_output(struct sweets_compositor *compositor,
 		cmd_output_all(compositor, prop, save, out);
 		return;
 	}
+	struct sweets_monitor_transaction transaction;
+	if (!sweets_monitor_transaction_init(
+		    &transaction, compositor->config)) {
+		fprintf(out, "ERR out of memory\n");
+		return;
+	}
+	struct sweets_config *staged =
+		sweets_monitor_transaction_config(&transaction);
 	struct sweets_monitor_config *monitor =
-		sweets_config_monitor_mut(compositor->config, name);
+		sweets_config_monitor_mut(staged, name);
 	if (monitor == NULL) {
+		sweets_monitor_transaction_finish(&transaction);
 		fprintf(out, "ERR out of memory\n");
 		return;
 	}
 	if (!set_output_property(monitor, prop, save, out)) {
+		sweets_monitor_transaction_finish(&transaction);
 		return;
 	}
 	struct sweets_output *output = sweets_output_by_name(compositor, name);
-	if (output != NULL && !sweets_output_reconfigure(compositor, output)) {
+	if (output != NULL &&
+		!sweets_output_monitor_test_and_commit(output, monitor)) {
+		sweets_monitor_transaction_finish(&transaction);
 		fprintf(out,
-			"ERR %s: commit failed (unsupported mode/scale?)\n",
+			"ERR %s: state rejected; active config unchanged\n",
 			name);
 		return;
+	}
+	sweets_monitor_transaction_commit(&transaction);
+	if (output != NULL) {
+		sweets_output_monitor_publish(compositor, output);
 	}
 	fprintf(out, "OK\n");
 }

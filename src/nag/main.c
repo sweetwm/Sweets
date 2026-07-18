@@ -1,10 +1,12 @@
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-#include "nag.h"
+#include "nag/buffer.h"
+#include "nag/input.h"
+#include "nag/nag.h"
+#include "notify/message.h"
 
 static int hex_nibble(char c) {
 	if (c >= '0' && c <= '9') {
@@ -70,50 +72,12 @@ static void parse_args(struct sweets_nag *nag, int argc, char **argv) {
 	}
 }
 
-static char *read_all_stdin(void) {
-	size_t cap = 4096;
-	size_t len = 0;
-	char *buf = malloc(cap);
-	if (buf == NULL) {
-		return NULL;
-	}
-	for (;;) {
-		if (len + 1 >= cap) {
-			cap *= 2;
-			char *grown = realloc(buf, cap);
-			if (grown == NULL) {
-				free(buf);
-				return NULL;
-			}
-			buf = grown;
-		}
-		ssize_t n = read(STDIN_FILENO, buf + len, cap - len - 1);
-		if (n < 0) {
-			if (errno == EINTR) {
-				continue;
-			}
-			free(buf);
-			return NULL;
-		}
-		if (n == 0) {
-			break;
-		}
-		len += (size_t)n;
-	}
-	while (len > 0 &&
-		(buf[len - 1] == '\n' || buf[len - 1] == '\r' ||
-			buf[len - 1] == ' ' || buf[len - 1] == '\t')) {
-		len--;
-	}
-	buf[len] = '\0';
-	return buf;
-}
-
 static void nag_finish(struct sweets_nag *nag) {
 	struct sweets_nag_bar *bar, *tmp;
 	wl_list_for_each_safe (bar, tmp, &nag->bars, link) {
 		sweets_nag_bar_destroy(bar);
 	}
+	sweets_nag_buffers_finish(nag);
 	sweets_nag_registry_finish(nag);
 	if (nag->display != NULL) {
 		wl_display_disconnect(nag->display);
@@ -127,13 +91,27 @@ int main(int argc, char **argv) {
 		.running = true,
 	};
 	wl_list_init(&nag.bars);
+	wl_list_init(&nag.buffers);
 	style_defaults(&nag.style);
 	parse_args(&nag, argc, argv);
 
-	nag.message = read_all_stdin();
-	if (nag.message == NULL || nag.message[0] == '\0') {
+	enum sweets_nag_input_result input =
+		sweets_nag_read_message(STDIN_FILENO, &nag.message);
+	if (input == SWEETS_NAG_INPUT_EMPTY) {
 		fprintf(stderr, "sweetnag: no message on stdin\n");
-		free(nag.message);
+		return 1;
+	}
+	if (input == SWEETS_NAG_INPUT_TOO_LARGE) {
+		fprintf(stderr, "sweetnag: message exceeds %zu bytes\n",
+			SWEETS_CONFIG_ERROR_DISPLAY_MAX);
+		return 1;
+	}
+	if (input == SWEETS_NAG_INPUT_INVALID) {
+		fprintf(stderr, "sweetnag: message contains a NUL byte\n");
+		return 1;
+	}
+	if (input != SWEETS_NAG_INPUT_OK) {
+		perror("sweetnag: cannot read stdin");
 		return 1;
 	}
 
@@ -144,10 +122,21 @@ int main(int argc, char **argv) {
 		return 1;
 	}
 
-	sweets_nag_registry_init(&nag);
+	if (!sweets_nag_registry_init(&nag)) {
+		fprintf(stderr,
+			"sweetnag: cannot initialize Wayland registry\n");
+		nag_finish(&nag);
+		return 1;
+	}
 	// First roundtrip binds globals; the second delivers seat capabilities
-	wl_display_roundtrip(nag.display);
-	wl_display_roundtrip(nag.display);
+	for (int i = 0; i < 2; i++) {
+		if (wl_display_roundtrip(nag.display) < 0) {
+			fprintf(stderr, "sweetnag: Wayland registry roundtrip "
+					"failed\n");
+			nag_finish(&nag);
+			return 1;
+		}
+	}
 
 	if (nag.compositor == NULL || nag.shm == NULL ||
 		nag.layer_shell == NULL) {
@@ -158,16 +147,22 @@ int main(int argc, char **argv) {
 	}
 
 	// Build a bar on every output the registry advertised
-	sweets_nag_materialize_all(&nag);
-	if (wl_list_empty(&nag.bars)) {
+	if (!sweets_nag_materialize_all(&nag)) {
 		fprintf(stderr, "sweetnag: no outputs to show on\n");
 		nag_finish(&nag);
 		return 1;
 	}
 
-	while (nag.running && wl_display_dispatch(nag.display) != -1) {
+	int status = 0;
+	while (nag.running) {
+		if (wl_display_dispatch(nag.display) < 0) {
+			fprintf(stderr,
+				"sweetnag: Wayland connection failed\n");
+			status = 1;
+			break;
+		}
 	}
 
 	nag_finish(&nag);
-	return 0;
+	return status;
 }

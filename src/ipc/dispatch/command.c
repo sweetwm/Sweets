@@ -12,6 +12,7 @@
 #include "ipc/ipc.h"
 #include "ipc/query/json.h"
 #include "ipc/query/query.h"
+#include "ipc/transport/protocol.h"
 #include "output/output.h"
 #include "shell/view/minimize.h"
 #include "shell/view/view.h"
@@ -103,8 +104,19 @@ char *sweets_ipc_dispatch(
 	}
 
 	// Tokenize a private copy because strtok_r mutates input
-	char line[1024];
-	snprintf(line, sizeof(line), "%s", request);
+	if (request == NULL) {
+		fprintf(out, "ERR empty command\n");
+		fclose(out);
+		return buf;
+	}
+	size_t request_len = strnlen(request, SWEETS_IPC_MAX_REQUEST_SIZE + 1);
+	if (request_len > SWEETS_IPC_MAX_REQUEST_SIZE) {
+		fprintf(out, "ERR request too long\n");
+		fclose(out);
+		return buf;
+	}
+	char line[SWEETS_IPC_MAX_REQUEST_SIZE + 1];
+	memcpy(line, request, request_len + 1);
 	line[strcspn(line, "\r\n")] = '\0';
 
 	char *save = NULL;

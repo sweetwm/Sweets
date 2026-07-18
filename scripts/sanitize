@@ -11,11 +11,16 @@ fi
 
 ninja -C build-asan
 
-if meson test -C build-asan --list >/dev/null 2>&1; then
+ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1} \
+UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1} \
+LSAN_OPTIONS=${LSAN_OPTIONS:-suppressions=$PWD/scripts/lsan.supp} \
+	./build-asan/sweets -V
+
+if [ -d tests ]; then
 	ASAN_OPTIONS=${ASAN_OPTIONS:-detect_leaks=1} \
 	UBSAN_OPTIONS=${UBSAN_OPTIONS:-print_stacktrace=1} \
 	LSAN_OPTIONS=${LSAN_OPTIONS:-suppressions=$PWD/scripts/lsan.supp} \
 	meson test -C build-asan --print-errorlogs
 else
-	printf 'No tests defined yet; skipping.\n'
+	printf 'Local test suite not found; skipping tests.\n'
 fi

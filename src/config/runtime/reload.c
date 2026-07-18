@@ -5,6 +5,8 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "config/environment.h"
+#include "config/monitor_compare.h"
 #include "input/input.h"
 #include "input/keyboard/keybindings.h"
 #include "notify/config_error.h"
@@ -20,8 +22,13 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_config_watch_note_reload(compositor);
 		return false;
 	}
-	if (!sweets_config_apply_env(fresh)) {
+	bool monitor_rules_changed =
+		!sweets_monitor_rules_equal(compositor->config, fresh);
+	struct sweets_env_transaction env_transaction = {0};
+	if (!sweets_env_transaction_start(
+		    &env_transaction, compositor->config, fresh)) {
 		wlr_log(WLR_ERROR, "config env apply failed; keeping current");
+		sweets_env_transaction_finish(&env_transaction);
 		sweets_config_error_set(&compositor->config_error, NULL,
 			"failed to apply configured environment");
 		sweets_config_error_notify(compositor);
@@ -29,10 +36,31 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_config_watch_note_reload(compositor);
 		return false;
 	}
-	sweets_config_destroy(compositor->config);
+	if (monitor_rules_changed &&
+		!sweets_output_config_test_and_commit(compositor, fresh)) {
+		wlr_log(WLR_ERROR,
+			"config output apply failed; keeping current config");
+		if (!sweets_env_transaction_rollback(&env_transaction)) {
+			wlr_log(WLR_ERROR, "environment rollback failed after "
+					   "output rejection");
+		}
+		sweets_env_transaction_finish(&env_transaction);
+		sweets_config_error_set(&compositor->config_error, NULL,
+			"output configuration rejected; kept current config");
+		sweets_config_error_notify(compositor);
+		sweets_config_destroy(fresh);
+		sweets_config_watch_note_reload(compositor);
+		return false;
+	}
+	struct sweets_config *old = compositor->config;
 	compositor->config = fresh;
+	sweets_env_transaction_commit(&env_transaction);
+	sweets_env_transaction_finish(&env_transaction);
+	sweets_config_destroy(old);
 	sweets_keybindings_reset(compositor);
-	sweets_output_apply_config(compositor);
+	if (monitor_rules_changed) {
+		sweets_output_config_publish(compositor);
+	}
 	sweets_workspace_apply_config(compositor);
 	sweets_keyboard_apply_config(compositor);
 	sweets_cursor_apply_config(compositor);

@@ -16,6 +16,8 @@ void sweets_schema_validate_fields(lua_State *lua, int index,
 
 bool sweets_schema_optional_integer(
 	lua_State *lua, int index, const char *field, int *value);
+double sweets_schema_check_finite_number(
+	lua_State *lua, int index, const char *field);
 bool sweets_schema_optional_number(
 	lua_State *lua, int index, const char *field, double *value);
 const char *sweets_schema_optional_string(

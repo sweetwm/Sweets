@@ -61,22 +61,31 @@ static void drag_handle_start(struct wl_listener *listener, void *data) {
 	seat->drag.active = true;
 	if (drag->icon != NULL) {
 		// Cleans itself up on the icon's destroy signal
-		wlr_scene_drag_icon_create(seat->drag.icons, drag->icon);
+		if (wlr_scene_drag_icon_create(seat->drag.icons, drag->icon) ==
+			NULL) {
+			wlr_log(WLR_ERROR, "failed to create drag icon scene");
+		} else {
+			wlr_scene_node_set_enabled(
+				&seat->drag.icons->node, true);
+		}
 		wlr_scene_node_set_position(&seat->drag.icons->node,
 			(int)round(seat->cursor->x),
 			(int)round(seat->cursor->y));
 		wlr_scene_node_raise_to_top(&seat->drag.icons->node);
-		wlr_scene_node_set_enabled(&seat->drag.icons->node, true);
 	}
 
 	seat->drag.destroy.notify = drag_handle_destroy;
 	wl_signal_add(&drag->events.destroy, &seat->drag.destroy);
 }
 
-void sweets_drag_init(struct sweets_seat *seat) {
+bool sweets_drag_init(struct sweets_seat *seat) {
 	// Created on the seat after every other scene tree, so it stays topmost
 	seat->drag.icons =
 		wlr_scene_tree_create(&seat->compositor->scene->tree);
+	if (seat->drag.icons == NULL) {
+		wlr_log(WLR_ERROR, "failed to create drag icon scene tree");
+		return false;
+	}
 	wlr_scene_node_set_enabled(&seat->drag.icons->node, false);
 
 	seat->drag.request_start.notify = drag_handle_request_start;
@@ -84,9 +93,13 @@ void sweets_drag_init(struct sweets_seat *seat) {
 		&seat->drag.request_start);
 	seat->drag.start.notify = drag_handle_start;
 	wl_signal_add(&seat->wlr_seat->events.start_drag, &seat->drag.start);
+	return true;
 }
 
 void sweets_drag_finish(struct sweets_seat *seat) {
+	if (seat->drag.icons == NULL) {
+		return;
+	}
 	if (seat->drag.active) {
 		wl_list_remove(&seat->drag.destroy.link);
 		seat->drag.active = false;
@@ -94,6 +107,7 @@ void sweets_drag_finish(struct sweets_seat *seat) {
 	wl_list_remove(&seat->drag.request_start.link);
 	wl_list_remove(&seat->drag.start.link);
 	wlr_scene_node_destroy(&seat->drag.icons->node);
+	seat->drag.icons = NULL;
 }
 
 void sweets_drag_icons_move(struct sweets_seat *seat, double x, double y) {

@@ -7,7 +7,7 @@
 #include "compositor/compositor.h"
 #include "layout/layout.h"
 #include "shell/view/view.h"
-#include "util/list.h"
+#include "util/util.h"
 #include "workspace/workspace.h"
 
 // Fill `out` with a group's members in tab (view-list) order; returns the count

@@ -2,6 +2,7 @@
 
 #include <lauxlib.h>
 #include <limits.h>
+#include <math.h>
 #include <string.h>
 
 struct sweets_config *sweets_schema_config(lua_State *lua) {
@@ -58,12 +59,21 @@ bool sweets_schema_optional_number(
 		lua_pop(lua, 1);
 		return false;
 	}
-	if (!lua_isnumber(lua, -1)) {
-		luaL_error(lua, "%s must be a number", field);
-	}
-	*value = lua_tonumber(lua, -1);
+	*value = sweets_schema_check_finite_number(lua, -1, field);
 	lua_pop(lua, 1);
 	return true;
+}
+
+double sweets_schema_check_finite_number(
+	lua_State *lua, int index, const char *field) {
+	if (!lua_isnumber(lua, index)) {
+		luaL_error(lua, "%s must be a number", field);
+	}
+	double value = lua_tonumber(lua, index);
+	if (!isfinite(value)) {
+		luaL_error(lua, "%s must be a finite number", field);
+	}
+	return value;
 }
 
 const char *sweets_schema_optional_string(

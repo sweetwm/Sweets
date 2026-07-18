@@ -91,8 +91,9 @@ static void read_size(lua_State *lua, bool *has, double *w, double *h) {
 	}
 	lua_rawgeti(lua, -1, 1);
 	lua_rawgeti(lua, -2, 2);
-	lua_Number width = luaL_checknumber(lua, -2);
-	lua_Number height = luaL_checknumber(lua, -1);
+	double width = sweets_schema_check_finite_number(lua, -2, "size width");
+	double height =
+		sweets_schema_check_finite_number(lua, -1, "size height");
 	lua_pop(lua, 2);
 	if (width <= 0 || width > SWEETS_MAX_MODE_SIZE || height <= 0 ||
 		height > SWEETS_MAX_MODE_SIZE) {
@@ -139,8 +140,8 @@ static void read_position_coords(
 	lua_State *lua, struct sweets_view_rule *rule) {
 	lua_rawgeti(lua, -1, 1);
 	lua_rawgeti(lua, -2, 2);
-	lua_Number x = luaL_checknumber(lua, -2);
-	lua_Number y = luaL_checknumber(lua, -1);
+	double x = sweets_schema_check_finite_number(lua, -2, "position x");
+	double y = sweets_schema_check_finite_number(lua, -1, "position y");
 	lua_pop(lua, 2);
 	if (x < 0 || x > SWEETS_MAX_MODE_SIZE || y < 0 ||
 		y > SWEETS_MAX_MODE_SIZE) {

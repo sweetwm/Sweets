@@ -88,10 +88,10 @@ jobs:
       - run: ./scripts/format check
 
   check:
-    name: Check
+    name: Build Check
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Build+test under both compilers
+    # Build under both compilers
     strategy:
       fail-fast: false
       matrix:
@@ -153,7 +153,7 @@ jobs:
       - run: ./scripts/tidy
 
   sanitizers:
-    name: Sanitizers
+    name: Sanitizer Smoke
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -180,6 +180,29 @@ jobs:
             ccache-sanitizers-
 
       - run: ./scripts/sanitize
+
+  valgrind:
+    name: Valgrind Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: archlinux:latest
+    env:
+      DEBUGINFOD_URLS: https://debuginfod.archlinux.org
+    steps:
+      - name: Install dependencies
+        run: |
+          # shellcheck disable=SC2086
+          pacman -Syu --noconfirm --needed \
+            $PACMAN_DEPS valgrind
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Fetch glibc debug symbols
+        run: debuginfod-find debuginfo /usr/lib/ld-linux-x86-64.so.2 >/dev/null
+
+      - run: ./scripts/valgrind
 
   release-check:
     name: Release Check

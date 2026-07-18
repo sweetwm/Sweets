@@ -7,9 +7,6 @@
 // NULL `path` uses the default XDG state path
 void sweets_log_init(enum wlr_log_importance level, const char *path);
 
-// Log file fd for the crash handler, or -1
-int sweets_log_fd(void);
-
 // Close the log file
 void sweets_log_finish(void);
 

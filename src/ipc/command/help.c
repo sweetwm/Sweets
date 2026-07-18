@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "util/json.h"
+#include "util/util.h"
 
 struct command_doc {
 	const char *name;    // first token, used for `help <name>` lookup

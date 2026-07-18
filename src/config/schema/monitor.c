@@ -9,7 +9,9 @@
 #include "config/config.h"
 #include "config/schema/common.h"
 #include "config/schema/lua_sections.h"
+#include "util/util.h"
 
+#define SWEETS_MIN_REFRESH_HZ 0.001
 #define SWEETS_MAX_REFRESH_HZ 1000.0
 #define SWEETS_MIN_SCALE 0.1
 #define SWEETS_MAX_SCALE 16.0
@@ -75,11 +77,10 @@ static void read_refresh(
 	if (type != LUA_TNUMBER) {
 		luaL_error(lua, "refresh_hz must be a number");
 	}
-	lua_Number hz = lua_tonumber(lua, -1);
-	if (hz <= 0.0 || hz > SWEETS_MAX_REFRESH_HZ) {
-		luaL_error(lua, "refresh_hz must be between 0 and 1000");
+	double hz = sweets_schema_check_finite_number(lua, -1, "refresh_hz");
+	if (!sweets_monitor_refresh_from_hz(hz, &monitor->refresh_mhz)) {
+		luaL_error(lua, "refresh_hz must be between 0.001 and 1000");
 	}
-	monitor->refresh_mhz = (int)lround(hz * 1000.0);
 	lua_pop(lua, 1);
 }
 
@@ -93,7 +94,7 @@ static void read_scale(
 	if (type != LUA_TNUMBER) {
 		luaL_error(lua, "scale must be a number");
 	}
-	lua_Number scale = lua_tonumber(lua, -1);
+	double scale = sweets_schema_check_finite_number(lua, -1, "scale");
 	if (scale < SWEETS_MIN_SCALE || scale > SWEETS_MAX_SCALE) {
 		luaL_error(lua, "scale must be between 0.1 and 16");
 	}
@@ -213,11 +214,25 @@ struct sweets_monitor_config *sweets_config_monitor_mut(
 
 bool sweets_monitor_config_set_scale(
 	struct sweets_monitor_config *monitor, double scale) {
-	if (scale < SWEETS_MIN_SCALE || scale > SWEETS_MAX_SCALE) {
+	if (!isfinite(scale) || scale < SWEETS_MIN_SCALE ||
+		scale > SWEETS_MAX_SCALE) {
 		return false;
 	}
 	monitor->scale = (float)scale;
 	monitor->has_scale = true;
+	return true;
+}
+
+bool sweets_monitor_refresh_from_hz(double hz, int *refresh_mhz) {
+	if (refresh_mhz == NULL || !isfinite(hz) ||
+		hz < SWEETS_MIN_REFRESH_HZ || hz > SWEETS_MAX_REFRESH_HZ) {
+		return false;
+	}
+	int rounded;
+	if (!sweets_round_to_int(hz * 1000.0, &rounded) || rounded <= 0) {
+		return false;
+	}
+	*refresh_mhz = rounded;
 	return true;
 }
 

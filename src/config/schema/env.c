@@ -1,8 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <wlr/util/log.h>
-
 #include "config/config.h"
 
 static void env_finish(struct sweets_env *env) {
@@ -46,15 +44,4 @@ const struct sweets_env *sweets_config_find_env(
 		}
 	}
 	return NULL;
-}
-
-bool sweets_config_apply_env(const struct sweets_config *config) {
-	for (size_t i = 0; i < config->env_count; i++) {
-		const struct sweets_env *env = &config->envs[i];
-		if (setenv(env->name, env->value, true) != 0) {
-			wlr_log(WLR_ERROR, "failed to set env %s", env->name);
-			return false;
-		}
-	}
-	return true;
 }

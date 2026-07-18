@@ -191,15 +191,15 @@ static void layer_handle_new_popup(struct wl_listener *listener, void *data) {
 		surface->scene->tree, surface->output->wlr_output);
 }
 
-static void layer_handle_destroy(struct wl_listener *listener, void *data) {
+static void layer_handle_scene_destroy(
+	struct wl_listener *listener, void *data) {
 	struct sweets_layer_surface *surface =
 		wl_container_of(listener, surface, destroy);
 	struct sweets_output *output = surface->output;
 	struct sweets_compositor *compositor = surface->compositor;
 
-	if (surface->layer_surface->surface->data == surface->scene->tree) {
-		surface->layer_surface->surface->data = NULL;
-	}
+	// wlroots frees the scene wrapper before this listener runs
+	surface->layer_surface->surface->data = NULL;
 	wl_list_remove(&surface->map.link);
 	wl_list_remove(&surface->unmap.link);
 	wl_list_remove(&surface->commit.link);
@@ -265,8 +265,9 @@ static void handle_new_layer_surface(struct wl_listener *listener, void *data) {
 	wl_signal_add(&layer_surface->surface->events.commit, &surface->commit);
 	surface->new_popup.notify = layer_handle_new_popup;
 	wl_signal_add(&layer_surface->events.new_popup, &surface->new_popup);
-	surface->destroy.notify = layer_handle_destroy;
-	wl_signal_add(&layer_surface->events.destroy, &surface->destroy);
+	surface->destroy.notify = layer_handle_scene_destroy;
+	wl_signal_add(
+		&surface->scene->tree->node.events.destroy, &surface->destroy);
 
 	wl_list_insert(&output->layer_surfaces, &surface->link);
 }

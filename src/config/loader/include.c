@@ -9,14 +9,39 @@
 #include <string.h>
 
 #include "config/loader/loader_internal.h"
+#include "config/model/internal.h"
 
-static char *dir_copy(const char *path) {
+static bool loader_allows_allocation(struct config_loader *loader) {
+	return loader->allocation_allowed == NULL ||
+	       loader->allocation_allowed(loader->allocation_data);
+}
+
+static void *loader_malloc(struct config_loader *loader, size_t size) {
+	if (!loader_allows_allocation(loader)) {
+		return NULL;
+	}
+	return malloc(size);
+}
+
+static void *loader_realloc(
+	struct config_loader *loader, void *ptr, size_t size) {
+	if (!loader_allows_allocation(loader)) {
+		return NULL;
+	}
+	return realloc(ptr, size);
+}
+
+static char *dir_copy(struct config_loader *loader, const char *path) {
 	const char *slash = strrchr(path, '/');
 	if (slash == NULL) {
-		return strdup(".");
+		char *dir = loader_malloc(loader, 2);
+		if (dir != NULL) {
+			memcpy(dir, ".", 2);
+		}
+		return dir;
 	}
 	size_t len = slash == path ? 1 : (size_t)(slash - path);
-	char *dir = malloc(len + 1);
+	char *dir = loader_malloc(loader, len + 1);
 	if (dir == NULL) {
 		return NULL;
 	}
@@ -42,12 +67,14 @@ static bool loader_already_included(
 	return false;
 }
 
-static bool grow_str_array(char ***array, size_t *capacity, size_t count) {
+static bool grow_str_array(struct config_loader *loader, char ***array,
+	size_t *capacity, size_t count) {
 	if (count < *capacity) {
 		return true;
 	}
 	size_t cap = *capacity ? *capacity * 2 : 8;
-	char **grown = (char **)realloc((void *)*array, cap * sizeof(*grown));
+	char **grown = (char **)loader_realloc(
+		loader, (void *)*array, cap * sizeof(*grown));
 	if (grown == NULL) {
 		return false;
 	}
@@ -56,24 +83,27 @@ static bool grow_str_array(char ***array, size_t *capacity, size_t count) {
 	return true;
 }
 
+// Consumes canonical only after every fallible step succeeds
 static bool loader_push_file(struct config_loader *loader, char *canonical) {
-	if (!grow_str_array(&loader->included, &loader->included_capacity,
-		    loader->included_count) ||
-		!grow_str_array(&loader->dir_stack, &loader->dir_capacity,
-			loader->dir_depth)) {
+	if (!grow_str_array(loader, &loader->included,
+		    &loader->included_capacity, loader->included_count) ||
+		!grow_str_array(loader, &loader->dir_stack,
+			&loader->dir_capacity, loader->dir_depth)) {
 		return false;
 	}
 
-	char *dir = dir_copy(canonical);
+	char *dir = dir_copy(loader, canonical);
 	if (dir == NULL) {
+		return false;
+	}
+	if (canonical[0] != '\0' &&
+		!sweets_config_add_source_checked(loader->config, canonical,
+			loader->allocation_allowed, loader->allocation_data)) {
+		free(dir);
 		return false;
 	}
 	loader->included[loader->included_count++] = canonical;
 	loader->dir_stack[loader->dir_depth++] = dir;
-	if (canonical[0] != '\0' &&
-		!sweets_config_add_source(loader->config, canonical)) {
-		return false;
-	}
 	return true;
 }
 

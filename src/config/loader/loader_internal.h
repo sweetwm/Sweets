@@ -27,6 +27,9 @@ struct config_loader {
 	char **included;
 	size_t included_count;
 	size_t included_capacity;
+
+	bool (*allocation_allowed)(void *data);
+	void *allocation_data;
 };
 
 bool sweets_config_loader_enter_root(

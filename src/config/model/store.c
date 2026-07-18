@@ -152,33 +152,6 @@ static bool sequence_matches(const struct sweets_keybinding *left,
 		       length * sizeof(*left->sequence)) == 0;
 }
 
-static void env_finish(struct sweets_env *env) {
-	free(env->name);
-	free(env->value);
-	env->name = NULL;
-	env->value = NULL;
-}
-
-static void startup_command_finish(struct sweets_startup_command *command) {
-	free(command->command);
-	command->command = NULL;
-}
-
-static void input_rule_finish(struct sweets_input_rule *rule) {
-	free(rule->name);
-	rule->name = NULL;
-}
-
-static void switch_binding_finish(struct sweets_switch_binding *binding) {
-	free(binding->command);
-	binding->command = NULL;
-}
-static void view_rule_finish(struct sweets_view_rule *rule) {
-	free(rule->app_id);
-	free(rule->title);
-	free(rule->monitor);
-}
-
 bool sweets_config_add_binding(
 	struct sweets_config *config, struct sweets_keybinding binding) {
 	if (binding.sequence == NULL || binding.sequence_length == 0) {
@@ -215,58 +188,6 @@ bool sweets_config_add_binding(
 	}
 	config->bindings[config->binding_count++] = binding;
 	return true;
-}
-
-void sweets_config_destroy(struct sweets_config *config) {
-	if (config == NULL) {
-		return;
-	}
-	for (size_t i = 0; i < config->binding_count; i++) {
-		binding_finish(&config->bindings[i]);
-	}
-	for (size_t i = 0; i < config->monitor_count; i++) {
-		free(config->monitors[i].name);
-	}
-	for (size_t i = 0; i < config->workspace_count; i++) {
-		free(config->workspaces[i].monitor_name);
-	}
-	for (size_t i = 0; i < config->env_count; i++) {
-		env_finish(&config->envs[i]);
-	}
-	for (size_t i = 0; i < config->startup_command_count; i++) {
-		startup_command_finish(&config->startup_commands[i]);
-	}
-	for (size_t i = 0; i < config->input_rule_count; i++) {
-		input_rule_finish(&config->input_rules[i]);
-	}
-	for (size_t i = 0; i < config->switch_binding_count; i++) {
-		switch_binding_finish(&config->switch_bindings[i]);
-	}
-	for (size_t i = 0; i < config->view_rule_count; i++) {
-		view_rule_finish(&config->view_rules[i]);
-	}
-	for (size_t i = 0; i < config->source_count; i++) {
-		free(config->sources[i]);
-	}
-	free((void *)config->sources);
-	free(config->layout_cycle);
-	free(config->cursor_theme);
-	free(config->notify_font);
-	free(config->tabbar_font);
-	free(config->keyboard_rules);
-	free(config->keyboard_model);
-	free(config->keyboard_layout);
-	free(config->keyboard_variant);
-	free(config->keyboard_options);
-	free(config->bindings);
-	free(config->monitors);
-	free(config->workspaces);
-	free(config->envs);
-	free(config->startup_commands);
-	free(config->input_rules);
-	free(config->switch_bindings);
-	free(config->view_rules);
-	free(config);
 }
 
 bool sweets_config_add_startup_command(
@@ -320,32 +241,6 @@ bool sweets_config_add_input_rule(
 		config->input_rule_capacity = cap;
 	}
 	config->input_rules[config->input_rule_count++] = rule;
-	return true;
-}
-
-bool sweets_config_add_source(struct sweets_config *config, const char *path) {
-	for (size_t i = 0; i < config->source_count; i++) {
-		if (strcmp(config->sources[i], path) == 0) {
-			return true;
-		}
-	}
-	if (config->source_count == config->source_capacity) {
-		size_t cap = config->source_capacity
-				     ? config->source_capacity * 2
-				     : 4;
-		char **grown = (char **)realloc(
-			(void *)config->sources, cap * sizeof(*grown));
-		if (grown == NULL) {
-			return false;
-		}
-		config->sources = grown;
-		config->source_capacity = cap;
-	}
-	char *copy = strdup(path);
-	if (copy == NULL) {
-		return false;
-	}
-	config->sources[config->source_count++] = copy;
 	return true;
 }
 

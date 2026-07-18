@@ -37,7 +37,9 @@ static void handle_toggle(struct wl_listener *listener, void *data) {
 		struct sweets_switch_binding *binding =
 			&config->switch_bindings[i];
 		if (binding->type == type && binding->enabled == enabled) {
-			sweets_spawn_detached(binding->command);
+			sweets_spawn_detached(
+				input_switch->seat->compositor->processes,
+				binding->command);
 		}
 	}
 }

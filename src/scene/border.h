@@ -9,7 +9,7 @@ struct sweets_view;
 
 int sweets_border_width(struct sweets_view *view);
 
-void sweets_border_create(struct sweets_view *view);
+bool sweets_border_create(struct sweets_view *view);
 
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h);

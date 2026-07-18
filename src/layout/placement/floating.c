@@ -1,5 +1,7 @@
 #include "layout/placement/floating.h"
 
+#include <limits.h>
+#include <stdint.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
@@ -15,6 +17,7 @@
 #include "shell/view/close.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
+#include "util/util.h"
 #include "workspace/workspace.h"
 
 // Center a w x h view within anchor, clamped to the output's bounds
@@ -76,7 +79,18 @@ static int anchor_y(
 
 static int resolve_coord(double v, int origin, int extent) {
 	double px = v <= 1.0 ? v * extent : v;
-	return origin + (int)(px + 0.5);
+	int offset;
+	if (!sweets_round_to_int(px, &offset)) {
+		return origin;
+	}
+	int64_t resolved = (int64_t)origin + offset;
+	if (resolved < INT_MIN) {
+		return INT_MIN;
+	}
+	if (resolved > INT_MAX) {
+		return INT_MAX;
+	}
+	return (int)resolved;
 }
 
 static void place_anchored(
@@ -146,7 +160,10 @@ static void apply_floating_size(struct sweets_view *view, int w, int h) {
 
 static int resolve_rule_dim(double value, int extent) {
 	double px = value <= 1.0 ? value * extent : value;
-	int rounded = (int)(px + 0.5);
+	int rounded;
+	if (!sweets_round_to_int(px, &rounded)) {
+		return 1;
+	}
 	return rounded < 1 ? 1 : rounded;
 }
 

@@ -50,13 +50,42 @@ log_env_summary() {
 
 validate_runtime_dir() {
 	if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-		fail "XDG_RUNTIME_DIR is not set; display manager did not provide a logind runtime directory"
+		fail "XDG_RUNTIME_DIR is not set; the session did not provide a runtime directory"
+	fi
+	case "$XDG_RUNTIME_DIR" in
+		/*) ;;
+		*) fail "XDG_RUNTIME_DIR must be an absolute path: $XDG_RUNTIME_DIR" ;;
+	esac
+	if [ -L "$XDG_RUNTIME_DIR" ]; then
+		fail "XDG_RUNTIME_DIR must not be a symbolic link: $XDG_RUNTIME_DIR"
 	fi
 	if [ ! -d "$XDG_RUNTIME_DIR" ]; then
 		fail "XDG_RUNTIME_DIR does not exist: $XDG_RUNTIME_DIR"
 	fi
-	if [ ! -w "$XDG_RUNTIME_DIR" ]; then
-		fail "XDG_RUNTIME_DIR is not writable: $XDG_RUNTIME_DIR"
+	if runtime_metadata=$(stat -c '%u %a' -- "$XDG_RUNTIME_DIR" 2>/dev/null); then
+		:
+	elif runtime_metadata=$(stat -f '%u %Lp' "$XDG_RUNTIME_DIR" 2>/dev/null); then
+		:
+	else
+		fail "could not inspect XDG_RUNTIME_DIR: $XDG_RUNTIME_DIR"
+	fi
+	case "$runtime_metadata" in
+		*' '*) ;;
+		*) fail "could not parse XDG_RUNTIME_DIR ownership and mode" ;;
+	esac
+	runtime_owner=${runtime_metadata%% *}
+	runtime_mode=${runtime_metadata#* }
+	current_uid=$(id -u) || fail "could not determine the session uid"
+	if [ "$runtime_owner" != "$current_uid" ]; then
+		fail "XDG_RUNTIME_DIR is not owned by uid $current_uid: $XDG_RUNTIME_DIR"
+	fi
+	case "$runtime_mode" in
+		*[37]00) ;;
+		*00) fail "XDG_RUNTIME_DIR is not owner-writable and searchable: $XDG_RUNTIME_DIR" ;;
+		*) fail "XDG_RUNTIME_DIR must not be accessible to group or other: $XDG_RUNTIME_DIR" ;;
+	esac
+	if [ ! -w "$XDG_RUNTIME_DIR" ] || [ ! -x "$XDG_RUNTIME_DIR" ]; then
+		fail "XDG_RUNTIME_DIR is not writable and searchable: $XDG_RUNTIME_DIR"
 	fi
 }
 

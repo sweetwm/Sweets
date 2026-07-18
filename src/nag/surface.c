@@ -1,6 +1,8 @@
+#include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 
-#include "nag.h"
+#include "nag/nag.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
 static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
@@ -9,18 +11,32 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
 	zwlr_layer_surface_v1_ack_configure(surface, serial);
 	bar->configured = true;
 	if (width > 0) {
+		if (width > (uint32_t)INT_MAX) {
+			fprintf(stderr,
+				"sweetnag: output width is out of range\n");
+			bar->nag->running = false;
+			return;
+		}
 		bar->width = (int)width;
 	}
 	if (bar->width <= 0) {
 		return;
 	}
 
-	int desired = sweets_nag_content_height(bar, bar->width);
+	int desired;
+	if (!sweets_nag_content_height(bar, bar->width, &desired)) {
+		fprintf(stderr, "sweetnag: cannot measure error bar\n");
+		bar->nag->running = false;
+		return;
+	}
 	if (desired != bar->height) {
 		bar->height = desired;
 		zwlr_layer_surface_v1_set_size(surface, 0, (uint32_t)desired);
 	}
-	sweets_nag_render(bar);
+	if (!sweets_nag_render(bar)) {
+		fprintf(stderr, "sweetnag: cannot render error bar\n");
+		bar->nag->running = false;
+	}
 }
 
 static void layer_closed(void *data, struct zwlr_layer_surface_v1 *surface) {
@@ -53,9 +69,13 @@ static void surface_preferred_scale(
 	if (factor == bar->scale) {
 		return;
 	}
+	int previous_scale = bar->scale;
 	bar->scale = factor;
-	if (bar->configured && bar->height > 0) {
-		sweets_nag_render(bar);
+	if (bar->configured && bar->height > 0 && !sweets_nag_render(bar)) {
+		bar->scale = previous_scale;
+		fprintf(stderr,
+			"sweetnag: cannot render at preferred scale %d\n",
+			factor);
 	}
 }
 
@@ -90,16 +110,28 @@ bool sweets_nag_bar_materialize(struct sweets_nag_bar *bar) {
 	if (bar->surface == NULL) {
 		return false;
 	}
-	wl_surface_add_listener(bar->surface, &surface_listener, bar);
+	if (wl_surface_add_listener(bar->surface, &surface_listener, bar) < 0) {
+		wl_surface_destroy(bar->surface);
+		bar->surface = NULL;
+		return false;
+	}
 
 	bar->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
 		nag->layer_shell, bar->surface, bar->output,
 		ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "sweetnag");
 	if (bar->layer_surface == NULL) {
+		wl_surface_destroy(bar->surface);
+		bar->surface = NULL;
 		return false;
 	}
-	zwlr_layer_surface_v1_add_listener(
-		bar->layer_surface, &layer_listener, bar);
+	if (zwlr_layer_surface_v1_add_listener(
+		    bar->layer_surface, &layer_listener, bar) < 0) {
+		zwlr_layer_surface_v1_destroy(bar->layer_surface);
+		bar->layer_surface = NULL;
+		wl_surface_destroy(bar->surface);
+		bar->surface = NULL;
+		return false;
+	}
 	zwlr_layer_surface_v1_set_anchor(
 		bar->layer_surface, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP |
 					    ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
@@ -109,12 +141,14 @@ bool sweets_nag_bar_materialize(struct sweets_nag_bar *bar) {
 	return true;
 }
 
-void sweets_nag_materialize_all(struct sweets_nag *nag) {
+bool sweets_nag_materialize_all(struct sweets_nag *nag) {
+	bool materialized = false;
 	struct sweets_nag_bar *bar;
 	wl_list_for_each (bar, &nag->bars, link) {
-		sweets_nag_bar_materialize(bar);
+		materialized |= sweets_nag_bar_materialize(bar);
 	}
 	nag->ready = true;
+	return materialized;
 }
 
 void sweets_nag_bar_destroy(struct sweets_nag_bar *bar) {

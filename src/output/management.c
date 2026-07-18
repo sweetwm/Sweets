@@ -8,6 +8,7 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
+#include "config/monitor_transaction.h"
 #include "output/output.h"
 
 static bool head_state_valid(const struct wlr_output_head_v1_state *state) {
@@ -63,33 +64,38 @@ static bool configuration_supported(struct sweets_compositor *compositor,
 	return supported;
 }
 
-static void remember_head_state(struct sweets_compositor *compositor,
+static bool remember_head_state(struct sweets_config *config,
 	const struct wlr_output_head_v1_state *state) {
-	struct sweets_monitor_config *monitor = sweets_config_monitor_mut(
-		compositor->config, state->output->name);
+	struct sweets_monitor_config *monitor =
+		sweets_config_monitor_mut(config, state->output->name);
 	if (monitor == NULL) {
 		wlr_log(WLR_ERROR,
 			"failed to remember output configuration for %s",
 			state->output->name);
-		return;
+		return false;
 	}
-	sweets_monitor_config_set_enabled(monitor, state->enabled);
-	sweets_monitor_config_set_position(monitor, state->x, state->y);
+	if (!sweets_monitor_config_set_enabled(monitor, state->enabled) ||
+		!sweets_monitor_config_set_position(
+			monitor, state->x, state->y)) {
+		return false;
+	}
 	if (!state->enabled) {
-		return;
+		return true;
 	}
-	sweets_monitor_config_set_scale(monitor, state->scale);
-	sweets_monitor_config_set_transform(monitor, state->transform);
-	sweets_monitor_config_set_adaptive_sync(
-		monitor, state->adaptive_sync_enabled);
+	if (!sweets_monitor_config_set_scale(monitor, state->scale) ||
+		!sweets_monitor_config_set_transform(
+			monitor, state->transform) ||
+		!sweets_monitor_config_set_adaptive_sync(
+			monitor, state->adaptive_sync_enabled)) {
+		return false;
+	}
 	if (state->mode != NULL) {
-		sweets_monitor_config_set_mode(monitor, state->mode->width,
-			state->mode->height, state->mode->refresh);
-	} else {
-		sweets_monitor_config_set_mode(monitor,
-			state->custom_mode.width, state->custom_mode.height,
-			state->custom_mode.refresh);
+		return sweets_monitor_config_set_mode(monitor,
+			state->mode->width, state->mode->height,
+			state->mode->refresh);
 	}
+	return sweets_monitor_config_set_mode(monitor, state->custom_mode.width,
+		state->custom_mode.height, state->custom_mode.refresh);
 }
 
 static bool apply_configuration(struct sweets_compositor *compositor,
@@ -97,25 +103,41 @@ static bool apply_configuration(struct sweets_compositor *compositor,
 	if (!configuration_supported(compositor, configuration)) {
 		return false;
 	}
+	struct sweets_monitor_transaction transaction;
+	if (!sweets_monitor_transaction_init(
+		    &transaction, compositor->config)) {
+		return false;
+	}
+	struct sweets_config *staged =
+		sweets_monitor_transaction_config(&transaction);
+	struct wlr_output_configuration_head_v1 *head;
+	wl_list_for_each (head, &configuration->heads, link) {
+		if (!remember_head_state(staged, &head->state)) {
+			sweets_monitor_transaction_finish(&transaction);
+			return false;
+		}
+	}
+
 	size_t states_len = 0;
 	struct wlr_backend_output_state *states =
 		wlr_output_configuration_v1_build_state(
 			configuration, &states_len);
 	if (states == NULL && states_len != 0) {
+		sweets_monitor_transaction_finish(&transaction);
 		return false;
 	}
 	bool committed =
 		wlr_backend_commit(compositor->backend, states, states_len);
 	free(states);
 	if (!committed) {
+		sweets_monitor_transaction_finish(&transaction);
 		return false;
 	}
 
-	struct wlr_output_configuration_head_v1 *head;
+	sweets_monitor_transaction_commit(&transaction);
 	wl_list_for_each (head, &configuration->heads, link) {
 		wlr_output_layout_add(compositor->output_layout,
 			head->state.output, head->state.x, head->state.y);
-		remember_head_state(compositor, &head->state);
 	}
 	sweets_output_refresh_layout(compositor);
 	return true;

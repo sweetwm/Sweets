@@ -12,7 +12,10 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	struct sweets_compositor *compositor =
 		wl_container_of(listener, compositor, new_xdg_toplevel);
 	struct wlr_xdg_toplevel *xdg_toplevel = data;
-	sweets_xdg_view_create(compositor, xdg_toplevel);
+	if (!sweets_xdg_view_create(compositor, xdg_toplevel)) {
+		wl_client_post_no_memory(
+			wl_resource_get_client(xdg_toplevel->resource));
+	}
 }
 
 bool sweets_xdg_shell_init(struct sweets_compositor *compositor) {

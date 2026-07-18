@@ -263,13 +263,12 @@ bool sweets_config_user_path(char *buf, size_t len) {
 
 static bool load_lua_file(struct config_loader *loader, const char *path,
 	struct sweets_config_error *error) {
-	lua_State *lua = luaL_newstate();
+	lua_State *lua = sweets_lua_sandbox_create();
 	if (lua == NULL) {
 		sweets_config_error_set(
 			error, NULL, "out of memory loading Lua");
 		return false;
 	}
-	sweets_lua_sandbox_install(lua);
 	register_api(lua, loader);
 
 	// track the file dir so relative includes resolve against it
@@ -277,7 +276,7 @@ static bool load_lua_file(struct config_loader *loader, const char *path,
 		wlr_log(WLR_ERROR, "cannot resolve config path %s", path);
 		sweets_config_error_set(
 			error, path, "cannot resolve config path");
-		lua_close(lua);
+		sweets_lua_sandbox_destroy(lua);
 		return false;
 	}
 
@@ -288,7 +287,7 @@ static bool load_lua_file(struct config_loader *loader, const char *path,
 		sweets_config_error_set(error, path, message);
 	}
 	sweets_config_loader_leave(loader);
-	lua_close(lua);
+	sweets_lua_sandbox_destroy(lua);
 	return ok;
 }
 
