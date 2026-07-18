@@ -8,8 +8,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
-#include "capture/screencapture.h"
-#include "capture/toplevel_capture.h"
+#include "capture/capture.h"
 #include "compositor/setup.h"
 #include "config/config.h"
 #include "config/environment.h"
