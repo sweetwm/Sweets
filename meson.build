@@ -263,7 +263,6 @@ sweets_core_library = static_library(
         'src/scene/snapshot_transform.c',
         'src/scene/tab_strip.c',
         'src/scene/tabbar.c',
-        'src/scene/text/cairo_buffer.c',
         'src/scene/text/text_buffer.c',
         'src/session/capabilities.c',
         'src/session/idle.c',
