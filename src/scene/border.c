@@ -43,17 +43,16 @@ static struct sweets_corner_model view_corner_model(
 }
 
 static void set_spike_content_clip(
-	struct sweets_view *view, const struct sweets_corner_model *corner) {
+	struct wlr_scene_tree *tree, const struct sweets_corner_model *corner) {
 	if (corner->inner_radius <= 0.0f) {
-		wlr_scene_tree_set_rounded_clip(view->surface_tree, NULL, 0.0f);
+		wlr_scene_tree_set_rounded_clip(tree, NULL, 0.0f);
 		return;
 	}
 	struct wlr_box clip = {
 		.width = corner->inner_width,
 		.height = corner->inner_height,
 	};
-	wlr_scene_tree_set_rounded_clip(
-		view->surface_tree, &clip, corner->inner_radius);
+	wlr_scene_tree_set_rounded_clip(tree, &clip, corner->inner_radius);
 }
 #endif
 
@@ -104,6 +103,28 @@ void sweets_border_refresh_radius(struct sweets_compositor *compositor) {
 	refresh_workspace_radius(sweets_special_workspace(compositor));
 #else
 	(void)compositor;
+#endif
+}
+
+void sweets_border_refresh_capture(struct sweets_view *view) {
+#ifdef SWEETS_RADIUS_SPIKE
+	if (view->capture_scene == NULL || view->type != SWEETS_VIEW_XDG ||
+		view->xdg_toplevel == NULL) {
+		return;
+	}
+	struct wlr_box geometry = sweets_view_geometry(view);
+	if (geometry.width <= 0 || geometry.height <= 0) {
+		wlr_scene_tree_set_rounded_clip(
+			&view->capture_scene->tree, NULL, 0.0f);
+		return;
+	}
+	int border_width = sweets_border_width(view);
+	struct sweets_corner_model corner =
+		view_corner_model(view, geometry.width + 2 * border_width,
+			geometry.height + 2 * border_width, border_width);
+	set_spike_content_clip(&view->capture_scene->tree, &corner);
+#else
+	(void)view;
 #endif
 }
 
@@ -221,7 +242,8 @@ void sweets_border_set_content(
 		wlr_scene_rect_set_rounded_border(view->rounded_border,
 			corner.outer_radius, (float)corner.border_width);
 	}
-	set_spike_content_clip(view, &corner);
+	set_spike_content_clip(view->surface_tree, &corner);
+	sweets_border_refresh_capture(view);
 #endif
 
 	if (!enabled) {
