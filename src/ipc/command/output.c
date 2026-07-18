@@ -1,4 +1,4 @@
-#include "ipc/command/output.h"
+#include "ipc/command/commands.h"
 
 #include <stdbool.h>
 #include <stdlib.h>

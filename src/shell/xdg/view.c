@@ -8,7 +8,7 @@
 #include "anim/view/move.h"
 #include "anim/view/open.h"
 #include "anim/workspace/slide.h"
-#include "capture/toplevel_capture.h"
+#include "capture/capture.h"
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "diagnostics/timing.h"

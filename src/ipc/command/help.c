@@ -1,4 +1,4 @@
-#include "ipc/command/help.h"
+#include "ipc/command/commands.h"
 
 #include <string.h>
 

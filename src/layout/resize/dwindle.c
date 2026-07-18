@@ -1,4 +1,4 @@
-#include "layout/resize/dwindle.h"
+#include "layout/resize/handlers.h"
 
 #include "layout/resize/common.h"
 

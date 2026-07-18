@@ -1,4 +1,4 @@
-#include "shell/xdg/activation.h"
+#include "shell/xdg/protocols.h"
 
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>

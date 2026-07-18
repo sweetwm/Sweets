@@ -1,4 +1,4 @@
-#include "layout/resize/centered_master.h"
+#include "layout/resize/handlers.h"
 
 #include <wlr/util/edges.h>
 

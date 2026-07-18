@@ -1,4 +1,4 @@
-#include "shell/xdg/foreign.h"
+#include "shell/xdg/protocols.h"
 
 #include <wlr/types/wlr_xdg_foreign_registry.h>
 #include <wlr/types/wlr_xdg_foreign_v1.h>

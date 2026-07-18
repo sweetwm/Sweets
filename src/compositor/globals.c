@@ -1,4 +1,4 @@
-#include "compositor/globals.h"
+#include "compositor/setup.h"
 
 #include <wlr/backend.h>
 #include <wlr/render/wlr_renderer.h>
@@ -17,8 +17,8 @@
 
 #include "compositor/compositor.h"
 #include "config/config.h"
-#include "input/protocols/selection.h"
-#include "output/tearing.h"
+#include "input/protocols/globals.h"
+#include "output/protocols.h"
 
 #define SWEETS_WLR_COMPOSITOR_VERSION 6
 

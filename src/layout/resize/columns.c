@@ -1,5 +1,5 @@
-#include "layout/resize/columns.h"
 #include "layout/resize/common.h"
+#include "layout/resize/handlers.h"
 
 #include <wlr/util/edges.h>
 

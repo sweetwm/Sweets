@@ -1,4 +1,4 @@
-#include "capture/toplevel_capture.h"
+#include "capture/capture.h"
 
 #include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
