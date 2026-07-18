@@ -404,6 +404,7 @@ executable(
     install: true,
 )
 
-if fs.is_dir(meson.project_source_root() / 'tests')
+# private local suite
+if fs.is_file(meson.project_source_root() / 'tests' / 'meson.build')
     subdir('tests')
 endif
