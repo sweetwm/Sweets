@@ -22,11 +22,14 @@ enum {
 #define RADIUS_SPIKE_OUTER 12
 
 static bool spike_enabled(struct sweets_view *view, int border_width) {
-	if (border_width <= 0 || view->type != SWEETS_VIEW_XDG ||
+	if (view->mode == SWEETS_VIEW_FULLSCREEN || view->undecorated ||
+		(view->compositor->config->border_width > 0 &&
+			border_width == 0) ||
 		!view->compositor->renderer->features.rounded_primitives) {
 		return false;
 	}
-	return true;
+	return view->type == SWEETS_VIEW_XDG ||
+	       view->type == SWEETS_VIEW_XWAYLAND;
 }
 
 static struct sweets_corner_model spike_corner_model(
@@ -37,31 +40,18 @@ static struct sweets_corner_model spike_corner_model(
 		width, height, border_width, requested_radius);
 }
 
-struct spike_buffer_radius {
-	struct wlr_surface *root;
-	float radius;
-};
-
-static void apply_spike_buffer_radius(
-	struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
-	(void)sx;
-	(void)sy;
-	struct spike_buffer_radius *state = data;
-	struct wlr_scene_surface *surface =
-		wlr_scene_surface_try_from_buffer(buffer);
-	if (surface != NULL && surface->surface == state->root) {
-		wlr_scene_buffer_set_corner_radius(buffer, state->radius);
+static void set_spike_content_clip(
+	struct sweets_view *view, const struct sweets_corner_model *corner) {
+	if (corner->inner_radius <= 0.0f) {
+		wlr_scene_tree_set_rounded_clip(view->surface_tree, NULL, 0.0f);
+		return;
 	}
-}
-
-static void set_spike_content_radius(
-	struct sweets_view *view, float inner_radius) {
-	struct spike_buffer_radius state = {
-		.root = view->surface,
-		.radius = inner_radius,
+	struct wlr_box clip = {
+		.width = corner->inner_width,
+		.height = corner->inner_height,
 	};
-	wlr_scene_node_for_each_buffer(
-		&view->surface_tree->node, apply_spike_buffer_radius, &state);
+	wlr_scene_tree_set_rounded_clip(
+		view->surface_tree, &clip, corner->inner_radius);
 }
 #endif
 
@@ -159,26 +149,27 @@ void sweets_border_set_content(
 #ifdef SWEETS_RADIUS_SPIKE
 	struct sweets_corner_model corner =
 		spike_corner_model(view, outer_w, outer_h, width);
-	bool rounded = corner.outer_radius > 0.0f;
+	bool shaped = corner.outer_radius > 0.0f;
 #else
-	bool rounded = false;
+	bool shaped = false;
 #endif
 
-	bool enabled = width > 0 && !rounded;
+	bool enabled = width > 0 && !shaped;
 	for (int i = 0; i < 4; i++) {
 		wlr_scene_node_set_enabled(&view->border[i]->node, enabled);
 	}
 	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
 
 #ifdef SWEETS_RADIUS_SPIKE
-	wlr_scene_node_set_enabled(&view->rounded_border->node, rounded);
-	if (rounded) {
+	bool rounded_border = width > 0 && shaped;
+	wlr_scene_node_set_enabled(&view->rounded_border->node, rounded_border);
+	if (rounded_border) {
 		wlr_scene_rect_set_size(view->rounded_border, outer_w, outer_h);
 		wlr_scene_node_set_position(&view->rounded_border->node, 0, 0);
 		wlr_scene_rect_set_rounded_border(view->rounded_border,
-			corner.outer_radius, corner.border_width);
+			corner.outer_radius, (float)corner.border_width);
 	}
-	set_spike_content_radius(view, corner.inner_radius);
+	set_spike_content_clip(view, &corner);
 #endif
 
 	if (!enabled) {

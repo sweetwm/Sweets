@@ -81,6 +81,10 @@ static struct sweets_popup *create_popup(struct wlr_xdg_popup *xdg_popup,
 		free(popup);
 		return NULL;
 	}
+#ifdef SWEETS_RADIUS_SPIKE
+	// Popups are outside the rounded toplevel shape
+	wlr_scene_tree_set_rounded_clip(popup->scene_tree, NULL, 0.0f);
+#endif
 	// Lets nested popups resolve this tree as their parent
 	xdg_popup->base->data = popup->scene_tree;
 
