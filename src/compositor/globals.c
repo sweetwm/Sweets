@@ -18,7 +18,7 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "input/protocols/globals.h"
-#include "output/tearing.h"
+#include "output/protocols.h"
 
 #define SWEETS_WLR_COMPOSITOR_VERSION 6
 

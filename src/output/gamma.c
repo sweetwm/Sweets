@@ -1,4 +1,4 @@
-#include "output/gamma.h"
+#include "output/protocols.h"
 
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_scene.h>

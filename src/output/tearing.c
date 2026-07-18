@@ -1,4 +1,5 @@
 #include "output/tearing.h"
+#include "output/protocols.h"
 
 #include <wlr/types/wlr_content_type_v1.h>
 #include <wlr/types/wlr_tearing_control_v1.h>

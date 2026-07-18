@@ -6,8 +6,8 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "output/gamma.h"
 #include "output/management.h"
+#include "output/protocols.h"
 #include "scene/background.h"
 #include "scene/color_management.h"
 #include "workspace/special.h"

@@ -1,4 +1,4 @@
-#include "output/power.h"
+#include "output/protocols.h"
 
 #include <stdbool.h>
 #include <wlr/types/wlr_output.h>
