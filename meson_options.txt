@@ -1,0 +1,6 @@
+option(
+    'radius_spike',
+    type: 'boolean',
+    value: false,
+    description: 'enable the temporary hard-coded rounded-corner prototype',
+)

@@ -23,6 +23,10 @@ add_project_arguments(
     language: 'c',
 )
 
+if get_option('radius_spike')
+    add_project_arguments('-DSWEETS_RADIUS_SPIKE', language: 'c')
+endif
+
 # wl_listener callbacks
 add_project_arguments(
     cc.get_supported_arguments('-Wno-unused-parameter'),

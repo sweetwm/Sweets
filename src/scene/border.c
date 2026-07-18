@@ -1,5 +1,8 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
+#ifdef SWEETS_RADIUS_SPIKE
+#include <wlr/render/gles2.h>
+#endif
 
 #include "compositor/compositor.h"
 #include "config/config.h"
@@ -13,6 +16,47 @@ enum {
 	BORDER_LEFT,
 	BORDER_RIGHT,
 };
+
+#ifdef SWEETS_RADIUS_SPIKE
+#define RADIUS_SPIKE_OUTER 12
+
+static int spike_radius(struct sweets_view *view, int border_width) {
+	if (border_width <= 0 || view->type != SWEETS_VIEW_XDG ||
+		!wlr_renderer_is_gles2(view->compositor->renderer)) {
+		return 0;
+	}
+	return RADIUS_SPIKE_OUTER;
+}
+
+struct spike_buffer_radius {
+	struct wlr_surface *root;
+	int radius;
+};
+
+static void apply_spike_buffer_radius(
+	struct wlr_scene_buffer *buffer, int sx, int sy, void *data) {
+	(void)sx;
+	(void)sy;
+	struct spike_buffer_radius *state = data;
+	struct wlr_scene_surface *surface =
+		wlr_scene_surface_try_from_buffer(buffer);
+	if (surface != NULL && surface->surface == state->root) {
+		wlr_scene_buffer_set_corner_radius(buffer, state->radius);
+	}
+}
+
+static void set_spike_content_radius(
+	struct sweets_view *view, int outer_radius, int border_width) {
+	struct spike_buffer_radius state = {
+		.root = view->surface,
+		.radius = outer_radius > border_width
+				  ? outer_radius - border_width
+				  : 0,
+	};
+	wlr_scene_node_for_each_buffer(
+		&view->surface_tree->node, apply_spike_buffer_radius, &state);
+}
+#endif
 
 int sweets_border_width(struct sweets_view *view) {
 	// Fullscreen and explicitly undecorated windows draw edge to edge
@@ -46,6 +90,11 @@ static void apply_border_color(struct sweets_view *view, const float *color) {
 	for (int i = 0; i < 4; i++) {
 		wlr_scene_rect_set_color(view->border[i], faded);
 	}
+#ifdef SWEETS_RADIUS_SPIKE
+	if (view->rounded_border != NULL) {
+		wlr_scene_rect_set_color(view->rounded_border, faded);
+	}
+#endif
 }
 
 bool sweets_border_create(struct sweets_view *view) {
@@ -63,6 +112,19 @@ bool sweets_border_create(struct sweets_view *view) {
 		}
 	}
 
+#ifdef SWEETS_RADIUS_SPIKE
+	view->rounded_border =
+		wlr_scene_rect_create(view->scene_tree, 0, 0, color);
+	if (view->rounded_border == NULL) {
+		for (int i = 0; i < 4; i++) {
+			wlr_scene_node_destroy(&view->border[i]->node);
+			view->border[i] = NULL;
+		}
+		return false;
+	}
+	wlr_scene_node_set_enabled(&view->rounded_border->node, false);
+#endif
+
 	if (view->surface_tree != NULL) {
 		int width = view->compositor->config->border_width;
 		wlr_scene_node_set_position(
@@ -75,15 +137,8 @@ bool sweets_border_create(struct sweets_view *view) {
 void sweets_border_set_content(
 	struct sweets_view *view, int content_w, int content_h) {
 	int width = sweets_border_width(view);
-
-	bool enabled = width > 0;
-	for (int i = 0; i < 4; i++) {
-		wlr_scene_node_set_enabled(&view->border[i]->node, enabled);
-	}
-	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
-	if (!enabled) {
-		return;
-	}
+	int outer_w = 0;
+	int outer_h = 0;
 
 	if (content_w < 1) {
 		content_w = 1;
@@ -91,8 +146,36 @@ void sweets_border_set_content(
 	if (content_h < 1) {
 		content_h = 1;
 	}
-	int outer_w = content_w + 2 * width;
-	int outer_h = content_h + 2 * width;
+	outer_w = content_w + 2 * width;
+	outer_h = content_h + 2 * width;
+
+#ifdef SWEETS_RADIUS_SPIKE
+	int radius = spike_radius(view, width);
+	bool rounded = radius > 0;
+#else
+	bool rounded = false;
+#endif
+
+	bool enabled = width > 0 && !rounded;
+	for (int i = 0; i < 4; i++) {
+		wlr_scene_node_set_enabled(&view->border[i]->node, enabled);
+	}
+	wlr_scene_node_set_position(&view->surface_tree->node, width, width);
+
+#ifdef SWEETS_RADIUS_SPIKE
+	wlr_scene_node_set_enabled(&view->rounded_border->node, rounded);
+	if (rounded) {
+		wlr_scene_rect_set_size(view->rounded_border, outer_w, outer_h);
+		wlr_scene_node_set_position(&view->rounded_border->node, 0, 0);
+		wlr_scene_rect_set_rounded_border(
+			view->rounded_border, radius, width);
+	}
+	set_spike_content_radius(view, radius, width);
+#endif
+
+	if (!enabled) {
+		return;
+	}
 
 	wlr_scene_rect_set_size(view->border[BORDER_TOP], outer_w, width);
 	wlr_scene_node_set_position(&view->border[BORDER_TOP]->node, 0, 0);
@@ -143,6 +226,19 @@ void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
 	}
 	int outer_w = content_w + 2 * width;
 	int outer_h = content_h + 2 * width;
+#ifdef SWEETS_RADIUS_SPIKE
+	if (spike_radius(view, width) > 0) {
+		bool full = vis.x <= 0 && vis.y <= 0 &&
+			    vis.x + vis.width >= outer_w &&
+			    vis.y + vis.height >= outer_h;
+		wlr_scene_node_set_enabled(&view->rounded_border->node, full);
+		for (int i = 0; i < 4; i++) {
+			wlr_scene_node_set_enabled(
+				&view->border[i]->node, false);
+		}
+		return;
+	}
+#endif
 	clamp_border_rect(view->border[BORDER_TOP], 0, 0, outer_w, width, vis);
 	clamp_border_rect(view->border[BORDER_BOTTOM], 0, outer_h - width,
 		outer_w, width, vis);
