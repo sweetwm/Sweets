@@ -101,7 +101,6 @@ if wlroots_has_xwayland
             'src/shell/xwayland/surface.c',
             'src/shell/xwayland/unmanaged.c',
             'src/shell/xwayland/view.c',
-            'src/shell/xwayland/view_ops.c',
         )
         message('XWayland support enabled')
     else
@@ -140,7 +139,6 @@ sweets_core_library = static_library(
         'src/compositor/globals.c',
         'src/compositor/runtime.c',
         'src/compositor/scene_setup.c',
-        'src/compositor/scene_stack.c',
         'src/compositor/security_context.c',
         'src/config/loader/include.c',
         'src/config/loader/loader.c',
@@ -177,7 +175,6 @@ sweets_core_library = static_library(
         'src/input/devices/touch.c',
         'src/input/keyboard/keybindings.c',
         'src/input/keyboard/keyboard.c',
-        'src/input/keyboard/lifecycle.c',
         'src/input/libinput/config.c',
         'src/input/libinput/runtime.c',
         'src/input/protocols/ime.c',
@@ -193,7 +190,6 @@ sweets_core_library = static_library(
         'src/input/seat/events.c',
         'src/input/seat/gestures.c',
         'src/input/seat/grab.c',
-        'src/input/seat/lifecycle.c',
         'src/input/seat/seat.c',
         'src/input/tablet/tablet.c',
         'src/input/tablet/tablet_pad.c',
@@ -205,7 +201,6 @@ sweets_core_library = static_library(
         'src/ipc/dispatch/command.c',
         'src/ipc/events/parse.c',
         'src/ipc/events/notify.c',
-        'src/ipc/events/subscribers.c',
         'src/ipc/input/match.c',
         'src/ipc/query/input.c',
         'src/ipc/query/json.c',

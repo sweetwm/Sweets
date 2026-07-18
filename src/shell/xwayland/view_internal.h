@@ -7,9 +7,7 @@
 
 struct wlr_xwayland_surface;
 
-// Derived view: base is the first member so impl ops recover it with
-// wl_container_of. Shared between the lifecycle (view.c) and the operations
-// table (view_ops.c)
+// Derived view: base is first so view operations can recover the owner
 struct sweets_xwayland_view {
 	struct sweets_view base;
 	struct wlr_xwayland_surface *xsurface;
@@ -38,9 +36,6 @@ static inline struct sweets_xwayland_view *xwl_from_view(
 	struct sweets_xwayland_view *xwl = wl_container_of(view, xwl, base);
 	return xwl;
 }
-
-// X11 view operations table, defined in view_ops.c
-extern const struct sweets_view_impl sweets_xwayland_view_impl;
 
 bool sweets_xwayland_view_wants_float(struct wlr_xwayland_surface *xs);
 void sweets_xwayland_view_update_urgency(struct sweets_xwayland_view *xwl);

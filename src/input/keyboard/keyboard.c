@@ -21,6 +21,36 @@
 #include "session/idle.h"
 #include "session/lock.h"
 
+// --- lifecycle ---
+
+static struct wlr_keyboard *fallback_keyboard(struct sweets_seat *seat) {
+	if (wl_list_empty(&seat->keyboards)) {
+		return NULL;
+	}
+	struct sweets_keyboard *fallback;
+	fallback = wl_container_of(seat->keyboards.next, fallback, link);
+	return fallback->wlr_keyboard;
+}
+
+void sweets_keyboard_destroy(struct sweets_keyboard *keyboard) {
+	struct sweets_seat *seat = keyboard->seat;
+	bool was_active =
+		wlr_seat_get_keyboard(seat->wlr_seat) == keyboard->wlr_keyboard;
+
+	wl_list_remove(&keyboard->modifiers.link);
+	wl_list_remove(&keyboard->key.link);
+	wl_list_remove(&keyboard->destroy.link);
+	wl_list_remove(&keyboard->link);
+	if (was_active) {
+		// Detach wlroots before the device destroy continues
+		wlr_seat_set_keyboard(seat->wlr_seat, fallback_keyboard(seat));
+	}
+	sweets_seat_update_capabilities(seat);
+	free(keyboard);
+}
+
+// --- configuration ---
+
 static void keyboard_apply_numlock(struct wlr_keyboard *wlr_keyboard, bool on) {
 	if (wlr_keyboard->keymap == NULL) {
 		return;
@@ -71,6 +101,8 @@ static void keyboard_apply_config(struct sweets_keyboard *keyboard,
 	keyboard_apply_numlock(
 		keyboard->wlr_keyboard, config->keyboard_numlock);
 }
+
+// --- input events ---
 
 static void keyboard_handle_modifiers(
 	struct wl_listener *listener, void *data) {
@@ -152,6 +184,8 @@ static void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
 	sweets_keyboard_destroy(keyboard);
 }
 
+// --- creation ---
+
 void sweets_keyboard_create(
 	struct sweets_seat *seat, struct wlr_input_device *device) {
 	struct wlr_keyboard *wlr_keyboard =
@@ -193,6 +227,8 @@ void sweets_keyboard_create(
 
 	wlr_log(WLR_INFO, "new keyboard %s", device->name);
 }
+
+// --- config reload ---
 
 void sweets_keyboard_apply_config(struct sweets_compositor *compositor) {
 	struct sweets_seat *seat = compositor->seat;
