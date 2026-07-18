@@ -7,9 +7,12 @@
 #include "compositor/compositor.h"
 #include "config/config.h"
 #include "layout/layout.h"
+#include "output/output.h"
 #include "scene/border.h"
 #include "scene/corner.h"
 #include "shell/view/view.h"
+#include "workspace/special.h"
+#include "workspace/workspace.h"
 
 enum {
 	BORDER_TOP,
@@ -19,9 +22,7 @@ enum {
 };
 
 #ifdef SWEETS_RADIUS_SPIKE
-#define RADIUS_SPIKE_OUTER 12
-
-static bool spike_enabled(struct sweets_view *view, int border_width) {
+static bool radius_enabled(struct sweets_view *view, int border_width) {
 	if (view->mode == SWEETS_VIEW_FULLSCREEN || view->undecorated ||
 		(view->compositor->config->border_width > 0 &&
 			border_width == 0) ||
@@ -32,10 +33,11 @@ static bool spike_enabled(struct sweets_view *view, int border_width) {
 	       view->type == SWEETS_VIEW_XWAYLAND;
 }
 
-static struct sweets_corner_model spike_corner_model(
+static struct sweets_corner_model view_corner_model(
 	struct sweets_view *view, int width, int height, int border_width) {
-	int requested_radius =
-		spike_enabled(view, border_width) ? RADIUS_SPIKE_OUTER : 0;
+	int requested_radius = radius_enabled(view, border_width)
+				       ? view->compositor->config->border_radius
+				       : 0;
 	return sweets_corner_model_make(
 		width, height, border_width, requested_radius);
 }
@@ -54,6 +56,56 @@ static void set_spike_content_clip(
 		view->surface_tree, &clip, corner->inner_radius);
 }
 #endif
+
+const char *sweets_border_radius_unsupported_reason(
+	const struct sweets_compositor *compositor, int radius) {
+	if (radius <= 0) {
+		return NULL;
+	}
+#ifdef SWEETS_RADIUS_SPIKE
+	if (!compositor->renderer->features.rounded_primitives) {
+		return "border radius is unsupported by the active renderer";
+	}
+	return NULL;
+#else
+	(void)compositor;
+	return "border radius is unavailable in this Sweets build";
+#endif
+}
+
+#ifdef SWEETS_RADIUS_SPIKE
+static void refresh_workspace_radius(struct sweets_workspace *workspace) {
+	if (workspace == NULL) {
+		return;
+	}
+	struct sweets_view *view;
+	wl_list_for_each (view, &workspace->views, link) {
+		if (view->surface_tree == NULL || view->txn.member) {
+			continue;
+		}
+		int width = view->tile_w;
+		int height = view->tile_h;
+		if (width <= 0 || height <= 0) {
+			sweets_border_content_size(view, &width, &height);
+		}
+		sweets_border_set_content(view, width, height);
+	}
+}
+#endif
+
+void sweets_border_refresh_radius(struct sweets_compositor *compositor) {
+#ifdef SWEETS_RADIUS_SPIKE
+	struct sweets_output *output;
+	wl_list_for_each (output, &compositor->outputs, link) {
+		for (int i = 0; i < SWEETS_WORKSPACE_COUNT; i++) {
+			refresh_workspace_radius(&output->workspaces[i]);
+		}
+	}
+	refresh_workspace_radius(sweets_special_workspace(compositor));
+#else
+	(void)compositor;
+#endif
+}
 
 int sweets_border_width(struct sweets_view *view) {
 	// Fullscreen and explicitly undecorated windows draw edge to edge
@@ -148,7 +200,7 @@ void sweets_border_set_content(
 
 #ifdef SWEETS_RADIUS_SPIKE
 	struct sweets_corner_model corner =
-		spike_corner_model(view, outer_w, outer_h, width);
+		view_corner_model(view, outer_w, outer_h, width);
 	bool shaped = corner.outer_radius > 0.0f;
 #else
 	bool shaped = false;
@@ -227,7 +279,7 @@ void sweets_border_clip(struct sweets_view *view, int content_w, int content_h,
 	int outer_h = content_h + 2 * width;
 #ifdef SWEETS_RADIUS_SPIKE
 	struct sweets_corner_model corner =
-		spike_corner_model(view, outer_w, outer_h, width);
+		view_corner_model(view, outer_w, outer_h, width);
 	if (corner.outer_radius > 0.0f) {
 		bool full = vis.x <= 0 && vis.y <= 0 &&
 			    vis.x + vis.width >= outer_w &&

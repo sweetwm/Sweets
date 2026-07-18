@@ -11,6 +11,7 @@
 #include "input/keyboard/keybindings.h"
 #include "notify/config_error.h"
 #include "output/output.h"
+#include "scene/border.h"
 #include "workspace/workspace.h"
 
 bool sweets_config_reload(struct sweets_compositor *compositor) {
@@ -22,6 +23,19 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_config_watch_note_reload(compositor);
 		return false;
 	}
+	const char *radius_error = sweets_border_radius_unsupported_reason(
+		compositor, fresh->border_radius);
+	if (radius_error != NULL) {
+		wlr_log(WLR_ERROR, "config reload failed: %s", radius_error);
+		sweets_config_error_set(
+			&compositor->config_error, NULL, radius_error);
+		sweets_config_error_notify(compositor);
+		sweets_config_destroy(fresh);
+		sweets_config_watch_note_reload(compositor);
+		return false;
+	}
+	bool border_radius_changed =
+		fresh->border_radius != compositor->config->border_radius;
 	bool monitor_rules_changed =
 		!sweets_monitor_rules_equal(compositor->config, fresh);
 	struct sweets_env_transaction env_transaction = {0};
@@ -62,6 +76,9 @@ bool sweets_config_reload(struct sweets_compositor *compositor) {
 		sweets_output_config_publish(compositor);
 	}
 	sweets_workspace_apply_config(compositor);
+	if (border_radius_changed) {
+		sweets_border_refresh_radius(compositor);
+	}
 	sweets_keyboard_apply_config(compositor);
 	sweets_cursor_apply_config(compositor);
 	sweets_libinput_apply_config(compositor);

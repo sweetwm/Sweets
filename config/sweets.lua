@@ -83,6 +83,7 @@ sweets.gaps({
 -- workspace (like smart gaps), across every layout.
 sweets.border({
     width = 2,                -- window border width in pixels
+    radius = 0,               -- outer corner radius in logical pixels
     smart = false,            -- hide the border when a single window is open
     focused = colors.magenta, -- color of the focused window border
     unfocused = colors.gray,  -- color of the unfocused window border
