@@ -13,7 +13,7 @@
 
 #include "compositor/compositor.h"
 #include "config/runtime/watch_internal.h"
-#include "util/fd.h"
+#include "util/util.h"
 
 static const struct watch_entry *entry_for_wd(
 	const struct sweets_config_watcher *watcher, int wd) {

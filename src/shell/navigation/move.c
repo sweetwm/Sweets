@@ -15,7 +15,7 @@
 #include "shell/navigation/restore.h"
 #include "shell/view/display_mode.h"
 #include "shell/view/view.h"
-#include "util/list.h"
+#include "util/util.h"
 #include "workspace/special.h"
 #include "workspace/workspace.h"
 

@@ -17,7 +17,7 @@
 #include "shell/view/close.h"
 #include "shell/view/transaction_engine.h"
 #include "shell/view/view.h"
-#include "util/number.h"
+#include "util/util.h"
 #include "workspace/workspace.h"
 
 // Center a w x h view within anchor, clamped to the output's bounds

@@ -11,7 +11,7 @@
 #include "ipc/query/json.h"
 #include "ipc/query/query.h"
 #include "output/output.h"
-#include "util/number.h"
+#include "util/util.h"
 
 static bool parse_bool_tok(const char *tok, bool *value) {
 	if (tok == NULL) {

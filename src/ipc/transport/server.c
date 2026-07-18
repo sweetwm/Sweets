@@ -16,7 +16,7 @@
 #include "ipc/transport/protocol.h"
 #include "ipc/transport/security.h"
 #include "ipc/transport/socket_path.h"
-#include "util/fd.h"
+#include "util/util.h"
 
 static char *dispatch_request(void *data, const char *request) {
 	return sweets_ipc_dispatch(data, request);

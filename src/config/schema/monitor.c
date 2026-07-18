@@ -9,7 +9,7 @@
 #include "config/config.h"
 #include "config/schema/common.h"
 #include "config/schema/lua_sections.h"
-#include "util/number.h"
+#include "util/util.h"
 
 #define SWEETS_MIN_REFRESH_HZ 0.001
 #define SWEETS_MAX_REFRESH_HZ 1000.0

@@ -8,7 +8,7 @@
 #include "layout/registry.h"
 #include "output/output.h"
 #include "shell/view/view.h"
-#include "util/json.h"
+#include "util/util.h"
 #include "workspace/workspace.h"
 
 static void send_event(struct sweets_compositor *compositor,

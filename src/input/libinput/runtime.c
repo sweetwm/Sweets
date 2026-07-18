@@ -6,7 +6,7 @@
 #include <wlr/types/wlr_input_device.h>
 
 #include "config/config.h"
-#include "util/number.h"
+#include "util/util.h"
 
 static bool parse_bool(const char *value, bool *parsed) {
 	if (strcmp(value, "true") == 0 || strcmp(value, "on") == 0) {

@@ -11,7 +11,7 @@
 #include "input/input.h"
 #include "ipc/input/match.h"
 #include "ipc/query/json.h"
-#include "util/json.h"
+#include "util/util.h"
 
 static const char *accel_profile_name(
 	enum libinput_config_accel_profile value) {
