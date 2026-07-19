@@ -122,6 +122,26 @@ void sweets_scene_snapshot_set_clip(
 	}
 }
 
+void sweets_scene_snapshot_set_clip_shape(struct wlr_scene_tree *snapshot,
+	const struct wlr_box *clip, const struct wlr_box *shape) {
+	struct sweets_snapshot_state *state =
+		sweets_scene_snapshot_state(snapshot);
+	if (state == NULL || shape == NULL) {
+		return;
+	}
+	struct sweets_snapshot_item *item;
+	wl_list_for_each (item, &state->items, link) {
+		struct wlr_box box = {
+			.x = item->x,
+			.y = item->y,
+			.width = item->width,
+			.height = item->height,
+		};
+		set_item_box(item, box, clip, true, shape, item->corner_radius,
+			item->border_width);
+	}
+}
+
 static int transform_edge(int value, int source_start, int source_size,
 	int destination_start, int destination_size) {
 	double relative = (double)(value - source_start) / source_size;
