@@ -120,6 +120,7 @@ static void snapshot_item_capture_shape(
 	struct wlr_box local = {0};
 	float radius = 0.0f;
 	float border_width = 0.0f;
+	bool border_underlay = false;
 	if (source->type == WLR_SCENE_NODE_RECT) {
 		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(source);
 		if (rect->corner_radius <= 0.0f) {
@@ -128,6 +129,7 @@ static void snapshot_item_capture_shape(
 		local = rect->corner_clip;
 		radius = rect->corner_radius;
 		border_width = rect->border_width;
+		border_underlay = rect->rounded_border_underlay;
 	} else if (source->type == WLR_SCENE_NODE_BUFFER) {
 		if (!buffer_rounded_shape(source, item->width, item->height,
 			    &local, &radius)) {
@@ -143,10 +145,14 @@ static void snapshot_item_capture_shape(
 	item->corner_box.y += item->y;
 	item->corner_radius = radius;
 	item->border_width = border_width;
+	item->rounded_border_underlay = border_underlay;
 	if (item->type == SWEETS_SNAPSHOT_ITEM_RECT) {
+		struct wlr_scene_rect *rect =
+			wlr_scene_rect_from_node(item->node);
 		wlr_scene_rect_set_rounded_border_box(
-			wlr_scene_rect_from_node(item->node), &local, radius,
-			border_width);
+			rect, &local, radius, border_width);
+		wlr_scene_rect_set_rounded_border_underlay(
+			rect, border_underlay);
 	} else {
 		wlr_scene_buffer_set_rounded_clip(
 			wlr_scene_buffer_from_node(item->node), &local, radius);

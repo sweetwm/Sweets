@@ -24,6 +24,7 @@ struct sweets_snapshot_item {
 	struct wlr_box corner_box; // captured snapshot coordinates
 	float corner_radius;
 	float border_width;
+	bool rounded_border_underlay;
 };
 
 struct sweets_snapshot_state {

@@ -192,6 +192,8 @@ bool sweets_border_create(struct sweets_view *view) {
 		}
 		return false;
 	}
+	wlr_scene_rect_set_rounded_border_underlay(view->rounded_border, true);
+	wlr_scene_node_lower_to_bottom(&view->rounded_border->node);
 	wlr_scene_node_set_enabled(&view->rounded_border->node, false);
 #endif
 
