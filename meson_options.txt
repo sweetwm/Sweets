@@ -1,0 +1,6 @@
+option(
+    'radius_spike',
+    type: 'boolean',
+    value: false,
+    description: 'enable experimental rounded-corner support against patched wlroots',
+)

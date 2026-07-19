@@ -12,6 +12,7 @@ project(
 
 fs = import('fs')
 cc = meson.get_compiler('c')
+sweets_radius_rpath = ''
 
 add_project_arguments(
     [
@@ -22,6 +23,11 @@ add_project_arguments(
     ],
     language: 'c',
 )
+
+if get_option('radius_spike')
+    add_project_arguments('-DSWEETS_RADIUS_SPIKE', language: 'c')
+    sweets_radius_rpath = '$ORIGIN/../lib/sweets'
+endif
 
 # wl_listener callbacks
 add_project_arguments(
@@ -257,6 +263,7 @@ sweets_core_library = static_library(
         'src/process/supervisor_shutdown.c',
         'src/scene/background.c',
         'src/scene/border.c',
+        'src/scene/corner.c',
         'src/scene/snapshot.c',
         'src/scene/snapshot_transform.c',
         'src/scene/tab_strip.c',
@@ -323,6 +330,8 @@ sweets_executable = executable(
     'sweets',
     'src/main.c',
     dependencies: sweets_core_dependency,
+    build_rpath: sweets_radius_rpath,
+    install_rpath: sweets_radius_rpath,
     install: true,
 )
 
