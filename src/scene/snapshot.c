@@ -81,91 +81,6 @@ static struct sweets_snapshot_item *snapshot_item_create(
 	return item;
 }
 
-#ifdef SWEETS_RADIUS_SPIKE
-static bool buffer_rounded_shape(struct wlr_scene_node *node, int width,
-	int height, struct wlr_box *box, float *radius) {
-	int offset_x = node->x;
-	int offset_y = node->y;
-	struct wlr_scene_tree *tree = node->parent;
-	while (tree != NULL) {
-		if (tree->rounded_clip_override) {
-			if (!tree->rounded_clip_enabled) {
-				return false;
-			}
-			*box = tree->rounded_clip;
-			box->x -= offset_x;
-			box->y -= offset_y;
-			*radius = tree->rounded_clip_radius;
-			return true;
-		}
-		offset_x += tree->node.x;
-		offset_y += tree->node.y;
-		tree = tree->node.parent;
-	}
-
-	struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
-	if (buffer->corner_radius <= 0.0f) {
-		return false;
-	}
-	*box = buffer->corner_clip;
-	if (box->width <= 0 || box->height <= 0) {
-		*box = (struct wlr_box){.width = width, .height = height};
-	}
-	*radius = buffer->corner_radius;
-	return true;
-}
-
-static void snapshot_item_capture_shape(
-	struct sweets_snapshot_item *item, struct wlr_scene_node *source) {
-	struct wlr_box local = {0};
-	float radius = 0.0f;
-	float border_width = 0.0f;
-	bool border_underlay = false;
-	if (source->type == WLR_SCENE_NODE_RECT) {
-		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(source);
-		if (rect->corner_radius <= 0.0f) {
-			return;
-		}
-		local = rect->corner_clip;
-		radius = rect->corner_radius;
-		border_width = rect->border_width;
-		border_underlay = rect->rounded_border_underlay;
-	} else if (source->type == WLR_SCENE_NODE_BUFFER) {
-		if (!buffer_rounded_shape(source, item->width, item->height,
-			    &local, &radius)) {
-			return;
-		}
-	} else {
-		return;
-	}
-
-	item->rounded = true;
-	item->corner_box = local;
-	item->corner_box.x += item->x;
-	item->corner_box.y += item->y;
-	item->corner_radius = radius;
-	item->border_width = border_width;
-	item->rounded_border_underlay = border_underlay;
-	if (item->type == SWEETS_SNAPSHOT_ITEM_RECT) {
-		struct wlr_scene_rect *rect =
-			wlr_scene_rect_from_node(item->node);
-		wlr_scene_rect_set_rounded_border_box(
-			rect, &local, radius, border_width);
-		wlr_scene_rect_set_rounded_border_underlay(
-			rect, border_underlay);
-	} else {
-		wlr_scene_buffer_set_rounded_clip(
-			wlr_scene_buffer_from_node(item->node), &local, radius);
-	}
-}
-#else
-static void snapshot_item_capture_shape(
-	struct sweets_snapshot_item *item, struct wlr_scene_node *source) {
-	(void)item;
-	(void)source;
-}
-#endif
-
 // Flatten enabled scene nodes into a temporary tree
 static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 	struct wlr_scene_tree *snapshot, struct sweets_snapshot_state *state) {
@@ -202,7 +117,6 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 			return false;
 		}
 		memcpy(item->base_color, rect->color, sizeof(item->base_color));
-		snapshot_item_capture_shape(item, node);
 		return true;
 	}
 	case WLR_SCENE_NODE_BUFFER: {
@@ -244,7 +158,6 @@ static bool snapshot_node(struct wlr_scene_node *node, int lx, int ly,
 		}
 		pixman_region32_init(&item->opaque);
 		pixman_region32_copy(&item->opaque, &copy->opaque_region);
-		snapshot_item_capture_shape(item, node);
 		return true;
 	}
 	}

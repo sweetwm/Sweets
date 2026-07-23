@@ -59,7 +59,6 @@ void sweets_view_set_mode(
 	}
 
 	view->mode = mode;
-	sweets_border_refresh_capture(view);
 	if (mode != SWEETS_VIEW_NORMAL) {
 		view->mode_by_client = true;
 		view->vacating_cover = false;

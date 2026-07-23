@@ -2,7 +2,6 @@
 #define SWEETS_SCENE_SNAPSHOT_INTERNAL_H
 
 #include <pixman.h>
-#include <stdbool.h>
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_scene.h>
 
@@ -20,11 +19,6 @@ struct sweets_snapshot_item {
 	pixman_region32_t opaque;
 	float base_opacity;  // buffer opacity as captured
 	float base_color[4]; // rect color as captured
-	bool rounded;
-	struct wlr_box corner_box; // captured snapshot coordinates
-	float corner_radius;
-	float border_width;
-	bool rounded_border_underlay;
 };
 
 struct sweets_snapshot_state {

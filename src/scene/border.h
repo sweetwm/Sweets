@@ -6,14 +6,6 @@
 #include <wlr/util/box.h>
 
 struct sweets_view;
-struct sweets_compositor;
-
-const char *sweets_border_radius_unsupported_reason(
-	const struct sweets_compositor *compositor, int radius);
-
-void sweets_border_refresh_radius(struct sweets_compositor *compositor);
-
-void sweets_border_refresh_capture(struct sweets_view *view);
 
 int sweets_border_width(struct sweets_view *view);
 

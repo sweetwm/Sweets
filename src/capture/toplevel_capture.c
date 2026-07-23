@@ -7,7 +7,6 @@
 #include <wlr/util/log.h>
 
 #include "compositor/compositor.h"
-#include "scene/border.h"
 #include "shell/view/view.h"
 
 #define SWEETS_FOREIGN_TOPLEVEL_IMAGE_CAPTURE_VERSION 1
@@ -41,7 +40,6 @@ static struct wlr_ext_image_capture_source_v1 *view_capture_source(
 			view->capture_scene = NULL;
 			return NULL;
 		}
-		sweets_border_refresh_capture(view);
 	}
 	view->capture_source =
 		wlr_ext_image_capture_source_v1_create_with_scene_node(

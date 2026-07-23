@@ -9,7 +9,6 @@
 #include "config/schema/lua_sections.h"
 
 #define SWEETS_MAX_BORDER 64
-#define SWEETS_MAX_BORDER_RADIUS 4096
 #define SWEETS_MIN_TABBAR_HEIGHT 8
 #define SWEETS_MAX_TABBAR_HEIGHT 256
 #define SWEETS_MAX_TABBAR_GAP 512
@@ -17,8 +16,8 @@
 int sweets_lua_border(lua_State *lua) {
 	struct sweets_config *config = sweets_schema_config(lua);
 	luaL_checktype(lua, 1, LUA_TTABLE);
-	const char *const allowed[] = {"width", "radius", "smart", "focused",
-		"unfocused", "urgent", NULL};
+	const char *const allowed[] = {
+		"width", "smart", "focused", "unfocused", "urgent", NULL};
 	sweets_schema_validate_fields(lua, 1, "border", allowed);
 
 	int width;
@@ -29,15 +28,6 @@ int sweets_lua_border(lua_State *lua) {
 				SWEETS_MAX_BORDER);
 		}
 		config->border_width = width;
-	}
-	int radius;
-	if (sweets_schema_optional_integer(lua, 1, "radius", &radius)) {
-		if (radius < 0 || radius > SWEETS_MAX_BORDER_RADIUS) {
-			return luaL_error(lua,
-				"border radius must be between 0 and %d",
-				SWEETS_MAX_BORDER_RADIUS);
-		}
-		config->border_radius = radius;
 	}
 	bool smart;
 	if (sweets_schema_optional_boolean(lua, 1, "smart", &smart)) {

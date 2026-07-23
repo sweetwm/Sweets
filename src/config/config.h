@@ -280,10 +280,9 @@ struct sweets_config {
 	float notify_accent[4]; // RGBA of the config-error bar accent stripe
 	char *notify_font; // owned pango font description, NULL = bar default
 
-	int border_width;   // window border thickness in pixels (0 = off)
-	int border_radius;  // outer corner radius in logical pixels (0 = off)
-	bool smart_borders; // drop the border for one lone tiled window
-	float border_focused[4];   // RGBA of the focused window's border
+	int border_width;	 // window border thickness in pixels (0 = off)
+	bool smart_borders;	 // drop the border for one lone tiled window
+	float border_focused[4]; // RGBA of the focused window's border
 	float border_unfocused[4]; // RGBA of unfocused windows' borders
 	float border_urgent[4];	   // RGBA of an unfocused window demanding
 				   // attention

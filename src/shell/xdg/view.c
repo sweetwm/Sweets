@@ -99,7 +99,6 @@ static void view_handle_commit(struct wl_listener *listener, void *data) {
 		}
 		return;
 	}
-	sweets_border_refresh_capture(view);
 
 	// A minimized window stays hidden regardless of client commits
 	if (view->minimized) {

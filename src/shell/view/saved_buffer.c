@@ -57,24 +57,8 @@ bool sweets_view_save_hidden_buffer(struct sweets_view *view) {
 
 void sweets_view_clip_saved_buffer(
 	struct sweets_view *view, int width, int height) {
-	if (view->saved_buffer == NULL) {
-		return;
-	}
-	if (width <= 0 || height <= 0) {
-		wlr_scene_node_set_enabled(&view->saved_buffer->node, false);
-		return;
-	}
-	wlr_scene_node_set_enabled(&view->saved_buffer->node, true);
-	wlr_scene_node_set_position(&view->saved_buffer->node,
-		view->surface_tree->node.x - view->saved_buffer_surface_x,
-		view->surface_tree->node.y - view->saved_buffer_surface_y);
-	struct wlr_box clip = {
-		.x = view->saved_buffer_x,
-		.y = view->saved_buffer_y,
-		.width = width,
-		.height = height,
-	};
-	sweets_scene_snapshot_set_clip_shape(view->saved_buffer, &clip, &clip);
+	sweets_view_clip_saved_buffer_box(
+		view, (struct wlr_box){0, 0, width, height});
 }
 
 void sweets_view_clip_saved_buffer_box(

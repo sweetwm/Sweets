@@ -25,7 +25,6 @@
 #include "output/output.h"
 #include "output/protocols.h"
 #include "process/supervisor.h"
-#include "scene/border.h"
 #include "session/idle.h"
 #include "session/lock.h"
 #include "session/session.h"
@@ -100,14 +99,6 @@ bool sweets_compositor_init(struct sweets_compositor *compositor) {
 	if (!compositor->renderer) {
 		wlr_log(WLR_ERROR, "failed to create renderer");
 		return false;
-	}
-	const char *radius_error = sweets_border_radius_unsupported_reason(
-		compositor, compositor->config->border_radius);
-	if (radius_error != NULL) {
-		wlr_log(WLR_ERROR, "%s; starting with radius 0", radius_error);
-		sweets_config_error_set(
-			&compositor->config_error, NULL, radius_error);
-		compositor->config->border_radius = 0;
 	}
 	if (!wlr_renderer_init_wl_display(
 		    compositor->renderer, compositor->wl_display)) {
