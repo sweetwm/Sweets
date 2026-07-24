@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+mod compositor;
 mod logging;
 
 fn main() -> ExitCode {
@@ -8,10 +9,16 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    tracing::info!(
-        version = env!("CARGO_PKG_VERSION"),
-        "initialized Sweets dependency baseline"
-    );
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sweets");
 
-    ExitCode::SUCCESS
+    match compositor::run() {
+        Ok(()) => {
+            tracing::info!("Sweets stopped cleanly");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            tracing::error!(%error, "Sweets stopped with an error");
+            ExitCode::FAILURE
+        }
+    }
 }
