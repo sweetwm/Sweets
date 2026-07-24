@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$project_root"
+
+if ! cargo deny --version >/dev/null 2>&1; then
+  echo "cargo-deny is required for dependency checks." >&2
+  echo "Install it with: cargo install cargo-deny --locked" >&2
+  exit 127
+fi
+
+cargo deny check advisories bans licenses sources
