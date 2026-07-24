@@ -8,6 +8,8 @@ use calloop::{
 use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
 use tracing::{debug, info, warn};
 
+use crate::protocol::State;
+
 pub fn run() -> Result<(), RuntimeError> {
     Runtime::new()?.run()
 }
@@ -23,6 +25,7 @@ struct Runtime {
 impl Runtime {
     fn new() -> Result<Self, RuntimeError> {
         let display = Display::new().context("creating the Wayland display")?;
+        let compositor = State::new(&display.handle());
         let display_fd = display
             .as_fd()
             .try_clone_to_owned()
@@ -44,7 +47,12 @@ impl Runtime {
         event_loop
             .handle()
             .insert_source(socket, |stream, _, state| {
-                match state.display.handle().insert_client(stream, Arc::new(())) {
+                let connection_data = state.compositor.new_connection_data();
+                match state
+                    .display
+                    .handle()
+                    .insert_client(stream, Arc::new(connection_data))
+                {
                     Ok(_) => {
                         debug!("accepted Wayland client");
                     }
@@ -70,7 +78,7 @@ impl Runtime {
             event_loop,
             state: RuntimeState {
                 display,
-                compositor: CompositorState,
+                compositor,
                 shutdown_signal: None,
             },
             socket_name,
@@ -97,12 +105,10 @@ impl Runtime {
 }
 
 struct RuntimeState {
-    display: Display<CompositorState>,
-    compositor: CompositorState,
+    display: Display<State>,
+    compositor: State,
     shutdown_signal: Option<Signal>,
 }
-
-struct CompositorState;
 
 impl RuntimeState {
     fn request_shutdown(&mut self, signal: Signal) {
@@ -116,6 +122,7 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.compositor.prune_disconnected_surfaces();
         self.display
             .flush_clients()
             .context("flushing Wayland clients")

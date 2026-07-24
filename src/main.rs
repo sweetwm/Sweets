@@ -2,6 +2,8 @@ use std::process::ExitCode;
 
 mod compositor;
 mod logging;
+mod protocol;
+mod shell;
 
 fn main() -> ExitCode {
     if let Err(error) = logging::init() {
