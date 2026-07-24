@@ -12,6 +12,14 @@ publish = false
 resolver = "3"
 members = []
 
+[workspace.dependencies]
+calloop = { version = "0.14.4", features = ["signals"] }
+tracing = { version = "0.1.44", features = [
+    "max_level_trace",
+    "release_max_level_debug",
+] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
 [workspace.lints.rust]
 unsafe_code = "deny"
 
@@ -22,3 +30,22 @@ unwrap_used = "deny"
 
 [lints]
 workspace = true
+
+[dependencies]
+calloop.workspace = true
+smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef", default-features = false, features = [
+    "backend_drm",
+    "backend_egl",
+    "backend_gbm",
+    "backend_libinput",
+    "backend_session_libseat",
+    "backend_udev",
+    "backend_winit",
+    "desktop",
+    "renderer_gl",
+    "renderer_multi",
+    "use_system_lib",
+    "wayland_frontend",
+] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
