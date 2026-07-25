@@ -1,7 +1,7 @@
 use smithay::{
     desktop::{PopupManager, WindowSurfaceType, utils::under_from_surface_tree},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point},
+    utils::{Logical, Point, Rectangle},
 };
 
 use super::ShellState;
@@ -10,6 +10,7 @@ use super::ShellState;
 pub(crate) struct SceneSurface {
     pub(crate) surface: WlSurface,
     pub(crate) location: Point<i32, Logical>,
+    pub(crate) clip: Option<Rectangle<i32, Logical>>,
 }
 
 pub(crate) struct PointerTarget {
@@ -33,6 +34,14 @@ impl ShellState {
 
     pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
         self.stacked_surfaces().into_iter().find_map(|stacked| {
+            if stacked
+                .scene
+                .clip
+                .is_some_and(|clip| !clip.to_f64().contains(point))
+            {
+                return None;
+            }
+
             under_from_surface_tree(
                 &stacked.scene.surface,
                 point,
@@ -48,35 +57,36 @@ impl ShellState {
     }
 
     fn stacked_surfaces(&self) -> Vec<StackedSurface> {
-        self.views
-            .iter()
-            .rev()
-            .filter(|view| view.is_mapped())
-            .flat_map(|view| {
+        self.desktop
+            .stacking_top_to_bottom()
+            .filter_map(|id| {
+                let view = self.views.iter().find(|view| view.id() == id)?;
+                let target = self.desktop.target(id)?;
                 let root = view.surface().clone();
-                let window_location = view.window_geometry_location();
+                let target_location = Point::from(target.location);
+                let target_rect = Rectangle::new(target_location, target.size.into());
                 let mut surfaces = PopupManager::popups_for_surface(&root)
                     .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                    .map(|(popup, offset)| {
-                        let location = window_location + offset - popup.geometry().loc;
-                        StackedSurface {
-                            scene: SceneSurface {
-                                surface: popup.wl_surface().clone(),
-                                location,
-                            },
-                            focus_surface: root.clone(),
-                        }
+                    .map(|(popup, offset)| StackedSurface {
+                        scene: SceneSurface {
+                            surface: popup.wl_surface().clone(),
+                            location: target_location + offset - popup.geometry().loc,
+                            clip: None,
+                        },
+                        focus_surface: root.clone(),
                     })
                     .collect::<Vec<_>>();
                 surfaces.push(StackedSurface {
                     scene: SceneSurface {
                         surface: root.clone(),
-                        location: (0, 0).into(),
+                        location: view.surface_location(target),
+                        clip: Some(target_rect),
                     },
                     focus_surface: root,
                 });
-                surfaces
+                Some(surfaces)
             })
+            .flatten()
             .collect()
     }
 }

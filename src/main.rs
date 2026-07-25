@@ -2,7 +2,9 @@ use std::process::ExitCode;
 
 mod backend;
 mod compositor;
+mod desktop;
 mod input;
+mod layout;
 mod logging;
 mod protocol;
 mod rendering;

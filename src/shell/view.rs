@@ -1,152 +1,155 @@
 use smithay::{
-    backend::renderer::utils::with_renderer_surface_state,
+    backend::renderer::utils::{RendererSurfaceStateUserData, with_renderer_surface_state},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Point, Size},
+    utils::{Logical, Point, Rectangle, Serial, Size},
     wayland::{
-        compositor::with_states,
+        compositor::{TraversalAction, with_states, with_surface_tree_downward},
         shell::xdg::{SurfaceCachedState, ToplevelSurface},
     },
 };
-use tracing::{info, trace};
+use tracing::trace;
+
+use crate::{desktop::ViewId, layout::LayoutRect};
 
 pub(super) struct View {
+    id: ViewId,
     surface: ToplevelSurface,
-    state: ViewState,
+    configured_size: Option<Size<i32, Logical>>,
+    configured_active: bool,
+    committed_geometry: Option<Rectangle<i32, Logical>>,
 }
 
 impl View {
-    pub(super) fn new(surface: ToplevelSurface) -> Self {
+    pub(super) fn new(id: ViewId, surface: ToplevelSurface) -> Self {
         Self {
+            id,
             surface,
-            state: ViewState::AwaitingInitialConfigure,
+            configured_size: None,
+            configured_active: false,
+            committed_geometry: None,
         }
+    }
+
+    pub(super) fn id(&self) -> ViewId {
+        self.id
     }
 
     pub(super) fn surface(&self) -> &WlSurface {
         self.surface.wl_surface()
     }
 
-    pub(super) fn state_label(&self) -> &'static str {
-        match self.state {
-            ViewState::AwaitingInitialConfigure => "awaiting-initial-configure",
-            ViewState::Unmapped => "unmapped",
-            ViewState::Mapped => "mapped",
-        }
+    pub(super) fn state_label(&self, mapped: bool) -> &'static str {
+        if mapped { "mapped" } else { "unmapped" }
     }
 
-    pub(super) fn is_mapped(&self) -> bool {
-        self.state == ViewState::Mapped
-    }
-
-    pub(super) fn window_geometry_location(&self) -> Point<i32, Logical> {
-        with_states(self.surface(), |states| {
-            states
-                .cached_state
-                .get::<SurfaceCachedState>()
-                .current()
-                .geometry
-                .map(|geometry| geometry.loc)
-                .unwrap_or_default()
-        })
-    }
-
-    pub(super) fn handle_commit(
-        &mut self,
-        output_size: Option<Size<i32, Logical>>,
-    ) -> ViewTransition {
+    pub(super) fn commit(&mut self, initial_target: Option<LayoutRect>, active: bool) -> bool {
         if !self.surface.is_initial_configure_sent() {
-            if let Some(size) = output_size {
-                self.configure(size);
-            }
+            self.apply_pending_state(initial_target, active);
             let serial = self.surface.send_configure();
             trace!(
                 surface = ?self.surface().id(),
                 ?serial,
+                size = ?self.configured_size,
                 "sent initial XDG toplevel configure"
             );
         }
 
         let mapped = with_renderer_surface_state(self.surface(), |state| state.buffer().is_some())
             .unwrap_or(false);
+        self.committed_geometry = mapped.then(|| window_geometry(self.surface()));
+        mapped
+    }
 
-        match (self.state, mapped) {
-            (ViewState::AwaitingInitialConfigure, false) => {
-                self.state = ViewState::Unmapped;
-                trace!(
-                    surface = ?self.surface().id(),
-                    state = ?self.state,
-                    mapped,
-                    "committed XDG toplevel"
-                );
-                ViewTransition::None
-            }
-            (ViewState::AwaitingInitialConfigure, true) | (ViewState::Unmapped, true) => {
-                self.state = ViewState::Mapped;
-                info!(surface = ?self.surface().id(), "mapped XDG toplevel");
-                ViewTransition::Mapped
-            }
-            (ViewState::Mapped, false) => {
-                self.state = ViewState::Unmapped;
-                info!(surface = ?self.surface().id(), "unmapped XDG toplevel");
-                ViewTransition::Unmapped
-            }
-            (state, _) => {
-                trace!(
-                    surface = ?self.surface().id(),
-                    ?state,
-                    mapped,
-                    "committed XDG toplevel"
-                );
-                ViewTransition::None
-            }
+    pub(super) fn sync_configure(
+        &mut self,
+        target: Option<LayoutRect>,
+        active: bool,
+    ) -> Option<Serial> {
+        let size = protocol_size(target);
+        if self.configured_size == size && self.configured_active == active {
+            return None;
         }
-    }
 
-    pub(super) fn configure(&self, size: Size<i32, Logical>) {
-        self.surface.with_pending_state(|state| {
-            state.size = Some(size);
-            state.bounds = Some(size);
-        });
-    }
-
-    pub(super) fn update_output_size(
-        &self,
-        size: Size<i32, Logical>,
-    ) -> Option<smithay::utils::Serial> {
-        self.configure(size);
+        self.apply_pending_state(target, active);
         self.surface
             .is_initial_configure_sent()
             .then(|| self.surface.send_pending_configure())
             .flatten()
     }
 
-    pub(super) fn set_activated(&self, active: bool) -> Option<smithay::utils::Serial> {
-        let changed = self.surface.with_pending_state(|state| {
+    pub(super) fn surface_location(&self, target: LayoutRect) -> Point<i32, Logical> {
+        let geometry_location = self
+            .committed_geometry
+            .map(|geometry| geometry.loc)
+            .unwrap_or_default();
+        Point::from(target.location) - geometry_location
+    }
+
+    fn apply_pending_state(&mut self, target: Option<LayoutRect>, active: bool) {
+        let size = protocol_size(target);
+        self.surface.with_pending_state(|state| {
+            state.size = size;
+            state.bounds = size;
+            state.fullscreen_output = None;
+            state.states.unset(xdg_toplevel::State::Fullscreen);
+            state.states.unset(xdg_toplevel::State::Maximized);
+            state.states.set(xdg_toplevel::State::TiledTop);
+            state.states.set(xdg_toplevel::State::TiledBottom);
+            state.states.set(xdg_toplevel::State::TiledLeft);
+            state.states.set(xdg_toplevel::State::TiledRight);
             if active {
-                state.states.set(xdg_toplevel::State::Activated)
+                state.states.set(xdg_toplevel::State::Activated);
             } else {
-                state.states.unset(xdg_toplevel::State::Activated)
+                state.states.unset(xdg_toplevel::State::Activated);
             }
         });
-        (changed && self.surface.is_initial_configure_sent())
-            .then(|| self.surface.send_pending_configure())
-            .flatten()
+        self.configured_size = size;
+        self.configured_active = active;
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ViewState {
-    AwaitingInitialConfigure,
-    Unmapped,
-    Mapped,
+fn protocol_size(target: Option<LayoutRect>) -> Option<Size<i32, Logical>> {
+    target
+        .filter(|target| target.size.0 > 0 && target.size.1 > 0)
+        .map(|target| target.size.into())
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum ViewTransition {
-    None,
-    Mapped,
-    Unmapped,
+fn window_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
+    let bounding_box = surface_tree_bbox(surface);
+    with_states(surface, |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .and_then(|geometry| geometry.intersection(bounding_box))
+    })
+    .unwrap_or(bounding_box)
+}
+
+fn surface_tree_bbox(surface: &WlSurface) -> Rectangle<i32, Logical> {
+    let mut bounding_box = Rectangle::new((0, 0).into(), (0, 0).into());
+    with_surface_tree_downward(
+        surface,
+        (0, 0).into(),
+        |_, states, location: &Point<i32, Logical>| {
+            let Some(view) = states
+                .data_map
+                .get::<RendererSurfaceStateUserData>()
+                .and_then(|data| data.lock().ok()?.view())
+            else {
+                return TraversalAction::SkipChildren;
+            };
+
+            let location = *location + view.offset;
+            bounding_box = bounding_box.merge(Rectangle::new(location, view.dst));
+            TraversalAction::DoChildren(location)
+        },
+        |_, _, _| {},
+        |_, _, _| true,
+    );
+    bounding_box
 }

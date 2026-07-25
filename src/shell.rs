@@ -1,227 +1,86 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Size},
-    wayland::shell::xdg::{PopupSurface, ToplevelSurface},
 };
-use tracing::{debug, info, trace};
+use tracing::info;
 
+use crate::{desktop::DesktopState, layout::LayoutRect};
+
+mod configure;
 mod hit_test;
+mod lifecycle;
 mod popup;
 mod view;
 
 pub(crate) use hit_test::{PointerTarget, SceneSurface};
 use popup::Popup;
-use view::{View, ViewTransition};
+use view::View;
 
 #[derive(Default)]
 pub(crate) struct ShellState {
+    desktop: DesktopState,
     views: Vec<View>,
     popups: Vec<Popup>,
-    output_size: Option<Size<i32, Logical>>,
-    focused_surface: Option<WlSurface>,
+    delivered_focus: Option<WlSurface>,
 }
 
 impl ShellState {
-    pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
-        info!(
-            surface = ?surface.wl_surface().id(),
-            "created XDG toplevel"
-        );
-        self.views.push(View::new(surface));
-    }
-
-    pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> SurfaceTransition {
-        if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
-            let transition = self.views[index].handle_commit(self.output_size);
-            if transition == ViewTransition::Mapped && index + 1 != self.views.len() {
-                let view = self.views.remove(index);
-                self.views.push(view);
-            }
-
-            return match transition {
-                ViewTransition::None => SurfaceTransition::None,
-                ViewTransition::Mapped => SurfaceTransition::Mapped(surface.clone()),
-                ViewTransition::Unmapped => SurfaceTransition::Unmapped(surface.clone()),
-            };
-        }
-
-        if let Some(mapped) = self.handle_popup_commit(surface) {
-            return if mapped {
-                SurfaceTransition::PopupMapped(surface.clone())
-            } else {
-                SurfaceTransition::PopupUnmapped(surface.clone())
-            };
-        }
-
-        SurfaceTransition::None
-    }
-
-    pub(crate) fn remove_toplevel(&mut self, surface: &ToplevelSurface) -> Option<WlSurface> {
-        let index = self
-            .views
-            .iter()
-            .position(|view| view.surface() == surface.wl_surface())?;
-
-        let view = self.views.remove(index);
-        let wl_surface = view.surface().clone();
-        info!(
-            surface = ?wl_surface.id(),
-            state = view.state_label(),
-            "destroyed XDG toplevel"
-        );
-        Some(wl_surface)
-    }
-
-    pub(crate) fn remove_popup(&mut self, surface: &PopupSurface) -> Option<WlSurface> {
-        let index = self
-            .popups
-            .iter()
-            .position(|popup| popup.surface.wl_surface() == surface.wl_surface())?;
-
-        let popup = self.popups.remove(index);
-        let wl_surface = popup.surface.wl_surface().clone();
-        info!(
-            surface = ?wl_surface.id(),
-            mapped = popup.mapped,
-            "destroyed XDG popup"
-        );
-        Some(wl_surface)
-    }
-
-    pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
-        let mut removed = false;
-        if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
-            let view = self.views.remove(index);
-            removed = true;
-            debug!(
-                surface = ?surface.id(),
-                state = view.state_label(),
-                "removed XDG toplevel after wl_surface destruction"
-            );
-        }
-
-        if let Some(index) = self
-            .popups
-            .iter()
-            .position(|popup| popup.surface.wl_surface() == surface)
-        {
-            let popup = self.popups.remove(index);
-            removed = true;
-            debug!(
-                surface = ?surface.id(),
-                mapped = popup.mapped,
-                "removed XDG popup after wl_surface destruction"
-            );
-        }
-        removed
-    }
-
-    pub(crate) fn prune_dead(&mut self) -> bool {
-        let view_count = self.views.len();
-        let popup_count = self.popups.len();
-        self.views.retain(|view| {
-            let retain = view.surface().is_alive();
-            if !retain {
-                debug!(
-                    surface = ?view.surface().id(),
-                    "pruned disconnected XDG toplevel"
-                );
-            }
-            retain
-        });
-        self.popups.retain(|popup| {
-            let retain = popup.surface.alive();
-            if !retain {
-                debug!(
-                    surface = ?popup.surface.wl_surface().id(),
-                    "pruned disconnected XDG popup"
-                );
-            }
-            retain
-        });
-        view_count != self.views.len() || popup_count != self.popups.len()
-    }
-
     pub(crate) fn set_output_size(&mut self, size: Option<Size<i32, Logical>>) {
-        if self.output_size == size {
+        let bounds = size
+            .filter(|size| size.w > 0 && size.h > 0)
+            .map(|size| LayoutRect::new((0, 0), (size.w, size.h)));
+        if !self.desktop.set_output_bounds(bounds) {
             return;
         }
 
-        self.output_size = size;
-        let Some(size) = size else {
-            return;
-        };
-        for view in &self.views {
-            if let Some(serial) = view.update_output_size(size) {
-                trace!(
-                    surface = ?view.surface().id(),
-                    ?serial,
-                    ?size,
-                    "configured XDG toplevel for nested output resize"
-                );
-            }
-        }
+        self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
-        let index = self
+        let id = self
             .views
             .iter()
-            .position(|view| view.is_mapped() && view.surface() == surface)?;
-        if index + 1 != self.views.len() {
-            let view = self.views.remove(index);
-            self.views.push(view);
+            .find(|view| view.surface() == surface)
+            .map(View::id)?;
+        if !self.desktop.focus(id) {
+            return self.deliver_keyboard_focus();
         }
-        self.set_keyboard_focus(Some(surface.clone()))
+
+        self.sync_toplevel_configures();
+        self.deliver_keyboard_focus()
     }
 
     pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
-        self.focused_surface.as_ref() == Some(surface)
-            && self
-                .views
-                .iter()
-                .any(|view| view.is_mapped() && view.surface() == surface)
+        self.views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .is_some_and(|view| {
+                self.desktop.is_mapped(view.id()) && self.desktop.focused() == Some(view.id())
+            })
     }
 
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
-        if self.focused_surface.as_ref().is_some_and(|focused| {
-            self.views
-                .iter()
-                .any(|view| view.is_mapped() && view.surface() == focused)
-        }) {
-            return None;
+        let previous = self.desktop.focused();
+        self.desktop.repair_focus();
+        if previous != self.desktop.focused() {
+            self.sync_toplevel_configures();
         }
-
-        let next = self
-            .views
-            .iter()
-            .rev()
-            .find(|view| view.is_mapped())
-            .map(|view| view.surface().clone());
-        self.set_keyboard_focus(next)
+        self.deliver_keyboard_focus()
     }
 
-    fn set_keyboard_focus(&mut self, next: Option<WlSurface>) -> Option<KeyboardFocusChange> {
-        if self.focused_surface == next {
+    fn deliver_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
+        let next = self.desktop.focused().and_then(|focused| {
+            self.views
+                .iter()
+                .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
+                .map(|view| view.surface().clone())
+        });
+        if self.delivered_focus == next {
             return None;
         }
 
-        self.focused_surface.clone_from(&next);
-        for view in &self.views {
-            let active = next
-                .as_ref()
-                .is_some_and(|surface| view.surface() == surface);
-            if let Some(serial) = view.set_activated(active) {
-                trace!(
-                    surface = ?view.surface().id(),
-                    ?serial,
-                    active,
-                    "configured XDG toplevel activation"
-                );
-            }
-        }
-
+        self.delivered_focus.clone_from(&next);
         match next {
             Some(surface) => {
                 info!(surface = ?surface.id(), "focused XDG toplevel");

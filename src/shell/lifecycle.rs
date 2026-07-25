@@ -1,0 +1,172 @@
+use smithay::{
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    wayland::shell::xdg::{PopupSurface, ToplevelSurface},
+};
+use tracing::{debug, error, info, trace};
+
+use super::{ShellState, SurfaceTransition, View};
+
+impl ShellState {
+    pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
+        let Some(id) = self.desktop.create_view() else {
+            error!(
+                surface = ?surface.wl_surface().id(),
+                "cannot allocate another stable XDG view identifier"
+            );
+            return;
+        };
+
+        info!(?id, surface = ?surface.wl_surface().id(), "created XDG toplevel");
+        self.views.push(View::new(id, surface));
+    }
+
+    pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> SurfaceTransition {
+        let Some(index) = self.views.iter().position(|view| view.surface() == surface) else {
+            return self
+                .handle_popup_commit(surface)
+                .map(|mapped| {
+                    if mapped {
+                        SurfaceTransition::PopupMapped(surface.clone())
+                    } else {
+                        SurfaceTransition::PopupUnmapped(surface.clone())
+                    }
+                })
+                .unwrap_or(SurfaceTransition::None);
+        };
+
+        let id = self.views[index].id();
+        let was_mapped = self.desktop.is_mapped(id);
+        let initial_target = self.desktop.initial_target(id);
+        let active = self.desktop.focused() == Some(id);
+        let mapped = self.views[index].commit(initial_target, active);
+
+        match (was_mapped, mapped) {
+            (false, true) => {
+                self.desktop.map_view(id);
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+                info!(?id, surface = ?surface.id(), "mapped XDG toplevel");
+                SurfaceTransition::Mapped(surface.clone())
+            }
+            (true, false) => {
+                self.desktop.unmap_view(id);
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+                info!(?id, surface = ?surface.id(), "unmapped XDG toplevel");
+                SurfaceTransition::Unmapped(surface.clone())
+            }
+            _ => {
+                trace!(?id, surface = ?surface.id(), mapped, "committed XDG toplevel");
+                SurfaceTransition::None
+            }
+        }
+    }
+
+    pub(crate) fn remove_toplevel(&mut self, surface: &ToplevelSurface) -> Option<WlSurface> {
+        let index = self
+            .views
+            .iter()
+            .position(|view| view.surface() == surface.wl_surface())?;
+        let view = self.views.remove(index);
+        let mapped = self.desktop.is_mapped(view.id());
+        self.desktop.remove_view(view.id());
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+
+        let wl_surface = view.surface().clone();
+        info!(
+            view = ?view.id(),
+            surface = ?wl_surface.id(),
+            state = view.state_label(mapped),
+            "destroyed XDG toplevel"
+        );
+        Some(wl_surface)
+    }
+
+    pub(crate) fn remove_popup(&mut self, surface: &PopupSurface) -> Option<WlSurface> {
+        let index = self
+            .popups
+            .iter()
+            .position(|popup| popup.surface.wl_surface() == surface.wl_surface())?;
+        let popup = self.popups.remove(index);
+        let wl_surface = popup.surface.wl_surface().clone();
+        info!(
+            surface = ?wl_surface.id(),
+            mapped = popup.mapped,
+            "destroyed XDG popup"
+        );
+        Some(wl_surface)
+    }
+
+    pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
+        let mut removed = false;
+        if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
+            let view = self.views.remove(index);
+            let mapped = self.desktop.is_mapped(view.id());
+            self.desktop.remove_view(view.id());
+            removed = true;
+            debug!(
+                view = ?view.id(),
+                surface = ?surface.id(),
+                state = view.state_label(mapped),
+                "removed XDG toplevel after wl_surface destruction"
+            );
+        }
+
+        if let Some(index) = self
+            .popups
+            .iter()
+            .position(|popup| popup.surface.wl_surface() == surface)
+        {
+            let popup = self.popups.remove(index);
+            removed = true;
+            debug!(
+                surface = ?surface.id(),
+                mapped = popup.mapped,
+                "removed XDG popup after wl_surface destruction"
+            );
+        }
+        if removed {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        }
+        removed
+    }
+
+    pub(crate) fn prune_dead(&mut self) -> bool {
+        let mut removed_view = false;
+        let mut index = 0;
+        while index < self.views.len() {
+            if self.views[index].surface().is_alive() {
+                index += 1;
+                continue;
+            }
+
+            let view = self.views.remove(index);
+            self.desktop.remove_view(view.id());
+            removed_view = true;
+            debug!(
+                view = ?view.id(),
+                surface = ?view.surface().id(),
+                "pruned disconnected XDG toplevel"
+            );
+        }
+
+        let popup_count = self.popups.len();
+        self.popups.retain(|popup| {
+            let retain = popup.surface.alive();
+            if !retain {
+                debug!(
+                    surface = ?popup.surface.wl_surface().id(),
+                    "pruned disconnected XDG popup"
+                );
+            }
+            retain
+        });
+        if removed_view {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        }
+        removed_view || popup_count != self.popups.len()
+    }
+}

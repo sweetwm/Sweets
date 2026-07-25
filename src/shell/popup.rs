@@ -1,11 +1,13 @@
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    desktop::{PopupKind, get_popup_toplevel_coords},
+    desktop::{PopupKind, find_popup_root_surface, get_popup_toplevel_coords},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Rectangle},
+    utils::{Logical, Point, Rectangle},
     wayland::shell::xdg::{PopupSurface, PositionerState},
 };
 use tracing::{debug, info, trace, warn};
+
+use crate::layout::LayoutRect;
 
 use super::ShellState;
 
@@ -33,7 +35,7 @@ impl Popup {
 
 impl ShellState {
     pub(crate) fn add_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        let geometry = popup_geometry(&surface, positioner, self.output_size);
+        let geometry = self.popup_geometry(&surface, positioner);
         apply_pending_state(&surface, positioner, geometry);
 
         info!(
@@ -51,7 +53,7 @@ impl ShellState {
         positioner: PositionerState,
         token: u32,
     ) {
-        let geometry = popup_geometry(surface, positioner, self.output_size);
+        let geometry = self.popup_geometry(surface, positioner);
         let Some(popup) = self
             .popups
             .iter_mut()
@@ -126,7 +128,7 @@ impl ShellState {
             .iter()
             .enumerate()
             .filter_map(|(index, popup)| {
-                let geometry = popup_geometry(&popup.surface, popup.positioner, self.output_size);
+                let geometry = self.constrained_popup_geometry(&popup.surface, popup.positioner)?;
                 (geometry != popup.geometry).then_some((index, geometry))
             })
             .collect::<Vec<_>>();
@@ -158,28 +160,48 @@ impl ShellState {
             .iter()
             .any(|popup| popup.mapped && popup.surface.wl_surface() == surface)
     }
-}
 
-fn popup_geometry(
-    surface: &PopupSurface,
-    positioner: PositionerState,
-    output_size: Option<smithay::utils::Size<i32, Logical>>,
-) -> Rectangle<i32, Logical> {
-    let Some(output_size) = output_size else {
-        return positioner.get_geometry();
-    };
+    fn popup_geometry(
+        &self,
+        surface: &PopupSurface,
+        positioner: PositionerState,
+    ) -> Rectangle<i32, Logical> {
+        self.constrained_popup_geometry(surface, positioner)
+            .unwrap_or_else(|| positioner.get_geometry())
+    }
 
-    let popup = PopupKind::Xdg(surface.clone());
-    constrained_geometry(positioner, output_size, get_popup_toplevel_coords(&popup))
+    fn constrained_popup_geometry(
+        &self,
+        surface: &PopupSurface,
+        positioner: PositionerState,
+    ) -> Option<Rectangle<i32, Logical>> {
+        let popup = PopupKind::Xdg(surface.clone());
+        let output_bounds = self.desktop.output_bounds()?;
+        let parent_location = find_popup_root_surface(&popup)
+            .ok()
+            .and_then(|root| {
+                self.views
+                    .iter()
+                    .find(|view| view.surface() == &root)
+                    .and_then(|view| self.desktop.target(view.id()))
+            })
+            .map(|target| Point::from(target.location) + get_popup_toplevel_coords(&popup))?;
+
+        Some(constrained_geometry(
+            positioner,
+            output_bounds,
+            parent_location,
+        ))
+    }
 }
 
 fn constrained_geometry(
     positioner: PositionerState,
-    output_size: smithay::utils::Size<i32, Logical>,
-    parent_offset: smithay::utils::Point<i32, Logical>,
+    output_bounds: LayoutRect,
+    parent_location: Point<i32, Logical>,
 ) -> Rectangle<i32, Logical> {
-    let mut target = Rectangle::from_size(output_size);
-    target.loc -= parent_offset;
+    let mut target = Rectangle::new(output_bounds.location.into(), output_bounds.size.into());
+    target.loc -= parent_location;
     positioner.get_unconstrained_geometry(target)
 }
 
@@ -213,7 +235,11 @@ mod tests {
             ..PositionerState::default()
         };
 
-        let geometry = constrained_geometry(positioner, (800, 600).into(), (200, 0).into());
+        let geometry = constrained_geometry(
+            positioner,
+            crate::layout::LayoutRect::new((0, 0), (800, 600)),
+            (200, 0).into(),
+        );
 
         assert_eq!(geometry, Rectangle::new((500, 0).into(), (100, 40).into()));
     }

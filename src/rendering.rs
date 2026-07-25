@@ -5,6 +5,7 @@ use smithay::{
             Kind, render_elements,
             solid::{SolidColorBuffer, SolidColorRenderElement},
             surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::CropRenderElement,
         },
         gles::GlesRenderer,
     },
@@ -23,6 +24,7 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     Solid=SolidColorRenderElement,
 }
 
@@ -55,6 +57,15 @@ impl CursorRenderer {
         let mut elements = self.cursor_elements(renderer, cursor, output_geometry);
         elements.extend(surfaces.iter().flat_map(|surface| {
             let location = surface.location - output_geometry.loc;
+            let clip = surface
+                .clip
+                .unwrap_or(output_geometry)
+                .intersection(output_geometry);
+            let Some(clip) = clip else {
+                return Vec::new().into_iter();
+            };
+            let local_clip =
+                Rectangle::new(clip.loc - output_geometry.loc, clip.size).to_physical(1);
             render_elements_from_surface_tree::<
                 GlesRenderer,
                 WaylandSurfaceRenderElement<GlesRenderer>,
@@ -67,7 +78,10 @@ impl CursorRenderer {
                 Kind::Unspecified,
             )
             .into_iter()
+            .filter_map(move |element| CropRenderElement::from_element(element, 1.0, local_clip))
             .map(SceneRenderElement::from)
+            .collect::<Vec<_>>()
+            .into_iter()
         }));
         elements
     }
