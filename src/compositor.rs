@@ -7,7 +7,12 @@ use calloop::{EventLoop, signals::Signal};
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
 use tracing::{debug, error, info};
 
-use crate::{backend::Backend, input, protocol::State, session::ProcessLauncher};
+use crate::{
+    backend::{Backend, NativeRenderStatus},
+    input,
+    protocol::State,
+    session::ProcessLauncher,
+};
 
 pub fn run() -> Result<(), RuntimeError> {
     Runtime::new()?.run()
@@ -140,7 +145,7 @@ impl RuntimeState {
         Ok(())
     }
 
-    fn render_native_outputs(&mut self) -> Result<(), RuntimeError> {
+    fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
         let surfaces = self
             .compositor
             .render_surfaces()
@@ -150,14 +155,14 @@ impl RuntimeState {
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
-        let callback_output = backend
+        let status = backend
             .render(&surfaces)
             .context("rendering native outputs")?;
-        if let Some(output) = callback_output {
+        if let Some(output) = &status.callback_output {
             self.compositor
-                .send_frame_callbacks(&output, backend.elapsed());
+                .send_frame_callbacks(output, backend.elapsed());
         }
-        Ok(())
+        Ok(status)
     }
 
     fn dispatch_and_flush(&mut self) -> Result<(), RuntimeError> {
@@ -167,7 +172,7 @@ impl RuntimeState {
         self.compositor.prune_disconnected_surfaces();
         if self.compositor.take_redraw_requested() {
             if matches!(self.backend, Backend::Native(_)) {
-                self.render_native_outputs()?;
+                let _ = self.render_native_outputs()?;
             } else {
                 self.backend.request_redraw();
             }

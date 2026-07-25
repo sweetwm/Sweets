@@ -101,17 +101,57 @@ impl RuntimeState {
             self.install_dynamic_drm_source(loop_handle, source);
         }
         self.sync_native_outputs();
-        if activated
-            && self
-                .backend
-                .native_mut()
-                .is_some_and(|backend| !backend.has_outputs())
+        if !activated {
+            return;
+        }
+        if self
+            .backend
+            .native_mut()
+            .is_some_and(|backend| !backend.has_outputs())
         {
             error!("native session resumed without a usable output");
             self.fatal_error = Some(RuntimeError::message(
                 "native session resumed without a usable output",
             ));
+            return;
         }
+        self.render_native_resume_outputs();
+    }
+
+    fn render_native_resume_outputs(&mut self) {
+        // Output synchronization requests a normal deferred redraw. Consume it
+        // here because reset_state requires the first post-resume render to
+        // queue a real frame before the VT can be considered recovered.
+        let _ = self.compositor.take_redraw_requested();
+        let status = match self.render_native_outputs() {
+            Ok(status) => status,
+            Err(error) => {
+                error!(%error, "native redraw after session resume failed");
+                self.fatal_error = Some(error);
+                return;
+            }
+        };
+        if status.no_damage_count != 0
+            || status.queued_count + status.deferred_count != status.output_count
+        {
+            error!(
+                outputs = status.output_count,
+                queued = status.queued_count,
+                deferred = status.deferred_count,
+                no_damage = status.no_damage_count,
+                "native session resume did not schedule every output"
+            );
+            self.fatal_error = Some(RuntimeError::message(
+                "native session resume did not schedule every output",
+            ));
+            return;
+        }
+        info!(
+            outputs = status.output_count,
+            queued = status.queued_count,
+            deferred = status.deferred_count,
+            "scheduled native recovery frames after session resume"
+        );
     }
 
     fn handle_native_udev_event(

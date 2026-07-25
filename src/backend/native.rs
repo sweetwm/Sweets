@@ -22,7 +22,7 @@ use smithay::{
     reexports::{drm::control::crtc, wayland_server::protocol::wl_surface::WlSurface},
     utils::{Logical, Size},
 };
-use tracing::{debug, info, warn};
+use tracing::{debug, info, trace, warn};
 
 use self::{
     device::NativeDrmDevice,
@@ -44,6 +44,15 @@ pub(crate) struct NativeBackend {
     libinput: Libinput,
     session: libseat::LibSeatSession,
     started_at: Instant,
+}
+
+#[derive(Default)]
+pub(crate) struct NativeRenderStatus {
+    pub(crate) callback_output: Option<Output>,
+    pub(crate) output_count: usize,
+    pub(crate) queued_count: usize,
+    pub(crate) deferred_count: usize,
+    pub(crate) no_damage_count: usize,
 }
 
 impl NativeBackend {
@@ -221,14 +230,14 @@ impl NativeBackend {
     pub(crate) fn render(
         &mut self,
         surfaces: &[WlSurface],
-    ) -> Result<Option<Output>, NativeBackendError> {
+    ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.session.is_active() {
-            return Ok(None);
+            return Ok(NativeRenderStatus::default());
         }
         let Some(primary_name) = self.primary_output_name() else {
-            return Ok(None);
+            return Ok(NativeRenderStatus::default());
         };
-        let mut callback_output = None;
+        let mut status = NativeRenderStatus::default();
         let mut primary_seen = false;
         for output in self
             .devices
@@ -248,14 +257,25 @@ impl NativeBackend {
                     source,
                 }
             })?;
-            if primary && matches!(outcome, RenderOutcome::NoDamage) {
-                callback_output = Some(output.output().clone());
+            status.output_count += 1;
+            match outcome {
+                RenderOutcome::Queued => status.queued_count += 1,
+                RenderOutcome::Deferred => status.deferred_count += 1,
+                RenderOutcome::NoDamage => status.no_damage_count += 1,
+            }
+            trace!(
+                output = output.name(),
+                ?outcome,
+                "native output render outcome"
+            );
+            if primary && outcome == RenderOutcome::NoDamage {
+                status.callback_output = Some(output.output().clone());
             }
         }
         if !primary_seen {
             return Err(NativeBackendError::NoUsableOutputs);
         }
-        Ok(callback_output)
+        Ok(status)
     }
 
     pub(crate) fn complete_page_flip(

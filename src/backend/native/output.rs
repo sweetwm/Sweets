@@ -50,6 +50,7 @@ pub(crate) struct FrameCompletion {
     pub(crate) redraw_pending: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RenderOutcome {
     Queued,
     Deferred,

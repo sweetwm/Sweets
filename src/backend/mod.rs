@@ -3,7 +3,7 @@ mod native;
 mod nested;
 
 pub(crate) use mode::BackendMode;
-pub(crate) use native::{NativeBackend, NativeDrmSource, NativeSources};
+pub(crate) use native::{NativeBackend, NativeDrmSource, NativeRenderStatus, NativeSources};
 pub(crate) use nested::NestedBackend;
 
 pub(crate) enum Backend {
