@@ -186,9 +186,13 @@ impl NativeOutput {
         }
 
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
-        let elements =
-            self.cursor_renderer
-                .scene_elements(&mut self.renderer, surfaces, cursor, geometry);
+        let elements = self.cursor_renderer.scene_elements(
+            &mut self.renderer,
+            surfaces,
+            cursor,
+            geometry,
+            &self.output.name(),
+        );
         let frame = self
             .compositor
             .render_frame(

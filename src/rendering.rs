@@ -53,9 +53,13 @@ impl CursorRenderer {
         surfaces: &[SceneSurface],
         cursor: &CursorSnapshot,
         output_geometry: Rectangle<i32, Logical>,
+        output_name: &str,
     ) -> Vec<SceneRenderElement> {
         let mut elements = self.cursor_elements(renderer, cursor, output_geometry);
         elements.extend(surfaces.iter().flat_map(|surface| {
+            if surface.output_name != output_name {
+                return Vec::new().into_iter();
+            }
             let location = surface.location - output_geometry.loc;
             let clip = surface
                 .clip

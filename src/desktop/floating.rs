@@ -279,8 +279,8 @@ mod tests {
     #[test]
     fn floating_toggle_preserves_geometry_focus_and_layering() {
         let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![(
-            "test".to_owned(),
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
             LayoutRect::new((0, 0), (1000, 800)),
         )]);
         let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
@@ -322,8 +322,8 @@ mod tests {
     #[test]
     fn top_left_resize_pins_opposite_edges_and_enforces_minimum() {
         let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![(
-            "test".to_owned(),
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
             LayoutRect::new((0, 0), (1000, 800)),
         )]);
         let view = desktop.create_view(true).unwrap_or(ViewId(0));

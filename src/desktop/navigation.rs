@@ -40,10 +40,11 @@ impl DesktopState {
                 .tiled_order()
                 .first()
                 .copied()
-                .is_some_and(|id| self.focus(id));
+                .is_some_and(|id| self.focus(id))
+                || self.focus_across_output(direction, geometry);
         };
         let Some(next) = self.directional_neighbor(current, direction, geometry) else {
-            return false;
+            return self.focus_across_output(direction, geometry);
         };
         self.focus(next)
     }
@@ -188,7 +189,7 @@ impl DesktopState {
 }
 
 impl Direction {
-    fn along(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
+    pub(super) fn along(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
         match self {
             Self::Left => current.0.saturating_sub(candidate.0),
             Self::Right => candidate.0.saturating_sub(current.0),
@@ -197,14 +198,14 @@ impl Direction {
         }
     }
 
-    fn cross_distance(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
+    pub(super) fn cross_distance(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
         match self {
             Self::Left | Self::Right => candidate.1.abs_diff(current.1) as i64,
             Self::Up | Self::Down => candidate.0.abs_diff(current.0) as i64,
         }
     }
 
-    fn cross_overlap(self, current: LayoutRect, candidate: LayoutRect) -> bool {
+    pub(super) fn cross_overlap(self, current: LayoutRect, candidate: LayoutRect) -> bool {
         match self {
             Self::Left | Self::Right => {
                 candidate.location.1 < current.location.1.saturating_add(current.size.1)
@@ -217,7 +218,7 @@ impl Direction {
         }
     }
 
-    fn leading_edge_gap(self, current: LayoutRect, candidate: LayoutRect) -> i64 {
+    pub(super) fn leading_edge_gap(self, current: LayoutRect, candidate: LayoutRect) -> i64 {
         match self {
             Self::Left => i64::from(current.location.0).saturating_sub(i64::from(
                 candidate.location.0.saturating_add(candidate.size.0),
@@ -335,8 +336,8 @@ mod tests {
 
     fn four_view_desktop() -> (DesktopState, [ViewId; 4]) {
         let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![(
-            "test".to_owned(),
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
             LayoutRect::new((0, 0), (1000, 600)),
         )]);
         let views = std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));

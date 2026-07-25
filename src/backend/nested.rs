@@ -122,9 +122,13 @@ impl NestedBackend {
                 .graphics
                 .bind()
                 .context("binding the nested framebuffer")?;
-            let elements = self
-                .cursor_renderer
-                .scene_elements(renderer, surfaces, cursor, geometry);
+            let elements = self.cursor_renderer.scene_elements(
+                renderer,
+                surfaces,
+                cursor,
+                geometry,
+                &self.output.name(),
+            );
 
             self.damage_tracker
                 .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)

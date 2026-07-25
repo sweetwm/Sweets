@@ -25,7 +25,9 @@ pub(crate) enum Action {
     Close,
     FocusCycle(CycleDirection),
     FocusDirection(Direction),
+    FocusOutput(Direction),
     MoveDirection(Direction),
+    MoveToOutput(Direction),
     MoveToWorkspace(WorkspaceId),
     Quit,
     ResizeMaster(ResizeDirection),
@@ -77,7 +79,7 @@ impl InputState {
         if key_state == KeyState::Released && self.suppressed_keys.remove(&keycode) {
             return FilterResult::Intercept(None);
         }
-        if key_state != KeyState::Pressed || modifiers.ctrl || modifiers.alt {
+        if key_state != KeyState::Pressed || modifiers.alt {
             return FilterResult::Forward;
         }
 
@@ -98,6 +100,15 @@ impl InputState {
 fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action> {
     if !modifiers.logo {
         return None;
+    }
+
+    if modifiers.ctrl {
+        let direction = direction_for_keysym(keysym)?;
+        return Some(if modifiers.shift {
+            Action::MoveToOutput(direction)
+        } else {
+            Action::FocusOutput(direction)
+        });
     }
 
     if modifiers.shift {
@@ -159,6 +170,20 @@ fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action>
         return Some(Action::ResizeMaster(ResizeDirection::Shrink));
     }
     None
+}
+
+fn direction_for_keysym(keysym: Keysym) -> Option<Direction> {
+    if keysym == Keysym::h || keysym == Keysym::Left {
+        Some(Direction::Left)
+    } else if keysym == Keysym::l || keysym == Keysym::Right {
+        Some(Direction::Right)
+    } else if keysym == Keysym::k || keysym == Keysym::Up {
+        Some(Direction::Up)
+    } else if keysym == Keysym::j || keysym == Keysym::Down {
+        Some(Direction::Down)
+    } else {
+        None
+    }
 }
 
 fn workspace_for_keysym(keysym: Keysym) -> Option<WorkspaceId> {
