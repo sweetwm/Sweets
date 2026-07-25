@@ -13,14 +13,7 @@ use smithay::{
             exporter::gbm::GbmFramebufferExporter,
         },
         egl::{EGLContext, EGLDisplay},
-        renderer::{
-            Bind,
-            element::{
-                Kind,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            },
-            gles::GlesRenderer,
-        },
+        renderer::{Bind, gles::GlesRenderer},
     },
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
     reexports::{
@@ -29,6 +22,8 @@ use smithay::{
     },
     utils::{Logical, Size, Transform},
 };
+
+use crate::rendering::{CursorRenderer, CursorSnapshot, output_geometry};
 
 const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
 
@@ -64,6 +59,7 @@ pub(super) struct NativeOutput {
     crtc: crtc::Handle,
     output: Output,
     renderer: GlesRenderer,
+    cursor_renderer: CursorRenderer,
     compositor: ScanoutCompositor,
     page_flip_pending: bool,
     redraw_pending: bool,
@@ -121,11 +117,16 @@ impl NativeOutput {
             crtc,
             output,
             renderer,
+            cursor_renderer: CursorRenderer::new(),
             compositor,
             page_flip_pending: false,
             redraw_pending: false,
         };
-        let _ = output.render(&[])?;
+        let cursor = CursorSnapshot {
+            location: (0.0, 0.0).into(),
+            image: smithay::input::pointer::CursorImageStatus::Hidden,
+        };
+        let _ = output.render(&[], &cursor)?;
         Ok(output)
     }
 
@@ -174,25 +175,20 @@ impl NativeOutput {
         Ok(())
     }
 
-    pub(super) fn render(&mut self, surfaces: &[WlSurface]) -> Result<RenderOutcome, ScanoutError> {
+    pub(super) fn render(
+        &mut self,
+        surfaces: &[WlSurface],
+        cursor: &CursorSnapshot,
+    ) -> Result<RenderOutcome, ScanoutError> {
         if self.page_flip_pending {
             self.redraw_pending = true;
             return Ok(RenderOutcome::Deferred);
         }
 
-        let elements = surfaces
-            .iter()
-            .flat_map(|surface| {
-                render_elements_from_surface_tree(
-                    &mut self.renderer,
-                    surface,
-                    (0, 0),
-                    1.0,
-                    1.0,
-                    Kind::Unspecified,
-                )
-            })
-            .collect::<Vec<WaylandSurfaceRenderElement<GlesRenderer>>>();
+        let geometry = output_geometry(self.output.current_location(), self.logical_size());
+        let elements =
+            self.cursor_renderer
+                .scene_elements(&mut self.renderer, surfaces, cursor, geometry);
         let frame = self
             .compositor
             .render_frame(

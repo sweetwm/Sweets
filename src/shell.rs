@@ -5,9 +5,11 @@ use smithay::{
 };
 use tracing::{debug, info, trace, warn};
 
+mod hit_test;
 mod popup;
 mod view;
 
+pub(crate) use hit_test::PointerTarget;
 use popup::Popup;
 use view::{View, ViewTransition};
 
@@ -216,13 +218,37 @@ impl ShellState {
             .map(View::surface)
     }
 
+    pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
+        let index = self
+            .views
+            .iter()
+            .position(|view| view.is_mapped() && view.surface() == surface)?;
+        if index + 1 != self.views.len() {
+            let view = self.views.remove(index);
+            self.views.push(view);
+        }
+        self.set_keyboard_focus(Some(surface.clone()))
+    }
+
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
+        if self.focused_surface.as_ref().is_some_and(|focused| {
+            self.views
+                .iter()
+                .any(|view| view.is_mapped() && view.surface() == focused)
+        }) {
+            return None;
+        }
+
         let next = self
             .views
             .iter()
             .rev()
             .find(|view| view.is_mapped())
             .map(|view| view.surface().clone());
+        self.set_keyboard_focus(next)
+    }
+
+    fn set_keyboard_focus(&mut self, next: Option<WlSurface>) -> Option<KeyboardFocusChange> {
         if self.focused_surface == next {
             return None;
         }

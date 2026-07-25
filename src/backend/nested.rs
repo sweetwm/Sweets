@@ -2,15 +2,7 @@ use std::{error::Error as StdError, fmt, time::Instant};
 
 use smithay::{
     backend::{
-        renderer::{
-            ImportEgl,
-            damage::OutputDamageTracker,
-            element::{
-                Kind,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            },
-            gles::GlesRenderer,
-        },
+        renderer::{ImportEgl, damage::OutputDamageTracker, gles::GlesRenderer},
         winit::{self, WinitEventLoop, WinitGraphicsBackend},
     },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
@@ -22,6 +14,8 @@ use smithay::{
 };
 use tracing::{debug, trace};
 
+use crate::rendering::{CursorRenderer, CursorSnapshot, output_geometry};
+
 const REFRESH_MILLIHZ: i32 = 60_000;
 const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
 
@@ -29,6 +23,7 @@ pub(crate) struct NestedBackend {
     graphics: WinitGraphicsBackend<GlesRenderer>,
     output: Output,
     damage_tracker: OutputDamageTracker,
+    cursor_renderer: CursorRenderer,
     started_at: Instant,
 }
 
@@ -62,7 +57,9 @@ impl NestedBackend {
         };
         output.change_current_state(
             Some(mode),
-            Some(Transform::Normal),
+            // Winit's framebuffer is vertically inverted relative to output
+            // coordinates at this Smithay revision.
+            Some(Transform::Flipped180),
             Some(Scale::Integer(1)),
             Some((0, 0).into()),
         );
@@ -72,6 +69,7 @@ impl NestedBackend {
             Self {
                 graphics,
                 damage_tracker: OutputDamageTracker::from_output(&output),
+                cursor_renderer: CursorRenderer::new(),
                 output,
                 started_at: Instant::now(),
             },
@@ -110,28 +108,20 @@ impl NestedBackend {
         self.output.set_preferred(mode);
     }
 
-    pub(crate) fn render<'a>(
+    pub(crate) fn render(
         &mut self,
-        surfaces: impl IntoIterator<Item = &'a WlSurface>,
+        surfaces: &[WlSurface],
+        cursor: &CursorSnapshot,
     ) -> Result<(), Error> {
+        let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let result = {
             let (renderer, mut framebuffer) = self
                 .graphics
                 .bind()
                 .context("binding the nested framebuffer")?;
-            let elements = surfaces
-                .into_iter()
-                .flat_map(|surface| {
-                    render_elements_from_surface_tree(
-                        renderer,
-                        surface,
-                        (0, 0),
-                        1.0,
-                        1.0,
-                        Kind::Unspecified,
-                    )
-                })
-                .collect::<Vec<WaylandSurfaceRenderElement<GlesRenderer>>>();
+            let elements = self
+                .cursor_renderer
+                .scene_elements(renderer, surfaces, cursor, geometry);
 
             self.damage_tracker
                 .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)

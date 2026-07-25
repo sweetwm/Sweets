@@ -26,7 +26,9 @@ impl SeatHandler for State {
         set_data_device_focus(&self.display_handle, seat, client);
     }
 
-    fn cursor_image(&mut self, _seat: &Seat<Self>, _image: CursorImageStatus) {}
+    fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
+        self.set_cursor_image(image);
+    }
 }
 
 impl SelectionHandler for State {

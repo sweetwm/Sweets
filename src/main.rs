@@ -5,6 +5,7 @@ mod compositor;
 mod input;
 mod logging;
 mod protocol;
+mod rendering;
 mod session;
 mod shell;
 

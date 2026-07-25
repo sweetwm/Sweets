@@ -29,6 +29,7 @@ use self::{
     output::{FrameCompletion, NativeOutput, RenderOutcome},
 };
 pub(crate) use self::{device::NativeDrmSource, error::NativeBackendError};
+use crate::rendering::CursorSnapshot;
 
 pub(crate) struct NativeSources {
     pub(crate) session: libseat::LibSeatSessionNotifier,
@@ -230,6 +231,7 @@ impl NativeBackend {
     pub(crate) fn render(
         &mut self,
         surfaces: &[WlSurface],
+        cursor: &CursorSnapshot,
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.session.is_active() {
             return Ok(NativeRenderStatus::default());
@@ -251,7 +253,7 @@ impl NativeBackend {
             } else {
                 &[]
             };
-            let outcome = output.render(output_surfaces).map_err(|source| {
+            let outcome = output.render(output_surfaces, cursor).map_err(|source| {
                 NativeBackendError::RenderOutput {
                     output: output.name().to_owned(),
                     source,

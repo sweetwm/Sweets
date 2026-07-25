@@ -133,12 +133,18 @@ impl RuntimeState {
     }
 
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
+        let surfaces = self
+            .compositor
+            .render_surfaces()
+            .cloned()
+            .collect::<Vec<_>>();
+        let cursor = self.compositor.cursor_snapshot();
         let backend = self
             .backend
             .nested_mut()
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
         backend
-            .render(self.compositor.render_surfaces())
+            .render(&surfaces, &cursor)
             .context("rendering the nested output")?;
         self.compositor
             .send_frame_callbacks(backend.output(), backend.elapsed());
@@ -151,12 +157,13 @@ impl RuntimeState {
             .render_surfaces()
             .cloned()
             .collect::<Vec<_>>();
+        let cursor = self.compositor.cursor_snapshot();
         let backend = self
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
         let status = backend
-            .render(&surfaces)
+            .render(&surfaces, &cursor)
             .context("rendering native outputs")?;
         if let Some(output) = &status.callback_output {
             self.compositor

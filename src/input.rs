@@ -1,9 +1,15 @@
 use std::collections::HashSet;
 
 use smithay::{
-    backend::input::{Event, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, Keycode},
-    input::keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState},
-    utils::SERIAL_COUNTER,
+    backend::input::{
+        AbsolutePositionEvent, Axis, AxisSource, Event, InputBackend, InputEvent, KeyState,
+        KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    },
+    input::{
+        keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState},
+        pointer::{AxisFrame, CursorImageStatus},
+    },
+    utils::{Logical, Point, SERIAL_COUNTER},
 };
 use tracing::{info, trace};
 
@@ -15,9 +21,20 @@ pub(crate) enum Action {
     Quit,
 }
 
-#[derive(Default)]
 pub(crate) struct InputState {
     suppressed_keys: HashSet<Keycode>,
+    pub(crate) pointer_location: Point<f64, Logical>,
+    pub(crate) cursor_image: CursorImageStatus,
+}
+
+impl Default for InputState {
+    fn default() -> Self {
+        Self {
+            suppressed_keys: HashSet::new(),
+            pointer_location: (0.0, 0.0).into(),
+            cursor_image: CursorImageStatus::default_named(),
+        }
+    }
 }
 
 impl InputState {
@@ -58,10 +75,50 @@ pub(crate) fn handle_event<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
 ) -> Option<Action> {
-    if let InputEvent::Keyboard { event } = event {
-        return handle_keyboard_event::<I>(state, event);
+    match event {
+        InputEvent::Keyboard { event } => handle_keyboard_event::<I>(state, event),
+        InputEvent::PointerMotion { event } => {
+            state.pointer_motion_relative(event.delta(), event.time_msec());
+            None
+        }
+        InputEvent::PointerMotionAbsolute { event } => {
+            if let Some((origin, size)) = state.pointer_absolute_space() {
+                let location = event.position_transformed(size) + origin.to_f64();
+                state.pointer_motion_absolute(location, event.time_msec());
+            }
+            None
+        }
+        InputEvent::PointerButton { event } => {
+            state.pointer_button(event.button_code(), event.state(), event.time_msec());
+            None
+        }
+        InputEvent::PointerAxis { event } => {
+            state.pointer_axis(axis_frame::<I>(&event));
+            None
+        }
+        _ => None,
     }
-    None
+}
+
+fn axis_frame<I: InputBackend>(event: &I::PointerAxisEvent) -> AxisFrame {
+    let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
+    for axis in [Axis::Horizontal, Axis::Vertical] {
+        frame = frame.relative_direction(axis, event.relative_direction(axis));
+        let amount_v120 = event.amount_v120(axis);
+        let amount = event
+            .amount(axis)
+            .or_else(|| amount_v120.map(|amount| amount * 15.0 / 120.0));
+        if let Some(amount) = amount {
+            frame = frame.value(axis, amount);
+        }
+        if let Some(amount) = amount_v120 {
+            frame = frame.v120(axis, amount.round() as i32);
+        }
+        if event.source() == AxisSource::Finger && event.amount(axis) == Some(0.0) {
+            frame = frame.stop(axis);
+        }
+    }
+    frame
 }
 
 fn handle_keyboard_event<I: InputBackend>(

@@ -232,7 +232,7 @@ impl RuntimeState {
             return;
         };
 
-        if completion.submitted && self.compositor.is_primary_output(&output) {
+        if completion.submitted {
             let elapsed = self
                 .backend
                 .native_mut()
