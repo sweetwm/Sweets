@@ -1,0 +1,186 @@
+use std::{error::Error as StdError, fmt, time::Instant};
+
+use smithay::{
+    backend::{
+        renderer::{
+            ImportEgl,
+            damage::OutputDamageTracker,
+            element::{
+                Kind,
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            },
+            gles::GlesRenderer,
+        },
+        winit::{self, WinitEventLoop, WinitGraphicsBackend},
+    },
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    reexports::{
+        wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
+        winit::{dpi::LogicalSize, window::Window},
+    },
+    utils::{Logical, Size, Transform},
+};
+use tracing::{debug, trace};
+
+const REFRESH_MILLIHZ: i32 = 60_000;
+const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
+
+pub(crate) struct NestedBackend {
+    graphics: WinitGraphicsBackend<GlesRenderer>,
+    output: Output,
+    damage_tracker: OutputDamageTracker,
+    started_at: Instant,
+}
+
+impl NestedBackend {
+    pub(crate) fn new(display: &DisplayHandle) -> Result<(Self, WinitEventLoop), Error> {
+        let attributes = Window::default_attributes()
+            .with_inner_size(LogicalSize::new(1280.0, 800.0))
+            .with_title("Sweets");
+        let (mut graphics, event_source) = winit::init_from_attributes::<GlesRenderer>(attributes)
+            .context("initializing the nested winit backend")?;
+
+        if let Err(error) = graphics.renderer().bind_wl_display(display) {
+            trace!(%error, "legacy EGL Wayland display binding is unavailable");
+        } else {
+            debug!("bound the nested renderer to the Wayland display");
+        }
+
+        let output = Output::new(
+            "sweets-nested-1".to_owned(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Sweets".to_owned(),
+                model: "Nested".to_owned(),
+                serial_number: "Unknown".to_owned(),
+            },
+        );
+        let mode = Mode {
+            size: graphics.window_size(),
+            refresh: REFRESH_MILLIHZ,
+        };
+        output.change_current_state(
+            Some(mode),
+            Some(Transform::Normal),
+            Some(Scale::Integer(1)),
+            Some((0, 0).into()),
+        );
+        output.set_preferred(mode);
+
+        Ok((
+            Self {
+                graphics,
+                damage_tracker: OutputDamageTracker::from_output(&output),
+                output,
+                started_at: Instant::now(),
+            },
+            event_source,
+        ))
+    }
+
+    pub(crate) fn output(&self) -> &Output {
+        &self.output
+    }
+
+    pub(crate) fn logical_size(&self) -> Size<i32, Logical> {
+        let size = self.graphics.window_size();
+        (size.w, size.h).into()
+    }
+
+    pub(crate) fn elapsed(&self) -> std::time::Duration {
+        self.started_at.elapsed()
+    }
+
+    pub(crate) fn request_redraw(&self) {
+        self.graphics.window().request_redraw();
+    }
+
+    pub(crate) fn resize(&mut self, size: Size<i32, smithay::utils::Physical>) {
+        if size.w <= 0 || size.h <= 0 {
+            return;
+        }
+
+        let mode = Mode {
+            size,
+            refresh: REFRESH_MILLIHZ,
+        };
+        self.output
+            .change_current_state(Some(mode), None, None, None);
+        self.output.set_preferred(mode);
+    }
+
+    pub(crate) fn render<'a>(
+        &mut self,
+        surfaces: impl IntoIterator<Item = &'a WlSurface>,
+    ) -> Result<(), Error> {
+        let result = {
+            let (renderer, mut framebuffer) = self
+                .graphics
+                .bind()
+                .context("binding the nested framebuffer")?;
+            let elements = surfaces
+                .into_iter()
+                .flat_map(|surface| {
+                    render_elements_from_surface_tree(
+                        renderer,
+                        surface,
+                        (0, 0),
+                        1.0,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                })
+                .collect::<Vec<WaylandSurfaceRenderElement<GlesRenderer>>>();
+
+            self.damage_tracker
+                .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)
+                .context("rendering the nested output")?
+        };
+
+        if let Some(damage) = result.damage {
+            self.graphics
+                .submit(Some(damage))
+                .context("submitting the nested output")?;
+            trace!(rectangles = damage.len(), "submitted nested output frame");
+        } else {
+            trace!("skipped nested output frame without damage");
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Error {
+    operation: &'static str,
+    source: Box<dyn StdError>,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.operation, self.source)
+    }
+}
+
+impl StdError for Error {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
+trait ResultContext<T> {
+    fn context(self, operation: &'static str) -> Result<T, Error>;
+}
+
+impl<T, E> ResultContext<T> for Result<T, E>
+where
+    E: StdError + 'static,
+{
+    fn context(self, operation: &'static str) -> Result<T, Error> {
+        self.map_err(|source| Error {
+            operation,
+            source: Box::new(source),
+        })
+    }
+}

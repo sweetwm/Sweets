@@ -1,14 +1,20 @@
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::{Logical, Size},
     wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface},
 };
 use tracing::{debug, info, trace, warn};
+
+mod view;
+
+use view::{View, ViewTransition};
 
 #[derive(Default)]
 pub(crate) struct ShellState {
     views: Vec<View>,
     popups: Vec<Popup>,
+    output_size: Option<Size<i32, Logical>>,
 }
 
 impl ShellState {
@@ -65,10 +71,19 @@ impl ShellState {
         );
     }
 
-    pub(crate) fn handle_commit(&mut self, surface: &WlSurface) {
-        if let Some(view) = self.views.iter_mut().find(|view| view.surface() == surface) {
-            view.handle_commit();
-            return;
+    pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> SurfaceTransition {
+        if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
+            let transition = self.views[index].handle_commit(self.output_size);
+            if transition == ViewTransition::Mapped && index + 1 != self.views.len() {
+                let view = self.views.remove(index);
+                self.views.push(view);
+            }
+
+            return match transition {
+                ViewTransition::None => SurfaceTransition::None,
+                ViewTransition::Mapped => SurfaceTransition::Mapped(surface.clone()),
+                ViewTransition::Unmapped => SurfaceTransition::Unmapped(surface.clone()),
+            };
         }
 
         if let Some(popup) = self
@@ -78,32 +93,33 @@ impl ShellState {
         {
             popup.handle_commit();
         }
+
+        SurfaceTransition::None
     }
 
-    pub(crate) fn remove_toplevel(&mut self, surface: &ToplevelSurface) {
-        let Some(index) = self
+    pub(crate) fn remove_toplevel(&mut self, surface: &ToplevelSurface) -> Option<WlSurface> {
+        let index = self
             .views
             .iter()
-            .position(|view| view.surface() == surface.wl_surface())
-        else {
-            return;
-        };
+            .position(|view| view.surface() == surface.wl_surface())?;
 
         let view = self.views.remove(index);
+        let wl_surface = view.surface().clone();
         info!(
-            surface = ?view.surface().id(),
-            state = ?view.state,
+            surface = ?wl_surface.id(),
+            state = view.state_label(),
             "destroyed XDG toplevel"
         );
+        Some(wl_surface)
     }
 
-    pub(crate) fn remove_popup(&mut self, surface: &PopupSurface) {
+    pub(crate) fn remove_popup(&mut self, surface: &PopupSurface) -> bool {
         let Some(index) = self
             .popups
             .iter()
             .position(|popup| popup.surface.wl_surface() == surface.wl_surface())
         else {
-            return;
+            return false;
         };
 
         let popup = self.popups.remove(index);
@@ -112,14 +128,17 @@ impl ShellState {
             mapped = popup.mapped,
             "destroyed XDG popup"
         );
+        true
     }
 
-    pub(crate) fn remove_surface(&mut self, surface: &WlSurface) {
+    pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
+        let mut removed = false;
         if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
             let view = self.views.remove(index);
+            removed = true;
             debug!(
                 surface = ?surface.id(),
-                state = ?view.state,
+                state = view.state_label(),
                 "removed XDG toplevel after wl_surface destruction"
             );
         }
@@ -130,17 +149,21 @@ impl ShellState {
             .position(|popup| popup.surface.wl_surface() == surface)
         {
             let popup = self.popups.remove(index);
+            removed = true;
             debug!(
                 surface = ?surface.id(),
                 mapped = popup.mapped,
                 "removed XDG popup after wl_surface destruction"
             );
         }
+        removed
     }
 
-    pub(crate) fn prune_dead(&mut self) {
+    pub(crate) fn prune_dead(&mut self) -> bool {
+        let view_count = self.views.len();
+        let popup_count = self.popups.len();
         self.views.retain(|view| {
-            let retain = view.surface.alive();
+            let retain = view.surface().is_alive();
             if !retain {
                 debug!(
                     surface = ?view.surface().id(),
@@ -159,74 +182,40 @@ impl ShellState {
             }
             retain
         });
-    }
-}
-
-struct View {
-    surface: ToplevelSurface,
-    state: ViewState,
-}
-
-impl View {
-    fn new(surface: ToplevelSurface) -> Self {
-        Self {
-            surface,
-            state: ViewState::AwaitingInitialConfigure,
-        }
+        view_count != self.views.len() || popup_count != self.popups.len()
     }
 
-    fn surface(&self) -> &WlSurface {
-        self.surface.wl_surface()
-    }
-
-    fn handle_commit(&mut self) {
-        if !self.surface.is_initial_configure_sent() {
-            let serial = self.surface.send_configure();
-            trace!(
-                surface = ?self.surface().id(),
-                ?serial,
-                "sent initial XDG toplevel configure"
-            );
+    pub(crate) fn set_output_size(&mut self, size: Size<i32, Logical>) {
+        if self.output_size == Some(size) {
+            return;
         }
 
-        let mapped = with_renderer_surface_state(self.surface(), |state| state.buffer().is_some())
-            .unwrap_or(false);
-
-        match (self.state, mapped) {
-            (ViewState::AwaitingInitialConfigure, false) => {
-                self.state = ViewState::Unmapped;
+        self.output_size = Some(size);
+        for view in &self.views {
+            if let Some(serial) = view.update_output_size(size) {
                 trace!(
-                    surface = ?self.surface().id(),
-                    state = ?self.state,
-                    mapped,
-                    "committed XDG toplevel"
-                );
-            }
-            (ViewState::AwaitingInitialConfigure, true) | (ViewState::Unmapped, true) => {
-                self.state = ViewState::Mapped;
-                info!(surface = ?self.surface().id(), "mapped XDG toplevel");
-            }
-            (ViewState::Mapped, false) => {
-                self.state = ViewState::Unmapped;
-                info!(surface = ?self.surface().id(), "unmapped XDG toplevel");
-            }
-            (state, _) => {
-                trace!(
-                    surface = ?self.surface().id(),
-                    ?state,
-                    mapped,
-                    "committed XDG toplevel"
+                    surface = ?view.surface().id(),
+                    ?serial,
+                    ?size,
+                    "configured XDG toplevel for nested output resize"
                 );
             }
         }
     }
+
+    pub(crate) fn render_surfaces(&self) -> impl Iterator<Item = &WlSurface> {
+        self.views
+            .iter()
+            .rev()
+            .filter(|view| view.is_mapped())
+            .map(View::surface)
+    }
 }
 
-#[derive(Clone, Copy, Debug)]
-enum ViewState {
-    AwaitingInitialConfigure,
-    Unmapped,
-    Mapped,
+pub(crate) enum SurfaceTransition {
+    None,
+    Mapped(WlSurface),
+    Unmapped(WlSurface),
 }
 
 struct Popup {

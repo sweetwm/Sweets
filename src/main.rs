@@ -1,5 +1,6 @@
 use std::process::ExitCode;
 
+mod backend;
 mod compositor;
 mod logging;
 mod protocol;
