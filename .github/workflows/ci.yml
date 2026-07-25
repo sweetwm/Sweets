@@ -91,6 +91,20 @@ jobs:
           tool: cargo-deny
       - run: ./scripts/check-deps
 
+  packaging:
+    name: Session Packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install desktop entry validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils
+      - name: Validate session artifacts
+        run: |
+          sh -n packaging/sweets-session
+          desktop-file-validate packaging/sweets.desktop
+
   release-check:
     name: Release Check
     runs-on: ubuntu-latest

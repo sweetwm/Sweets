@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Sweets
+Comment=Dynamic Wayland compositor
+Exec=sweets-session
+TryExec=sweets-session
+Type=Application
