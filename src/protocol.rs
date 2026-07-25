@@ -8,6 +8,10 @@ use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_output, delegate_shm, delegate_xdg_shell,
     desktop::utils::send_frames_surface_tree,
+    input::{
+        SeatState,
+        keyboard::{Error as KeyboardError, KeyboardHandle, XkbConfig},
+    },
     output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities,
@@ -17,13 +21,14 @@ use smithay::{
             protocol::{wl_buffer, wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{Logical, Serial, Size},
+    utils::{Logical, SERIAL_COUNTER, Serial, Size},
     wayland::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState as SmithayCompositorState,
         },
         output::OutputHandler,
+        selection::data_device::DataDeviceState,
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
         },
@@ -32,7 +37,9 @@ use smithay::{
 };
 use tracing::{debug, trace};
 
-use crate::shell::{ShellState, SurfaceTransition};
+use crate::shell::{KeyboardFocusChange, ShellState, SurfaceTransition};
+
+mod seat;
 
 pub(crate) struct State {
     compositor: SmithayCompositorState,
@@ -40,14 +47,22 @@ pub(crate) struct State {
     xdg_shell: XdgShellState,
     shell: ShellState,
     disconnect_pending: Arc<AtomicBool>,
+    display_handle: DisplayHandle,
+    data_device: DataDeviceState,
+    seat_state: SeatState<Self>,
+    keyboard: KeyboardHandle<Self>,
     output: Option<Output>,
     _output_global: Option<GlobalId>,
     redraw_requested: bool,
 }
 
 impl State {
-    pub(crate) fn new(display: &DisplayHandle) -> Self {
-        Self {
+    pub(crate) fn new(display: &DisplayHandle) -> Result<Self, KeyboardError> {
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(display, "sweets");
+        let keyboard = seat.add_keyboard(XkbConfig::default(), 200, 25)?;
+
+        Ok(Self {
             compositor: SmithayCompositorState::new::<Self>(display),
             shm: ShmState::new::<Self>(display, []),
             xdg_shell: XdgShellState::new_with_capabilities::<Self>(
@@ -56,10 +71,14 @@ impl State {
             ),
             shell: ShellState::default(),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
+            display_handle: display.clone(),
+            data_device: DataDeviceState::new::<Self>(display),
+            seat_state,
+            keyboard,
             output: None,
             _output_global: None,
             redraw_requested: false,
-        }
+        })
     }
 
     pub(crate) fn register_output(
@@ -85,6 +104,7 @@ impl State {
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
         if self.disconnect_pending.swap(false, Ordering::AcqRel) && self.shell.prune_dead() {
             self.redraw_requested = true;
+            self.repair_keyboard_focus();
         }
     }
 
@@ -101,12 +121,29 @@ impl State {
         self.shell.render_surfaces()
     }
 
+    pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {
+        self.keyboard.clone()
+    }
+
     pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
         for surface in self.shell.render_surfaces() {
             send_frames_surface_tree(surface, output, time, Some(Duration::ZERO), |_, _| {
                 Some(output.clone())
             });
         }
+    }
+
+    fn repair_keyboard_focus(&mut self) {
+        let Some(change) = self.shell.repair_keyboard_focus() else {
+            return;
+        };
+        let focus = match change {
+            KeyboardFocusChange::Set(surface) => Some(surface),
+            KeyboardFocusChange::Clear => None,
+        };
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        self.redraw_requested = true;
     }
 }
 
@@ -159,6 +196,7 @@ impl CompositorHandler for State {
                 }
             }
         }
+        self.repair_keyboard_focus();
         self.redraw_requested = true;
     }
 
@@ -167,6 +205,7 @@ impl CompositorHandler for State {
             if let Some(output) = &self.output {
                 output.leave(surface);
             }
+            self.repair_keyboard_focus();
             self.redraw_requested = true;
         }
     }
@@ -213,6 +252,7 @@ impl XdgShellHandler for State {
             if let Some(output) = &self.output {
                 output.leave(&surface);
             }
+            self.repair_keyboard_focus();
             self.redraw_requested = true;
         }
     }

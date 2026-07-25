@@ -1,6 +1,9 @@
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    },
     utils::{Logical, Size},
     wayland::shell::xdg::ToplevelSurface,
 };
@@ -101,6 +104,19 @@ impl View {
         self.configure(size);
         self.surface
             .is_initial_configure_sent()
+            .then(|| self.surface.send_pending_configure())
+            .flatten()
+    }
+
+    pub(super) fn set_activated(&self, active: bool) -> Option<smithay::utils::Serial> {
+        let changed = self.surface.with_pending_state(|state| {
+            if active {
+                state.states.set(xdg_toplevel::State::Activated)
+            } else {
+                state.states.unset(xdg_toplevel::State::Activated)
+            }
+        });
+        (changed && self.surface.is_initial_configure_sent())
             .then(|| self.surface.send_pending_configure())
             .flatten()
     }

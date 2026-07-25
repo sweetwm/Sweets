@@ -1,13 +1,14 @@
 use smithay::{
-    backend::renderer::utils::with_renderer_surface_state,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Size},
     wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface},
 };
 use tracing::{debug, info, trace, warn};
 
+mod popup;
 mod view;
 
+use popup::Popup;
 use view::{View, ViewTransition};
 
 #[derive(Default)]
@@ -15,6 +16,7 @@ pub(crate) struct ShellState {
     views: Vec<View>,
     popups: Vec<Popup>,
     output_size: Option<Size<i32, Logical>>,
+    focused_surface: Option<WlSurface>,
 }
 
 impl ShellState {
@@ -210,6 +212,44 @@ impl ShellState {
             .filter(|view| view.is_mapped())
             .map(View::surface)
     }
+
+    pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
+        let next = self
+            .views
+            .iter()
+            .rev()
+            .find(|view| view.is_mapped())
+            .map(|view| view.surface().clone());
+        if self.focused_surface == next {
+            return None;
+        }
+
+        self.focused_surface.clone_from(&next);
+        for view in &self.views {
+            let active = next
+                .as_ref()
+                .is_some_and(|surface| view.surface() == surface);
+            if let Some(serial) = view.set_activated(active) {
+                trace!(
+                    surface = ?view.surface().id(),
+                    ?serial,
+                    active,
+                    "configured XDG toplevel activation"
+                );
+            }
+        }
+
+        match next {
+            Some(surface) => {
+                info!(surface = ?surface.id(), "focused XDG toplevel");
+                Some(KeyboardFocusChange::Set(surface))
+            }
+            None => {
+                info!("cleared XDG toplevel focus");
+                Some(KeyboardFocusChange::Clear)
+            }
+        }
+    }
 }
 
 pub(crate) enum SurfaceTransition {
@@ -218,57 +258,7 @@ pub(crate) enum SurfaceTransition {
     Unmapped(WlSurface),
 }
 
-struct Popup {
-    surface: PopupSurface,
-    mapped: bool,
-}
-
-impl Popup {
-    fn new(surface: PopupSurface) -> Self {
-        Self {
-            surface,
-            mapped: false,
-        }
-    }
-
-    fn handle_commit(&mut self) {
-        if !self.surface.is_initial_configure_sent() {
-            match self.surface.send_configure() {
-                Ok(serial) => {
-                    trace!(
-                        surface = ?self.surface.wl_surface().id(),
-                        ?serial,
-                        "sent initial XDG popup configure"
-                    );
-                }
-                Err(error) => {
-                    warn!(
-                        surface = ?self.surface.wl_surface().id(),
-                        %error,
-                        "failed to send initial XDG popup configure"
-                    );
-                    return;
-                }
-            }
-        }
-
-        let mapped = with_renderer_surface_state(self.surface.wl_surface(), |state| {
-            state.buffer().is_some()
-        })
-        .unwrap_or(false);
-        if mapped != self.mapped {
-            self.mapped = mapped;
-            debug!(
-                surface = ?self.surface.wl_surface().id(),
-                mapped,
-                "changed XDG popup map state"
-            );
-        } else {
-            trace!(
-                surface = ?self.surface.wl_surface().id(),
-                mapped,
-                "committed XDG popup"
-            );
-        }
-    }
+pub(crate) enum KeyboardFocusChange {
+    Set(WlSurface),
+    Clear,
 }

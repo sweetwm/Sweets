@@ -11,7 +11,7 @@ use smithay::{
 };
 use tracing::{debug, error, info, warn};
 
-use crate::{backend::NestedBackend, protocol::State};
+use crate::{backend::NestedBackend, input, protocol::State};
 
 pub fn run() -> Result<(), RuntimeError> {
     Runtime::new()?.run()
@@ -28,7 +28,8 @@ struct Runtime {
 impl Runtime {
     fn new() -> Result<Self, RuntimeError> {
         let display = Display::new().context("creating the Wayland display")?;
-        let mut compositor = State::new(&display.handle());
+        let mut compositor =
+            State::new(&display.handle()).context("creating compositor protocol state")?;
         let display_fd = display
             .as_fd()
             .try_clone_to_owned()
@@ -153,7 +154,8 @@ impl RuntimeState {
                 self.backend.request_redraw();
                 debug!(?size, "resized nested output");
             }
-            WinitEvent::Resized { .. } | WinitEvent::Focus(_) | WinitEvent::Input(_) => {}
+            WinitEvent::Input(event) => input::handle_event(&mut self.compositor, event),
+            WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
             WinitEvent::Redraw => {
                 if let Err(error) = self.render_nested_output() {
                     error!(%error, "nested output rendering failed");

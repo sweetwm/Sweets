@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 mod backend;
 mod compositor;
+mod input;
 mod logging;
 mod protocol;
 mod shell;
