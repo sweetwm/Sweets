@@ -1,119 +1,31 @@
-use std::{
-    collections::VecDeque, error::Error, ffi::OsString, fmt, os::fd::AsFd, sync::Arc, time::Instant,
-};
+mod native;
+mod startup;
 
-use calloop::{
-    EventLoop, Interest, Mode, PostAction,
-    generic::Generic,
-    signals::{Signal, Signals},
-};
-use smithay::{
-    backend::winit::WinitEvent, reexports::wayland_server::Display,
-    wayland::socket::ListeningSocketSource,
-};
-use tracing::{debug, error, info, warn};
+use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, time::Instant};
 
-use crate::{backend::NestedBackend, input, protocol::State, session::ProcessLauncher};
+use calloop::{EventLoop, signals::Signal};
+use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
+use tracing::{debug, error, info};
+
+use crate::{backend::Backend, input, protocol::State, session::ProcessLauncher};
 
 pub fn run() -> Result<(), RuntimeError> {
     Runtime::new()?.run()
 }
 
 struct Runtime {
-    // Drop calloop sources first so the listening socket closes before clients
-    // and the Wayland display are torn down.
-    event_loop: EventLoop<'static, RuntimeState>,
+    // Drop backend and protocol state while native session sources are still
+    // alive in calloop, then close the listening socket and event sources.
     state: RuntimeState,
+    event_loop: EventLoop<'static, RuntimeState>,
     socket_name: OsString,
 }
 
 impl Runtime {
-    fn new() -> Result<Self, RuntimeError> {
-        let display = Display::new().context("creating the Wayland display")?;
-        let mut compositor =
-            State::new(&display.handle()).context("creating compositor protocol state")?;
-        let display_fd = display
-            .as_fd()
-            .try_clone_to_owned()
-            .context("cloning the Wayland display poll descriptor")?;
-        let event_loop = EventLoop::try_new().context("creating the event loop")?;
-        let (backend, winit_events) =
-            NestedBackend::new(&display.handle()).context("creating the nested backend")?;
-        compositor.register_output(
-            &display.handle(),
-            backend.output().clone(),
-            backend.logical_size(),
-        );
-        backend.request_redraw();
-        let socket = ListeningSocketSource::new_auto()
-            .context("creating an automatically named Wayland socket")?;
-        let socket_name = socket.socket_name().to_os_string();
-
-        event_loop
-            .handle()
-            .insert_source(winit_events, |event, _, state: &mut RuntimeState| {
-                state.handle_winit_event(event);
-            })
-            .map_err(calloop::Error::from)
-            .context("registering the nested backend with the event loop")?;
-
-        event_loop
-            .handle()
-            .insert_source(
-                Generic::new(display_fd, Interest::READ, Mode::Level),
-                |_, _, _state: &mut RuntimeState| Ok(PostAction::Continue),
-            )
-            .map_err(calloop::Error::from)
-            .context("registering the Wayland display with the event loop")?;
-
-        event_loop
-            .handle()
-            .insert_source(socket, |stream, _, state| {
-                let connection_data = state.compositor.new_connection_data();
-                match state
-                    .display
-                    .handle()
-                    .insert_client(stream, Arc::new(connection_data))
-                {
-                    Ok(_) => {
-                        debug!("accepted Wayland client");
-                    }
-                    Err(error) => {
-                        warn!(%error, "failed to register Wayland client");
-                    }
-                }
-            })
-            .map_err(calloop::Error::from)
-            .context("registering the Wayland listening socket")?;
-
-        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
-            .context("creating the shutdown signal source")?;
-        event_loop
-            .handle()
-            .insert_source(signals, |event, _, state| {
-                state.handle_signal(event.signal());
-            })
-            .map_err(calloop::Error::from)
-            .context("registering shutdown signals")?;
-
-        Ok(Self {
-            event_loop,
-            state: RuntimeState {
-                display,
-                compositor,
-                backend,
-                processes: ProcessLauncher::new(socket_name.clone()),
-                pending_actions: VecDeque::new(),
-                shutdown_requested: false,
-                fatal_error: None,
-            },
-            socket_name,
-        })
-    }
-
     fn run(mut self) -> Result<(), RuntimeError> {
         info!(
             socket = %self.socket_name.to_string_lossy(),
+            backend = self.state.backend.name(),
             "Wayland socket ready"
         );
         info!("starting Wayland event loop");
@@ -136,8 +48,8 @@ impl Runtime {
 }
 
 struct RuntimeState {
-    // Drop the graphics backend before protocol state and the Wayland display.
-    backend: NestedBackend,
+    // Drop backend devices before protocol state and the Wayland display.
+    backend: Backend,
     compositor: State,
     display: Display<State>,
     processes: ProcessLauncher,
@@ -160,11 +72,16 @@ impl RuntimeState {
     }
 
     fn handle_winit_event(&mut self, event: WinitEvent) {
+        let Some(backend) = self.backend.nested_mut() else {
+            error!("received a nested event while the native backend is active");
+            return;
+        };
+
         match event {
             WinitEvent::Resized { size, .. } if size.w > 0 && size.h > 0 => {
-                self.backend.resize(size);
+                backend.resize(size);
                 self.compositor.resize_output((size.w, size.h).into());
-                self.backend.request_redraw();
+                backend.request_redraw();
                 debug!(?size, "resized nested output");
             }
             WinitEvent::Input(event) => {
@@ -207,11 +124,15 @@ impl RuntimeState {
     }
 
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
-        self.backend
+        let backend = self
+            .backend
+            .nested_mut()
+            .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
+        backend
             .render(self.compositor.render_surfaces())
             .context("rendering the nested output")?;
         self.compositor
-            .send_frame_callbacks(self.backend.output(), self.backend.elapsed());
+            .send_frame_callbacks(backend.output(), backend.elapsed());
         Ok(())
     }
 
@@ -249,6 +170,15 @@ impl fmt::Display for RuntimeError {
 impl Error for RuntimeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         Some(self.source.as_ref())
+    }
+}
+
+impl RuntimeError {
+    fn message(message: &'static str) -> Self {
+        Self {
+            operation: message,
+            source: Box::new(std::io::Error::other(message)),
+        }
     }
 }
 

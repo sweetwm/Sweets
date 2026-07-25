@@ -1,0 +1,111 @@
+use std::{os::fd::AsFd, sync::Arc};
+
+use calloop::{
+    Interest, Mode, PostAction,
+    generic::Generic,
+    signals::{Signal, Signals},
+};
+use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
+use tracing::{debug, info, warn};
+
+use crate::{
+    backend::{Backend, BackendMode, NativeBackend, NestedBackend},
+    protocol::State,
+    session::ProcessLauncher,
+};
+
+use super::{ResultContext, Runtime, RuntimeState, native};
+
+impl Runtime {
+    pub(super) fn new() -> Result<Self, super::RuntimeError> {
+        let mode = BackendMode::from_env().context("selecting the compositor backend")?;
+        let display = Display::new().context("creating the Wayland display")?;
+        let mut compositor =
+            State::new(&display.handle()).context("creating compositor protocol state")?;
+        let display_fd = display
+            .as_fd()
+            .try_clone_to_owned()
+            .context("cloning the Wayland display poll descriptor")?;
+        let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
+
+        let backend = match mode {
+            BackendMode::Nested => {
+                let (backend, events) =
+                    NestedBackend::new(&display.handle()).context("creating the nested backend")?;
+                compositor.register_output(
+                    &display.handle(),
+                    backend.output().clone(),
+                    backend.logical_size(),
+                );
+                backend.request_redraw();
+                event_loop
+                    .handle()
+                    .insert_source(events, |event, _, state: &mut RuntimeState| {
+                        state.handle_winit_event(event);
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering the nested backend with the event loop")?;
+                Backend::Nested(Box::new(backend))
+            }
+            BackendMode::Native => {
+                let (mut backend, sources) =
+                    NativeBackend::new().context("creating the native backend foundation")?;
+                native::install_sources(&mut event_loop, &mut backend, sources)?;
+                Backend::Native(Box::new(backend))
+            }
+        };
+
+        event_loop
+            .handle()
+            .insert_source(
+                Generic::new(display_fd, Interest::READ, Mode::Level),
+                |_, _, _state: &mut RuntimeState| Ok(PostAction::Continue),
+            )
+            .map_err(calloop::Error::from)
+            .context("registering the Wayland display with the event loop")?;
+
+        let socket = ListeningSocketSource::new_auto()
+            .context("creating an automatically named Wayland socket")?;
+        let socket_name = socket.socket_name().to_os_string();
+        event_loop
+            .handle()
+            .insert_source(socket, |stream, _, state| {
+                let connection_data = state.compositor.new_connection_data();
+                match state
+                    .display
+                    .handle()
+                    .insert_client(stream, Arc::new(connection_data))
+                {
+                    Ok(_) => debug!("accepted Wayland client"),
+                    Err(error) => warn!(%error, "failed to register Wayland client"),
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering the Wayland listening socket")?;
+
+        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
+            .context("creating the process signal source")?;
+        event_loop
+            .handle()
+            .insert_source(signals, |event, _, state| {
+                state.handle_signal(event.signal());
+            })
+            .map_err(calloop::Error::from)
+            .context("registering process signals")?;
+
+        info!(backend = backend.name(), "selected compositor backend");
+        Ok(Self {
+            state: RuntimeState {
+                display,
+                compositor,
+                backend,
+                processes: ProcessLauncher::new(socket_name.clone()),
+                pending_actions: Default::default(),
+                shutdown_requested: false,
+                fatal_error: None,
+            },
+            event_loop,
+            socket_name,
+        })
+    }
+}
