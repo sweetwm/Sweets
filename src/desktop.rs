@@ -1,4 +1,8 @@
-use crate::layout::{self, LayoutRect};
+use crate::layout::{self, LayoutRect, MasterRatio};
+
+mod navigation;
+
+pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ViewId(u64);
@@ -24,8 +28,10 @@ struct ViewRecord {
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     stacking: Vec<ViewId>,
+    focus_history: Vec<ViewId>,
     output_bounds: Option<LayoutRect>,
     focused: Option<ViewId>,
+    master_ratio: MasterRatio,
     next_view_id: u64,
 }
 
@@ -34,8 +40,10 @@ impl Default for DesktopState {
         Self {
             views: Vec::new(),
             stacking: Vec::new(),
+            focus_history: Vec::new(),
             output_bounds: None,
             focused: None,
+            master_ratio: MasterRatio::default(),
             next_view_id: 1,
         }
     }
@@ -62,6 +70,7 @@ impl DesktopState {
 
         let view = self.views.remove(index);
         self.stacking.retain(|stacked| *stacked != id);
+        self.focus_history.retain(|focused| *focused != id);
         if self.focused == Some(id) {
             self.focused = None;
         }
@@ -82,7 +91,7 @@ impl DesktopState {
         view.lifecycle = ViewLifecycle::Mapped;
         self.views.insert(0, view);
         self.raise(id);
-        self.focused = Some(id);
+        self.remember_focus(id);
         self.retile();
         true
     }
@@ -98,6 +107,7 @@ impl DesktopState {
         view.lifecycle = ViewLifecycle::Unmapped;
         view.target = None;
         self.stacking.retain(|stacked| *stacked != id);
+        self.focus_history.retain(|focused| *focused != id);
         if self.focused == Some(id) {
             self.focused = None;
         }
@@ -113,7 +123,7 @@ impl DesktopState {
 
         let changed =
             self.focused != Some(id) || self.stacking.last().is_some_and(|stacked| *stacked != id);
-        self.focused = Some(id);
+        self.remember_focus(id);
         self.raise(id);
         changed
     }
@@ -123,11 +133,17 @@ impl DesktopState {
             return;
         }
         self.focused = self
-            .stacking
+            .focus_history
             .iter()
             .rev()
             .copied()
-            .find(|id| self.is_mapped(*id));
+            .find(|id| self.is_mapped(*id))
+            .or_else(|| {
+                self.views
+                    .iter()
+                    .find(|view| view.lifecycle == ViewLifecycle::Mapped)
+                    .map(|view| view.id)
+            });
     }
 
     pub(crate) fn set_output_bounds(&mut self, bounds: Option<LayoutRect>) -> bool {
@@ -155,9 +171,13 @@ impl DesktopState {
             .iter()
             .filter(|view| view.lifecycle == ViewLifecycle::Mapped)
             .count();
-        layout::master_stack(self.output_bounds?, mapped_count.saturating_add(1))
-            .into_iter()
-            .next()
+        layout::master_stack(
+            self.output_bounds?,
+            mapped_count.saturating_add(1),
+            self.master_ratio,
+        )
+        .into_iter()
+        .next()
     }
 
     pub(crate) fn output_bounds(&self) -> Option<LayoutRect> {
@@ -183,6 +203,12 @@ impl DesktopState {
         self.stacking.push(id);
     }
 
+    fn remember_focus(&mut self, id: ViewId) {
+        self.focus_history.retain(|focused| *focused != id);
+        self.focus_history.push(id);
+        self.focused = Some(id);
+    }
+
     fn retile(&mut self) {
         let mapped_count = self
             .views
@@ -191,7 +217,7 @@ impl DesktopState {
             .count();
         let targets = self
             .output_bounds
-            .map(|bounds| layout::master_stack(bounds, mapped_count))
+            .map(|bounds| layout::master_stack(bounds, mapped_count, self.master_ratio))
             .unwrap_or_default();
         let mut targets = targets.into_iter();
 

@@ -88,6 +88,21 @@ impl View {
         Point::from(target.location) - geometry_location
     }
 
+    pub(super) fn committed_logical_rect(&self, target: LayoutRect) -> Option<LayoutRect> {
+        let committed = self.committed_geometry?;
+        Some(LayoutRect::new(
+            target.location,
+            (
+                committed.size.w.max(0).min(target.size.0.max(0)),
+                committed.size.h.max(0).min(target.size.1.max(0)),
+            ),
+        ))
+    }
+
+    pub(super) fn send_close(&self) {
+        self.surface.send_close();
+    }
+
     fn apply_pending_state(&mut self, target: Option<LayoutRect>, active: bool) {
         let size = protocol_size(target);
         self.surface.with_pending_state(|state| {

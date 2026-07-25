@@ -40,6 +40,7 @@ use crate::{
     shell::{KeyboardFocusChange, ShellState, SurfaceTransition},
 };
 
+mod actions;
 mod output;
 mod pointer;
 mod seat;

@@ -1,0 +1,33 @@
+use crate::desktop::{CycleDirection, Direction, ResizeDirection};
+
+use super::State;
+
+impl State {
+    pub(crate) fn close_focused_window(&self) {
+        self.shell.close_focused();
+    }
+
+    pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) {
+        let change = self.shell.cycle_focus(direction);
+        self.apply_keyboard_focus(change);
+    }
+
+    pub(crate) fn focus_direction(&mut self, direction: Direction) {
+        let change = self.shell.focus_direction(direction);
+        self.apply_keyboard_focus(change);
+    }
+
+    pub(crate) fn move_focused(&mut self, direction: Direction) {
+        if self.shell.move_focused(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) {
+        if self.shell.resize_master(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+}

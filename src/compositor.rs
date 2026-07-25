@@ -115,11 +115,26 @@ impl RuntimeState {
                     self.processes
                         .launch_terminal(queued.requested_at.elapsed());
                 }
+                input::Action::Close => {
+                    self.compositor.close_focused_window();
+                }
+                input::Action::FocusCycle(direction) => {
+                    self.compositor.cycle_focus(direction);
+                }
+                input::Action::FocusDirection(direction) => {
+                    self.compositor.focus_direction(direction);
+                }
+                input::Action::MoveDirection(direction) => {
+                    self.compositor.move_focused(direction);
+                }
                 input::Action::Quit => {
                     info!("quit shortcut requested compositor shutdown");
                     self.shutdown_requested = true;
                     self.pending_actions.clear();
                     break;
+                }
+                input::Action::ResizeMaster(direction) => {
+                    self.compositor.resize_master(direction);
                 }
             }
         }

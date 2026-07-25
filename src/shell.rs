@@ -4,7 +4,10 @@ use smithay::{
 };
 use tracing::info;
 
-use crate::{desktop::DesktopState, layout::LayoutRect};
+use crate::{
+    desktop::{CycleDirection, DesktopState, Direction, ResizeDirection},
+    layout::LayoutRect,
+};
 
 mod configure;
 mod hit_test;
@@ -51,6 +54,51 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn close_focused(&self) -> bool {
+        let Some(focused) = self.desktop.focused() else {
+            return false;
+        };
+        let Some(view) = self.views.iter().find(|view| view.id() == focused) else {
+            return false;
+        };
+        view.send_close();
+        true
+    }
+
+    pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
+        if self.desktop.cycle_focus(direction) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_direction(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
+        let geometry = self.committed_tiled_geometry();
+        if self.desktop.focus_direction(direction, &geometry) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
+        let geometry = self.committed_tiled_geometry();
+        if !self.desktop.move_focused(direction, &geometry) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+        if !self.desktop.resize_master(direction) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
     pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
         self.views
             .iter()
@@ -91,6 +139,17 @@ impl ShellState {
                 Some(KeyboardFocusChange::Clear)
             }
         }
+    }
+
+    fn committed_tiled_geometry(&self) -> Vec<(crate::desktop::ViewId, LayoutRect)> {
+        self.views
+            .iter()
+            .filter_map(|view| {
+                let target = self.desktop.target(view.id())?;
+                let committed = view.committed_logical_rect(target)?;
+                Some((view.id(), committed))
+            })
+            .collect()
     }
 }
 

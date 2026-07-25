@@ -1,0 +1,305 @@
+use super::{DesktopState, ViewId, ViewLifecycle, ViewMode};
+use crate::layout::LayoutRect;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CycleDirection {
+    Next,
+    Previous,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResizeDirection {
+    Grow,
+    Shrink,
+}
+
+impl DesktopState {
+    pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
+        let tiled = self.tiled_order();
+        let Some(next) = cycle_target(&tiled, self.focused, direction) else {
+            return false;
+        };
+        self.focus(next)
+    }
+
+    pub(crate) fn focus_direction(
+        &mut self,
+        direction: Direction,
+        geometry: &[(ViewId, LayoutRect)],
+    ) -> bool {
+        let Some(current) = self.focused else {
+            return self
+                .tiled_order()
+                .first()
+                .copied()
+                .is_some_and(|id| self.focus(id));
+        };
+        let Some(next) = self.directional_neighbor(current, direction, geometry) else {
+            return false;
+        };
+        self.focus(next)
+    }
+
+    pub(crate) fn move_focused(
+        &mut self,
+        direction: Direction,
+        geometry: &[(ViewId, LayoutRect)],
+    ) -> bool {
+        let Some(current) = self.focused else {
+            return false;
+        };
+        let Some(neighbor) = self.directional_neighbor(current, direction, geometry) else {
+            return false;
+        };
+        let Some(current_index) = self.views.iter().position(|view| view.id == current) else {
+            return false;
+        };
+        let Some(neighbor_index) = self.views.iter().position(|view| view.id == neighbor) else {
+            return false;
+        };
+
+        self.views.swap(current_index, neighbor_index);
+        self.retile();
+        true
+    }
+
+    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+        let tiled = self.tiled_order();
+        if tiled.len() < 2 {
+            return false;
+        }
+        let Some(focused) = self.focused else {
+            return false;
+        };
+        let focused_master = tiled.first() == Some(&focused);
+        let grow_focused = direction == ResizeDirection::Grow;
+        if !self.master_ratio.adjust(focused_master == grow_focused) {
+            return false;
+        }
+
+        self.retile();
+        true
+    }
+
+    fn tiled_order(&self) -> Vec<ViewId> {
+        self.views
+            .iter()
+            .filter(|view| view.lifecycle == ViewLifecycle::Mapped && view.mode == ViewMode::Tiled)
+            .map(|view| view.id)
+            .collect()
+    }
+
+    fn directional_neighbor(
+        &self,
+        current: ViewId,
+        direction: Direction,
+        geometry: &[(ViewId, LayoutRect)],
+    ) -> Option<ViewId> {
+        let current_rect = geometry_for(geometry, current)?;
+        let current_center = center(current_rect);
+        self.tiled_order()
+            .into_iter()
+            .filter(|candidate| *candidate != current)
+            .filter_map(|candidate| {
+                let rect = geometry_for(geometry, candidate)?;
+                let candidate_center = center(rect);
+                let along = direction.along(current_center, candidate_center);
+                (along > 0).then(|| {
+                    let inline = direction.cross_overlap(current_rect, rect);
+                    let cost = if inline {
+                        direction.leading_edge_gap(current_rect, rect).max(0)
+                    } else {
+                        along.saturating_add(
+                            direction.cross_distance(current_center, candidate_center),
+                        )
+                    };
+                    let recency = self
+                        .focus_history
+                        .iter()
+                        .rev()
+                        .position(|focused| *focused == candidate)
+                        .unwrap_or(usize::MAX);
+                    let order = self
+                        .views
+                        .iter()
+                        .position(|view| view.id == candidate)
+                        .unwrap_or(usize::MAX);
+                    ((usize::from(!inline), cost, recency, order), candidate)
+                })
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, candidate)| candidate)
+    }
+}
+
+impl Direction {
+    fn along(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
+        match self {
+            Self::Left => current.0.saturating_sub(candidate.0),
+            Self::Right => candidate.0.saturating_sub(current.0),
+            Self::Up => current.1.saturating_sub(candidate.1),
+            Self::Down => candidate.1.saturating_sub(current.1),
+        }
+    }
+
+    fn cross_distance(self, current: (i64, i64), candidate: (i64, i64)) -> i64 {
+        match self {
+            Self::Left | Self::Right => candidate.1.abs_diff(current.1) as i64,
+            Self::Up | Self::Down => candidate.0.abs_diff(current.0) as i64,
+        }
+    }
+
+    fn cross_overlap(self, current: LayoutRect, candidate: LayoutRect) -> bool {
+        match self {
+            Self::Left | Self::Right => {
+                candidate.location.1 < current.location.1.saturating_add(current.size.1)
+                    && candidate.location.1.saturating_add(candidate.size.1) > current.location.1
+            }
+            Self::Up | Self::Down => {
+                candidate.location.0 < current.location.0.saturating_add(current.size.0)
+                    && candidate.location.0.saturating_add(candidate.size.0) > current.location.0
+            }
+        }
+    }
+
+    fn leading_edge_gap(self, current: LayoutRect, candidate: LayoutRect) -> i64 {
+        match self {
+            Self::Left => i64::from(current.location.0).saturating_sub(i64::from(
+                candidate.location.0.saturating_add(candidate.size.0),
+            )),
+            Self::Right => i64::from(candidate.location.0)
+                .saturating_sub(i64::from(current.location.0.saturating_add(current.size.0))),
+            Self::Up => i64::from(current.location.1).saturating_sub(i64::from(
+                candidate.location.1.saturating_add(candidate.size.1),
+            )),
+            Self::Down => i64::from(candidate.location.1)
+                .saturating_sub(i64::from(current.location.1.saturating_add(current.size.1))),
+        }
+    }
+}
+
+fn cycle_target(
+    tiled: &[ViewId],
+    focused: Option<ViewId>,
+    direction: CycleDirection,
+) -> Option<ViewId> {
+    let current = focused.and_then(|focused| tiled.iter().position(|id| *id == focused));
+    let index = match (current, direction) {
+        (_, _) if tiled.is_empty() => return None,
+        (None, _) => 0,
+        (Some(index), CycleDirection::Next) => (index + 1) % tiled.len(),
+        (Some(0), CycleDirection::Previous) => tiled.len() - 1,
+        (Some(index), CycleDirection::Previous) => index - 1,
+    };
+    tiled.get(index).copied()
+}
+
+fn geometry_for(geometry: &[(ViewId, LayoutRect)], id: ViewId) -> Option<LayoutRect> {
+    geometry
+        .iter()
+        .find_map(|(candidate, rect)| (*candidate == id).then_some(*rect))
+}
+
+fn center(rect: LayoutRect) -> (i64, i64) {
+    (
+        i64::from(rect.location.0)
+            .saturating_mul(2)
+            .saturating_add(i64::from(rect.size.0)),
+        i64::from(rect.location.1)
+            .saturating_mul(2)
+            .saturating_add(i64::from(rect.size.1)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CycleDirection, Direction, ResizeDirection};
+    use crate::{
+        desktop::{DesktopState, ViewId},
+        layout::LayoutRect,
+    };
+
+    #[test]
+    fn navigation_uses_layout_order_geometry_and_recent_column_focus() {
+        let (mut desktop, views) = four_view_desktop();
+        let [oldest, second, third, master] = views;
+
+        assert!(desktop.cycle_focus(CycleDirection::Next));
+        assert_eq!(desktop.focused(), Some(third));
+        assert!(desktop.cycle_focus(CycleDirection::Previous));
+        assert_eq!(desktop.focused(), Some(master));
+
+        assert!(desktop.focus(second));
+        assert!(desktop.focus(master));
+        let geometry = target_geometry(&desktop, views);
+        assert!(desktop.focus_direction(Direction::Right, &geometry));
+        assert_eq!(desktop.focused(), Some(second));
+        assert!(desktop.focus_direction(Direction::Up, &geometry));
+        assert_eq!(desktop.focused(), Some(third));
+
+        assert!(desktop.move_focused(Direction::Left, &geometry));
+        assert_eq!(desktop.focused(), Some(third));
+        assert_eq!(
+            desktop.target(third),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((500, 0), (500, 200)))
+        );
+        assert_eq!(
+            desktop.target(oldest),
+            Some(LayoutRect::new((500, 400), (500, 200)))
+        );
+    }
+
+    #[test]
+    fn focus_repair_is_mru_and_resize_grows_the_focused_side() {
+        let (mut desktop, views) = four_view_desktop();
+        let [oldest, second, _, master] = views;
+
+        assert!(desktop.focus(oldest));
+        assert!(desktop.focus(second));
+        assert!(desktop.unmap_view(second));
+        assert_eq!(desktop.focused(), Some(oldest));
+
+        assert!(desktop.focus(master));
+        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (550, 600)))
+        );
+
+        assert!(desktop.focus(oldest));
+        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+    }
+
+    fn four_view_desktop() -> (DesktopState, [ViewId; 4]) {
+        let mut desktop = DesktopState::default();
+        desktop.set_output_bounds(Some(LayoutRect::new((0, 0), (1000, 600))));
+        let views = std::array::from_fn(|_| desktop.create_view().unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        (desktop, views)
+    }
+
+    fn target_geometry(desktop: &DesktopState, views: [ViewId; 4]) -> Vec<(ViewId, LayoutRect)> {
+        views
+            .into_iter()
+            .filter_map(|view| desktop.target(view).map(|target| (view, target)))
+            .collect()
+    }
+}

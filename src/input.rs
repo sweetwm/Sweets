@@ -14,12 +14,20 @@ use smithay::{
 };
 use tracing::{info, trace};
 
-use crate::protocol::State;
+use crate::{
+    desktop::{CycleDirection, Direction, ResizeDirection},
+    protocol::State,
+};
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
     LaunchTerminal,
+    Close,
+    FocusCycle(CycleDirection),
+    FocusDirection(Direction),
+    MoveDirection(Direction),
     Quit,
+    ResizeMaster(ResizeDirection),
 }
 
 pub(crate) struct InputState {
@@ -70,14 +78,9 @@ impl InputState {
             return FilterResult::Forward;
         }
 
-        let raw_keysym = keysym.raw_latin_sym_or_raw_current_sym();
-        let action = if modifiers.logo && !modifiers.shift && raw_keysym == Some(Keysym::Return) {
-            Some(Action::LaunchTerminal)
-        } else if modifiers.logo && modifiers.shift && raw_keysym == Some(Keysym::q) {
-            Some(Action::Quit)
-        } else {
-            None
-        };
+        let action = keysym
+            .raw_latin_sym_or_raw_current_sym()
+            .and_then(|keysym| shortcut_action(modifiers, keysym));
 
         match action {
             Some(action) => {
@@ -87,6 +90,63 @@ impl InputState {
             None => FilterResult::Forward,
         }
     }
+}
+
+fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action> {
+    if !modifiers.logo {
+        return None;
+    }
+
+    if modifiers.shift {
+        if keysym == Keysym::q {
+            return Some(Action::Quit);
+        }
+        if keysym == Keysym::h || keysym == Keysym::Left {
+            return Some(Action::MoveDirection(Direction::Left));
+        }
+        if keysym == Keysym::l || keysym == Keysym::Right {
+            return Some(Action::MoveDirection(Direction::Right));
+        }
+        if keysym == Keysym::k || keysym == Keysym::Up {
+            return Some(Action::MoveDirection(Direction::Up));
+        }
+        if keysym == Keysym::j || keysym == Keysym::Down {
+            return Some(Action::MoveDirection(Direction::Down));
+        }
+        return None;
+    }
+
+    if keysym == Keysym::Return {
+        return Some(Action::LaunchTerminal);
+    }
+    if keysym == Keysym::q {
+        return Some(Action::Close);
+    }
+    if keysym == Keysym::j {
+        return Some(Action::FocusCycle(CycleDirection::Next));
+    }
+    if keysym == Keysym::k {
+        return Some(Action::FocusCycle(CycleDirection::Previous));
+    }
+    if keysym == Keysym::h || keysym == Keysym::Left {
+        return Some(Action::FocusDirection(Direction::Left));
+    }
+    if keysym == Keysym::l || keysym == Keysym::Right {
+        return Some(Action::FocusDirection(Direction::Right));
+    }
+    if keysym == Keysym::Up {
+        return Some(Action::FocusDirection(Direction::Up));
+    }
+    if keysym == Keysym::Down {
+        return Some(Action::FocusDirection(Direction::Down));
+    }
+    if keysym == Keysym::equal || keysym == Keysym::KP_Add {
+        return Some(Action::ResizeMaster(ResizeDirection::Grow));
+    }
+    if keysym == Keysym::minus || keysym == Keysym::KP_Subtract {
+        return Some(Action::ResizeMaster(ResizeDirection::Shrink));
+    }
+    None
 }
 
 pub(crate) fn handle_event<I: InputBackend>(
@@ -174,7 +234,7 @@ fn handle_keyboard_event<I: InputBackend>(
         )
         .flatten();
     if let Some(action) = &action {
-        info!(?action, "bootstrap shortcut matched");
+        info!(?action, "shortcut matched");
     }
     action
 }
