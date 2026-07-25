@@ -166,15 +166,16 @@ impl NativeBackend {
             UdevEvent::Changed { device_id } => {
                 if !self.session.is_active() {
                     debug!(device_id, "deferring DRM change while session is paused");
-                } else if let Some(device) = self.devices.get_mut(&device_id)
-                    && let Err(error) = device.rebuild_outputs()
-                {
-                    warn!(
-                        device_id,
-                        path = ?device.path(),
-                        %error,
-                        "failed to refresh changed DRM device"
-                    );
+                } else if let Some(device) = self.devices.get_mut(&device_id) {
+                    if let Err(error) = device.rebuild_outputs() {
+                        warn!(
+                            device_id,
+                            path = ?device.path(),
+                            %error,
+                            "failed to refresh changed DRM device"
+                        );
+                    }
+                    self.reconfigure_output_positions();
                 } else if let Some(path) = self.known_drm_nodes.get(&device_id).cloned() {
                     return self.open_drm_device(device_id, path);
                 }
