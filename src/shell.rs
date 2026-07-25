@@ -1,15 +1,15 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Size},
-    wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface},
+    wayland::shell::xdg::{PopupSurface, ToplevelSurface},
 };
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, info, trace};
 
 mod hit_test;
 mod popup;
 mod view;
 
-pub(crate) use hit_test::PointerTarget;
+pub(crate) use hit_test::{PointerTarget, SceneSurface};
 use popup::Popup;
 use view::{View, ViewTransition};
 
@@ -30,51 +30,6 @@ impl ShellState {
         self.views.push(View::new(surface));
     }
 
-    pub(crate) fn add_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        surface.with_pending_state(|state| {
-            state.geometry = positioner.get_geometry();
-            state.positioner = positioner;
-        });
-
-        info!(
-            surface = ?surface.wl_surface().id(),
-            parent = ?surface.get_parent_surface().map(|parent| parent.id()),
-            "created XDG popup"
-        );
-        self.popups.push(Popup::new(surface));
-    }
-
-    pub(crate) fn reposition_popup(
-        &mut self,
-        surface: &PopupSurface,
-        positioner: PositionerState,
-        token: u32,
-    ) {
-        let Some(popup) = self
-            .popups
-            .iter()
-            .find(|popup| popup.surface.wl_surface() == surface.wl_surface())
-        else {
-            warn!(
-                surface = ?surface.wl_surface().id(),
-                "ignored reposition for unknown XDG popup"
-            );
-            return;
-        };
-
-        popup.surface.with_pending_state(|state| {
-            state.geometry = positioner.get_geometry();
-            state.positioner = positioner;
-        });
-        let serial = popup.surface.send_repositioned(token);
-        trace!(
-            surface = ?popup.surface.wl_surface().id(),
-            ?serial,
-            token,
-            "sent XDG popup reposition configure"
-        );
-    }
-
     pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> SurfaceTransition {
         if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
             let transition = self.views[index].handle_commit(self.output_size);
@@ -90,12 +45,12 @@ impl ShellState {
             };
         }
 
-        if let Some(popup) = self
-            .popups
-            .iter_mut()
-            .find(|popup| popup.surface.wl_surface() == surface)
-        {
-            popup.handle_commit();
+        if let Some(mapped) = self.handle_popup_commit(surface) {
+            return if mapped {
+                SurfaceTransition::PopupMapped(surface.clone())
+            } else {
+                SurfaceTransition::PopupUnmapped(surface.clone())
+            };
         }
 
         SurfaceTransition::None
@@ -117,22 +72,20 @@ impl ShellState {
         Some(wl_surface)
     }
 
-    pub(crate) fn remove_popup(&mut self, surface: &PopupSurface) -> bool {
-        let Some(index) = self
+    pub(crate) fn remove_popup(&mut self, surface: &PopupSurface) -> Option<WlSurface> {
+        let index = self
             .popups
             .iter()
-            .position(|popup| popup.surface.wl_surface() == surface.wl_surface())
-        else {
-            return false;
-        };
+            .position(|popup| popup.surface.wl_surface() == surface.wl_surface())?;
 
         let popup = self.popups.remove(index);
+        let wl_surface = popup.surface.wl_surface().clone();
         info!(
-            surface = ?popup.surface.wl_surface().id(),
+            surface = ?wl_surface.id(),
             mapped = popup.mapped,
             "destroyed XDG popup"
         );
-        true
+        Some(wl_surface)
     }
 
     pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
@@ -208,14 +161,7 @@ impl ShellState {
                 );
             }
         }
-    }
-
-    pub(crate) fn render_surfaces(&self) -> impl Iterator<Item = &WlSurface> {
-        self.views
-            .iter()
-            .rev()
-            .filter(|view| view.is_mapped())
-            .map(View::surface)
+        self.reconfigure_popups_for_output();
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
@@ -228,6 +174,14 @@ impl ShellState {
             self.views.push(view);
         }
         self.set_keyboard_focus(Some(surface.clone()))
+    }
+
+    pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
+        self.focused_surface.as_ref() == Some(surface)
+            && self
+                .views
+                .iter()
+                .any(|view| view.is_mapped() && view.surface() == surface)
     }
 
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
@@ -285,6 +239,8 @@ pub(crate) enum SurfaceTransition {
     None,
     Mapped(WlSurface),
     Unmapped(WlSurface),
+    PopupMapped(WlSurface),
+    PopupUnmapped(WlSurface),
 }
 
 pub(crate) enum KeyboardFocusChange {

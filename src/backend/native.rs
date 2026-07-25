@@ -18,8 +18,8 @@ use smithay::{
         udev::{UdevBackend, UdevEvent},
     },
     output::Output,
+    reexports::drm::control::crtc,
     reexports::input::Libinput,
-    reexports::{drm::control::crtc, wayland_server::protocol::wl_surface::WlSurface},
     utils::{Logical, Size},
 };
 use tracing::{debug, info, trace, warn};
@@ -29,7 +29,7 @@ use self::{
     output::{FrameCompletion, NativeOutput, RenderOutcome},
 };
 pub(crate) use self::{device::NativeDrmSource, error::NativeBackendError};
-use crate::rendering::CursorSnapshot;
+use crate::{rendering::CursorSnapshot, shell::SceneSurface};
 
 pub(crate) struct NativeSources {
     pub(crate) session: libseat::LibSeatSessionNotifier,
@@ -230,7 +230,7 @@ impl NativeBackend {
 
     pub(crate) fn render(
         &mut self,
-        surfaces: &[WlSurface],
+        surfaces: &[SceneSurface],
         cursor: &CursorSnapshot,
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.session.is_active() {

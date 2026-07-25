@@ -14,6 +14,8 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
+use crate::shell::SceneSurface;
+
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
 const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
@@ -46,16 +48,24 @@ impl CursorRenderer {
     pub(crate) fn scene_elements(
         &self,
         renderer: &mut GlesRenderer,
-        surfaces: &[WlSurface],
+        surfaces: &[SceneSurface],
         cursor: &CursorSnapshot,
         output_geometry: Rectangle<i32, Logical>,
     ) -> Vec<SceneRenderElement> {
         let mut elements = self.cursor_elements(renderer, cursor, output_geometry);
         elements.extend(surfaces.iter().flat_map(|surface| {
+            let location = surface.location - output_geometry.loc;
             render_elements_from_surface_tree::<
                 GlesRenderer,
                 WaylandSurfaceRenderElement<GlesRenderer>,
-            >(renderer, surface, (0, 0), 1.0, 1.0, Kind::Unspecified)
+            >(
+                renderer,
+                &surface.surface,
+                location.to_physical(1),
+                1.0,
+                1.0,
+                Kind::Unspecified,
+            )
             .into_iter()
             .map(SceneRenderElement::from)
         }));

@@ -133,11 +133,7 @@ impl RuntimeState {
     }
 
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
-        let surfaces = self
-            .compositor
-            .render_surfaces()
-            .cloned()
-            .collect::<Vec<_>>();
+        let surfaces = self.compositor.scene_surfaces();
         let cursor = self.compositor.cursor_snapshot();
         let backend = self
             .backend
@@ -152,11 +148,7 @@ impl RuntimeState {
     }
 
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
-        let surfaces = self
-            .compositor
-            .render_surfaces()
-            .cloned()
-            .collect::<Vec<_>>();
+        let surfaces = self.compositor.scene_surfaces();
         let cursor = self.compositor.cursor_snapshot();
         let backend = self
             .backend
@@ -177,6 +169,7 @@ impl RuntimeState {
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
         self.compositor.prune_disconnected_surfaces();
+        self.compositor.cleanup_popups();
         if self.compositor.take_redraw_requested() {
             if matches!(self.backend, Backend::Native(_)) {
                 let _ = self.render_native_outputs()?;

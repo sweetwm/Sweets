@@ -4,8 +4,11 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Size},
-    wayland::shell::xdg::ToplevelSurface,
+    utils::{Logical, Point, Size},
+    wayland::{
+        compositor::with_states,
+        shell::xdg::{SurfaceCachedState, ToplevelSurface},
+    },
 };
 use tracing::{info, trace};
 
@@ -36,6 +39,18 @@ impl View {
 
     pub(super) fn is_mapped(&self) -> bool {
         self.state == ViewState::Mapped
+    }
+
+    pub(super) fn window_geometry_location(&self) -> Point<i32, Logical> {
+        with_states(self.surface(), |states| {
+            states
+                .cached_state
+                .get::<SurfaceCachedState>()
+                .current()
+                .geometry
+                .map(|geometry| geometry.loc)
+                .unwrap_or_default()
+        })
     }
 
     pub(super) fn handle_commit(

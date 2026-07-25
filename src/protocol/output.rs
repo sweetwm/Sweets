@@ -67,15 +67,15 @@ impl State {
 
         let current_primary = outputs.first().map(|entry| entry.output.clone());
         if previous_primary != current_primary {
-            let surfaces = self.shell.render_surfaces().cloned().collect::<Vec<_>>();
+            let surfaces = self.shell.scene_surfaces();
             if let Some(output) = previous_primary {
                 for surface in &surfaces {
-                    output.leave(surface);
+                    output.leave(&surface.surface);
                 }
             }
             if let Some(output) = &current_primary {
                 for surface in &surfaces {
-                    output.enter(surface);
+                    output.enter(&surface.surface);
                 }
             }
         }
@@ -98,10 +98,14 @@ impl State {
 
     pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
         if self.is_primary_output(output) {
-            for surface in self.shell.render_surfaces() {
-                send_frames_surface_tree(surface, output, time, Some(Duration::ZERO), |_, _| {
-                    Some(output.clone())
-                });
+            for surface in self.shell.scene_surfaces() {
+                send_frames_surface_tree(
+                    &surface.surface,
+                    output,
+                    time,
+                    Some(Duration::ZERO),
+                    |_, _| Some(output.clone()),
+                );
             }
         }
 

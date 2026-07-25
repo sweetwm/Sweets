@@ -5,9 +5,10 @@ use std::sync::{
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_output, delegate_shm, delegate_xdg_shell,
+    delegate_compositor, delegate_output, delegate_shm,
+    desktop::{PopupGrab, PopupManager, PopupUngrabStrategy},
     input::{
-        SeatState,
+        Seat, SeatState,
         keyboard::{Error as KeyboardError, KeyboardHandle, XkbConfig},
         pointer::PointerHandle,
     },
@@ -15,12 +16,12 @@ use smithay::{
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities,
         wayland_server::{
-            Client, DisplayHandle, Resource,
+            Client, DisplayHandle,
             backend::{ClientData, ClientId, DisconnectReason, GlobalId},
-            protocol::{wl_buffer, wl_output::WlOutput, wl_seat, wl_surface::WlSurface},
+            protocol::{wl_buffer, wl_output::WlOutput, wl_surface::WlSurface},
         },
     },
-    utils::{SERIAL_COUNTER, Serial},
+    utils::SERIAL_COUNTER,
     wayland::{
         buffer::BufferHandler,
         compositor::{
@@ -28,9 +29,7 @@ use smithay::{
         },
         output::OutputHandler,
         selection::data_device::DataDeviceState,
-        shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-        },
+        shell::xdg::XdgShellState,
         shm::{ShmHandler, ShmState},
     },
 };
@@ -44,6 +43,7 @@ use crate::{
 mod output;
 mod pointer;
 mod seat;
+mod xdg;
 
 pub(crate) struct State {
     compositor: SmithayCompositorState,
@@ -54,8 +54,11 @@ pub(crate) struct State {
     display_handle: DisplayHandle,
     data_device: DataDeviceState,
     seat_state: SeatState<Self>,
+    seat: Seat<Self>,
     keyboard: KeyboardHandle<Self>,
     pointer: PointerHandle<Self>,
+    popup_manager: PopupManager,
+    popup_grab: Option<ActivePopupGrab>,
     input: InputState,
     outputs: Vec<output::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,
@@ -81,8 +84,11 @@ impl State {
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),
             seat_state,
+            seat,
             keyboard,
             pointer,
+            popup_manager: PopupManager::default(),
+            popup_grab: None,
             input: InputState::default(),
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
@@ -107,12 +113,39 @@ impl State {
         }
     }
 
+    pub(crate) fn cleanup_popups(&mut self) {
+        self.popup_manager.cleanup();
+        let ended = self
+            .popup_grab
+            .as_ref()
+            .is_some_and(|active| active.grab.has_ended());
+        if !ended {
+            return;
+        }
+
+        let grab = self.popup_grab.take();
+        if let Some(active) = grab {
+            let serial = active.grab.serial();
+            let pointer = self.pointer.clone();
+            if pointer.has_grab(serial) {
+                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
+            }
+            let keyboard = self.keyboard.clone();
+            if keyboard.has_grab(serial) {
+                keyboard.unset_grab(self);
+            }
+        }
+        self.repair_keyboard_focus();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
         std::mem::take(&mut self.redraw_requested)
     }
 
-    pub(crate) fn render_surfaces(&self) -> impl Iterator<Item = &WlSurface> {
-        self.shell.render_surfaces()
+    pub(crate) fn scene_surfaces(&self) -> Vec<crate::shell::SceneSurface> {
+        self.shell.scene_surfaces()
     }
 
     pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {
@@ -138,6 +171,21 @@ impl State {
         keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         self.redraw_requested = true;
     }
+
+    fn end_popup_grab_for_root(&mut self, root: &WlSurface) {
+        if let Some(active) = self
+            .popup_grab
+            .as_mut()
+            .filter(|active| active.root == *root)
+        {
+            active.grab.ungrab(PopupUngrabStrategy::All);
+        }
+    }
+}
+
+struct ActivePopupGrab {
+    root: WlSurface,
+    grab: PopupGrab<State>,
 }
 
 pub(crate) struct ConnectionData {
@@ -177,6 +225,7 @@ impl CompositorHandler for State {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.handle_cursor_surface_commit(surface);
+        self.popup_manager.commit(surface);
         let repair_pointer = match self.shell.handle_commit(surface) {
             SurfaceTransition::None => false,
             SurfaceTransition::Mapped(surface) => {
@@ -188,6 +237,19 @@ impl CompositorHandler for State {
                 true
             }
             SurfaceTransition::Unmapped(surface) => {
+                self.dismiss_popups_for_root(&surface);
+                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
+                    output.leave(&surface);
+                }
+                true
+            }
+            SurfaceTransition::PopupMapped(surface) => {
+                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
+                    output.enter(&surface);
+                }
+                true
+            }
+            SurfaceTransition::PopupUnmapped(surface) => {
                 if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                     output.leave(&surface);
                 }
@@ -220,55 +282,6 @@ impl ShmHandler for State {
     }
 }
 
-impl XdgShellHandler for State {
-    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
-        &mut self.xdg_shell
-    }
-
-    fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        self.shell.add_toplevel(surface);
-    }
-
-    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
-        self.shell.add_popup(surface, positioner);
-    }
-
-    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
-        trace!(
-            surface = ?surface.wl_surface().id(),
-            ?serial,
-            "ignored XDG popup grab before seat support"
-        );
-    }
-
-    fn reposition_request(
-        &mut self,
-        surface: PopupSurface,
-        positioner: PositionerState,
-        token: u32,
-    ) {
-        self.shell.reposition_popup(&surface, positioner, token);
-    }
-
-    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        if let Some(surface) = self.shell.remove_toplevel(&surface) {
-            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                output.leave(&surface);
-            }
-            self.repair_keyboard_focus();
-            self.repair_pointer();
-            self.redraw_requested = true;
-        }
-    }
-
-    fn popup_destroyed(&mut self, surface: PopupSurface) {
-        if self.shell.remove_popup(&surface) {
-            self.repair_pointer();
-            self.redraw_requested = true;
-        }
-    }
-}
-
 impl OutputHandler for State {
     fn output_bound(&mut self, _output: Output, _wl_output: WlOutput) {}
 }
@@ -276,4 +289,3 @@ impl OutputHandler for State {
 delegate_compositor!(State);
 delegate_output!(State);
 delegate_shm!(State);
-delegate_xdg_shell!(State);

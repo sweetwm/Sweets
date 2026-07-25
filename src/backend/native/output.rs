@@ -16,14 +16,14 @@ use smithay::{
         renderer::{Bind, gles::GlesRenderer},
     },
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
-    reexports::{
-        drm::control::{Mode, connector, crtc},
-        wayland_server::protocol::wl_surface::WlSurface,
-    },
+    reexports::drm::control::{Mode, connector, crtc},
     utils::{Logical, Size, Transform},
 };
 
-use crate::rendering::{CursorRenderer, CursorSnapshot, output_geometry};
+use crate::{
+    rendering::{CursorRenderer, CursorSnapshot, output_geometry},
+    shell::SceneSurface,
+};
 
 const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
 
@@ -177,7 +177,7 @@ impl NativeOutput {
 
     pub(super) fn render(
         &mut self,
-        surfaces: &[WlSurface],
+        surfaces: &[SceneSurface],
         cursor: &CursorSnapshot,
     ) -> Result<RenderOutcome, ScanoutError> {
         if self.page_flip_pending {

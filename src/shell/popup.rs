@@ -1,60 +1,220 @@
 use smithay::{
-    backend::renderer::utils::with_renderer_surface_state, reexports::wayland_server::Resource,
-    wayland::shell::xdg::PopupSurface,
+    backend::renderer::utils::with_renderer_surface_state,
+    desktop::{PopupKind, get_popup_toplevel_coords},
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::{Logical, Rectangle},
+    wayland::shell::xdg::{PopupSurface, PositionerState},
 };
-use tracing::{debug, trace, warn};
+use tracing::{debug, info, trace, warn};
+
+use super::ShellState;
 
 pub(super) struct Popup {
     pub(super) surface: PopupSurface,
+    pub(super) positioner: PositionerState,
+    pub(super) geometry: Rectangle<i32, Logical>,
     pub(super) mapped: bool,
 }
 
 impl Popup {
-    pub(super) fn new(surface: PopupSurface) -> Self {
+    fn new(
+        surface: PopupSurface,
+        positioner: PositionerState,
+        geometry: Rectangle<i32, Logical>,
+    ) -> Self {
         Self {
             surface,
+            positioner,
+            geometry,
             mapped: false,
         }
     }
+}
 
-    pub(super) fn handle_commit(&mut self) {
-        if !self.surface.is_initial_configure_sent() {
-            match self.surface.send_configure() {
+impl ShellState {
+    pub(crate) fn add_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        let geometry = popup_geometry(&surface, positioner, self.output_size);
+        apply_pending_state(&surface, positioner, geometry);
+
+        info!(
+            surface = ?surface.wl_surface().id(),
+            parent = ?surface.get_parent_surface().map(|parent| parent.id()),
+            ?geometry,
+            "created XDG popup"
+        );
+        self.popups.push(Popup::new(surface, positioner, geometry));
+    }
+
+    pub(crate) fn reposition_popup(
+        &mut self,
+        surface: &PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        let geometry = popup_geometry(surface, positioner, self.output_size);
+        let Some(popup) = self
+            .popups
+            .iter_mut()
+            .find(|popup| popup.surface.wl_surface() == surface.wl_surface())
+        else {
+            warn!(
+                surface = ?surface.wl_surface().id(),
+                "ignored reposition for unknown XDG popup"
+            );
+            return;
+        };
+
+        popup.positioner = positioner;
+        popup.geometry = geometry;
+        apply_pending_state(&popup.surface, positioner, geometry);
+        let serial = popup.surface.send_repositioned(token);
+        trace!(
+            surface = ?popup.surface.wl_surface().id(),
+            ?serial,
+            token,
+            ?geometry,
+            "sent XDG popup reposition configure"
+        );
+    }
+
+    pub(super) fn handle_popup_commit(&mut self, surface: &WlSurface) -> Option<bool> {
+        let popup = self
+            .popups
+            .iter_mut()
+            .find(|popup| popup.surface.wl_surface() == surface)?;
+
+        if !popup.surface.is_initial_configure_sent() {
+            match popup.surface.send_configure() {
                 Ok(serial) => {
                     trace!(
-                        surface = ?self.surface.wl_surface().id(),
+                        surface = ?popup.surface.wl_surface().id(),
                         ?serial,
                         "sent initial XDG popup configure"
                     );
                 }
                 Err(error) => {
                     warn!(
-                        surface = ?self.surface.wl_surface().id(),
+                        surface = ?popup.surface.wl_surface().id(),
                         %error,
                         "failed to send initial XDG popup configure"
                     );
-                    return;
+                    return None;
                 }
             }
         }
 
-        let mapped = with_renderer_surface_state(self.surface.wl_surface(), |state| {
-            state.buffer().is_some()
-        })
-        .unwrap_or(false);
-        if mapped != self.mapped {
-            self.mapped = mapped;
-            debug!(
-                surface = ?self.surface.wl_surface().id(),
-                mapped,
-                "changed XDG popup map state"
-            );
-        } else {
-            trace!(
-                surface = ?self.surface.wl_surface().id(),
-                mapped,
-                "committed XDG popup"
-            );
+        let mapped =
+            with_renderer_surface_state(surface, |state| state.buffer().is_some()).unwrap_or(false);
+        if mapped == popup.mapped {
+            trace!(surface = ?surface.id(), mapped, "committed XDG popup");
+            return None;
         }
+
+        popup.mapped = mapped;
+        debug!(
+            surface = ?surface.id(),
+            mapped,
+            geometry = ?popup.geometry,
+            "changed XDG popup map state"
+        );
+        Some(mapped)
+    }
+
+    pub(super) fn reconfigure_popups_for_output(&mut self) {
+        let updates = self
+            .popups
+            .iter()
+            .enumerate()
+            .filter_map(|(index, popup)| {
+                let geometry = popup_geometry(&popup.surface, popup.positioner, self.output_size);
+                (geometry != popup.geometry).then_some((index, geometry))
+            })
+            .collect::<Vec<_>>();
+
+        for (index, geometry) in updates {
+            let popup = &mut self.popups[index];
+            popup.geometry = geometry;
+            apply_pending_state(&popup.surface, popup.positioner, geometry);
+            if popup.surface.is_initial_configure_sent() {
+                match popup.surface.send_pending_configure() {
+                    Ok(serial) => trace!(
+                        surface = ?popup.surface.wl_surface().id(),
+                        ?serial,
+                        ?geometry,
+                        "reconfigured constrained XDG popup"
+                    ),
+                    Err(error) => warn!(
+                        surface = ?popup.surface.wl_surface().id(),
+                        %error,
+                        "failed to reconfigure constrained XDG popup"
+                    ),
+                }
+            }
+        }
+    }
+
+    pub(super) fn popup_is_mapped(&self, surface: &WlSurface) -> bool {
+        self.popups
+            .iter()
+            .any(|popup| popup.mapped && popup.surface.wl_surface() == surface)
+    }
+}
+
+fn popup_geometry(
+    surface: &PopupSurface,
+    positioner: PositionerState,
+    output_size: Option<smithay::utils::Size<i32, Logical>>,
+) -> Rectangle<i32, Logical> {
+    let Some(output_size) = output_size else {
+        return positioner.get_geometry();
+    };
+
+    let popup = PopupKind::Xdg(surface.clone());
+    constrained_geometry(positioner, output_size, get_popup_toplevel_coords(&popup))
+}
+
+fn constrained_geometry(
+    positioner: PositionerState,
+    output_size: smithay::utils::Size<i32, Logical>,
+    parent_offset: smithay::utils::Point<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let mut target = Rectangle::from_size(output_size);
+    target.loc -= parent_offset;
+    positioner.get_unconstrained_geometry(target)
+}
+
+fn apply_pending_state(
+    surface: &PopupSurface,
+    positioner: PositionerState,
+    geometry: Rectangle<i32, Logical>,
+) {
+    surface.with_pending_state(|state| {
+        state.positioner = positioner;
+        state.geometry = geometry;
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{
+        reexports::wayland_protocols::xdg::shell::server::xdg_positioner, utils::Rectangle,
+    };
+
+    use super::{PositionerState, constrained_geometry};
+
+    #[test]
+    fn nested_popup_slides_inside_its_output() {
+        let positioner = PositionerState {
+            rect_size: (100, 40).into(),
+            anchor_rect: Rectangle::new((580, 10).into(), (10, 20).into()),
+            anchor_edges: xdg_positioner::Anchor::Right,
+            gravity: xdg_positioner::Gravity::Right,
+            constraint_adjustment: xdg_positioner::ConstraintAdjustment::SlideX,
+            ..PositionerState::default()
+        };
+
+        let geometry = constrained_geometry(positioner, (800, 600).into(), (200, 0).into());
+
+        assert_eq!(geometry, Rectangle::new((500, 0).into(), (100, 40).into()));
     }
 }

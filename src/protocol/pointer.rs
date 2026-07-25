@@ -50,6 +50,21 @@ impl State {
 
     pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let target = self.update_pointer_focus(time);
+        let serial = SERIAL_COUNTER.next_serial();
+        if let Some(target) = &target {
+            self.input.record_serial(serial, target.surface.id());
+        }
+        let pointer = self.pointer();
+        pointer.button(
+            self,
+            &ButtonEvent {
+                button,
+                state,
+                serial,
+                time,
+            },
+        );
+        pointer.frame(self);
         if state == ButtonState::Pressed {
             let change = target
                 .as_ref()
@@ -59,18 +74,6 @@ impl State {
                 self.redraw_requested = true;
             }
         }
-
-        let pointer = self.pointer();
-        pointer.button(
-            self,
-            &ButtonEvent {
-                button,
-                state,
-                serial: SERIAL_COUNTER.next_serial(),
-                time,
-            },
-        );
-        pointer.frame(self);
         trace!(button, ?state, "pointer button");
     }
 

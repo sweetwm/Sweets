@@ -1,0 +1,137 @@
+use smithay::{
+    delegate_xdg_shell,
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, find_popup_root_surface,
+    },
+    input::pointer::Focus,
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_seat, wl_surface::WlSurface},
+    },
+    utils::Serial,
+    wayland::shell::xdg::{
+        PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+    },
+};
+use tracing::{debug, trace};
+
+use super::State;
+
+impl State {
+    pub(super) fn dismiss_popups_for_root(&mut self, root: &WlSurface) {
+        self.end_popup_grab_for_root(root);
+        loop {
+            let Some((popup, _)) = PopupManager::popups_for_surface(root).last() else {
+                break;
+            };
+            if PopupManager::dismiss_popup(root, &popup).is_err() {
+                break;
+            }
+        }
+    }
+}
+
+impl XdgShellHandler for State {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.xdg_shell
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        self.shell.add_toplevel(surface);
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        if let Err(error) = self
+            .popup_manager
+            .track_popup(PopupKind::Xdg(surface.clone()))
+        {
+            debug!(
+                surface = ?surface.wl_surface().id(),
+                %error,
+                "failed to track XDG popup"
+            );
+        }
+        self.shell.add_popup(surface, positioner);
+    }
+
+    fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        let popup = PopupKind::Xdg(surface.clone());
+        let Ok(root) = find_popup_root_surface(&popup) else {
+            debug!(
+                surface = ?surface.wl_surface().id(),
+                ?serial,
+                "denied XDG popup grab without a live root"
+            );
+            return;
+        };
+        if !self.input.recognizes_serial(serial, &root.id())
+            || !self.shell.is_focused_toplevel(&root)
+        {
+            debug!(
+                surface = ?surface.wl_surface().id(),
+                root = ?root.id(),
+                ?serial,
+                "denied stale or unfocused XDG popup grab"
+            );
+            return;
+        }
+
+        let seat = self.seat.clone();
+        match self
+            .popup_manager
+            .grab_popup(root.clone(), popup, &seat, serial)
+        {
+            Ok(grab) => {
+                let pointer = self.pointer.clone();
+                pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+                let keyboard = self.keyboard.clone();
+                keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                self.popup_grab = Some(super::ActivePopupGrab { root, grab });
+                trace!(
+                    surface = ?surface.wl_surface().id(),
+                    ?serial,
+                    "accepted XDG popup grab"
+                );
+            }
+            Err(error) => debug!(
+                surface = ?surface.wl_surface().id(),
+                ?serial,
+                %error,
+                "denied XDG popup grab"
+            ),
+        }
+    }
+
+    fn reposition_request(
+        &mut self,
+        surface: PopupSurface,
+        positioner: PositionerState,
+        token: u32,
+    ) {
+        self.shell.reposition_popup(&surface, positioner, token);
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.dismiss_popups_for_root(surface.wl_surface());
+        if let Some(surface) = self.shell.remove_toplevel(&surface) {
+            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
+                output.leave(&surface);
+            }
+            self.repair_keyboard_focus();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        if let Some(surface) = self.shell.remove_popup(&surface) {
+            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
+                output.leave(&surface);
+            }
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+}
+
+delegate_xdg_shell!(State);

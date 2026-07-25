@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use smithay::{
     backend::input::{
@@ -9,7 +9,8 @@ use smithay::{
         keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState},
         pointer::{AxisFrame, CursorImageStatus},
     },
-    utils::{Logical, Point, SERIAL_COUNTER},
+    reexports::wayland_server::{Resource, backend::ObjectId},
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 use tracing::{info, trace};
 
@@ -23,14 +24,18 @@ pub(crate) enum Action {
 
 pub(crate) struct InputState {
     suppressed_keys: HashSet<Keycode>,
+    recent_serials: VecDeque<(Serial, ObjectId)>,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) cursor_image: CursorImageStatus,
 }
+
+const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
 
 impl Default for InputState {
     fn default() -> Self {
         Self {
             suppressed_keys: HashSet::new(),
+            recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pointer_location: (0.0, 0.0).into(),
             cursor_image: CursorImageStatus::default_named(),
         }
@@ -38,6 +43,19 @@ impl Default for InputState {
 }
 
 impl InputState {
+    pub(crate) fn record_serial(&mut self, serial: Serial, focus: ObjectId) {
+        if self.recent_serials.len() == RECENT_INPUT_SERIAL_LIMIT {
+            self.recent_serials.pop_front();
+        }
+        self.recent_serials.push_back((serial, focus));
+    }
+
+    pub(crate) fn recognizes_serial(&self, serial: Serial, root: &ObjectId) -> bool {
+        self.recent_serials
+            .iter()
+            .any(|(known, focus)| *known == serial && focus.same_client_as(root))
+    }
+
     fn filter_shortcut(
         &mut self,
         keycode: Keycode,
@@ -129,6 +147,10 @@ fn handle_keyboard_event<I: InputBackend>(
     let key_state = event.state();
     let time = event.time_msec();
     let keyboard = state.keyboard();
+    let serial = SERIAL_COUNTER.next_serial();
+    if let Some(focus) = keyboard.current_focus() {
+        state.input_state().record_serial(serial, focus.id());
+    }
 
     trace!(
         ?keycode,
@@ -142,7 +164,7 @@ fn handle_keyboard_event<I: InputBackend>(
             state,
             keycode,
             key_state,
-            SERIAL_COUNTER.next_serial(),
+            serial,
             time,
             move |state, modifiers, keysym| {
                 state

@@ -7,14 +7,17 @@ use smithay::{
     },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
-        wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
+        wayland_server::DisplayHandle,
         winit::{dpi::LogicalSize, window::Window},
     },
     utils::{Logical, Size, Transform},
 };
 use tracing::{debug, trace};
 
-use crate::rendering::{CursorRenderer, CursorSnapshot, output_geometry};
+use crate::{
+    rendering::{CursorRenderer, CursorSnapshot, output_geometry},
+    shell::SceneSurface,
+};
 
 const REFRESH_MILLIHZ: i32 = 60_000;
 const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
@@ -110,7 +113,7 @@ impl NestedBackend {
 
     pub(crate) fn render(
         &mut self,
-        surfaces: &[WlSurface],
+        surfaces: &[SceneSurface],
         cursor: &CursorSnapshot,
     ) -> Result<(), Error> {
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
