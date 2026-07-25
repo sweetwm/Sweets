@@ -57,12 +57,12 @@ impl DesktopState {
         }
         let geometry = view
             .target
-            .or_else(|| self.output_bounds.map(initial_geometry));
+            .or_else(|| self.bounds_for_view(id).map(initial_geometry));
         self.set_floating(id, geometry)
     }
 
     pub(crate) fn toggle_focused_floating(&mut self, preferred_size: (i32, i32)) -> bool {
-        let Some(id) = self.focused else {
+        let Some(id) = self.focused() else {
             return false;
         };
         let Some(view) = self.views.iter().find(|view| view.id == id) else {
@@ -75,12 +75,17 @@ impl DesktopState {
             };
             view.floating_geometry = view.target;
             view.mode = ViewMode::Tiled;
-            self.retile();
+            let workspace_id = view.workspace;
+            if let Some(workspace) = self.workspace_mut(workspace_id) {
+                workspace.floating_stack.retain(|view| *view != id);
+                workspace.tiled_order.insert(0, id);
+            }
+            self.retile_workspace(workspace_id);
             return true;
         }
 
         let geometry = view.floating_geometry.or_else(|| {
-            self.output_bounds
+            self.bounds_for_view(id)
                 .map(|bounds| centered_geometry(bounds, preferred_size))
         });
         self.set_floating(id, geometry)
@@ -108,7 +113,7 @@ impl DesktopState {
         if !self.is_mapped(id) || !self.is_floating(id) {
             return false;
         }
-        let Some(bounds) = self.output_bounds else {
+        let Some(bounds) = self.bounds_for_view(id) else {
             return false;
         };
         let geometry = match kind {
@@ -137,7 +142,7 @@ impl DesktopState {
         if size.0 <= 0 || size.1 <= 0 || !self.is_floating(id) {
             return false;
         }
-        let Some(bounds) = self.output_bounds else {
+        let Some(bounds) = self.bounds_for_view(id) else {
             return false;
         };
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
@@ -156,15 +161,23 @@ impl DesktopState {
     }
 
     fn set_floating(&mut self, id: ViewId, geometry: Option<LayoutRect>) -> bool {
-        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+        let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };
+        let workspace_id = self.views[index].workspace;
+        let bounds = self.bounds_for_view(id);
+        let view = &mut self.views[index];
         view.mode = ViewMode::Floating;
-        view.floating_geometry = geometry.or_else(|| self.output_bounds.map(initial_geometry));
+        view.floating_geometry = geometry.or_else(|| bounds.map(initial_geometry));
         if view.lifecycle == ViewLifecycle::Mapped {
             view.target = view.floating_geometry;
         }
-        self.retile();
+        if let Some(workspace) = self.workspace_mut(workspace_id) {
+            workspace.tiled_order.retain(|view| *view != id);
+            workspace.floating_stack.retain(|view| *view != id);
+            workspace.floating_stack.push(id);
+        }
+        self.retile_workspace(workspace_id);
         true
     }
 }
@@ -266,7 +279,10 @@ mod tests {
     #[test]
     fn floating_toggle_preserves_geometry_focus_and_layering() {
         let mut desktop = DesktopState::default();
-        desktop.set_output_bounds(Some(LayoutRect::new((0, 0), (1000, 800))));
+        desktop.sync_outputs(vec![(
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
         let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
         let floating = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(tiled));
@@ -306,7 +322,10 @@ mod tests {
     #[test]
     fn top_left_resize_pins_opposite_edges_and_enforces_minimum() {
         let mut desktop = DesktopState::default();
-        desktop.set_output_bounds(Some(LayoutRect::new((0, 0), (1000, 800))));
+        desktop.sync_outputs(vec![(
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
         let view = desktop.create_view(true).unwrap_or(ViewId(0));
         assert!(desktop.map_view(view));
         let origin = desktop

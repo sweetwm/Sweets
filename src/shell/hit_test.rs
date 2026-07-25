@@ -11,6 +11,7 @@ pub(crate) struct SceneSurface {
     pub(crate) surface: WlSurface,
     pub(crate) location: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
+    pub(crate) output_name: String,
 }
 
 pub(crate) struct PointerTarget {
@@ -56,12 +57,42 @@ impl ShellState {
         })
     }
 
+    pub(crate) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
+        let mut assignments = self
+            .views
+            .iter()
+            .filter(|view| self.desktop.is_mapped(view.id()))
+            .map(|view| {
+                (
+                    view.surface().clone(),
+                    self.desktop
+                        .output_name_for_view(view.id())
+                        .map(str::to_owned),
+                )
+            })
+            .collect::<Vec<_>>();
+        assignments.extend(
+            self.popups
+                .iter()
+                .filter(|popup| popup.mapped)
+                .map(|popup| {
+                    let output = self
+                        .popup_root_view(popup.surface.wl_surface())
+                        .and_then(|view| self.desktop.output_name_for_view(view))
+                        .map(str::to_owned);
+                    (popup.surface.wl_surface().clone(), output)
+                }),
+        );
+        assignments
+    }
+
     fn stacked_surfaces(&self) -> Vec<StackedSurface> {
         self.desktop
             .stacking_top_to_bottom()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
                 let target = self.desktop.target(id)?;
+                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
                 let root = view.surface().clone();
                 let target_location = Point::from(target.location);
                 let target_rect = Rectangle::new(target_location, target.size.into());
@@ -72,6 +103,7 @@ impl ShellState {
                             surface: popup.wl_surface().clone(),
                             location: target_location + offset - popup.geometry().loc,
                             clip: None,
+                            output_name: output_name.clone(),
                         },
                         focus_surface: root.clone(),
                     })
@@ -81,6 +113,7 @@ impl ShellState {
                         surface: root.clone(),
                         location: view.surface_location(target),
                         clip: Some(target_rect),
+                        output_name,
                     },
                     focus_surface: root,
                 });

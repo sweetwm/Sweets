@@ -127,6 +127,9 @@ impl RuntimeState {
                 input::Action::MoveDirection(direction) => {
                     self.compositor.move_focused(direction);
                 }
+                input::Action::MoveToWorkspace(workspace) => {
+                    self.compositor.move_focused_to_workspace(workspace);
+                }
                 input::Action::Quit => {
                     info!("quit shortcut requested compositor shutdown");
                     self.shutdown_requested = true;
@@ -135,6 +138,9 @@ impl RuntimeState {
                 }
                 input::Action::ResizeMaster(direction) => {
                     self.compositor.resize_master(direction);
+                }
+                input::Action::SwitchWorkspace(workspace) => {
+                    self.compositor.switch_workspace(workspace);
                 }
                 input::Action::ToggleFloating => {
                     self.compositor.toggle_focused_floating();
@@ -175,7 +181,7 @@ impl RuntimeState {
         let status = backend
             .render(&surfaces, &cursor)
             .context("rendering native outputs")?;
-        if let Some(output) = &status.callback_output {
+        for output in &status.callback_outputs {
             self.compositor
                 .send_frame_callbacks(output, backend.elapsed());
         }

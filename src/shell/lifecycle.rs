@@ -8,8 +8,19 @@ use super::{ShellState, SurfaceTransition, View};
 
 impl ShellState {
     pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
-        let floating = surface.parent().is_some();
-        let Some(id) = self.desktop.create_view(floating) else {
+        let parent = surface.parent();
+        let floating = parent.is_some();
+        let parent_workspace = parent.as_ref().and_then(|parent| {
+            self.views
+                .iter()
+                .find(|view| view.surface() == parent)
+                .and_then(|view| self.desktop.workspace_for_view(view.id()))
+        });
+        let id = match parent_workspace {
+            Some(workspace) => self.desktop.create_view_on_workspace(floating, workspace),
+            None => self.desktop.create_view(floating),
+        };
+        let Some(id) = id else {
             error!(
                 surface = ?surface.wl_surface().id(),
                 "cannot allocate another stable XDG view identifier"
@@ -27,9 +38,9 @@ impl ShellState {
                 .handle_popup_commit(surface)
                 .map(|mapped| {
                     if mapped {
-                        SurfaceTransition::PopupMapped(surface.clone())
+                        SurfaceTransition::PopupMapped
                     } else {
-                        SurfaceTransition::PopupUnmapped(surface.clone())
+                        SurfaceTransition::PopupUnmapped
                     }
                 })
                 .unwrap_or(SurfaceTransition::None);

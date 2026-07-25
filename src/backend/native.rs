@@ -26,7 +26,7 @@ use tracing::{debug, info, trace, warn};
 
 use self::{
     device::NativeDrmDevice,
-    output::{FrameCompletion, NativeOutput, RenderOutcome},
+    output::{FrameCompletion, RenderOutcome},
 };
 pub(crate) use self::{device::NativeDrmSource, error::NativeBackendError};
 use crate::{rendering::CursorSnapshot, shell::SceneSurface};
@@ -49,7 +49,7 @@ pub(crate) struct NativeBackend {
 
 #[derive(Default)]
 pub(crate) struct NativeRenderStatus {
-    pub(crate) callback_output: Option<Output>,
+    pub(crate) callback_outputs: Vec<Output>,
     pub(crate) output_count: usize,
     pub(crate) queued_count: usize,
     pub(crate) deferred_count: usize,
@@ -236,24 +236,13 @@ impl NativeBackend {
         if !self.session.is_active() {
             return Ok(NativeRenderStatus::default());
         }
-        let Some(primary_name) = self.primary_output_name() else {
-            return Ok(NativeRenderStatus::default());
-        };
         let mut status = NativeRenderStatus::default();
-        let mut primary_seen = false;
         for output in self
             .devices
             .values_mut()
             .flat_map(NativeDrmDevice::outputs_mut)
         {
-            let primary = output.name() == primary_name;
-            let output_surfaces = if primary {
-                primary_seen = true;
-                surfaces
-            } else {
-                &[]
-            };
-            let outcome = output.render(output_surfaces, cursor).map_err(|source| {
+            let outcome = output.render(surfaces, cursor).map_err(|source| {
                 NativeBackendError::RenderOutput {
                     output: output.name().to_owned(),
                     source,
@@ -270,11 +259,11 @@ impl NativeBackend {
                 ?outcome,
                 "native output render outcome"
             );
-            if primary && outcome == RenderOutcome::NoDamage {
-                status.callback_output = Some(output.output().clone());
+            if outcome == RenderOutcome::NoDamage {
+                status.callback_outputs.push(output.output().clone());
             }
         }
-        if !primary_seen {
+        if status.output_count == 0 {
             return Err(NativeBackendError::NoUsableOutputs);
         }
         Ok(status)
@@ -341,15 +330,6 @@ impl NativeBackend {
         self.devices
             .values()
             .any(|device| device.outputs().next().is_some())
-    }
-
-    fn primary_output_name(&self) -> Option<String> {
-        self.devices
-            .values()
-            .flat_map(NativeDrmDevice::outputs)
-            .map(NativeOutput::name)
-            .min()
-            .map(str::to_owned)
     }
 
     fn reconfigure_output_positions(&mut self) {

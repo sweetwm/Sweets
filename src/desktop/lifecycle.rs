@@ -1,0 +1,252 @@
+use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewRecord, WorkspaceId, floating};
+use crate::{layout, layout::LayoutRect};
+
+impl DesktopState {
+    pub(crate) fn create_view(&mut self, floating: bool) -> Option<ViewId> {
+        self.create_view_on_workspace(floating, self.active_workspace_id())
+    }
+
+    pub(crate) fn create_view_on_workspace(
+        &mut self,
+        floating: bool,
+        workspace: WorkspaceId,
+    ) -> Option<ViewId> {
+        let next = self.next_view_id.checked_add(1)?;
+        let id = ViewId(self.next_view_id);
+        self.next_view_id = next;
+        let mode = if floating {
+            ViewMode::Floating
+        } else {
+            ViewMode::Tiled
+        };
+        let floating_geometry = floating
+            .then(|| {
+                self.bounds_for_workspace(workspace)
+                    .map(floating::initial_geometry)
+            })
+            .flatten();
+        self.views.push(ViewRecord {
+            id,
+            workspace,
+            lifecycle: ViewLifecycle::Unmapped,
+            mode,
+            target: None,
+            floating_geometry,
+        });
+        Some(id)
+    }
+
+    pub(crate) fn remove_view(&mut self, id: ViewId) -> bool {
+        let Some(index) = self.views.iter().position(|view| view.id == id) else {
+            return false;
+        };
+        let view = self.views.remove(index);
+        self.remove_from_workspace(view.workspace, id);
+        self.repair_workspace_focus(view.workspace);
+        self.retile_workspace(view.workspace);
+        view.lifecycle == ViewLifecycle::Mapped
+    }
+
+    pub(crate) fn map_view(&mut self, id: ViewId) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.lifecycle == ViewLifecycle::Mapped {
+            return false;
+        }
+        view.lifecycle = ViewLifecycle::Mapped;
+        let workspace = view.workspace;
+        let mode = view.mode;
+
+        if let Some(record) = self.workspace_mut(workspace) {
+            match mode {
+                ViewMode::Tiled => record.tiled_order.insert(0, id),
+                ViewMode::Floating => record.floating_stack.push(id),
+            }
+        }
+        self.remember_focus(workspace, id);
+        if let Some(output) = self.output_id_for_workspace(workspace) {
+            self.selected_output = Some(output);
+        }
+        self.retile_workspace(workspace);
+        true
+    }
+
+    pub(crate) fn unmap_view(&mut self, id: ViewId) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.lifecycle == ViewLifecycle::Unmapped {
+            return false;
+        }
+        view.lifecycle = ViewLifecycle::Unmapped;
+        if view.mode == ViewMode::Floating {
+            view.floating_geometry = view.target;
+        }
+        view.target = None;
+        let workspace = view.workspace;
+
+        self.remove_from_workspace(workspace, id);
+        self.repair_workspace_focus(workspace);
+        self.retile_workspace(workspace);
+        true
+    }
+
+    pub(crate) fn repair_focus(&mut self) {
+        if let Some(workspace) = self.selected_workspace_id() {
+            self.repair_workspace_focus(workspace);
+        }
+    }
+
+    pub(super) fn remove_from_workspace(&mut self, workspace: WorkspaceId, id: ViewId) {
+        if let Some(workspace) = self.workspace_mut(workspace) {
+            workspace.tiled_order.retain(|view| *view != id);
+            workspace.floating_stack.retain(|view| *view != id);
+            workspace.focus_history.retain(|view| *view != id);
+            if workspace.focused == Some(id) {
+                workspace.focused = None;
+            }
+        }
+    }
+
+    pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceId) {
+        let candidate = self.workspace(workspace_id).and_then(|workspace| {
+            workspace
+                .focused
+                .filter(|id| self.is_mapped(*id))
+                .or_else(|| {
+                    workspace
+                        .focus_history
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|id| self.is_mapped(*id))
+                })
+                .or_else(|| {
+                    workspace
+                        .tiled_order
+                        .iter()
+                        .chain(workspace.floating_stack.iter())
+                        .copied()
+                        .find(|id| self.is_mapped(*id))
+                })
+        });
+        if let Some(workspace) = self.workspace_mut(workspace_id) {
+            workspace.focused = candidate;
+        }
+    }
+
+    pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceId) {
+        let Some(workspace) = self.workspace(workspace_id) else {
+            return;
+        };
+        let tiled = workspace
+            .tiled_order
+            .iter()
+            .copied()
+            .filter(|id| self.is_mapped(*id))
+            .collect::<Vec<_>>();
+        let floating = workspace
+            .floating_stack
+            .iter()
+            .copied()
+            .filter(|id| self.is_mapped(*id))
+            .collect::<Vec<_>>();
+        let bounds = workspace.last_bounds;
+        let targets = bounds
+            .map(|bounds| layout::master_stack(bounds, tiled.len(), workspace.master_ratio))
+            .unwrap_or_default();
+        let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
+
+        for view in self
+            .views
+            .iter_mut()
+            .filter(|view| view.workspace == workspace_id)
+        {
+            view.target = target_for_view(view, &assignments, &floating, bounds);
+            if view.mode == ViewMode::Floating && view.target.is_some() {
+                view.floating_geometry = view.target;
+            }
+        }
+    }
+
+    pub(super) fn retile_all(&mut self) {
+        let ids = self
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.id)
+            .collect::<Vec<_>>();
+        for id in ids {
+            self.retile_workspace(id);
+        }
+    }
+}
+
+fn target_for_view(
+    view: &ViewRecord,
+    tiled: &[(ViewId, LayoutRect)],
+    floating: &[ViewId],
+    bounds: Option<LayoutRect>,
+) -> Option<LayoutRect> {
+    if view.lifecycle != ViewLifecycle::Mapped {
+        return None;
+    }
+    if let Some(target) = tiled
+        .iter()
+        .find_map(|(id, target)| (*id == view.id).then_some(*target))
+    {
+        return Some(target);
+    }
+    if !floating.contains(&view.id) {
+        return None;
+    }
+    bounds
+        .map(|bounds| {
+            floating::clamp_recoverable(
+                view.floating_geometry
+                    .unwrap_or_else(|| floating::initial_geometry(bounds)),
+                bounds,
+            )
+        })
+        .or(view.floating_geometry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newest_map_becomes_master_and_survivor_reclaims_output() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![(
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+
+        assert!(desktop.map_view(first));
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((0, 0), (800, 600)))
+        );
+
+        assert!(desktop.map_view(second));
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((0, 0), (400, 600)))
+        );
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((400, 0), (400, 600)))
+        );
+        assert_eq!(desktop.focused(), Some(second));
+
+        assert!(desktop.unmap_view(second));
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((0, 0), (800, 600)))
+        );
+        assert_eq!(desktop.focused(), Some(first));
+    }
+}

@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewMode};
+use super::{DesktopState, ViewId};
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,7 +24,7 @@ pub(crate) enum ResizeDirection {
 impl DesktopState {
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
         let focus_order = self.focus_order();
-        let Some(next) = cycle_target(&focus_order, self.focused, direction) else {
+        let Some(next) = cycle_target(&focus_order, self.focused(), direction) else {
             return false;
         };
         self.focus(next)
@@ -35,7 +35,7 @@ impl DesktopState {
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
     ) -> bool {
-        let Some(current) = self.focused else {
+        let Some(current) = self.focused() else {
             return self
                 .tiled_order()
                 .first()
@@ -53,21 +53,34 @@ impl DesktopState {
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
     ) -> bool {
-        let Some(current) = self.focused else {
+        let Some(current) = self.focused() else {
             return false;
         };
         let Some(neighbor) = self.directional_neighbor(current, direction, geometry) else {
             return false;
         };
-        let Some(current_index) = self.views.iter().position(|view| view.id == current) else {
+        let Some(workspace_id) = self.workspace_for_view(current) else {
             return false;
         };
-        let Some(neighbor_index) = self.views.iter().position(|view| view.id == neighbor) else {
+        let Some(workspace) = self.workspace_mut(workspace_id) else {
             return false;
         };
-
-        self.views.swap(current_index, neighbor_index);
-        self.retile();
+        let Some(current_index) = workspace
+            .tiled_order
+            .iter()
+            .position(|view| *view == current)
+        else {
+            return false;
+        };
+        let Some(neighbor_index) = workspace
+            .tiled_order
+            .iter()
+            .position(|view| *view == neighbor)
+        else {
+            return false;
+        };
+        workspace.tiled_order.swap(current_index, neighbor_index);
+        self.retile_workspace(workspace_id);
         true
     }
 
@@ -76,32 +89,56 @@ impl DesktopState {
         if tiled.len() < 2 {
             return false;
         }
-        let Some(focused) = self.focused else {
+        let Some(focused) = self.focused() else {
             return false;
         };
         let focused_master = tiled.first() == Some(&focused);
         let grow_focused = direction == ResizeDirection::Grow;
-        if !self.master_ratio.adjust(focused_master == grow_focused) {
+        let Some(workspace) = self
+            .selected_workspace_id()
+            .and_then(|id| self.workspace_mut(id))
+        else {
+            return false;
+        };
+        if !workspace
+            .master_ratio
+            .adjust(focused_master == grow_focused)
+        {
             return false;
         }
 
-        self.retile();
+        let workspace_id = workspace.id;
+        self.retile_workspace(workspace_id);
         true
     }
 
     fn tiled_order(&self) -> Vec<ViewId> {
-        self.views
-            .iter()
-            .filter(|view| view.lifecycle == ViewLifecycle::Mapped && view.mode == ViewMode::Tiled)
-            .map(|view| view.id)
-            .collect()
+        self.selected_workspace_id()
+            .and_then(|id| self.workspace(id))
+            .map(|workspace| {
+                workspace
+                    .tiled_order
+                    .iter()
+                    .copied()
+                    .filter(|id| self.is_mapped(*id))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn focus_order(&self) -> Vec<ViewId> {
-        self.views
+        let Some(workspace) = self
+            .selected_workspace_id()
+            .and_then(|id| self.workspace(id))
+        else {
+            return Vec::new();
+        };
+        workspace
+            .tiled_order
             .iter()
-            .filter(|view| view.lifecycle == ViewLifecycle::Mapped)
-            .map(|view| view.id)
+            .chain(workspace.floating_stack.iter())
+            .copied()
+            .filter(|id| self.is_mapped(*id))
             .collect()
     }
 
@@ -129,16 +166,18 @@ impl DesktopState {
                             direction.cross_distance(current_center, candidate_center),
                         )
                     };
-                    let recency = self
-                        .focus_history
-                        .iter()
-                        .rev()
+                    let workspace = self
+                        .workspace_for_view(candidate)
+                        .and_then(|id| self.workspace(id));
+                    let recency = workspace
+                        .into_iter()
+                        .flat_map(|workspace| workspace.focus_history.iter().rev())
                         .position(|focused| *focused == candidate)
                         .unwrap_or(usize::MAX);
-                    let order = self
-                        .views
-                        .iter()
-                        .position(|view| view.id == candidate)
+                    let order = workspace
+                        .into_iter()
+                        .flat_map(|workspace| workspace.tiled_order.iter())
+                        .position(|view| *view == candidate)
                         .unwrap_or(usize::MAX);
                     ((usize::from(!inline), cost, recency, order), candidate)
                 })
@@ -296,7 +335,10 @@ mod tests {
 
     fn four_view_desktop() -> (DesktopState, [ViewId; 4]) {
         let mut desktop = DesktopState::default();
-        desktop.set_output_bounds(Some(LayoutRect::new((0, 0), (1000, 600))));
+        desktop.sync_outputs(vec![(
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
         let views = std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
         for view in views {
             assert!(desktop.map_view(view));

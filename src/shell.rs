@@ -1,11 +1,8 @@
-use smithay::{
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Size},
-};
+use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use tracing::info;
 
 use crate::{
-    desktop::{CycleDirection, DesktopState, Direction, ResizeDirection},
+    desktop::{CycleDirection, DesktopState, Direction, ResizeDirection, WorkspaceId},
     layout::LayoutRect,
 };
 
@@ -36,14 +33,8 @@ struct FloatingResize {
 }
 
 impl ShellState {
-    pub(crate) fn set_output_size(&mut self, size: Option<Size<i32, Logical>>) {
-        let bounds = size
-            .filter(|size| size.w > 0 && size.h > 0)
-            .map(|size| LayoutRect::new((0, 0), (size.w, size.h)));
-        if !self.desktop.set_output_bounds(bounds) {
-            return;
-        }
-
+    pub(crate) fn sync_outputs(&mut self, outputs: Vec<(String, LayoutRect)>) {
+        self.desktop.sync_outputs(outputs);
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
     }
@@ -125,12 +116,49 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn switch_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+    ) -> Option<KeyboardFocusChange> {
+        if self.desktop.switch_workspace(workspace) {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+            info!(workspace = workspace.number(), "switched workspace");
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn move_focused_to_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+    ) -> Option<KeyboardFocusChange> {
+        if self.desktop.move_focused_to_workspace(workspace) {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+            info!(
+                workspace = workspace.number(),
+                "moved focused XDG toplevel to workspace"
+            );
+        }
+        self.deliver_keyboard_focus()
+    }
+
     pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
         self.views
             .iter()
             .find(|view| view.surface() == surface)
             .is_some_and(|view| {
-                self.desktop.is_mapped(view.id()) && self.desktop.focused() == Some(view.id())
+                self.desktop.is_visible(view.id()) && self.desktop.focused() == Some(view.id())
+            })
+    }
+
+    pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .is_some_and(|view| self.desktop.is_visible(view.id()))
+            || self.popup_root_view(surface).is_some_and(|view_id| {
+                self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
             })
     }
 
@@ -183,8 +211,8 @@ pub(crate) enum SurfaceTransition {
     None,
     Mapped(WlSurface),
     Unmapped(WlSurface),
-    PopupMapped(WlSurface),
-    PopupUnmapped(WlSurface),
+    PopupMapped,
+    PopupUnmapped,
 }
 
 pub(crate) enum KeyboardFocusChange {

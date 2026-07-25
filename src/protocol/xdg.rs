@@ -146,25 +146,27 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        let was_visible = self.shell.surface_is_visible(surface.wl_surface());
         self.cancel_window_grab_for_surface(surface.wl_surface());
         self.dismiss_popups_for_root(surface.wl_surface());
         if let Some(surface) = self.shell.remove_toplevel(&surface) {
-            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                output.leave(&surface);
+            for output in &self.outputs {
+                output.output.leave(&surface);
             }
             self.repair_keyboard_focus();
             self.repair_pointer();
-            self.redraw_requested = true;
+            self.redraw_requested |= was_visible;
         }
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
+        let was_visible = self.shell.surface_is_visible(surface.wl_surface());
         if let Some(surface) = self.shell.remove_popup(&surface) {
-            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                output.leave(&surface);
+            for output in &self.outputs {
+                output.output.leave(&surface);
             }
             self.repair_pointer();
-            self.redraw_requested = true;
+            self.redraw_requested |= was_visible;
         }
     }
 }
