@@ -33,7 +33,6 @@ impl State {
     ) {
         self.cancel_window_grab();
         active.sort_by_key(|(output, _)| output.name());
-        let previous_primary = self.outputs.first().map(|entry| entry.output.clone());
         let mut previous = std::mem::take(&mut self.outputs);
         let mut outputs = Vec::with_capacity(active.len());
 
@@ -61,29 +60,18 @@ impl State {
         }
 
         for entry in previous {
+            for (surface, _) in self.shell.surface_output_assignments() {
+                entry.output.leave(&surface);
+            }
             display.disable_global::<Self>(entry.global.clone());
             self.retired_output_globals.push(entry.global);
             info!(output = entry.output.name(), "retired Wayland output");
         }
 
-        let current_primary = outputs.first().map(|entry| entry.output.clone());
-        if previous_primary != current_primary {
-            let surfaces = self.shell.scene_surfaces();
-            if let Some(output) = previous_primary {
-                for surface in &surfaces {
-                    output.leave(&surface.surface);
-                }
-            }
-            if let Some(output) = &current_primary {
-                for surface in &surfaces {
-                    output.enter(&surface.surface);
-                }
-            }
-        }
-
-        self.shell
-            .set_output_size(outputs.first().map(|entry| entry.size));
         self.outputs = outputs;
+        self.shell.sync_outputs(self.output_descriptors());
+        self.sync_surface_output_membership();
+        self.repair_keyboard_focus();
         self.repair_pointer();
         self.redraw_requested = true;
     }
@@ -93,22 +81,27 @@ impl State {
         if let Some(output) = self.outputs.first_mut() {
             output.size = size;
         }
-        self.shell.set_output_size(Some(size));
+        self.shell.sync_outputs(self.output_descriptors());
+        self.sync_surface_output_membership();
+        self.repair_keyboard_focus();
         self.repair_pointer();
         self.redraw_requested = true;
     }
 
     pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
-        if self.is_primary_output(output) {
-            for surface in self.shell.scene_surfaces() {
-                send_frames_surface_tree(
-                    &surface.surface,
-                    output,
-                    time,
-                    Some(Duration::ZERO),
-                    |_, _| Some(output.clone()),
-                );
-            }
+        for surface in self
+            .shell
+            .scene_surfaces()
+            .into_iter()
+            .filter(|surface| surface.output_name == output.name())
+        {
+            send_frames_surface_tree(
+                &surface.surface,
+                output,
+                time,
+                Some(Duration::ZERO),
+                |_, _| Some(output.clone()),
+            );
         }
 
         let cursor_on_output = self
@@ -127,9 +120,33 @@ impl State {
         }
     }
 
-    pub(crate) fn is_primary_output(&self, output: &Output) -> bool {
+    pub(super) fn sync_surface_output_membership(&self) {
+        for (surface, assigned) in self.shell.surface_output_assignments() {
+            for output in &self.outputs {
+                let output_name = output.output.name();
+                if assigned.as_deref() == Some(output_name.as_str()) {
+                    output.output.enter(&surface);
+                } else {
+                    output.output.leave(&surface);
+                }
+            }
+        }
+    }
+
+    fn output_descriptors(&self) -> Vec<(String, crate::layout::LayoutRect)> {
         self.outputs
-            .first()
-            .is_some_and(|entry| entry.output == *output)
+            .iter()
+            .filter(|output| output.size.w > 0 && output.size.h > 0)
+            .map(|output| {
+                let location = output.output.current_location();
+                (
+                    output.output.name(),
+                    crate::layout::LayoutRect::new(
+                        (location.x, location.y),
+                        (output.size.w, output.size.h),
+                    ),
+                )
+            })
+            .collect()
     }
 }

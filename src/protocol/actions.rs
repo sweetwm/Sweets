@@ -1,4 +1,4 @@
-use crate::desktop::{CycleDirection, Direction, ResizeDirection};
+use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
 
 use super::State;
 
@@ -36,5 +36,23 @@ impl State {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+    }
+
+    pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
+        self.cancel_window_grab();
+        let change = self.shell.switch_workspace(workspace);
+        self.apply_keyboard_focus(change);
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
+        self.cancel_window_grab();
+        let change = self.shell.move_focused_to_workspace(workspace);
+        self.apply_keyboard_focus(change);
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
     }
 }

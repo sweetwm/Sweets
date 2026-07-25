@@ -6,7 +6,7 @@ use smithay::{
         KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::{
-        keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState},
+        keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms as xkb},
         pointer::{AxisFrame, CursorImageStatus},
     },
     reexports::wayland_server::{Resource, backend::ObjectId},
@@ -15,7 +15,7 @@ use smithay::{
 use tracing::{info, trace};
 
 use crate::{
-    desktop::{CycleDirection, Direction, ResizeDirection},
+    desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId},
     protocol::State,
 };
 
@@ -26,8 +26,10 @@ pub(crate) enum Action {
     FocusCycle(CycleDirection),
     FocusDirection(Direction),
     MoveDirection(Direction),
+    MoveToWorkspace(WorkspaceId),
     Quit,
     ResizeMaster(ResizeDirection),
+    SwitchWorkspace(WorkspaceId),
     ToggleFloating,
 }
 
@@ -99,6 +101,9 @@ fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action>
     }
 
     if modifiers.shift {
+        if let Some(workspace) = workspace_for_keysym(keysym) {
+            return Some(Action::MoveToWorkspace(workspace));
+        }
         if keysym == Keysym::q {
             return Some(Action::Quit);
         }
@@ -126,6 +131,9 @@ fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action>
     if keysym == Keysym::space {
         return Some(Action::ToggleFloating);
     }
+    if let Some(workspace) = workspace_for_keysym(keysym) {
+        return Some(Action::SwitchWorkspace(workspace));
+    }
     if keysym == Keysym::j {
         return Some(Action::FocusCycle(CycleDirection::Next));
     }
@@ -151,6 +159,17 @@ fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action>
         return Some(Action::ResizeMaster(ResizeDirection::Shrink));
     }
     None
+}
+
+fn workspace_for_keysym(keysym: Keysym) -> Option<WorkspaceId> {
+    let number = if (xkb::KEY_1..=xkb::KEY_9).contains(&keysym.raw()) {
+        u8::try_from(keysym.raw() - xkb::KEY_1 + 1).ok()?
+    } else if keysym.raw() == xkb::KEY_0 {
+        10
+    } else {
+        return None;
+    };
+    WorkspaceId::from_number(number)
 }
 
 pub(crate) fn handle_event<I: InputBackend>(

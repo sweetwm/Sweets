@@ -176,22 +176,29 @@ impl ShellState {
         positioner: PositionerState,
     ) -> Option<Rectangle<i32, Logical>> {
         let popup = PopupKind::Xdg(surface.clone());
-        let output_bounds = self.desktop.output_bounds()?;
-        let parent_location = find_popup_root_surface(&popup)
-            .ok()
-            .and_then(|root| {
-                self.views
-                    .iter()
-                    .find(|view| view.surface() == &root)
-                    .and_then(|view| self.desktop.target(view.id()))
-            })
-            .map(|target| Point::from(target.location) + get_popup_toplevel_coords(&popup))?;
+        let root = find_popup_root_surface(&popup).ok()?;
+        let view = self.views.iter().find(|view| view.surface() == &root)?;
+        let output_bounds = self.desktop.bounds_for_view(view.id())?;
+        let target = self.desktop.target(view.id())?;
+        let parent_location = Point::from(target.location) + get_popup_toplevel_coords(&popup);
 
         Some(constrained_geometry(
             positioner,
             output_bounds,
             parent_location,
         ))
+    }
+
+    pub(super) fn popup_root_view(&self, surface: &WlSurface) -> Option<crate::desktop::ViewId> {
+        let popup = self
+            .popups
+            .iter()
+            .find(|popup| popup.surface.wl_surface() == surface)?;
+        let root = find_popup_root_surface(&PopupKind::Xdg(popup.surface.clone())).ok()?;
+        self.views
+            .iter()
+            .find(|view| view.surface() == &root)
+            .map(|view| view.id())
     }
 }
 

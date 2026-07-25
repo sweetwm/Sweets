@@ -233,14 +233,14 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        self.handle_cursor_surface_commit(surface);
+        let cursor_changed = self.handle_cursor_surface_commit(surface);
         self.popup_manager.commit(surface);
-        let repair_pointer = match self.shell.handle_commit(surface) {
+        let was_visible = self.shell.surface_is_visible(surface);
+        let transition = self.shell.handle_commit(surface);
+        let membership_changed = !matches!(transition, SurfaceTransition::None);
+        let repair_pointer = match transition {
             SurfaceTransition::None => false,
             SurfaceTransition::Mapped(surface) => {
-                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                    output.enter(&surface);
-                }
                 let change = self.shell.focus_toplevel(&surface);
                 self.apply_keyboard_focus(change);
                 true
@@ -248,42 +248,34 @@ impl CompositorHandler for State {
             SurfaceTransition::Unmapped(surface) => {
                 self.cancel_window_grab_for_surface(&surface);
                 self.dismiss_popups_for_root(&surface);
-                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                    output.leave(&surface);
-                }
                 true
             }
-            SurfaceTransition::PopupMapped(surface) => {
-                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                    output.enter(&surface);
-                }
-                true
-            }
-            SurfaceTransition::PopupUnmapped(surface) => {
-                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                    output.leave(&surface);
-                }
-                true
-            }
+            SurfaceTransition::PopupMapped | SurfaceTransition::PopupUnmapped => true,
         };
         self.repair_keyboard_focus();
+        if membership_changed {
+            self.sync_surface_output_membership();
+        }
         if repair_pointer {
             self.repair_pointer();
         }
-        self.redraw_requested = true;
+        if cursor_changed || was_visible || self.shell.surface_is_visible(surface) {
+            self.redraw_requested = true;
+        }
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        let was_visible = self.shell.surface_is_visible(surface);
         self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
         if self.shell.remove_surface(surface) {
-            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
-                output.leave(surface);
+            for output in &self.outputs {
+                output.output.leave(surface);
             }
             self.repair_keyboard_focus();
         }
         self.repair_pointer();
-        self.redraw_requested = true;
+        self.redraw_requested |= was_visible;
     }
 }
 
