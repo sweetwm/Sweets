@@ -23,8 +23,8 @@ pub(crate) enum ResizeDirection {
 
 impl DesktopState {
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
-        let tiled = self.tiled_order();
-        let Some(next) = cycle_target(&tiled, self.focused, direction) else {
+        let focus_order = self.focus_order();
+        let Some(next) = cycle_target(&focus_order, self.focused, direction) else {
             return false;
         };
         self.focus(next)
@@ -93,6 +93,14 @@ impl DesktopState {
         self.views
             .iter()
             .filter(|view| view.lifecycle == ViewLifecycle::Mapped && view.mode == ViewMode::Tiled)
+            .map(|view| view.id)
+            .collect()
+    }
+
+    fn focus_order(&self) -> Vec<ViewId> {
+        self.views
+            .iter()
+            .filter(|view| view.lifecycle == ViewLifecycle::Mapped)
             .map(|view| view.id)
             .collect()
     }
@@ -289,7 +297,7 @@ mod tests {
     fn four_view_desktop() -> (DesktopState, [ViewId; 4]) {
         let mut desktop = DesktopState::default();
         desktop.set_output_bounds(Some(LayoutRect::new((0, 0), (1000, 600))));
-        let views = std::array::from_fn(|_| desktop.create_view().unwrap_or(ViewId(0)));
+        let views = std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
         for view in views {
             assert!(desktop.map_view(view));
         }

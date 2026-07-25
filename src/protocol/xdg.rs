@@ -11,6 +11,7 @@ use smithay::{
     utils::Serial,
     wayland::shell::xdg::{
         PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        dialog::{ToplevelDialogHint, XdgDialogHandler},
     },
 };
 use tracing::{debug, trace};
@@ -52,6 +53,39 @@ impl XdgShellHandler for State {
             );
         }
         self.shell.add_popup(surface, positioner);
+    }
+
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        if surface.parent().is_some() && self.shell.set_dialog_floating(surface.wl_surface()) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        self.try_client_window_grab(surface.wl_surface(), serial, crate::desktop::GrabKind::Move);
+    }
+
+    fn resize_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _seat: wl_seat::WlSeat,
+        serial: Serial,
+        edges: smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::ResizeEdge,
+    ) {
+        let Some(edges) = super::window_grab::resize_edge_from_xdg(edges) else {
+            debug!(
+                surface = ?surface.wl_surface().id(),
+                ?serial,
+                "denied XDG resize request without valid edges"
+            );
+            return;
+        };
+        self.try_client_window_grab(
+            surface.wl_surface(),
+            serial,
+            crate::desktop::GrabKind::Resize(edges),
+        );
     }
 
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
@@ -112,6 +146,7 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        self.cancel_window_grab_for_surface(surface.wl_surface());
         self.dismiss_popups_for_root(surface.wl_surface());
         if let Some(surface) = self.shell.remove_toplevel(&surface) {
             if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
@@ -128,6 +163,18 @@ impl XdgShellHandler for State {
             if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                 output.leave(&surface);
             }
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+}
+
+impl XdgDialogHandler for State {
+    fn dialog_hint_changed(&mut self, surface: ToplevelSurface, hint: ToplevelDialogHint) {
+        if hint == ToplevelDialogHint::Modal
+            && surface.parent().is_some()
+            && self.shell.set_dialog_floating(surface.wl_surface())
+        {
             self.repair_pointer();
             self.redraw_requested = true;
         }

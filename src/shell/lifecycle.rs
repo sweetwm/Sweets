@@ -8,7 +8,8 @@ use super::{ShellState, SurfaceTransition, View};
 
 impl ShellState {
     pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
-        let Some(id) = self.desktop.create_view() else {
+        let floating = surface.parent().is_some();
+        let Some(id) = self.desktop.create_view(floating) else {
             error!(
                 surface = ?surface.wl_surface().id(),
                 "cannot allocate another stable XDG view identifier"
@@ -38,17 +39,21 @@ impl ShellState {
         let was_mapped = self.desktop.is_mapped(id);
         let initial_target = self.desktop.initial_target(id);
         let active = self.desktop.focused() == Some(id);
-        let mapped = self.views[index].commit(initial_target, active);
+        let tiled = !self.desktop.is_floating(id);
+        let mapped = self.views[index].commit(initial_target, active, tiled);
+        let committed_size = self.views[index].committed_size();
 
         match (was_mapped, mapped) {
             (false, true) => {
                 self.desktop.map_view(id);
+                self.sync_floating_committed_size(id, committed_size);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
                 info!(?id, surface = ?surface.id(), "mapped XDG toplevel");
                 SurfaceTransition::Mapped(surface.clone())
             }
             (true, false) => {
+                self.cancel_floating_resize(id);
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
@@ -56,6 +61,10 @@ impl ShellState {
                 SurfaceTransition::Unmapped(surface.clone())
             }
             _ => {
+                if mapped {
+                    self.sync_floating_committed_size(id, committed_size);
+                    self.handle_floating_resize_commit(id);
+                }
                 trace!(?id, surface = ?surface.id(), mapped, "committed XDG toplevel");
                 SurfaceTransition::None
             }
@@ -69,6 +78,7 @@ impl ShellState {
             .position(|view| view.surface() == surface.wl_surface())?;
         let view = self.views.remove(index);
         let mapped = self.desktop.is_mapped(view.id());
+        self.cancel_floating_resize(view.id());
         self.desktop.remove_view(view.id());
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
@@ -103,6 +113,7 @@ impl ShellState {
         if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
             let view = self.views.remove(index);
             let mapped = self.desktop.is_mapped(view.id());
+            self.cancel_floating_resize(view.id());
             self.desktop.remove_view(view.id());
             removed = true;
             debug!(
@@ -143,6 +154,7 @@ impl ShellState {
             }
 
             let view = self.views.remove(index);
+            self.cancel_floating_resize(view.id());
             self.desktop.remove_view(view.id());
             removed_view = true;
             debug!(

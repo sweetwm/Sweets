@@ -30,4 +30,11 @@ impl State {
             self.redraw_requested = true;
         }
     }
+
+    pub(crate) fn toggle_focused_floating(&mut self) {
+        if self.shell.toggle_focused_floating() {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
 }

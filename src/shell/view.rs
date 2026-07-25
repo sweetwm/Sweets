@@ -19,6 +19,8 @@ pub(super) struct View {
     surface: ToplevelSurface,
     configured_size: Option<Size<i32, Logical>>,
     configured_active: bool,
+    configured_tiled: bool,
+    configured_resizing: bool,
     committed_geometry: Option<Rectangle<i32, Logical>>,
 }
 
@@ -29,6 +31,8 @@ impl View {
             surface,
             configured_size: None,
             configured_active: false,
+            configured_tiled: false,
+            configured_resizing: false,
             committed_geometry: None,
         }
     }
@@ -45,9 +49,14 @@ impl View {
         if mapped { "mapped" } else { "unmapped" }
     }
 
-    pub(super) fn commit(&mut self, initial_target: Option<LayoutRect>, active: bool) -> bool {
+    pub(super) fn commit(
+        &mut self,
+        initial_target: Option<LayoutRect>,
+        active: bool,
+        tiled: bool,
+    ) -> bool {
         if !self.surface.is_initial_configure_sent() {
-            self.apply_pending_state(initial_target, active);
+            self.apply_pending_state(initial_target, active, tiled, false);
             let serial = self.surface.send_configure();
             trace!(
                 surface = ?self.surface().id(),
@@ -67,13 +76,19 @@ impl View {
         &mut self,
         target: Option<LayoutRect>,
         active: bool,
+        tiled: bool,
+        resizing: bool,
     ) -> Option<Serial> {
         let size = protocol_size(target);
-        if self.configured_size == size && self.configured_active == active {
+        if self.configured_size == size
+            && self.configured_active == active
+            && self.configured_tiled == tiled
+            && self.configured_resizing == resizing
+        {
             return None;
         }
 
-        self.apply_pending_state(target, active);
+        self.apply_pending_state(target, active, tiled, resizing);
         self.surface
             .is_initial_configure_sent()
             .then(|| self.surface.send_pending_configure())
@@ -99,11 +114,22 @@ impl View {
         ))
     }
 
+    pub(super) fn committed_size(&self) -> Option<(i32, i32)> {
+        self.committed_geometry
+            .map(|geometry| (geometry.size.w, geometry.size.h))
+    }
+
     pub(super) fn send_close(&self) {
         self.surface.send_close();
     }
 
-    fn apply_pending_state(&mut self, target: Option<LayoutRect>, active: bool) {
+    fn apply_pending_state(
+        &mut self,
+        target: Option<LayoutRect>,
+        active: bool,
+        tiled: bool,
+        resizing: bool,
+    ) {
         let size = protocol_size(target);
         self.surface.with_pending_state(|state| {
             state.size = size;
@@ -111,10 +137,22 @@ impl View {
             state.fullscreen_output = None;
             state.states.unset(xdg_toplevel::State::Fullscreen);
             state.states.unset(xdg_toplevel::State::Maximized);
-            state.states.set(xdg_toplevel::State::TiledTop);
-            state.states.set(xdg_toplevel::State::TiledBottom);
-            state.states.set(xdg_toplevel::State::TiledLeft);
-            state.states.set(xdg_toplevel::State::TiledRight);
+            if tiled || resizing {
+                state.states.set(xdg_toplevel::State::TiledTop);
+                state.states.set(xdg_toplevel::State::TiledBottom);
+                state.states.set(xdg_toplevel::State::TiledLeft);
+                state.states.set(xdg_toplevel::State::TiledRight);
+            } else {
+                state.states.unset(xdg_toplevel::State::TiledTop);
+                state.states.unset(xdg_toplevel::State::TiledBottom);
+                state.states.unset(xdg_toplevel::State::TiledLeft);
+                state.states.unset(xdg_toplevel::State::TiledRight);
+            }
+            if resizing {
+                state.states.set(xdg_toplevel::State::Resizing);
+            } else {
+                state.states.unset(xdg_toplevel::State::Resizing);
+            }
             if active {
                 state.states.set(xdg_toplevel::State::Activated);
             } else {
@@ -123,6 +161,8 @@ impl View {
         });
         self.configured_size = size;
         self.configured_active = active;
+        self.configured_tiled = tiled;
+        self.configured_resizing = resizing;
     }
 }
 

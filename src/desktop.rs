@@ -1,7 +1,9 @@
 use crate::layout::{self, LayoutRect, MasterRatio};
 
+mod floating;
 mod navigation;
 
+pub(crate) use floating::{GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -16,6 +18,7 @@ enum ViewLifecycle {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewMode {
     Tiled,
+    Floating,
 }
 
 struct ViewRecord {
@@ -23,6 +26,7 @@ struct ViewRecord {
     lifecycle: ViewLifecycle,
     mode: ViewMode,
     target: Option<LayoutRect>,
+    floating_geometry: Option<LayoutRect>,
 }
 
 pub(crate) struct DesktopState {
@@ -50,15 +54,24 @@ impl Default for DesktopState {
 }
 
 impl DesktopState {
-    pub(crate) fn create_view(&mut self) -> Option<ViewId> {
+    pub(crate) fn create_view(&mut self, floating: bool) -> Option<ViewId> {
         let next = self.next_view_id.checked_add(1)?;
         let id = ViewId(self.next_view_id);
         self.next_view_id = next;
+        let mode = if floating {
+            ViewMode::Floating
+        } else {
+            ViewMode::Tiled
+        };
+        let floating_geometry = floating
+            .then(|| self.output_bounds.map(floating::initial_geometry))
+            .flatten();
         self.views.push(ViewRecord {
             id,
             lifecycle: ViewLifecycle::Unmapped,
-            mode: ViewMode::Tiled,
+            mode,
             target: None,
+            floating_geometry,
         });
         Some(id)
     }
@@ -105,6 +118,9 @@ impl DesktopState {
         }
 
         view.lifecycle = ViewLifecycle::Unmapped;
+        if view.mode == ViewMode::Floating {
+            view.floating_geometry = view.target;
+        }
         view.target = None;
         self.stacking.retain(|stacked| *stacked != id);
         self.focus_history.retain(|focused| *focused != id);
@@ -151,6 +167,13 @@ impl DesktopState {
             return false;
         }
         self.output_bounds = bounds;
+        if let Some(bounds) = bounds {
+            for view in &mut self.views {
+                if let Some(geometry) = view.floating_geometry {
+                    view.floating_geometry = Some(floating::clamp_recoverable(geometry, bounds));
+                }
+            }
+        }
         self.retile();
         true
     }
@@ -163,13 +186,16 @@ impl DesktopState {
     }
 
     pub(crate) fn initial_target(&self, id: ViewId) -> Option<LayoutRect> {
-        if !self.views.iter().any(|view| view.id == id) {
-            return None;
+        let view = self.views.iter().find(|view| view.id == id)?;
+        if view.mode == ViewMode::Floating {
+            return view
+                .floating_geometry
+                .or_else(|| self.output_bounds.map(floating::initial_geometry));
         }
         let mapped_count = self
             .views
             .iter()
-            .filter(|view| view.lifecycle == ViewLifecycle::Mapped)
+            .filter(|view| view.lifecycle == ViewLifecycle::Mapped && view.mode == ViewMode::Tiled)
             .count();
         layout::master_stack(
             self.output_bounds?,
@@ -194,8 +220,29 @@ impl DesktopState {
             .any(|view| view.id == id && view.lifecycle == ViewLifecycle::Mapped)
     }
 
+    pub(crate) fn is_floating(&self, id: ViewId) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.id == id)
+            .is_some_and(|view| view.mode == ViewMode::Floating)
+    }
+
     pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
-        self.stacking.iter().rev().copied()
+        let mut ordered = self
+            .stacking
+            .iter()
+            .rev()
+            .copied()
+            .filter(|id| self.is_floating(*id))
+            .collect::<Vec<_>>();
+        ordered.extend(
+            self.stacking
+                .iter()
+                .rev()
+                .copied()
+                .filter(|id| !self.is_floating(*id)),
+        );
+        ordered.into_iter()
     }
 
     fn raise(&mut self, id: ViewId) {
@@ -222,11 +269,12 @@ impl DesktopState {
         let mut targets = targets.into_iter();
 
         for view in &mut self.views {
-            view.target = if view.lifecycle == ViewLifecycle::Mapped && view.mode == ViewMode::Tiled
-            {
-                targets.next()
-            } else {
-                None
+            view.target = match (view.lifecycle, view.mode) {
+                (ViewLifecycle::Mapped, ViewMode::Tiled) => targets.next(),
+                (ViewLifecycle::Mapped, ViewMode::Floating) => view
+                    .floating_geometry
+                    .or_else(|| self.output_bounds.map(floating::initial_geometry)),
+                (ViewLifecycle::Unmapped, _) => None,
             };
         }
     }
@@ -241,8 +289,8 @@ mod tests {
     fn newest_map_becomes_master_and_survivor_reclaims_output() {
         let mut desktop = DesktopState::default();
         desktop.set_output_bounds(Some(LayoutRect::new((0, 0), (800, 600))));
-        let first = desktop.create_view().unwrap_or(ViewId(0));
-        let second = desktop.create_view().unwrap_or(ViewId(0));
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
 
         assert!(desktop.map_view(first));
         assert_eq!(

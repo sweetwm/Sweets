@@ -31,6 +31,7 @@ impl State {
         display: &DisplayHandle,
         mut active: Vec<(Output, Size<i32, Logical>)>,
     ) {
+        self.cancel_window_grab();
         active.sort_by_key(|(output, _)| output.name());
         let previous_primary = self.outputs.first().map(|entry| entry.output.clone());
         let mut previous = std::mem::take(&mut self.outputs);
@@ -88,6 +89,7 @@ impl State {
     }
 
     pub(crate) fn resize_output(&mut self, size: Size<i32, Logical>) {
+        self.cancel_window_grab();
         if let Some(output) = self.outputs.first_mut() {
             output.size = size;
         }

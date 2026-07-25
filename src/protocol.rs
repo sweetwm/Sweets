@@ -5,7 +5,7 @@ use std::sync::{
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_output, delegate_shm,
+    delegate_compositor, delegate_output, delegate_shm, delegate_xdg_dialog,
     desktop::{PopupGrab, PopupManager, PopupUngrabStrategy},
     input::{
         Seat, SeatState,
@@ -29,7 +29,7 @@ use smithay::{
         },
         output::OutputHandler,
         selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState,
+        shell::xdg::{XdgShellState, dialog::XdgDialogState},
         shm::{ShmHandler, ShmState},
     },
 };
@@ -44,12 +44,14 @@ mod actions;
 mod output;
 mod pointer;
 mod seat;
+mod window_grab;
 mod xdg;
 
 pub(crate) struct State {
     compositor: SmithayCompositorState,
     shm: ShmState,
     xdg_shell: XdgShellState,
+    _xdg_dialog: XdgDialogState,
     shell: ShellState,
     disconnect_pending: Arc<AtomicBool>,
     display_handle: DisplayHandle,
@@ -60,6 +62,8 @@ pub(crate) struct State {
     pointer: PointerHandle<Self>,
     popup_manager: PopupManager,
     popup_grab: Option<ActivePopupGrab>,
+    window_grab_ended: bool,
+    window_grab_cancelled: bool,
     input: InputState,
     outputs: Vec<output::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,
@@ -80,6 +84,7 @@ impl State {
                 display,
                 std::iter::empty::<WmCapabilities>(),
             ),
+            _xdg_dialog: XdgDialogState::new::<Self>(display),
             shell: ShellState::default(),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
             display_handle: display.clone(),
@@ -90,6 +95,8 @@ impl State {
             pointer,
             popup_manager: PopupManager::default(),
             popup_grab: None,
+            window_grab_ended: false,
+            window_grab_cancelled: false,
             input: InputState::default(),
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
@@ -106,6 +113,7 @@ impl State {
 
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
+            self.cancel_window_grab();
             if self.shell.prune_dead() {
                 self.redraw_requested = true;
                 self.repair_keyboard_focus();
@@ -238,6 +246,7 @@ impl CompositorHandler for State {
                 true
             }
             SurfaceTransition::Unmapped(surface) => {
+                self.cancel_window_grab_for_surface(&surface);
                 self.dismiss_popups_for_root(&surface);
                 if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                     output.leave(&surface);
@@ -265,6 +274,7 @@ impl CompositorHandler for State {
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
         if self.shell.remove_surface(surface) {
             if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
@@ -290,3 +300,4 @@ impl OutputHandler for State {
 delegate_compositor!(State);
 delegate_output!(State);
 delegate_shm!(State);
+delegate_xdg_dialog!(State);

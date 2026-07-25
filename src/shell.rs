@@ -10,11 +10,13 @@ use crate::{
 };
 
 mod configure;
+mod grab;
 mod hit_test;
 mod lifecycle;
 mod popup;
 mod view;
 
+pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{PointerTarget, SceneSurface};
 use popup::Popup;
 use view::View;
@@ -25,6 +27,12 @@ pub(crate) struct ShellState {
     views: Vec<View>,
     popups: Vec<Popup>,
     delivered_focus: Option<WlSurface>,
+    floating_resize: Option<FloatingResize>,
+}
+
+struct FloatingResize {
+    view_id: crate::desktop::ViewId,
+    configure_in_flight: bool,
 }
 
 impl ShellState {
@@ -92,6 +100,24 @@ impl ShellState {
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
         if !self.desktop.resize_master(direction) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn toggle_focused_floating(&mut self) -> bool {
+        let Some(focused) = self.desktop.focused() else {
+            return false;
+        };
+        let preferred_size = self
+            .views
+            .iter()
+            .find(|view| view.id() == focused)
+            .and_then(View::committed_size)
+            .unwrap_or((640, 480));
+        if !self.desktop.toggle_focused_floating(preferred_size) {
             return false;
         }
         self.sync_toplevel_configures();

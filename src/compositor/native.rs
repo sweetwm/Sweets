@@ -102,6 +102,7 @@ impl RuntimeState {
         }
         self.sync_native_outputs();
         if !activated {
+            self.compositor.cancel_window_grab();
             return;
         }
         if self

@@ -136,6 +136,9 @@ impl RuntimeState {
                 input::Action::ResizeMaster(direction) => {
                     self.compositor.resize_master(direction);
                 }
+                input::Action::ToggleFloating => {
+                    self.compositor.toggle_focused_floating();
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ pub(crate) enum Action {
     MoveDirection(Direction),
     Quit,
     ResizeMaster(ResizeDirection),
+    ToggleFloating,
 }
 
 pub(crate) struct InputState {
@@ -121,6 +122,9 @@ fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action>
     }
     if keysym == Keysym::q {
         return Some(Action::Close);
+    }
+    if keysym == Keysym::space {
+        return Some(Action::ToggleFloating);
     }
     if keysym == Keysym::j {
         return Some(Action::FocusCycle(CycleDirection::Next));

@@ -54,6 +54,14 @@ impl State {
         if let Some(target) = &target {
             self.input.record_serial(serial, target.surface.id());
         }
+        if state == ButtonState::Pressed
+            && target
+                .as_ref()
+                .is_some_and(|target| self.try_compositor_window_grab(target, button, serial))
+        {
+            trace!(button, ?state, "consumed pointer button for window grab");
+            return;
+        }
         let pointer = self.pointer();
         pointer.button(
             self,
@@ -65,6 +73,7 @@ impl State {
             },
         );
         pointer.frame(self);
+        self.finish_window_grab_pointer_repair(time);
         if state == ButtonState::Pressed {
             let change = target
                 .as_ref()
@@ -160,6 +169,7 @@ impl State {
         let previous = self.input.pointer_location;
         self.input.pointer_location = location;
         self.update_pointer_focus(time);
+        self.finish_window_grab_pointer_repair(time);
         self.redraw_requested = true;
         trace!(
             old_x = previous.x,
@@ -170,7 +180,10 @@ impl State {
         );
     }
 
-    fn update_pointer_focus(&mut self, time: u32) -> Option<crate::shell::PointerTarget> {
+    pub(super) fn update_pointer_focus(
+        &mut self,
+        time: u32,
+    ) -> Option<crate::shell::PointerTarget> {
         let location = self.input.pointer_location;
         let on_output = self
             .output_geometries()
