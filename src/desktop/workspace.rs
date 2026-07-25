@@ -1,85 +1,11 @@
-use std::collections::HashSet;
-
+use super::{DesktopState, OutputId, ViewMode, WorkspaceId, floating};
 #[cfg(test)]
-use super::ViewId;
-use super::{DesktopState, OutputId, OutputRecord, ViewMode, WorkspaceId, floating};
+use super::{OutputDescriptor, ViewId};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
-    pub(crate) fn sync_outputs(&mut self, active: Vec<(String, LayoutRect)>) {
-        let previous = std::mem::take(&mut self.outputs);
-        let mut outputs = Vec::with_capacity(active.len());
-        for (name, bounds) in active {
-            let previous_output = previous.iter().find(|output| output.name == name);
-            let id = previous_output
-                .map(|output| output.id)
-                .or_else(|| {
-                    self.known_outputs
-                        .iter()
-                        .find_map(|(known, id)| (known == &name).then_some(*id))
-                })
-                .unwrap_or_else(|| self.allocate_output_id(&name));
-            outputs.push(OutputRecord {
-                id,
-                name,
-                bounds,
-                workspace: previous_output.and_then(|output| output.workspace),
-            });
-        }
-
-        let mut assigned = HashSet::new();
-        for output in &mut outputs {
-            if output
-                .workspace
-                .is_none_or(|workspace| !assigned.insert(workspace))
-            {
-                output.workspace = None;
-            }
-        }
-        for output in outputs
-            .iter_mut()
-            .filter(|output| output.workspace.is_none())
-        {
-            output.workspace = self
-                .workspaces
-                .iter()
-                .find(|workspace| {
-                    workspace.home_output == Some(output.id) && !assigned.contains(&workspace.id)
-                })
-                .or_else(|| {
-                    self.workspaces
-                        .iter()
-                        .find(|workspace| !assigned.contains(&workspace.id))
-                })
-                .map(|workspace| workspace.id);
-            if let Some(workspace) = output.workspace {
-                assigned.insert(workspace);
-            }
-        }
-
-        let selected_exists = self
-            .selected_output
-            .is_some_and(|selected| outputs.iter().any(|output| output.id == selected));
-        if !selected_exists {
-            self.selected_output = outputs.first().map(|output| output.id);
-        }
-        for output in &outputs {
-            if let Some(workspace) = output
-                .workspace
-                .and_then(|workspace| self.workspace_mut(workspace))
-            {
-                workspace.home_output = Some(output.id);
-                workspace.last_bounds = Some(output.bounds);
-            }
-        }
-        self.outputs = outputs;
-        self.retile_all();
-        self.repair_focus();
-    }
-
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {
         let previous_output = self.selected_output;
-        let previous_workspace = self.selected_workspace_id();
         if let Some(output) = self.output_id_for_workspace(workspace) {
             self.selected_output = Some(output);
             self.repair_workspace_focus(workspace);
@@ -97,6 +23,11 @@ impl DesktopState {
             .and_then(|workspace| workspace.home_output)
             .filter(|home| self.outputs.iter().any(|output| output.id == *home))
             .unwrap_or(current);
+        let displaced = self
+            .outputs
+            .iter()
+            .find(|output| output.id == target)
+            .and_then(|output| output.workspace);
         let bounds = self
             .outputs
             .iter()
@@ -107,19 +38,30 @@ impl DesktopState {
         };
         output.workspace = Some(workspace);
         self.selected_output = Some(target);
-        if let Some(record) = self.workspace_mut(workspace) {
-            record.home_output = Some(target);
-            record.last_bounds = bounds;
+        if let Some(bounds) = bounds {
+            let set_home = self
+                .workspace(workspace)
+                .is_some_and(|workspace| workspace.home_output.is_none());
+            self.relocate_workspace(workspace, bounds, set_home.then_some(target));
         }
-        if let Some(previous_workspace) = previous_workspace {
-            self.retile_workspace(previous_workspace);
+        if let Some(displaced) = displaced {
+            self.retile_workspace(displaced);
         }
         self.retile_workspace(workspace);
         self.repair_workspace_focus(workspace);
+        self.remember_output_assignments_from_active();
         true
     }
 
     pub(crate) fn move_focused_to_workspace(&mut self, target: WorkspaceId) -> bool {
+        self.move_focused_between_workspaces(target, None)
+    }
+
+    pub(super) fn move_focused_between_workspaces(
+        &mut self,
+        target: WorkspaceId,
+        follow_output: Option<OutputId>,
+    ) -> bool {
         let Some(view_id) = self.focused() else {
             return false;
         };
@@ -135,7 +77,7 @@ impl DesktopState {
         let mode = self.views[index].mode;
         let source_bounds = self.bounds_for_workspace(source);
         let target_bounds = self.bounds_for_workspace(target);
-        let selected_output = self.selected_output;
+        let target_output = follow_output.or_else(|| self.output_id_for_workspace(target));
         self.remove_from_workspace(source, view_id);
         self.views[index].workspace = target;
         if mode == ViewMode::Floating
@@ -171,8 +113,11 @@ impl DesktopState {
             workspace.focus_history.push(view_id);
             workspace.focused = Some(view_id);
             if workspace.home_output.is_none() {
-                workspace.home_output = selected_output;
+                workspace.home_output = target_output;
             }
+        }
+        if let Some(output) = follow_output {
+            self.selected_output = Some(output);
         }
         self.repair_workspace_focus(source);
         self.retile_workspace(source);
@@ -183,13 +128,6 @@ impl DesktopState {
     #[cfg(test)]
     fn workspace_number_for_view(&self, id: ViewId) -> Option<u8> {
         self.workspace_for_view(id).map(WorkspaceId::number)
-    }
-
-    fn allocate_output_id(&mut self, name: &str) -> OutputId {
-        let id = OutputId(self.next_output_id);
-        self.next_output_id = self.next_output_id.saturating_add(1);
-        self.known_outputs.push((name.to_owned(), id));
-        id
     }
 }
 
@@ -205,8 +143,8 @@ mod tests {
     fn two_output_desktop() -> DesktopState {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![
-            ("left".to_owned(), LayoutRect::new((0, 0), (800, 600))),
-            ("right".to_owned(), LayoutRect::new((800, 0), (1000, 700))),
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+            OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
         ]);
         desktop
     }

@@ -17,6 +17,14 @@ impl State {
         self.apply_keyboard_focus(change);
     }
 
+    pub(crate) fn focus_output(&mut self, direction: Direction) {
+        self.cancel_window_grab();
+        let change = self.shell.focus_output(direction);
+        self.apply_keyboard_focus(change);
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
     pub(crate) fn move_focused(&mut self, direction: Direction) {
         if self.shell.move_focused(direction) {
             self.repair_pointer();
@@ -50,6 +58,15 @@ impl State {
     pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
         self.cancel_window_grab();
         let change = self.shell.move_focused_to_workspace(workspace);
+        self.apply_keyboard_focus(change);
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
+        self.cancel_window_grab();
+        let change = self.shell.move_focused_to_output(direction);
         self.apply_keyboard_focus(change);
         self.sync_surface_output_membership();
         self.repair_pointer();

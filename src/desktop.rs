@@ -3,6 +3,7 @@ use crate::layout::{self, LayoutRect, MasterRatio};
 mod floating;
 mod lifecycle;
 mod navigation;
+mod output;
 mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
@@ -31,6 +32,42 @@ impl WorkspaceId {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 struct OutputId(u64);
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct OutputIdentity(String);
+
+impl OutputIdentity {
+    pub(crate) fn new(connector: &str, make: &str, model: &str, serial_number: &str) -> Self {
+        Self(format!(
+            "{connector}\u{1f}{make}\u{1f}{model}\u{1f}{serial_number}"
+        ))
+    }
+}
+
+pub(crate) struct OutputDescriptor {
+    identity: OutputIdentity,
+    name: String,
+    bounds: LayoutRect,
+}
+
+impl OutputDescriptor {
+    pub(crate) fn new(identity: OutputIdentity, name: String, bounds: LayoutRect) -> Self {
+        Self {
+            identity,
+            name,
+            bounds,
+        }
+    }
+
+    #[cfg(test)]
+    fn test(name: &str, bounds: LayoutRect) -> Self {
+        Self::new(
+            OutputIdentity::new(name, "test", "test", name),
+            name.to_owned(),
+            bounds,
+        )
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewLifecycle {
@@ -81,8 +118,15 @@ impl WorkspaceRecord {
 
 struct OutputRecord {
     id: OutputId,
+    identity: OutputIdentity,
     name: String,
     bounds: LayoutRect,
+    workspace: Option<WorkspaceId>,
+}
+
+struct OutputMemory {
+    id: OutputId,
+    identity: OutputIdentity,
     workspace: Option<WorkspaceId>,
 }
 
@@ -90,7 +134,7 @@ pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
     outputs: Vec<OutputRecord>,
-    known_outputs: Vec<(String, OutputId)>,
+    output_memory: Vec<OutputMemory>,
     selected_output: Option<OutputId>,
     next_view_id: u64,
     next_output_id: u64,
@@ -104,7 +148,7 @@ impl Default for DesktopState {
                 .map(|number| WorkspaceRecord::new(WorkspaceId(number)))
                 .collect(),
             outputs: Vec::new(),
-            known_outputs: Vec::new(),
+            output_memory: Vec::new(),
             selected_output: None,
             next_view_id: 1,
             next_output_id: 1,

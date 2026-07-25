@@ -218,8 +218,8 @@ mod tests {
     #[test]
     fn newest_map_becomes_master_and_survivor_reclaims_output() {
         let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![(
-            "test".to_owned(),
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
             LayoutRect::new((0, 0), (800, 600)),
         )]);
         let first = desktop.create_view(false).unwrap_or(ViewId(0));

@@ -2,7 +2,9 @@ use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurfa
 use tracing::info;
 
 use crate::{
-    desktop::{CycleDirection, DesktopState, Direction, ResizeDirection, WorkspaceId},
+    desktop::{
+        CycleDirection, DesktopState, Direction, OutputDescriptor, ResizeDirection, WorkspaceId,
+    },
     layout::LayoutRect,
 };
 
@@ -33,7 +35,7 @@ struct FloatingResize {
 }
 
 impl ShellState {
-    pub(crate) fn sync_outputs(&mut self, outputs: Vec<(String, LayoutRect)>) {
+    pub(crate) fn sync_outputs(&mut self, outputs: Vec<OutputDescriptor>) {
         self.desktop.sync_outputs(outputs);
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
@@ -75,6 +77,31 @@ impl ShellState {
         let geometry = self.committed_tiled_geometry();
         if self.desktop.focus_direction(direction, &geometry) {
             self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_output(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
+        if self.desktop.focus_output(direction) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_output_at(&mut self, location: (f64, f64)) -> Option<KeyboardFocusChange> {
+        if self.desktop.select_output_at(location) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn move_focused_to_output(
+        &mut self,
+        direction: Direction,
+    ) -> Option<KeyboardFocusChange> {
+        if self.desktop.move_focused_to_output(direction) {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
         }
         self.deliver_keyboard_focus()
     }

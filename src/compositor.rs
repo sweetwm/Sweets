@@ -124,8 +124,14 @@ impl RuntimeState {
                 input::Action::FocusDirection(direction) => {
                     self.compositor.focus_direction(direction);
                 }
+                input::Action::FocusOutput(direction) => {
+                    self.compositor.focus_output(direction);
+                }
                 input::Action::MoveDirection(direction) => {
                     self.compositor.move_focused(direction);
+                }
+                input::Action::MoveToOutput(direction) => {
+                    self.compositor.move_focused_to_output(direction);
                 }
                 input::Action::MoveToWorkspace(workspace) => {
                     self.compositor.move_focused_to_workspace(workspace);

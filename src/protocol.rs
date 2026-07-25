@@ -149,6 +149,14 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn cancel_active_grabs(&mut self) {
+        self.cancel_window_grab();
+        if let Some(active) = self.popup_grab.as_mut() {
+            active.grab.ungrab(PopupUngrabStrategy::All);
+        }
+        self.cleanup_popups();
+    }
+
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
         std::mem::take(&mut self.redraw_requested)
     }

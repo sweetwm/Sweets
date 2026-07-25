@@ -9,6 +9,7 @@ use smithay::{
 use tracing::info;
 
 use super::State;
+use crate::desktop::{OutputDescriptor, OutputIdentity};
 
 pub(super) struct RegisteredOutput {
     pub(super) output: Output,
@@ -31,7 +32,7 @@ impl State {
         display: &DisplayHandle,
         mut active: Vec<(Output, Size<i32, Logical>)>,
     ) {
-        self.cancel_window_grab();
+        self.cancel_active_grabs();
         active.sort_by_key(|(output, _)| output.name());
         let mut previous = std::mem::take(&mut self.outputs);
         let mut outputs = Vec::with_capacity(active.len());
@@ -77,7 +78,7 @@ impl State {
     }
 
     pub(crate) fn resize_output(&mut self, size: Size<i32, Logical>) {
-        self.cancel_window_grab();
+        self.cancel_active_grabs();
         if let Some(output) = self.outputs.first_mut() {
             output.size = size;
         }
@@ -133,13 +134,20 @@ impl State {
         }
     }
 
-    fn output_descriptors(&self) -> Vec<(String, crate::layout::LayoutRect)> {
+    fn output_descriptors(&self) -> Vec<OutputDescriptor> {
         self.outputs
             .iter()
             .filter(|output| output.size.w > 0 && output.size.h > 0)
             .map(|output| {
                 let location = output.output.current_location();
-                (
+                let properties = output.output.physical_properties();
+                OutputDescriptor::new(
+                    OutputIdentity::new(
+                        &output.output.name(),
+                        &properties.make,
+                        &properties.model,
+                        &properties.serial_number,
+                    ),
                     output.output.name(),
                     crate::layout::LayoutRect::new(
                         (location.x, location.y),
