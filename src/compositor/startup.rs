@@ -50,6 +50,7 @@ impl Runtime {
             BackendMode::Native => {
                 let (mut backend, sources) =
                     NativeBackend::new().context("creating the native backend foundation")?;
+                compositor.sync_outputs(&display.handle(), backend.outputs());
                 native::install_sources(&mut event_loop, &mut backend, sources)?;
                 Backend::Native(Box::new(backend))
             }

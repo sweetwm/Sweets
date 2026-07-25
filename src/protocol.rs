@@ -35,7 +35,7 @@ use smithay::{
         shm::{ShmHandler, ShmState},
     },
 };
-use tracing::{debug, trace};
+use tracing::{debug, info, trace};
 
 use crate::{
     input::InputState,
@@ -55,9 +55,15 @@ pub(crate) struct State {
     seat_state: SeatState<Self>,
     keyboard: KeyboardHandle<Self>,
     input: InputState,
-    output: Option<Output>,
-    _output_global: Option<GlobalId>,
+    outputs: Vec<RegisteredOutput>,
+    retired_output_globals: Vec<GlobalId>,
     redraw_requested: bool,
+}
+
+struct RegisteredOutput {
+    output: Output,
+    global: GlobalId,
+    size: Size<i32, Logical>,
 }
 
 impl State {
@@ -80,8 +86,8 @@ impl State {
             seat_state,
             keyboard,
             input: InputState::default(),
-            output: None,
-            _output_global: None,
+            outputs: Vec::new(),
+            retired_output_globals: Vec::new(),
             redraw_requested: false,
         })
     }
@@ -92,10 +98,66 @@ impl State {
         output: Output,
         size: Size<i32, Logical>,
     ) {
-        let global = output.create_global::<Self>(display);
-        self.shell.set_output_size(size);
-        self.output = Some(output);
-        self._output_global = Some(global);
+        self.sync_outputs(display, vec![(output, size)]);
+    }
+
+    pub(crate) fn sync_outputs(
+        &mut self,
+        display: &DisplayHandle,
+        mut active: Vec<(Output, Size<i32, Logical>)>,
+    ) {
+        active.sort_by_key(|(output, _)| output.name());
+        let previous_primary = self.outputs.first().map(|entry| entry.output.clone());
+        let mut previous = std::mem::take(&mut self.outputs);
+        let mut outputs = Vec::with_capacity(active.len());
+
+        for (output, size) in active {
+            let existing = previous
+                .iter()
+                .position(|entry| entry.output == output)
+                .map(|index| previous.remove(index));
+            let entry = match existing {
+                Some(mut entry) => {
+                    entry.size = size;
+                    entry
+                }
+                None => {
+                    let global = output.create_global::<Self>(display);
+                    info!(output = output.name(), ?size, "advertised Wayland output");
+                    RegisteredOutput {
+                        output,
+                        global,
+                        size,
+                    }
+                }
+            };
+            outputs.push(entry);
+        }
+
+        for entry in previous {
+            display.disable_global::<Self>(entry.global.clone());
+            self.retired_output_globals.push(entry.global);
+            info!(output = entry.output.name(), "retired Wayland output");
+        }
+
+        let current_primary = outputs.first().map(|entry| entry.output.clone());
+        if previous_primary != current_primary {
+            let surfaces = self.shell.render_surfaces().cloned().collect::<Vec<_>>();
+            if let Some(output) = previous_primary {
+                for surface in &surfaces {
+                    output.leave(surface);
+                }
+            }
+            if let Some(output) = &current_primary {
+                for surface in &surfaces {
+                    output.enter(surface);
+                }
+            }
+        }
+
+        self.shell
+            .set_output_size(outputs.first().map(|entry| entry.size));
+        self.outputs = outputs;
         self.redraw_requested = true;
     }
 
@@ -114,7 +176,10 @@ impl State {
     }
 
     pub(crate) fn resize_output(&mut self, size: Size<i32, Logical>) {
-        self.shell.set_output_size(size);
+        if let Some(output) = self.outputs.first_mut() {
+            output.size = size;
+        }
+        self.shell.set_output_size(Some(size));
         self.redraw_requested = true;
     }
 
@@ -140,6 +205,12 @@ impl State {
                 Some(output.clone())
             });
         }
+    }
+
+    pub(crate) fn is_primary_output(&self, output: &Output) -> bool {
+        self.outputs
+            .first()
+            .is_some_and(|entry| entry.output == *output)
     }
 
     fn repair_keyboard_focus(&mut self) {
@@ -195,12 +266,12 @@ impl CompositorHandler for State {
         match self.shell.handle_commit(surface) {
             SurfaceTransition::None => {}
             SurfaceTransition::Mapped(surface) => {
-                if let Some(output) = &self.output {
+                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                     output.enter(&surface);
                 }
             }
             SurfaceTransition::Unmapped(surface) => {
-                if let Some(output) = &self.output {
+                if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                     output.leave(&surface);
                 }
             }
@@ -211,7 +282,7 @@ impl CompositorHandler for State {
 
     fn destroyed(&mut self, surface: &WlSurface) {
         if self.shell.remove_surface(surface) {
-            if let Some(output) = &self.output {
+            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                 output.leave(surface);
             }
             self.repair_keyboard_focus();
@@ -258,7 +329,7 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if let Some(surface) = self.shell.remove_toplevel(&surface) {
-            if let Some(output) = &self.output {
+            if let Some(output) = self.outputs.first().map(|entry| &entry.output) {
                 output.leave(&surface);
             }
             self.repair_keyboard_focus();

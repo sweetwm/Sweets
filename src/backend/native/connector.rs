@@ -1,0 +1,136 @@
+use std::path::Path;
+
+use smithay::{
+    backend::drm::DrmDevice,
+    reexports::drm::control::{
+        Device as ControlDevice, Mode, ModeTypeFlags, ResourceHandles,
+        connector::{self, State as ConnectorState},
+        crtc,
+    },
+};
+use tracing::{debug, info, warn};
+
+use super::{NativeBackendError, output::ConnectorCandidate};
+
+pub(super) fn discover_connectors(
+    drm: &DrmDevice,
+    device_id: u64,
+    path: &Path,
+) -> Result<Vec<ConnectorCandidate>, NativeBackendError> {
+    let resources = drm
+        .resource_handles()
+        .map_err(|source| NativeBackendError::InspectDrm {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    let mut connectors = Vec::new();
+
+    for handle in resources.connectors() {
+        let connector =
+            drm.get_connector(*handle, false)
+                .map_err(|source| NativeBackendError::InspectDrm {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+        if connector.state() != ConnectorState::Connected {
+            continue;
+        }
+        let Some(mode) = select_mode(connector.modes()) else {
+            warn!(device_id, connector = ?handle, "connected DRM connector has no modes");
+            continue;
+        };
+
+        let name = connector_name(&connector);
+        log_connector(device_id, path, &name, &connector, mode);
+        connectors.push(ConnectorCandidate {
+            handle: *handle,
+            name,
+            physical_size_mm: connector.size(),
+            subpixel: connector.subpixel().into(),
+            mode,
+            compatible_crtcs: compatible_crtcs(drm, &resources, &connector, path)?,
+        });
+    }
+
+    connectors.sort_by(|first, second| first.name.cmp(&second.name));
+    info!(
+        device_id,
+        ?path,
+        connected_connectors = connectors.len(),
+        "discovered DRM connectors"
+    );
+    Ok(connectors)
+}
+
+fn compatible_crtcs(
+    drm: &DrmDevice,
+    resources: &ResourceHandles,
+    connector: &connector::Info,
+    path: &Path,
+) -> Result<Vec<crtc::Handle>, NativeBackendError> {
+    let mut compatible = Vec::new();
+    for encoder in connector.encoders() {
+        let encoder =
+            drm.get_encoder(*encoder)
+                .map_err(|source| NativeBackendError::InspectDrm {
+                    path: path.to_path_buf(),
+                    source,
+                })?;
+        for crtc in resources.filter_crtcs(encoder.possible_crtcs()) {
+            if !compatible.contains(&crtc) {
+                compatible.push(crtc);
+            }
+        }
+    }
+    Ok(compatible)
+}
+
+fn select_mode(modes: &[Mode]) -> Option<Mode> {
+    modes.iter().copied().max_by_key(|mode| {
+        let (width, height) = mode.size();
+        (
+            mode.mode_type().contains(ModeTypeFlags::PREFERRED),
+            u32::from(width) * u32::from(height),
+            mode.vrefresh(),
+        )
+    })
+}
+
+fn connector_name(connector: &connector::Info) -> String {
+    format!(
+        "{}-{}",
+        connector.interface().as_str(),
+        connector.interface_id()
+    )
+}
+
+fn log_connector(
+    device_id: u64,
+    path: &Path,
+    name: &str,
+    connector: &connector::Info,
+    selected: Mode,
+) {
+    info!(
+        device_id,
+        ?path,
+        connector = name,
+        physical_size_mm = ?connector.size(),
+        modes = connector.modes().len(),
+        selected_mode = %selected.name().to_string_lossy(),
+        "connected DRM connector"
+    );
+    for mode in connector.modes() {
+        let (width, height) = mode.size();
+        debug!(
+            device_id,
+            connector = name,
+            mode = %mode.name().to_string_lossy(),
+            width,
+            height,
+            refresh_hz = mode.vrefresh(),
+            preferred = mode.mode_type().contains(ModeTypeFlags::PREFERRED),
+            "available DRM mode"
+        );
+    }
+}

@@ -86,10 +86,7 @@ impl RuntimeState {
             }
             WinitEvent::Input(event) => {
                 if let Some(action) = input::handle_event(&mut self.compositor, event) {
-                    self.pending_actions.push_back(QueuedAction {
-                        action,
-                        requested_at: Instant::now(),
-                    });
+                    self.queue_action(action);
                 }
             }
             WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
@@ -123,6 +120,13 @@ impl RuntimeState {
         }
     }
 
+    fn queue_action(&mut self, action: input::Action) {
+        self.pending_actions.push_back(QueuedAction {
+            action,
+            requested_at: Instant::now(),
+        });
+    }
+
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
         let backend = self
             .backend
@@ -136,13 +140,37 @@ impl RuntimeState {
         Ok(())
     }
 
+    fn render_native_outputs(&mut self) -> Result<(), RuntimeError> {
+        let surfaces = self
+            .compositor
+            .render_surfaces()
+            .cloned()
+            .collect::<Vec<_>>();
+        let backend = self
+            .backend
+            .native_mut()
+            .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
+        let callback_output = backend
+            .render(&surfaces)
+            .context("rendering native outputs")?;
+        if let Some(output) = callback_output {
+            self.compositor
+                .send_frame_callbacks(&output, backend.elapsed());
+        }
+        Ok(())
+    }
+
     fn dispatch_and_flush(&mut self) -> Result<(), RuntimeError> {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
         self.compositor.prune_disconnected_surfaces();
         if self.compositor.take_redraw_requested() {
-            self.backend.request_redraw();
+            if matches!(self.backend, Backend::Native(_)) {
+                self.render_native_outputs()?;
+            } else {
+                self.backend.request_redraw();
+            }
         }
         self.display
             .flush_clients()
@@ -178,6 +206,13 @@ impl RuntimeError {
         Self {
             operation: message,
             source: Box::new(std::io::Error::other(message)),
+        }
+    }
+
+    fn with_source(operation: &'static str, source: impl Error + 'static) -> Self {
+        Self {
+            operation,
+            source: Box::new(source),
         }
     }
 }

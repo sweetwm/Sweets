@@ -3,12 +3,17 @@ use std::path::Path;
 use calloop::{EventLoop, LoopHandle, RegistrationToken};
 use smithay::backend::{
     drm::{DrmEvent, DrmEventMetadata},
+    input::InputEvent,
+    libinput::LibinputInputBackend,
     session::Event as SessionEvent,
     udev::UdevEvent,
 };
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, error, info, trace, warn};
 
-use crate::backend::{NativeBackend, NativeDrmSource, NativeSources};
+use crate::{
+    backend::{NativeBackend, NativeDrmSource, NativeSources},
+    input,
+};
 
 use super::{ResultContext, RuntimeError, RuntimeState};
 
@@ -36,9 +41,7 @@ pub(super) fn install_sources(
 
     loop_handle
         .insert_source(sources.input, |event, _, state| {
-            if let Some(backend) = state.backend.native_mut() {
-                backend.handle_input_event(event);
-            }
+            state.handle_native_input_event(event);
         })
         .map_err(calloop::Error::from)
         .context("registering the libinput source")?;
@@ -57,17 +60,57 @@ pub(super) fn install_sources(
 }
 
 impl RuntimeState {
+    fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
+        match event {
+            event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
+                if let Some(backend) = self.backend.native_mut() {
+                    backend.handle_input_event(event);
+                }
+            }
+            event => {
+                if let Some(action) = input::handle_event(&mut self.compositor, event) {
+                    self.queue_action(action);
+                }
+            }
+        }
+    }
+
     fn handle_native_session_event(
         &mut self,
         event: SessionEvent,
         loop_handle: &LoopHandle<'static, RuntimeState>,
     ) {
-        let sources = match self.backend.native_mut() {
-            Some(backend) => backend.handle_session_event(event),
+        let activated = matches!(event, SessionEvent::ActivateSession);
+        let sources = match self
+            .backend
+            .native_mut()
+            .map(|backend| backend.handle_session_event(event))
+        {
+            Some(Ok(sources)) => sources,
+            Some(Err(error)) => {
+                error!(%error, "failed to update native session devices");
+                self.fatal_error = Some(RuntimeError::with_source(
+                    "updating native session devices",
+                    error,
+                ));
+                return;
+            }
             None => return,
         };
         for source in sources {
             self.install_dynamic_drm_source(loop_handle, source);
+        }
+        self.sync_native_outputs();
+        if activated
+            && self
+                .backend
+                .native_mut()
+                .is_some_and(|backend| !backend.has_outputs())
+        {
+            error!("native session resumed without a usable output");
+            self.fatal_error = Some(RuntimeError::message(
+                "native session resumed without a usable output",
+            ));
         }
     }
 
@@ -93,6 +136,7 @@ impl RuntimeState {
         if let Some(source) = source {
             self.install_dynamic_drm_source(loop_handle, source);
         }
+        self.sync_native_outputs();
     }
 
     fn install_dynamic_drm_source(
@@ -115,16 +159,66 @@ impl RuntimeState {
             }
         }
     }
+
+    fn sync_native_outputs(&mut self) {
+        let Some(outputs) = self.backend.native_mut().map(|backend| backend.outputs()) else {
+            return;
+        };
+        self.compositor
+            .sync_outputs(&self.display.handle(), outputs);
+    }
+
+    fn handle_native_drm_event(&mut self, device_id: u64, event: &DrmEvent) {
+        let DrmEvent::VBlank(crtc) = event else {
+            return;
+        };
+        let completion = match self
+            .backend
+            .native_mut()
+            .map(|backend| backend.complete_page_flip(device_id, *crtc))
+        {
+            Some(Ok(completion)) => completion,
+            Some(Err(error)) => {
+                error!(device_id, %error, "failed to complete native page flip");
+                self.fatal_error = Some(RuntimeError::with_source(
+                    "completing a native page flip",
+                    error,
+                ));
+                return;
+            }
+            None => return,
+        };
+        let Some((output, completion)) = completion else {
+            return;
+        };
+
+        if completion.submitted && self.compositor.is_primary_output(&output) {
+            let elapsed = self
+                .backend
+                .native_mut()
+                .map(|backend| backend.elapsed())
+                .unwrap_or_default();
+            self.compositor.send_frame_callbacks(&output, elapsed);
+        }
+        if completion.redraw_pending
+            && let Err(error) = self.render_native_outputs()
+        {
+            error!(%error, "native redraw after page flip failed");
+            self.fatal_error = Some(error);
+        }
+    }
 }
 
 fn install_drm_source(
     loop_handle: &LoopHandle<'static, RuntimeState>,
     source: NativeDrmSource,
 ) -> Result<RegistrationToken, RuntimeError> {
+    let device_id = source.device_id;
     let path = source.path;
     loop_handle
-        .insert_source(source.notifier, move |event, metadata, _state| {
+        .insert_source(source.notifier, move |event, metadata, state| {
             log_drm_event(&path, &event, metadata.as_ref());
+            state.handle_native_drm_event(device_id, &event);
         })
         .map_err(calloop::Error::from)
         .context("registering a DRM device source")

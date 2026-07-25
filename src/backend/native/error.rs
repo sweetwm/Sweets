@@ -2,11 +2,15 @@ use std::{error::Error, fmt, io, path::PathBuf};
 
 use smithay::backend::{drm::DrmError, session::libseat};
 
+use super::output::ScanoutError;
+
 #[derive(Debug)]
 pub(crate) enum NativeBackendError {
     Session(libseat::Error),
     Udev(io::Error),
     LibinputSeat,
+    LibinputResume,
+    NoUsableOutputs,
     OpenDrm {
         path: PathBuf,
         source: libseat::Error,
@@ -18,6 +22,18 @@ pub(crate) enum NativeBackendError {
     InspectDrm {
         path: PathBuf,
         source: io::Error,
+    },
+    RenderOutput {
+        output: String,
+        source: ScanoutError,
+    },
+    FrameSubmitted {
+        output: String,
+        source: ScanoutError,
+    },
+    ResumeOutput {
+        output: String,
+        source: ScanoutError,
     },
 }
 
@@ -37,6 +53,12 @@ impl fmt::Display for NativeBackendError {
                 )
             }
             Self::LibinputSeat => write!(formatter, "failed to assign libinput to the active seat"),
+            Self::LibinputResume => {
+                write!(formatter, "failed to resume native input devices")
+            }
+            Self::NoUsableOutputs => {
+                write!(formatter, "native session has no usable DRM outputs")
+            }
             Self::OpenDrm {
                 path,
                 source: error,
@@ -65,6 +87,27 @@ impl fmt::Display for NativeBackendError {
                     path.display()
                 )
             }
+            Self::RenderOutput {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to render native output '{output}': {error}"
+            ),
+            Self::FrameSubmitted {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to complete native output '{output}' page flip: {error}"
+            ),
+            Self::ResumeOutput {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to resume native output '{output}': {error}"
+            ),
         }
     }
 }
@@ -74,10 +117,14 @@ impl Error for NativeBackendError {
         match self {
             Self::Session(error) => Some(error),
             Self::Udev(error) => Some(error),
-            Self::LibinputSeat => None,
+            Self::LibinputSeat | Self::LibinputResume => None,
+            Self::NoUsableOutputs => None,
             Self::OpenDrm { source, .. } => Some(source),
             Self::InitializeDrm { source, .. } => Some(source),
             Self::InspectDrm { source, .. } => Some(source),
+            Self::RenderOutput { source, .. } => Some(source),
+            Self::FrameSubmitted { source, .. } => Some(source),
+            Self::ResumeOutput { source, .. } => Some(source),
         }
     }
 }

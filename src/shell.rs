@@ -187,12 +187,15 @@ impl ShellState {
         view_count != self.views.len() || popup_count != self.popups.len()
     }
 
-    pub(crate) fn set_output_size(&mut self, size: Size<i32, Logical>) {
-        if self.output_size == Some(size) {
+    pub(crate) fn set_output_size(&mut self, size: Option<Size<i32, Logical>>) {
+        if self.output_size == size {
             return;
         }
 
-        self.output_size = Some(size);
+        self.output_size = size;
+        let Some(size) = size else {
+            return;
+        };
         for view in &self.views {
             if let Some(serial) = view.update_output_size(size) {
                 trace!(

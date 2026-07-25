@@ -1,24 +1,33 @@
+mod connector;
 mod device;
 mod error;
+mod input;
+mod output;
 
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
+    time::{Duration, Instant},
 };
 
 use calloop::RegistrationToken;
 use smithay::{
     backend::{
-        input::{Device, DeviceCapability, InputEvent},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         session::{Event as SessionEvent, Session, libseat},
         udev::{UdevBackend, UdevEvent},
     },
+    output::Output,
     reexports::input::Libinput,
+    reexports::{drm::control::crtc, wayland_server::protocol::wl_surface::WlSurface},
+    utils::{Logical, Size},
 };
 use tracing::{debug, info, warn};
 
-use self::device::NativeDrmDevice;
+use self::{
+    device::NativeDrmDevice,
+    output::{FrameCompletion, NativeOutput, RenderOutcome},
+};
 pub(crate) use self::{device::NativeDrmSource, error::NativeBackendError};
 
 pub(crate) struct NativeSources {
@@ -34,6 +43,7 @@ pub(crate) struct NativeBackend {
     known_drm_nodes: HashMap<u64, PathBuf>,
     libinput: Libinput,
     session: libseat::LibSeatSession,
+    started_at: Instant,
 }
 
 impl NativeBackend {
@@ -63,12 +73,17 @@ impl NativeBackend {
             known_drm_nodes,
             libinput,
             session,
+            started_at: Instant::now(),
         };
         let drm = if backend.session.is_active() {
             backend.open_missing_drm_devices()
         } else {
             Vec::new()
         };
+        backend.reconfigure_output_positions();
+        if backend.session.is_active() && !backend.has_outputs() {
+            return Err(NativeBackendError::NoUsableOutputs);
+        }
         info!(
             seat = %seat_name,
             active = backend.session.is_active(),
@@ -95,9 +110,13 @@ impl NativeBackend {
 
     pub(crate) fn discard_drm_device(&mut self, device_id: u64) {
         self.devices.remove(&device_id);
+        self.reconfigure_output_positions();
     }
 
-    pub(crate) fn handle_session_event(&mut self, event: SessionEvent) -> Vec<NativeDrmSource> {
+    pub(crate) fn handle_session_event(
+        &mut self,
+        event: SessionEvent,
+    ) -> Result<Vec<NativeDrmSource>, NativeBackendError> {
         match event {
             SessionEvent::PauseSession => {
                 info!("pausing native session devices");
@@ -105,26 +124,17 @@ impl NativeBackend {
                 for device in self.devices.values_mut() {
                     device.pause();
                 }
-                Vec::new()
+                Ok(Vec::new())
             }
             SessionEvent::ActivateSession => {
                 info!("resuming native session devices");
-                if self.libinput.resume().is_err() {
-                    warn!("failed to resume libinput device discovery");
-                }
+                self.libinput
+                    .resume()
+                    .map_err(|()| NativeBackendError::LibinputResume)?;
 
                 for device in self.devices.values_mut() {
                     match device.activate() {
-                        Ok(()) => {
-                            if let Err(error) = device.refresh_connectors() {
-                                warn!(
-                                    device_id = device.id(),
-                                    path = ?device.path(),
-                                    %error,
-                                    "failed to refresh DRM connectors after session resume"
-                                );
-                            }
-                        }
+                        Ok(()) => {}
                         Err(error) => {
                             warn!(
                                 device_id = device.id(),
@@ -132,10 +142,13 @@ impl NativeBackend {
                                 %error,
                                 "failed to reactivate DRM device"
                             );
+                            device.retire_outputs();
                         }
                     }
                 }
-                self.open_missing_drm_devices()
+                let sources = self.open_missing_drm_devices();
+                self.reconfigure_output_positions();
+                Ok(sources)
             }
         }
     }
@@ -154,7 +167,7 @@ impl NativeBackend {
                 if !self.session.is_active() {
                     debug!(device_id, "deferring DRM change while session is paused");
                 } else if let Some(device) = self.devices.get_mut(&device_id)
-                    && let Err(error) = device.refresh_connectors()
+                    && let Err(error) = device.rebuild_outputs()
                 {
                     warn!(
                         device_id,
@@ -178,6 +191,7 @@ impl NativeBackend {
                 } else {
                     debug!(device_id, "removed DRM device was not open");
                 }
+                self.reconfigure_output_positions();
                 None
             }
         }
@@ -192,20 +206,80 @@ impl NativeBackend {
             .and_then(NativeDrmDevice::take_registration)
     }
 
-    pub(crate) fn handle_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
-        match event {
-            InputEvent::DeviceAdded { device } => {
-                let id = device.id();
-                self.input_devices.insert(id.clone());
-                log_input_device("discovered", &id, &device);
-            }
-            InputEvent::DeviceRemoved { device } => {
-                let id = device.id();
-                self.input_devices.remove(&id);
-                log_input_device("removed", &id, &device);
-            }
-            _ => {}
+    pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
+        let mut outputs = self
+            .devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(|output| (output.output().clone(), output.logical_size()))
+            .collect::<Vec<_>>();
+        outputs.sort_by_key(|(output, _)| output.name());
+        outputs
+    }
+
+    pub(crate) fn render(
+        &mut self,
+        surfaces: &[WlSurface],
+    ) -> Result<Option<Output>, NativeBackendError> {
+        if !self.session.is_active() {
+            return Ok(None);
         }
+        let Some(primary_name) = self.primary_output_name() else {
+            return Ok(None);
+        };
+        let mut callback_output = None;
+        let mut primary_seen = false;
+        for output in self
+            .devices
+            .values_mut()
+            .flat_map(NativeDrmDevice::outputs_mut)
+        {
+            let primary = output.name() == primary_name;
+            let output_surfaces = if primary {
+                primary_seen = true;
+                surfaces
+            } else {
+                &[]
+            };
+            let outcome = output.render(output_surfaces).map_err(|source| {
+                NativeBackendError::RenderOutput {
+                    output: output.name().to_owned(),
+                    source,
+                }
+            })?;
+            if primary && matches!(outcome, RenderOutcome::NoDamage) {
+                callback_output = Some(output.output().clone());
+            }
+        }
+        if !primary_seen {
+            return Err(NativeBackendError::NoUsableOutputs);
+        }
+        Ok(callback_output)
+    }
+
+    pub(crate) fn complete_page_flip(
+        &mut self,
+        device_id: u64,
+        crtc: crtc::Handle,
+    ) -> Result<Option<(Output, FrameCompletion)>, NativeBackendError> {
+        let Some(device) = self.devices.get_mut(&device_id) else {
+            return Ok(None);
+        };
+        let Some(output) = device.output_for_crtc_mut(crtc) else {
+            return Ok(None);
+        };
+        let name = output.name().to_owned();
+        output
+            .complete_page_flip()
+            .map(|completion| Some((output.output().clone(), completion)))
+            .map_err(|source| NativeBackendError::FrameSubmitted {
+                output: name,
+                source,
+            })
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.started_at.elapsed()
     }
 
     fn open_missing_drm_devices(&mut self) -> Vec<NativeDrmSource> {
@@ -225,6 +299,7 @@ impl NativeBackend {
         match NativeDrmDevice::open(device_id, path.clone(), &mut self.session) {
             Ok((device, source)) => {
                 self.devices.insert(device_id, device);
+                self.reconfigure_output_positions();
                 Some(source)
             }
             Err(error) => {
@@ -236,6 +311,36 @@ impl NativeBackend {
                 );
                 None
             }
+        }
+    }
+
+    pub(crate) fn has_outputs(&self) -> bool {
+        self.devices
+            .values()
+            .any(|device| device.outputs().next().is_some())
+    }
+
+    fn primary_output_name(&self) -> Option<String> {
+        self.devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(NativeOutput::name)
+            .min()
+            .map(str::to_owned)
+    }
+
+    fn reconfigure_output_positions(&mut self) {
+        let mut outputs = self
+            .devices
+            .values_mut()
+            .flat_map(NativeDrmDevice::outputs_mut)
+            .collect::<Vec<_>>();
+        outputs.sort_by(|first, second| first.name().cmp(second.name()));
+
+        let mut x = 0;
+        for output in outputs {
+            output.set_position((x, 0));
+            x += output.logical_size().w;
         }
     }
 }
@@ -253,28 +358,4 @@ impl Drop for NativeBackend {
         }
         self.devices.clear();
     }
-}
-
-fn log_input_device(action: &'static str, id: &str, device: &impl Device) {
-    let capabilities = [
-        (DeviceCapability::Keyboard, "keyboard"),
-        (DeviceCapability::Pointer, "pointer"),
-        (DeviceCapability::Touch, "touch"),
-        (DeviceCapability::TabletTool, "tablet-tool"),
-        (DeviceCapability::TabletPad, "tablet-pad"),
-        (DeviceCapability::Gesture, "gesture"),
-        (DeviceCapability::Switch, "switch"),
-    ]
-    .into_iter()
-    .filter_map(|(capability, name)| device.has_capability(capability).then_some(name))
-    .collect::<Vec<_>>();
-
-    info!(
-        action,
-        id,
-        name = %device.name(),
-        syspath = ?device.syspath(),
-        ?capabilities,
-        "native input device"
-    );
 }

@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
+};
 
 use calloop::RegistrationToken;
 use smithay::{
@@ -6,18 +9,12 @@ use smithay::{
         drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier},
         session::{Session, libseat},
     },
-    reexports::{
-        drm::control::{
-            Device as ControlDevice, ModeTypeFlags,
-            connector::{self, State as ConnectorState},
-        },
-        rustix::fs::OFlags,
-    },
+    reexports::{drm::control::crtc, rustix::fs::OFlags},
     utils::DeviceFd,
 };
-use tracing::{debug, info};
+use tracing::{info, warn};
 
-use super::NativeBackendError;
+use super::{NativeBackendError, connector::discover_connectors, output::NativeOutput};
 
 pub(crate) struct NativeDrmSource {
     pub(crate) device_id: u64,
@@ -29,6 +26,7 @@ pub(super) struct NativeDrmDevice {
     id: u64,
     path: PathBuf,
     drm: DrmDevice,
+    outputs: Vec<NativeOutput>,
     registration: Option<RegistrationToken>,
 }
 
@@ -51,16 +49,23 @@ impl NativeDrmDevice {
                     source,
                 }
             })?;
-        inspect_connectors(&drm, id, &path)?;
+        let mut device = Self {
+            id,
+            path: path.clone(),
+            drm,
+            outputs: Vec::new(),
+            registration: None,
+        };
+        device.rebuild_outputs()?;
 
-        info!(device_id = id, ?path, "opened DRM device for discovery");
+        info!(
+            device_id = id,
+            ?path,
+            outputs = device.outputs.len(),
+            "opened DRM device"
+        );
         Ok((
-            Self {
-                id,
-                path: path.clone(),
-                drm,
-                registration: None,
-            },
+            device,
             NativeDrmSource {
                 device_id: id,
                 path,
@@ -77,6 +82,18 @@ impl NativeDrmDevice {
         &self.path
     }
 
+    pub(super) fn outputs(&self) -> impl Iterator<Item = &NativeOutput> {
+        self.outputs.iter()
+    }
+
+    pub(super) fn outputs_mut(&mut self) -> impl Iterator<Item = &mut NativeOutput> {
+        self.outputs.iter_mut()
+    }
+
+    pub(super) fn output_for_crtc_mut(&mut self, crtc: crtc::Handle) -> Option<&mut NativeOutput> {
+        self.outputs.iter_mut().find(|output| output.crtc() == crtc)
+    }
+
     pub(super) fn set_registration(&mut self, token: RegistrationToken) {
         self.registration = Some(token);
     }
@@ -85,7 +102,14 @@ impl NativeDrmDevice {
         self.registration.take()
     }
 
+    pub(super) fn retire_outputs(&mut self) {
+        self.outputs.clear();
+    }
+
     pub(super) fn pause(&mut self) {
+        for output in &mut self.outputs {
+            output.pause();
+        }
         self.drm.pause();
     }
 
@@ -95,77 +119,73 @@ impl NativeDrmDevice {
             .map_err(|source| NativeBackendError::InitializeDrm {
                 path: self.path.clone(),
                 source,
-            })
-    }
-
-    pub(super) fn refresh_connectors(&mut self) -> Result<(), NativeBackendError> {
-        inspect_connectors(&self.drm, self.id, &self.path)
-    }
-}
-
-fn inspect_connectors(
-    drm: &DrmDevice,
-    device_id: u64,
-    path: &Path,
-) -> Result<(), NativeBackendError> {
-    let resources = drm
-        .resource_handles()
-        .map_err(|source| NativeBackendError::InspectDrm {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    let mut connected = 0;
-
-    for handle in resources.connectors() {
-        let connector =
-            drm.get_connector(*handle, false)
-                .map_err(|source| NativeBackendError::InspectDrm {
-                    path: path.to_path_buf(),
+            })?;
+        for output in &mut self.outputs {
+            output
+                .resume()
+                .map_err(|source| NativeBackendError::ResumeOutput {
+                    output: output.name().to_owned(),
                     source,
                 })?;
-        if connector.state() != ConnectorState::Connected {
-            continue;
         }
-
-        connected += 1;
-        log_connector(device_id, path, &connector);
+        self.rebuild_outputs()
     }
 
-    info!(
-        device_id,
-        ?path,
-        connected_connectors = connected,
-        "discovered DRM connectors"
-    );
-    Ok(())
-}
+    pub(super) fn rebuild_outputs(&mut self) -> Result<(), NativeBackendError> {
+        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        let existing = self
+            .outputs
+            .drain(..)
+            .map(|output| (output.name().to_owned(), output))
+            .collect::<HashMap<_, _>>();
+        let mut existing = existing;
+        let mut used_crtcs = HashSet::new();
+        let mut outputs = Vec::new();
 
-fn log_connector(device_id: u64, path: &Path, connector: &connector::Info) {
-    let name = format!(
-        "{}-{}",
-        connector.interface().as_str(),
-        connector.interface_id()
-    );
-    info!(
-        device_id,
-        ?path,
-        connector = %name,
-        physical_size_mm = ?connector.size(),
-        modes = connector.modes().len(),
-        "connected DRM connector"
-    );
+        for candidate in candidates {
+            let previous = match existing.remove(&candidate.name) {
+                Some(output)
+                    if output.matches(&candidate) && !used_crtcs.contains(&output.crtc()) =>
+                {
+                    used_crtcs.insert(output.crtc());
+                    outputs.push(output);
+                    continue;
+                }
+                Some(output) => Some(output.output().clone()),
+                None => None,
+            };
 
-    for mode in connector.modes() {
-        let (width, height) = mode.size();
-        debug!(
-            device_id,
-            connector = %name,
-            mode = %mode.name().to_string_lossy(),
-            width,
-            height,
-            refresh_hz = mode.vrefresh(),
-            preferred = mode.mode_type().contains(ModeTypeFlags::PREFERRED),
-            "available DRM mode"
-        );
+            let Some(crtc) = candidate
+                .compatible_crtcs
+                .iter()
+                .copied()
+                .find(|crtc| !used_crtcs.contains(crtc))
+            else {
+                warn!(
+                    device_id = self.id,
+                    connector = %candidate.name,
+                    "skipping connector without an unused compatible CRTC"
+                );
+                continue;
+            };
+
+            match NativeOutput::new(&mut self.drm, candidate, crtc, previous) {
+                Ok(output) => {
+                    used_crtcs.insert(crtc);
+                    outputs.push(output);
+                }
+                Err(error) => {
+                    warn!(
+                        device_id = self.id,
+                        path = ?self.path,
+                        %error,
+                        "failed to initialize connected DRM output"
+                    );
+                }
+            }
+        }
+
+        self.outputs = outputs;
+        Ok(())
     }
 }
