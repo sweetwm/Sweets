@@ -1,4 +1,6 @@
-use std::{error::Error, ffi::OsString, fmt, os::fd::AsFd, sync::Arc};
+use std::{
+    collections::VecDeque, error::Error, ffi::OsString, fmt, os::fd::AsFd, sync::Arc, time::Instant,
+};
 
 use calloop::{
     EventLoop, Interest, Mode, PostAction,
@@ -11,7 +13,7 @@ use smithay::{
 };
 use tracing::{debug, error, info, warn};
 
-use crate::{backend::NestedBackend, input, protocol::State};
+use crate::{backend::NestedBackend, input, protocol::State, session::ProcessLauncher};
 
 pub fn run() -> Result<(), RuntimeError> {
     Runtime::new()?.run()
@@ -84,12 +86,12 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering the Wayland listening socket")?;
 
-        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM])
+        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
             .context("creating the shutdown signal source")?;
         event_loop
             .handle()
             .insert_source(signals, |event, _, state| {
-                state.request_shutdown(event.signal());
+                state.handle_signal(event.signal());
             })
             .map_err(calloop::Error::from)
             .context("registering shutdown signals")?;
@@ -100,6 +102,8 @@ impl Runtime {
                 display,
                 compositor,
                 backend,
+                processes: ProcessLauncher::new(socket_name.clone()),
+                pending_actions: VecDeque::new(),
                 shutdown_requested: false,
                 fatal_error: None,
             },
@@ -118,9 +122,11 @@ impl Runtime {
             self.event_loop
                 .dispatch(None, &mut self.state)
                 .context("dispatching the event loop")?;
+            self.state.process_pending_actions();
             self.state.dispatch_and_flush()?;
         }
 
+        self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
         match self.state.fatal_error.take() {
             Some(error) => Err(error),
@@ -134,12 +140,19 @@ struct RuntimeState {
     backend: NestedBackend,
     compositor: State,
     display: Display<State>,
+    processes: ProcessLauncher,
+    pending_actions: VecDeque<QueuedAction>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
 
 impl RuntimeState {
-    fn request_shutdown(&mut self, signal: Signal) {
+    fn handle_signal(&mut self, signal: Signal) {
+        if signal == Signal::SIGCHLD {
+            self.processes.reap_finished();
+            return;
+        }
+
         if !self.shutdown_requested {
             self.shutdown_requested = true;
             info!(signal = ?signal, "received shutdown signal");
@@ -154,7 +167,14 @@ impl RuntimeState {
                 self.backend.request_redraw();
                 debug!(?size, "resized nested output");
             }
-            WinitEvent::Input(event) => input::handle_event(&mut self.compositor, event),
+            WinitEvent::Input(event) => {
+                if let Some(action) = input::handle_event(&mut self.compositor, event) {
+                    self.pending_actions.push_back(QueuedAction {
+                        action,
+                        requested_at: Instant::now(),
+                    });
+                }
+            }
             WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
             WinitEvent::Redraw => {
                 if let Err(error) = self.render_nested_output() {
@@ -165,6 +185,23 @@ impl RuntimeState {
             WinitEvent::CloseRequested => {
                 info!("nested window requested shutdown");
                 self.shutdown_requested = true;
+            }
+        }
+    }
+
+    fn process_pending_actions(&mut self) {
+        while let Some(queued) = self.pending_actions.pop_front() {
+            match queued.action {
+                input::Action::LaunchTerminal => {
+                    self.processes
+                        .launch_terminal(queued.requested_at.elapsed());
+                }
+                input::Action::Quit => {
+                    info!("quit shortcut requested compositor shutdown");
+                    self.shutdown_requested = true;
+                    self.pending_actions.clear();
+                    break;
+                }
             }
         }
     }
@@ -190,6 +227,11 @@ impl RuntimeState {
             .flush_clients()
             .context("flushing Wayland clients")
     }
+}
+
+struct QueuedAction {
+    action: input::Action,
+    requested_at: Instant,
 }
 
 #[derive(Debug)]

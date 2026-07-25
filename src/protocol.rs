@@ -37,7 +37,10 @@ use smithay::{
 };
 use tracing::{debug, trace};
 
-use crate::shell::{KeyboardFocusChange, ShellState, SurfaceTransition};
+use crate::{
+    input::InputState,
+    shell::{KeyboardFocusChange, ShellState, SurfaceTransition},
+};
 
 mod seat;
 
@@ -51,6 +54,7 @@ pub(crate) struct State {
     data_device: DataDeviceState,
     seat_state: SeatState<Self>,
     keyboard: KeyboardHandle<Self>,
+    input: InputState,
     output: Option<Output>,
     _output_global: Option<GlobalId>,
     redraw_requested: bool,
@@ -75,6 +79,7 @@ impl State {
             data_device: DataDeviceState::new::<Self>(display),
             seat_state,
             keyboard,
+            input: InputState::default(),
             output: None,
             _output_global: None,
             redraw_requested: false,
@@ -123,6 +128,10 @@ impl State {
 
     pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {
         self.keyboard.clone()
+    }
+
+    pub(crate) fn input_state(&mut self) -> &mut InputState {
+        &mut self.input
     }
 
     pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
