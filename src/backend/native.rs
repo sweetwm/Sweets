@@ -44,6 +44,7 @@ pub(crate) struct NativeBackend {
     known_drm_nodes: HashMap<u64, PathBuf>,
     libinput: Libinput,
     session: libseat::LibSeatSession,
+    clear_color: [f32; 4],
     started_at: Instant,
 }
 
@@ -57,7 +58,7 @@ pub(crate) struct NativeRenderStatus {
 }
 
 impl NativeBackend {
-    pub(crate) fn new() -> Result<(Self, NativeSources), NativeBackendError> {
+    pub(crate) fn new(clear_color: [f32; 4]) -> Result<(Self, NativeSources), NativeBackendError> {
         let (session, session_notifier) =
             libseat::LibSeatSession::new().map_err(NativeBackendError::Session)?;
         let seat_name = session.seat();
@@ -83,6 +84,7 @@ impl NativeBackend {
             known_drm_nodes,
             libinput,
             session,
+            clear_color,
             started_at: Instant::now(),
         };
         let drm = if backend.session.is_active() {
@@ -308,7 +310,7 @@ impl NativeBackend {
     }
 
     fn open_drm_device(&mut self, device_id: u64, path: PathBuf) -> Option<NativeDrmSource> {
-        match NativeDrmDevice::open(device_id, path.clone(), &mut self.session) {
+        match NativeDrmDevice::open(device_id, path.clone(), &mut self.session, self.clear_color) {
             Ok((device, source)) => {
                 self.devices.insert(device_id, device);
                 self.reconfigure_output_positions();

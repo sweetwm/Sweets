@@ -102,14 +102,14 @@ struct WorkspaceRecord {
 }
 
 impl WorkspaceRecord {
-    fn new(id: WorkspaceId) -> Self {
+    fn new(id: WorkspaceId, master_ratio: MasterRatio) -> Self {
         Self {
             id,
             tiled_order: Vec::new(),
             floating_stack: Vec::new(),
             focus_history: Vec::new(),
             focused: None,
-            master_ratio: MasterRatio::default(),
+            master_ratio,
             home_output: None,
             last_bounds: None,
         }
@@ -142,10 +142,16 @@ pub(crate) struct DesktopState {
 
 impl Default for DesktopState {
     fn default() -> Self {
+        Self::new(MasterRatio::default())
+    }
+}
+
+impl DesktopState {
+    pub(crate) fn new(master_ratio: MasterRatio) -> Self {
         Self {
             views: Vec::new(),
             workspaces: (1..=WORKSPACE_COUNT)
-                .map(|number| WorkspaceRecord::new(WorkspaceId(number)))
+                .map(|number| WorkspaceRecord::new(WorkspaceId(number), master_ratio))
                 .collect(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
@@ -154,9 +160,7 @@ impl Default for DesktopState {
             next_output_id: 1,
         }
     }
-}
 
-impl DesktopState {
     pub(crate) fn focus(&mut self, id: ViewId) -> bool {
         let Some(view) = self
             .views

@@ -71,10 +71,26 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub(crate) fn new(display: &DisplayHandle) -> Result<Self, KeyboardError> {
+    pub(crate) fn new(
+        display: &DisplayHandle,
+        config: &sweets_config::Config,
+    ) -> Result<Self, KeyboardError> {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(display, "sweets");
-        let keyboard = seat.add_keyboard(XkbConfig::default(), 200, 25)?;
+        let configured_keyboard = config.keyboard();
+        let xkb_config = XkbConfig {
+            rules: configured_keyboard.rules(),
+            model: configured_keyboard.model(),
+            layout: configured_keyboard.layout(),
+            variant: configured_keyboard.variant(),
+            options: (!configured_keyboard.options().is_empty())
+                .then(|| configured_keyboard.options().to_owned()),
+        };
+        let keyboard = seat.add_keyboard(
+            xkb_config,
+            configured_keyboard.repeat_delay(),
+            configured_keyboard.repeat_rate(),
+        )?;
         let pointer = seat.add_pointer();
 
         Ok(Self {
@@ -85,7 +101,9 @@ impl State {
                 std::iter::empty::<WmCapabilities>(),
             ),
             _xdg_dialog: XdgDialogState::new::<Self>(display),
-            shell: ShellState::default(),
+            shell: ShellState::new(crate::layout::MasterRatio::new(
+                config.layout().master_percent(),
+            )),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),

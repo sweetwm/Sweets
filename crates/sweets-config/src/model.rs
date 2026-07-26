@@ -1,0 +1,199 @@
+/// Fully validated configuration owned independently of the Lua VM.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Config {
+    general: GeneralConfig,
+    layout: LayoutConfig,
+    keyboard: KeyboardConfig,
+}
+
+impl Config {
+    /// General visual and compositor-wide settings.
+    pub fn general(&self) -> &GeneralConfig {
+        &self.general
+    }
+
+    /// Initial layout settings.
+    pub fn layout(&self) -> &LayoutConfig {
+        &self.layout
+    }
+
+    /// Keyboard map and repeat settings used when creating the seat.
+    pub fn keyboard(&self) -> &KeyboardConfig {
+        &self.keyboard
+    }
+
+    pub(crate) fn general_mut(&mut self) -> &mut GeneralConfig {
+        &mut self.general
+    }
+
+    pub(crate) fn layout_mut(&mut self) -> &mut LayoutConfig {
+        &mut self.layout
+    }
+
+    pub(crate) fn keyboard_mut(&mut self) -> &mut KeyboardConfig {
+        &mut self.keyboard
+    }
+}
+
+/// General compositor settings.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GeneralConfig {
+    background: Rgba,
+}
+
+impl GeneralConfig {
+    /// Background clear color.
+    pub fn background(&self) -> Rgba {
+        self.background
+    }
+
+    pub(crate) fn set_background(&mut self, background: Rgba) {
+        self.background = background;
+    }
+}
+
+impl Default for GeneralConfig {
+    fn default() -> Self {
+        Self {
+            background: Rgba::new(6, 8, 10, 255),
+        }
+    }
+}
+
+/// Initial layout policy.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayoutConfig {
+    master_percent: u8,
+}
+
+impl LayoutConfig {
+    /// Initial width percentage of the master tile on every workspace.
+    pub fn master_percent(&self) -> u8 {
+        self.master_percent
+    }
+
+    pub(crate) fn set_master_percent(&mut self, master_percent: u8) {
+        self.master_percent = master_percent;
+    }
+}
+
+impl Default for LayoutConfig {
+    fn default() -> Self {
+        Self { master_percent: 50 }
+    }
+}
+
+/// Keyboard keymap and repeat settings.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeyboardConfig {
+    rules: String,
+    model: String,
+    layout: String,
+    variant: String,
+    options: String,
+    repeat_delay: i32,
+    repeat_rate: i32,
+}
+
+impl KeyboardConfig {
+    /// XKB rules name, or an empty string for the XKB/environment default.
+    pub fn rules(&self) -> &str {
+        &self.rules
+    }
+
+    /// XKB keyboard model, or an empty string for the XKB/environment default.
+    pub fn model(&self) -> &str {
+        &self.model
+    }
+
+    /// Comma-separated XKB layouts, or an empty string for the default.
+    pub fn layout(&self) -> &str {
+        &self.layout
+    }
+
+    /// Comma-separated XKB variants, or an empty string for the default.
+    pub fn variant(&self) -> &str {
+        &self.variant
+    }
+
+    /// Comma-separated XKB options, or an empty string for the default.
+    pub fn options(&self) -> &str {
+        &self.options
+    }
+
+    /// Delay in milliseconds before key repeat begins.
+    pub fn repeat_delay(&self) -> i32 {
+        self.repeat_delay
+    }
+
+    /// Repeated key events per second; zero disables repeat.
+    pub fn repeat_rate(&self) -> i32 {
+        self.repeat_rate
+    }
+
+    pub(crate) fn set_rules(&mut self, value: String) {
+        self.rules = value;
+    }
+
+    pub(crate) fn set_model(&mut self, value: String) {
+        self.model = value;
+    }
+
+    pub(crate) fn set_layout(&mut self, value: String) {
+        self.layout = value;
+    }
+
+    pub(crate) fn set_variant(&mut self, value: String) {
+        self.variant = value;
+    }
+
+    pub(crate) fn set_options(&mut self, value: String) {
+        self.options = value;
+    }
+
+    pub(crate) fn set_repeat_delay(&mut self, value: i32) {
+        self.repeat_delay = value;
+    }
+
+    pub(crate) fn set_repeat_rate(&mut self, value: i32) {
+        self.repeat_rate = value;
+    }
+}
+
+impl Default for KeyboardConfig {
+    fn default() -> Self {
+        Self {
+            rules: String::new(),
+            model: String::new(),
+            layout: String::new(),
+            variant: String::new(),
+            options: String::new(),
+            repeat_delay: 200,
+            repeat_rate: 25,
+        }
+    }
+}
+
+/// An 8-bit red, green, blue, and alpha color.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rgba {
+    channels: [u8; 4],
+}
+
+impl Rgba {
+    pub(crate) const fn new(red: u8, green: u8, blue: u8, alpha: u8) -> Self {
+        Self {
+            channels: [red, green, blue, alpha],
+        }
+    }
+
+    /// Returns the color as normalized renderer channels.
+    pub fn as_f32(self) -> [f32; 4] {
+        self.channels.map(|channel| f32::from(channel) / 255.0)
+    }
+
+    /// Returns the raw 8-bit RGBA channels.
+    pub fn channels(self) -> [u8; 4] {
+        self.channels
+    }
+}

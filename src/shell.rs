@@ -20,7 +20,6 @@ pub(crate) use hit_test::{PointerTarget, SceneSurface};
 use popup::Popup;
 use view::View;
 
-#[derive(Default)]
 pub(crate) struct ShellState {
     desktop: DesktopState,
     views: Vec<View>,
@@ -34,7 +33,23 @@ struct FloatingResize {
     configure_in_flight: bool,
 }
 
+impl Default for ShellState {
+    fn default() -> Self {
+        Self::new(crate::layout::MasterRatio::default())
+    }
+}
+
 impl ShellState {
+    pub(crate) fn new(master_ratio: crate::layout::MasterRatio) -> Self {
+        Self {
+            desktop: DesktopState::new(master_ratio),
+            views: Vec::new(),
+            popups: Vec::new(),
+            delivered_focus: None,
+            floating_resize: None,
+        }
+    }
+
     pub(crate) fn sync_outputs(&mut self, outputs: Vec<OutputDescriptor>) {
         self.desktop.sync_outputs(outputs);
         self.sync_toplevel_configures();

@@ -1,0 +1,250 @@
+use std::{cell::RefCell, path::Path, rc::Rc};
+
+use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
+
+use crate::{Config, ConfigError, ConfigErrorKind, Rgba, limits};
+
+const TABLE_FIELD_LIMIT: usize = 32;
+const STRING_LIMIT_BYTES: usize = 256;
+
+#[derive(Default)]
+struct Candidate {
+    config: Config,
+    general_seen: bool,
+    layout_seen: bool,
+    keyboard_seen: bool,
+}
+
+pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError> {
+    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
+    let lua =
+        Lua::new_with(libraries, LuaOptions::default()).map_err(|error| invalid(path, error))?;
+    lua.set_memory_limit(limits::MEMORY_BYTES)
+        .map_err(|error| invalid(path, error))?;
+    constrain_base_library(&lua).map_err(|error| invalid(path, error))?;
+
+    let candidate = Rc::new(RefCell::new(Candidate::default()));
+    install_api(&lua, Rc::clone(&candidate)).map_err(|error| invalid(path, error))?;
+    limits::install(&lua).map_err(|error| invalid(path, error))?;
+    lua.load(source)
+        .set_name(path.to_string_lossy())
+        .set_mode(ChunkMode::Text)
+        .exec()
+        .map_err(|error| invalid(path, error))?;
+
+    let config = candidate.borrow().config.clone();
+    drop(lua);
+    Ok(config)
+}
+
+fn constrain_base_library(lua: &Lua) -> mlua::Result<()> {
+    let globals = lua.globals();
+    for name in [
+        "collectgarbage",
+        "dofile",
+        "load",
+        "loadfile",
+        "pcall",
+        "print",
+        "require",
+        "xpcall",
+    ] {
+        globals.set(name, Value::Nil)?;
+    }
+    Ok(())
+}
+
+fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()> {
+    let sweets = lua.create_table()?;
+
+    let general = Rc::clone(&candidate);
+    sweets.set(
+        "general",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = general.borrow_mut();
+            reject_duplicate(candidate.general_seen, "general")?;
+            candidate.general_seen = true;
+            parse_general(table, &mut candidate.config)
+        })?,
+    )?;
+
+    let layout = Rc::clone(&candidate);
+    sweets.set(
+        "layout",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = layout.borrow_mut();
+            reject_duplicate(candidate.layout_seen, "layout")?;
+            candidate.layout_seen = true;
+            parse_layout(table, &mut candidate.config)
+        })?,
+    )?;
+
+    sweets.set(
+        "keyboard",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = candidate.borrow_mut();
+            reject_duplicate(candidate.keyboard_seen, "keyboard")?;
+            candidate.keyboard_seen = true;
+            parse_keyboard(table, &mut candidate.config)
+        })?,
+    )?;
+
+    lua.globals().set("sweets", sweets)
+}
+
+fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
+    for_each_field(table, "general", |key, value| match key.as_str() {
+        "background" => {
+            let text = string_value(value, "general.background")?;
+            let color = parse_color(&text)
+                .ok_or_else(|| schema_error("general.background must be #RRGGBB or #RRGGBBAA"))?;
+            config.general_mut().set_background(color);
+            Ok(())
+        }
+        _ => Err(unknown_field("general", &key)),
+    })
+}
+
+fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
+    for_each_field(table, "layout", |key, value| match key.as_str() {
+        "master" => {
+            let master = integer_value(value, "layout.master", 10, 90)?;
+            config.layout_mut().set_master_percent(master as u8);
+            Ok(())
+        }
+        _ => Err(unknown_field("layout", &key)),
+    })
+}
+
+fn parse_keyboard(table: Table, config: &mut Config) -> mlua::Result<()> {
+    for_each_field(table, "keyboard", |key, value| match key.as_str() {
+        "rules" => set_keyboard_string(value, "keyboard.rules", |text| {
+            config.keyboard_mut().set_rules(text);
+        }),
+        "model" => set_keyboard_string(value, "keyboard.model", |text| {
+            config.keyboard_mut().set_model(text);
+        }),
+        "layout" => set_keyboard_string(value, "keyboard.layout", |text| {
+            config.keyboard_mut().set_layout(text);
+        }),
+        "variant" => set_keyboard_string(value, "keyboard.variant", |text| {
+            config.keyboard_mut().set_variant(text);
+        }),
+        "options" => set_keyboard_string(value, "keyboard.options", |text| {
+            config.keyboard_mut().set_options(text);
+        }),
+        "repeat_delay" => {
+            let value = integer_value(value, "keyboard.repeat_delay", 0, 5_000)?;
+            config.keyboard_mut().set_repeat_delay(value);
+            Ok(())
+        }
+        "repeat_rate" => {
+            let value = integer_value(value, "keyboard.repeat_rate", 0, 100)?;
+            config.keyboard_mut().set_repeat_rate(value);
+            Ok(())
+        }
+        _ => Err(unknown_field("keyboard", &key)),
+    })
+}
+
+fn for_each_field(
+    table: Table,
+    section: &str,
+    mut visit: impl FnMut(String, Value) -> mlua::Result<()>,
+) -> mlua::Result<()> {
+    let mut field_count = 0;
+    table.for_each::<Value, Value>(|key, value| {
+        field_count += 1;
+        if field_count > TABLE_FIELD_LIMIT {
+            return Err(schema_error(format!(
+                "{section} exceeds the {TABLE_FIELD_LIMIT}-field limit"
+            )));
+        }
+        let key = string_value(key, &format!("{section} field name"))?;
+        visit(key, value)
+    })
+}
+
+fn set_keyboard_string(value: Value, field: &str, set: impl FnOnce(String)) -> mlua::Result<()> {
+    set(string_value(value, field)?);
+    Ok(())
+}
+
+fn string_value(value: Value, field: &str) -> mlua::Result<String> {
+    let Value::String(value) = value else {
+        return Err(schema_error(format!(
+            "{field} must be a string, got {}",
+            value.type_name()
+        )));
+    };
+    let bytes = value.as_bytes();
+    if bytes.len() > STRING_LIMIT_BYTES {
+        return Err(schema_error(format!(
+            "{field} exceeds the {STRING_LIMIT_BYTES}-byte limit"
+        )));
+    }
+    if bytes.contains(&0) {
+        return Err(schema_error(format!("{field} must not contain NUL")));
+    }
+    std::str::from_utf8(&bytes)
+        .map(str::to_owned)
+        .map_err(|_| schema_error(format!("{field} must be valid UTF-8")))
+}
+
+fn integer_value(value: Value, field: &str, min: i32, max: i32) -> mlua::Result<i32> {
+    let Value::Integer(value) = value else {
+        return Err(schema_error(format!(
+            "{field} must be an integer, got {}",
+            value.type_name()
+        )));
+    };
+    let value = i32::try_from(value)
+        .map_err(|_| schema_error(format!("{field} is outside {min}..={max}")))?;
+    if !(min..=max).contains(&value) {
+        return Err(schema_error(format!(
+            "{field} must be between {min} and {max}"
+        )));
+    }
+    Ok(value)
+}
+
+fn parse_color(value: &str) -> Option<Rgba> {
+    let hex = value.strip_prefix('#')?;
+    if hex.len() != 6 && hex.len() != 8 {
+        return None;
+    }
+    let red = parse_channel(hex, 0)?;
+    let green = parse_channel(hex, 2)?;
+    let blue = parse_channel(hex, 4)?;
+    let alpha = if hex.len() == 8 {
+        parse_channel(hex, 6)?
+    } else {
+        255
+    };
+    Some(Rgba::new(red, green, blue, alpha))
+}
+
+fn parse_channel(hex: &str, offset: usize) -> Option<u8> {
+    u8::from_str_radix(hex.get(offset..offset + 2)?, 16).ok()
+}
+
+fn reject_duplicate(seen: bool, section: &str) -> mlua::Result<()> {
+    if seen {
+        return Err(schema_error(format!(
+            "sweets.{section} may be declared only once"
+        )));
+    }
+    Ok(())
+}
+
+fn unknown_field(section: &str, field: &str) -> LuaError {
+    schema_error(format!("unknown {section} field `{field}`"))
+}
+
+fn schema_error(message: impl Into<String>) -> LuaError {
+    LuaError::RuntimeError(message.into())
+}
+
+fn invalid(path: &Path, error: impl std::fmt::Display) -> ConfigError {
+    ConfigError::new(ConfigErrorKind::Invalid, Some(path.to_path_buf()), error)
+}

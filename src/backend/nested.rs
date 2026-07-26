@@ -20,18 +20,21 @@ use crate::{
 };
 
 const REFRESH_MILLIHZ: i32 = 60_000;
-const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
 
 pub(crate) struct NestedBackend {
     graphics: WinitGraphicsBackend<GlesRenderer>,
     output: Output,
     damage_tracker: OutputDamageTracker,
     cursor_renderer: CursorRenderer,
+    clear_color: [f32; 4],
     started_at: Instant,
 }
 
 impl NestedBackend {
-    pub(crate) fn new(display: &DisplayHandle) -> Result<(Self, WinitEventLoop), Error> {
+    pub(crate) fn new(
+        display: &DisplayHandle,
+        clear_color: [f32; 4],
+    ) -> Result<(Self, WinitEventLoop), Error> {
         let attributes = Window::default_attributes()
             .with_inner_size(LogicalSize::new(1280.0, 800.0))
             .with_title("Sweets");
@@ -73,6 +76,7 @@ impl NestedBackend {
                 graphics,
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 cursor_renderer: CursorRenderer::new(),
+                clear_color,
                 output,
                 started_at: Instant::now(),
             },
@@ -131,7 +135,7 @@ impl NestedBackend {
             );
 
             self.damage_tracker
-                .render_output(renderer, &mut framebuffer, 0, &elements, CLEAR_COLOR)
+                .render_output(renderer, &mut framebuffer, 0, &elements, self.clear_color)
                 .context("rendering the nested output")?
         };
 

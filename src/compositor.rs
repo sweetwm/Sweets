@@ -14,8 +14,8 @@ use crate::{
     session::ProcessLauncher,
 };
 
-pub fn run() -> Result<(), RuntimeError> {
-    Runtime::new()?.run()
+pub fn run(config: &sweets_config::Config) -> Result<(), RuntimeError> {
+    Runtime::new(config)?.run()
 }
 
 struct Runtime {

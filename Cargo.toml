@@ -10,11 +10,13 @@ publish = false
 
 [workspace]
 resolver = "3"
-members = []
+members = ["crates/sweets-config"]
 
 [workspace.dependencies]
 calloop = { version = "0.14.4", features = ["signals"] }
+mlua = { version = "=0.11.6", default-features = false, features = ["lua54", "vendored"] }
 nix = { version = "0.31.3", default-features = false, features = ["signal"] }
+sweets-config = { path = "crates/sweets-config" }
 tracing = { version = "0.1.44", features = [
     "max_level_trace",
     "release_max_level_debug",
@@ -49,5 +51,6 @@ smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392ce
     "use_system_lib",
     "wayland_frontend",
 ] }
+sweets-config.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
