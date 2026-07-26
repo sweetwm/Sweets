@@ -50,6 +50,28 @@ impl ShellState {
         }
     }
 
+    pub(crate) fn update_default_master_ratio(&mut self, percent: u8) -> bool {
+        let visible_targets = self
+            .views
+            .iter()
+            .filter(|view| self.desktop.is_visible(view.id()))
+            .map(|view| (view.id(), self.desktop.target(view.id())))
+            .collect::<Vec<_>>();
+        if !self
+            .desktop
+            .update_default_master_ratio(crate::layout::MasterRatio::new(percent))
+        {
+            return false;
+        }
+        let configured = self.sync_toplevel_configures();
+        if configured {
+            self.reconfigure_popups_for_output();
+        }
+        visible_targets
+            .into_iter()
+            .any(|(view, previous)| self.desktop.target(view) != previous)
+    }
+
     pub(crate) fn sync_outputs(&mut self, outputs: Vec<OutputDescriptor>) {
         self.desktop.sync_outputs(outputs);
         self.sync_toplevel_configures();

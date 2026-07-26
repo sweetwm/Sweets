@@ -38,4 +38,11 @@ impl Backend {
             backend.request_redraw();
         }
     }
+
+    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        match self {
+            Self::Nested(backend) => backend.set_clear_color(clear_color),
+            Self::Native(backend) => backend.set_clear_color(clear_color),
+        }
+    }
 }

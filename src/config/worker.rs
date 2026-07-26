@@ -1,0 +1,143 @@
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, SyncSender, TrySendError},
+    },
+    thread::{self, JoinHandle},
+};
+
+use calloop::channel;
+use tracing::{debug, warn};
+
+use super::ReloadCandidate;
+
+const REQUEST_CAPACITY: usize = 1;
+const RESULT_CAPACITY: usize = 1;
+
+pub(crate) struct ReloadWorker {
+    requests: Option<SyncSender<()>>,
+    latest_requested: Arc<AtomicU64>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl ReloadWorker {
+    pub(crate) fn start() -> io::Result<(Self, channel::Channel<ReloadResult>)> {
+        let (requests, request_rx) = mpsc::sync_channel(REQUEST_CAPACITY);
+        let (results, result_rx) = channel::sync_channel(RESULT_CAPACITY);
+        let latest_requested = Arc::new(AtomicU64::new(0));
+        let worker_latest = Arc::clone(&latest_requested);
+        let thread = thread::Builder::new()
+            .name("sweets-config".to_owned())
+            .spawn(move || worker_loop(request_rx, worker_latest, results))?;
+        Ok((
+            Self {
+                requests: Some(requests),
+                latest_requested,
+                thread: Some(thread),
+            },
+            result_rx,
+        ))
+    }
+
+    pub(crate) fn request(&self, generation: u64) {
+        self.latest_requested.store(generation, Ordering::Release);
+        let Some(requests) = &self.requests else {
+            warn!(generation, "config worker is unavailable");
+            return;
+        };
+        match requests.try_send(()) {
+            Ok(()) => debug!(generation, "queued config reload"),
+            Err(TrySendError::Full(())) => {
+                debug!(generation, "coalesced config reload request");
+            }
+            Err(TrySendError::Disconnected(())) => {
+                warn!(generation, "config worker disconnected");
+            }
+        }
+    }
+}
+
+impl Drop for ReloadWorker {
+    fn drop(&mut self) {
+        self.requests.take();
+        if self
+            .thread
+            .take()
+            .is_some_and(|thread| thread.join().is_err())
+        {
+            warn!("config worker stopped after a panic");
+        }
+    }
+}
+
+pub(crate) struct ReloadResult {
+    pub(super) generation: u64,
+    pub(super) outcome: Result<ReloadCandidate, sweets_config::ConfigError>,
+}
+
+impl ReloadResult {
+    #[cfg(test)]
+    pub(super) fn success(generation: u64, candidate: ReloadCandidate) -> Self {
+        Self {
+            generation,
+            outcome: Ok(candidate),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn failure(generation: u64, error: sweets_config::ConfigError) -> Self {
+        Self {
+            generation,
+            outcome: Err(error),
+        }
+    }
+}
+
+fn worker_loop(
+    requests: Receiver<()>,
+    latest_requested: Arc<AtomicU64>,
+    results: channel::SyncSender<ReloadResult>,
+) {
+    while requests.recv().is_ok() {
+        let mut generation = latest_requested.load(Ordering::Acquire);
+        loop {
+            let result = ReloadResult {
+                generation,
+                outcome: load_candidate(),
+            };
+            match results.try_send(result) {
+                Ok(()) => {}
+                Err(TrySendError::Full(_)) => {
+                    debug!(generation, "coalesced config reload result");
+                }
+                Err(TrySendError::Disconnected(_)) => return,
+            }
+
+            drain_requests(&requests);
+            let next = latest_requested.load(Ordering::Acquire);
+            if next == generation {
+                break;
+            }
+            generation = next;
+        }
+    }
+}
+
+fn drain_requests(requests: &Receiver<()>) {
+    while let Ok(()) = requests.try_recv() {}
+}
+
+fn load_candidate() -> Result<ReloadCandidate, sweets_config::ConfigError> {
+    sweets_config::load_user().map(|loaded| {
+        let path = loaded.path().to_path_buf();
+        let origin = loaded.origin();
+        let config = loaded.into_config();
+        ReloadCandidate {
+            path,
+            origin,
+            config,
+        }
+    })
+}

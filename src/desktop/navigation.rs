@@ -1,5 +1,5 @@
 use super::{DesktopState, ViewId};
-use crate::layout::LayoutRect;
+use crate::layout::{LayoutRect, MasterRatio};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CycleDirection {
@@ -107,10 +107,29 @@ impl DesktopState {
         {
             return false;
         }
+        workspace.master_ratio_overridden = true;
 
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
+    }
+
+    pub(crate) fn update_default_master_ratio(&mut self, master_ratio: MasterRatio) -> bool {
+        let changed = self
+            .workspaces
+            .iter_mut()
+            .filter(|workspace| {
+                !workspace.master_ratio_overridden && workspace.master_ratio != master_ratio
+            })
+            .map(|workspace| {
+                workspace.master_ratio = master_ratio;
+                workspace.id
+            })
+            .collect::<Vec<_>>();
+        for workspace in &changed {
+            self.retile_workspace(*workspace);
+        }
+        !changed.is_empty()
     }
 
     fn tiled_order(&self) -> Vec<ViewId> {
@@ -331,6 +350,29 @@ mod tests {
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+    }
+
+    #[test]
+    fn reload_updates_only_unmodified_workspace_master_defaults() {
+        let (mut desktop, views) = four_view_desktop();
+        let master = views[3];
+
+        assert!(desktop.update_default_master_ratio(crate::layout::MasterRatio::new(60)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (600, 600)))
+        );
+
+        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (650, 600)))
+        );
+        assert!(desktop.update_default_master_ratio(crate::layout::MasterRatio::new(70)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (650, 600)))
         );
     }
 

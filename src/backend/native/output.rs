@@ -162,6 +162,10 @@ impl NativeOutput {
             .change_current_state(None, None, None, Some(position.into()));
     }
 
+    pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        self.clear_color = clear_color;
+    }
+
     pub(super) fn pause(&mut self) {
         self.page_flip_pending = false;
         self.redraw_pending = true;

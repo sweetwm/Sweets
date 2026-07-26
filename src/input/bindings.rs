@@ -64,7 +64,7 @@ impl ShortcutState {
         state
     }
 
-    fn replace_bindings(&mut self, config: &sweets_config::Config) {
+    pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.suppressed_keys.clear();
         self.bindings.clear();
         for binding in config.bindings() {

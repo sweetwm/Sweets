@@ -296,6 +296,13 @@ impl NativeBackend {
         self.started_at.elapsed()
     }
 
+    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        self.clear_color = clear_color;
+        for device in self.devices.values_mut() {
+            device.set_clear_color(clear_color);
+        }
+    }
+
     fn open_missing_drm_devices(&mut self) -> Vec<NativeDrmSource> {
         let missing = self
             .known_drm_nodes

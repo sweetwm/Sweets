@@ -18,6 +18,12 @@ pub(crate) fn default_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
     push(&mut bindings, base | SHIFT, key::KEY_q, BindingAction::Quit);
     push(
         &mut bindings,
+        base | SHIFT,
+        key::KEY_r,
+        BindingAction::ReloadConfig,
+    );
+    push(
+        &mut bindings,
         base,
         key::KEY_space,
         BindingAction::ToggleFloating,

@@ -53,6 +53,10 @@ impl InputState {
             .any(|(known, focus)| *known == serial && focus.same_client_as(root))
     }
 
+    pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {
+        self.shortcuts.replace_bindings(config);
+    }
+
     fn filter_shortcut(
         &mut self,
         keycode: Keycode,
