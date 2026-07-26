@@ -61,7 +61,7 @@ impl State {
         }
 
         for entry in previous {
-            for (surface, _) in self.shell.surface_output_assignments() {
+            for (surface, _) in self.surface_output_assignments() {
                 entry.output.leave(&surface);
             }
             display.disable_global::<Self>(entry.global.clone());
@@ -71,6 +71,13 @@ impl State {
 
         self.outputs = outputs;
         self.shell.sync_outputs(self.output_descriptors());
+        let selected = self.shell.selected_output_name().map(str::to_owned);
+        let outputs = self
+            .outputs
+            .iter()
+            .map(|entry| entry.output.clone())
+            .collect::<Vec<_>>();
+        self.layers.sync_outputs(&outputs, selected.as_deref());
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
@@ -108,6 +115,13 @@ impl State {
             output.size = size;
         }
         self.shell.sync_outputs(self.output_descriptors());
+        let selected = self.shell.selected_output_name().map(str::to_owned);
+        let outputs = self
+            .outputs
+            .iter()
+            .map(|entry| entry.output.clone())
+            .collect::<Vec<_>>();
+        self.layers.sync_outputs(&outputs, selected.as_deref());
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
@@ -147,7 +161,7 @@ impl State {
     }
 
     pub(super) fn sync_surface_output_membership(&self) {
-        for (surface, assigned) in self.shell.surface_output_assignments() {
+        for (surface, assigned) in self.surface_output_assignments() {
             for output in &self.outputs {
                 let output_name = output.output.name();
                 if assigned.as_deref() == Some(output_name.as_str()) {

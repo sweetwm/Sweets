@@ -75,12 +75,12 @@ impl ShellState {
             self.popups
                 .iter()
                 .filter(|popup| popup.mapped)
-                .map(|popup| {
+                .filter_map(|popup| {
                     let output = self
                         .popup_root_view(popup.surface.wl_surface())
                         .and_then(|view| self.desktop.output_name_for_view(view))
-                        .map(str::to_owned);
-                    (popup.surface.wl_surface().clone(), output)
+                        .map(str::to_owned)?;
+                    Some((popup.surface.wl_surface().clone(), Some(output)))
                 }),
         );
         assignments

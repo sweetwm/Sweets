@@ -8,17 +8,20 @@ impl State {
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) {
+        self.layers.clear_on_demand_focus();
         let change = self.shell.cycle_focus(direction);
         self.apply_keyboard_focus(change);
     }
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) {
+        self.layers.clear_on_demand_focus();
         let change = self.shell.focus_direction(direction);
         self.apply_keyboard_focus(change);
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) {
         self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
         let change = self.shell.focus_output(direction);
         self.apply_keyboard_focus(change);
         self.repair_pointer();
@@ -48,6 +51,7 @@ impl State {
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
         self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
         let change = self.shell.switch_workspace(workspace);
         self.apply_keyboard_focus(change);
         self.sync_surface_output_membership();
@@ -57,6 +61,7 @@ impl State {
 
     pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
         self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_workspace(workspace);
         self.apply_keyboard_focus(change);
         self.sync_surface_output_membership();
@@ -66,6 +71,7 @@ impl State {
 
     pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
         self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_output(direction);
         self.apply_keyboard_focus(change);
         self.sync_surface_output_membership();

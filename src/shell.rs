@@ -11,12 +11,14 @@ use crate::{
 mod configure;
 mod grab;
 mod hit_test;
+mod layer;
 mod lifecycle;
 mod popup;
 mod view;
 
 pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{PointerTarget, SceneSurface};
+pub(crate) use layer::LayerScene;
 use popup::Popup;
 use view::View;
 
@@ -271,6 +273,19 @@ impl ShellState {
             })
     }
 
+    pub(crate) fn selected_output_name(&self) -> Option<&str> {
+        self.desktop.selected_output_name()
+    }
+
+    pub(crate) fn keyboard_focus_surface(&self) -> Option<WlSurface> {
+        self.desktop.focused().and_then(|focused| {
+            self.views
+                .iter()
+                .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
+                .map(|view| view.surface().clone())
+        })
+    }
+
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
         let previous = self.desktop.focused();
         self.desktop.repair_focus();
@@ -281,12 +296,7 @@ impl ShellState {
     }
 
     fn deliver_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
-        let next = self.desktop.focused().and_then(|focused| {
-            self.views
-                .iter()
-                .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
-                .map(|view| view.surface().clone())
-        });
+        let next = self.keyboard_focus_surface();
         if self.delivered_focus == next {
             return None;
         }
@@ -295,11 +305,11 @@ impl ShellState {
         match next {
             Some(surface) => {
                 info!(surface = ?surface.id(), "focused XDG toplevel");
-                Some(KeyboardFocusChange::Set(surface))
+                Some(KeyboardFocusChange::Changed)
             }
             None => {
                 info!("cleared XDG toplevel focus");
-                Some(KeyboardFocusChange::Clear)
+                Some(KeyboardFocusChange::Changed)
             }
         }
     }
@@ -325,6 +335,5 @@ pub(crate) enum SurfaceTransition {
 }
 
 pub(crate) enum KeyboardFocusChange {
-    Set(WlSurface),
-    Clear,
+    Changed,
 }

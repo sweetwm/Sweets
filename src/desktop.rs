@@ -271,6 +271,14 @@ impl DesktopState {
             .map(|output| output.name.as_str())
     }
 
+    pub(crate) fn selected_output_name(&self) -> Option<&str> {
+        let selected = self.selected_output?;
+        self.outputs
+            .iter()
+            .find(|output| output.id == selected)
+            .map(|output| output.name.as_str())
+    }
+
     pub(crate) fn bounds_for_view(&self, id: ViewId) -> Option<LayoutRect> {
         self.view(id)
             .and_then(|view| self.bounds_for_workspace(view.workspace))
