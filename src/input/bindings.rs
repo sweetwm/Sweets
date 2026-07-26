@@ -28,6 +28,7 @@ pub(crate) enum Action {
     ResizeMaster(ResizeDirection),
     SwitchWorkspace(WorkspaceId),
     ToggleFloating,
+    ToggleFullscreen,
 }
 
 impl Action {
@@ -47,6 +48,7 @@ impl Action {
             Self::ResizeMaster(_) => "resize-master",
             Self::SwitchWorkspace(_) => "switch-workspace",
             Self::ToggleFloating => "toggle-floating",
+            Self::ToggleFullscreen => "toggle-fullscreen",
         }
     }
 }
@@ -167,6 +169,7 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::Quit => Action::Quit,
         BindingAction::ReloadConfig => Action::ReloadConfig,
         BindingAction::ToggleFloating => Action::ToggleFloating,
+        BindingAction::ToggleFullscreen => Action::ToggleFullscreen,
         BindingAction::FocusCycle(direction) => Action::FocusCycle(match direction {
             ConfigCycleDirection::Next => CycleDirection::Next,
             ConfigCycleDirection::Previous => CycleDirection::Previous,

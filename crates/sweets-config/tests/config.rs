@@ -34,6 +34,11 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == reload_key && binding.action() == &BindingAction::ReloadConfig
     }));
+    let fullscreen_key =
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_f);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == fullscreen_key && binding.action() == &BindingAction::ToggleFullscreen
+    }));
     Ok(())
 }
 

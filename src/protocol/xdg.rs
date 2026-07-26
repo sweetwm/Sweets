@@ -99,6 +99,26 @@ impl XdgShellHandler for State {
         );
     }
 
+    fn fullscreen_request(
+        &mut self,
+        surface: ToplevelSurface,
+        output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        let requested_output = output
+            .as_ref()
+            .and_then(|output| self.output_name_from_resource(output));
+        self.set_toplevel_fullscreen(
+            surface.wl_surface(),
+            requested_output.as_deref(),
+            true,
+            true,
+        );
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.set_toplevel_fullscreen(surface.wl_surface(), None, false, true);
+    }
+
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
         let popup = PopupKind::Xdg(surface.clone());
         let Ok(root) = find_popup_root_surface(&popup) else {
@@ -177,6 +197,7 @@ impl XdgShellHandler for State {
                 output.output.leave(&surface);
             }
             self.repair_keyboard_focus();
+            self.sync_foreign_toplevel_protocol();
             self.repair_pointer();
             self.redraw_requested |= was_visible;
         }

@@ -9,6 +9,7 @@ use crate::{
 };
 
 mod configure;
+mod fullscreen;
 mod grab;
 mod hit_test;
 mod layer;
@@ -29,6 +30,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
     pub(crate) active: bool,
+    pub(crate) fullscreen: bool,
     pub(crate) output_name: Option<String>,
 }
 
@@ -202,6 +204,7 @@ impl ShellState {
                     app_id,
                     active: self.desktop.focused() == Some(view.id())
                         && self.desktop.is_visible(view.id()),
+                    fullscreen: self.desktop.is_fullscreen(view.id()),
                     output_name: workspace
                         .and_then(|workspace| self.desktop.workspace_group_output_name(workspace)),
                 }

@@ -86,6 +86,14 @@ impl LayerScene {
         self.record_index_for_surface(surface)
             .is_some_and(|index| self.records[index].mapped)
     }
+
+    pub(crate) fn surface_layer_and_output(&self, surface: &WlSurface) -> Option<(Layer, String)> {
+        let record = &self.records[self.record_index_for_surface(surface)?];
+        if !record.mapped {
+            return None;
+        }
+        Some((record.layer, record.resolved_output.as_ref()?.name()))
+    }
 }
 
 pub(super) fn popup_constraint(

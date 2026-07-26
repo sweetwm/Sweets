@@ -94,14 +94,21 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
             zwlr_foreign_toplevel_handle_v1::Request::Close => {
                 state.shell.close_toplevel(&surface);
             }
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { output } => {
+                let requested_output = output
+                    .as_ref()
+                    .and_then(|output| state.output_name_from_resource(output));
+                state.set_toplevel_fullscreen(&surface, requested_output.as_deref(), true, false);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
+                state.set_toplevel_fullscreen(&surface, None, false, false);
+            }
             zwlr_foreign_toplevel_handle_v1::Request::SetMaximized
             | zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized
             | zwlr_foreign_toplevel_handle_v1::Request::SetMinimized
             | zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized
             | zwlr_foreign_toplevel_handle_v1::Request::SetRectangle { .. }
-            | zwlr_foreign_toplevel_handle_v1::Request::Destroy
-            | zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { .. }
-            | zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {}
+            | zwlr_foreign_toplevel_handle_v1::Request::Destroy => {}
             _ => {}
         }
     }

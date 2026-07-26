@@ -49,6 +49,9 @@ impl ResizeEdge {
 
 impl DesktopState {
     pub(crate) fn set_dialog_floating(&mut self, id: ViewId) -> bool {
+        if self.is_fullscreen(id) {
+            return false;
+        }
         let Some(view) = self.views.iter().find(|view| view.id == id) else {
             return false;
         };
@@ -65,6 +68,9 @@ impl DesktopState {
         let Some(id) = self.focused() else {
             return false;
         };
+        if self.is_fullscreen(id) {
+            return false;
+        }
         let Some(view) = self.views.iter().find(|view| view.id == id) else {
             return false;
         };
@@ -92,7 +98,7 @@ impl DesktopState {
     }
 
     pub(crate) fn begin_floating_grab(&mut self, id: ViewId) -> Option<LayoutRect> {
-        if !self.is_mapped(id) {
+        if !self.is_mapped(id) || self.is_fullscreen(id) {
             return None;
         }
         if !self.is_floating(id) {
@@ -110,7 +116,7 @@ impl DesktopState {
         kind: GrabKind,
         delta: (i32, i32),
     ) -> bool {
-        if !self.is_mapped(id) || !self.is_floating(id) {
+        if !self.is_mapped(id) || !self.is_floating(id) || self.is_fullscreen(id) {
             return false;
         }
         let Some(bounds) = self.bounds_for_view(id) else {
@@ -139,7 +145,7 @@ impl DesktopState {
     }
 
     pub(crate) fn sync_floating_committed_size(&mut self, id: ViewId, size: (i32, i32)) -> bool {
-        if size.0 <= 0 || size.1 <= 0 || !self.is_floating(id) {
+        if size.0 <= 0 || size.1 <= 0 || !self.is_floating(id) || self.is_fullscreen(id) {
             return false;
         }
         let Some(bounds) = self.bounds_for_view(id) else {

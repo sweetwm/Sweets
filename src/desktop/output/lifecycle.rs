@@ -199,6 +199,15 @@ impl DesktopState {
             }
         }
         self.outputs = outputs;
+        let hidden_fullscreen = self
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.id)
+            .filter(|workspace| self.output_id_for_workspace(*workspace).is_none())
+            .collect::<Vec<_>>();
+        for workspace in hidden_fullscreen {
+            self.exit_fullscreen(workspace);
+        }
         self.remember_output_assignments_from_active();
         self.retile_all();
         self.repair_focus();

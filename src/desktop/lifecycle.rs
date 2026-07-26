@@ -1,4 +1,7 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewRecord, WorkspaceId, floating};
+use super::{
+    DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, ViewRecord, WorkspaceId,
+    floating,
+};
 use crate::{layout, layout::LayoutRect};
 
 impl DesktopState {
@@ -30,6 +33,7 @@ impl DesktopState {
             workspace,
             lifecycle: ViewLifecycle::Unmapped,
             mode,
+            presentation: ViewPresentation::Normal,
             target: None,
             floating_geometry,
         });
@@ -64,9 +68,14 @@ impl DesktopState {
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
-        self.remember_focus(workspace, id);
-        if let Some(output) = self.output_id_for_workspace(workspace) {
-            self.selected_output = Some(output);
+        if self
+            .fullscreen_for_workspace(workspace)
+            .is_none_or(|fullscreen| fullscreen == id)
+        {
+            self.remember_focus(workspace, id);
+            if let Some(output) = self.output_id_for_workspace(workspace) {
+                self.selected_output = Some(output);
+            }
         }
         self.retile_workspace(workspace);
         true
@@ -80,9 +89,10 @@ impl DesktopState {
             return false;
         }
         view.lifecycle = ViewLifecycle::Unmapped;
-        if view.mode == ViewMode::Floating {
+        if view.mode == ViewMode::Floating && view.presentation == ViewPresentation::Normal {
             view.floating_geometry = view.target;
         }
+        view.presentation = ViewPresentation::Normal;
         view.target = None;
         let workspace = view.workspace;
 
@@ -110,6 +120,12 @@ impl DesktopState {
     }
 
     pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceId) {
+        if let Some(fullscreen) = self.fullscreen_for_workspace(workspace_id) {
+            if let Some(workspace) = self.workspace_mut(workspace_id) {
+                workspace.focused = Some(fullscreen);
+            }
+            return;
+        }
         let candidate = self.workspace(workspace_id).and_then(|workspace| {
             workspace
                 .focused
@@ -153,6 +169,7 @@ impl DesktopState {
             .filter(|id| self.is_mapped(*id))
             .collect::<Vec<_>>();
         let bounds = workspace.last_bounds;
+        let fullscreen_target = self.fullscreen_target(workspace_id);
         let targets = bounds
             .map(|bounds| layout::master_stack(bounds, tiled.len(), workspace.master_ratio))
             .unwrap_or_default();
@@ -163,8 +180,11 @@ impl DesktopState {
             .iter_mut()
             .filter(|view| view.workspace == workspace_id)
         {
+            let previous_target = view.target;
             view.target = target_for_view(view, &assignments, &floating, bounds);
-            if view.mode == ViewMode::Floating && view.target.is_some() {
+            if view.presentation == ViewPresentation::Fullscreen {
+                view.target = fullscreen_target.or(previous_target).or(view.target);
+            } else if view.mode == ViewMode::Floating && view.target.is_some() {
                 view.floating_geometry = view.target;
             }
         }

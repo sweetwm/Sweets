@@ -20,6 +20,7 @@ pub(super) struct View {
     configured_size: Option<Size<i32, Logical>>,
     configured_active: bool,
     configured_tiled: bool,
+    configured_fullscreen: bool,
     configured_resizing: bool,
     committed_geometry: Option<Rectangle<i32, Logical>>,
 }
@@ -32,6 +33,7 @@ impl View {
             configured_size: None,
             configured_active: false,
             configured_tiled: false,
+            configured_fullscreen: false,
             configured_resizing: false,
             committed_geometry: None,
         }
@@ -54,9 +56,10 @@ impl View {
         initial_target: Option<LayoutRect>,
         active: bool,
         tiled: bool,
+        fullscreen: bool,
     ) -> bool {
         if !self.surface.is_initial_configure_sent() {
-            self.apply_pending_state(initial_target, active, tiled, false);
+            self.apply_pending_state(initial_target, active, tiled, fullscreen, false);
             let serial = self.surface.send_configure();
             trace!(
                 surface = ?self.surface().id(),
@@ -77,18 +80,20 @@ impl View {
         target: Option<LayoutRect>,
         active: bool,
         tiled: bool,
+        fullscreen: bool,
         resizing: bool,
     ) -> Option<Serial> {
         let size = protocol_size(target);
         if self.configured_size == size
             && self.configured_active == active
             && self.configured_tiled == tiled
+            && self.configured_fullscreen == fullscreen
             && self.configured_resizing == resizing
         {
             return None;
         }
 
-        self.apply_pending_state(target, active, tiled, resizing);
+        self.apply_pending_state(target, active, tiled, fullscreen, resizing);
         self.surface
             .is_initial_configure_sent()
             .then(|| self.surface.send_pending_configure())
@@ -123,6 +128,10 @@ impl View {
         self.surface.send_close();
     }
 
+    pub(super) fn send_configure(&self) {
+        self.surface.send_configure();
+    }
+
     pub(super) fn metadata(&self) -> (Option<String>, Option<String>) {
         with_states(self.surface(), |states| {
             states
@@ -139,6 +148,7 @@ impl View {
         target: Option<LayoutRect>,
         active: bool,
         tiled: bool,
+        fullscreen: bool,
         resizing: bool,
     ) {
         let size = protocol_size(target);
@@ -146,9 +156,13 @@ impl View {
             state.size = size;
             state.bounds = size;
             state.fullscreen_output = None;
-            state.states.unset(xdg_toplevel::State::Fullscreen);
             state.states.unset(xdg_toplevel::State::Maximized);
-            if tiled || resizing {
+            if fullscreen {
+                state.states.set(xdg_toplevel::State::Fullscreen);
+            } else {
+                state.states.unset(xdg_toplevel::State::Fullscreen);
+            }
+            if !fullscreen && (tiled || resizing) {
                 state.states.set(xdg_toplevel::State::TiledTop);
                 state.states.set(xdg_toplevel::State::TiledBottom);
                 state.states.set(xdg_toplevel::State::TiledLeft);
@@ -173,6 +187,7 @@ impl View {
         self.configured_size = size;
         self.configured_active = active;
         self.configured_tiled = tiled;
+        self.configured_fullscreen = fullscreen;
         self.configured_resizing = resizing;
     }
 }

@@ -132,6 +132,7 @@ pub enum BindingAction {
     Quit,
     ReloadConfig,
     ToggleFloating,
+    ToggleFullscreen,
     FocusCycle(CycleDirection),
     FocusDirection(Direction),
     FocusOutput(Direction),

@@ -19,7 +19,8 @@ impl ShellState {
         }
         let target = self.desktop.target(id);
         let active = self.desktop.focused() == Some(id);
-        let tiled = !self.desktop.is_floating(id);
+        let fullscreen = self.desktop.is_fullscreen(id);
+        let tiled = !fullscreen && !self.desktop.is_floating(id);
         let resizing = self
             .floating_resize
             .as_ref()
@@ -27,7 +28,7 @@ impl ShellState {
         let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
             return false;
         };
-        let Some(serial) = view.sync_configure(target, active, tiled, resizing) else {
+        let Some(serial) = view.sync_configure(target, active, tiled, fullscreen, resizing) else {
             return false;
         };
         trace!(
@@ -37,6 +38,7 @@ impl ShellState {
             ?target,
             active,
             tiled,
+            fullscreen,
             resizing,
             "configured XDG toplevel"
         );

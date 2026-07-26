@@ -23,6 +23,9 @@ pub(crate) enum ResizeDirection {
 
 impl DesktopState {
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
+        if self.focused().is_some_and(|id| self.is_fullscreen(id)) {
+            return false;
+        }
         let focus_order = self.focus_order();
         let Some(next) = cycle_target(&focus_order, self.focused(), direction) else {
             return false;
@@ -43,6 +46,9 @@ impl DesktopState {
                 .is_some_and(|id| self.focus(id))
                 || self.focus_across_output(direction, geometry);
         };
+        if self.is_fullscreen(current) {
+            return self.focus_across_output(direction, geometry);
+        }
         let Some(next) = self.directional_neighbor(current, direction, geometry) else {
             return self.focus_across_output(direction, geometry);
         };
@@ -57,6 +63,9 @@ impl DesktopState {
         let Some(current) = self.focused() else {
             return false;
         };
+        if self.is_fullscreen(current) {
+            return false;
+        }
         let Some(neighbor) = self.directional_neighbor(current, direction, geometry) else {
             return false;
         };
@@ -86,6 +95,9 @@ impl DesktopState {
     }
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+        if self.focused().is_some_and(|id| self.is_fullscreen(id)) {
+            return false;
+        }
         let tiled = self.tiled_order();
         if tiled.len() < 2 {
             return false;

@@ -1,4 +1,5 @@
 use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::State;
 
@@ -49,6 +50,47 @@ impl State {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+    }
+
+    pub(crate) fn toggle_focused_fullscreen(&mut self) {
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.toggle_focused_fullscreen();
+        if !changed {
+            return;
+        }
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(super) fn set_toplevel_fullscreen(
+        &mut self,
+        surface: &WlSurface,
+        requested_output: Option<&str>,
+        fullscreen: bool,
+        force_configure: bool,
+    ) {
+        self.cancel_window_grab_for_surface(surface);
+        let (changed, focus) = self.shell.set_toplevel_fullscreen(
+            surface,
+            requested_output,
+            fullscreen,
+            force_configure,
+        );
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if !changed {
+            return;
+        }
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {

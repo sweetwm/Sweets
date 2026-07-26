@@ -192,6 +192,9 @@ impl RuntimeState {
                 input::Action::ToggleFloating => {
                     self.compositor.toggle_focused_floating();
                 }
+                input::Action::ToggleFullscreen => {
+                    self.compositor.toggle_focused_fullscreen();
+                }
             }
         }
     }

@@ -18,6 +18,17 @@ pub(super) struct RegisteredOutput {
 }
 
 impl State {
+    pub(super) fn output_name_from_resource(
+        &self,
+        resource: &smithay::reexports::wayland_server::protocol::wl_output::WlOutput,
+    ) -> Option<String> {
+        let output = Output::from_resource(resource)?;
+        self.outputs
+            .iter()
+            .find(|registered| registered.output == output)
+            .map(|registered| registered.output.name())
+    }
+
     pub(crate) fn register_output(
         &mut self,
         display: &DisplayHandle,
@@ -144,7 +155,6 @@ impl State {
 
     pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
         for surface in self
-            .shell
             .scene_surfaces()
             .into_iter()
             .filter(|surface| surface.output_name == output.name())

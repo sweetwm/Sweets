@@ -152,7 +152,7 @@ impl State {
             shm: ShmState::new::<Self>(display, []),
             xdg_shell: XdgShellState::new_with_capabilities::<Self>(
                 display,
-                std::iter::empty::<WmCapabilities>(),
+                [WmCapabilities::Fullscreen],
             ),
             layer_shell: WlrLayerShellState::new_with_filter::<Self, _>(
                 display,
@@ -388,6 +388,7 @@ impl CompositorHandler for State {
         self.repair_keyboard_focus();
         if membership_changed {
             self.sync_surface_output_membership();
+            self.sync_foreign_toplevel_protocol();
         }
         if repair_pointer {
             self.repair_pointer();
@@ -416,6 +417,7 @@ impl CompositorHandler for State {
                 output.output.leave(surface);
             }
             self.repair_keyboard_focus();
+            self.sync_foreign_toplevel_protocol();
         }
         self.repair_pointer();
         self.redraw_requested |= was_visible;

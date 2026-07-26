@@ -134,6 +134,9 @@ impl DesktopState {
         geometry: &[(ViewId, LayoutRect)],
     ) -> Option<ViewId> {
         let workspace = self.workspace(workspace_id)?;
+        if let Some(fullscreen) = self.fullscreen_for_workspace(workspace_id) {
+            return Some(fullscreen);
+        }
         let candidates = workspace
             .tiled_order
             .iter()

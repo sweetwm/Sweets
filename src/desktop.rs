@@ -1,6 +1,7 @@
 use crate::layout::{self, LayoutRect, MasterRatio};
 
 mod floating;
+mod fullscreen;
 mod lifecycle;
 mod navigation;
 mod output;
@@ -91,11 +92,18 @@ enum ViewMode {
     Floating,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ViewPresentation {
+    Normal,
+    Fullscreen,
+}
+
 struct ViewRecord {
     id: ViewId,
     workspace: WorkspaceId,
     lifecycle: ViewLifecycle,
     mode: ViewMode,
+    presentation: ViewPresentation,
     target: Option<LayoutRect>,
     floating_geometry: Option<LayoutRect>,
 }
@@ -205,6 +213,12 @@ impl DesktopState {
             return false;
         };
         let workspace = view.workspace;
+        if self
+            .fullscreen_for_workspace(workspace)
+            .is_some_and(|fullscreen| fullscreen != id)
+        {
+            return false;
+        }
         let Some(output) = self.output_id_for_workspace(workspace) else {
             return false;
         };
@@ -222,6 +236,9 @@ impl DesktopState {
 
     pub(crate) fn initial_target(&self, id: ViewId) -> Option<LayoutRect> {
         let view = self.view(id)?;
+        if view.presentation == ViewPresentation::Fullscreen {
+            return self.full_bounds_for_workspace(view.workspace);
+        }
         let bounds = self.bounds_for_workspace(view.workspace)?;
         if view.mode == ViewMode::Floating {
             return view
@@ -259,6 +276,9 @@ impl DesktopState {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
                 && self.output_id_for_workspace(view.workspace).is_some()
+                && self
+                    .fullscreen_for_workspace(view.workspace)
+                    .is_none_or(|fullscreen| fullscreen == id)
         })
     }
 
@@ -319,8 +339,12 @@ impl DesktopState {
     }
 
     pub(crate) fn bounds_for_view(&self, id: ViewId) -> Option<LayoutRect> {
-        self.view(id)
-            .and_then(|view| self.bounds_for_workspace(view.workspace))
+        let view = self.view(id)?;
+        if view.presentation == ViewPresentation::Fullscreen {
+            self.full_bounds_for_workspace(view.workspace)
+        } else {
+            self.bounds_for_workspace(view.workspace)
+        }
     }
 
     pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
@@ -329,6 +353,10 @@ impl DesktopState {
             let Some(workspace) = output.workspace.and_then(|id| self.workspace(id)) else {
                 continue;
             };
+            if let Some(fullscreen) = self.fullscreen_for_workspace(workspace.id) {
+                ordered.push(fullscreen);
+                continue;
+            }
             ordered.extend(
                 workspace
                     .floating_stack
@@ -384,6 +412,13 @@ impl DesktopState {
                 self.workspace(id)
                     .and_then(|workspace| workspace.last_bounds)
             })
+    }
+
+    fn full_bounds_for_workspace(&self, id: WorkspaceId) -> Option<LayoutRect> {
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(id))
+            .map(|output| output.bounds)
     }
 
     fn output_id_for_workspace(&self, id: WorkspaceId) -> Option<OutputId> {

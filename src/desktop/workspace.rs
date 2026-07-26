@@ -65,6 +65,15 @@ impl DesktopState {
         let Some(view_id) = self.focused() else {
             return false;
         };
+        self.move_view_between_workspaces(view_id, target, follow_output)
+    }
+
+    pub(super) fn move_view_between_workspaces(
+        &mut self,
+        view_id: super::ViewId,
+        target: WorkspaceId,
+        follow_output: Option<OutputId>,
+    ) -> bool {
         let Some(source) = self.workspace_for_view(view_id) else {
             return false;
         };
@@ -75,6 +84,7 @@ impl DesktopState {
             return false;
         };
         let mode = self.views[index].mode;
+        self.views[index].presentation = super::ViewPresentation::Normal;
         let source_bounds = self.bounds_for_workspace(source);
         let target_bounds = self.bounds_for_workspace(target);
         let target_output = follow_output.or_else(|| self.output_id_for_workspace(target));

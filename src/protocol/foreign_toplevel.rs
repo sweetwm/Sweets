@@ -113,8 +113,14 @@ impl ForeignToplevelManagerState {
         let title_changed = data.snapshot.title != snapshot.title;
         let app_id_changed = data.snapshot.app_id != snapshot.app_id;
         let active_changed = data.snapshot.active != snapshot.active;
+        let fullscreen_changed = data.snapshot.fullscreen != snapshot.fullscreen;
         let output_changed = data.snapshot.output_name != snapshot.output_name;
-        if !title_changed && !app_id_changed && !active_changed && !output_changed {
+        if !title_changed
+            && !app_id_changed
+            && !active_changed
+            && !fullscreen_changed
+            && !output_changed
+        {
             return;
         }
 
@@ -126,8 +132,11 @@ impl ForeignToplevelManagerState {
             if app_id_changed && let Some(app_id) = &data.snapshot.app_id {
                 instance.handle.app_id(app_id.clone());
             }
-            if active_changed {
-                instance.handle.state(toplevel_state(data.snapshot.active));
+            if active_changed || fullscreen_changed {
+                instance.handle.state(toplevel_state(
+                    data.snapshot.active,
+                    data.snapshot.fullscreen,
+                ));
             }
             if output_changed {
                 for output in instance.outputs.drain(..) {
@@ -170,7 +179,10 @@ impl ToplevelData {
         if let Some(app_id) = &self.snapshot.app_id {
             handle.app_id(app_id.clone());
         }
-        handle.state(toplevel_state(self.snapshot.active));
+        handle.state(toplevel_state(
+            self.snapshot.active,
+            self.snapshot.fullscreen,
+        ));
 
         let mut entered = Vec::new();
         if let Some(output) = output_for_snapshot(outputs, &self.snapshot) {
@@ -195,12 +207,15 @@ fn output_for_snapshot<'a>(
     outputs.iter().find(|output| output.name() == name)
 }
 
-fn toplevel_state(active: bool) -> Vec<u8> {
-    active
-        .then_some(zwlr_foreign_toplevel_handle_v1::State::Activated as u32)
-        .into_iter()
-        .flat_map(u32::to_ne_bytes)
-        .collect()
+fn toplevel_state(active: bool, fullscreen: bool) -> Vec<u8> {
+    [
+        active.then_some(zwlr_foreign_toplevel_handle_v1::State::Activated as u32),
+        fullscreen.then_some(zwlr_foreign_toplevel_handle_v1::State::Fullscreen as u32),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(u32::to_ne_bytes)
+    .collect()
 }
 
 impl State {

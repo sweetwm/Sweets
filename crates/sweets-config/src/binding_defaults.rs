@@ -28,6 +28,12 @@ pub(crate) fn default_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
         key::KEY_space,
         BindingAction::ToggleFloating,
     );
+    push(
+        &mut bindings,
+        base,
+        key::KEY_f,
+        BindingAction::ToggleFullscreen,
+    );
 
     for number in 1..=10 {
         let keysym = if number == 10 {

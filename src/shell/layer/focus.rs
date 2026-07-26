@@ -7,7 +7,11 @@ use smithay::{
 use super::LayerScene;
 
 impl LayerScene {
-    pub(crate) fn keyboard_focus(&self, selected_output: Option<&str>) -> Option<WlSurface> {
+    pub(crate) fn keyboard_focus(
+        &self,
+        selected_output: Option<&str>,
+        fullscreen: bool,
+    ) -> Option<WlSurface> {
         self.records
             .iter()
             .filter(|record| {
@@ -16,6 +20,9 @@ impl LayerScene {
                         == selected_output
             })
             .filter_map(|record| {
+                if fullscreen && record.layer != Layer::Overlay {
+                    return None;
+                }
                 focus_rank(
                     record.layer,
                     record.keyboard_interactivity,
