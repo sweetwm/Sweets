@@ -1,4 +1,8 @@
-use crate::{KeyBinding, ModKey, binding_defaults::default_bindings};
+use std::sync::Arc;
+
+use crate::{
+    DirectCommand, EnvironmentVariable, KeyBinding, ModKey, binding_defaults::default_bindings,
+};
 
 /// Fully validated configuration owned independently of the Lua VM
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -7,6 +11,8 @@ pub struct Config {
     layout: LayoutConfig,
     keyboard: KeyboardConfig,
     bindings: Vec<KeyBinding>,
+    environment: Arc<[EnvironmentVariable]>,
+    startup_commands: Arc<[DirectCommand]>,
 }
 
 impl Config {
@@ -30,6 +36,16 @@ impl Config {
         &self.bindings
     }
 
+    /// Validated environment assignments for future Sweets-launched processes
+    pub fn environment(&self) -> &[EnvironmentVariable] {
+        &self.environment
+    }
+
+    /// Direct commands launched once when this configuration starts Sweets
+    pub fn startup_commands(&self) -> &[DirectCommand] {
+        &self.startup_commands
+    }
+
     pub(crate) fn general_mut(&mut self) -> &mut GeneralConfig {
         &mut self.general
     }
@@ -45,6 +61,15 @@ impl Config {
     pub(crate) fn set_bindings(&mut self, bindings: Vec<KeyBinding>) {
         self.bindings = bindings;
     }
+
+    pub(crate) fn set_session(
+        &mut self,
+        environment: Arc<[EnvironmentVariable]>,
+        startup_commands: Arc<[DirectCommand]>,
+    ) {
+        self.environment = environment;
+        self.startup_commands = startup_commands;
+    }
 }
 
 impl Default for Config {
@@ -56,6 +81,8 @@ impl Default for Config {
             layout: LayoutConfig::default(),
             keyboard: KeyboardConfig::default(),
             bindings,
+            environment: Arc::from([]),
+            startup_commands: Arc::from([]),
         }
     }
 }

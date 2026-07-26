@@ -28,6 +28,14 @@ sweets.bind("MOD+Return", "spawn", { "foot" })
 sweets.bind("MOD+Shift+Q", "quit")
 sweets.bind("MOD+Shift+R", "reload")
 
+-- Environment applies to future binding spawns and startup commands.
+-- sweets.env("MOZ_ENABLE_WAYLAND", "1")
+-- sweets.env("XCURSOR_SIZE", "24")
+
+-- Startup commands run once after Sweets is ready. Use direct argv only.
+-- sweets.exec_once({ "mako" })
+-- sweets.exec_once({ "waybar" })
+
 -- Examples:
 -- sweets.bind("MOD+B", "spawn", { "firefox" })
 -- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })

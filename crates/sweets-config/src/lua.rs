@@ -4,6 +4,7 @@ use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
     Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, limits,
+    session::SessionBuilder, session_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -16,11 +17,16 @@ pub(crate) struct Candidate {
     layout_seen: bool,
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
+    session_builder: SessionBuilder,
 }
 
 impl Candidate {
     pub(crate) fn binding_builder_mut(&mut self) -> &mut BindingBuilder {
         &mut self.binding_builder
+    }
+
+    pub(crate) fn session_builder_mut(&mut self) -> &mut SessionBuilder {
+        &mut self.session_builder
     }
 }
 
@@ -48,6 +54,9 @@ pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError
             .finish(candidate.config.general().mod_key())
             .map_err(|error| invalid(path, error))?;
         candidate.config.set_bindings(bindings);
+        let session = std::mem::take(&mut candidate.session_builder);
+        let (environment, startup_commands) = session.finish();
+        candidate.config.set_session(environment, startup_commands);
         candidate.config.clone()
     };
     drop(lua);
@@ -107,7 +116,8 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
         })?,
     )?;
 
-    binding_lua::install(lua, &sweets, candidate)?;
+    binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    session_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
 }
 

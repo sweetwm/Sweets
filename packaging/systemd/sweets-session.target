@@ -1,0 +1,8 @@
+[Unit]
+Description=Sweets compositor session
+BindsTo=graphical-session.target
+Before=graphical-session.target
+Wants=graphical-session-pre.target
+After=graphical-session-pre.target
+Wants=xdg-desktop-autostart.target
+After=xdg-desktop-autostart.target

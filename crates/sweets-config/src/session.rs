@@ -1,0 +1,101 @@
+use std::sync::Arc;
+
+const ENVIRONMENT_LIMIT: usize = 128;
+const STARTUP_COMMAND_LIMIT: usize = 64;
+
+/// One validated environment assignment for Sweets-launched processes
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EnvironmentVariable {
+    name: String,
+    value: String,
+}
+
+impl EnvironmentVariable {
+    pub(crate) fn new(name: String, value: String) -> Self {
+        Self { name, value }
+    }
+
+    /// Environment variable name
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Environment variable value
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct SessionBuilder {
+    environment: Vec<EnvironmentVariable>,
+    startup_commands: Vec<crate::DirectCommand>,
+}
+
+impl SessionBuilder {
+    pub(crate) fn push_environment(&mut self, name: String, value: String) -> Result<(), String> {
+        if self.environment.len() == ENVIRONMENT_LIMIT {
+            return Err(format!(
+                "environment entry count exceeds {ENVIRONMENT_LIMIT}"
+            ));
+        }
+        validate_environment_name(&name)?;
+        if self.environment.iter().any(|entry| entry.name() == name) {
+            return Err(format!("duplicate environment variable `{name}`"));
+        }
+        self.environment.push(EnvironmentVariable::new(name, value));
+        Ok(())
+    }
+
+    pub(crate) fn push_startup(&mut self, command: crate::DirectCommand) -> Result<(), String> {
+        if self.startup_commands.len() == STARTUP_COMMAND_LIMIT {
+            return Err(format!(
+                "startup command count exceeds {STARTUP_COMMAND_LIMIT}"
+            ));
+        }
+        self.startup_commands.push(command);
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) -> (Arc<[EnvironmentVariable]>, Arc<[crate::DirectCommand]>) {
+        (self.environment.into(), self.startup_commands.into())
+    }
+}
+
+fn validate_environment_name(name: &str) -> Result<(), String> {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return Err("environment variable name must not be empty".to_owned());
+    };
+    if !first.is_ascii_alphabetic() && first != b'_' {
+        return Err(format!(
+            "environment variable `{name}` must start with ASCII letter or underscore"
+        ));
+    }
+    if bytes.any(|byte| !byte.is_ascii_alphanumeric() && byte != b'_') {
+        return Err(format!(
+            "environment variable `{name}` must contain only ASCII letters, digits, or underscore"
+        ));
+    }
+    if is_reserved_environment_name(name) {
+        return Err(format!(
+            "environment variable `{name}` is owned by the Sweets session"
+        ));
+    }
+    Ok(())
+}
+
+fn is_reserved_environment_name(name: &str) -> bool {
+    matches!(
+        name,
+        "WAYLAND_DISPLAY"
+            | "WAYLAND_SOCKET"
+            | "DISPLAY"
+            | "SWEETS_BACKEND"
+            | "SWEETS_SESSION"
+            | "XDG_CURRENT_DESKTOP"
+            | "XDG_SESSION_DESKTOP"
+            | "DESKTOP_SESSION"
+            | "XDG_SESSION_TYPE"
+    )
+}

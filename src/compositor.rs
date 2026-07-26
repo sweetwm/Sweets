@@ -13,7 +13,7 @@ use crate::{
     config::{ActiveConfig, ReloadWorker},
     input,
     protocol::State,
-    session::ProcessLauncher,
+    session::{ProcessLauncher, SessionManager},
 };
 
 pub fn run(config: &sweets_config::Config) -> Result<(), RuntimeError> {
@@ -35,19 +35,25 @@ impl Runtime {
             backend = self.state.backend.name(),
             "Wayland socket ready"
         );
+        self.state.session.start(&mut self.state.processes);
         info!("starting Wayland event loop");
 
-        while !self.state.shutdown_requested && self.state.fatal_error.is_none() {
-            self.event_loop
-                .dispatch(None, &mut self.state)
-                .context("dispatching the event loop")?;
-            self.state.process_pending_actions();
-            self.state.process_pending_config_result();
-            self.state.dispatch_and_flush()?;
-        }
+        let event_loop_result = (|| {
+            while !self.state.shutdown_requested && self.state.fatal_error.is_none() {
+                self.event_loop
+                    .dispatch(None, &mut self.state)
+                    .context("dispatching the event loop")?;
+                self.state.process_pending_actions();
+                self.state.process_pending_config_result();
+                self.state.dispatch_and_flush()?;
+            }
+            Ok(())
+        })();
 
-        self.state.processes.reap_finished();
+        self.state.session.stop(&mut self.state.processes);
+        let _ = self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
+        event_loop_result?;
         match self.state.fatal_error.take() {
             Some(error) => Err(error),
             None => Ok(()),
@@ -61,6 +67,7 @@ struct RuntimeState {
     compositor: State,
     display: Display<State>,
     processes: ProcessLauncher,
+    session: SessionManager,
     active_config: ActiveConfig,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
@@ -72,7 +79,9 @@ struct RuntimeState {
 impl RuntimeState {
     fn handle_signal(&mut self, signal: Signal) {
         if signal == Signal::SIGCHLD {
-            self.processes.reap_finished();
+            for exit in self.processes.reap_finished() {
+                self.session.handle_exit(exit, &mut self.processes);
+            }
             return;
         }
 
