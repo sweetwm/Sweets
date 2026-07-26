@@ -77,6 +77,31 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn sync_outputs_with_workspace_rules(
+        &mut self,
+        display: &DisplayHandle,
+        active: Vec<(Output, Size<i32, Logical>)>,
+        rules: &[sweets_config::WorkspaceRule],
+    ) {
+        self.shell.set_workspace_rules(rules);
+        self.sync_outputs(display, active);
+    }
+
+    pub(crate) fn replace_workspace_rules(
+        &mut self,
+        rules: &[sweets_config::WorkspaceRule],
+    ) -> bool {
+        if !self.shell.replace_workspace_rules(rules) {
+            return false;
+        }
+        self.cancel_active_grabs();
+        self.sync_surface_output_membership();
+        self.repair_keyboard_focus();
+        self.repair_pointer();
+        self.redraw_requested = true;
+        true
+    }
+
     pub(crate) fn resize_output(&mut self, size: Size<i32, Logical>) {
         self.cancel_active_grabs();
         if let Some(output) = self.outputs.first_mut() {

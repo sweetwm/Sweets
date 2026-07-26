@@ -12,6 +12,7 @@ use tracing::{debug, info, warn};
 use crate::{
     backend::{Backend, BackendMode, NativeBackend, NestedBackend},
     config::{ActiveConfig, ReloadWorker},
+    desktop::resolve_output_placements,
     protocol::State,
     session::{ProcessLauncher, SessionManager},
 };
@@ -32,9 +33,13 @@ impl Runtime {
 
         let backend = match mode {
             BackendMode::Nested => {
-                let (backend, events) =
+                let (mut backend, events) =
                     NestedBackend::new(&display.handle(), config.general().background().as_f32())
                         .context("creating the nested backend")?;
+                let placements =
+                    resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
+                        .context("resolving configured output positions")?;
+                backend.apply_output_placements(&placements);
                 compositor.register_output(
                     &display.handle(),
                     backend.output().clone(),
@@ -54,6 +59,10 @@ impl Runtime {
                 let (mut backend, sources) =
                     NativeBackend::new(config.general().background().as_f32())
                         .context("creating the native backend foundation")?;
+                let placements =
+                    resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
+                        .context("resolving configured output positions")?;
+                backend.apply_output_placements(&placements);
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 native::install_sources(&mut event_loop, &mut backend, sources)?;
                 Backend::Native(Box::new(backend))

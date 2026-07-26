@@ -102,9 +102,10 @@ impl State {
                 std::iter::empty::<WmCapabilities>(),
             ),
             _xdg_dialog: XdgDialogState::new::<Self>(display),
-            shell: ShellState::new(crate::layout::MasterRatio::new(
-                config.layout().master_percent(),
-            )),
+            shell: ShellState::new(
+                crate::layout::MasterRatio::new(config.layout().master_percent()),
+                config.workspace_rules(),
+            ),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),

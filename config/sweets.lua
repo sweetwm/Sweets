@@ -22,6 +22,17 @@ sweets.keyboard({
     repeat_rate = 25,
 })
 
+-- Monitor names are the connector names reported in the Sweets log. Positions
+-- are logical coordinates. Unlisted monitors are placed deterministically to
+-- the right of all explicitly placed monitors.
+-- sweets.monitor("DP-1", { position = { -2560, 0 } })
+-- sweets.monitor("eDP-1", { position = { 0, 320 } })
+
+-- A pinned workspace returns to this connector after reconnect. If the
+-- connector is absent, the workspace remains usable on a surviving monitor.
+-- sweets.workspace(1, { monitor = "eDP-1" })
+-- sweets.workspace(4, { monitor = "DP-1" })
+
 -- These explicit recovery bindings replace the equivalent built-in defaults.
 -- Commands are direct argv tables: Sweets never sends them through a shell.
 sweets.bind("MOD+Return", "spawn", { "foot" })

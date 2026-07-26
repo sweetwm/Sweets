@@ -1,0 +1,153 @@
+use std::collections::HashSet;
+
+use super::lifecycle::nearest_output;
+use crate::desktop::{DesktopState, OutputId, OutputRecord, WorkspaceId, WorkspacePin};
+
+impl DesktopState {
+    pub(super) fn fill_unassigned_outputs(&self, outputs: &mut [OutputRecord]) {
+        let connected_pins = self.connected_pin_owners(outputs);
+        let mut assigned = outputs
+            .iter()
+            .filter_map(|output| output.workspace)
+            .collect::<HashSet<_>>();
+        for output in outputs
+            .iter_mut()
+            .filter(|output| output.workspace.is_none())
+        {
+            output.workspace = self
+                .workspaces
+                .iter()
+                .find(|workspace| {
+                    workspace.home_output == Some(output.id)
+                        && !assigned.contains(&workspace.id)
+                        && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
+                })
+                .or_else(|| {
+                    self.workspaces.iter().find(|workspace| {
+                        workspace.home_output.is_none()
+                            && !assigned.contains(&workspace.id)
+                            && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
+                    })
+                })
+                .or_else(|| {
+                    self.workspaces.iter().find(|workspace| {
+                        !assigned.contains(&workspace.id)
+                            && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
+                    })
+                })
+                .map(|workspace| workspace.id);
+            if let Some(workspace) = output.workspace {
+                assigned.insert(workspace);
+            }
+        }
+    }
+
+    pub(super) fn reconcile_workspace_pins(
+        &mut self,
+        outputs: &mut [OutputRecord],
+        selected_workspace: Option<WorkspaceId>,
+    ) {
+        let connected = self.connected_pin_owners(outputs);
+        for (workspace, output) in &connected {
+            if let Some(record) = self.workspace_mut(*workspace) {
+                record.home_output = Some(*output);
+            }
+        }
+
+        for pin in self.workspace_pins.clone() {
+            if connected
+                .iter()
+                .any(|(workspace, _)| *workspace == pin.workspace)
+            {
+                continue;
+            }
+            let active_home = self
+                .workspace(pin.workspace)
+                .and_then(|workspace| workspace.home_output)
+                .filter(|home| outputs.iter().any(|output| output.id == *home));
+            let visible = outputs
+                .iter()
+                .find(|output| output.workspace == Some(pin.workspace))
+                .map(|output| output.id);
+            let fallback = active_home.or(visible).or_else(|| {
+                let bounds = self
+                    .workspace(pin.workspace)
+                    .and_then(|workspace| workspace.last_bounds);
+                nearest_output(outputs, bounds).map(|index| outputs[index].id)
+            });
+            if let Some(record) = self.workspace_mut(pin.workspace) {
+                record.home_output = fallback;
+            }
+        }
+
+        let mut winners = Vec::new();
+        for output in outputs.iter() {
+            let mut candidates = connected
+                .iter()
+                .filter(|(_, owner)| *owner == output.id)
+                .map(|(workspace, _)| *workspace)
+                .collect::<Vec<_>>();
+            candidates.sort_by_key(|workspace| workspace.number());
+            let winner = selected_workspace
+                .filter(|selected| candidates.contains(selected))
+                .or_else(|| {
+                    output
+                        .workspace
+                        .filter(|current| candidates.contains(current))
+                })
+                .or_else(|| candidates.first().copied());
+            if let Some(winner) = winner {
+                winners.push((output.id, winner));
+            }
+        }
+        for (_, workspace) in &winners {
+            for output in outputs.iter_mut() {
+                if output.workspace == Some(*workspace) {
+                    output.workspace = None;
+                }
+            }
+        }
+        for (owner, workspace) in winners {
+            if let Some(output) = outputs.iter_mut().find(|output| output.id == owner) {
+                output.workspace = Some(workspace);
+            }
+        }
+    }
+
+    fn connected_pin_owners(&self, outputs: &[OutputRecord]) -> Vec<(WorkspaceId, OutputId)> {
+        self.workspace_pins
+            .iter()
+            .filter_map(|pin| {
+                outputs
+                    .iter()
+                    .find(|output| output.name == pin.monitor)
+                    .map(|output| (pin.workspace, output.id))
+            })
+            .collect()
+    }
+}
+
+pub(super) fn workspace_pins(rules: &[sweets_config::WorkspaceRule]) -> Vec<WorkspacePin> {
+    let mut pins = rules
+        .iter()
+        .filter_map(|rule| {
+            WorkspaceId::from_number(rule.number()).map(|workspace| WorkspacePin {
+                workspace,
+                monitor: rule.monitor().to_owned(),
+            })
+        })
+        .collect::<Vec<_>>();
+    pins.sort_by_key(|pin| pin.workspace.number());
+    pins
+}
+
+fn workspace_allowed_on_output(
+    workspace: WorkspaceId,
+    output: OutputId,
+    connected_pins: &[(WorkspaceId, OutputId)],
+) -> bool {
+    connected_pins
+        .iter()
+        .find(|(candidate, _)| *candidate == workspace)
+        .is_none_or(|(_, owner)| *owner == output)
+}

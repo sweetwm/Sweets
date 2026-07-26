@@ -35,14 +35,19 @@ struct FloatingResize {
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self::new(crate::layout::MasterRatio::default())
+        Self::new(crate::layout::MasterRatio::default(), &[])
     }
 }
 
 impl ShellState {
-    pub(crate) fn new(master_ratio: crate::layout::MasterRatio) -> Self {
+    pub(crate) fn new(
+        master_ratio: crate::layout::MasterRatio,
+        workspace_rules: &[sweets_config::WorkspaceRule],
+    ) -> Self {
+        let mut desktop = DesktopState::new(master_ratio);
+        desktop.set_workspace_rules(workspace_rules);
         Self {
-            desktop: DesktopState::new(master_ratio),
+            desktop,
             views: Vec::new(),
             popups: Vec::new(),
             delivered_focus: None,
@@ -76,6 +81,22 @@ impl ShellState {
         self.desktop.sync_outputs(outputs);
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
+    }
+
+    pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {
+        self.desktop.set_workspace_rules(rules);
+    }
+
+    pub(crate) fn replace_workspace_rules(
+        &mut self,
+        rules: &[sweets_config::WorkspaceRule],
+    ) -> bool {
+        if !self.desktop.replace_workspace_rules(rules) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
