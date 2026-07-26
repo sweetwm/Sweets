@@ -8,6 +8,9 @@ mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
 pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
+pub(crate) use output::{
+    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+};
 
 const WORKSPACE_COUNT: u8 = 10;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId(1);
@@ -132,11 +135,18 @@ struct OutputMemory {
     workspace: Option<WorkspaceId>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct WorkspacePin {
+    workspace: WorkspaceId,
+    monitor: String,
+}
+
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
+    workspace_pins: Vec<WorkspacePin>,
     selected_output: Option<OutputId>,
     next_view_id: u64,
     next_output_id: u64,
@@ -157,10 +167,25 @@ impl DesktopState {
                 .collect(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
+            workspace_pins: Vec::new(),
             selected_output: None,
             next_view_id: 1,
             next_output_id: 1,
         }
+    }
+
+    pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {
+        self.workspace_pins = rules
+            .iter()
+            .filter_map(|rule| {
+                WorkspaceId::from_number(rule.number()).map(|workspace| WorkspacePin {
+                    workspace,
+                    monitor: rule.monitor().to_owned(),
+                })
+            })
+            .collect();
+        self.workspace_pins
+            .sort_by_key(|pin| pin.workspace.number());
     }
 
     pub(crate) fn focus(&mut self, id: ViewId) -> bool {

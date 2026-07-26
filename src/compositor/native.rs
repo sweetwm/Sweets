@@ -202,9 +202,25 @@ impl RuntimeState {
     }
 
     fn sync_native_outputs(&mut self) {
-        let Some(outputs) = self.backend.native_mut().map(|backend| backend.outputs()) else {
+        if self.backend.native_mut().is_none() {
             return;
-        };
+        }
+        let config = self.active_config.current().clone();
+        match self
+            .backend
+            .resolve_output_placements(config.monitor_rules())
+        {
+            Ok(placements) => {
+                self.backend.apply_output_placements(&placements);
+            }
+            Err(error) => {
+                warn!(
+                    %error,
+                    "active monitor rules are invalid for the connected outputs; using deterministic automatic placement"
+                );
+            }
+        }
+        let outputs = self.backend.outputs();
         self.compositor
             .sync_outputs(&self.display.handle(), outputs);
     }

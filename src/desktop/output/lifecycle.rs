@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::center;
 use crate::{
     desktop::{
@@ -29,20 +27,30 @@ impl DesktopState {
             self.selected_output =
                 self.migrate_selected_workspace(&mut outputs, selected_workspace, selected_bounds);
         }
+        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
+        self.restore_selected_workspace(&outputs, selected_workspace);
 
-        for output in &outputs {
-            if let Some(workspace) = output.workspace {
-                let set_home = self
-                    .workspace(workspace)
-                    .is_some_and(|workspace| workspace.home_output.is_none());
-                self.relocate_workspace(workspace, output.bounds, set_home.then_some(output.id));
-            }
+        self.finish_output_transition(outputs);
+    }
+
+    pub(crate) fn replace_workspace_rules(
+        &mut self,
+        rules: &[sweets_config::WorkspaceRule],
+    ) -> bool {
+        let next = super::workspace_pin::workspace_pins(rules);
+        if self.workspace_pins == next {
+            return false;
         }
-        self.outputs = outputs;
-        self.remember_output_assignments_from_active();
-        self.retile_all();
-        self.repair_focus();
+        let before = self.output_policy_snapshot();
+        let selected_workspace = self.selected_workspace_id();
+        self.workspace_pins = next;
+        let mut outputs = std::mem::take(&mut self.outputs);
+        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        self.fill_unassigned_outputs(&mut outputs);
+        self.restore_selected_workspace(&outputs, selected_workspace);
+        self.finish_output_transition(outputs);
+        before != self.output_policy_snapshot()
     }
 
     pub(in crate::desktop) fn relocate_workspace(
@@ -156,36 +164,49 @@ impl DesktopState {
         Some(outputs[target].id)
     }
 
-    fn fill_unassigned_outputs(&self, outputs: &mut [OutputRecord]) {
-        let mut assigned = outputs
-            .iter()
-            .filter_map(|output| output.workspace)
-            .collect::<HashSet<_>>();
-        for output in outputs
-            .iter_mut()
-            .filter(|output| output.workspace.is_none())
-        {
-            output.workspace = self
-                .workspaces
+    fn restore_selected_workspace(
+        &mut self,
+        outputs: &[OutputRecord],
+        selected_workspace: Option<WorkspaceId>,
+    ) {
+        if let Some(output) = selected_workspace.and_then(|workspace| {
+            outputs
                 .iter()
-                .find(|workspace| {
-                    workspace.home_output == Some(output.id) && !assigned.contains(&workspace.id)
-                })
-                .or_else(|| {
-                    self.workspaces.iter().find(|workspace| {
-                        workspace.home_output.is_none() && !assigned.contains(&workspace.id)
-                    })
-                })
-                .or_else(|| {
-                    self.workspaces
-                        .iter()
-                        .find(|workspace| !assigned.contains(&workspace.id))
-                })
-                .map(|workspace| workspace.id);
+                .find(|output| output.workspace == Some(workspace))
+                .map(|output| output.id)
+        }) {
+            self.selected_output = Some(output);
+        } else if self
+            .selected_output
+            .is_some_and(|selected| !outputs.iter().any(|output| output.id == selected))
+        {
+            self.selected_output = outputs.first().map(|output| output.id);
+        }
+    }
+
+    fn finish_output_transition(&mut self, outputs: Vec<OutputRecord>) {
+        for output in &outputs {
             if let Some(workspace) = output.workspace {
-                assigned.insert(workspace);
+                let set_home = self
+                    .workspace(workspace)
+                    .is_some_and(|workspace| workspace.home_output.is_none());
+                self.relocate_workspace(workspace, output.bounds, set_home.then_some(output.id));
             }
         }
+        self.outputs = outputs;
+        self.remember_output_assignments_from_active();
+        self.retile_all();
+        self.repair_focus();
+    }
+
+    fn output_policy_snapshot(&self) -> (Option<OutputId>, Vec<(OutputId, Option<WorkspaceId>)>) {
+        (
+            self.selected_output,
+            self.outputs
+                .iter()
+                .map(|output| (output.id, output.workspace))
+                .collect(),
+        )
     }
 
     fn remember_output_assignments(&mut self, outputs: &[OutputRecord]) {
@@ -256,7 +277,10 @@ impl DesktopState {
     }
 }
 
-fn nearest_output(outputs: &[OutputRecord], old_bounds: Option<LayoutRect>) -> Option<usize> {
+pub(super) fn nearest_output(
+    outputs: &[OutputRecord],
+    old_bounds: Option<LayoutRect>,
+) -> Option<usize> {
     let old_center = old_bounds.map(center);
     outputs
         .iter()

@@ -4,7 +4,7 @@ use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
     Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, limits,
-    session::SessionBuilder, session_lua,
+    output::OutputBuilder, output_lua, session::SessionBuilder, session_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -18,6 +18,7 @@ pub(crate) struct Candidate {
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
     session_builder: SessionBuilder,
+    output_builder: OutputBuilder,
 }
 
 impl Candidate {
@@ -27,6 +28,10 @@ impl Candidate {
 
     pub(crate) fn session_builder_mut(&mut self) -> &mut SessionBuilder {
         &mut self.session_builder
+    }
+
+    pub(crate) fn output_builder_mut(&mut self) -> &mut OutputBuilder {
+        &mut self.output_builder
     }
 }
 
@@ -57,6 +62,11 @@ pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError
         let session = std::mem::take(&mut candidate.session_builder);
         let (environment, startup_commands) = session.finish();
         candidate.config.set_session(environment, startup_commands);
+        let output = std::mem::take(&mut candidate.output_builder);
+        let (monitor_rules, workspace_rules) = output.finish();
+        candidate
+            .config
+            .set_output_rules(monitor_rules, workspace_rules);
         candidate.config.clone()
     };
     drop(lua);
@@ -117,7 +127,8 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
     )?;
 
     binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
-    session_lua::install(lua, &sweets, candidate)?;
+    session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    output_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
 }
 

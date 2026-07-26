@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    DirectCommand, EnvironmentVariable, KeyBinding, ModKey, binding_defaults::default_bindings,
+    DirectCommand, EnvironmentVariable, KeyBinding, ModKey, MonitorRule, WorkspaceRule,
+    binding_defaults::default_bindings,
 };
 
 /// Fully validated configuration owned independently of the Lua VM
@@ -13,6 +14,8 @@ pub struct Config {
     bindings: Vec<KeyBinding>,
     environment: Arc<[EnvironmentVariable]>,
     startup_commands: Arc<[DirectCommand]>,
+    monitor_rules: Arc<[MonitorRule]>,
+    workspace_rules: Arc<[WorkspaceRule]>,
 }
 
 impl Config {
@@ -46,6 +49,16 @@ impl Config {
         &self.startup_commands
     }
 
+    /// Configured logical positions matched by user-visible connector name
+    pub fn monitor_rules(&self) -> &[MonitorRule] {
+        &self.monitor_rules
+    }
+
+    /// Configured monitor homes for numbered workspaces
+    pub fn workspace_rules(&self) -> &[WorkspaceRule] {
+        &self.workspace_rules
+    }
+
     pub(crate) fn general_mut(&mut self) -> &mut GeneralConfig {
         &mut self.general
     }
@@ -70,6 +83,15 @@ impl Config {
         self.environment = environment;
         self.startup_commands = startup_commands;
     }
+
+    pub(crate) fn set_output_rules(
+        &mut self,
+        monitor_rules: Arc<[MonitorRule]>,
+        workspace_rules: Arc<[WorkspaceRule]>,
+    ) {
+        self.monitor_rules = monitor_rules;
+        self.workspace_rules = workspace_rules;
+    }
 }
 
 impl Default for Config {
@@ -83,6 +105,8 @@ impl Default for Config {
             bindings,
             environment: Arc::from([]),
             startup_commands: Arc::from([]),
+            monitor_rules: Arc::from([]),
+            workspace_rules: Arc::from([]),
         }
     }
 }

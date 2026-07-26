@@ -4,6 +4,12 @@ use super::{DesktopState, Direction, OutputId, ViewId, ViewLifecycle, WorkspaceI
 use crate::layout::LayoutRect;
 
 mod lifecycle;
+mod placement;
+mod workspace_pin;
+
+pub(crate) use placement::{
+    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+};
 
 impl DesktopState {
     pub(crate) fn select_output_at(&mut self, point: (f64, f64)) -> bool {
@@ -184,6 +190,7 @@ fn geometry_for(geometry: &[(ViewId, LayoutRect)], id: ViewId) -> Option<LayoutR
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::path::Path;
 
     use super::*;
 
@@ -193,6 +200,11 @@ mod tests {
 
     fn workspace(number: u8) -> WorkspaceId {
         WorkspaceId::from_number(number).unwrap_or(super::super::DEFAULT_WORKSPACE)
+    }
+
+    fn workspace_rules(source: &[u8]) -> sweets_config::Config {
+        sweets_config::load_source(Path::new("workspace-pin-test.lua"), source)
+            .unwrap_or_else(|error| panic!("test config must load: {error}"))
     }
 
     #[test]
@@ -265,5 +277,36 @@ mod tests {
                 && geometry.location.1 >= 0
                 && geometry.location.1 < 600
         }));
+    }
+
+    #[test]
+    fn workspace_pin_survives_disconnect_and_reclaims_reconnected_monitor() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        let config = workspace_rules(br#"sweets.workspace(1, { monitor = "right" })"#);
+
+        assert!(desktop.replace_workspace_rules(config.workspace_rules()));
+        assert_eq!(desktop.output_name_for_view(view), Some("right"));
+        assert_eq!(desktop.focused(), Some(view));
+
+        desktop.sync_outputs(vec![output("left", 0)]);
+        assert_eq!(desktop.output_name_for_view(view), Some("left"));
+        assert_eq!(desktop.focused(), Some(view));
+
+        desktop.sync_outputs(vec![output("right", 800), output("left", 0)]);
+        assert_eq!(desktop.output_name_for_view(view), Some("right"));
+        assert_eq!(desktop.focused(), Some(view));
+        assert_eq!(
+            desktop
+                .outputs
+                .iter()
+                .filter_map(|output| output.workspace)
+                .collect::<HashSet<_>>()
+                .len(),
+            2
+        );
+        assert!(!desktop.replace_workspace_rules(config.workspace_rules()));
     }
 }

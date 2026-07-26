@@ -29,7 +29,11 @@ use self::{
     output::{FrameCompletion, RenderOutcome},
 };
 pub(crate) use self::{device::NativeDrmSource, error::NativeBackendError};
-use crate::{rendering::CursorSnapshot, shell::SceneSurface};
+use crate::{
+    desktop::{OutputPlacement, OutputPlacementInput},
+    rendering::CursorSnapshot,
+    shell::SceneSurface,
+};
 
 pub(crate) struct NativeSources {
     pub(crate) session: libseat::LibSeatSessionNotifier,
@@ -228,6 +232,36 @@ impl NativeBackend {
             .collect::<Vec<_>>();
         outputs.sort_by_key(|(output, _)| output.name());
         outputs
+    }
+
+    pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
+        self.outputs()
+            .into_iter()
+            .map(|(output, size)| OutputPlacementInput::new(output.name(), (size.w, size.h)))
+            .collect()
+    }
+
+    pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
+        let mut changed = false;
+        for output in self
+            .devices
+            .values_mut()
+            .flat_map(NativeDrmDevice::outputs_mut)
+        {
+            let Some(placement) = placements
+                .iter()
+                .find(|placement| placement.name() == output.name())
+            else {
+                continue;
+            };
+            let location = output.output().current_location();
+            if (location.x, location.y) == placement.location() {
+                continue;
+            }
+            output.set_position(placement.location());
+            changed = true;
+        }
+        changed
     }
 
     pub(crate) fn render(

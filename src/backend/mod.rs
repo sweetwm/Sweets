@@ -2,6 +2,13 @@ mod mode;
 mod native;
 mod nested;
 
+use smithay::{
+    output::Output,
+    utils::{Logical, Size},
+};
+
+use crate::desktop::{OutputPlacement, OutputPlacementError, resolve_output_placements};
+
 pub(crate) use mode::BackendMode;
 pub(crate) use native::{NativeBackend, NativeDrmSource, NativeRenderStatus, NativeSources};
 pub(crate) use nested::NestedBackend;
@@ -43,6 +50,33 @@ impl Backend {
         match self {
             Self::Nested(backend) => backend.set_clear_color(clear_color),
             Self::Native(backend) => backend.set_clear_color(clear_color),
+        }
+    }
+
+    pub(crate) fn resolve_output_placements(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
+        let inputs = match self {
+            Self::Nested(backend) => backend.placement_inputs(),
+            Self::Native(backend) => backend.placement_inputs(),
+        };
+        resolve_output_placements(inputs, rules)
+    }
+
+    pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
+        match self {
+            Self::Nested(backend) => backend.apply_output_placements(placements),
+            Self::Native(backend) => backend.apply_output_placements(placements),
+        }
+    }
+
+    pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
+        match self {
+            Self::Nested(backend) => {
+                vec![(backend.output().clone(), backend.logical_size())]
+            }
+            Self::Native(backend) => backend.outputs(),
         }
     }
 }

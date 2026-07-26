@@ -9,6 +9,8 @@ mod limits;
 mod loader;
 mod lua;
 mod model;
+mod output;
+mod output_lua;
 mod session;
 mod session_lua;
 
@@ -21,4 +23,5 @@ pub use loader::{
     ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
 };
 pub use model::{Config, GeneralConfig, KeyboardConfig, LayoutConfig, Rgba};
+pub use output::{MonitorRule, WorkspaceRule};
 pub use session::EnvironmentVariable;

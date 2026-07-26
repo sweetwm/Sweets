@@ -65,6 +65,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.env("XCURSOR_SIZE", "24")
             sweets.exec_once({ "waybar" })
             sweets.exec_once({ "dunst", "--startup_notification", "false" })
+            sweets.monitor("DP-1", { position = { -2560, 0 } })
+            sweets.monitor("eDP-1", { position = { 0, 320 } })
+            sweets.workspace(1, { monitor = "eDP-1" })
+            sweets.workspace(4, { monitor = "DP-1" })
         "##,
     )?;
 
@@ -91,6 +95,16 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         loaded.startup_commands()[1].argv(),
         ["dunst", "--startup_notification", "false"]
     );
+    assert_eq!(loaded.monitor_rules().len(), 2);
+    assert_eq!(loaded.monitor_rules()[0].name(), "DP-1");
+    assert_eq!(loaded.monitor_rules()[0].position(), (-2560, 0));
+    assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
+    assert_eq!(loaded.monitor_rules()[1].position(), (0, 320));
+    assert_eq!(loaded.workspace_rules().len(), 2);
+    assert_eq!(loaded.workspace_rules()[0].number(), 1);
+    assert_eq!(loaded.workspace_rules()[0].monitor(), "eDP-1");
+    assert_eq!(loaded.workspace_rules()[1].number(), 4);
+    assert_eq!(loaded.workspace_rules()[1].monitor(), "DP-1");
     Ok(())
 }
 
@@ -112,6 +126,17 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.exec_once("waybar")"#,
         br#"sweets.exec_once({})"#,
         br#"sweets.exec_once({ "waybar" }, { "dunst" })"#,
+        br#"sweets.monitor("", { position = { 0, 0 } })"#,
+        br#"sweets.monitor("DP-1", {})"#,
+        br#"sweets.monitor("DP-1", { position = { 0 } })"#,
+        br#"sweets.monitor("DP-1", { position = { 0, "0" } })"#,
+        br#"sweets.monitor("DP-1", { position = { 0, 0 }, typo = true })"#,
+        br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
+        br#"sweets.workspace(0, { monitor = "DP-1" })"#,
+        br#"sweets.workspace(1, {})"#,
+        br#"sweets.workspace(1, { monitor = "" })"#,
+        br#"sweets.workspace(1, { monitor = "DP-1", typo = true })"#,
+        br#"sweets.workspace(1, { monitor = "DP-1" }); sweets.workspace(1, { monitor = "DP-2" })"#,
     ];
 
     for case in cases {

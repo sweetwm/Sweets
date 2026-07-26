@@ -15,6 +15,7 @@ use smithay::{
 use tracing::{debug, trace};
 
 use crate::{
+    desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{CursorRenderer, CursorSnapshot, output_geometry},
     shell::SceneSurface,
 };
@@ -91,6 +92,30 @@ impl NestedBackend {
     pub(crate) fn logical_size(&self) -> Size<i32, Logical> {
         let size = self.graphics.window_size();
         (size.w, size.h).into()
+    }
+
+    pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
+        let size = self.logical_size();
+        vec![OutputPlacementInput::new(
+            self.output.name(),
+            (size.w, size.h),
+        )]
+    }
+
+    pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
+        let Some(placement) = placements
+            .iter()
+            .find(|placement| placement.name() == self.output.name())
+        else {
+            return false;
+        };
+        let current = self.output.current_location();
+        if (current.x, current.y) == placement.location() {
+            return false;
+        }
+        self.output
+            .change_current_state(None, None, None, Some(placement.location().into()));
+        true
     }
 
     pub(crate) fn elapsed(&self) -> std::time::Duration {

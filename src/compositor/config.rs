@@ -1,6 +1,11 @@
+use std::{error::Error, fmt};
+
 use tracing::{debug, info, warn};
 
-use crate::config::{ReloadDecision, ReloadResult};
+use crate::{
+    config::{ReloadDecision, ReloadResult},
+    desktop::OutputPlacementError,
+};
 
 use super::RuntimeState;
 
@@ -83,6 +88,10 @@ impl RuntimeState {
             repeat_changed = report.repeat_changed,
             master_default_changed = report.master_default_changed,
             visible_layout_changed = report.visible_layout_changed,
+            monitor_rules_changed = report.monitor_rules_changed,
+            output_positions_changed = report.output_positions_changed,
+            workspace_rules_changed = report.workspace_rules_changed,
+            workspace_placement_changed = report.workspace_placement_changed,
             environment_changed = report.environment_changed,
             startup_changed = report.startup_changed,
             "config reload applied"
@@ -92,7 +101,7 @@ impl RuntimeState {
     fn apply_config_candidate(
         &mut self,
         candidate: &sweets_config::Config,
-    ) -> Result<ConfigApplyReport, smithay::input::keyboard::Error> {
+    ) -> Result<ConfigApplyReport, ConfigApplyError> {
         let previous = self.active_config.current().clone();
         if candidate == &previous {
             return Ok(ConfigApplyReport::default());
@@ -107,8 +116,16 @@ impl RuntimeState {
             || candidate.keyboard().repeat_rate() != previous.keyboard().repeat_rate();
         let master_default_changed =
             candidate.layout().master_percent() != previous.layout().master_percent();
+        let monitor_rules_changed = candidate.monitor_rules() != previous.monitor_rules();
+        let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
+        let placements = monitor_rules_changed
+            .then(|| {
+                self.backend
+                    .resolve_output_placements(candidate.monitor_rules())
+            })
+            .transpose()?;
 
         self.compositor.apply_keyboard_config(
             candidate.keyboard(),
@@ -131,6 +148,22 @@ impl RuntimeState {
             && self
                 .compositor
                 .update_default_master_ratio(candidate.layout().master_percent());
+        let output_positions_changed = placements
+            .as_deref()
+            .is_some_and(|placements| self.backend.apply_output_placements(placements));
+        let workspace_placement_changed = if output_positions_changed {
+            self.compositor.sync_outputs_with_workspace_rules(
+                &self.display.handle(),
+                self.backend.outputs(),
+                candidate.workspace_rules(),
+            );
+            true
+        } else if workspace_rules_changed {
+            self.compositor
+                .replace_workspace_rules(candidate.workspace_rules())
+        } else {
+            false
+        };
 
         Ok(ConfigApplyReport {
             bindings_changed,
@@ -139,6 +172,10 @@ impl RuntimeState {
             repeat_changed,
             master_default_changed,
             visible_layout_changed,
+            monitor_rules_changed,
+            output_positions_changed,
+            workspace_rules_changed,
+            workspace_placement_changed,
             environment_changed,
             startup_changed,
         })
@@ -153,6 +190,10 @@ struct ConfigApplyReport {
     repeat_changed: bool,
     master_default_changed: bool,
     visible_layout_changed: bool,
+    monitor_rules_changed: bool,
+    output_positions_changed: bool,
+    workspace_rules_changed: bool,
+    workspace_placement_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
 }
@@ -164,8 +205,48 @@ impl ConfigApplyReport {
             || self.keymap_changed
             || self.repeat_changed
             || self.master_default_changed
+            || self.monitor_rules_changed
+            || self.workspace_rules_changed
             || self.environment_changed
             || self.startup_changed
+    }
+}
+
+#[derive(Debug)]
+enum ConfigApplyError {
+    Keyboard(smithay::input::keyboard::Error),
+    OutputPlacement(OutputPlacementError),
+}
+
+impl fmt::Display for ConfigApplyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keyboard(error) => write!(formatter, "keyboard configuration failed: {error}"),
+            Self::OutputPlacement(error) => {
+                write!(formatter, "output placement validation failed: {error}")
+            }
+        }
+    }
+}
+
+impl Error for ConfigApplyError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Keyboard(error) => Some(error),
+            Self::OutputPlacement(error) => Some(error),
+        }
+    }
+}
+
+impl From<smithay::input::keyboard::Error> for ConfigApplyError {
+    fn from(error: smithay::input::keyboard::Error) -> Self {
+        Self::Keyboard(error)
+    }
+}
+
+impl From<OutputPlacementError> for ConfigApplyError {
+    fn from(error: OutputPlacementError) -> Self {
+        Self::OutputPlacement(error)
     }
 }
 
