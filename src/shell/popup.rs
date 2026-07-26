@@ -18,6 +18,12 @@ pub(super) struct Popup {
     pub(super) mapped: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PopupConstraint {
+    pub(crate) bounds: LayoutRect,
+    pub(crate) parent_location: Point<i32, Logical>,
+}
+
 impl Popup {
     fn new(
         surface: PopupSurface,
@@ -52,8 +58,11 @@ impl ShellState {
         surface: &PopupSurface,
         positioner: PositionerState,
         token: u32,
+        constraint: Option<PopupConstraint>,
     ) {
-        let geometry = self.popup_geometry(surface, positioner);
+        let geometry = constraint
+            .map(|constraint| constrained_geometry(positioner, constraint))
+            .unwrap_or_else(|| self.popup_geometry(surface, positioner));
         let Some(popup) = self
             .popups
             .iter_mut()
@@ -155,6 +164,42 @@ impl ShellState {
         }
     }
 
+    pub(crate) fn apply_popup_constraint(
+        &mut self,
+        surface: &PopupSurface,
+        constraint: PopupConstraint,
+    ) -> bool {
+        let Some(popup) = self
+            .popups
+            .iter_mut()
+            .find(|popup| popup.surface.wl_surface() == surface.wl_surface())
+        else {
+            return false;
+        };
+        let geometry = constrained_geometry(popup.positioner, constraint);
+        if popup.geometry == geometry {
+            return false;
+        }
+        popup.geometry = geometry;
+        apply_pending_state(&popup.surface, popup.positioner, geometry);
+        if popup.surface.is_initial_configure_sent() {
+            match popup.surface.send_pending_configure() {
+                Ok(serial) => trace!(
+                    surface = ?popup.surface.wl_surface().id(),
+                    ?serial,
+                    ?geometry,
+                    "reconfigured layer-shell popup"
+                ),
+                Err(error) => warn!(
+                    surface = ?popup.surface.wl_surface().id(),
+                    %error,
+                    "failed to reconfigure layer-shell popup"
+                ),
+            }
+        }
+        true
+    }
+
     pub(super) fn popup_is_mapped(&self, surface: &WlSurface) -> bool {
         self.popups
             .iter()
@@ -184,8 +229,10 @@ impl ShellState {
 
         Some(constrained_geometry(
             positioner,
-            output_bounds,
-            parent_location,
+            PopupConstraint {
+                bounds: output_bounds,
+                parent_location,
+            },
         ))
     }
 
@@ -204,11 +251,13 @@ impl ShellState {
 
 fn constrained_geometry(
     positioner: PositionerState,
-    output_bounds: LayoutRect,
-    parent_location: Point<i32, Logical>,
+    constraint: PopupConstraint,
 ) -> Rectangle<i32, Logical> {
-    let mut target = Rectangle::new(output_bounds.location.into(), output_bounds.size.into());
-    target.loc -= parent_location;
+    let mut target = Rectangle::new(
+        constraint.bounds.location.into(),
+        constraint.bounds.size.into(),
+    );
+    target.loc -= constraint.parent_location;
     positioner.get_unconstrained_geometry(target)
 }
 
@@ -229,7 +278,7 @@ mod tests {
         reexports::wayland_protocols::xdg::shell::server::xdg_positioner, utils::Rectangle,
     };
 
-    use super::{PositionerState, constrained_geometry};
+    use super::{PopupConstraint, PositionerState, constrained_geometry};
 
     #[test]
     fn nested_popup_slides_inside_its_output() {
@@ -244,8 +293,10 @@ mod tests {
 
         let geometry = constrained_geometry(
             positioner,
-            crate::layout::LayoutRect::new((0, 0), (800, 600)),
-            (200, 0).into(),
+            PopupConstraint {
+                bounds: crate::layout::LayoutRect::new((0, 0), (800, 600)),
+                parent_location: (200, 0).into(),
+            },
         );
 
         assert_eq!(geometry, Rectangle::new((500, 0).into(), (100, 40).into()));

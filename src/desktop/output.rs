@@ -5,6 +5,7 @@ use crate::layout::LayoutRect;
 
 mod lifecycle;
 mod placement;
+mod work_area;
 mod workspace_pin;
 
 pub(crate) use placement::{
@@ -277,6 +278,28 @@ mod tests {
                 && geometry.location.1 >= 0
                 && geometry.location.1 < 600
         }));
+    }
+
+    #[test]
+    fn work_area_retiles_visible_windows_and_restores_full_bounds() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("panel-output", 0)]);
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+        let floating_geometry = desktop.target(floating);
+
+        let reserved = LayoutRect::new((0, 40), (800, 560));
+        assert!(desktop.set_output_work_areas(&[("panel-output".to_owned(), reserved)]));
+        assert_eq!(desktop.target(tiled), Some(reserved));
+        assert_eq!(desktop.target(floating), floating_geometry);
+        assert!(!desktop.set_output_work_areas(&[("panel-output".to_owned(), reserved)]));
+
+        let full = LayoutRect::new((0, 0), (800, 600));
+        assert!(desktop.set_output_work_areas(&[("panel-output".to_owned(), full)]));
+        assert_eq!(desktop.target(tiled), Some(full));
+        assert_eq!(desktop.target(floating), floating_geometry);
     }
 
     #[test]

@@ -52,7 +52,10 @@ impl XdgShellHandler for State {
                 "failed to track XDG popup"
             );
         }
-        self.shell.add_popup(surface, positioner);
+        self.shell.add_popup(surface.clone(), positioner);
+        if let Some(constraint) = self.layers.popup_constraint(&surface) {
+            self.shell.apply_popup_constraint(&surface, constraint);
+        }
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
@@ -98,9 +101,16 @@ impl XdgShellHandler for State {
             );
             return;
         };
-        if !self.input.recognizes_serial(serial, &root.id())
-            || !self.shell.is_focused_toplevel(&root)
-        {
+        let selected_output = self.shell.selected_output_name().map(str::to_owned);
+        let keyboard_grab = self
+            .shell
+            .is_focused_toplevel(&root)
+            .then_some(true)
+            .or_else(|| {
+                self.layers
+                    .popup_grab_keyboard(&root, selected_output.as_deref())
+            });
+        if !self.input.recognizes_serial(serial, &root.id()) || keyboard_grab.is_none() {
             debug!(
                 surface = ?surface.wl_surface().id(),
                 root = ?root.id(),
@@ -118,12 +128,15 @@ impl XdgShellHandler for State {
             Ok(grab) => {
                 let pointer = self.pointer.clone();
                 pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
-                let keyboard = self.keyboard.clone();
-                keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                if keyboard_grab == Some(true) {
+                    let keyboard = self.keyboard.clone();
+                    keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                }
                 self.popup_grab = Some(super::ActivePopupGrab { root, grab });
                 trace!(
                     surface = ?surface.wl_surface().id(),
                     ?serial,
+                    keyboard = keyboard_grab == Some(true),
                     "accepted XDG popup grab"
                 );
             }
@@ -142,7 +155,9 @@ impl XdgShellHandler for State {
         positioner: PositionerState,
         token: u32,
     ) {
-        self.shell.reposition_popup(&surface, positioner, token);
+        let constraint = self.layers.popup_constraint(&surface);
+        self.shell
+            .reposition_popup(&surface, positioner, token, constraint);
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {

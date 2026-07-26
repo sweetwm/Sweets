@@ -32,7 +32,7 @@ impl State {
         display: &DisplayHandle,
         mut active: Vec<(Output, Size<i32, Logical>)>,
     ) {
-        self.cancel_active_grabs();
+        self.cancel_window_grab();
         active.sort_by_key(|(output, _)| output.name());
         let mut previous = std::mem::take(&mut self.outputs);
         let mut outputs = Vec::with_capacity(active.len());
@@ -70,7 +70,7 @@ impl State {
         }
 
         self.outputs = outputs;
-        self.shell.sync_outputs(self.output_descriptors());
+        self.shell.sync_output_topology(self.output_descriptors());
         let selected = self.shell.selected_output_name().map(str::to_owned);
         let outputs = self
             .outputs
@@ -78,7 +78,11 @@ impl State {
             .map(|entry| entry.output.clone())
             .collect::<Vec<_>>();
         self.layers.sync_outputs(&outputs, selected.as_deref());
+        let work_areas = self.layers.work_areas(&outputs);
+        self.shell.finish_output_sync(&work_areas);
+        self.reconfigure_layer_popups();
         self.sync_surface_output_membership();
+        self.repair_popup_grab();
         self.repair_keyboard_focus();
         self.repair_pointer();
         self.redraw_requested = true;
@@ -101,7 +105,7 @@ impl State {
         if !self.shell.replace_workspace_rules(rules) {
             return false;
         }
-        self.cancel_active_grabs();
+        self.cancel_window_grab();
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
@@ -114,7 +118,7 @@ impl State {
         if let Some(output) = self.outputs.first_mut() {
             output.size = size;
         }
-        self.shell.sync_outputs(self.output_descriptors());
+        self.shell.sync_output_topology(self.output_descriptors());
         let selected = self.shell.selected_output_name().map(str::to_owned);
         let outputs = self
             .outputs
@@ -122,7 +126,11 @@ impl State {
             .map(|entry| entry.output.clone())
             .collect::<Vec<_>>();
         self.layers.sync_outputs(&outputs, selected.as_deref());
+        let work_areas = self.layers.work_areas(&outputs);
+        self.shell.finish_output_sync(&work_areas);
+        self.reconfigure_layer_popups();
         self.sync_surface_output_membership();
+        self.repair_popup_grab();
         self.repair_keyboard_focus();
         self.repair_pointer();
         self.redraw_requested = true;

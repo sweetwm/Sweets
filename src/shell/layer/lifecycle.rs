@@ -21,13 +21,10 @@ impl LayerScene {
         requested_output: String,
         explicit_output: bool,
         resolved_output: Output,
-    ) -> Result<(), String> {
+    ) {
         let id = LayerId(self.next_id);
         self.next_id = self.next_id.saturating_add(1);
         let layer = LayerSurface::new(surface, namespace);
-        layer_map_for_output(&resolved_output)
-            .map_layer(&layer)
-            .map_err(|error| error.to_string())?;
         let state = layer.cached_state();
         info!(
             ?id,
@@ -46,12 +43,12 @@ impl LayerScene {
             explicit_output,
             resolved_output: Some(resolved_output),
             popup_roots: Vec::new(),
+            in_map: false,
             mapped: false,
             layer: state.layer,
             keyboard_interactivity: state.keyboard_interactivity,
             geometry: None,
         });
-        Ok(())
     }
 
     pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> LayerCommit {
@@ -68,6 +65,7 @@ impl LayerScene {
         let previous = self.update_root_commit(index, surface);
         self.repair_on_demand_focus(index, previous.mapped);
         let record = &self.records[index];
+        let state = record.surface.cached_state();
         let membership_changed = previous.mapped != record.mapped;
         let state_changed = previous.layer != record.layer
             || previous.interactivity != record.keyboard_interactivity
@@ -81,6 +79,10 @@ impl LayerScene {
                 output = record.resolved_output.as_ref().map(Output::name),
                 current_layer = ?record.layer,
                 keyboard_interactivity = ?record.keyboard_interactivity,
+                anchor = ?state.anchor,
+                exclusive_zone = ?state.exclusive_zone,
+                exclusive_edge = ?state.exclusive_edge,
+                margin = ?state.margin,
                 geometry = ?record.geometry,
                 "changed layer-surface map state"
             );
@@ -94,8 +96,10 @@ impl LayerScene {
         }
 
         LayerCommit {
+            arranged: true,
             membership_changed,
             redraw: record.mapped || previous.mapped || state_changed,
+            root_unmapped: previous.mapped && !record.mapped,
         }
     }
 
@@ -146,23 +150,17 @@ impl LayerScene {
         for record in &mut self.records {
             let desired = resolve_output(record, outputs, selected);
             if record.resolved_output == desired {
-                update_geometry(record);
                 continue;
             }
 
-            if let Some(previous) = record.resolved_output.take() {
-                layer_map_for_output(&previous).unmap_layer(&record.surface);
-            }
-            if let Some(output) = &desired
-                && layer_map_for_output(output)
-                    .map_layer(&record.surface)
-                    .is_err()
+            if record.in_map
+                && let Some(previous) = record.resolved_output.take()
             {
-                record.surface.layer_surface().send_close();
-                continue;
+                layer_map_for_output(&previous).unmap_layer(&record.surface);
+                record.in_map = false;
             }
             record.resolved_output.clone_from(&desired);
-            update_geometry(record);
+            record.geometry = None;
             info!(
                 layer = ?record.id,
                 requested_output = record.requested_output,
@@ -172,40 +170,63 @@ impl LayerScene {
             );
             changed = true;
         }
+        for index in 0..self.records.len() {
+            if !self.records[index].mapped || self.records[index].in_map {
+                continue;
+            }
+            if self.map_record(index).is_err() {
+                self.records[index].surface.layer_surface().send_close();
+            }
+        }
+        for output in outputs {
+            self.arrange_output(output);
+        }
         changed || self.repair_focus_marker()
     }
 
     fn update_root_commit(&mut self, index: usize, surface: &WlSurface) -> PreviousState {
-        let record = &mut self.records[index];
         let previous = PreviousState {
-            mapped: record.mapped,
-            layer: record.layer,
-            interactivity: record.keyboard_interactivity,
-            geometry: record.geometry,
+            mapped: self.records[index].mapped,
+            layer: self.records[index].layer,
+            interactivity: self.records[index].keyboard_interactivity,
+            geometry: self.records[index].geometry,
         };
-        update_geometry(record);
+        let mapped = surface_is_mapped(surface);
+        if !self.records[index].in_map && self.map_record(index).is_err() {
+            self.records[index].surface.layer_surface().send_close();
+            return previous;
+        }
+        if let Some(output) = self.records[index].resolved_output.clone() {
+            self.arrange_output(&output);
+        }
 
-        if !initial_configure_sent(surface) {
-            let serial = record.surface.layer_surface().send_configure();
+        if !previous.mapped && !initial_configure_sent(surface) {
+            let serial = self.records[index].surface.layer_surface().send_configure();
             trace!(
-                layer = ?record.id,
+                layer = ?self.records[index].id,
                 surface = ?surface.id(),
                 ?serial,
-                geometry = ?record.geometry,
+                geometry = ?self.records[index].geometry,
                 "sent initial layer-surface configure"
             );
         }
 
-        let state = record.surface.cached_state();
-        record.layer = state.layer;
-        record.keyboard_interactivity = state.keyboard_interactivity;
-        record.mapped = surface_is_mapped(surface);
+        let state = self.records[index].surface.cached_state();
+        self.records[index].layer = state.layer;
+        self.records[index].keyboard_interactivity = state.keyboard_interactivity;
+        self.records[index].mapped = mapped;
+        if !mapped {
+            self.unmap_record(index);
+        }
         previous
     }
 
     fn remove_index(&mut self, index: usize, message: &'static str) {
         let record = self.records.remove(index);
-        if let Some(output) = &record.resolved_output {
+        let output = record.resolved_output.clone();
+        if record.in_map
+            && let Some(output) = &output
+        {
             layer_map_for_output(output).unmap_layer(&record.surface);
         }
         if self.on_demand_focus == Some(record.id) {
@@ -218,6 +239,9 @@ impl LayerScene {
             output = record.resolved_output.as_ref().map(Output::name),
             "{message}"
         );
+        if let Some(output) = output {
+            self.refresh_output_geometry(&output);
+        }
     }
 }
 
@@ -239,29 +263,6 @@ fn resolve_output(
         .or_else(|| selected.and_then(|name| outputs.iter().find(|output| output.name() == name)))
         .or_else(|| outputs.first())
         .cloned()
-}
-
-fn update_geometry(record: &mut LayerRecord) {
-    let Some(output) = &record.resolved_output else {
-        record.geometry = None;
-        return;
-    };
-    let mut map = layer_map_for_output(output);
-    map.arrange();
-    record.geometry = map
-        .layer_geometry(&record.surface)
-        .map(|geometry| geometry_to_global(output, &record.surface, geometry));
-}
-
-fn geometry_to_global(
-    output: &Output,
-    layer: &LayerSurface,
-    geometry: Rectangle<i32, Logical>,
-) -> Rectangle<i32, Logical> {
-    Rectangle::new(
-        output.current_location() + geometry.loc,
-        layer.geometry().size,
-    )
 }
 
 pub(super) fn surface_is_mapped(surface: &WlSurface) -> bool {

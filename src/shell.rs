@@ -20,6 +20,7 @@ pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{PointerTarget, SceneSurface};
 pub(crate) use layer::LayerScene;
 use popup::Popup;
+pub(crate) use popup::PopupConstraint;
 use view::View;
 
 pub(crate) struct ShellState {
@@ -79,10 +80,23 @@ impl ShellState {
             .any(|(view, previous)| self.desktop.target(view) != previous)
     }
 
-    pub(crate) fn sync_outputs(&mut self, outputs: Vec<OutputDescriptor>) {
+    pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
         self.desktop.sync_outputs(outputs);
+    }
+
+    pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
+        self.desktop.set_output_work_areas(work_areas);
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
+    }
+
+    pub(crate) fn update_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
+        if !self.desktop.set_output_work_areas(work_areas) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
     }
 
     pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {

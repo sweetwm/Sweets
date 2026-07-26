@@ -202,6 +202,10 @@ impl State {
             self.cancel_window_grab();
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
+            if layer_removed {
+                self.sync_layer_work_areas();
+                self.reconfigure_layer_popups();
+            }
             if shell_removed || layer_removed {
                 self.redraw_requested = true;
                 self.repair_keyboard_focus();
@@ -239,6 +243,20 @@ impl State {
 
     pub(crate) fn cancel_active_grabs(&mut self) {
         self.cancel_window_grab();
+        if let Some(active) = self.popup_grab.as_mut() {
+            active.grab.ungrab(PopupUngrabStrategy::All);
+        }
+        self.cleanup_popups();
+    }
+
+    pub(crate) fn repair_popup_grab(&mut self) {
+        let valid = self
+            .popup_grab
+            .as_ref()
+            .is_none_or(|active| self.surface_is_visible(&active.root));
+        if valid {
+            return;
+        }
         if let Some(active) = self.popup_grab.as_mut() {
             active.grab.ungrab(PopupUngrabStrategy::All);
         }
@@ -314,6 +332,13 @@ impl CompositorHandler for State {
         self.popup_manager.commit(surface);
         let was_visible = self.surface_is_visible(surface);
         let layer_commit = self.layers.handle_commit(surface);
+        if layer_commit.root_unmapped {
+            self.dismiss_popups_for_root(surface);
+        }
+        if layer_commit.arranged {
+            self.sync_layer_work_areas();
+            self.reconfigure_layer_popups();
+        }
         let transition = self.shell.handle_commit(surface);
         let membership_changed =
             layer_commit.membership_changed || !matches!(transition, SurfaceTransition::None);
@@ -348,7 +373,15 @@ impl CompositorHandler for State {
         let was_visible = self.surface_is_visible(surface);
         self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
+        let layer_root = self.layers.is_layer_root(surface);
+        if layer_root {
+            self.dismiss_popups_for_root(surface);
+        }
         let removed_layer = self.layers.remove_surface(surface);
+        if removed_layer {
+            self.sync_layer_work_areas();
+            self.reconfigure_layer_popups();
+        }
         if self.shell.remove_surface(surface) || removed_layer {
             for output in &self.outputs {
                 output.output.leave(surface);

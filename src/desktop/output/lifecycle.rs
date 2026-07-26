@@ -7,6 +7,8 @@ use crate::{
     layout::LayoutRect,
 };
 
+use super::work_area::translated_work_area;
+
 impl DesktopState {
     pub(crate) fn sync_outputs(&mut self, active: Vec<OutputDescriptor>) {
         let previous = std::mem::take(&mut self.outputs);
@@ -115,6 +117,9 @@ impl DesktopState {
             identity: descriptor.identity,
             name: descriptor.name,
             bounds: descriptor.bounds,
+            work_area: previous_output
+                .map(|output| translated_work_area(output, descriptor.bounds))
+                .unwrap_or(descriptor.bounds),
             workspace: previous_output.and_then(|output| output.workspace),
         }
     }
@@ -190,7 +195,7 @@ impl DesktopState {
                 let set_home = self
                     .workspace(workspace)
                     .is_some_and(|workspace| workspace.home_output.is_none());
-                self.relocate_workspace(workspace, output.bounds, set_home.then_some(output.id));
+                self.relocate_workspace(workspace, output.work_area, set_home.then_some(output.id));
             }
         }
         self.outputs = outputs;

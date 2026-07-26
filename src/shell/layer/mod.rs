@@ -1,5 +1,5 @@
 use smithay::{
-    desktop::{LayerSurface, PopupManager},
+    desktop::{LayerSurface, PopupKind, PopupManager},
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
@@ -10,9 +10,12 @@ use smithay::{
 };
 use tracing::{debug, trace};
 
+mod arrange;
 mod focus;
 mod lifecycle;
 mod scene;
+
+use crate::shell::PopupConstraint;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct LayerId(u64);
@@ -24,6 +27,7 @@ struct LayerRecord {
     explicit_output: bool,
     resolved_output: Option<Output>,
     popup_roots: Vec<WlSurface>,
+    in_map: bool,
     mapped: bool,
     layer: Layer,
     keyboard_interactivity: KeyboardInteractivity,
@@ -38,8 +42,10 @@ pub(crate) struct LayerScene {
 
 #[derive(Default)]
 pub(crate) struct LayerCommit {
+    pub(crate) arranged: bool,
     pub(crate) membership_changed: bool,
     pub(crate) redraw: bool,
+    pub(crate) root_unmapped: bool,
 }
 
 impl Default for LayerScene {
@@ -102,6 +108,41 @@ impl LayerScene {
         self.records
             .iter()
             .any(|record| record.surface.wl_surface() == surface)
+    }
+
+    pub(crate) fn popup_grab_keyboard(
+        &self,
+        root: &WlSurface,
+        selected_output: Option<&str>,
+    ) -> Option<bool> {
+        self.records
+            .iter()
+            .find(|record| {
+                record.mapped
+                    && record.surface.wl_surface() == root
+                    && record.resolved_output.as_ref().map(Output::name).as_deref()
+                        == selected_output
+            })
+            .map(|record| record.keyboard_interactivity != KeyboardInteractivity::None)
+    }
+
+    pub(crate) fn popup_constraint(&self, popup: &PopupSurface) -> Option<PopupConstraint> {
+        scene::popup_constraint(self, popup)
+    }
+
+    pub(crate) fn popup_constraints(&self) -> Vec<(PopupSurface, PopupConstraint)> {
+        self.records
+            .iter()
+            .filter(|record| record.mapped)
+            .flat_map(|record| PopupManager::popups_for_surface(record.surface.wl_surface()))
+            .filter_map(|(popup, _)| {
+                let PopupKind::Xdg(popup) = popup else {
+                    return None;
+                };
+                self.popup_constraint(&popup)
+                    .map(|constraint| (popup, constraint))
+            })
+            .collect()
     }
 
     fn record_index_for_surface(&self, surface: &WlSurface) -> Option<usize> {

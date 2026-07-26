@@ -1,16 +1,22 @@
 use smithay::{
     desktop::{
-        LayerSurface, PopupManager, WindowSurfaceType, layer_map_for_output,
-        utils::under_from_surface_tree,
+        LayerSurface, PopupKind, PopupManager, WindowSurfaceType, find_popup_root_surface,
+        get_popup_toplevel_coords, layer_map_for_output, utils::under_from_surface_tree,
     },
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
-    wayland::{compositor::get_parent, shell::wlr_layer::Layer},
+    wayland::{
+        compositor::get_parent,
+        shell::{wlr_layer::Layer, xdg::PopupSurface},
+    },
 };
 
 use super::{LayerRecord, LayerScene, lifecycle::surface_is_mapped};
-use crate::shell::{PointerTarget, SceneSurface};
+use crate::{
+    layout::LayoutRect,
+    shell::{PointerTarget, PopupConstraint, SceneSurface},
+};
 
 impl LayerScene {
     pub(crate) fn scene_surfaces(&self, layers: &[Layer]) -> Vec<SceneSurface> {
@@ -80,6 +86,28 @@ impl LayerScene {
         self.record_index_for_surface(surface)
             .is_some_and(|index| self.records[index].mapped)
     }
+}
+
+pub(super) fn popup_constraint(
+    layers: &LayerScene,
+    popup: &PopupSurface,
+) -> Option<PopupConstraint> {
+    let popup = PopupKind::Xdg(popup.clone());
+    let root = find_popup_root_surface(&popup).ok()?;
+    let record = layers
+        .records
+        .iter()
+        .find(|record| record.mapped && record.surface.wl_surface() == &root)?;
+    let output = record.resolved_output.as_ref()?;
+    let map = layer_map_for_output(output);
+    let geometry = map.layer_geometry(&record.surface)?;
+    let root_location = layer_root_location(output, &record.surface, geometry);
+    let parent_location = root_location + get_popup_toplevel_coords(&popup);
+    let bounds = output_bounds(output);
+    Some(PopupConstraint {
+        bounds: LayoutRect::new((bounds.loc.x, bounds.loc.y), (bounds.size.w, bounds.size.h)),
+        parent_location,
+    })
 }
 
 fn layer_popup_surfaces(

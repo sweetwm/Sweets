@@ -126,6 +126,7 @@ struct OutputRecord {
     identity: OutputIdentity,
     name: String,
     bounds: LayoutRect,
+    work_area: LayoutRect,
     workspace: Option<WorkspaceId>,
 }
 
@@ -340,7 +341,7 @@ impl DesktopState {
         self.outputs
             .iter()
             .find(|output| output.workspace == Some(id))
-            .map(|output| output.bounds)
+            .map(|output| output.work_area)
             .or_else(|| {
                 self.workspace(id)
                     .and_then(|workspace| workspace.last_bounds)
