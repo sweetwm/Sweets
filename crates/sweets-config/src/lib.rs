@@ -9,6 +9,8 @@ mod limits;
 mod loader;
 mod lua;
 mod model;
+mod session;
+mod session_lua;
 
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
@@ -19,3 +21,4 @@ pub use loader::{
     ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
 };
 pub use model::{Config, GeneralConfig, KeyboardConfig, LayoutConfig, Rgba};
+pub use session::EnvironmentVariable;

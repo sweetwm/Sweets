@@ -109,6 +109,7 @@ export XDG_SESSION_DESKTOP=sweets
 export DESKTOP_SESSION=sweets
 export XDG_SESSION_TYPE=wayland
 export SWEETS_BACKEND=native
+export SWEETS_SESSION=1
 
 sweets=$(find_sweets)
 log "exec $sweets backend=native"

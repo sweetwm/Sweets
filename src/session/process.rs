@@ -1,124 +1,305 @@
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io,
     os::unix::process::CommandExt,
-    process::{Child, Command, Stdio},
+    path::Path,
+    process::{Child, Command, ExitStatus, Stdio},
     time::Duration,
 };
 
-use nix::sys::signal::{SigSet, SigmaskHow, sigprocmask};
+use nix::{
+    sys::signal::{SigHandler, SigSet, SigmaskHow, Signal, signal, sigprocmask},
+    unistd::setsid,
+};
 use tracing::{info, warn};
+
+mod shutdown;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ProcessTag {
+    Ordinary,
+    SessionReset,
+    ActivationSync,
+    TargetStart,
+    StartupPortable,
+    StartupScoped,
+}
+
+pub(crate) struct ProcessExit {
+    pub(crate) tag: ProcessTag,
+    pub(crate) status: Option<ExitStatus>,
+}
 
 pub(crate) struct ProcessLauncher {
     wayland_display: OsString,
+    environment: Vec<(OsString, OsString)>,
+    managed_environment: Vec<OsString>,
     children: Vec<LaunchedProcess>,
 }
 
 impl ProcessLauncher {
-    pub(crate) fn new(wayland_display: OsString) -> Self {
+    pub(crate) fn new(
+        wayland_display: OsString,
+        environment: &[sweets_config::EnvironmentVariable],
+    ) -> Self {
+        let environment = owned_environment(environment);
         Self {
             wayland_display,
+            managed_environment: environment.iter().map(|(name, _)| name.clone()).collect(),
+            environment,
             children: Vec::new(),
         }
     }
 
-    pub(crate) fn launch(&mut self, direct: &sweets_config::DirectCommand, queued_for: Duration) {
-        let program = direct.program();
-        let mut command = Command::new(program);
-        command
-            .args(direct.arguments())
-            .env("WAYLAND_DISPLAY", &self.wayland_display)
-            .env_remove("WAYLAND_SOCKET")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null());
-        reset_child_signal_mask(&mut command);
+    pub(crate) fn replace_environment(
+        &mut self,
+        environment: &[sweets_config::EnvironmentVariable],
+    ) {
+        let environment = owned_environment(environment);
+        for (name, _) in &environment {
+            if !self.managed_environment.contains(name) {
+                self.managed_environment.push(name.clone());
+            }
+        }
+        self.environment = environment;
+    }
 
-        match command.spawn() {
-            Ok(child) => {
-                let pid = child.id();
-                self.children.push(LaunchedProcess {
-                    program: program.to_owned(),
-                    pid,
-                    child,
-                });
-                info!(
-                    command = program,
-                    pid,
-                    queue_us = queued_for.as_micros(),
-                    wayland_display = ?self.wayland_display,
-                    "launched configured command"
-                );
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                warn!(
-                    command = program,
-                    "configured executable was not found in PATH"
-                );
-            }
-            Err(error) => {
-                warn!(command = program, %error, "failed to launch configured command");
-            }
+    pub(crate) fn launch(&mut self, direct: &sweets_config::DirectCommand, queued_for: Duration) {
+        if let Some(process) = self.spawn_direct(direct, ProcessTag::Ordinary, false) {
+            info!(
+                command = process.program.as_str(),
+                pid = process.pid,
+                queue_us = queued_for.as_micros(),
+                wayland_display = ?self.wayland_display,
+                "launched configured command"
+            );
+            self.children.push(process);
         }
     }
 
-    pub(crate) fn reap_finished(&mut self) {
+    pub(crate) fn launch_helper(
+        &mut self,
+        program: &Path,
+        arguments: &[OsString],
+        tag: ProcessTag,
+    ) -> bool {
+        let mut command = Command::new(program);
+        command.args(arguments);
+        match self.spawn(command, program.as_os_str(), tag, false) {
+            Some(process) => {
+                info!(
+                    command = process.program.as_str(),
+                    pid = process.pid,
+                    ?tag,
+                    "launched session helper"
+                );
+                self.children.push(process);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(crate) fn launch_portable_startup(&mut self, direct: &sweets_config::DirectCommand) {
+        if let Some(process) = self.spawn_direct(direct, ProcessTag::StartupPortable, true) {
+            info!(
+                command = process.program.as_str(),
+                pid = process.pid,
+                "launched process-group-owned startup command"
+            );
+            self.children.push(process);
+        }
+    }
+
+    pub(crate) fn launch_scoped_startup(
+        &mut self,
+        systemd_run: &Path,
+        slice: &str,
+        direct: &sweets_config::DirectCommand,
+    ) {
+        let mut arguments = vec![
+            OsString::from("--user"),
+            OsString::from("--scope"),
+            OsString::from("--quiet"),
+            OsString::from("--collect"),
+            OsString::from(format!("--slice={slice}")),
+            OsString::from("--property=TimeoutStopSec=5s"),
+            OsString::from("--"),
+        ];
+        arguments.extend(direct.argv().iter().map(OsString::from));
+        let _ = self.launch_helper(systemd_run, &arguments, ProcessTag::StartupScoped);
+    }
+
+    pub(crate) fn reap_finished(&mut self) -> Vec<ProcessExit> {
+        let mut exits = Vec::new();
         let mut index = 0;
         while index < self.children.len() {
             match self.children[index].child.try_wait() {
                 Ok(Some(status)) => {
                     let process = self.children.swap_remove(index);
                     info!(
-                        command = process.program,
+                        command = process.program.as_str(),
                         pid = process.pid,
+                        ?process.tag,
                         %status,
                         "reaped launched process"
                     );
+                    exits.push(ProcessExit {
+                        tag: process.tag,
+                        status: Some(status),
+                    });
                 }
-                Ok(None) => {
-                    index += 1;
-                }
+                Ok(None) => index += 1,
                 Err(error) => {
                     let process = self.children.swap_remove(index);
                     warn!(
-                        command = process.program,
+                        command = process.program.as_str(),
                         pid = process.pid,
+                        ?process.tag,
                         %error,
                         "failed to reap launched process"
                     );
+                    exits.push(ProcessExit {
+                        tag: process.tag,
+                        status: None,
+                    });
                 }
             }
         }
+        exits
     }
+
+    pub(crate) fn terminate_tag(&mut self, tag: ProcessTag) {
+        for process in self
+            .children
+            .iter_mut()
+            .filter(|process| process.tag == tag)
+        {
+            if let Err(error) = process.child.kill() {
+                warn!(pid = process.pid, ?tag, %error, "failed to terminate timed-out helper");
+            }
+        }
+    }
+
+    pub(crate) fn activation_environment(&self) -> Vec<OsString> {
+        let mut environment = self
+            .environment
+            .iter()
+            .map(|(name, value)| assignment(name, value))
+            .collect::<Vec<_>>();
+        environment.extend([
+            assignment(OsStr::new("WAYLAND_DISPLAY"), &self.wayland_display),
+            OsString::from("XDG_CURRENT_DESKTOP=Sweets"),
+            OsString::from("XDG_SESSION_DESKTOP=sweets"),
+            OsString::from("DESKTOP_SESSION=sweets"),
+            OsString::from("XDG_SESSION_TYPE=wayland"),
+        ]);
+        environment
+    }
+
+    fn spawn_direct(
+        &self,
+        direct: &sweets_config::DirectCommand,
+        tag: ProcessTag,
+        new_session: bool,
+    ) -> Option<LaunchedProcess> {
+        let mut command = Command::new(direct.program());
+        command.args(direct.arguments());
+        self.spawn(command, OsStr::new(direct.program()), tag, new_session)
+    }
+
+    fn spawn(
+        &self,
+        mut command: Command,
+        program: &OsStr,
+        tag: ProcessTag,
+        new_session: bool,
+    ) -> Option<LaunchedProcess> {
+        self.configure(&mut command, new_session);
+        match command.spawn() {
+            Ok(child) => Some(LaunchedProcess {
+                program: program.to_string_lossy().into_owned(),
+                pid: child.id(),
+                tag,
+                child,
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                warn!(
+                    command = %program.to_string_lossy(),
+                    "configured executable was not found in PATH"
+                );
+                None
+            }
+            Err(error) => {
+                warn!(command = %program.to_string_lossy(), %error, "failed to launch command");
+                None
+            }
+        }
+    }
+
+    fn configure(&self, command: &mut Command, new_session: bool) {
+        for name in &self.managed_environment {
+            command.env_remove(name);
+        }
+        command
+            .envs(self.environment.iter().cloned())
+            .env("WAYLAND_DISPLAY", &self.wayland_display)
+            .env("XDG_CURRENT_DESKTOP", "Sweets")
+            .env("XDG_SESSION_DESKTOP", "sweets")
+            .env("DESKTOP_SESSION", "sweets")
+            .env("XDG_SESSION_TYPE", "wayland")
+            .env_remove("WAYLAND_SOCKET")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        configure_child(command, new_session);
+    }
+}
+
+fn owned_environment(
+    environment: &[sweets_config::EnvironmentVariable],
+) -> Vec<(OsString, OsString)> {
+    environment
+        .iter()
+        .map(|entry| (entry.name().into(), entry.value().into()))
+        .collect()
+}
+
+fn assignment(name: &OsStr, value: &OsStr) -> OsString {
+    let mut assignment = OsString::from(name);
+    assignment.push("=");
+    assignment.push(value);
+    assignment
 }
 
 struct LaunchedProcess {
     program: String,
     pid: u32,
+    tag: ProcessTag,
     child: Child,
 }
 
-/// Clears calloop's inherited signal mask in the child immediately before exec.
+/// Restores ordinary child signal state and optionally creates an owned session.
 #[allow(unsafe_code)]
-fn reset_child_signal_mask(command: &mut Command) {
+fn configure_child(command: &mut Command, new_session: bool) {
     // SAFETY: `pre_exec` runs after fork in the single-threaded child. The
-    // closure only creates an empty value and performs the async-signal-safe
-    // rt_sigprocmask system call. An empty set contains no libc-reserved signal.
+    // closure performs only async-signal-safe signal-mask and setsid syscalls.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
             sigprocmask(SigmaskHow::SIG_SETMASK, Some(&SigSet::empty()), None)
-                .map_err(|error| io::Error::from_raw_os_error(error as i32))
+                .map_err(|error| io::Error::from_raw_os_error(error as i32))?;
+            signal(Signal::SIGPIPE, SigHandler::SigDfl)
+                .map_err(|error| io::Error::from_raw_os_error(error as i32))?;
+            if new_session {
+                setsid().map_err(|error| io::Error::from_raw_os_error(error as i32))?;
+            }
+            Ok(())
         });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        ffi::OsString,
-        path::Path,
-        thread,
-        time::{Duration, Instant},
-    };
+    use std::{ffi::OsString, path::Path, process::Command, thread, time::Duration};
 
     use sweets_config::BindingAction;
 
@@ -140,19 +321,67 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("test command must exist"));
 
-        let mut launcher = ProcessLauncher::new(OsString::from("wayland-test"));
+        let mut launcher =
+            ProcessLauncher::new(OsString::from("wayland-test"), config.environment());
         for _ in 0..16 {
             launcher.launch(command, Duration::ZERO);
         }
 
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !launcher.children.is_empty() && Instant::now() < deadline {
-            launcher.reap_finished();
+        for _ in 0..2_000 {
+            let _ = launcher.reap_finished();
+            if launcher.children.is_empty() {
+                break;
+            }
             thread::sleep(Duration::from_millis(1));
         }
         assert!(
             launcher.children.is_empty(),
             "all exact child handles should be reaped"
+        );
+    }
+
+    #[test]
+    fn removed_config_environment_stays_removed_from_future_children() {
+        let configured = sweets_config::load_source(
+            Path::new("environment-test.lua"),
+            br#"sweets.env("SWEETS_TEST_MANAGED", "configured")"#,
+        )
+        .unwrap_or_else(|error| panic!("test config must load: {error}"));
+        let defaults = sweets_config::Config::default();
+        let mut launcher =
+            ProcessLauncher::new(OsString::from("wayland-test"), configured.environment());
+        launcher.replace_environment(defaults.environment());
+
+        let mut command = Command::new("/bin/true");
+        launcher.configure(&mut command, false);
+        let managed = command
+            .get_envs()
+            .find(|(name, _)| *name == "SWEETS_TEST_MANAGED");
+        assert!(
+            managed.is_some_and(|(_, value)| value.is_none()),
+            "a name previously owned by config must not fall back to the inherited value"
+        );
+    }
+
+    #[test]
+    fn portable_startup_shutdown_escalates_and_reaps_the_direct_child() {
+        let config = sweets_config::load_source(
+            Path::new("shutdown-test.lua"),
+            br#"sweets.exec_once({ "/bin/sh", "-c", "trap '' TERM; sleep 30" })"#,
+        )
+        .unwrap_or_else(|error| panic!("test config must load: {error}"));
+        let mut launcher =
+            ProcessLauncher::new(OsString::from("wayland-test"), config.environment());
+        let command = config
+            .startup_commands()
+            .first()
+            .unwrap_or_else(|| panic!("test startup command must exist"));
+        launcher.launch_portable_startup(command);
+
+        launcher.shutdown_owned(Duration::from_millis(10), Duration::from_millis(100));
+        assert!(
+            launcher.children.is_empty(),
+            "bounded shutdown must reap the retained startup child"
         );
     }
 }

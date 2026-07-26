@@ -4,6 +4,7 @@ use calloop::{
     Interest, Mode, PostAction,
     generic::Generic,
     signals::{Signal, Signals},
+    timer::{TimeoutAction, Timer},
 };
 use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
 use tracing::{debug, info, warn};
@@ -12,7 +13,7 @@ use crate::{
     backend::{Backend, BackendMode, NativeBackend, NestedBackend},
     config::{ActiveConfig, ReloadWorker},
     protocol::State,
-    session::ProcessLauncher,
+    session::{ProcessLauncher, SessionManager},
 };
 
 use super::{ResultContext, Runtime, RuntimeState, native};
@@ -97,6 +98,18 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering process signals")?;
 
+        event_loop
+            .handle()
+            .insert_source(Timer::immediate(), |now, _, state| {
+                state
+                    .session
+                    .handle_timeout(now, &mut state.processes)
+                    .map(TimeoutAction::ToInstant)
+                    .unwrap_or(TimeoutAction::Drop)
+            })
+            .map_err(calloop::Error::from)
+            .context("registering session helper deadline")?;
+
         let (config_reloader, config_results) =
             ReloadWorker::start().context("starting the config reload worker")?;
         event_loop
@@ -113,12 +126,15 @@ impl Runtime {
             .context("registering config reload results")?;
 
         info!(backend = backend.name(), "selected compositor backend");
+        let native_backend = matches!(mode, BackendMode::Native);
+        let session = SessionManager::new(native_backend, &socket_name, config);
         Ok(Self {
             state: RuntimeState {
                 display,
                 compositor,
                 backend,
-                processes: ProcessLauncher::new(socket_name.clone()),
+                processes: ProcessLauncher::new(socket_name.clone(), config.environment()),
+                session,
                 active_config: ActiveConfig::new(config.clone()),
                 config_reloader,
                 pending_config_result: None,

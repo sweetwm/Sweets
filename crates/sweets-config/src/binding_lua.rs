@@ -67,7 +67,9 @@ fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction)
 
 fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
     if name.eq_ignore_ascii_case("spawn") {
-        return Ok(BindingAction::Spawn(parse_command(argument)?));
+        return Ok(BindingAction::Spawn(parse_direct_command(
+            argument, "spawn",
+        )?));
     }
     if name.eq_ignore_ascii_case("workspace") {
         return Ok(BindingAction::SwitchWorkspace(workspace(argument)?));
@@ -142,16 +144,19 @@ fn reject_argument(action: &str, argument: Value) -> mlua::Result<()> {
     Ok(())
 }
 
-fn parse_command(value: Value) -> mlua::Result<DirectCommand> {
+pub(crate) fn parse_direct_command(
+    value: Value,
+    owner: &'static str,
+) -> mlua::Result<DirectCommand> {
     let Value::Table(table) = value else {
-        return Err(schema_error(
-            "spawn argument must be a direct argv table, for example { \"foot\" }",
-        ));
+        return Err(schema_error(format!(
+            "{owner} argument must be a direct argv table, for example {{ \"foot\" }}"
+        )));
     };
     let length = table.raw_len();
     if length == 0 || length > ARGV_COUNT_LIMIT {
         return Err(schema_error(format!(
-            "spawn argv must contain 1..={ARGV_COUNT_LIMIT} strings"
+            "{owner} argv must contain 1..={ARGV_COUNT_LIMIT} strings"
         )));
     }
 
@@ -159,36 +164,42 @@ fn parse_command(value: Value) -> mlua::Result<DirectCommand> {
     table.for_each::<Value, Value>(|key, _| {
         fields += 1;
         let Value::Integer(index) = key else {
-            return Err(schema_error("spawn argv keys must be consecutive integers"));
+            return Err(schema_error(format!(
+                "{owner} argv keys must be consecutive integers"
+            )));
         };
         if index < 1
             || usize::try_from(index)
                 .ok()
                 .is_none_or(|index| index > length)
         {
-            return Err(schema_error("spawn argv keys must be consecutive integers"));
+            return Err(schema_error(format!(
+                "{owner} argv keys must be consecutive integers"
+            )));
         }
         Ok(())
     })?;
     if fields != length {
-        return Err(schema_error("spawn argv must not contain holes"));
+        return Err(schema_error(format!("{owner} argv must not contain holes")));
     }
 
     let mut argv = Vec::with_capacity(length);
     let mut total_bytes = 0;
     for index in 1..=length {
         let value = table.raw_get::<Value>(index)?;
-        let argument = string_value(value, &format!("spawn argv[{index}]"))?;
+        let argument = string_value(value, &format!("{owner} argv[{index}]"))?;
         total_bytes += argument.len();
         if total_bytes > ARGV_TOTAL_BYTES_LIMIT {
             return Err(schema_error(format!(
-                "spawn argv exceeds {ARGV_TOTAL_BYTES_LIMIT} total bytes"
+                "{owner} argv exceeds {ARGV_TOTAL_BYTES_LIMIT} total bytes"
             )));
         }
         argv.push(argument);
     }
     if argv[0].is_empty() {
-        return Err(schema_error("spawn executable must not be empty"));
+        return Err(schema_error(format!(
+            "{owner} executable must not be empty"
+        )));
     }
     Ok(DirectCommand::new(argv))
 }

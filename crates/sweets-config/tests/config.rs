@@ -61,6 +61,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 repeat_delay = 600,
                 repeat_rate = 30,
             })
+            sweets.env("MOZ_ENABLE_WAYLAND", "1")
+            sweets.env("XCURSOR_SIZE", "24")
+            sweets.exec_once({ "waybar" })
+            sweets.exec_once({ "dunst", "--startup_notification", "false" })
         "##,
     )?;
 
@@ -77,6 +81,16 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.keyboard().options(), "grp:win_space_toggle");
     assert_eq!(loaded.keyboard().repeat_delay(), 600);
     assert_eq!(loaded.keyboard().repeat_rate(), 30);
+    assert_eq!(loaded.environment().len(), 2);
+    assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
+    assert_eq!(loaded.environment()[0].value(), "1");
+    assert_eq!(loaded.environment()[1].name(), "XCURSOR_SIZE");
+    assert_eq!(loaded.startup_commands().len(), 2);
+    assert_eq!(loaded.startup_commands()[0].argv(), ["waybar"]);
+    assert_eq!(
+        loaded.startup_commands()[1].argv(),
+        ["dunst", "--startup_notification", "false"]
+    );
     Ok(())
 }
 
@@ -89,6 +103,15 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.keyboard({ layout = "\0" })"#,
         br#"sweets.general({}); sweets.general({})"#,
         br#"sweets.keyboard({ [1] = "us" })"#,
+        br#"sweets.env("", "value")"#,
+        br#"sweets.env("1INVALID", "value")"#,
+        br#"sweets.env("HAS-DASH", "value")"#,
+        br#"sweets.env("WAYLAND_DISPLAY", "wrong")"#,
+        br#"sweets.env("NAME", "one"); sweets.env("NAME", "two")"#,
+        br#"sweets.env("NAME")"#,
+        br#"sweets.exec_once("waybar")"#,
+        br#"sweets.exec_once({})"#,
+        br#"sweets.exec_once({ "waybar" }, { "dunst" })"#,
     ];
 
     for case in cases {

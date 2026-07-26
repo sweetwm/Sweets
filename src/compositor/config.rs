@@ -83,6 +83,8 @@ impl RuntimeState {
             repeat_changed = report.repeat_changed,
             master_default_changed = report.master_default_changed,
             visible_layout_changed = report.visible_layout_changed,
+            environment_changed = report.environment_changed,
+            startup_changed = report.startup_changed,
             "config reload applied"
         );
     }
@@ -105,6 +107,8 @@ impl RuntimeState {
             || candidate.keyboard().repeat_rate() != previous.keyboard().repeat_rate();
         let master_default_changed =
             candidate.layout().master_percent() != previous.layout().master_percent();
+        let environment_changed = candidate.environment() != previous.environment();
+        let startup_changed = candidate.startup_commands() != previous.startup_commands();
 
         self.compositor.apply_keyboard_config(
             candidate.keyboard(),
@@ -114,6 +118,9 @@ impl RuntimeState {
 
         if bindings_changed || keymap_changed {
             self.compositor.replace_bindings(candidate);
+        }
+        if environment_changed {
+            self.processes.replace_environment(candidate.environment());
         }
         if background_changed {
             self.backend
@@ -132,6 +139,8 @@ impl RuntimeState {
             repeat_changed,
             master_default_changed,
             visible_layout_changed,
+            environment_changed,
+            startup_changed,
         })
     }
 }
@@ -144,6 +153,8 @@ struct ConfigApplyReport {
     repeat_changed: bool,
     master_default_changed: bool,
     visible_layout_changed: bool,
+    environment_changed: bool,
+    startup_changed: bool,
 }
 
 impl ConfigApplyReport {
@@ -153,6 +164,8 @@ impl ConfigApplyReport {
             || self.keymap_changed
             || self.repeat_changed
             || self.master_default_changed
+            || self.environment_changed
+            || self.startup_changed
     }
 }
 
