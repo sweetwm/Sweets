@@ -171,6 +171,10 @@ impl NativeBackend {
         }
     }
 
+    pub(crate) fn change_vt(&mut self, vt: i32) -> Result<(), libseat::Error> {
+        self.session.change_vt(vt)
+    }
+
     pub(crate) fn handle_udev_event(&mut self, event: UdevEvent) -> Option<NativeDrmSource> {
         match event {
             UdevEvent::Added { device_id, path } => {

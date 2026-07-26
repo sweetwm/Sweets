@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use smithay::{
     backend::input::{KeyState, Keycode},
-    input::keyboard::{FilterResult, KeysymHandle, ModifiersState},
+    input::keyboard::{FilterResult, KeysymHandle, ModifiersState, keysyms},
 };
 use sweets_config::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection as ConfigCycleDirection,
@@ -14,6 +14,7 @@ use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
+    ChangeVt(VirtualTerminal),
     Spawn(sweets_config::DirectCommand),
     Close,
     FocusCycle(CycleDirection),
@@ -32,6 +33,7 @@ pub(crate) enum Action {
 impl Action {
     pub(crate) fn log_name(&self) -> &'static str {
         match self {
+            Self::ChangeVt(_) => "change-vt",
             Self::Spawn(_) => "spawn",
             Self::Close => "close",
             Self::FocusCycle(_) => "focus-cycle",
@@ -46,6 +48,21 @@ impl Action {
             Self::SwitchWorkspace(_) => "switch-workspace",
             Self::ToggleFloating => "toggle-floating",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct VirtualTerminal(i32);
+
+impl VirtualTerminal {
+    fn from_keysym(keysym: u32) -> Option<Self> {
+        (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12)
+            .contains(&keysym)
+            .then(|| Self((keysym - keysyms::KEY_XF86Switch_VT_1 + 1) as i32))
+    }
+
+    pub(crate) fn number(self) -> i32 {
+        self.0
     }
 }
 
@@ -78,6 +95,10 @@ impl ShortcutState {
         }
     }
 
+    pub(super) fn clear_suppressed_keys(&mut self) {
+        self.suppressed_keys.clear();
+    }
+
     pub(super) fn filter(
         &mut self,
         keycode: Keycode,
@@ -85,6 +106,7 @@ impl ShortcutState {
         modifiers: &ModifiersState,
         keysym: KeysymHandle<'_>,
     ) -> FilterResult<Option<Action>> {
+        let virtual_terminal = VirtualTerminal::from_keysym(keysym.modified_sym().raw());
         let active_modifiers =
             (!modifiers.iso_level3_shift && !modifiers.iso_level5_shift).then(|| {
                 BindingModifiers::new(
@@ -101,6 +123,7 @@ impl ShortcutState {
             keysym
                 .raw_latin_sym_or_raw_current_sym()
                 .map(|keysym| keysym.raw()),
+            virtual_terminal,
         )
     }
 
@@ -110,6 +133,7 @@ impl ShortcutState {
         key_state: KeyState,
         modifiers: Option<BindingModifiers>,
         keysym: Option<u32>,
+        virtual_terminal: Option<VirtualTerminal>,
     ) -> FilterResult<Option<Action>> {
         if key_state == KeyState::Released && self.suppressed_keys.remove(&keycode) {
             return FilterResult::Intercept(None);
@@ -117,14 +141,19 @@ impl ShortcutState {
         if key_state != KeyState::Pressed {
             return FilterResult::Forward;
         }
-        let Some(key) = modifiers
-            .zip(keysym)
-            .map(|(modifiers, keysym)| BindingKey::new(modifiers, keysym))
-        else {
-            return FilterResult::Forward;
-        };
-        let Some(action) = self.bindings.get(&key).cloned() else {
-            return FilterResult::Forward;
+        let action = if let Some(virtual_terminal) = virtual_terminal {
+            Action::ChangeVt(virtual_terminal)
+        } else {
+            let Some(key) = modifiers
+                .zip(keysym)
+                .map(|(modifiers, keysym)| BindingKey::new(modifiers, keysym))
+            else {
+                return FilterResult::Forward;
+            };
+            let Some(action) = self.bindings.get(&key).cloned() else {
+                return FilterResult::Forward;
+            };
+            action
         };
         self.suppressed_keys.insert(keycode);
         FilterResult::Intercept(Some(action))
@@ -183,7 +212,7 @@ mod tests {
     };
     use sweets_config::BindingModifiers;
 
-    use super::{Action, ShortcutState};
+    use super::{Action, ShortcutState, VirtualTerminal};
 
     #[test]
     fn intercepted_press_suppresses_exactly_one_release() {
@@ -192,23 +221,75 @@ mod tests {
         let modifiers = Some(BindingModifiers::new(false, false, false, true));
 
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Pressed, modifiers, Some(key::KEY_q)),
+            shortcuts.filter_key(
+                keycode,
+                KeyState::Pressed,
+                modifiers,
+                Some(key::KEY_q),
+                None,
+            ),
             FilterResult::Intercept(Some(Action::Close))
         ));
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None),
+            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
             FilterResult::Intercept(None)
         ));
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None),
+            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
             FilterResult::Forward
         ));
 
-        let _ = shortcuts.filter_key(keycode, KeyState::Pressed, modifiers, Some(key::KEY_q));
+        let _ = shortcuts.filter_key(
+            keycode,
+            KeyState::Pressed,
+            modifiers,
+            Some(key::KEY_q),
+            None,
+        );
         shortcuts.replace_bindings(&sweets_config::Config::default());
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None),
+            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
             FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn virtual_terminal_keysyms_are_bounded_and_reserved() {
+        assert_eq!(
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_1).map(VirtualTerminal::number),
+            Some(1)
+        );
+        assert_eq!(
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_12).map(VirtualTerminal::number),
+            Some(12)
+        );
+        assert_eq!(
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_1 - 1),
+            None
+        );
+        assert_eq!(
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_12 + 1),
+            None
+        );
+
+        let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
+        let keycode = Keycode::new(61);
+        let configured_close = Some(BindingModifiers::new(false, false, false, true));
+        let virtual_terminal =
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_3).expect("bounded test keysym");
+        assert!(matches!(
+            shortcuts.filter_key(
+                keycode,
+                KeyState::Pressed,
+                configured_close,
+                Some(key::KEY_q),
+                Some(virtual_terminal),
+            ),
+            FilterResult::Intercept(Some(Action::ChangeVt(vt))) if vt.number() == 3
+        ));
+        assert!(matches!(
+            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            FilterResult::Intercept(None)
         ));
     }
 }

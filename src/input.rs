@@ -64,6 +64,10 @@ impl InputState {
         self.shortcuts.replace_bindings(config);
     }
 
+    pub(crate) fn clear_suppressed_keys(&mut self) {
+        self.shortcuts.clear_suppressed_keys();
+    }
+
     fn filter_shortcut(
         &mut self,
         keycode: Keycode,

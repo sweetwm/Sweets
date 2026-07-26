@@ -6,7 +6,7 @@ use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, ti
 
 use calloop::{EventLoop, signals::Signal};
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
-use tracing::{debug, error, info, trace};
+use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     backend::{Backend, NativeRenderStatus},
@@ -127,6 +127,28 @@ impl RuntimeState {
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
             match queued.action {
+                input::Action::ChangeVt(vt) => {
+                    let Some(backend) = self.backend.native_mut() else {
+                        debug!(
+                            vt = vt.number(),
+                            "ignoring VT switch outside the native backend"
+                        );
+                        continue;
+                    };
+                    match backend.change_vt(vt.number()) {
+                        Ok(()) => {
+                            self.compositor.input_state().clear_suppressed_keys();
+                            info!(vt = vt.number(), "requested native VT switch");
+                        }
+                        Err(error) => {
+                            warn!(
+                                vt = vt.number(),
+                                %error,
+                                "failed to request native VT switch"
+                            );
+                        }
+                    }
+                }
                 input::Action::Spawn(command) => {
                     self.processes
                         .launch(&command, queued.requested_at.elapsed());
