@@ -5,7 +5,7 @@ use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, time::Instant
 
 use calloop::{EventLoop, signals::Signal};
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, warn};
 
 use crate::{
     backend::{Backend, NativeRenderStatus},
@@ -111,9 +111,9 @@ impl RuntimeState {
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
             match queued.action {
-                input::Action::LaunchTerminal => {
+                input::Action::Spawn(command) => {
                     self.processes
-                        .launch_terminal(queued.requested_at.elapsed());
+                        .launch(&command, queued.requested_at.elapsed());
                 }
                 input::Action::Close => {
                     self.compositor.close_focused_window();
@@ -141,6 +141,9 @@ impl RuntimeState {
                     self.shutdown_requested = true;
                     self.pending_actions.clear();
                     break;
+                }
+                input::Action::ReloadConfig => {
+                    warn!("config reload requires the Phase 3 Slice 3 worker");
                 }
                 input::Action::ResizeMaster(direction) => {
                     self.compositor.resize_master(direction);

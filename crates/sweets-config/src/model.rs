@@ -1,25 +1,33 @@
-/// Fully validated configuration owned independently of the Lua VM.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+use crate::{KeyBinding, ModKey, binding_defaults::default_bindings};
+
+/// Fully validated configuration owned independently of the Lua VM
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     general: GeneralConfig,
     layout: LayoutConfig,
     keyboard: KeyboardConfig,
+    bindings: Vec<KeyBinding>,
 }
 
 impl Config {
-    /// General visual and compositor-wide settings.
+    /// General visual and compositor-wide settings
     pub fn general(&self) -> &GeneralConfig {
         &self.general
     }
 
-    /// Initial layout settings.
+    /// Initial layout settings
     pub fn layout(&self) -> &LayoutConfig {
         &self.layout
     }
 
-    /// Keyboard map and repeat settings used when creating the seat.
+    /// Keyboard map and repeat settings used when creating the seat
     pub fn keyboard(&self) -> &KeyboardConfig {
         &self.keyboard
+    }
+
+    /// Canonical key bindings and fully typed actions
+    pub fn bindings(&self) -> &[KeyBinding] {
+        &self.bindings
     }
 
     pub(crate) fn general_mut(&mut self) -> &mut GeneralConfig {
@@ -33,22 +41,49 @@ impl Config {
     pub(crate) fn keyboard_mut(&mut self) -> &mut KeyboardConfig {
         &mut self.keyboard
     }
+
+    pub(crate) fn set_bindings(&mut self, bindings: Vec<KeyBinding>) {
+        self.bindings = bindings;
+    }
 }
 
-/// General compositor settings.
+impl Default for Config {
+    fn default() -> Self {
+        let general = GeneralConfig::default();
+        let bindings = default_bindings(general.mod_key());
+        Self {
+            general,
+            layout: LayoutConfig::default(),
+            keyboard: KeyboardConfig::default(),
+            bindings,
+        }
+    }
+}
+
+/// General compositor settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GeneralConfig {
     background: Rgba,
+    mod_key: ModKey,
 }
 
 impl GeneralConfig {
-    /// Background clear color.
+    /// Background clear color
     pub fn background(&self) -> Rgba {
         self.background
     }
 
+    /// Modifier substituted for `MOD` in key specifications
+    pub fn mod_key(&self) -> ModKey {
+        self.mod_key
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
+    }
+
+    pub(crate) fn set_mod_key(&mut self, mod_key: ModKey) {
+        self.mod_key = mod_key;
     }
 }
 
@@ -56,18 +91,19 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             background: Rgba::new(6, 8, 10, 255),
+            mod_key: ModKey::Super,
         }
     }
 }
 
-/// Initial layout policy.
+/// Initial layout policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayoutConfig {
     master_percent: u8,
 }
 
 impl LayoutConfig {
-    /// Initial width percentage of the master tile on every workspace.
+    /// Initial width percentage of the master tile on every workspace
     pub fn master_percent(&self) -> u8 {
         self.master_percent
     }
@@ -83,7 +119,7 @@ impl Default for LayoutConfig {
     }
 }
 
-/// Keyboard keymap and repeat settings.
+/// Keyboard keymap and repeat settings
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyboardConfig {
     rules: String,
@@ -96,37 +132,37 @@ pub struct KeyboardConfig {
 }
 
 impl KeyboardConfig {
-    /// XKB rules name, or an empty string for the XKB/environment default.
+    /// XKB rules name, or an empty string for the XKB/environment default
     pub fn rules(&self) -> &str {
         &self.rules
     }
 
-    /// XKB keyboard model, or an empty string for the XKB/environment default.
+    /// XKB keyboard model, or an empty string for the XKB/environment default
     pub fn model(&self) -> &str {
         &self.model
     }
 
-    /// Comma-separated XKB layouts, or an empty string for the default.
+    /// Comma-separated XKB layouts, or an empty string for the default
     pub fn layout(&self) -> &str {
         &self.layout
     }
 
-    /// Comma-separated XKB variants, or an empty string for the default.
+    /// Comma-separated XKB variants, or an empty string for the default
     pub fn variant(&self) -> &str {
         &self.variant
     }
 
-    /// Comma-separated XKB options, or an empty string for the default.
+    /// Comma-separated XKB options, or an empty string for the default
     pub fn options(&self) -> &str {
         &self.options
     }
 
-    /// Delay in milliseconds before key repeat begins.
+    /// Delay in milliseconds before key repeat begins
     pub fn repeat_delay(&self) -> i32 {
         self.repeat_delay
     }
 
-    /// Repeated key events per second; zero disables repeat.
+    /// Repeated key events per second; zero disables repeat
     pub fn repeat_rate(&self) -> i32 {
         self.repeat_rate
     }
@@ -174,7 +210,7 @@ impl Default for KeyboardConfig {
     }
 }
 
-/// An 8-bit red, green, blue, and alpha color.
+/// An 8-bit red, green, blue, and alpha color
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Rgba {
     channels: [u8; 4],
@@ -187,12 +223,12 @@ impl Rgba {
         }
     }
 
-    /// Returns the color as normalized renderer channels.
+    /// Returns the color as normalized renderer channels
     pub fn as_f32(self) -> [f32; 4] {
         self.channels.map(|channel| f32::from(channel) / 255.0)
     }
 
-    /// Returns the raw 8-bit RGBA channels.
+    /// Returns the raw 8-bit RGBA channels
     pub fn channels(self) -> [u8; 4] {
         self.channels
     }

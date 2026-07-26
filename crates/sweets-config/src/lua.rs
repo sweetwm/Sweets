@@ -2,17 +2,26 @@ use std::{cell::RefCell, path::Path, rc::Rc};
 
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
-use crate::{Config, ConfigError, ConfigErrorKind, Rgba, limits};
+use crate::{
+    Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, limits,
+};
 
 const TABLE_FIELD_LIMIT: usize = 32;
 const STRING_LIMIT_BYTES: usize = 256;
 
 #[derive(Default)]
-struct Candidate {
+pub(crate) struct Candidate {
     config: Config,
     general_seen: bool,
     layout_seen: bool,
     keyboard_seen: bool,
+    binding_builder: BindingBuilder,
+}
+
+impl Candidate {
+    pub(crate) fn binding_builder_mut(&mut self) -> &mut BindingBuilder {
+        &mut self.binding_builder
+    }
 }
 
 pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError> {
@@ -32,7 +41,15 @@ pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError
         .exec()
         .map_err(|error| invalid(path, error))?;
 
-    let config = candidate.borrow().config.clone();
+    let config = {
+        let mut candidate = candidate.borrow_mut();
+        let builder = std::mem::take(&mut candidate.binding_builder);
+        let bindings = builder
+            .finish(candidate.config.general().mod_key())
+            .map_err(|error| invalid(path, error))?;
+        candidate.config.set_bindings(bindings);
+        candidate.config.clone()
+    };
     drop(lua);
     Ok(config)
 }
@@ -79,16 +96,18 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
         })?,
     )?;
 
+    let keyboard = Rc::clone(&candidate);
     sweets.set(
         "keyboard",
         lua.create_function(move |_, table: Table| {
-            let mut candidate = candidate.borrow_mut();
+            let mut candidate = keyboard.borrow_mut();
             reject_duplicate(candidate.keyboard_seen, "keyboard")?;
             candidate.keyboard_seen = true;
             parse_keyboard(table, &mut candidate.config)
         })?,
     )?;
 
+    binding_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
 }
 
@@ -99,6 +118,13 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             let color = parse_color(&text)
                 .ok_or_else(|| schema_error("general.background must be #RRGGBB or #RRGGBBAA"))?;
             config.general_mut().set_background(color);
+            Ok(())
+        }
+        "mod_key" => {
+            let text = string_value(value, "general.mod_key")?;
+            let mod_key = crate::ModKey::parse(&text)
+                .ok_or_else(|| schema_error("general.mod_key must be SUPER or ALT"))?;
+            config.general_mut().set_mod_key(mod_key);
             Ok(())
         }
         _ => Err(unknown_field("general", &key)),
@@ -170,7 +196,7 @@ fn set_keyboard_string(value: Value, field: &str, set: impl FnOnce(String)) -> m
     Ok(())
 }
 
-fn string_value(value: Value, field: &str) -> mlua::Result<String> {
+pub(crate) fn string_value(value: Value, field: &str) -> mlua::Result<String> {
     let Value::String(value) = value else {
         return Err(schema_error(format!(
             "{field} must be a string, got {}",
@@ -191,7 +217,7 @@ fn string_value(value: Value, field: &str) -> mlua::Result<String> {
         .map_err(|_| schema_error(format!("{field} must be valid UTF-8")))
 }
 
-fn integer_value(value: Value, field: &str, min: i32, max: i32) -> mlua::Result<i32> {
+pub(crate) fn integer_value(value: Value, field: &str, min: i32, max: i32) -> mlua::Result<i32> {
     let Value::Integer(value) = value else {
         return Err(schema_error(format!(
             "{field} must be an integer, got {}",
@@ -241,7 +267,7 @@ fn unknown_field(section: &str, field: &str) -> LuaError {
     schema_error(format!("unknown {section} field `{field}`"))
 }
 
-fn schema_error(message: impl Into<String>) -> LuaError {
+pub(crate) fn schema_error(message: impl Into<String>) -> LuaError {
     LuaError::RuntimeError(message.into())
 }
 

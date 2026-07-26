@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use smithay::{
     backend::input::{
@@ -6,7 +6,7 @@ use smithay::{
         KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::{
-        keyboard::{FilterResult, Keysym, KeysymHandle, ModifiersState, keysyms as xkb},
+        keyboard::FilterResult,
         pointer::{AxisFrame, CursorImageStatus},
     },
     reexports::wayland_server::{Resource, backend::ObjectId},
@@ -14,29 +14,15 @@ use smithay::{
 };
 use tracing::{info, trace};
 
-use crate::{
-    desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId},
-    protocol::State,
-};
+use crate::protocol::State;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Action {
-    LaunchTerminal,
-    Close,
-    FocusCycle(CycleDirection),
-    FocusDirection(Direction),
-    FocusOutput(Direction),
-    MoveDirection(Direction),
-    MoveToOutput(Direction),
-    MoveToWorkspace(WorkspaceId),
-    Quit,
-    ResizeMaster(ResizeDirection),
-    SwitchWorkspace(WorkspaceId),
-    ToggleFloating,
-}
+mod bindings;
+
+pub(crate) use bindings::Action;
+use bindings::ShortcutState;
 
 pub(crate) struct InputState {
-    suppressed_keys: HashSet<Keycode>,
+    shortcuts: ShortcutState,
     recent_serials: VecDeque<(Serial, ObjectId)>,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) cursor_image: CursorImageStatus,
@@ -44,18 +30,16 @@ pub(crate) struct InputState {
 
 const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
 
-impl Default for InputState {
-    fn default() -> Self {
+impl InputState {
+    pub(crate) fn new(config: &sweets_config::Config) -> Self {
         Self {
-            suppressed_keys: HashSet::new(),
+            shortcuts: ShortcutState::new(config),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pointer_location: (0.0, 0.0).into(),
             cursor_image: CursorImageStatus::default_named(),
         }
     }
-}
 
-impl InputState {
     pub(crate) fn record_serial(&mut self, serial: Serial, focus: ObjectId) {
         if self.recent_serials.len() == RECENT_INPUT_SERIAL_LIMIT {
             self.recent_serials.pop_front();
@@ -73,128 +57,11 @@ impl InputState {
         &mut self,
         keycode: Keycode,
         key_state: KeyState,
-        modifiers: &ModifiersState,
-        keysym: KeysymHandle<'_>,
+        modifiers: &smithay::input::keyboard::ModifiersState,
+        keysym: smithay::input::keyboard::KeysymHandle<'_>,
     ) -> FilterResult<Option<Action>> {
-        if key_state == KeyState::Released && self.suppressed_keys.remove(&keycode) {
-            return FilterResult::Intercept(None);
-        }
-        if key_state != KeyState::Pressed || modifiers.alt {
-            return FilterResult::Forward;
-        }
-
-        let action = keysym
-            .raw_latin_sym_or_raw_current_sym()
-            .and_then(|keysym| shortcut_action(modifiers, keysym));
-
-        match action {
-            Some(action) => {
-                self.suppressed_keys.insert(keycode);
-                FilterResult::Intercept(Some(action))
-            }
-            None => FilterResult::Forward,
-        }
+        self.shortcuts.filter(keycode, key_state, modifiers, keysym)
     }
-}
-
-fn shortcut_action(modifiers: &ModifiersState, keysym: Keysym) -> Option<Action> {
-    if !modifiers.logo {
-        return None;
-    }
-
-    if modifiers.ctrl {
-        let direction = direction_for_keysym(keysym)?;
-        return Some(if modifiers.shift {
-            Action::MoveToOutput(direction)
-        } else {
-            Action::FocusOutput(direction)
-        });
-    }
-
-    if modifiers.shift {
-        if let Some(workspace) = workspace_for_keysym(keysym) {
-            return Some(Action::MoveToWorkspace(workspace));
-        }
-        if keysym == Keysym::q {
-            return Some(Action::Quit);
-        }
-        if keysym == Keysym::h || keysym == Keysym::Left {
-            return Some(Action::MoveDirection(Direction::Left));
-        }
-        if keysym == Keysym::l || keysym == Keysym::Right {
-            return Some(Action::MoveDirection(Direction::Right));
-        }
-        if keysym == Keysym::k || keysym == Keysym::Up {
-            return Some(Action::MoveDirection(Direction::Up));
-        }
-        if keysym == Keysym::j || keysym == Keysym::Down {
-            return Some(Action::MoveDirection(Direction::Down));
-        }
-        return None;
-    }
-
-    if keysym == Keysym::Return {
-        return Some(Action::LaunchTerminal);
-    }
-    if keysym == Keysym::q {
-        return Some(Action::Close);
-    }
-    if keysym == Keysym::space {
-        return Some(Action::ToggleFloating);
-    }
-    if let Some(workspace) = workspace_for_keysym(keysym) {
-        return Some(Action::SwitchWorkspace(workspace));
-    }
-    if keysym == Keysym::j {
-        return Some(Action::FocusCycle(CycleDirection::Next));
-    }
-    if keysym == Keysym::k {
-        return Some(Action::FocusCycle(CycleDirection::Previous));
-    }
-    if keysym == Keysym::h || keysym == Keysym::Left {
-        return Some(Action::FocusDirection(Direction::Left));
-    }
-    if keysym == Keysym::l || keysym == Keysym::Right {
-        return Some(Action::FocusDirection(Direction::Right));
-    }
-    if keysym == Keysym::Up {
-        return Some(Action::FocusDirection(Direction::Up));
-    }
-    if keysym == Keysym::Down {
-        return Some(Action::FocusDirection(Direction::Down));
-    }
-    if keysym == Keysym::equal || keysym == Keysym::KP_Add {
-        return Some(Action::ResizeMaster(ResizeDirection::Grow));
-    }
-    if keysym == Keysym::minus || keysym == Keysym::KP_Subtract {
-        return Some(Action::ResizeMaster(ResizeDirection::Shrink));
-    }
-    None
-}
-
-fn direction_for_keysym(keysym: Keysym) -> Option<Direction> {
-    if keysym == Keysym::h || keysym == Keysym::Left {
-        Some(Direction::Left)
-    } else if keysym == Keysym::l || keysym == Keysym::Right {
-        Some(Direction::Right)
-    } else if keysym == Keysym::k || keysym == Keysym::Up {
-        Some(Direction::Up)
-    } else if keysym == Keysym::j || keysym == Keysym::Down {
-        Some(Direction::Down)
-    } else {
-        None
-    }
-}
-
-fn workspace_for_keysym(keysym: Keysym) -> Option<WorkspaceId> {
-    let number = if (xkb::KEY_1..=xkb::KEY_9).contains(&keysym.raw()) {
-        u8::try_from(keysym.raw() - xkb::KEY_1 + 1).ok()?
-    } else if keysym.raw() == xkb::KEY_0 {
-        10
-    } else {
-        return None;
-    };
-    WorkspaceId::from_number(number)
 }
 
 pub(crate) fn handle_event<I: InputBackend>(
@@ -282,7 +149,7 @@ fn handle_keyboard_event<I: InputBackend>(
         )
         .flatten();
     if let Some(action) = &action {
-        info!(?action, "shortcut matched");
+        info!(action = action.log_name(), "shortcut matched");
     }
     action
 }

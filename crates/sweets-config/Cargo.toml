@@ -13,3 +13,4 @@ workspace = true
 
 [dependencies]
 mlua.workspace = true
+xkbcommon.workspace = true

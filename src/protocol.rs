@@ -115,7 +115,7 @@ impl State {
             popup_grab: None,
             window_grab_ended: false,
             window_grab_cancelled: false,
-            input: InputState::default(),
+            input: InputState::new(config),
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
             redraw_requested: false,
