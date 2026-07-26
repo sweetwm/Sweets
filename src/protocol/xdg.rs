@@ -65,6 +65,14 @@ impl XdgShellHandler for State {
         }
     }
 
+    fn app_id_changed(&mut self, _surface: ToplevelSurface) {
+        self.sync_foreign_toplevel_protocol();
+    }
+
+    fn title_changed(&mut self, _surface: ToplevelSurface) {
+        self.sync_foreign_toplevel_protocol();
+    }
+
     fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial) {
         self.try_client_window_grab(surface.wl_surface(), serial, crate::desktop::GrabKind::Move);
     }

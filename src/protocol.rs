@@ -31,7 +31,12 @@ use smithay::{
         output::{OutputHandler, OutputManagerState},
         presentation::PresentationState,
         security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
-        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        selection::{
+            data_device::DataDeviceState,
+            ext_data_control::DataControlState as ExtDataControlState,
+            primary_selection::PrimarySelectionState,
+            wlr_data_control::DataControlState as WlrDataControlState,
+        },
         shell::wlr_layer::WlrLayerShellState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         shm::{ShmHandler, ShmState},
@@ -52,6 +57,7 @@ mod compatibility;
 mod config;
 mod decoration;
 mod dmabuf;
+mod foreign_toplevel;
 mod layer;
 mod output;
 mod pointer;
@@ -60,6 +66,7 @@ mod seat;
 mod security;
 mod selection;
 mod window_grab;
+mod workspace;
 mod xdg;
 
 pub(crate) struct State {
@@ -77,6 +84,10 @@ pub(crate) struct State {
     dmabuf: DmabufState,
     dmabuf_global: Option<DmabufGlobal>,
     primary_selection: PrimarySelectionState,
+    wlr_data_control: WlrDataControlState,
+    ext_data_control: ExtDataControlState,
+    workspace_manager: workspace::WorkspaceManagerState,
+    foreign_toplevel: foreign_toplevel::ForeignToplevelManagerState,
     pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
     pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
     security_context_count: usize,
@@ -122,6 +133,20 @@ impl State {
         )?;
         let pointer = seat.add_pointer();
 
+        let primary_selection = PrimarySelectionState::new::<Self>(display);
+        let wlr_data_control = WlrDataControlState::new::<Self, _>(
+            display,
+            Some(&primary_selection),
+            security::client_is_unrestricted,
+        );
+        let ext_data_control = ExtDataControlState::new::<Self, _>(
+            display,
+            Some(&primary_selection),
+            security::client_is_unrestricted,
+        );
+        let workspace_manager = workspace::WorkspaceManagerState::new(display);
+        let foreign_toplevel = foreign_toplevel::ForeignToplevelManagerState::new(display);
+
         Ok(Self {
             compositor: SmithayCompositorState::new::<Self>(display),
             shm: ShmState::new::<Self>(display, []),
@@ -148,7 +173,11 @@ impl State {
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
             dmabuf_global: None,
-            primary_selection: PrimarySelectionState::new::<Self>(display),
+            primary_selection,
+            wlr_data_control,
+            ext_data_control,
+            workspace_manager,
+            foreign_toplevel,
             pending_dmabuf_imports: Vec::new(),
             pending_security_contexts: Vec::new(),
             security_context_count: 0,
@@ -400,7 +429,10 @@ impl ShmHandler for State {
 }
 
 impl OutputHandler for State {
-    fn output_bound(&mut self, _output: Output, _wl_output: WlOutput) {}
+    fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
+        self.workspace_manager.output_bound(&output, &wl_output);
+        self.foreign_toplevel.output_bound(&output, &wl_output);
+    }
 }
 
 delegate_compositor!(State);

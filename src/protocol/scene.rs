@@ -73,5 +73,6 @@ impl State {
         );
         keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         self.redraw_requested = true;
+        self.sync_foreign_toplevel_protocol();
     }
 }

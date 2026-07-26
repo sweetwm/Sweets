@@ -23,6 +23,15 @@ use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 use view::View;
 
+#[derive(Clone, Debug)]
+pub(crate) struct ToplevelSnapshot {
+    pub(crate) surface: WlSurface,
+    pub(crate) title: Option<String>,
+    pub(crate) app_id: Option<String>,
+    pub(crate) active: bool,
+    pub(crate) output_name: Option<String>,
+}
+
 pub(crate) struct ShellState {
     desktop: DesktopState,
     views: Vec<View>,
@@ -164,6 +173,42 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn close_toplevel(&self, surface: &WlSurface) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface && self.desktop.is_mapped(view.id()))
+        else {
+            return false;
+        };
+        view.send_close();
+        true
+    }
+
+    pub(crate) fn workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
+        self.desktop.workspace_snapshots()
+    }
+
+    pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
+        self.views
+            .iter()
+            .filter(|view| self.desktop.is_mapped(view.id()))
+            .map(|view| {
+                let (title, app_id) = view.metadata();
+                let workspace = self.desktop.workspace_for_view(view.id());
+                ToplevelSnapshot {
+                    surface: view.surface().clone(),
+                    title,
+                    app_id,
+                    active: self.desktop.focused() == Some(view.id())
+                        && self.desktop.is_visible(view.id()),
+                    output_name: workspace
+                        .and_then(|workspace| self.desktop.workspace_group_output_name(workspace)),
+                }
+            })
+            .collect()
+    }
+
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
         if self.desktop.cycle_focus(direction) {
             self.sync_toplevel_configures();
@@ -186,11 +231,15 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
-    pub(crate) fn focus_output_at(&mut self, location: (f64, f64)) -> Option<KeyboardFocusChange> {
-        if self.desktop.select_output_at(location) {
+    pub(crate) fn focus_output_at(
+        &mut self,
+        location: (f64, f64),
+    ) -> (Option<KeyboardFocusChange>, bool) {
+        let output_changed = self.desktop.select_output_at(location);
+        if output_changed {
             self.sync_toplevel_configures();
         }
-        self.deliver_keyboard_focus()
+        (self.deliver_keyboard_focus(), output_changed)
     }
 
     pub(crate) fn move_focused_to_output(

@@ -76,8 +76,11 @@ impl State {
         self.finish_window_grab_pointer_repair(time);
         if state == ButtonState::Released && !self.pointer().is_grabbed() {
             let location = self.input.pointer_location;
-            let change = self.shell.focus_output_at((location.x, location.y));
+            let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
+            if output_changed {
+                self.sync_workspace_protocol();
+            }
         }
         if state == ButtonState::Pressed {
             let change = target.as_ref().and_then(|target| {
@@ -180,8 +183,11 @@ impl State {
         let previous = self.input.pointer_location;
         self.input.pointer_location = location;
         if !self.pointer().is_grabbed() {
-            let change = self.shell.focus_output_at((location.x, location.y));
+            let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
+            if output_changed {
+                self.sync_workspace_protocol();
+            }
         }
         self.update_pointer_focus(time);
         self.finish_window_grab_pointer_repair(time);

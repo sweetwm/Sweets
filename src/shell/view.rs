@@ -7,7 +7,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Serial, Size},
     wayland::{
         compositor::{TraversalAction, with_states, with_surface_tree_downward},
-        shell::xdg::{SurfaceCachedState, ToplevelSurface},
+        shell::xdg::{SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
 use tracing::trace;
@@ -121,6 +121,17 @@ impl View {
 
     pub(super) fn send_close(&self) {
         self.surface.send_close();
+    }
+
+    pub(super) fn metadata(&self) -> (Option<String>, Option<String>) {
+        with_states(self.surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|attributes| attributes.lock().ok())
+                .map(|attributes| (attributes.title.clone(), attributes.app_id.clone()))
+                .unwrap_or_default()
+        })
     }
 
     fn apply_pending_state(

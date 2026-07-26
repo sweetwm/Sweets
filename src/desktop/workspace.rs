@@ -1,6 +1,6 @@
 use super::{DesktopState, OutputId, ViewMode, WorkspaceId, floating};
 #[cfg(test)]
-use super::{OutputDescriptor, ViewId};
+use super::{Direction, OutputDescriptor, ViewId};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
@@ -205,5 +205,41 @@ mod tests {
         assert!(desktop.switch_workspace(workspace(3)));
         assert_eq!(desktop.focused(), Some(moved));
         assert!(desktop.is_floating(moved));
+    }
+
+    #[test]
+    fn workspace_metadata_keeps_stable_ids_and_one_output_group() {
+        let mut desktop = two_output_desktop();
+        let snapshots = desktop.workspace_snapshots();
+        assert_eq!(
+            snapshots
+                .iter()
+                .map(|snapshot| snapshot.id.number())
+                .collect::<Vec<_>>(),
+            (1..=10).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            snapshots
+                .iter()
+                .filter(|snapshot| snapshot.active)
+                .map(|snapshot| snapshot.id.number())
+                .collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert!(
+            snapshots
+                .iter()
+                .all(|snapshot| snapshot.output_name.is_some())
+        );
+
+        assert!(desktop.focus_output(Direction::Right));
+        let third = desktop
+            .workspace_snapshots()
+            .into_iter()
+            .find(|snapshot| snapshot.id.number() == 3);
+        assert_eq!(
+            third.and_then(|snapshot| snapshot.output_name),
+            Some("right".to_owned())
+        );
     }
 }

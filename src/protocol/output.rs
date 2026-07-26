@@ -80,6 +80,8 @@ impl State {
         self.layers.sync_outputs(&outputs, selected.as_deref());
         let work_areas = self.layers.work_areas(&outputs);
         self.shell.finish_output_sync(&work_areas);
+        self.sync_workspace_protocol();
+        self.sync_foreign_toplevel_protocol();
         self.reconfigure_layer_popups();
         self.sync_surface_output_membership();
         self.repair_popup_grab();
@@ -106,6 +108,8 @@ impl State {
             return false;
         }
         self.cancel_window_grab();
+        self.sync_workspace_protocol();
+        self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
@@ -128,6 +132,8 @@ impl State {
         self.layers.sync_outputs(&outputs, selected.as_deref());
         let work_areas = self.layers.work_areas(&outputs);
         self.shell.finish_output_sync(&work_areas);
+        self.sync_workspace_protocol();
+        self.sync_foreign_toplevel_protocol();
         self.reconfigure_layer_popups();
         self.sync_surface_output_membership();
         self.repair_popup_grab();

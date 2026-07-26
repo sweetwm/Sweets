@@ -53,6 +53,13 @@ pub(crate) struct OutputDescriptor {
     bounds: LayoutRect,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct WorkspaceSnapshot {
+    pub(crate) id: WorkspaceId,
+    pub(crate) output_name: Option<String>,
+    pub(crate) active: bool,
+}
+
 impl OutputDescriptor {
     pub(crate) fn new(identity: OutputIdentity, name: String, bounds: LayoutRect) -> Self {
         Self {
@@ -270,6 +277,37 @@ impl DesktopState {
             .iter()
             .find(|output| output.workspace == Some(workspace))
             .map(|output| output.name.as_str())
+    }
+
+    pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
+        self.workspaces
+            .iter()
+            .map(|workspace| WorkspaceSnapshot {
+                id: workspace.id,
+                output_name: self.workspace_group_output_name(workspace.id),
+                active: self
+                    .outputs
+                    .iter()
+                    .any(|output| output.workspace == Some(workspace.id)),
+            })
+            .collect()
+    }
+
+    pub(crate) fn workspace_group_output_name(&self, id: WorkspaceId) -> Option<String> {
+        let workspace = self.workspace(id)?;
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(id))
+            .or_else(|| {
+                workspace
+                    .home_output
+                    .and_then(|home| self.outputs.iter().find(|output| output.id == home))
+            })
+            .or_else(|| {
+                self.selected_output
+                    .and_then(|selected| self.outputs.iter().find(|output| output.id == selected))
+            })
+            .map(|output| output.name.clone())
     }
 
     pub(crate) fn selected_output_name(&self) -> Option<&str> {

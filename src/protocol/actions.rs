@@ -17,6 +17,7 @@ impl State {
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_direction(direction);
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) {
@@ -24,6 +25,7 @@ impl State {
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_output(direction);
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
         self.repair_pointer();
         self.redraw_requested = true;
     }
@@ -54,6 +56,7 @@ impl State {
         self.layers.clear_on_demand_focus();
         let change = self.shell.switch_workspace(workspace);
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.redraw_requested = true;
@@ -64,6 +67,7 @@ impl State {
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_workspace(workspace);
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.redraw_requested = true;
@@ -74,6 +78,7 @@ impl State {
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_output(direction);
         self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.redraw_requested = true;
