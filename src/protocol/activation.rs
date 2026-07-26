@@ -70,6 +70,7 @@ impl XdgActivationHandler for State {
             return;
         }
         self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
         self.apply_keyboard_focus(change);
         self.sync_surface_output_membership();
         self.repair_pointer();

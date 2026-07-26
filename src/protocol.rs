@@ -32,6 +32,7 @@ use smithay::{
         presentation::PresentationState,
         security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
         selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        shell::wlr_layer::WlrLayerShellState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         shm::{ShmHandler, ShmState},
         viewporter::ViewporterState,
@@ -42,7 +43,7 @@ use tracing::{debug, trace};
 
 use crate::{
     input::InputState,
-    shell::{KeyboardFocusChange, ShellState, SurfaceTransition},
+    shell::{LayerScene, ShellState, SurfaceTransition},
 };
 
 mod actions;
@@ -51,8 +52,10 @@ mod compatibility;
 mod config;
 mod decoration;
 mod dmabuf;
+mod layer;
 mod output;
 mod pointer;
+mod scene;
 mod seat;
 mod security;
 mod selection;
@@ -63,6 +66,7 @@ pub(crate) struct State {
     compositor: SmithayCompositorState,
     shm: ShmState,
     xdg_shell: XdgShellState,
+    layer_shell: WlrLayerShellState,
     _xdg_dialog: XdgDialogState,
     _xdg_decoration: XdgDecorationState,
     _output_manager: OutputManagerState,
@@ -77,6 +81,7 @@ pub(crate) struct State {
     pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
     security_context_count: usize,
     shell: ShellState,
+    layers: LayerScene,
     disconnect_pending: Arc<AtomicBool>,
     display_handle: DisplayHandle,
     data_device: DataDeviceState,
@@ -124,6 +129,10 @@ impl State {
                 display,
                 std::iter::empty::<WmCapabilities>(),
             ),
+            layer_shell: WlrLayerShellState::new_with_filter::<Self, _>(
+                display,
+                security::client_is_unrestricted,
+            ),
             _xdg_dialog: XdgDialogState::new::<Self>(display),
             _xdg_decoration: XdgDecorationState::new::<Self>(display),
             _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
@@ -147,6 +156,7 @@ impl State {
                 crate::layout::MasterRatio::new(config.layout().master_percent()),
                 config.workspace_rules(),
             ),
+            layers: LayerScene::default(),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),
@@ -190,7 +200,9 @@ impl State {
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab();
-            if self.shell.prune_dead() {
+            let shell_removed = self.shell.prune_dead();
+            let layer_removed = self.layers.prune_dead();
+            if shell_removed || layer_removed {
                 self.redraw_requested = true;
                 self.repair_keyboard_focus();
             }
@@ -237,32 +249,12 @@ impl State {
         std::mem::take(&mut self.redraw_requested)
     }
 
-    pub(crate) fn scene_surfaces(&self) -> Vec<crate::shell::SceneSurface> {
-        self.shell.scene_surfaces()
-    }
-
     pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {
         self.keyboard.clone()
     }
 
     pub(crate) fn input_state(&mut self) -> &mut InputState {
         &mut self.input
-    }
-
-    fn repair_keyboard_focus(&mut self) {
-        let change = self.shell.repair_keyboard_focus();
-        self.apply_keyboard_focus(change);
-    }
-
-    fn apply_keyboard_focus(&mut self, change: Option<KeyboardFocusChange>) {
-        let Some(change) = change else { return };
-        let focus = match change {
-            KeyboardFocusChange::Set(surface) => Some(surface),
-            KeyboardFocusChange::Clear => None,
-        };
-        let keyboard = self.keyboard.clone();
-        keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
-        self.redraw_requested = true;
     }
 
     fn end_popup_grab_for_root(&mut self, root: &WlSurface) {
@@ -320,11 +312,13 @@ impl CompositorHandler for State {
         on_commit_buffer_handler::<Self>(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
         self.popup_manager.commit(surface);
-        let was_visible = self.shell.surface_is_visible(surface);
+        let was_visible = self.surface_is_visible(surface);
+        let layer_commit = self.layers.handle_commit(surface);
         let transition = self.shell.handle_commit(surface);
-        let membership_changed = !matches!(transition, SurfaceTransition::None);
+        let membership_changed =
+            layer_commit.membership_changed || !matches!(transition, SurfaceTransition::None);
         let repair_pointer = match transition {
-            SurfaceTransition::None => false,
+            SurfaceTransition::None => layer_commit.membership_changed,
             SurfaceTransition::Mapped(surface) => {
                 let change = self.shell.focus_toplevel(&surface);
                 self.apply_keyboard_focus(change);
@@ -344,16 +338,18 @@ impl CompositorHandler for State {
         if repair_pointer {
             self.repair_pointer();
         }
-        if cursor_changed || was_visible || self.shell.surface_is_visible(surface) {
+        if cursor_changed || layer_commit.redraw || was_visible || self.surface_is_visible(surface)
+        {
             self.redraw_requested = true;
         }
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
-        let was_visible = self.shell.surface_is_visible(surface);
+        let was_visible = self.surface_is_visible(surface);
         self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
-        if self.shell.remove_surface(surface) {
+        let removed_layer = self.layers.remove_surface(surface);
+        if self.shell.remove_surface(surface) || removed_layer {
             for output in &self.outputs {
                 output.output.leave(surface);
             }

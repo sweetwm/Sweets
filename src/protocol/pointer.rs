@@ -80,9 +80,15 @@ impl State {
             self.apply_keyboard_focus(change);
         }
         if state == ButtonState::Pressed {
-            let change = target
-                .as_ref()
-                .and_then(|target| self.shell.focus_toplevel(&target.focus_surface));
+            let change = target.as_ref().and_then(|target| {
+                if self.layers.is_layer_root(&target.focus_surface) {
+                    self.layers.focus_on_click(&target.focus_surface);
+                    None
+                } else {
+                    self.layers.clear_on_demand_focus();
+                    self.shell.focus_toplevel(&target.focus_surface)
+                }
+            });
             self.apply_keyboard_focus(change);
             if target.is_some() {
                 self.redraw_requested = true;
@@ -198,9 +204,7 @@ impl State {
             .output_geometries()
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
-        let target = on_output
-            .then(|| self.shell.surface_under(location))
-            .flatten();
+        let target = on_output.then(|| self.surface_under(location)).flatten();
         let focus = target
             .as_ref()
             .map(|target| (target.surface.clone(), target.location));

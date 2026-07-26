@@ -160,7 +160,8 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
-        let was_visible = self.shell.surface_is_visible(surface.wl_surface());
+        let was_visible = self.surface_is_visible(surface.wl_surface());
+        self.layers.remove_popup(surface.wl_surface());
         if let Some(surface) = self.shell.remove_popup(&surface) {
             for output in &self.outputs {
                 output.output.leave(&surface);
