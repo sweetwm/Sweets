@@ -25,8 +25,6 @@ use crate::{
     shell::SceneSurface,
 };
 
-const CLEAR_COLOR: [f32; 4] = [0.025, 0.03, 0.04, 1.0];
-
 type ScanoutCompositor =
     DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 type BoxedError = Box<dyn Error + Send + Sync>;
@@ -61,6 +59,7 @@ pub(super) struct NativeOutput {
     renderer: GlesRenderer,
     cursor_renderer: CursorRenderer,
     compositor: ScanoutCompositor,
+    clear_color: [f32; 4],
     page_flip_pending: bool,
     redraw_pending: bool,
 }
@@ -71,6 +70,7 @@ impl NativeOutput {
         candidate: ConnectorCandidate,
         crtc: crtc::Handle,
         existing_output: Option<Output>,
+        clear_color: [f32; 4],
     ) -> Result<Self, ScanoutError> {
         let surface = device
             .create_surface(crtc, candidate.mode, &[candidate.handle])
@@ -119,6 +119,7 @@ impl NativeOutput {
             renderer,
             cursor_renderer: CursorRenderer::new(),
             compositor,
+            clear_color,
             page_flip_pending: false,
             redraw_pending: false,
         };
@@ -198,7 +199,7 @@ impl NativeOutput {
             .render_frame(
                 &mut self.renderer,
                 &elements,
-                CLEAR_COLOR,
+                self.clear_color,
                 FrameFlags::empty(),
             )
             .map_err(|source| ScanoutError::Render(Box::new(source)))?;

@@ -18,6 +18,10 @@ impl MasterRatio {
     const MAX: u8 = 90;
     const STEP: i8 = 5;
 
+    pub(crate) fn new(percent: u8) -> Self {
+        Self(percent.clamp(Self::MIN, Self::MAX))
+    }
+
     pub(crate) fn adjust(&mut self, grow: bool) -> bool {
         let delta = if grow { Self::STEP } else { -Self::STEP };
         let next = i16::from(self.0)

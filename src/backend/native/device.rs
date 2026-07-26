@@ -27,6 +27,7 @@ pub(super) struct NativeDrmDevice {
     path: PathBuf,
     drm: DrmDevice,
     outputs: Vec<NativeOutput>,
+    clear_color: [f32; 4],
     registration: Option<RegistrationToken>,
 }
 
@@ -35,6 +36,7 @@ impl NativeDrmDevice {
         id: u64,
         path: PathBuf,
         session: &mut libseat::LibSeatSession,
+        clear_color: [f32; 4],
     ) -> Result<(Self, NativeDrmSource), NativeBackendError> {
         let fd = session
             .open(&path, OFlags::RDWR | OFlags::CLOEXEC)
@@ -54,6 +56,7 @@ impl NativeDrmDevice {
             path: path.clone(),
             drm,
             outputs: Vec::new(),
+            clear_color,
             registration: None,
         };
         device.rebuild_outputs()?;
@@ -169,7 +172,7 @@ impl NativeDrmDevice {
                 continue;
             };
 
-            match NativeOutput::new(&mut self.drm, candidate, crtc, previous) {
+            match NativeOutput::new(&mut self.drm, candidate, crtc, previous, self.clear_color) {
                 Ok(output) => {
                     used_crtcs.insert(crtc);
                     outputs.push(output);

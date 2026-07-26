@@ -17,11 +17,11 @@ use crate::{
 use super::{ResultContext, Runtime, RuntimeState, native};
 
 impl Runtime {
-    pub(super) fn new() -> Result<Self, super::RuntimeError> {
+    pub(super) fn new(config: &sweets_config::Config) -> Result<Self, super::RuntimeError> {
         let mode = BackendMode::from_env().context("selecting the compositor backend")?;
         let display = Display::new().context("creating the Wayland display")?;
         let mut compositor =
-            State::new(&display.handle()).context("creating compositor protocol state")?;
+            State::new(&display.handle(), config).context("creating compositor protocol state")?;
         let display_fd = display
             .as_fd()
             .try_clone_to_owned()
@@ -31,7 +31,8 @@ impl Runtime {
         let backend = match mode {
             BackendMode::Nested => {
                 let (backend, events) =
-                    NestedBackend::new(&display.handle()).context("creating the nested backend")?;
+                    NestedBackend::new(&display.handle(), config.general().background().as_f32())
+                        .context("creating the nested backend")?;
                 compositor.register_output(
                     &display.handle(),
                     backend.output().clone(),
@@ -49,7 +50,8 @@ impl Runtime {
             }
             BackendMode::Native => {
                 let (mut backend, sources) =
-                    NativeBackend::new().context("creating the native backend foundation")?;
+                    NativeBackend::new(config.general().background().as_f32())
+                        .context("creating the native backend foundation")?;
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 native::install_sources(&mut event_loop, &mut backend, sources)?;
                 Backend::Native(Box::new(backend))

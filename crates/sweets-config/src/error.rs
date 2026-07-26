@@ -1,0 +1,103 @@
+use std::{error::Error, fmt, fmt::Write as _, path::PathBuf};
+
+const MAX_DETAIL_CHARS: usize = 768;
+const MAX_FORMATTED_CHARS: usize = 4_096;
+
+/// Broad failure category for configuration diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ConfigErrorKind {
+    /// The standard user configuration path could not be determined.
+    Path,
+    /// The configuration file could not be read.
+    Read,
+    /// The source exceeded the configured source-size bound.
+    SourceTooLarge,
+    /// Lua evaluation or typed validation failed.
+    Invalid,
+}
+
+/// A bounded configuration diagnostic with its source path.
+#[derive(Debug)]
+pub struct ConfigError {
+    kind: ConfigErrorKind,
+    path: Option<PathBuf>,
+    detail: String,
+}
+
+impl ConfigError {
+    pub(crate) fn new(
+        kind: ConfigErrorKind,
+        path: Option<PathBuf>,
+        detail: impl fmt::Display,
+    ) -> Self {
+        let mut bounded = BoundedWriter::default();
+        let _ = write!(&mut bounded, "{detail}");
+        Self {
+            kind,
+            path,
+            detail: sanitize_detail(&bounded.text),
+        }
+    }
+
+    /// Failure category.
+    pub fn kind(&self) -> ConfigErrorKind {
+        self.kind
+    }
+
+    /// Configuration source associated with the failure, when known.
+    pub fn path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = match self.kind {
+            ConfigErrorKind::Path => "cannot resolve configuration path",
+            ConfigErrorKind::Read => "cannot read configuration",
+            ConfigErrorKind::SourceTooLarge => "configuration source is too large",
+            ConfigErrorKind::Invalid => "invalid configuration",
+        };
+        match &self.path {
+            Some(path) => write!(formatter, "{label} at {}: {}", path.display(), self.detail),
+            None => write!(formatter, "{label}: {}", self.detail),
+        }
+    }
+}
+
+impl Error for ConfigError {}
+
+fn sanitize_detail(detail: &str) -> String {
+    let root = detail
+        .split_once("stack traceback:")
+        .map_or(detail, |(root, _)| root);
+    let collapsed = root.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut result = collapsed.chars().take(MAX_DETAIL_CHARS).collect::<String>();
+    if collapsed.chars().count() > MAX_DETAIL_CHARS {
+        result.push('…');
+    }
+    result
+}
+
+#[derive(Default)]
+struct BoundedWriter {
+    text: String,
+    chars: usize,
+}
+
+impl fmt::Write for BoundedWriter {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        for character in value.chars() {
+            if self.chars == MAX_FORMATTED_CHARS {
+                return Err(fmt::Error);
+            }
+            self.text.push(if character.is_control() {
+                ' '
+            } else {
+                character
+            });
+            self.chars += 1;
+        }
+        Ok(())
+    }
+}
