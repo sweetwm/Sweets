@@ -1,0 +1,160 @@
+use std::path::PathBuf;
+
+use sweets_config::{Config, ConfigError, ConfigOrigin};
+
+mod worker;
+
+pub(crate) use worker::{ReloadResult, ReloadWorker};
+
+pub(crate) struct ActiveConfig {
+    current: Config,
+    latest_requested: u64,
+}
+
+impl ActiveConfig {
+    pub(crate) fn new(current: Config) -> Self {
+        Self {
+            current,
+            latest_requested: 0,
+        }
+    }
+
+    pub(crate) fn current(&self) -> &Config {
+        &self.current
+    }
+
+    pub(crate) fn begin_reload(&mut self) -> u64 {
+        self.latest_requested = self.latest_requested.wrapping_add(1).max(1);
+        self.latest_requested
+    }
+
+    pub(crate) fn latest_requested(&self) -> u64 {
+        self.latest_requested
+    }
+
+    pub(crate) fn consider(&self, result: ReloadResult) -> ReloadDecision {
+        if result.generation != self.latest_requested {
+            return ReloadDecision::Stale {
+                generation: result.generation,
+            };
+        }
+        match result.outcome {
+            Ok(candidate) => ReloadDecision::Candidate {
+                generation: result.generation,
+                candidate,
+            },
+            Err(error) => ReloadDecision::Failed {
+                generation: result.generation,
+                error,
+            },
+        }
+    }
+
+    pub(crate) fn commit_current(&mut self, config: Config) {
+        self.current = config;
+    }
+}
+
+pub(crate) enum ReloadDecision {
+    Stale {
+        generation: u64,
+    },
+    Failed {
+        generation: u64,
+        error: ConfigError,
+    },
+    Candidate {
+        generation: u64,
+        candidate: ReloadCandidate,
+    },
+}
+
+pub(crate) struct ReloadCandidate {
+    path: PathBuf,
+    origin: ConfigOrigin,
+    config: Config,
+}
+
+impl ReloadCandidate {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+
+    pub(crate) fn origin(&self) -> ConfigOrigin {
+        self.origin
+    }
+
+    pub(crate) fn into_config(self) -> Config {
+        self.config
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use sweets_config::{ConfigErrorKind, ConfigOrigin};
+
+    use super::{ActiveConfig, ReloadCandidate, ReloadDecision, ReloadResult};
+
+    #[test]
+    fn stale_invalid_and_uncommitted_results_keep_last_valid_config() {
+        let mut active = ActiveConfig::new(sweets_config::Config::default());
+        let first = active.begin_reload();
+        let second = active.begin_reload();
+        let changed = candidate("#112233");
+
+        assert!(matches!(
+            active.consider(ReloadResult::success(first, changed)),
+            ReloadDecision::Stale { generation } if generation == first
+        ));
+        assert_eq!(
+            active.current().general().background().channels(),
+            [6, 8, 10, 255]
+        );
+
+        let Err(error) = sweets_config::load_source(Path::new("invalid.lua"), b"sweets.general({")
+        else {
+            panic!("invalid reload source unexpectedly passed");
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        assert!(matches!(
+            active.consider(ReloadResult::failure(second, error)),
+            ReloadDecision::Failed { generation, .. } if generation == second
+        ));
+        assert_eq!(
+            active.current().general().background().channels(),
+            [6, 8, 10, 255]
+        );
+
+        let third = active.begin_reload();
+        let ReloadDecision::Candidate {
+            generation,
+            candidate,
+        } = active.consider(ReloadResult::success(third, candidate("#445566")))
+        else {
+            panic!("current valid candidate should be offered for transition");
+        };
+        assert_eq!(generation, third);
+        assert_eq!(
+            active.current().general().background().channels(),
+            [6, 8, 10, 255]
+        );
+        active.commit_current(candidate.into_config());
+        assert_eq!(
+            active.current().general().background().channels(),
+            [0x44, 0x55, 0x66, 255]
+        );
+    }
+
+    fn candidate(background: &str) -> ReloadCandidate {
+        let source = format!("sweets.general({{ background = \"{background}\" }})");
+        let config = sweets_config::load_source(Path::new("candidate.lua"), source.as_bytes())
+            .unwrap_or_else(|error| panic!("candidate config must load: {error}"));
+        ReloadCandidate {
+            path: PathBuf::from("candidate.lua"),
+            origin: ConfigOrigin::File,
+            config,
+        }
+    }
+}

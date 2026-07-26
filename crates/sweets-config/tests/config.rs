@@ -30,6 +30,10 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
+    let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == reload_key && binding.action() == &BindingAction::ReloadConfig
+    }));
     Ok(())
 }
 

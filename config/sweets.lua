@@ -26,6 +26,7 @@ sweets.keyboard({
 -- Commands are direct argv tables: Sweets never sends them through a shell.
 sweets.bind("MOD+Return", "spawn", { "foot" })
 sweets.bind("MOD+Shift+Q", "quit")
+sweets.bind("MOD+Shift+R", "reload")
 
 -- Examples:
 -- sweets.bind("MOD+B", "spawn", { "firefox" })

@@ -93,6 +93,13 @@ impl NativeDrmDevice {
         self.outputs.iter_mut()
     }
 
+    pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        self.clear_color = clear_color;
+        for output in &mut self.outputs {
+            output.set_clear_color(clear_color);
+        }
+    }
+
     pub(super) fn output_for_crtc_mut(&mut self, crtc: crtc::Handle) -> Option<&mut NativeOutput> {
         self.outputs.iter_mut().find(|output| output.crtc() == crtc)
     }

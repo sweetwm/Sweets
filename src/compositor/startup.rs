@@ -10,6 +10,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     backend::{Backend, BackendMode, NativeBackend, NestedBackend},
+    config::{ActiveConfig, ReloadWorker},
     protocol::State,
     session::ProcessLauncher,
 };
@@ -96,6 +97,21 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering process signals")?;
 
+        let (config_reloader, config_results) =
+            ReloadWorker::start().context("starting the config reload worker")?;
+        event_loop
+            .handle()
+            .insert_source(config_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(result) => {
+                    state.queue_config_reload_result(result);
+                }
+                calloop::channel::Event::Closed => {
+                    warn!("config reload worker result channel closed");
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering config reload results")?;
+
         info!(backend = backend.name(), "selected compositor backend");
         Ok(Self {
             state: RuntimeState {
@@ -103,6 +119,9 @@ impl Runtime {
                 compositor,
                 backend,
                 processes: ProcessLauncher::new(socket_name.clone()),
+                active_config: ActiveConfig::new(config.clone()),
+                config_reloader,
+                pending_config_result: None,
                 pending_actions: Default::default(),
                 shutdown_requested: false,
                 fatal_error: None,

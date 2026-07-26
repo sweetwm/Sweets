@@ -97,6 +97,7 @@ struct WorkspaceRecord {
     focus_history: Vec<ViewId>,
     focused: Option<ViewId>,
     master_ratio: MasterRatio,
+    master_ratio_overridden: bool,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
 }
@@ -110,6 +111,7 @@ impl WorkspaceRecord {
             focus_history: Vec::new(),
             focused: None,
             master_ratio,
+            master_ratio_overridden: false,
             home_output: None,
             last_bounds: None,
         }

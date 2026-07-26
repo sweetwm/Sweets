@@ -3,6 +3,7 @@ use std::process::ExitCode;
 mod backend;
 mod cli;
 mod compositor;
+mod config;
 mod desktop;
 mod input;
 mod layout;

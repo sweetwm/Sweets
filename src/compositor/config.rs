@@ -1,0 +1,168 @@
+use tracing::{debug, info, warn};
+
+use crate::config::{ReloadDecision, ReloadResult};
+
+use super::RuntimeState;
+
+impl RuntimeState {
+    pub(super) fn request_config_reload(&mut self) {
+        let generation = self.active_config.begin_reload();
+        self.config_reloader.request(generation);
+        info!(generation, "requested config reload");
+    }
+
+    pub(super) fn handle_config_reload_result(&mut self, result: ReloadResult) {
+        match self.active_config.consider(result) {
+            ReloadDecision::Stale { generation } => {
+                let latest = self.active_config.latest_requested();
+                debug!(generation, latest, "discarded stale config reload result");
+                self.config_reloader.request(latest);
+            }
+            ReloadDecision::Failed { generation, error } => {
+                warn!(
+                    generation,
+                    %error,
+                    "config reload rejected; keeping last valid config"
+                );
+            }
+            ReloadDecision::Candidate {
+                generation,
+                candidate,
+            } => self.apply_reload_candidate(generation, candidate),
+        }
+    }
+
+    pub(super) fn queue_config_reload_result(&mut self, result: ReloadResult) {
+        self.pending_config_result = Some(result);
+    }
+
+    pub(super) fn process_pending_config_result(&mut self) {
+        if self.shutdown_requested || self.fatal_error.is_some() {
+            self.pending_config_result = None;
+            return;
+        }
+        if let Some(result) = self.pending_config_result.take() {
+            self.handle_config_reload_result(result);
+        }
+    }
+
+    fn apply_reload_candidate(
+        &mut self,
+        generation: u64,
+        candidate: crate::config::ReloadCandidate,
+    ) {
+        let path = candidate.path().to_path_buf();
+        let origin = candidate.origin();
+        let config = candidate.into_config();
+        let report = match self.apply_config_candidate(&config) {
+            Ok(report) => report,
+            Err(error) => {
+                warn!(
+                    generation,
+                    path = %path.display(),
+                    %error,
+                    "config transition rejected; keeping last valid config"
+                );
+                return;
+            }
+        };
+
+        if report.changed() {
+            // Candidate consideration and application are synchronous on the
+            // event-loop thread, so no request can advance the generation here.
+            self.active_config.commit_current(config);
+        }
+        info!(
+            generation,
+            path = %path.display(),
+            ?origin,
+            changed = report.changed(),
+            bindings_changed = report.bindings_changed,
+            background_changed = report.background_changed,
+            keymap_changed = report.keymap_changed,
+            repeat_changed = report.repeat_changed,
+            master_default_changed = report.master_default_changed,
+            visible_layout_changed = report.visible_layout_changed,
+            "config reload applied"
+        );
+    }
+
+    fn apply_config_candidate(
+        &mut self,
+        candidate: &sweets_config::Config,
+    ) -> Result<ConfigApplyReport, smithay::input::keyboard::Error> {
+        let previous = self.active_config.current().clone();
+        if candidate == &previous {
+            return Ok(ConfigApplyReport::default());
+        }
+
+        let bindings_changed = candidate.bindings() != previous.bindings();
+        let background_changed =
+            candidate.general().background() != previous.general().background();
+        let keymap_changed = keyboard_keymap_changed(candidate.keyboard(), previous.keyboard());
+        let repeat_changed = candidate.keyboard().repeat_delay()
+            != previous.keyboard().repeat_delay()
+            || candidate.keyboard().repeat_rate() != previous.keyboard().repeat_rate();
+        let master_default_changed =
+            candidate.layout().master_percent() != previous.layout().master_percent();
+
+        self.compositor.apply_keyboard_config(
+            candidate.keyboard(),
+            keymap_changed,
+            repeat_changed,
+        )?;
+
+        if bindings_changed || keymap_changed {
+            self.compositor.replace_bindings(candidate);
+        }
+        if background_changed {
+            self.backend
+                .set_clear_color(candidate.general().background().as_f32());
+            self.compositor.request_redraw();
+        }
+        let visible_layout_changed = master_default_changed
+            && self
+                .compositor
+                .update_default_master_ratio(candidate.layout().master_percent());
+
+        Ok(ConfigApplyReport {
+            bindings_changed,
+            background_changed,
+            keymap_changed,
+            repeat_changed,
+            master_default_changed,
+            visible_layout_changed,
+        })
+    }
+}
+
+#[derive(Default)]
+struct ConfigApplyReport {
+    bindings_changed: bool,
+    background_changed: bool,
+    keymap_changed: bool,
+    repeat_changed: bool,
+    master_default_changed: bool,
+    visible_layout_changed: bool,
+}
+
+impl ConfigApplyReport {
+    fn changed(&self) -> bool {
+        self.bindings_changed
+            || self.background_changed
+            || self.keymap_changed
+            || self.repeat_changed
+            || self.master_default_changed
+    }
+}
+
+fn keyboard_keymap_changed(
+    next: &sweets_config::KeyboardConfig,
+    previous: &sweets_config::KeyboardConfig,
+) -> bool {
+    next.rules() != previous.rules()
+        || next.model() != previous.model()
+        || next.layout() != previous.layout()
+        || next.variant() != previous.variant()
+        || next.options() != previous.options()
+}

@@ -101,6 +101,10 @@ impl NestedBackend {
         self.graphics.window().request_redraw();
     }
 
+    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        self.clear_color = clear_color;
+    }
+
     pub(crate) fn resize(&mut self, size: Size<i32, smithay::utils::Physical>) {
         if size.w <= 0 || size.h <= 0 {
             return;

@@ -41,6 +41,7 @@ use crate::{
 };
 
 mod actions;
+mod config;
 mod output;
 mod pointer;
 mod seat;

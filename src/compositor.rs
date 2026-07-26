@@ -1,3 +1,4 @@
+mod config;
 mod native;
 mod startup;
 
@@ -5,10 +6,11 @@ use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, time::Instant
 
 use calloop::{EventLoop, signals::Signal};
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info};
 
 use crate::{
     backend::{Backend, NativeRenderStatus},
+    config::{ActiveConfig, ReloadWorker},
     input,
     protocol::State,
     session::ProcessLauncher,
@@ -40,6 +42,7 @@ impl Runtime {
                 .dispatch(None, &mut self.state)
                 .context("dispatching the event loop")?;
             self.state.process_pending_actions();
+            self.state.process_pending_config_result();
             self.state.dispatch_and_flush()?;
         }
 
@@ -58,6 +61,9 @@ struct RuntimeState {
     compositor: State,
     display: Display<State>,
     processes: ProcessLauncher,
+    active_config: ActiveConfig,
+    config_reloader: ReloadWorker,
+    pending_config_result: Option<crate::config::ReloadResult>,
     pending_actions: VecDeque<QueuedAction>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
@@ -143,7 +149,7 @@ impl RuntimeState {
                     break;
                 }
                 input::Action::ReloadConfig => {
-                    warn!("config reload requires the Phase 3 Slice 3 worker");
+                    self.request_config_reload();
                 }
                 input::Action::ResizeMaster(direction) => {
                     self.compositor.resize_master(direction);
