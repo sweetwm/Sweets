@@ -21,16 +21,21 @@ use smithay::{
             protocol::{wl_buffer, wl_output::WlOutput, wl_surface::WlSurface},
         },
     },
-    utils::SERIAL_COUNTER,
+    utils::{ClockSource, SERIAL_COUNTER},
     wayland::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState as SmithayCompositorState,
         },
-        output::OutputHandler,
-        selection::data_device::DataDeviceState,
-        shell::xdg::{XdgShellState, dialog::XdgDialogState},
+        dmabuf::{DmabufGlobal, DmabufState},
+        output::{OutputHandler, OutputManagerState},
+        presentation::PresentationState,
+        security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
+        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         shm::{ShmHandler, ShmState},
+        viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
     },
 };
 use tracing::{debug, trace};
@@ -41,10 +46,16 @@ use crate::{
 };
 
 mod actions;
+mod activation;
+mod compatibility;
 mod config;
+mod decoration;
+mod dmabuf;
 mod output;
 mod pointer;
 mod seat;
+mod security;
+mod selection;
 mod window_grab;
 mod xdg;
 
@@ -53,6 +64,18 @@ pub(crate) struct State {
     shm: ShmState,
     xdg_shell: XdgShellState,
     _xdg_dialog: XdgDialogState,
+    _xdg_decoration: XdgDecorationState,
+    _output_manager: OutputManagerState,
+    _presentation: PresentationState,
+    _security_context: SecurityContextState,
+    _viewporter: ViewporterState,
+    activation: XdgActivationState,
+    dmabuf: DmabufState,
+    dmabuf_global: Option<DmabufGlobal>,
+    primary_selection: PrimarySelectionState,
+    pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
+    pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
+    security_context_count: usize,
     shell: ShellState,
     disconnect_pending: Arc<AtomicBool>,
     display_handle: DisplayHandle,
@@ -102,6 +125,24 @@ impl State {
                 std::iter::empty::<WmCapabilities>(),
             ),
             _xdg_dialog: XdgDialogState::new::<Self>(display),
+            _xdg_decoration: XdgDecorationState::new::<Self>(display),
+            _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
+            _presentation: PresentationState::new::<Self>(
+                display,
+                smithay::utils::Monotonic::ID as u32,
+            ),
+            _security_context: SecurityContextState::new::<Self, _>(
+                display,
+                security::client_is_unrestricted,
+            ),
+            _viewporter: ViewporterState::new::<Self>(display),
+            activation: XdgActivationState::new::<Self>(display),
+            dmabuf: DmabufState::new(),
+            dmabuf_global: None,
+            primary_selection: PrimarySelectionState::new::<Self>(display),
+            pending_dmabuf_imports: Vec::new(),
+            pending_security_contexts: Vec::new(),
+            security_context_count: 0,
             shell: ShellState::new(
                 crate::layout::MasterRatio::new(config.layout().master_percent()),
                 config.workspace_rules(),
@@ -125,9 +166,24 @@ impl State {
     }
 
     pub(crate) fn new_connection_data(&self) -> ConnectionData {
+        self.connection_data(false)
+    }
+
+    pub(crate) fn new_restricted_connection_data(&self) -> ConnectionData {
+        self.connection_data(true)
+    }
+
+    pub(crate) fn take_pending_security_contexts(
+        &mut self,
+    ) -> Vec<(SecurityContextListenerSource, SecurityContext)> {
+        std::mem::take(&mut self.pending_security_contexts)
+    }
+
+    fn connection_data(&self, restricted: bool) -> ConnectionData {
         ConnectionData {
             compositor: CompositorClientState::default(),
             disconnect_pending: Arc::clone(&self.disconnect_pending),
+            restricted,
         }
     }
 
@@ -228,6 +284,7 @@ struct ActivePopupGrab {
 pub(crate) struct ConnectionData {
     compositor: CompositorClientState,
     disconnect_pending: Arc<AtomicBool>,
+    restricted: bool,
 }
 
 impl ClientData for ConnectionData {

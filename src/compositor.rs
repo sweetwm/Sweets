@@ -2,11 +2,11 @@ mod config;
 mod native;
 mod startup;
 
-use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, time::Instant};
+use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
 
 use calloop::{EventLoop, signals::Signal};
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
-use tracing::{debug, error, info};
+use tracing::{debug, error, info, trace};
 
 use crate::{
     backend::{Backend, NativeRenderStatus},
@@ -45,7 +45,8 @@ impl Runtime {
                     .context("dispatching the event loop")?;
                 self.state.process_pending_actions();
                 self.state.process_pending_config_result();
-                self.state.dispatch_and_flush()?;
+                let loop_handle = self.event_loop.handle();
+                self.state.dispatch_and_flush(&loop_handle)?;
             }
             Ok(())
         })();
@@ -212,10 +213,33 @@ impl RuntimeState {
         Ok(status)
     }
 
-    fn dispatch_and_flush(&mut self) -> Result<(), RuntimeError> {
+    fn dispatch_and_flush(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        for (source, context) in self.compositor.take_pending_security_contexts() {
+            loop_handle
+                .insert_source(source, move |stream, _, state| {
+                    trace!(?context, "accepted restricted security-context client");
+                    let data = state.compositor.new_restricted_connection_data();
+                    if let Err(error) = state.display.handle().insert_client(stream, Arc::new(data))
+                    {
+                        error!(%error, "failed to register restricted Wayland client");
+                    }
+                })
+                .map_err(calloop::Error::from)
+                .context("registering a security-context listener")?;
+        }
+        for pending in self.compositor.take_pending_dmabuf_imports() {
+            if self.backend.import_dmabuf(&pending.dmabuf) {
+                let _ = pending.notifier.successful::<State>();
+            } else {
+                pending.notifier.failed();
+            }
+        }
         self.compositor.prune_disconnected_surfaces();
         self.compositor.cleanup_popups();
         if self.compositor.take_redraw_requested() {

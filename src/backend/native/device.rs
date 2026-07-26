@@ -6,6 +6,7 @@ use std::{
 use calloop::RegistrationToken;
 use smithay::{
     backend::{
+        allocator::dmabuf::Dmabuf,
         drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier},
         session::{Session, libseat},
     },
@@ -15,6 +16,11 @@ use smithay::{
 use tracing::{info, warn};
 
 use super::{NativeBackendError, connector::discover_connectors, output::NativeOutput};
+use super::{
+    gpu::NativeGpu,
+    output::{RenderOutcome, ScanoutError},
+};
+use crate::{rendering::CursorSnapshot, shell::SceneSurface};
 
 pub(crate) struct NativeDrmSource {
     pub(crate) device_id: u64,
@@ -26,6 +32,7 @@ pub(super) struct NativeDrmDevice {
     id: u64,
     path: PathBuf,
     drm: DrmDevice,
+    gpu: NativeGpu,
     outputs: Vec<NativeOutput>,
     clear_color: [f32; 4],
     registration: Option<RegistrationToken>,
@@ -51,10 +58,15 @@ impl NativeDrmDevice {
                     source,
                 }
             })?;
+        let gpu = NativeGpu::new(&drm).map_err(|source| NativeBackendError::InitializeGpu {
+            path: path.clone(),
+            source,
+        })?;
         let mut device = Self {
             id,
             path: path.clone(),
             drm,
+            gpu,
             outputs: Vec::new(),
             clear_color,
             registration: None,
@@ -91,6 +103,32 @@ impl NativeDrmDevice {
 
     pub(super) fn outputs_mut(&mut self) -> impl Iterator<Item = &mut NativeOutput> {
         self.outputs.iter_mut()
+    }
+
+    pub(super) fn render(
+        &mut self,
+        surfaces: &[SceneSurface],
+        cursor: &CursorSnapshot,
+    ) -> Result<Vec<(smithay::output::Output, RenderOutcome)>, (String, ScanoutError)> {
+        let renderer = self.gpu.renderer();
+        let mut outcomes = Vec::with_capacity(self.outputs.len());
+        for output in &mut self.outputs {
+            let outcome = output
+                .render(renderer, surfaces, cursor)
+                .map_err(|error| (output.name().to_owned(), error))?;
+            outcomes.push((output.output().clone(), outcome));
+        }
+        Ok(outcomes)
+    }
+
+    pub(super) fn dmabuf_feedback(
+        &self,
+    ) -> Result<smithay::wayland::dmabuf::DmabufFeedback, ScanoutError> {
+        self.gpu.feedback()
+    }
+
+    pub(super) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        self.gpu.import_dmabuf(dmabuf)
     }
 
     pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
@@ -179,7 +217,14 @@ impl NativeDrmDevice {
                 continue;
             };
 
-            match NativeOutput::new(&mut self.drm, candidate, crtc, previous, self.clear_color) {
+            match NativeOutput::new(
+                &mut self.drm,
+                &mut self.gpu,
+                candidate,
+                crtc,
+                previous,
+                self.clear_color,
+            ) {
                 Ok(output) => {
                     used_crtcs.insert(crtc);
                     outputs.push(output);

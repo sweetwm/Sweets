@@ -113,6 +113,30 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn activate_toplevel(
+        &mut self,
+        surface: &WlSurface,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(View::id)
+        else {
+            return (false, None);
+        };
+        let Some(workspace) = self.desktop.workspace_for_view(id) else {
+            return (false, None);
+        };
+        let switched = self.desktop.switch_workspace(workspace);
+        let focused = self.desktop.focus(id);
+        if switched || focused {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        }
+        (true, self.deliver_keyboard_focus())
+    }
+
     pub(crate) fn close_focused(&self) -> bool {
         let Some(focused) = self.desktop.focused() else {
             return false;

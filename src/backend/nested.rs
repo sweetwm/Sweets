@@ -2,21 +2,28 @@ use std::{error::Error as StdError, fmt, time::Instant};
 
 use smithay::{
     backend::{
-        renderer::{ImportEgl, damage::OutputDamageTracker, gles::GlesRenderer},
+        allocator::dmabuf::Dmabuf,
+        egl::EGLDevice,
+        renderer::{ImportDma, ImportEgl, damage::OutputDamageTracker, gles::GlesRenderer},
         winit::{self, WinitEventLoop, WinitGraphicsBackend},
     },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
         wayland_server::DisplayHandle,
         winit::{dpi::LogicalSize, window::Window},
     },
-    utils::{Logical, Size, Transform},
+    utils::{Clock, Logical, Monotonic, Size, Transform},
+    wayland::{
+        dmabuf::{DmabufFeedback, DmabufFeedbackBuilder},
+        presentation::Refresh,
+    },
 };
-use tracing::{debug, trace};
+use tracing::{debug, trace, warn};
 
 use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
-    rendering::{CursorRenderer, CursorSnapshot, output_geometry},
+    rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
     shell::SceneSurface,
 };
 
@@ -29,6 +36,7 @@ pub(crate) struct NestedBackend {
     cursor_renderer: CursorRenderer,
     clear_color: [f32; 4],
     started_at: Instant,
+    presentation_sequence: u64,
 }
 
 impl NestedBackend {
@@ -80,6 +88,7 @@ impl NestedBackend {
                 clear_color,
                 output,
                 started_at: Instant::now(),
+                presentation_sequence: 0,
             },
             event_source,
         ))
@@ -130,6 +139,39 @@ impl NestedBackend {
         self.clear_color = clear_color;
     }
 
+    pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
+        let renderer = self.graphics.renderer();
+        let feedback = (|| {
+            let device = EGLDevice::device_for_display(renderer.egl_context().display())
+                .context("finding the nested EGL device")?;
+            let node = device
+                .try_get_render_node()
+                .context("finding the nested render node")?
+                .ok_or_else(|| std::io::Error::other("EGL has no render node"))
+                .context("finding the nested render node")?;
+            DmabufFeedbackBuilder::new(node.dev_id(), renderer.dmabuf_formats())
+                .build()
+                .context("building nested DMA-BUF feedback")
+        })();
+        match feedback {
+            Ok(feedback) => Some(feedback),
+            Err(error) => {
+                warn!(%error, "nested DMA-BUF is unavailable; retaining SHM support");
+                None
+            }
+        }
+    }
+
+    pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        match self.graphics.renderer().import_dmabuf(dmabuf, None) {
+            Ok(_) => true,
+            Err(error) => {
+                debug!(%error, "nested renderer rejected DMA-BUF import");
+                false
+            }
+        }
+    }
+
     pub(crate) fn resize(&mut self, size: Size<i32, smithay::utils::Physical>) {
         if size.w <= 0 || size.h <= 0 {
             return;
@@ -169,9 +211,19 @@ impl NestedBackend {
         };
 
         if let Some(damage) = result.damage {
+            let mut feedback = take_presentation_feedback(&self.output, surfaces, cursor, geometry);
             self.graphics
                 .submit(Some(damage))
                 .context("submitting the nested output")?;
+            self.presentation_sequence = self.presentation_sequence.wrapping_add(1);
+            feedback.presented::<_, Monotonic>(
+                Clock::<Monotonic>::new().now(),
+                Refresh::fixed(std::time::Duration::from_nanos(
+                    1_000_000_000_000_u64 / REFRESH_MILLIHZ as u64,
+                )),
+                self.presentation_sequence,
+                wp_presentation_feedback::Kind::empty(),
+            );
             trace!(rectangles = damage.len(), "submitted nested output frame");
         } else {
             trace!("skipped nested output frame without damage");

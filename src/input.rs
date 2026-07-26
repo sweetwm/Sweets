@@ -1,4 +1,7 @@
-use std::collections::VecDeque;
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::input::{
@@ -23,12 +26,13 @@ use bindings::ShortcutState;
 
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
-    recent_serials: VecDeque<(Serial, ObjectId)>,
+    recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) cursor_image: CursorImageStatus,
 }
 
 const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
+const RECENT_INPUT_SERIAL_AGE: Duration = Duration::from_secs(10);
 
 impl InputState {
     pub(crate) fn new(config: &sweets_config::Config) -> Self {
@@ -44,13 +48,16 @@ impl InputState {
         if self.recent_serials.len() == RECENT_INPUT_SERIAL_LIMIT {
             self.recent_serials.pop_front();
         }
-        self.recent_serials.push_back((serial, focus));
+        self.recent_serials
+            .push_back((serial, focus, Instant::now()));
     }
 
     pub(crate) fn recognizes_serial(&self, serial: Serial, root: &ObjectId) -> bool {
-        self.recent_serials
-            .iter()
-            .any(|(known, focus)| *known == serial && focus.same_client_as(root))
+        self.recent_serials.iter().any(|(known, focus, created)| {
+            *known == serial
+                && created.elapsed() <= RECENT_INPUT_SERIAL_AGE
+                && focus.same_client_as(root)
+        })
     }
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {

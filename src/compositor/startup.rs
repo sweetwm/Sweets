@@ -31,7 +31,7 @@ impl Runtime {
             .context("cloning the Wayland display poll descriptor")?;
         let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
 
-        let backend = match mode {
+        let mut backend = match mode {
             BackendMode::Nested => {
                 let (mut backend, events) =
                     NestedBackend::new(&display.handle(), config.general().background().as_f32())
@@ -68,6 +68,12 @@ impl Runtime {
                 Backend::Native(Box::new(backend))
             }
         };
+        if let Some(feedback) = backend.dmabuf_feedback() {
+            compositor.install_dmabuf_global(&feedback);
+            info!("advertising DMA-BUF formats accepted by the active renderer");
+        } else {
+            warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
+        }
 
         event_loop
             .handle()

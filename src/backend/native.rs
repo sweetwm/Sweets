@@ -1,6 +1,7 @@
 mod connector;
 mod device;
 mod error;
+mod gpu;
 mod input;
 mod output;
 
@@ -13,6 +14,7 @@ use std::{
 use calloop::RegistrationToken;
 use smithay::{
     backend::{
+        allocator::dmabuf::Dmabuf,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         session::{Event as SessionEvent, Session, libseat},
         udev::{UdevBackend, UdevEvent},
@@ -273,30 +275,25 @@ impl NativeBackend {
             return Ok(NativeRenderStatus::default());
         }
         let mut status = NativeRenderStatus::default();
-        for output in self
-            .devices
-            .values_mut()
-            .flat_map(NativeDrmDevice::outputs_mut)
-        {
-            let outcome = output.render(surfaces, cursor).map_err(|source| {
-                NativeBackendError::RenderOutput {
-                    output: output.name().to_owned(),
-                    source,
+        for device in self.devices.values_mut() {
+            let outcomes = device
+                .render(surfaces, cursor)
+                .map_err(|(output, source)| NativeBackendError::RenderOutput { output, source })?;
+            for (output, outcome) in outcomes {
+                status.output_count += 1;
+                match outcome {
+                    RenderOutcome::Queued => status.queued_count += 1,
+                    RenderOutcome::Deferred => status.deferred_count += 1,
+                    RenderOutcome::NoDamage => status.no_damage_count += 1,
                 }
-            })?;
-            status.output_count += 1;
-            match outcome {
-                RenderOutcome::Queued => status.queued_count += 1,
-                RenderOutcome::Deferred => status.deferred_count += 1,
-                RenderOutcome::NoDamage => status.no_damage_count += 1,
-            }
-            trace!(
-                output = output.name(),
-                ?outcome,
-                "native output render outcome"
-            );
-            if outcome == RenderOutcome::NoDamage {
-                status.callback_outputs.push(output.output().clone());
+                trace!(
+                    output = output.name(),
+                    ?outcome,
+                    "native output render outcome"
+                );
+                if outcome == RenderOutcome::NoDamage {
+                    status.callback_outputs.push(output);
+                }
             }
         }
         if status.output_count == 0 {
@@ -335,6 +332,36 @@ impl NativeBackend {
         for device in self.devices.values_mut() {
             device.set_clear_color(clear_color);
         }
+    }
+
+    pub(crate) fn dmabuf_feedback(&self) -> Option<smithay::wayland::dmabuf::DmabufFeedback> {
+        let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
+        device_ids.sort_unstable();
+        for device_id in device_ids {
+            let device = &self.devices[&device_id];
+            match device.dmabuf_feedback() {
+                Ok(feedback) => return Some(feedback),
+                Err(error) => {
+                    warn!(
+                        device_id,
+                        path = ?device.path(),
+                        %error,
+                        "GPU cannot advertise DMA-BUF feedback"
+                    );
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
+        device_ids.sort_unstable();
+        device_ids.into_iter().any(|device_id| {
+            self.devices
+                .get_mut(&device_id)
+                .is_some_and(|device| device.import_dmabuf(dmabuf))
+        })
     }
 
     fn open_missing_drm_devices(&mut self) -> Vec<NativeDrmSource> {

@@ -1,0 +1,80 @@
+use std::time::Duration;
+
+use smithay::{
+    delegate_xdg_activation,
+    input::Seat,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    wayland::xdg_activation::{
+        XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
+    },
+};
+use tracing::debug;
+
+use super::State;
+
+const TOKEN_MAX_AGE: Duration = Duration::from_secs(10);
+const TOKEN_LIMIT: usize = 64;
+
+impl XdgActivationHandler for State {
+    fn activation_state(&mut self) -> &mut XdgActivationState {
+        &mut self.activation
+    }
+
+    fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
+        self.activation
+            .retain_tokens(|_, known| known.timestamp.elapsed() <= TOKEN_MAX_AGE);
+        if self.activation.tokens().count() >= TOKEN_LIMIT {
+            debug!("denied XDG activation token because the bounded pool is full");
+            return false;
+        }
+        let Some((serial, seat_resource)) = data.serial.as_ref() else {
+            debug!("denied XDG activation token without an input serial");
+            return false;
+        };
+        if Seat::<State>::from_resource(seat_resource).is_none() {
+            debug!("denied XDG activation token for an unknown seat");
+            return false;
+        }
+        let Some(surface) = data.surface.as_ref() else {
+            debug!("denied XDG activation token without a source surface");
+            return false;
+        };
+        let accepted = self.input.recognizes_serial(*serial, &surface.id());
+        if !accepted {
+            debug!(
+                ?serial,
+                surface = ?surface.id(),
+                "denied XDG activation token with a stale or foreign serial"
+            );
+        }
+        accepted
+    }
+
+    fn request_activation(
+        &mut self,
+        token: XdgActivationToken,
+        token_data: XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
+        self.activation.remove_token(&token);
+        if token_data.timestamp.elapsed() > TOKEN_MAX_AGE {
+            debug!(surface = ?surface.id(), "ignored stale XDG activation request");
+            return;
+        }
+        let (managed, change) = self.shell.activate_toplevel(&surface);
+        if !managed {
+            debug!(
+                surface = ?surface.id(),
+                "ignored XDG activation for an unmanaged surface"
+            );
+            return;
+        }
+        self.cancel_window_grab();
+        self.apply_keyboard_focus(change);
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+}
+
+delegate_xdg_activation!(State);

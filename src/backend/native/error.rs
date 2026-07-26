@@ -19,6 +19,10 @@ pub(crate) enum NativeBackendError {
         path: PathBuf,
         source: DrmError,
     },
+    InitializeGpu {
+        path: PathBuf,
+        source: ScanoutError,
+    },
     InspectDrm {
         path: PathBuf,
         source: io::Error,
@@ -77,6 +81,14 @@ impl fmt::Display for NativeBackendError {
                     path.display()
                 )
             }
+            Self::InitializeGpu {
+                path,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to initialize GPU rendering for '{}': {error}",
+                path.display()
+            ),
             Self::InspectDrm {
                 path,
                 source: error,
@@ -121,6 +133,7 @@ impl Error for NativeBackendError {
             Self::NoUsableOutputs => None,
             Self::OpenDrm { source, .. } => Some(source),
             Self::InitializeDrm { source, .. } => Some(source),
+            Self::InitializeGpu { source, .. } => Some(source),
             Self::InspectDrm { source, .. } => Some(source),
             Self::RenderOutput { source, .. } => Some(source),
             Self::FrameSubmitted { source, .. } => Some(source),

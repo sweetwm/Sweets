@@ -2,11 +2,15 @@ use std::path::Path;
 
 use calloop::{EventLoop, LoopHandle, RegistrationToken};
 use smithay::backend::{
-    drm::{DrmEvent, DrmEventMetadata},
+    drm::{DrmEvent, DrmEventMetadata, DrmEventTime},
     input::InputEvent,
     libinput::LibinputInputBackend,
     session::Event as SessionEvent,
     udev::UdevEvent,
+};
+use smithay::{
+    reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+    utils::Monotonic, wayland::presentation::Refresh,
 };
 use tracing::{debug, error, info, trace, warn};
 
@@ -223,9 +227,21 @@ impl RuntimeState {
         let outputs = self.backend.outputs();
         self.compositor
             .sync_outputs(&self.display.handle(), outputs);
+        if let Some(feedback) = self
+            .backend
+            .native_mut()
+            .and_then(|backend| backend.dmabuf_feedback())
+        {
+            self.compositor.update_dmabuf_feedback(&feedback);
+        }
     }
 
-    fn handle_native_drm_event(&mut self, device_id: u64, event: &DrmEvent) {
+    fn handle_native_drm_event(
+        &mut self,
+        device_id: u64,
+        event: &DrmEvent,
+        metadata: Option<&DrmEventMetadata>,
+    ) {
         let DrmEvent::VBlank(crtc) = event else {
             return;
         };
@@ -257,6 +273,26 @@ impl RuntimeState {
                 .unwrap_or_default();
             self.compositor.send_frame_callbacks(&output, elapsed);
         }
+        if let Some(mut feedback) = completion.presentation_feedback {
+            let known_time = metadata.and_then(|metadata| match metadata.time {
+                DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
+                DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
+            });
+            let time = known_time
+                .unwrap_or_else(|| smithay::utils::Clock::<Monotonic>::new().now().into());
+            let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
+                Refresh::fixed(std::time::Duration::from_nanos(
+                    1_000_000_000_000_u64 / mode.refresh.max(1) as u64,
+                ))
+            });
+            let sequence = metadata.map_or(0, |metadata| metadata.sequence as u64);
+            let mut flags = wp_presentation_feedback::Kind::Vsync
+                | wp_presentation_feedback::Kind::HwCompletion;
+            if known_time.is_some() {
+                flags.insert(wp_presentation_feedback::Kind::HwClock);
+            }
+            feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
+        }
         if completion.redraw_pending
             && let Err(error) = self.render_native_outputs()
         {
@@ -275,7 +311,7 @@ fn install_drm_source(
     loop_handle
         .insert_source(source.notifier, move |event, metadata, state| {
             log_drm_event(&path, &event, metadata.as_ref());
-            state.handle_native_drm_event(device_id, &event);
+            state.handle_native_drm_event(device_id, &event, metadata.as_ref());
         })
         .map_err(calloop::Error::from)
         .context("registering a DRM device source")

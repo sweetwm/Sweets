@@ -9,8 +9,13 @@ use smithay::{
         },
         gles::GlesRenderer,
     },
+    desktop::utils::{OutputPresentationFeedback, take_presentation_feedback_surface_tree},
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    output::Output,
+    reexports::{
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+        wayland_server::protocol::wl_surface::WlSurface,
+    },
     utils::{IsAlive, Logical, Point, Rectangle, Size},
     wayland::compositor::with_states,
 };
@@ -165,4 +170,38 @@ pub(crate) fn output_geometry(
     size: Size<i32, Logical>,
 ) -> Rectangle<i32, Logical> {
     Rectangle::new(location, size)
+}
+
+pub(crate) fn take_presentation_feedback(
+    output: &Output,
+    surfaces: &[SceneSurface],
+    cursor: &CursorSnapshot,
+    output_geometry: Rectangle<i32, Logical>,
+) -> OutputPresentationFeedback {
+    let mut feedback = OutputPresentationFeedback::new(output);
+    for scene_surface in surfaces
+        .iter()
+        .filter(|surface| surface.output_name == output.name())
+    {
+        take_surface_feedback(&scene_surface.surface, output, &mut feedback);
+    }
+    if output_geometry.to_f64().contains(cursor.location)
+        && let CursorImageStatus::Surface(surface) = &cursor.image
+    {
+        take_surface_feedback(surface, output, &mut feedback);
+    }
+    feedback
+}
+
+fn take_surface_feedback(
+    surface: &WlSurface,
+    output: &Output,
+    feedback: &mut OutputPresentationFeedback,
+) {
+    take_presentation_feedback_surface_tree(
+        surface,
+        feedback,
+        |_, _| Some(output.clone()),
+        |_, _| wp_presentation_feedback::Kind::empty(),
+    );
 }

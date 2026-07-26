@@ -7,6 +7,7 @@ use smithay::{
         data_device::{
             DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus,
         },
+        primary_selection::set_primary_focus,
     },
 };
 
@@ -23,7 +24,8 @@ impl SeatHandler for State {
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let client = focused.and_then(Resource::client);
-        set_data_device_focus(&self.display_handle, seat, client);
+        set_data_device_focus(&self.display_handle, seat, client.clone());
+        set_primary_focus(&self.display_handle, seat, client);
     }
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {

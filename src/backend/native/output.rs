@@ -4,29 +4,33 @@ use smithay::{
     backend::{
         allocator::{
             Fourcc,
-            dmabuf::Dmabuf,
-            gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
+            gbm::{GbmAllocator, GbmBufferFlags},
         },
         drm::{
             DrmDevice, DrmDeviceFd,
             compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement},
             exporter::gbm::GbmFramebufferExporter,
         },
-        egl::{EGLContext, EGLDisplay},
-        renderer::{Bind, gles::GlesRenderer},
+        renderer::gles::GlesRenderer,
     },
+    desktop::utils::OutputPresentationFeedback,
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
     reexports::drm::control::{Mode, connector, crtc},
     utils::{Logical, Size, Transform},
 };
 
+use super::gpu::NativeGpu;
 use crate::{
-    rendering::{CursorRenderer, CursorSnapshot, output_geometry},
+    rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
     shell::SceneSurface,
 };
 
-type ScanoutCompositor =
-    DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+type ScanoutCompositor = DrmCompositor<
+    GbmAllocator<DrmDeviceFd>,
+    GbmFramebufferExporter<DrmDeviceFd>,
+    OutputPresentationFeedback,
+    DrmDeviceFd,
+>;
 type BoxedError = Box<dyn Error + Send + Sync>;
 
 pub(super) struct ConnectorCandidate {
@@ -41,6 +45,7 @@ pub(super) struct ConnectorCandidate {
 pub(crate) struct FrameCompletion {
     pub(crate) submitted: bool,
     pub(crate) redraw_pending: bool,
+    pub(crate) presentation_feedback: Option<OutputPresentationFeedback>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,7 +61,6 @@ pub(super) struct NativeOutput {
     mode: Mode,
     crtc: crtc::Handle,
     output: Output,
-    renderer: GlesRenderer,
     cursor_renderer: CursorRenderer,
     compositor: ScanoutCompositor,
     clear_color: [f32; 4],
@@ -67,6 +71,7 @@ pub(super) struct NativeOutput {
 impl NativeOutput {
     pub(super) fn new(
         device: &mut DrmDevice,
+        gpu: &mut NativeGpu,
         candidate: ConnectorCandidate,
         crtc: crtc::Handle,
         existing_output: Option<Output>,
@@ -75,14 +80,8 @@ impl NativeOutput {
         let surface = device
             .create_surface(crtc, candidate.mode, &[candidate.handle])
             .map_err(ScanoutError::CreateSurface)?;
-        let gbm = GbmDevice::new(device.device_fd().clone())
-            .map_err(|source| ScanoutError::Gbm(Box::new(source)))?;
-        let egl_display = create_egl_display(gbm.clone())?;
-        let egl_context =
-            EGLContext::new(&egl_display).map_err(|source| ScanoutError::Egl(Box::new(source)))?;
-        let renderer = create_gles_renderer(egl_context)?;
-        let renderer_formats =
-            <GlesRenderer as Bind<Dmabuf>>::supported_formats(&renderer).unwrap_or_default();
+        let gbm = gpu.gbm();
+        let renderer_formats = gpu.formats();
         let allocator = GbmAllocator::new(
             gbm.clone(),
             GbmBufferFlags::SCANOUT | GbmBufferFlags::RENDERING,
@@ -116,7 +115,6 @@ impl NativeOutput {
             mode: candidate.mode,
             crtc,
             output,
-            renderer,
             cursor_renderer: CursorRenderer::new(),
             compositor,
             clear_color,
@@ -127,7 +125,7 @@ impl NativeOutput {
             location: (0.0, 0.0).into(),
             image: smithay::input::pointer::CursorImageStatus::Hidden,
         };
-        let _ = output.render(&[], &cursor)?;
+        let _ = output.render(gpu.renderer(), &[], &cursor)?;
         Ok(output)
     }
 
@@ -182,6 +180,7 @@ impl NativeOutput {
 
     pub(super) fn render(
         &mut self,
+        renderer: &mut GlesRenderer,
         surfaces: &[SceneSurface],
         cursor: &CursorSnapshot,
     ) -> Result<RenderOutcome, ScanoutError> {
@@ -192,7 +191,7 @@ impl NativeOutput {
 
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let elements = self.cursor_renderer.scene_elements(
-            &mut self.renderer,
+            renderer,
             surfaces,
             cursor,
             geometry,
@@ -200,12 +199,7 @@ impl NativeOutput {
         );
         let frame = self
             .compositor
-            .render_frame(
-                &mut self.renderer,
-                &elements,
-                self.clear_color,
-                FrameFlags::empty(),
-            )
+            .render_frame(renderer, &elements, self.clear_color, FrameFlags::empty())
             .map_err(|source| ScanoutError::Render(Box::new(source)))?;
         self.redraw_pending = false;
         if frame.is_empty {
@@ -221,8 +215,9 @@ impl NativeOutput {
         }
         drop(frame);
 
+        let feedback = take_presentation_feedback(&self.output, surfaces, cursor, geometry);
         self.compositor
-            .queue_frame(())
+            .queue_frame(feedback)
             .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
         self.page_flip_pending = true;
         Ok(RenderOutcome::Queued)
@@ -233,17 +228,19 @@ impl NativeOutput {
             return Ok(FrameCompletion {
                 submitted: false,
                 redraw_pending: false,
+                presentation_feedback: None,
             });
         }
-        let submitted = self
+        let presentation_feedback = self
             .compositor
             .frame_submitted()
-            .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?
-            .is_some();
+            .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
+        let submitted = presentation_feedback.is_some();
         self.page_flip_pending = false;
         Ok(FrameCompletion {
             submitted,
             redraw_pending: std::mem::take(&mut self.redraw_pending),
+            presentation_feedback,
         })
     }
 }
@@ -262,26 +259,14 @@ fn create_output(candidate: &ConnectorCandidate) -> Output {
     )
 }
 
-#[allow(unsafe_code)]
-fn create_egl_display(gbm: GbmDevice<DrmDeviceFd>) -> Result<EGLDisplay, ScanoutError> {
-    // SAFETY: the GBM device comes from the session-owned DRM fd and is retained
-    // by the allocator/compositor stack for the EGL display's entire use.
-    unsafe { EGLDisplay::new(gbm) }.map_err(|source| ScanoutError::Egl(Box::new(source)))
-}
-
-#[allow(unsafe_code)]
-fn create_gles_renderer(context: EGLContext) -> Result<GlesRenderer, ScanoutError> {
-    // SAFETY: the context and renderer are created and used only on calloop's
-    // compositor thread.
-    unsafe { GlesRenderer::new(context) }.map_err(|source| ScanoutError::Renderer(Box::new(source)))
-}
-
 #[derive(Debug)]
 pub(crate) enum ScanoutError {
     CreateSurface(smithay::backend::drm::DrmError),
     Gbm(BoxedError),
     Egl(BoxedError),
     Renderer(BoxedError),
+    DmabufFeedback(BoxedError),
+    MissingRenderNode,
     Compositor(BoxedError),
     Render(BoxedError),
     Sync(BoxedError),
@@ -292,11 +277,19 @@ pub(crate) enum ScanoutError {
 
 impl fmt::Display for ScanoutError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if matches!(self, Self::MissingRenderNode) {
+            return write!(
+                formatter,
+                "failed while finding the EGL render node: no render node is available"
+            );
+        }
         let operation = match self {
             Self::CreateSurface(_) => "creating the DRM surface",
             Self::Gbm(_) => "creating the GBM device",
             Self::Egl(_) => "initializing EGL",
             Self::Renderer(_) => "initializing the GLES renderer",
+            Self::DmabufFeedback(_) => "building DMA-BUF feedback",
+            Self::MissingRenderNode => unreachable!(),
             Self::Compositor(_) => "creating the DRM compositor",
             Self::Render(_) => "rendering the output frame",
             Self::Sync(_) => "waiting for GPU rendering",
@@ -314,7 +307,10 @@ impl fmt::Display for ScanoutError {
 
 impl Error for ScanoutError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(self.source_error())
+        match self {
+            Self::MissingRenderNode => None,
+            _ => Some(self.source_error()),
+        }
     }
 }
 
@@ -325,11 +321,15 @@ impl ScanoutError {
             Self::Gbm(error)
             | Self::Egl(error)
             | Self::Renderer(error)
+            | Self::DmabufFeedback(error)
             | Self::Compositor(error)
             | Self::Render(error)
             | Self::Sync(error)
             | Self::Queue(error)
             | Self::FrameSubmitted(error) => error.as_ref(),
+            Self::MissingRenderNode => {
+                unreachable!("missing render node has no source error")
+            }
         }
     }
 }

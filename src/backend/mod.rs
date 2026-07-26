@@ -3,8 +3,10 @@ mod native;
 mod nested;
 
 use smithay::{
+    backend::allocator::dmabuf::Dmabuf,
     output::Output,
     utils::{Logical, Size},
+    wayland::dmabuf::DmabufFeedback,
 };
 
 use crate::desktop::{OutputPlacement, OutputPlacementError, resolve_output_placements};
@@ -50,6 +52,20 @@ impl Backend {
         match self {
             Self::Nested(backend) => backend.set_clear_color(clear_color),
             Self::Native(backend) => backend.set_clear_color(clear_color),
+        }
+    }
+
+    pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
+        match self {
+            Self::Nested(backend) => backend.dmabuf_feedback(),
+            Self::Native(backend) => backend.dmabuf_feedback(),
+        }
+    }
+
+    pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        match self {
+            Self::Nested(backend) => backend.import_dmabuf(dmabuf),
+            Self::Native(backend) => backend.import_dmabuf(dmabuf),
         }
     }
 
