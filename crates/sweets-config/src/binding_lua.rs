@@ -1,0 +1,194 @@
+use std::{cell::RefCell, rc::Rc};
+
+use mlua::{Lua, MultiValue, Table, Value};
+
+use crate::{
+    BindingAction, CycleDirection, DirectCommand, Direction, ResizeDirection,
+    lua::{Candidate, integer_value, schema_error, string_value},
+};
+
+const ARGV_COUNT_LIMIT: usize = 32;
+const ARGV_TOTAL_BYTES_LIMIT: usize = 4_096;
+
+pub(crate) fn install(
+    lua: &Lua,
+    sweets: &Table,
+    candidate: Rc<RefCell<Candidate>>,
+) -> mlua::Result<()> {
+    let bind_candidate = Rc::clone(&candidate);
+    sweets.set(
+        "bind",
+        lua.create_function(move |_, arguments: MultiValue| {
+            let (spec, action) = parse_bind(arguments)?;
+            bind_candidate
+                .borrow_mut()
+                .binding_builder_mut()
+                .bind(spec, action)
+                .map_err(schema_error)
+        })?,
+    )?;
+
+    sweets.set(
+        "unbind",
+        lua.create_function(move |_, mut arguments: MultiValue| {
+            if arguments.len() != 1 {
+                return Err(schema_error("sweets.unbind expects exactly one argument"));
+            }
+            let Some(spec) = arguments.pop_front() else {
+                return Err(schema_error("sweets.unbind requires a key specification"));
+            };
+            let spec = string_value(spec, "unbind key specification")?;
+            candidate
+                .borrow_mut()
+                .binding_builder_mut()
+                .unbind(spec)
+                .map_err(schema_error)
+        })?,
+    )
+}
+
+fn parse_bind(mut arguments: MultiValue) -> mlua::Result<(String, BindingAction)> {
+    if !(2..=3).contains(&arguments.len()) {
+        return Err(schema_error(
+            "sweets.bind expects a key, action, and optional argument",
+        ));
+    }
+    let Some(spec) = arguments.pop_front() else {
+        return Err(schema_error("sweets.bind requires a key specification"));
+    };
+    let Some(action) = arguments.pop_front() else {
+        return Err(schema_error("sweets.bind requires an action"));
+    };
+    let argument = arguments.pop_front().unwrap_or(Value::Nil);
+    let spec = string_value(spec, "binding key specification")?;
+    let action = string_value(action, "binding action")?;
+    Ok((spec, parse_action(&action, argument)?))
+}
+
+fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
+    if name.eq_ignore_ascii_case("spawn") {
+        return Ok(BindingAction::Spawn(parse_command(argument)?));
+    }
+    if name.eq_ignore_ascii_case("workspace") {
+        return Ok(BindingAction::SwitchWorkspace(workspace(argument)?));
+    }
+    if name.eq_ignore_ascii_case("workspace_move") {
+        return Ok(BindingAction::MoveToWorkspace(workspace(argument)?));
+    }
+    reject_argument(name, argument)?;
+
+    let action = if name.eq_ignore_ascii_case("close") {
+        BindingAction::Close
+    } else if name.eq_ignore_ascii_case("quit") {
+        BindingAction::Quit
+    } else if name.eq_ignore_ascii_case("reload") {
+        BindingAction::ReloadConfig
+    } else if name.eq_ignore_ascii_case("toggle_floating") {
+        BindingAction::ToggleFloating
+    } else if name.eq_ignore_ascii_case("focus_next") {
+        BindingAction::FocusCycle(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("focus_prev") {
+        BindingAction::FocusCycle(CycleDirection::Previous)
+    } else if let Some(direction) = named_direction(name, "focus_") {
+        BindingAction::FocusDirection(direction)
+    } else if let Some(direction) = named_direction(name, "focus_output_") {
+        BindingAction::FocusOutput(direction)
+    } else if let Some(direction) = named_direction(name, "move_output_") {
+        BindingAction::MoveToOutput(direction)
+    } else if let Some(direction) = named_direction(name, "move_") {
+        BindingAction::MoveDirection(direction)
+    } else if name.eq_ignore_ascii_case("resize_grow") {
+        BindingAction::ResizeMaster(ResizeDirection::Grow)
+    } else if name.eq_ignore_ascii_case("resize_shrink") {
+        BindingAction::ResizeMaster(ResizeDirection::Shrink)
+    } else {
+        return Err(schema_error(format!("unknown binding action `{name}`")));
+    };
+    Ok(action)
+}
+
+fn named_direction(name: &str, prefix: &str) -> Option<Direction> {
+    if !name
+        .get(..prefix.len())
+        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix))
+    {
+        return None;
+    }
+    let direction = name.get(prefix.len()..)?;
+    if direction.eq_ignore_ascii_case("left") {
+        Some(Direction::Left)
+    } else if direction.eq_ignore_ascii_case("right") {
+        Some(Direction::Right)
+    } else if direction.eq_ignore_ascii_case("up") {
+        Some(Direction::Up)
+    } else if direction.eq_ignore_ascii_case("down") {
+        Some(Direction::Down)
+    } else {
+        None
+    }
+}
+
+fn workspace(value: Value) -> mlua::Result<u8> {
+    let number = integer_value(value, "workspace binding argument", 1, 10)?;
+    Ok(number as u8)
+}
+
+fn reject_argument(action: &str, argument: Value) -> mlua::Result<()> {
+    if !argument.is_nil() {
+        return Err(schema_error(format!(
+            "binding action `{action}` does not accept an argument"
+        )));
+    }
+    Ok(())
+}
+
+fn parse_command(value: Value) -> mlua::Result<DirectCommand> {
+    let Value::Table(table) = value else {
+        return Err(schema_error(
+            "spawn argument must be a direct argv table, for example { \"foot\" }",
+        ));
+    };
+    let length = table.raw_len();
+    if length == 0 || length > ARGV_COUNT_LIMIT {
+        return Err(schema_error(format!(
+            "spawn argv must contain 1..={ARGV_COUNT_LIMIT} strings"
+        )));
+    }
+
+    let mut fields = 0;
+    table.for_each::<Value, Value>(|key, _| {
+        fields += 1;
+        let Value::Integer(index) = key else {
+            return Err(schema_error("spawn argv keys must be consecutive integers"));
+        };
+        if index < 1
+            || usize::try_from(index)
+                .ok()
+                .is_none_or(|index| index > length)
+        {
+            return Err(schema_error("spawn argv keys must be consecutive integers"));
+        }
+        Ok(())
+    })?;
+    if fields != length {
+        return Err(schema_error("spawn argv must not contain holes"));
+    }
+
+    let mut argv = Vec::with_capacity(length);
+    let mut total_bytes = 0;
+    for index in 1..=length {
+        let value = table.raw_get::<Value>(index)?;
+        let argument = string_value(value, &format!("spawn argv[{index}]"))?;
+        total_bytes += argument.len();
+        if total_bytes > ARGV_TOTAL_BYTES_LIMIT {
+            return Err(schema_error(format!(
+                "spawn argv exceeds {ARGV_TOTAL_BYTES_LIMIT} total bytes"
+            )));
+        }
+        argv.push(argument);
+    }
+    if argv[0].is_empty() {
+        return Err(schema_error("spawn executable must not be empty"));
+    }
+    Ok(DirectCommand::new(argv))
+}

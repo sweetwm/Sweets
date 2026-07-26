@@ -1,6 +1,9 @@
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
-use sweets_config::{Config, ConfigErrorKind, load_source};
+use sweets_config::{
+    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, ModKey, load_source,
+};
+use xkbcommon::xkb::keysyms as key;
 
 fn source() -> &'static Path {
     Path::new("/test/sweets.lua")
@@ -21,6 +24,12 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
+    let unique = loaded
+        .bindings()
+        .iter()
+        .map(sweets_config::KeyBinding::key)
+        .collect::<HashSet<_>>();
+    assert_eq!(unique.len(), loaded.bindings().len());
     Ok(())
 }
 
@@ -34,7 +43,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 master = master + 5
             end
 
-            sweets.general({ background = "#123456CC" })
+            sweets.general({
+                background = "#123456CC",
+                mod_key = "ALT",
+            })
             sweets.layout({ master = master })
             sweets.keyboard({
                 rules = "evdev",
@@ -52,6 +64,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         loaded.general().background().channels(),
         [0x12, 0x34, 0x56, 0xcc]
     );
+    assert_eq!(loaded.general().mod_key(), ModKey::Alt);
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.keyboard().rules(), "evdev");
     assert_eq!(loaded.keyboard().model(), "pc105");
@@ -83,6 +96,81 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         assert_eq!(error.path(), Some(source()));
         assert!(error.to_string().len() < 1_024);
         assert!(!error.to_string().contains("stack traceback"));
+    }
+}
+
+#[test]
+fn bindings_override_defaults_and_produce_typed_actions() -> Result<(), sweets_config::ConfigError>
+{
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.general({ mod_key = "ALT" })
+            sweets.unbind("MOD+Return")
+            sweets.bind("MOD+q", "spawn", { "alacritty", "--class", "daily" })
+            sweets.bind("SUPER+Q", "close")
+            sweets.bind("MOD+1", "workspace_move", 10)
+        "#,
+    )?;
+
+    let alt_return = BindingKey::new(
+        BindingModifiers::new(false, false, true, false),
+        key::KEY_Return,
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .all(|binding| binding.key() != alt_return)
+    );
+
+    let alt_q = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_q);
+    let action = loaded
+        .bindings()
+        .iter()
+        .find(|binding| binding.key() == alt_q)
+        .map(sweets_config::KeyBinding::action);
+    let Some(BindingAction::Spawn(command)) = action else {
+        panic!("ALT+q should be the configured spawn");
+    };
+    assert_eq!(command.argv(), ["alacritty", "--class", "daily"]);
+
+    let super_q = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_q);
+    assert!(
+        loaded.bindings().iter().any(|binding| {
+            binding.key() == super_q && binding.action() == &BindingAction::Close
+        })
+    );
+
+    let alt_one = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_1);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == alt_one && binding.action() == &BindingAction::MoveToWorkspace(10)
+    }));
+    Ok(())
+}
+
+#[test]
+fn invalid_binding_candidates_fail_as_a_unit() {
+    let cases: &[&[u8]] = &[
+        br#"sweets.general({ mod_key = "CTRL" })"#,
+        br#"sweets.bind("Hyper+q", "close")"#,
+        br#"sweets.bind("MOD+NotARealKeysym", "close")"#,
+        br#"sweets.bind("MOD+b f", "close")"#,
+        br#"sweets.bind("MOD+q", "close"); sweets.bind("SUPER+q", "quit")"#,
+        br#"sweets.bind("MOD+q", "spawn", "foot")"#,
+        br#"sweets.bind("MOD+q", "spawn", {})"#,
+        br#"sweets.bind("MOD+q", "workspace")"#,
+        br#"sweets.bind("MOD+q", "workspace", 11)"#,
+        br#"sweets.bind("MOD+q", "close", true)"#,
+        br#"sweets.unbind("MOD+NotBound")"#,
+        br#"sweets.bind("MOD+SUPER+q", "close")"#,
+    ];
+
+    for case in cases {
+        let Err(error) = load_source(source(), case) else {
+            panic!("invalid binding case unexpectedly passed");
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
 }
 

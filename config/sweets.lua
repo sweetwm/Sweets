@@ -3,6 +3,8 @@
 
 sweets.general({
     background = "#06080A",
+    -- MOD in every binding below resolves to this modifier.
+    mod_key = "SUPER",
 })
 
 sweets.layout({
@@ -19,3 +21,14 @@ sweets.keyboard({
     repeat_delay = 200,
     repeat_rate = 25,
 })
+
+-- These explicit recovery bindings replace the equivalent built-in defaults.
+-- Commands are direct argv tables: Sweets never sends them through a shell.
+sweets.bind("MOD+Return", "spawn", { "foot" })
+sweets.bind("MOD+Shift+Q", "quit")
+
+-- Examples:
+-- sweets.bind("MOD+B", "spawn", { "firefox" })
+-- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })
+-- sweets.bind("MOD+D", "spawn", { "fuzzel" })
+-- sweets.unbind("MOD+Space")
