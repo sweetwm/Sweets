@@ -3,16 +3,61 @@ use std::sync::Arc;
 const MONITOR_RULE_LIMIT: usize = 32;
 const WORKSPACE_RULE_LIMIT: usize = 10;
 
-/// Configured logical position for one connector name
+/// Advertised physical mode requested for one connector
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MonitorMode {
+    width: u16,
+    height: u16,
+}
+
+impl MonitorMode {
+    /// Physical mode width in pixels
+    pub fn width(self) -> u16 {
+        self.width
+    }
+
+    /// Physical mode height in pixels
+    pub fn height(self) -> u16 {
+        self.height
+    }
+}
+
+/// Refresh rate represented exactly in millihertz
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RefreshRate(i32);
+
+impl RefreshRate {
+    /// Requested refresh in millihertz
+    pub fn millihertz(self) -> i32 {
+        self.0
+    }
+}
+
+/// Configured desired state for one connector name
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MonitorRule {
     name: String,
-    position: (i32, i32),
+    position: Option<(i32, i32)>,
+    mode: Option<MonitorMode>,
+    refresh: Option<RefreshRate>,
+    enabled: Option<bool>,
 }
 
 impl MonitorRule {
-    fn new(name: String, position: (i32, i32)) -> Self {
-        Self { name, position }
+    fn new(
+        name: String,
+        position: Option<(i32, i32)>,
+        mode: Option<MonitorMode>,
+        refresh: Option<RefreshRate>,
+        enabled: Option<bool>,
+    ) -> Self {
+        Self {
+            name,
+            position,
+            mode,
+            refresh,
+            enabled,
+        }
     }
 
     /// User-visible connector name matched by this rule
@@ -21,8 +66,23 @@ impl MonitorRule {
     }
 
     /// Requested logical `(x, y)` position
-    pub fn position(&self) -> (i32, i32) {
+    pub fn position(&self) -> Option<(i32, i32)> {
         self.position
+    }
+
+    /// Requested advertised physical mode, or backend policy when omitted
+    pub fn mode(&self) -> Option<MonitorMode> {
+        self.mode
+    }
+
+    /// Requested refresh, or backend policy when omitted
+    pub fn refresh(&self) -> Option<RefreshRate> {
+        self.refresh
+    }
+
+    /// Requested connector enablement, or enabled backend policy when omitted
+    pub fn enabled(&self) -> Option<bool> {
+        self.enabled
     }
 }
 
@@ -59,7 +119,10 @@ impl OutputBuilder {
     pub(crate) fn push_monitor(
         &mut self,
         name: String,
-        position: (i32, i32),
+        position: Option<(i32, i32)>,
+        mode: Option<(u16, u16)>,
+        refresh_millihertz: Option<i32>,
+        enabled: Option<bool>,
     ) -> Result<(), String> {
         if name.is_empty() {
             return Err("monitor name must not be empty".to_owned());
@@ -70,7 +133,20 @@ impl OutputBuilder {
         if self.monitors.iter().any(|rule| rule.name() == name) {
             return Err(format!("duplicate monitor rule `{name}`"));
         }
-        self.monitors.push(MonitorRule::new(name, position));
+        if position.is_none() && mode.is_none() && refresh_millihertz.is_none() && enabled.is_none()
+        {
+            return Err("monitor rule requires at least one field".to_owned());
+        }
+        if refresh_millihertz.is_some() && mode.is_none() {
+            return Err("monitor refresh_hz requires a mode field".to_owned());
+        }
+        self.monitors.push(MonitorRule::new(
+            name,
+            position,
+            mode.map(|(width, height)| MonitorMode { width, height }),
+            refresh_millihertz.map(RefreshRate),
+            enabled,
+        ));
         Ok(())
     }
 

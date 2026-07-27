@@ -3,6 +3,8 @@ use std::{error::Error, fmt, io, path::PathBuf};
 use smithay::backend::{drm::DrmError, session::libseat};
 
 use super::output::ScanoutError;
+use crate::backend::output_config::OutputConfigError;
+use crate::desktop::OutputPlacementError;
 
 #[derive(Debug)]
 pub(crate) enum NativeBackendError {
@@ -11,6 +13,15 @@ pub(crate) enum NativeBackendError {
     LibinputSeat,
     LibinputResume,
     NoUsableOutputs,
+    OutputConfig(OutputConfigError),
+    OutputPlacement(OutputPlacementError),
+    NoCrtc {
+        output: String,
+    },
+    ConfigureOutput {
+        output: String,
+        source: ScanoutError,
+    },
     OpenDrm {
         path: PathBuf,
         source: libseat::Error,
@@ -63,6 +74,18 @@ impl fmt::Display for NativeBackendError {
             Self::NoUsableOutputs => {
                 write!(formatter, "native session has no usable DRM outputs")
             }
+            Self::OutputConfig(error) => write!(formatter, "invalid output configuration: {error}"),
+            Self::OutputPlacement(error) => write!(formatter, "invalid output placement: {error}"),
+            Self::NoCrtc { output } => {
+                write!(
+                    formatter,
+                    "no compatible CRTC is available for output `{output}`"
+                )
+            }
+            Self::ConfigureOutput {
+                output,
+                source: error,
+            } => write!(formatter, "failed to configure output `{output}`: {error}"),
             Self::OpenDrm {
                 path,
                 source: error,
@@ -130,7 +153,10 @@ impl Error for NativeBackendError {
             Self::Session(error) => Some(error),
             Self::Udev(error) => Some(error),
             Self::LibinputSeat | Self::LibinputResume => None,
-            Self::NoUsableOutputs => None,
+            Self::NoUsableOutputs | Self::NoCrtc { .. } => None,
+            Self::OutputConfig(error) => Some(error),
+            Self::OutputPlacement(error) => Some(error),
+            Self::ConfigureOutput { source, .. } => Some(source),
             Self::OpenDrm { source, .. } => Some(source),
             Self::InitializeDrm { source, .. } => Some(source),
             Self::InitializeGpu { source, .. } => Some(source),
@@ -139,5 +165,17 @@ impl Error for NativeBackendError {
             Self::FrameSubmitted { source, .. } => Some(source),
             Self::ResumeOutput { source, .. } => Some(source),
         }
+    }
+}
+
+impl From<OutputConfigError> for NativeBackendError {
+    fn from(error: OutputConfigError) -> Self {
+        Self::OutputConfig(error)
+    }
+}
+
+impl From<OutputPlacementError> for NativeBackendError {
+    fn from(error: OutputPlacementError) -> Self {
+        Self::OutputPlacement(error)
     }
 }

@@ -41,11 +41,17 @@ sweets.keyboard({
     repeat_rate = 25,
 })
 
--- Monitor names are the connector names reported in the Sweets log. Positions
--- are logical coordinates. Unlisted monitors are placed deterministically to
--- the right of all explicitly placed monitors.
--- sweets.monitor("DP-1", { position = { -2560, 0 } })
--- sweets.monitor("eDP-1", { position = { 0, 320 } })
+-- Monitor names are connector names from the Sweets log. Positions are logical
+-- coordinates; modes are physical pixels. Refresh is matched to the closest
+-- advertised rate within 0.5 Hz. Every field is optional, but a rule must set
+-- at least one. Unlisted monitors use backend defaults and automatic placement.
+-- sweets.monitor("DP-1", {
+--     position = { -2560, 0 },
+--     mode = { 2560, 1440 },
+--     refresh_hz = 144,
+--     enabled = true,
+-- })
+-- sweets.monitor("eDP-1", { enabled = false })
 
 -- A pinned workspace returns to this connector after reconnect. If the
 -- connector is absent, the workspace remains usable on a surviving monitor.

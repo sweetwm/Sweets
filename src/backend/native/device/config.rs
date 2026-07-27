@@ -1,0 +1,255 @@
+use std::collections::HashMap;
+
+use smithay::reexports::drm::control::{ModeTypeFlags, crtc};
+
+use super::NativeDrmDevice;
+use crate::backend::{
+    native::{NativeBackendError, connector::discover_connectors, output::NativeOutput},
+    output_config::{AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError},
+};
+
+impl NativeDrmDevice {
+    pub(in crate::backend::native) fn connected_outputs(
+        &self,
+    ) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
+        discover_connectors(&self.drm, self.id, &self.path).map(|candidates| {
+            candidates
+                .into_iter()
+                .map(|candidate| ConnectedOutput {
+                    name: candidate.name,
+                    modes: candidate
+                        .modes
+                        .into_iter()
+                        .map(|mode| {
+                            let mode_type = mode.mode_type();
+                            let mode = smithay::output::Mode::from(mode);
+                            AdvertisedMode {
+                                size: (mode.size.w, mode.size.h),
+                                refresh_millihertz: mode.refresh,
+                                preferred: mode_type.contains(ModeTypeFlags::PREFERRED),
+                            }
+                        })
+                        .collect(),
+                })
+                .collect()
+        })
+    }
+
+    pub(in crate::backend::native) fn rebuild_outputs(
+        &mut self,
+        desired: &[DesiredOutputState],
+        preserved_handles: Option<&HashMap<String, smithay::output::Output>>,
+    ) -> Result<bool, NativeBackendError> {
+        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
+        if topology_matches(&candidates, desired, &assignments, &self.outputs) {
+            return Ok(false);
+        }
+
+        let mut reusable =
+            take_reusable_outputs(&candidates, desired, &assignments, &mut self.outputs);
+        let mut outputs = Vec::new();
+        for candidate in candidates {
+            let Some(target) = desired
+                .iter()
+                .find(|output| output.name == candidate.name && output.enabled)
+            else {
+                continue;
+            };
+            let Some(mode) = drm_mode_for(&candidate, target.mode) else {
+                return Err(NativeBackendError::OutputConfig(
+                    OutputConfigError::UnsupportedMode {
+                        output: candidate.name,
+                        size: (
+                            target.mode.size.0.max(0) as u16,
+                            target.mode.size.1.max(0) as u16,
+                        ),
+                    },
+                ));
+            };
+            let Some(crtc) = assigned_crtc(&assignments, &candidate.name) else {
+                return Err(NativeBackendError::NoCrtc {
+                    output: candidate.name,
+                });
+            };
+            if let Some(output) = reusable.remove(&candidate.name) {
+                outputs.push(output);
+                continue;
+            }
+
+            let previous = preserved_handles
+                .and_then(|handles| handles.get(&candidate.name))
+                .cloned();
+            match NativeOutput::new(
+                &mut self.drm,
+                &mut self.gpu,
+                candidate,
+                crtc,
+                mode,
+                previous,
+                self.clear_color,
+            ) {
+                Ok(output) => outputs.push(output),
+                Err(error) => {
+                    self.outputs = outputs;
+                    return Err(NativeBackendError::ConfigureOutput {
+                        output: target.name.clone(),
+                        source: error,
+                    });
+                }
+            }
+        }
+
+        self.outputs = outputs;
+        Ok(true)
+    }
+
+    pub(in crate::backend::native) fn validate_crtc_allocation(
+        &self,
+        desired: &[DesiredOutputState],
+    ) -> Result<(), NativeBackendError> {
+        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        allocate_crtcs(&candidates, desired, &self.outputs).map(|_| ())
+    }
+}
+
+fn take_reusable_outputs(
+    candidates: &[crate::backend::native::output::ConnectorCandidate],
+    desired: &[DesiredOutputState],
+    assignments: &[(String, crtc::Handle)],
+    current: &mut Vec<NativeOutput>,
+) -> HashMap<String, NativeOutput> {
+    let mut reusable = HashMap::new();
+    for output in current.drain(..) {
+        let name = output.name().to_owned();
+        let can_reuse = candidates
+            .iter()
+            .find(|candidate| candidate.name == name)
+            .and_then(|candidate| {
+                let target = desired
+                    .iter()
+                    .find(|target| target.name == name && target.enabled)?;
+                let mode = drm_mode_for(candidate, target.mode)?;
+                let crtc_matches = assignments
+                    .iter()
+                    .any(|(assigned, crtc)| assigned == &name && *crtc == output.crtc());
+                Some(crtc_matches && output.matches(candidate, mode))
+            })
+            .unwrap_or(false);
+        if can_reuse {
+            reusable.insert(name, output);
+        }
+    }
+    reusable
+}
+
+fn drm_mode_for(
+    candidate: &crate::backend::native::output::ConnectorCandidate,
+    desired: AdvertisedMode,
+) -> Option<smithay::reexports::drm::control::Mode> {
+    candidate.modes.iter().copied().find(|mode| {
+        let advertised = smithay::output::Mode::from(*mode);
+        (advertised.size.w, advertised.size.h) == desired.size
+            && advertised.refresh == desired.refresh_millihertz
+    })
+}
+
+fn allocate_crtcs(
+    candidates: &[crate::backend::native::output::ConnectorCandidate],
+    desired: &[DesiredOutputState],
+    current: &[NativeOutput],
+) -> Result<Vec<(String, crtc::Handle)>, NativeBackendError> {
+    let mut enabled = candidates
+        .iter()
+        .filter(|candidate| {
+            desired
+                .iter()
+                .any(|output| output.name == candidate.name && output.enabled)
+        })
+        .collect::<Vec<_>>();
+    enabled.sort_by_key(|candidate| candidate.compatible_crtcs.len());
+    let mut assignments = Vec::new();
+    if assign_crtcs(&enabled, current, 0, &mut assignments) {
+        return Ok(assignments);
+    }
+    Err(NativeBackendError::NoCrtc {
+        output: enabled
+            .first()
+            .map(|candidate| candidate.name.clone())
+            .unwrap_or_else(|| "unknown".to_owned()),
+    })
+}
+
+fn assign_crtcs(
+    candidates: &[&crate::backend::native::output::ConnectorCandidate],
+    current: &[NativeOutput],
+    index: usize,
+    assignments: &mut Vec<(String, crtc::Handle)>,
+) -> bool {
+    let Some(candidate) = candidates.get(index) else {
+        return true;
+    };
+    let preferred = current
+        .iter()
+        .find(|output| output.name() == candidate.name)
+        .map(NativeOutput::crtc);
+    let mut crtcs = candidate.compatible_crtcs.clone();
+    crtcs.sort_by_key(|crtc| Some(*crtc) != preferred);
+    for crtc in crtcs {
+        if assignments.iter().any(|(_, assigned)| *assigned == crtc) {
+            continue;
+        }
+        assignments.push((candidate.name.clone(), crtc));
+        if assign_crtcs(candidates, current, index + 1, assignments) {
+            return true;
+        }
+        assignments.pop();
+    }
+    false
+}
+
+fn topology_matches(
+    candidates: &[crate::backend::native::output::ConnectorCandidate],
+    desired: &[DesiredOutputState],
+    assignments: &[(String, crtc::Handle)],
+    current: &[NativeOutput],
+) -> bool {
+    let enabled_count = desired
+        .iter()
+        .filter(|output| {
+            output.enabled
+                && candidates
+                    .iter()
+                    .any(|candidate| candidate.name == output.name)
+        })
+        .count();
+    current.len() == enabled_count
+        && current.iter().all(|output| {
+            let Some(candidate) = candidates
+                .iter()
+                .find(|candidate| candidate.name == output.name())
+            else {
+                return false;
+            };
+            let Some(target) = desired
+                .iter()
+                .find(|target| target.name == output.name() && target.enabled)
+            else {
+                return false;
+            };
+            let Some(mode) = drm_mode_for(candidate, target.mode) else {
+                return false;
+            };
+            assigned_crtc(assignments, output.name()) == Some(output.crtc())
+                && output.matches(candidate, mode)
+        })
+}
+
+fn assigned_crtc(
+    assignments: &[(String, crtc::Handle)],
+    output_name: &str,
+) -> Option<crtc::Handle> {
+    assignments
+        .iter()
+        .find_map(|(name, crtc)| (name == output_name).then_some(*crtc))
+}

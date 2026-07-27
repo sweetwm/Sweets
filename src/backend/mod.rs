@@ -1,6 +1,9 @@
 mod mode;
 mod native;
 mod nested;
+mod output_config;
+
+use std::{error::Error, fmt};
 
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
@@ -9,11 +12,43 @@ use smithay::{
     wayland::dmabuf::DmabufFeedback,
 };
 
-use crate::desktop::{OutputPlacement, OutputPlacementError, resolve_output_placements};
+use crate::desktop::{
+    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+};
 
 pub(crate) use mode::BackendMode;
-pub(crate) use native::{NativeBackend, NativeDrmSource, NativeRenderStatus, NativeSources};
+pub(crate) use native::{
+    NativeBackend, NativeBackendError, NativeDrmSource, NativeRenderStatus, NativeSources,
+};
 pub(crate) use nested::NestedBackend;
+pub(crate) use output_config::OutputConfigError;
+
+#[derive(Debug)]
+pub(crate) enum BackendOutputConfigError {
+    Native(NativeBackendError),
+    Placement(OutputPlacementError),
+    Policy(OutputConfigError),
+}
+
+impl fmt::Display for BackendOutputConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native(error) => error.fmt(formatter),
+            Self::Placement(error) => error.fmt(formatter),
+            Self::Policy(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl Error for BackendOutputConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Native(error) => Some(error),
+            Self::Placement(error) => Some(error),
+            Self::Policy(error) => Some(error),
+        }
+    }
+}
 
 pub(crate) enum Backend {
     Nested(Box<NestedBackend>),
@@ -84,6 +119,82 @@ impl Backend {
         match self {
             Self::Nested(backend) => backend.apply_output_placements(placements),
             Self::Native(backend) => backend.apply_output_placements(placements),
+        }
+    }
+
+    pub(crate) fn apply_monitor_rules(
+        &mut self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<bool, BackendOutputConfigError> {
+        match self {
+            Self::Nested(backend) => {
+                let mode = backend
+                    .output()
+                    .current_mode()
+                    .unwrap_or(smithay::output::Mode {
+                        size: backend.logical_size().to_physical(1),
+                        refresh: 60_000,
+                    });
+                let connected = [output_config::ConnectedOutput {
+                    name: backend.output().name(),
+                    modes: vec![output_config::AdvertisedMode {
+                        size: (mode.size.w, mode.size.h),
+                        refresh_millihertz: mode.refresh,
+                        preferred: true,
+                    }],
+                }];
+                let desired = output_config::resolve_desired_outputs(&connected, rules)
+                    .map_err(BackendOutputConfigError::Policy)?;
+                let inputs = desired
+                    .iter()
+                    .filter(|output| output.enabled)
+                    .map(|output| OutputPlacementInput::new(output.name.clone(), output.mode.size))
+                    .collect();
+                let placements = resolve_output_placements(inputs, rules)
+                    .map_err(BackendOutputConfigError::Placement)?;
+                Ok(backend.apply_output_placements(&placements))
+            }
+            Self::Native(backend) => backend
+                .apply_monitor_rules(rules)
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn validate_monitor_rules(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<(), BackendOutputConfigError> {
+        match self {
+            Self::Nested(backend) => {
+                let mode = backend
+                    .output()
+                    .current_mode()
+                    .unwrap_or(smithay::output::Mode {
+                        size: backend.logical_size().to_physical(1),
+                        refresh: 60_000,
+                    });
+                let connected = [output_config::ConnectedOutput {
+                    name: backend.output().name(),
+                    modes: vec![output_config::AdvertisedMode {
+                        size: (mode.size.w, mode.size.h),
+                        refresh_millihertz: mode.refresh,
+                        preferred: true,
+                    }],
+                }];
+                let desired = output_config::resolve_desired_outputs(&connected, rules)
+                    .map_err(BackendOutputConfigError::Policy)?;
+                let inputs = desired
+                    .iter()
+                    .filter(|output| output.enabled)
+                    .map(|output| OutputPlacementInput::new(output.name.clone(), output.mode.size))
+                    .collect();
+                resolve_output_placements(inputs, rules)
+                    .map(|_| ())
+                    .map_err(BackendOutputConfigError::Placement)
+            }
+            Self::Native(backend) => backend
+                .validate_monitor_rules(rules)
+                .map_err(BackendOutputConfigError::Native),
         }
     }
 

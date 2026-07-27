@@ -38,7 +38,7 @@ pub(super) struct ConnectorCandidate {
     pub(super) name: String,
     pub(super) physical_size_mm: Option<(u32, u32)>,
     pub(super) subpixel: Subpixel,
-    pub(super) mode: Mode,
+    pub(super) modes: Vec<Mode>,
     pub(super) compatible_crtcs: Vec<crtc::Handle>,
 }
 
@@ -74,11 +74,12 @@ impl NativeOutput {
         gpu: &mut NativeGpu,
         candidate: ConnectorCandidate,
         crtc: crtc::Handle,
+        mode: Mode,
         existing_output: Option<Output>,
         clear_color: [f32; 4],
     ) -> Result<Self, ScanoutError> {
         let surface = device
-            .create_surface(crtc, candidate.mode, &[candidate.handle])
+            .create_surface(crtc, mode, &[candidate.handle])
             .map_err(ScanoutError::CreateSurface)?;
         let gbm = gpu.gbm();
         let renderer_formats = gpu.formats();
@@ -88,14 +89,19 @@ impl NativeOutput {
         );
         let exporter = GbmFramebufferExporter::new(gbm.clone(), None.into());
         let output = existing_output.unwrap_or_else(|| create_output(&candidate));
-        let mode = OutputMode::from(candidate.mode);
-        output.change_current_state(
-            Some(mode),
-            Some(Transform::Normal),
-            Some(Scale::Integer(1)),
-            None,
-        );
-        output.set_preferred(mode);
+        let output_mode = OutputMode::from(mode);
+        if output.current_mode() != Some(output_mode)
+            || output.current_transform() != Transform::Normal
+            || !matches!(output.current_scale(), Scale::Integer(1))
+        {
+            output.change_current_state(
+                Some(output_mode),
+                Some(Transform::Normal),
+                Some(Scale::Integer(1)),
+                None,
+            );
+        }
+        output.set_preferred(output_mode);
         let compositor = DrmCompositor::new(
             OutputModeSource::Auto(output.downgrade()),
             surface,
@@ -112,7 +118,7 @@ impl NativeOutput {
         let mut output = Self {
             name: candidate.name,
             connector: candidate.handle,
-            mode: candidate.mode,
+            mode,
             crtc,
             output,
             cursor_renderer: CursorRenderer::new(),
@@ -137,9 +143,9 @@ impl NativeOutput {
         self.crtc
     }
 
-    pub(super) fn matches(&self, candidate: &ConnectorCandidate) -> bool {
+    pub(super) fn matches(&self, candidate: &ConnectorCandidate, mode: Mode) -> bool {
         self.connector == candidate.handle
-            && self.mode == candidate.mode
+            && self.mode == mode
             && candidate.compatible_crtcs.contains(&self.crtc)
     }
 

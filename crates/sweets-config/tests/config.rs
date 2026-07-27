@@ -101,8 +101,13 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.env("XCURSOR_SIZE", "24")
             sweets.exec_once({ "waybar" })
             sweets.exec_once({ "dunst", "--startup_notification", "false" })
-            sweets.monitor("DP-1", { position = { -2560, 0 } })
-            sweets.monitor("eDP-1", { position = { 0, 320 } })
+            sweets.monitor("DP-1", {
+                position = { -2560, 0 },
+                mode = { 2560, 1440 },
+                refresh_hz = 143.997,
+                enabled = true,
+            })
+            sweets.monitor("eDP-1", { position = { 0, 320 }, enabled = false })
             sweets.workspace(1, { monitor = "eDP-1" })
             sweets.workspace(4, { monitor = "DP-1" })
         "##,
@@ -150,9 +155,20 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(loaded.monitor_rules().len(), 2);
     assert_eq!(loaded.monitor_rules()[0].name(), "DP-1");
-    assert_eq!(loaded.monitor_rules()[0].position(), (-2560, 0));
+    assert_eq!(loaded.monitor_rules()[0].position(), Some((-2560, 0)));
+    let mode = loaded.monitor_rules()[0].mode().expect("configured mode");
+    assert_eq!((mode.width(), mode.height()), (2560, 1440));
+    assert_eq!(
+        loaded.monitor_rules()[0]
+            .refresh()
+            .expect("configured refresh")
+            .millihertz(),
+        143_997
+    );
+    assert_eq!(loaded.monitor_rules()[0].enabled(), Some(true));
     assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
-    assert_eq!(loaded.monitor_rules()[1].position(), (0, 320));
+    assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
+    assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
     assert_eq!(loaded.workspace_rules().len(), 2);
     assert_eq!(loaded.workspace_rules()[0].number(), 1);
     assert_eq!(loaded.workspace_rules()[0].monitor(), "eDP-1");
@@ -197,6 +213,15 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.monitor("DP-1", { position = { 0 } })"#,
         br#"sweets.monitor("DP-1", { position = { 0, "0" } })"#,
         br#"sweets.monitor("DP-1", { position = { 0, 0 }, typo = true })"#,
+        br#"sweets.monitor("DP-1", { mode = { 0, 1080 } })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 16385 } })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920 } })"#,
+        br#"sweets.monitor("DP-1", { refresh_hz = 60 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 0 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 1001 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 0/0 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 1/0 })"#,
+        br#"sweets.monitor("DP-1", { enabled = 1 })"#,
         br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
         br#"sweets.workspace(0, { monitor = "DP-1" })"#,
         br#"sweets.workspace(1, {})"#,

@@ -33,18 +33,20 @@ impl Runtime {
 
         let mut backend = match mode {
             BackendMode::Nested => {
-                let (mut backend, events) =
+                let (backend, events) =
                     NestedBackend::new(&display.handle(), config.general().background().as_f32())
                         .context("creating the nested backend")?;
-                let placements =
-                    resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
-                        .context("resolving configured output positions")?;
-                backend.apply_output_placements(&placements);
-                compositor.register_output(
-                    &display.handle(),
-                    backend.output().clone(),
-                    backend.logical_size(),
-                );
+                let mut backend = Backend::Nested(Box::new(backend));
+                backend
+                    .apply_monitor_rules(config.monitor_rules())
+                    .context("applying nested monitor configuration")?;
+                let mut outputs = backend.outputs();
+                let (output, size) = outputs.pop().ok_or_else(|| {
+                    super::RuntimeError::message(
+                        "nested backend did not create its synthetic output",
+                    )
+                })?;
+                compositor.register_output(&display.handle(), output, size);
                 backend.request_redraw();
                 event_loop
                     .handle()
@@ -53,12 +55,14 @@ impl Runtime {
                     })
                     .map_err(calloop::Error::from)
                     .context("registering the nested backend with the event loop")?;
-                Backend::Nested(Box::new(backend))
+                backend
             }
             BackendMode::Native => {
-                let (mut backend, sources) =
-                    NativeBackend::new(config.general().background().as_f32())
-                        .context("creating the native backend foundation")?;
+                let (mut backend, sources) = NativeBackend::new(
+                    config.general().background().as_f32(),
+                    config.monitor_rules(),
+                )
+                .context("creating the native backend foundation")?;
                 let placements =
                     resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
                         .context("resolving configured output positions")?;

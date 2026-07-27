@@ -3,8 +3,8 @@ use std::{error::Error, fmt};
 use tracing::{debug, info, warn};
 
 use crate::{
+    backend::BackendOutputConfigError,
     config::{ReloadDecision, ReloadResult},
-    desktop::OutputPlacementError,
 };
 
 use super::RuntimeState;
@@ -124,18 +124,37 @@ impl RuntimeState {
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
-        let placements = monitor_rules_changed
-            .then(|| {
-                self.backend
-                    .resolve_output_placements(candidate.monitor_rules())
-            })
-            .transpose()?;
+        if monitor_rules_changed {
+            self.backend
+                .validate_monitor_rules(candidate.monitor_rules())?;
+        }
 
         self.compositor.apply_keyboard_config(
             candidate.keyboard(),
             keymap_changed,
             repeat_changed,
         )?;
+
+        let output_positions_changed = if monitor_rules_changed {
+            match self.backend.apply_monitor_rules(candidate.monitor_rules()) {
+                Ok(changed) => changed,
+                Err(error) => {
+                    if let Err(rollback) = self.compositor.apply_keyboard_config(
+                        previous.keyboard(),
+                        keymap_changed,
+                        repeat_changed,
+                    ) {
+                        warn!(
+                            %rollback,
+                            "failed to restore keyboard configuration after output rejection"
+                        );
+                    }
+                    return Err(error.into());
+                }
+            }
+        } else {
+            false
+        };
 
         if bindings_changed || keymap_changed {
             self.compositor.replace_bindings(candidate);
@@ -154,9 +173,6 @@ impl RuntimeState {
                 gaps_changed.then(|| candidate.gaps()),
                 border_changed.then(|| candidate.border()),
             );
-        let output_positions_changed = placements
-            .as_deref()
-            .is_some_and(|placements| self.backend.apply_output_placements(placements));
         let workspace_placement_changed = if output_positions_changed {
             self.compositor.sync_outputs_with_workspace_rules(
                 &self.display.handle(),
@@ -227,15 +243,15 @@ impl ConfigApplyReport {
 #[derive(Debug)]
 enum ConfigApplyError {
     Keyboard(smithay::input::keyboard::Error),
-    OutputPlacement(OutputPlacementError),
+    OutputConfig(BackendOutputConfigError),
 }
 
 impl fmt::Display for ConfigApplyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Keyboard(error) => write!(formatter, "keyboard configuration failed: {error}"),
-            Self::OutputPlacement(error) => {
-                write!(formatter, "output placement validation failed: {error}")
+            Self::OutputConfig(error) => {
+                write!(formatter, "output configuration failed: {error}")
             }
         }
     }
@@ -245,7 +261,7 @@ impl Error for ConfigApplyError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Keyboard(error) => Some(error),
-            Self::OutputPlacement(error) => Some(error),
+            Self::OutputConfig(error) => Some(error),
         }
     }
 }
@@ -256,9 +272,9 @@ impl From<smithay::input::keyboard::Error> for ConfigApplyError {
     }
 }
 
-impl From<OutputPlacementError> for ConfigApplyError {
-    fn from(error: OutputPlacementError) -> Self {
-        Self::OutputPlacement(error)
+impl From<BackendOutputConfigError> for ConfigApplyError {
+    fn from(error: BackendOutputConfigError) -> Self {
+        Self::OutputConfig(error)
     }
 }
 

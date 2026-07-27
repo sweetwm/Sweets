@@ -35,19 +35,19 @@ pub(super) fn discover_connectors(
         if connector.state() != ConnectorState::Connected {
             continue;
         }
-        let Some(mode) = select_mode(connector.modes()) else {
+        let Some(default_mode) = select_mode(connector.modes()) else {
             warn!(device_id, connector = ?handle, "connected DRM connector has no modes");
             continue;
         };
 
         let name = connector_name(&connector);
-        log_connector(device_id, path, &name, &connector, mode);
+        log_connector(device_id, path, &name, &connector, default_mode);
         connectors.push(ConnectorCandidate {
             handle: *handle,
             name,
             physical_size_mm: connector.size(),
             subpixel: connector.subpixel().into(),
-            mode,
+            modes: connector.modes().to_vec(),
             compatible_crtcs: compatible_crtcs(drm, &resources, &connector, path)?,
         });
     }

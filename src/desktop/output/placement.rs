@@ -84,14 +84,18 @@ pub(crate) fn resolve_output_placements(
             });
         }
     }
-    inputs.sort_by_key(|input| rule_for(rules, &input.name).is_none());
+    inputs.sort_by_key(|input| {
+        rule_for(rules, &input.name)
+            .and_then(|rule| rule.position())
+            .is_none()
+    });
 
     let mut placements = Vec::with_capacity(inputs.len());
     let mut explicit_rectangles: Vec<(String, CheckedRectangle)> = Vec::new();
     let mut automatic_x = None;
     for input in inputs {
-        if let Some(rule) = rule_for(rules, &input.name) {
-            let rectangle = CheckedRectangle::new(&input.name, rule.position(), input.size)?;
+        if let Some(position) = rule_for(rules, &input.name).and_then(|rule| rule.position()) {
+            let rectangle = CheckedRectangle::new(&input.name, position, input.size)?;
             if let Some((other, _)) = explicit_rectangles
                 .iter()
                 .find(|(_, candidate)| rectangle.overlaps(*candidate))
@@ -106,7 +110,7 @@ pub(crate) fn resolve_output_placements(
             explicit_rectangles.push((input.name.clone(), rectangle));
             placements.push(OutputPlacement {
                 name: input.name,
-                location: rule.position(),
+                location: position,
             });
             continue;
         }
