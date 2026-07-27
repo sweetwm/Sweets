@@ -179,6 +179,9 @@ impl RuntimeState {
                 self.backend.outputs(),
                 candidate.workspace_rules(),
             );
+            self.compositor
+                .update_capture_dma_configs(self.backend.capture_dma_configs());
+            self.capture.invalidate();
             true
         } else if workspace_rules_changed {
             self.compositor

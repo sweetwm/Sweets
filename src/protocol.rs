@@ -54,6 +54,8 @@ use crate::{
 
 mod actions;
 mod activation;
+mod capture;
+pub(crate) use capture::CaptureRequest;
 mod compatibility;
 mod config;
 mod decoration;
@@ -83,6 +85,7 @@ pub(crate) struct State {
     _security_context: SecurityContextState,
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
+    capture: capture::CaptureProtocolState,
     activation: XdgActivationState,
     dmabuf: DmabufState,
     dmabuf_global: Option<DmabufGlobal>,
@@ -174,6 +177,7 @@ impl State {
             ),
             _viewporter: ViewporterState::new::<Self>(display),
             _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
+            capture: capture::CaptureProtocolState::new(display),
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
             dmabuf_global: None,

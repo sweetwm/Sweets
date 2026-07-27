@@ -10,6 +10,7 @@ use smithay::{
 use tracing::debug;
 
 use super::error::ScanoutError;
+use crate::capture::CaptureDmaConfig;
 
 pub(super) struct NativeGpu {
     gbm: GbmDevice<DrmDeviceFd>,
@@ -49,6 +50,15 @@ impl NativeGpu {
         DmabufFeedbackBuilder::new(node.dev_id(), self.formats())
             .build()
             .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))
+    }
+
+    pub(super) fn capture_dma_config(&self) -> Option<CaptureDmaConfig> {
+        let device = EGLDevice::device_for_display(self.renderer.egl_context().display()).ok()?;
+        let node = device.try_get_render_node().ok().flatten()?;
+        Some(CaptureDmaConfig {
+            node,
+            formats: self.formats(),
+        })
     }
 
     pub(super) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {

@@ -9,6 +9,10 @@ use super::{
     NativeBackend, NativeBackendError,
     output::{FrameCompletion, RenderOutcome},
 };
+use crate::{
+    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    rendering::CaptureRenderError,
+};
 use crate::{rendering::CursorSnapshot, shell::SceneElement};
 
 #[derive(Default)]
@@ -110,5 +114,44 @@ impl NativeBackend {
                 .get_mut(&device_id)
                 .is_some_and(|device| device.import_dmabuf(dmabuf))
         })
+    }
+
+    pub(crate) fn capture_dma_configs(&self) -> Vec<(String, CaptureDmaConfig)> {
+        self.devices
+            .values()
+            .filter_map(|device| {
+                let config = device.capture_dma_config()?;
+                Some(
+                    device
+                        .outputs()
+                        .map(|output| (output.name().to_owned(), config.clone()))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .flatten()
+            .collect()
+    }
+
+    pub(crate) fn capture(
+        &mut self,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        mut damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
+        for device in self.devices.values_mut() {
+            if !device
+                .outputs()
+                .any(|output| output.name() == target.output_name)
+            {
+                continue;
+            }
+            let result = device.capture(scene, cursor, target, buffer, damage_tracker.take())?;
+            if result.is_some() {
+                return Ok(result);
+            }
+        }
+        Ok(None)
     }
 }

@@ -19,7 +19,11 @@ use smithay::{
 
 use super::{error::ScanoutError, gpu::NativeGpu};
 use crate::{
-    rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
+    capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
+    rendering::{
+        CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
+        SceneOutput, output_geometry, render_capture, take_presentation_feedback,
+    },
     shell::SceneElement,
 };
 
@@ -220,13 +224,17 @@ impl NativeOutput {
         }
 
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
+        let output_name = self.output.name();
         let elements = self.cursor_renderer.scene_elements(
             renderer,
             surfaces,
             cursor,
-            geometry,
-            &self.output.name(),
-            self.scale.as_f64(),
+            SceneOutput {
+                geometry,
+                name: &output_name,
+                scale: self.scale.as_f64(),
+                target: RenderTarget::Display,
+            },
         );
         let frame = self
             .compositor
@@ -252,6 +260,31 @@ impl NativeOutput {
             .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
         self.page_flip_pending = true;
         Ok(RenderOutcome::Queued)
+    }
+
+    pub(super) fn capture(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        surfaces: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<CaptureOutcome, CaptureRenderError> {
+        let geometry = output_geometry(self.output.current_location(), self.logical_size);
+        render_capture(
+            renderer,
+            CaptureRenderContext {
+                cursor_renderer: &self.cursor_renderer,
+                scene: surfaces,
+                cursor,
+                output_geometry: geometry,
+                clear_color: self.clear_color,
+            },
+            target,
+            buffer,
+            damage_tracker,
+        )
     }
 
     pub(super) fn complete_page_flip(&mut self) -> Result<FrameCompletion, ScanoutError> {

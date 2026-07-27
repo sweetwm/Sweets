@@ -15,6 +15,11 @@ use smithay::{
 use crate::desktop::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
+use crate::{
+    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    rendering::{CaptureRenderError, CursorSnapshot},
+    shell::SceneElement,
+};
 
 pub(crate) use mode::BackendMode;
 pub(crate) use native::{
@@ -211,6 +216,33 @@ impl Backend {
                 vec![(backend.output().clone(), backend.logical_size())]
             }
             Self::Native(backend) => backend.outputs(),
+        }
+    }
+
+    pub(crate) fn capture_dma_configs(&mut self) -> Vec<(String, CaptureDmaConfig)> {
+        match self {
+            Self::Nested(backend) => backend
+                .capture_dma_config()
+                .map(|config| vec![(backend.output().name(), config)])
+                .unwrap_or_default(),
+            Self::Native(backend) => backend.capture_dma_configs(),
+        }
+    }
+
+    pub(crate) fn capture(
+        &mut self,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
+        match self {
+            Self::Nested(backend) if backend.output().name() == target.output_name => backend
+                .capture(scene, cursor, target, buffer, damage_tracker)
+                .map(Some),
+            Self::Nested(_) => Ok(None),
+            Self::Native(backend) => backend.capture(scene, cursor, target, buffer, damage_tracker),
         }
     }
 }

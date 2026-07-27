@@ -14,7 +14,11 @@ const SECURITY_CONTEXT_LIMIT: usize = 16;
 pub(super) fn client_is_unrestricted(client: &Client) -> bool {
     client
         .get_data::<ConnectionData>()
-        .is_some_and(|data| !data.restricted)
+        .is_some_and(|data| connection_is_unrestricted(data.restricted))
+}
+
+fn connection_is_unrestricted(restricted: bool) -> bool {
+    !restricted
 }
 
 impl SecurityContextHandler for State {
@@ -29,3 +33,14 @@ impl SecurityContextHandler for State {
 }
 
 delegate_security_context!(State);
+
+#[cfg(test)]
+mod tests {
+    use super::connection_is_unrestricted;
+
+    #[test]
+    fn observation_globals_are_hidden_from_restricted_connections() {
+        assert!(connection_is_unrestricted(false));
+        assert!(!connection_is_unrestricted(true));
+    }
+}

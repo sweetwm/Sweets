@@ -22,6 +22,10 @@ use smithay::{
 
 use crate::shell::SceneElement;
 
+mod capture;
+
+pub(crate) use capture::{CaptureRenderContext, CaptureRenderError, render_capture};
+
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
 const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
@@ -44,6 +48,31 @@ pub(crate) struct CursorRenderer {
     fill: SolidColorBuffer,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RenderTarget {
+    Display,
+    Capture { include_cursor: bool },
+}
+
+pub(crate) struct SceneOutput<'a> {
+    pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) name: &'a str,
+    pub(crate) scale: f64,
+    pub(crate) target: RenderTarget,
+}
+
+impl RenderTarget {
+    fn includes_cursor(self) -> bool {
+        matches!(
+            self,
+            Self::Display
+                | Self::Capture {
+                    include_cursor: true
+                }
+        )
+    }
+}
+
 impl CursorRenderer {
     pub(crate) fn new() -> Self {
         Self {
@@ -57,22 +86,24 @@ impl CursorRenderer {
         renderer: &mut GlesRenderer,
         scene: &[SceneElement],
         cursor: &CursorSnapshot,
-        output_geometry: Rectangle<i32, Logical>,
-        output_name: &str,
-        output_scale: f64,
+        output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
-        let mut elements = self.cursor_elements(renderer, cursor, output_geometry, output_scale);
+        let mut elements = if output.target.includes_cursor() {
+            self.cursor_elements(renderer, cursor, output.geometry, output.scale)
+        } else {
+            Vec::new()
+        };
         elements.extend(scene.iter().flat_map(|element| {
-            if element.output_name() != output_name {
+            if element.output_name() != output.name {
                 return Vec::new().into_iter();
             }
             if let SceneElement::Border(border) = element {
                 return vec![
                     SolidColorRenderElement::from_buffer(
                         &border.buffer,
-                        (border.location - output_geometry.loc)
-                            .to_physical_precise_round(output_scale),
-                        output_scale,
+                        (border.location - output.geometry.loc)
+                            .to_physical_precise_round(output.scale),
+                        output.scale,
                         1.0,
                         Kind::Unspecified,
                     )
@@ -83,30 +114,30 @@ impl CursorRenderer {
             let SceneElement::Surface(surface) = element else {
                 unreachable!();
             };
-            let location = surface.location - output_geometry.loc;
+            let location = surface.location - output.geometry.loc;
             let clip = surface
                 .clip
-                .unwrap_or(output_geometry)
-                .intersection(output_geometry);
+                .unwrap_or(output.geometry)
+                .intersection(output.geometry);
             let Some(clip) = clip else {
                 return Vec::new().into_iter();
             };
-            let local_clip = Rectangle::new(clip.loc - output_geometry.loc, clip.size)
-                .to_physical_precise_round(output_scale);
+            let local_clip = Rectangle::new(clip.loc - output.geometry.loc, clip.size)
+                .to_physical_precise_round(output.scale);
             render_elements_from_surface_tree::<
                 GlesRenderer,
                 WaylandSurfaceRenderElement<GlesRenderer>,
             >(
                 renderer,
                 &surface.surface,
-                location.to_physical_precise_round(output_scale),
-                output_scale,
+                location.to_physical_precise_round(output.scale),
+                output.scale,
                 1.0,
                 Kind::Unspecified,
             )
             .into_iter()
             .filter_map(move |element| {
-                CropRenderElement::from_element(element, output_scale, local_clip)
+                CropRenderElement::from_element(element, output.scale, local_clip)
             })
             .map(SceneRenderElement::from)
             .collect::<Vec<_>>()

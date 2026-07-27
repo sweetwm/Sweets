@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 mod backend;
+mod capture;
 mod cli;
 mod compositor;
 mod config;

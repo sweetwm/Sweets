@@ -11,6 +11,7 @@ use tracing::{debug, info, warn};
 
 use crate::{
     backend::{Backend, BackendMode, NativeBackend, NestedBackend},
+    capture::CaptureEngine,
     config::{ActiveConfig, ReloadWorker},
     desktop::resolve_output_placements,
     protocol::State,
@@ -78,6 +79,7 @@ impl Runtime {
         } else {
             warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
         }
+        compositor.update_capture_dma_configs(backend.capture_dma_configs());
 
         event_loop
             .handle()
@@ -152,6 +154,7 @@ impl Runtime {
                 display,
                 compositor,
                 backend,
+                capture: CaptureEngine::default(),
                 processes: ProcessLauncher::new(socket_name.clone(), config.environment()),
                 session,
                 active_config: ActiveConfig::new(config.clone()),

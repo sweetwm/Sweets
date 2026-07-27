@@ -1,3 +1,4 @@
+mod capture;
 mod config;
 mod native;
 mod startup;
@@ -10,6 +11,7 @@ use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     backend::{Backend, NativeRenderStatus},
+    capture::CaptureEngine,
     config::{ActiveConfig, ReloadWorker},
     input,
     protocol::State,
@@ -65,6 +67,7 @@ impl Runtime {
 struct RuntimeState {
     // Drop backend devices before protocol state and the Wayland display.
     backend: Backend,
+    capture: CaptureEngine,
     compositor: State,
     display: Display<State>,
     processes: ProcessLauncher,
@@ -102,6 +105,13 @@ impl RuntimeState {
             WinitEvent::Resized { size, .. } if size.w > 0 && size.h > 0 => {
                 backend.resize(size);
                 self.compositor.resize_output(backend.logical_size());
+                self.compositor.update_capture_dma_configs(
+                    backend
+                        .capture_dma_config()
+                        .map(|config| vec![(backend.output().name(), config)])
+                        .unwrap_or_default(),
+                );
+                self.capture.invalidate();
                 backend.request_redraw();
                 debug!(
                     physical_size = ?size,
@@ -281,6 +291,7 @@ impl RuntimeState {
                 self.backend.request_redraw();
             }
         }
+        self.process_pending_captures(loop_handle)?;
         self.display
             .flush_clients()
             .context("flushing Wayland clients")

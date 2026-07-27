@@ -16,7 +16,11 @@ use tracing::info;
 
 use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
 use super::{gpu::NativeGpu, output::RenderOutcome};
-use crate::{rendering::CursorSnapshot, shell::SceneElement};
+use crate::{
+    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    rendering::{CaptureRenderError, CursorSnapshot},
+    shell::SceneElement,
+};
 
 pub(crate) struct NativeDrmSource {
     pub(crate) device_id: u64,
@@ -123,6 +127,37 @@ impl NativeDrmDevice {
 
     pub(super) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
         self.gpu.import_dmabuf(dmabuf)
+    }
+
+    pub(super) fn capture_dma_config(&self) -> Option<CaptureDmaConfig> {
+        self.gpu.capture_dma_config()
+    }
+
+    pub(super) fn capture(
+        &mut self,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
+        let Some(output) = self
+            .outputs
+            .iter_mut()
+            .find(|output| output.name() == target.output_name)
+        else {
+            return Ok(None);
+        };
+        output
+            .capture(
+                self.gpu.renderer(),
+                scene,
+                cursor,
+                target,
+                buffer,
+                damage_tracker,
+            )
+            .map(Some)
     }
 
     pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {

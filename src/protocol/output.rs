@@ -81,6 +81,7 @@ impl State {
         }
 
         self.outputs = outputs;
+        self.sync_capture_outputs();
         self.shell.sync_output_topology(self.output_descriptors());
         let selected = self.shell.selected_output_name().map(str::to_owned);
         let outputs = self

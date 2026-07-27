@@ -85,6 +85,10 @@ impl RuntimeState {
         loop_handle: &LoopHandle<'static, RuntimeState>,
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
+        if !activated {
+            self.compositor.suspend_capture();
+            self.capture.invalidate();
+        }
         let sources = match self
             .backend
             .native_mut()
@@ -120,6 +124,8 @@ impl RuntimeState {
             ));
             return;
         }
+        self.compositor.resume_capture();
+        self.capture.invalidate();
         self.render_native_resume_outputs();
     }
 
@@ -227,6 +233,9 @@ impl RuntimeState {
         let outputs = self.backend.outputs();
         self.compositor
             .sync_outputs(&self.display.handle(), outputs);
+        self.capture.invalidate();
+        self.compositor
+            .update_capture_dma_configs(self.backend.capture_dma_configs());
         if let Some(feedback) = self
             .backend
             .native_mut()

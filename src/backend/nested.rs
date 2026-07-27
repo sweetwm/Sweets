@@ -22,8 +22,12 @@ use smithay::{
 use tracing::{debug, trace, warn};
 
 use crate::{
+    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     desktop::{OutputPlacement, OutputPlacementInput},
-    rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
+    rendering::{
+        CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
+        SceneOutput, output_geometry, render_capture, take_presentation_feedback,
+    },
     shell::SceneElement,
 };
 
@@ -206,6 +210,40 @@ impl NestedBackend {
         }
     }
 
+    pub(crate) fn capture_dma_config(&mut self) -> Option<CaptureDmaConfig> {
+        let renderer = self.graphics.renderer();
+        let device = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?;
+        let node = device.try_get_render_node().ok().flatten()?;
+        Some(CaptureDmaConfig {
+            node,
+            formats: renderer.dmabuf_formats(),
+        })
+    }
+
+    pub(crate) fn capture(
+        &mut self,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<CaptureOutcome, CaptureRenderError> {
+        let geometry = output_geometry(self.output.current_location(), self.logical_size);
+        render_capture(
+            self.graphics.renderer(),
+            CaptureRenderContext {
+                cursor_renderer: &self.cursor_renderer,
+                scene,
+                cursor,
+                output_geometry: geometry,
+                clear_color: self.clear_color,
+            },
+            target,
+            buffer,
+            damage_tracker,
+        )
+    }
+
     pub(crate) fn resize(&mut self, size: Size<i32, smithay::utils::Physical>) {
         if size.w <= 0 || size.h <= 0 {
             return;
@@ -238,13 +276,17 @@ impl NestedBackend {
                 .graphics
                 .bind()
                 .context("binding the nested framebuffer")?;
+            let output_name = self.output.name();
             let elements = self.cursor_renderer.scene_elements(
                 renderer,
                 surfaces,
                 cursor,
-                geometry,
-                &self.output.name(),
-                self.scale.as_f64(),
+                SceneOutput {
+                    geometry,
+                    name: &output_name,
+                    scale: self.scale.as_f64(),
+                    target: RenderTarget::Display,
+                },
             );
 
             self.damage_tracker
