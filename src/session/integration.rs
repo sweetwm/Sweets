@@ -2,6 +2,7 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     path::PathBuf,
+    process::ExitStatus,
     time::{Duration, Instant},
 };
 
@@ -14,6 +15,11 @@ use super::{
 
 const SESSION_TARGET: &str = "sweets-session.target";
 const HELPER_TIMEOUT: Duration = Duration::from_secs(10);
+const PORTAL_UNITS: [&str; 3] = [
+    "xdg-desktop-portal.service",
+    "xdg-desktop-portal-gtk.service",
+    "xdg-desktop-portal-wlr.service",
+];
 
 pub(crate) struct SessionManager {
     phase: StartupPhase,
@@ -23,6 +29,7 @@ pub(crate) struct SessionManager {
     slice: String,
     startup_commands: Vec<sweets_config::DirectCommand>,
     helper_deadline: Option<Instant>,
+    portal_refresh_ready: bool,
 }
 
 impl SessionManager {
@@ -60,6 +67,7 @@ impl SessionManager {
             slice: session_slice_name(display),
             startup_commands: config.startup_commands().to_vec(),
             helper_deadline: None,
+            portal_refresh_ready: false,
         }
     }
 
@@ -95,12 +103,18 @@ impl SessionManager {
             }
             (StartupPhase::Syncing, ProcessTag::ActivationSync) => {
                 self.helper_deadline = None;
+                self.portal_refresh_ready = exit.status.as_ref().is_some_and(ExitStatus::success);
                 log_helper_result("activation environment sync", exit);
                 self.start_target(processes);
             }
             (StartupPhase::StartingTarget, ProcessTag::TargetStart) => {
                 self.helper_deadline = None;
                 log_helper_result("session target start", exit);
+                self.start_portal_refresh(processes);
+            }
+            (StartupPhase::RefreshingPortals, ProcessTag::PortalRefresh) => {
+                self.helper_deadline = None;
+                log_helper_result("portal service refresh", exit);
                 self.start_commands(processes);
             }
             _ => {}
@@ -121,6 +135,9 @@ impl SessionManager {
             StartupPhase::Resetting => (ProcessTag::SessionReset, "stale session slice cleanup"),
             StartupPhase::Syncing => (ProcessTag::ActivationSync, "activation environment sync"),
             StartupPhase::StartingTarget => (ProcessTag::TargetStart, "session target start"),
+            StartupPhase::RefreshingPortals => {
+                (ProcessTag::PortalRefresh, "portal service refresh")
+            }
             StartupPhase::Pending | StartupPhase::Running | StartupPhase::Stopped => {
                 self.helper_deadline = None;
                 return None;
@@ -131,8 +148,12 @@ impl SessionManager {
         self.helper_deadline = None;
         match self.phase {
             StartupPhase::Resetting => self.start_activation_sync(processes),
-            StartupPhase::Syncing => self.start_target(processes),
-            StartupPhase::StartingTarget => self.start_commands(processes),
+            StartupPhase::Syncing => {
+                self.portal_refresh_ready = false;
+                self.start_target(processes);
+            }
+            StartupPhase::StartingTarget => self.start_portal_refresh(processes),
+            StartupPhase::RefreshingPortals => self.start_commands(processes),
             StartupPhase::Pending | StartupPhase::Running | StartupPhase::Stopped => {}
         }
         self.helper_deadline
@@ -187,6 +208,22 @@ impl SessionManager {
         self.start_commands(processes);
     }
 
+    fn start_portal_refresh(&mut self, processes: &mut ProcessLauncher) {
+        if self.portal_refresh_ready
+            && let Some(systemctl) = &self.systemctl
+        {
+            self.portal_refresh_ready = false;
+            let mut arguments = vec![OsString::from("--user"), OsString::from("try-restart")];
+            arguments.extend(PORTAL_UNITS.map(OsString::from));
+            if processes.launch_helper(systemctl, &arguments, ProcessTag::PortalRefresh) {
+                self.phase = StartupPhase::RefreshingPortals;
+                self.arm_helper_timeout();
+                return;
+            }
+        }
+        self.start_commands(processes);
+    }
+
     fn start_commands(&mut self, processes: &mut ProcessLauncher) {
         info!(
             count = self.startup_commands.len(),
@@ -214,6 +251,7 @@ enum StartupPhase {
     Resetting,
     Syncing,
     StartingTarget,
+    RefreshingPortals,
     Running,
     Stopped,
 }
@@ -243,45 +281,4 @@ fn log_helper_result(operation: &str, exit: ProcessExit) {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::{
-        ffi::{OsStr, OsString},
-        path::Path,
-        time::{Duration, Instant},
-    };
-
-    use super::{ProcessLauncher, ProcessTag, SessionManager, StartupPhase, session_slice_name};
-
-    #[test]
-    fn slice_name_is_display_specific_and_unit_safe() {
-        assert_eq!(
-            session_slice_name(OsStr::new("wayland-7/seat.1")),
-            "sweets-session-wayland_7_seat_1.slice"
-        );
-    }
-
-    #[test]
-    fn timed_out_optional_helper_advances_to_startup() {
-        let mut processes = ProcessLauncher::new(OsString::from("wayland-test"), &[]);
-        assert!(processes.launch_helper(
-            Path::new("/usr/bin/sleep"),
-            &[OsString::from("30")],
-            ProcessTag::SessionReset,
-        ));
-        let mut manager = SessionManager {
-            phase: StartupPhase::Resetting,
-            dbus_update: None,
-            systemctl: None,
-            systemd_run: None,
-            slice: String::from("sweets-session-wayland_test.slice"),
-            startup_commands: Vec::new(),
-            helper_deadline: Some(Instant::now()),
-        };
-
-        let next =
-            manager.handle_timeout(Instant::now() + Duration::from_millis(1), &mut processes);
-        assert!(next.is_none());
-        assert_eq!(manager.phase, StartupPhase::Running);
-        processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
-    }
-}
+mod tests;
