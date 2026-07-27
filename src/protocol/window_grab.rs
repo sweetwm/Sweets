@@ -35,7 +35,10 @@ impl State {
         button: u32,
         serial: Serial,
     ) -> bool {
-        if self.pointer.is_grabbed() || !self.keyboard.modifier_state().logo {
+        if self.is_session_locked()
+            || self.pointer.is_grabbed()
+            || !self.keyboard.modifier_state().logo
+        {
             return false;
         }
         let Some(kind) = self.compositor_grab_kind(target, button) else {
@@ -73,6 +76,14 @@ impl State {
         serial: Serial,
         requested: GrabKind,
     ) {
+        if self.is_session_locked() {
+            debug!(
+                surface = ?surface.id(),
+                ?serial,
+                "denied window grab while the session is locked"
+            );
+            return;
+        }
         let pointer = self.pointer.clone();
         let Some(start_data) = pointer
             .grab_start_data()

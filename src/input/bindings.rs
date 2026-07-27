@@ -129,6 +129,21 @@ impl ShortcutState {
         )
     }
 
+    pub(super) fn filter_locked(
+        &mut self,
+        keycode: Keycode,
+        key_state: KeyState,
+        keysym: KeysymHandle<'_>,
+    ) -> FilterResult<Option<Action>> {
+        self.filter_key(
+            keycode,
+            key_state,
+            None,
+            None,
+            VirtualTerminal::from_keysym(keysym.modified_sym().raw()),
+        )
+    }
+
     fn filter_key(
         &mut self,
         keycode: Keycode,
@@ -289,6 +304,34 @@ mod tests {
                 Some(virtual_terminal),
             ),
             FilterResult::Intercept(Some(Action::ChangeVt(vt))) if vt.number() == 3
+        ));
+        assert!(matches!(
+            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            FilterResult::Intercept(None)
+        ));
+    }
+
+    #[test]
+    fn locked_filter_forwards_configured_shortcuts_but_reserves_vt_switching() {
+        let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
+        let keycode = Keycode::new(24);
+
+        assert!(matches!(
+            shortcuts.filter_key(keycode, KeyState::Pressed, None, None, None),
+            FilterResult::Forward
+        ));
+
+        let virtual_terminal =
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_2).expect("bounded test keysym");
+        assert!(matches!(
+            shortcuts.filter_key(
+                keycode,
+                KeyState::Pressed,
+                None,
+                None,
+                Some(virtual_terminal),
+            ),
+            FilterResult::Intercept(Some(Action::ChangeVt(vt))) if vt.number() == 2
         ));
         assert!(matches!(
             shortcuts.filter_key(keycode, KeyState::Released, None, None, None),

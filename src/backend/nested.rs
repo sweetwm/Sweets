@@ -44,6 +44,7 @@ pub(crate) struct NestedBackend {
     logical_size: Size<i32, Logical>,
     started_at: Instant,
     presentation_sequence: u64,
+    presented_secure: bool,
 }
 
 impl NestedBackend {
@@ -101,6 +102,7 @@ impl NestedBackend {
                 output,
                 started_at: Instant::now(),
                 presentation_sequence: 0,
+                presented_secure: false,
             },
             event_source,
         ))
@@ -138,6 +140,7 @@ impl NestedBackend {
             Some(desired.smithay_scale()),
             None,
         );
+        self.presented_secure = false;
         true
     }
 
@@ -263,13 +266,15 @@ impl NestedBackend {
         ) {
             self.logical_size = logical_size.into();
         }
+        self.presented_secure = false;
     }
 
     pub(crate) fn render(
         &mut self,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
-    ) -> Result<(), Error> {
+        secure_scene: bool,
+    ) -> Result<bool, Error> {
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let result = {
             let (renderer, mut framebuffer) = self
@@ -300,6 +305,7 @@ impl NestedBackend {
                 .submit(Some(damage))
                 .context("submitting the nested output")?;
             self.presentation_sequence = self.presentation_sequence.wrapping_add(1);
+            self.presented_secure = secure_scene;
             feedback.presented::<_, Monotonic>(
                 Clock::<Monotonic>::new().now(),
                 Refresh::fixed(std::time::Duration::from_nanos(
@@ -313,7 +319,7 @@ impl NestedBackend {
             trace!("skipped nested output frame without damage");
         }
 
-        Ok(())
+        Ok(secure_scene && self.presented_secure)
     }
 }
 

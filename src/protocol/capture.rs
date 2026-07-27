@@ -31,7 +31,7 @@ pub(super) struct CaptureProtocolState {
     pending: VecDeque<CaptureRequest>,
     pending_bytes: u64,
     dma: HashMap<String, CaptureDmaConfig>,
-    authorized: bool,
+    authorization: CaptureAuthorization,
     pub(super) wlr_frame_count: usize,
     pub(super) wlr_manager_count: usize,
     pub(super) generation: u64,
@@ -55,7 +55,7 @@ impl CaptureProtocolState {
             pending: VecDeque::new(),
             pending_bytes: 0,
             dma: HashMap::new(),
-            authorized: true,
+            authorization: CaptureAuthorization::default(),
             wlr_frame_count: 0,
             wlr_manager_count: 0,
             generation: 0,
@@ -75,7 +75,7 @@ impl CaptureProtocolState {
             .pending
             .iter()
             .any(|pending| pending.mode == CaptureMode::Damage(stream)));
-        if !self.authorized
+        if !self.authorized()
             || duplicate_damage
             || !capture_queue_fits(self.pending.len(), self.pending_bytes, bytes)
         {
@@ -117,6 +117,10 @@ impl CaptureProtocolState {
         self.image_copy.cleanup();
     }
 
+    fn authorized(&self) -> bool {
+        self.authorization.allowed()
+    }
+
     fn remove_wlr_frame(
         &mut self,
         frame: &smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
@@ -127,6 +131,27 @@ impl CaptureProtocolState {
             .iter()
             .map(|request| request.target.byte_len())
             .sum();
+    }
+}
+
+#[derive(Debug)]
+struct CaptureAuthorization {
+    session_active: bool,
+    lock_active: bool,
+}
+
+impl Default for CaptureAuthorization {
+    fn default() -> Self {
+        Self {
+            session_active: true,
+            lock_active: false,
+        }
+    }
+}
+
+impl CaptureAuthorization {
+    fn allowed(&self) -> bool {
+        self.session_active && !self.lock_active
     }
 }
 
@@ -232,17 +257,27 @@ impl State {
     }
 
     pub(crate) fn suspend_capture(&mut self) {
-        self.capture.authorized = false;
+        self.capture.authorization.session_active = false;
         self.capture.generation = self.capture.generation.wrapping_add(1);
         self.capture.cancel();
     }
 
     pub(crate) fn resume_capture(&mut self) {
-        self.capture.authorized = true;
+        self.capture.authorization.session_active = true;
     }
 
     pub(crate) fn capture_authorized(&self) -> bool {
-        self.capture.authorized
+        self.capture.authorized()
+    }
+
+    pub(super) fn suspend_capture_for_lock(&mut self) {
+        self.capture.authorization.lock_active = true;
+        self.capture.generation = self.capture.generation.wrapping_add(1);
+        self.capture.cancel();
+    }
+
+    pub(super) fn resume_capture_after_unlock(&mut self) {
+        self.capture.authorization.lock_active = false;
     }
 
     pub(crate) fn has_capture_output_name(&self, name: &str) -> bool {
@@ -282,8 +317,29 @@ impl State {
     }
 
     fn capture_session_available(&self) -> bool {
-        self.capture.authorized
+        self.capture.authorized()
             && self.capture.modern_sessions.len() + self.capture.wlr_manager_count
                 < MAX_CAPTURE_SESSIONS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CaptureAuthorization;
+
+    #[test]
+    fn lock_and_session_pause_reasons_compose_without_reauthorizing_capture() {
+        let mut authorization = CaptureAuthorization::default();
+        assert!(authorization.allowed());
+
+        authorization.lock_active = true;
+        assert!(!authorization.allowed());
+
+        authorization.session_active = false;
+        authorization.lock_active = false;
+        assert!(!authorization.allowed());
+
+        authorization.session_active = true;
+        assert!(authorization.allowed());
     }
 }

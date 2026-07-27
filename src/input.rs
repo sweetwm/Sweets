@@ -74,8 +74,13 @@ impl InputState {
         key_state: KeyState,
         modifiers: &smithay::input::keyboard::ModifiersState,
         keysym: smithay::input::keyboard::KeysymHandle<'_>,
+        locked: bool,
     ) -> FilterResult<Option<Action>> {
-        self.shortcuts.filter(keycode, key_state, modifiers, keysym)
+        if locked {
+            self.shortcuts.filter_locked(keycode, key_state, keysym)
+        } else {
+            self.shortcuts.filter(keycode, key_state, modifiers, keysym)
+        }
     }
 }
 
@@ -191,9 +196,10 @@ fn handle_keyboard_event<I: InputBackend>(
             serial,
             time,
             move |state, modifiers, keysym| {
+                let locked = state.is_session_locked();
                 state
                     .input_state()
-                    .filter_shortcut(keycode, key_state, modifiers, keysym)
+                    .filter_shortcut(keycode, key_state, modifiers, keysym, locked)
             },
         )
         .flatten();

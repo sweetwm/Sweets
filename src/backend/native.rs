@@ -2,6 +2,7 @@ mod config;
 mod connector;
 mod device;
 mod error;
+mod frame_security;
 mod gpu;
 mod input;
 mod output;

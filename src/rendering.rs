@@ -111,6 +111,20 @@ impl CursorRenderer {
                 ]
                 .into_iter();
             }
+            if let SceneElement::Solid(solid) = element {
+                return vec![
+                    SolidColorRenderElement::from_buffer(
+                        &solid.buffer,
+                        (solid.location - output.geometry.loc)
+                            .to_physical_precise_round(output.scale),
+                        output.scale,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                    .into(),
+                ]
+                .into_iter();
+            }
             let SceneElement::Surface(surface) = element else {
                 unreachable!();
             };
@@ -237,7 +251,7 @@ pub(crate) fn take_presentation_feedback(
     let mut feedback = OutputPresentationFeedback::new(output);
     for scene_surface in elements.iter().filter_map(|element| match element {
         SceneElement::Surface(surface) if surface.output_name == output.name() => Some(surface),
-        _ => None,
+        SceneElement::Surface(_) | SceneElement::Border(_) | SceneElement::Solid(_) => None,
     }) {
         take_surface_feedback(&scene_surface.surface, output, &mut feedback);
     }

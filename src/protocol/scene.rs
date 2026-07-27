@@ -11,6 +11,9 @@ use super::State;
 
 impl State {
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
+        if self.is_session_locked() {
+            return self.session_lock_scene_elements();
+        }
         let fullscreen_outputs = self
             .shell
             .fullscreen_output_names()
@@ -52,6 +55,9 @@ impl State {
     }
 
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
+        if self.is_session_locked() {
+            return self.session_lock_scene_surfaces();
+        }
         let fullscreen_outputs = self.shell.fullscreen_output_names();
         let on_fullscreen_output =
             |surface: &SceneSurface| fullscreen_outputs.contains(&surface.output_name.as_str());
@@ -94,6 +100,9 @@ impl State {
     }
 
     pub(super) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+        if self.is_session_locked() {
+            return self.session_lock_surface_under(point);
+        }
         self.layers
             .surface_under(point, &[Layer::Overlay])
             .or_else(|| {
@@ -112,6 +121,12 @@ impl State {
     }
 
     pub(super) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
+        if self.is_session_locked() {
+            return self
+                .session_lock_scene_surfaces()
+                .iter()
+                .any(|lock| super::surface_state::surface_tree_contains(&lock.surface, surface));
+        }
         if self.shell.surface_is_visible(surface) {
             return true;
         }
@@ -129,10 +144,25 @@ impl State {
     pub(super) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
         let mut assignments = self.shell.surface_output_assignments();
         assignments.extend(self.layers.surface_output_assignments());
+        assignments.extend(self.session_lock_surface_assignments());
         assignments
     }
 
-    fn update_keyboard_focus(&mut self) {
+    pub(super) fn update_keyboard_focus(&mut self) {
+        if self.is_session_locked() {
+            let focus = self.session_lock_focus_surface();
+            let keyboard = self.keyboard.clone();
+            if keyboard.current_focus() != focus {
+                debug!(
+                    surface = ?focus.as_ref().map(Resource::id),
+                    target = "session-lock",
+                    "updated keyboard focus"
+                );
+                keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+                self.redraw_requested = true;
+            }
+            return;
+        }
         let selected_output = self.shell.selected_output_name();
         let fullscreen = selected_output
             .is_some_and(|selected| self.shell.fullscreen_output_names().contains(&selected));

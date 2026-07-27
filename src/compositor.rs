@@ -5,7 +5,11 @@ mod startup;
 
 use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
 
-use calloop::{EventLoop, signals::Signal};
+use calloop::{
+    EventLoop,
+    signals::Signal,
+    timer::{TimeoutAction, Timer},
+};
 use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
 use tracing::{debug, error, info, trace, warn};
 
@@ -143,6 +147,15 @@ impl RuntimeState {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
+            if self.compositor.is_session_locked()
+                && !matches!(queued.action, input::Action::ChangeVt(_))
+            {
+                debug!(
+                    action = queued.action.log_name(),
+                    "suppressed compositor action while the session is locked"
+                );
+                continue;
+            }
             match queued.action {
                 input::Action::ChangeVt(vt) => {
                     let Some(backend) = self.backend.native_mut() else {
@@ -226,27 +239,33 @@ impl RuntimeState {
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
         let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
+        let secure_scene = self.compositor.is_session_locked();
         let backend = self
             .backend
             .nested_mut()
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
-        backend
-            .render(&surfaces, &cursor)
+        let secure_presented = backend
+            .render(&surfaces, &cursor, secure_scene)
             .context("rendering the nested output")?;
+        let output = backend.output().clone();
+        if secure_presented {
+            self.compositor.session_lock_output_presented(&output);
+        }
         self.compositor
-            .send_frame_callbacks(backend.output(), backend.elapsed());
+            .send_frame_callbacks(&output, backend.elapsed());
         Ok(())
     }
 
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
         let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
+        let secure_scene = self.compositor.is_session_locked();
         let backend = self
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
         let status = backend
-            .render(&surfaces, &cursor)
+            .render(&surfaces, &cursor, secure_scene)
             .context("rendering native outputs")?;
         for output in &status.callback_outputs {
             self.compositor
@@ -262,6 +281,15 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        if let Some((generation, delay)) = self.compositor.take_session_lock_deadline() {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                    state.compositor.handle_session_lock_timeout(generation);
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering session-lock surface deadline")?;
+        }
         for (source, context) in self.compositor.take_pending_security_contexts() {
             loop_handle
                 .insert_source(source, move |stream, _, state| {

@@ -68,6 +68,7 @@ mod scene;
 mod seat;
 mod security;
 mod selection;
+mod session_lock;
 mod surface_state;
 mod window_grab;
 mod workspace;
@@ -94,6 +95,7 @@ pub(crate) struct State {
     ext_data_control: ExtDataControlState,
     workspace_manager: workspace::WorkspaceManagerState,
     foreign_toplevel: foreign_toplevel::ForeignToplevelManagerState,
+    session_lock: session_lock::SessionLock,
     pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
     pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
     security_context_count: usize,
@@ -186,6 +188,7 @@ impl State {
             ext_data_control,
             workspace_manager,
             foreign_toplevel,
+            session_lock: session_lock::SessionLock::new(display),
             pending_dmabuf_imports: Vec::new(),
             pending_security_contexts: Vec::new(),
             security_context_count: 0,
@@ -237,6 +240,7 @@ impl State {
     }
 
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
+        self.prune_session_lock();
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab();
             let shell_removed = self.shell.prune_dead();
@@ -371,6 +375,7 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
         self.popup_manager.commit(surface);
         let was_visible = self.surface_is_visible(surface);
@@ -388,8 +393,10 @@ impl CompositorHandler for State {
         let repair_pointer = match transition {
             SurfaceTransition::None => layer_commit.membership_changed,
             SurfaceTransition::Mapped(surface) => {
-                let change = self.shell.focus_toplevel(&surface);
-                self.apply_keyboard_focus(change);
+                if !self.is_session_locked() {
+                    let change = self.shell.focus_toplevel(&surface);
+                    self.apply_keyboard_focus(change);
+                }
                 true
             }
             SurfaceTransition::Unmapped(surface) => {
@@ -407,7 +414,11 @@ impl CompositorHandler for State {
         if repair_pointer {
             self.repair_pointer();
         }
-        if cursor_changed || layer_commit.redraw || was_visible || self.surface_is_visible(surface)
+        if lock_commit
+            || cursor_changed
+            || layer_commit.redraw
+            || was_visible
+            || self.surface_is_visible(surface)
         {
             self.redraw_requested = true;
         }

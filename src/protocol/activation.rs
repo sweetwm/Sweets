@@ -23,6 +23,10 @@ impl XdgActivationHandler for State {
     }
 
     fn token_created(&mut self, _token: XdgActivationToken, data: XdgActivationTokenData) -> bool {
+        if self.is_session_locked() {
+            debug!("denied XDG activation token while the session is locked");
+            return false;
+        }
         self.activation
             .retain_tokens(|_, known| known.timestamp.elapsed() <= TOKEN_MAX_AGE);
         if self.activation.tokens().count() >= TOKEN_LIMIT {
@@ -59,6 +63,10 @@ impl XdgActivationHandler for State {
         surface: WlSurface,
     ) {
         self.activation.remove_token(&token);
+        if self.is_session_locked() {
+            debug!(surface = ?surface.id(), "ignored XDG activation while the session is locked");
+            return;
+        }
         if token_data.timestamp.elapsed() > TOKEN_MAX_AGE {
             debug!(surface = ?surface.id(), "ignored stale XDG activation request");
             return;

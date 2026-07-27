@@ -234,6 +234,9 @@ impl State {
     }
 
     fn activate_from_foreign_toplevel(&mut self, surface: &WlSurface) {
+        if self.is_session_locked() {
+            return;
+        }
         let (managed, change) = self.shell.activate_toplevel(surface);
         if !managed {
             return;

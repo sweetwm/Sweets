@@ -129,6 +129,14 @@ impl XdgShellHandler for State {
             );
             return;
         };
+        if self.is_session_locked() {
+            debug!(
+                surface = ?surface.wl_surface().id(),
+                "dismissed XDG popup grab while the session is locked"
+            );
+            let _ = PopupManager::dismiss_popup(&root, &popup);
+            return;
+        }
         let selected_output = self.shell.selected_output_name().map(str::to_owned);
         let keyboard_grab = self
             .shell

@@ -282,6 +282,9 @@ impl RuntimeState {
                 .unwrap_or_default();
             self.compositor.send_frame_callbacks(&output, elapsed);
         }
+        if completion.secure {
+            self.compositor.session_lock_output_presented(&output);
+        }
         if let Some(mut feedback) = completion.presentation_feedback {
             let known_time = metadata.and_then(|metadata| match metadata.time {
                 DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),

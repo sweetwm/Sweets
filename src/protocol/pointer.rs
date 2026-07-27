@@ -17,7 +17,11 @@ impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
             location: self.input.pointer_location,
-            image: self.input.cursor_image.clone(),
+            image: if self.is_session_locked() {
+                CursorImageStatus::Hidden
+            } else {
+                self.input.cursor_image.clone()
+            },
         }
     }
 
@@ -74,7 +78,10 @@ impl State {
         );
         pointer.frame(self);
         self.finish_window_grab_pointer_repair(time);
-        if state == ButtonState::Released && !self.pointer().is_grabbed() {
+        if !self.is_session_locked()
+            && state == ButtonState::Released
+            && !self.pointer().is_grabbed()
+        {
             let location = self.input.pointer_location;
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
@@ -82,7 +89,7 @@ impl State {
                 self.sync_workspace_protocol();
             }
         }
-        if state == ButtonState::Pressed {
+        if !self.is_session_locked() && state == ButtonState::Pressed {
             let change = target.as_ref().and_then(|target| {
                 if self.layers.is_layer_root(&target.focus_surface) {
                     self.layers.focus_on_click(&target.focus_surface);
@@ -183,7 +190,9 @@ impl State {
 
         let previous = self.input.pointer_location;
         self.input.pointer_location = location;
-        if !self.pointer().is_grabbed() {
+        if self.is_session_locked() {
+            self.update_keyboard_focus();
+        } else if !self.pointer().is_grabbed() {
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
             if output_changed {

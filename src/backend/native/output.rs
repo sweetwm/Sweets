@@ -17,7 +17,7 @@ use smithay::{
     utils::{Logical, Size},
 };
 
-use super::{error::ScanoutError, gpu::NativeGpu};
+use super::{error::ScanoutError, frame_security::PendingPageFlip, gpu::NativeGpu};
 use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     rendering::{
@@ -44,6 +44,7 @@ pub(super) struct ConnectorCandidate {
 
 pub(crate) struct FrameCompletion {
     pub(crate) submitted: bool,
+    pub(crate) secure: bool,
     pub(crate) redraw_pending: bool,
     pub(crate) presentation_feedback: Option<OutputPresentationFeedback>,
 }
@@ -67,7 +68,7 @@ pub(super) struct NativeOutput {
     cursor_renderer: CursorRenderer,
     compositor: ScanoutCompositor,
     clear_color: [f32; 4],
-    page_flip_pending: bool,
+    page_flip: PendingPageFlip,
     redraw_pending: bool,
 }
 
@@ -135,14 +136,14 @@ impl NativeOutput {
             cursor_renderer: CursorRenderer::new(),
             compositor,
             clear_color,
-            page_flip_pending: false,
+            page_flip: PendingPageFlip::default(),
             redraw_pending: false,
         };
         let cursor = CursorSnapshot {
             location: (0.0, 0.0).into(),
             image: smithay::input::pointer::CursorImageStatus::Hidden,
         };
-        let _ = output.render(gpu.renderer(), &[], &cursor)?;
+        let _ = output.render(gpu.renderer(), &[], &cursor, false)?;
         Ok(output)
     }
 
@@ -199,13 +200,13 @@ impl NativeOutput {
     }
 
     pub(super) fn pause(&mut self) {
-        self.page_flip_pending = false;
+        self.page_flip.clear();
         self.redraw_pending = true;
         self.compositor.reset_buffer_ages();
     }
 
     pub(super) fn resume(&mut self) -> Result<(), ScanoutError> {
-        self.page_flip_pending = false;
+        self.page_flip.clear();
         self.redraw_pending = true;
         self.compositor.reset_state().map_err(ScanoutError::Reset)?;
         self.compositor.reset_buffers();
@@ -217,8 +218,9 @@ impl NativeOutput {
         renderer: &mut GlesRenderer,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
+        secure_scene: bool,
     ) -> Result<RenderOutcome, ScanoutError> {
-        if self.page_flip_pending {
+        if self.page_flip.is_pending() {
             self.redraw_pending = true;
             return Ok(RenderOutcome::Deferred);
         }
@@ -258,7 +260,7 @@ impl NativeOutput {
         self.compositor
             .queue_frame(feedback)
             .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
-        self.page_flip_pending = true;
+        self.page_flip.queue(secure_scene);
         Ok(RenderOutcome::Queued)
     }
 
@@ -288,9 +290,10 @@ impl NativeOutput {
     }
 
     pub(super) fn complete_page_flip(&mut self) -> Result<FrameCompletion, ScanoutError> {
-        if !self.page_flip_pending {
+        if !self.page_flip.is_pending() {
             return Ok(FrameCompletion {
                 submitted: false,
+                secure: false,
                 redraw_pending: false,
                 presentation_feedback: None,
             });
@@ -300,9 +303,10 @@ impl NativeOutput {
             .frame_submitted()
             .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
         let submitted = presentation_feedback.is_some();
-        self.page_flip_pending = false;
+        let secure = self.page_flip.complete(submitted);
         Ok(FrameCompletion {
             submitted,
+            secure,
             redraw_pending: std::mem::take(&mut self.redraw_pending),
             presentation_feedback,
         })

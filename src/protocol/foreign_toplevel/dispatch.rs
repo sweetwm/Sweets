@@ -86,6 +86,11 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
         let Some(surface) = surface else {
             return;
         };
+        if state.is_session_locked()
+            && !matches!(request, zwlr_foreign_toplevel_handle_v1::Request::Destroy)
+        {
+            return;
+        }
 
         match request {
             zwlr_foreign_toplevel_handle_v1::Request::Activate { .. } => {

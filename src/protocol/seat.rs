@@ -23,7 +23,9 @@ impl SeatHandler for State {
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
-        let client = focused.and_then(Resource::client);
+        let client = (!self.is_session_locked())
+            .then(|| focused.and_then(Resource::client))
+            .flatten();
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
     }

@@ -198,7 +198,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
             frame.failed();
             return;
         };
-        if data.generation != state.capture.generation || !state.capture.authorized {
+        if data.generation != state.capture.generation || !state.capture.authorized() {
             frame.failed();
             return;
         }

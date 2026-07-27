@@ -29,6 +29,7 @@ impl NativeBackend {
         &mut self,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
+        secure_scene: bool,
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.session.is_active() {
             return Ok(NativeRenderStatus::default());
@@ -36,7 +37,7 @@ impl NativeBackend {
         let mut status = NativeRenderStatus::default();
         for device in self.devices.values_mut() {
             let outcomes = device
-                .render(surfaces, cursor)
+                .render(surfaces, cursor, secure_scene)
                 .map_err(|(output, source)| NativeBackendError::RenderOutput { output, source })?;
             for (output, outcome) in outcomes {
                 status.output_count += 1;

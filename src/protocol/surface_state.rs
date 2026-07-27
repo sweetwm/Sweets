@@ -86,7 +86,7 @@ impl State {
     }
 }
 
-fn sync_surface_tree_state(root: &WlSurface, output: &Output) {
+pub(super) fn sync_surface_tree_state(root: &WlSurface, output: &Output) {
     with_surface_tree_downward(
         root,
         output.clone(),
@@ -115,7 +115,7 @@ fn send_preferred_state(surface: &WlSurface, data: &SurfaceData, output: &Output
     });
 }
 
-fn surface_tree_contains(root: &WlSurface, target: &WlSurface) -> bool {
+pub(super) fn surface_tree_contains(root: &WlSurface, target: &WlSurface) -> bool {
     if root == target {
         return true;
     }

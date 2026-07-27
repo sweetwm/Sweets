@@ -107,12 +107,13 @@ impl NativeDrmDevice {
         &mut self,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
+        secure_scene: bool,
     ) -> Result<Vec<(smithay::output::Output, RenderOutcome)>, (String, ScanoutError)> {
         let renderer = self.gpu.renderer();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
         for output in &mut self.outputs {
             let outcome = output
-                .render(renderer, surfaces, cursor)
+                .render(renderer, surfaces, cursor, secure_scene)
                 .map_err(|error| (output.name().to_owned(), error))?;
             outcomes.push((output.output().clone(), outcome));
         }

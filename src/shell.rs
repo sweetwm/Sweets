@@ -20,7 +20,7 @@ mod view;
 mod visual;
 
 pub(crate) use grab::WindowGrabStart;
-pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSurface};
+pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
 pub(crate) use layer::LayerScene;
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;

@@ -5,16 +5,25 @@ use super::State;
 
 impl State {
     pub(crate) fn close_focused_window(&self) {
+        if self.is_session_locked() {
+            return;
+        }
         self.shell.close_focused();
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) {
+        if self.is_session_locked() {
+            return;
+        }
         self.layers.clear_on_demand_focus();
         let change = self.shell.cycle_focus(direction);
         self.apply_keyboard_focus(change);
     }
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_direction(direction);
         self.apply_keyboard_focus(change);
@@ -22,6 +31,9 @@ impl State {
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_output(direction);
@@ -32,6 +44,9 @@ impl State {
     }
 
     pub(crate) fn move_focused(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
         if self.shell.move_focused(direction) {
             self.repair_pointer();
             self.redraw_requested = true;
@@ -39,6 +54,9 @@ impl State {
     }
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) {
+        if self.is_session_locked() {
+            return;
+        }
         if self.shell.resize_master(direction) {
             self.repair_pointer();
             self.redraw_requested = true;
@@ -46,6 +64,9 @@ impl State {
     }
 
     pub(crate) fn toggle_focused_floating(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
         if self.shell.toggle_focused_floating() {
             self.repair_pointer();
             self.redraw_requested = true;
@@ -53,6 +74,9 @@ impl State {
     }
 
     pub(crate) fn toggle_focused_fullscreen(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let (changed, focus) = self.shell.toggle_focused_fullscreen();
@@ -74,6 +98,9 @@ impl State {
         fullscreen: bool,
         force_configure: bool,
     ) {
+        if self.is_session_locked() {
+            return;
+        }
         self.cancel_window_grab_for_surface(surface);
         let (changed, focus) = self.shell.set_toplevel_fullscreen(
             surface,
@@ -94,6 +121,9 @@ impl State {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
+        if self.is_session_locked() {
+            return;
+        }
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.switch_workspace(workspace);
@@ -105,6 +135,9 @@ impl State {
     }
 
     pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
+        if self.is_session_locked() {
+            return;
+        }
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_workspace(workspace);
@@ -116,6 +149,9 @@ impl State {
     }
 
     pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_output(direction);

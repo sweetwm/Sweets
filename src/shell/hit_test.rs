@@ -23,9 +23,17 @@ pub(crate) struct SceneBorder {
 }
 
 #[derive(Clone)]
+pub(crate) struct SceneSolid {
+    pub(crate) buffer: SolidColorBuffer,
+    pub(crate) location: Point<i32, Logical>,
+    pub(crate) output_name: String,
+}
+
+#[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
     Border(SceneBorder),
+    Solid(SceneSolid),
 }
 
 impl SceneElement {
@@ -33,6 +41,7 @@ impl SceneElement {
         match self {
             Self::Surface(surface) => &surface.output_name,
             Self::Border(border) => &border.output_name,
+            Self::Solid(solid) => &solid.output_name,
         }
     }
 }
