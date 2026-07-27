@@ -85,6 +85,7 @@ impl ImageCopyCaptureHandler for State {
 
     fn new_session(&mut self, session: Session) {
         self.capture.modern_sessions.push(session);
+        self.redraw_requested = true;
     }
 
     fn frame(&mut self, session: &SessionRef, frame: Frame) {
@@ -146,6 +147,7 @@ impl ImageCopyCaptureHandler for State {
             .modern_sessions
             .retain(|owned| owned != &session);
         self.capture.image_copy.cleanup();
+        self.redraw_requested = true;
     }
 }
 

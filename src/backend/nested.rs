@@ -327,7 +327,13 @@ impl NestedBackend {
         };
 
         if let Some(damage) = result.damage {
-            let mut feedback = take_presentation_feedback(&self.output, surfaces, cursor, geometry);
+            let mut feedback = take_presentation_feedback(
+                &self.output,
+                surfaces,
+                cursor,
+                geometry,
+                &result.states,
+            );
             self.graphics
                 .submit(Some(damage))
                 .context("submitting the nested output")?;

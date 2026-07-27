@@ -82,6 +82,42 @@ impl ScanoutError {
             }
         }
     }
+
+    pub(super) fn is_session_access_loss(&self) -> bool {
+        let mut source = Some(self.source_error());
+        while let Some(error) = source {
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+                || error
+                    .downcast_ref::<DrmError>()
+                    .is_some_and(|error| matches!(error, DrmError::DeviceInactive))
+            {
+                return true;
+            }
+            source = error.source();
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ScanoutError;
+    use smithay::backend::drm::DrmError;
+    use std::io;
+
+    #[test]
+    fn classifies_revoked_drm_access_as_a_session_transition() {
+        let revoked =
+            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::PermissionDenied)));
+        let paused = ScanoutError::Reset(DrmError::DeviceInactive);
+        let unrelated = ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::BrokenPipe)));
+
+        assert!(revoked.is_session_access_loss());
+        assert!(paused.is_session_access_loss());
+        assert!(!unrelated.is_session_access_loss());
+    }
 }
 
 #[derive(Debug)]

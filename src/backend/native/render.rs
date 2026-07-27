@@ -1,13 +1,10 @@
-use smithay::{
-    backend::{allocator::dmabuf::Dmabuf, session::Session},
-    output::Output,
-    reexports::drm::control::crtc,
-};
-use tracing::{trace, warn};
+use smithay::{backend::allocator::dmabuf::Dmabuf, output::Output, reexports::drm::control::crtc};
+use tracing::{info, trace, warn};
 
 use super::{
     NativeBackend, NativeBackendError,
-    output::{FrameCompletion, RenderOutcome},
+    gpu::SurfaceDmabufFeedback,
+    output::{FrameCompletion, OutputRenderState, RenderOutcome},
 };
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
@@ -18,11 +15,19 @@ use crate::{rendering::CursorSnapshot, shell::SceneElement};
 #[derive(Default)]
 pub(crate) struct NativeRenderStatus {
     pub(crate) callback_outputs: Vec<Output>,
+    pub(crate) frame_states: Vec<NativeFrameState>,
     pub(crate) output_count: usize,
     pub(crate) queued_count: usize,
     pub(crate) deferred_count: usize,
     pub(crate) no_damage_count: usize,
     pub(crate) powered_off_count: usize,
+    pub(crate) session_deactivated: bool,
+}
+
+pub(crate) struct NativeFrameState {
+    pub(crate) output: Output,
+    pub(crate) states: smithay::backend::renderer::element::RenderElementStates,
+    pub(crate) dmabuf_feedback: SurfaceDmabufFeedback,
 }
 
 impl NativeBackend {
@@ -31,17 +36,34 @@ impl NativeBackend {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
+        fullscreen_outputs: &[String],
+        capture_blocked_outputs: &[String],
     ) -> Result<NativeRenderStatus, NativeBackendError> {
-        if !self.session.is_active() {
+        if !self.rendering_active() {
             return Ok(NativeRenderStatus::default());
         }
         let mut status = NativeRenderStatus::default();
+        let mut access_loss = None;
         for device in self.devices.values_mut() {
-            let outcomes = device
-                .render(surfaces, cursor, secure_scene)
-                .map_err(|(output, source)| NativeBackendError::RenderOutput { output, source })?;
-            for (output, outcome) in outcomes {
+            let outcomes = match device.render(
+                surfaces,
+                cursor,
+                secure_scene,
+                fullscreen_outputs,
+                capture_blocked_outputs,
+            ) {
+                Ok(outcomes) => outcomes,
+                Err((output, source)) if source.is_session_access_loss() => {
+                    access_loss = Some((output, source));
+                    break;
+                }
+                Err((output, source)) => {
+                    return Err(NativeBackendError::RenderOutput { output, source });
+                }
+            };
+            for (output, result) in outcomes {
                 status.output_count += 1;
+                let outcome = result.outcome;
                 match outcome {
                     RenderOutcome::Queued => status.queued_count += 1,
                     RenderOutcome::Deferred => status.deferred_count += 1,
@@ -54,9 +76,32 @@ impl NativeBackend {
                     "native output render outcome"
                 );
                 if outcome == RenderOutcome::NoDamage {
-                    status.callback_outputs.push(output);
+                    status.callback_outputs.push(output.clone());
+                }
+                if let Some(OutputRenderState {
+                    states,
+                    dmabuf_feedback,
+                }) = result.state
+                {
+                    status.frame_states.push(NativeFrameState {
+                        output,
+                        states,
+                        dmabuf_feedback,
+                    });
                 }
             }
+        }
+        if let Some((output, error)) = access_loss {
+            info!(
+                output,
+                %error,
+                "DRM access was revoked before the session pause event; deferring rendering"
+            );
+            self.pause_session_devices(super::NativeSessionAccess::Deactivating);
+            return Ok(NativeRenderStatus {
+                session_deactivated: true,
+                ..NativeRenderStatus::default()
+            });
         }
         Ok(status)
     }
@@ -66,6 +111,9 @@ impl NativeBackend {
         device_id: u64,
         crtc: crtc::Handle,
     ) -> Result<Option<(Output, FrameCompletion)>, NativeBackendError> {
+        if !self.rendering_active() {
+            return Ok(None);
+        }
         let Some(device) = self.devices.get_mut(&device_id) else {
             return Ok(None);
         };
@@ -73,13 +121,23 @@ impl NativeBackend {
             return Ok(None);
         };
         let name = output.name().to_owned();
-        output
-            .complete_page_flip()
-            .map(|completion| Some((output.output().clone(), completion)))
-            .map_err(|source| NativeBackendError::FrameSubmitted {
+        let output_handle = output.output().clone();
+        match output.complete_page_flip() {
+            Ok(completion) => Ok(Some((output_handle, completion))),
+            Err(source) if source.is_session_access_loss() => {
+                info!(
+                    output = name,
+                    %source,
+                    "DRM access was revoked before page-flip completion; deferring completion"
+                );
+                self.pause_session_devices(super::NativeSessionAccess::Deactivating);
+                Ok(None)
+            }
+            Err(source) => Err(NativeBackendError::FrameSubmitted {
                 output: name,
                 source,
-            })
+            }),
+        }
     }
 
     pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {

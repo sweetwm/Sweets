@@ -10,6 +10,17 @@ use crate::shell::{KeyboardFocusChange, PointerTarget, SceneElement, SceneSurfac
 use super::State;
 
 impl State {
+    pub(crate) fn primary_scanout_candidate_outputs(&self) -> Vec<String> {
+        if self.is_session_locked() {
+            return Vec::new();
+        }
+        self.shell
+            .fullscreen_output_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+    }
+
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         if self.is_session_locked() {
             return self.session_lock_scene_elements();

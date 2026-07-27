@@ -86,8 +86,7 @@ impl RuntimeState {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
-            self.compositor.suspend_capture();
-            self.capture.invalidate();
+            self.suspend_native_session_policy();
         }
         let sources = match self
             .backend
@@ -110,7 +109,6 @@ impl RuntimeState {
         }
         self.sync_native_outputs();
         if !activated {
-            self.compositor.cancel_window_grab();
             return;
         }
         if self
@@ -275,6 +273,13 @@ impl RuntimeState {
             }
             None => return,
         };
+        if self
+            .backend
+            .native_mut()
+            .is_some_and(|backend| !backend.rendering_active())
+        {
+            self.suspend_native_session_policy();
+        }
         let Some((output, completion)) = completion else {
             return;
         };

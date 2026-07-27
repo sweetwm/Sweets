@@ -15,7 +15,7 @@ use smithay::{
 use tracing::info;
 
 use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
-use super::{gpu::NativeGpu, output::RenderOutcome};
+use super::{gpu::NativeGpu, output::OutputRenderResult};
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     rendering::{CaptureRenderError, CursorSnapshot},
@@ -108,12 +108,23 @@ impl NativeDrmDevice {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
-    ) -> Result<Vec<(smithay::output::Output, RenderOutcome)>, (String, ScanoutError)> {
+        fullscreen_outputs: &[String],
+        capture_blocked_outputs: &[String],
+    ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
         let renderer = self.gpu.renderer();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
         for output in &mut self.outputs {
             let outcome = output
-                .render(renderer, surfaces, cursor, secure_scene)
+                .render(
+                    renderer,
+                    surfaces,
+                    cursor,
+                    secure_scene,
+                    fullscreen_outputs.iter().any(|name| name == output.name()),
+                    capture_blocked_outputs
+                        .iter()
+                        .any(|name| name == output.name()),
+                )
                 .map_err(|error| (output.name().to_owned(), error))?;
             outcomes.push((output.output().clone(), outcome));
         }

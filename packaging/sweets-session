@@ -4,6 +4,20 @@ set -eu
 
 umask 077
 
+debug_log=${SWEETS_SESSION_DEBUG_LOG:-0}
+case "$debug_log" in
+1 | true | yes | on) debug_log=1 ;;
+0 | false | no | off | '') debug_log=0 ;;
+*)
+	printf 'sweets-session: SWEETS_SESSION_DEBUG_LOG must be 0 or 1\n' >&2
+	exit 2
+	;;
+esac
+if [ "${1:-}" = "--debug-log" ]; then
+	debug_log=1
+	shift
+fi
+
 resolve_log_file() {
 	if [ -n "${SWEETS_SESSION_LOG:-}" ]; then
 		printf '%s\n' "$SWEETS_SESSION_LOG"
@@ -96,6 +110,7 @@ log "starting sweets-session pid=$$"
 log "env USER=${USER:-<unset>} HOME=${HOME:-<unset>} PATH=${PATH:-<unset>}"
 log "env XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>} XDG_STATE_HOME=${XDG_STATE_HOME:-<unset>}"
 log "env WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>} DISPLAY=${DISPLAY:-<unset>}"
+log "debug_log=$debug_log"
 
 validate_runtime_dir
 
@@ -114,9 +129,13 @@ export SWEETS_SESSION=1
 sweets=$(find_sweets)
 log "exec $sweets backend=native"
 
-if [ -t 2 ]; then
+if [ "$debug_log" -eq 0 ] && [ -t 2 ]; then
 	exec "$sweets" "$@"
 fi
 
-log "stderr is not a terminal; appending compositor diagnostics to $log_file"
+if [ "$debug_log" -eq 1 ]; then
+	log "debug-log mode enabled; appending compositor diagnostics to $log_file"
+else
+	log "stderr is not a terminal; appending compositor diagnostics to $log_file"
+fi
 exec "$sweets" "$@" >> "$log_file" 2>&1

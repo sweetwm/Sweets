@@ -137,6 +137,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, WlrManagerData> for State {
             return;
         }
         state.capture.wlr_frame_count += 1;
+        state.redraw_requested = true;
         let frame = data_init.init(
             frame,
             WlrFrameData {
@@ -250,6 +251,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
         state.capture.remove_wlr_frame(frame);
         if data.counted {
             state.capture.wlr_frame_count = state.capture.wlr_frame_count.saturating_sub(1);
+            state.redraw_requested = true;
         }
     }
 }

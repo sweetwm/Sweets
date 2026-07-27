@@ -1,13 +1,17 @@
 use smithay::{
     backend::{
         allocator::{dmabuf::Dmabuf, format::FormatSet, gbm::GbmDevice},
-        drm::{DrmDevice, DrmDeviceFd},
+        drm::{DrmDevice, DrmDeviceFd, DrmNode},
         egl::{EGLContext, EGLDevice, EGLDisplay},
         renderer::{ImportDma, gles::GlesRenderer},
     },
+    reexports::{
+        rustix::fs::Dev,
+        wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags,
+    },
     wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder},
 };
-use tracing::debug;
+use tracing::{debug, info};
 
 use super::error::ScanoutError;
 use crate::capture::CaptureDmaConfig;
@@ -15,6 +19,13 @@ use crate::capture::CaptureDmaConfig;
 pub(super) struct NativeGpu {
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
+    render_node: DrmNode,
+}
+
+#[derive(Clone)]
+pub(crate) struct SurfaceDmabufFeedback {
+    pub(crate) render: DmabufFeedback,
+    pub(crate) scanout: DmabufFeedback,
 }
 
 impl NativeGpu {
@@ -25,7 +36,12 @@ impl NativeGpu {
         let egl_context =
             EGLContext::new(&egl_display).map_err(|source| ScanoutError::Egl(Box::new(source)))?;
         let renderer = create_gles_renderer(egl_context)?;
-        Ok(Self { gbm, renderer })
+        let render_node = renderer_node(&renderer)?;
+        Ok(Self {
+            gbm,
+            renderer,
+            render_node,
+        })
     }
 
     pub(super) fn gbm(&self) -> GbmDevice<DrmDeviceFd> {
@@ -41,35 +57,74 @@ impl NativeGpu {
     }
 
     pub(super) fn feedback(&self) -> Result<DmabufFeedback, ScanoutError> {
-        let device = EGLDevice::device_for_display(self.renderer.egl_context().display())
-            .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?;
-        let node = device
-            .try_get_render_node()
-            .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?
-            .ok_or(ScanoutError::MissingRenderNode)?;
-        DmabufFeedbackBuilder::new(node.dev_id(), self.formats())
+        DmabufFeedbackBuilder::new(self.render_node.dev_id(), self.formats())
             .build()
             .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))
     }
 
+    pub(super) fn surface_feedback(
+        &self,
+        scanout_device: Dev,
+        primary_plane_formats: &FormatSet,
+    ) -> Result<SurfaceDmabufFeedback, ScanoutError> {
+        let render_formats = self.formats();
+        let scanout_formats = primary_plane_formats
+            .intersection(&render_formats)
+            .copied()
+            .collect::<Vec<_>>();
+        let builder = DmabufFeedbackBuilder::new(self.render_node.dev_id(), render_formats);
+        let scanout = builder
+            .clone()
+            .add_preference_tranche(
+                scanout_device,
+                Some(TrancheFlags::Scanout),
+                scanout_formats.iter().copied(),
+            )
+            .build()
+            .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?;
+        let render = builder
+            .build()
+            .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?;
+        info!(
+            render_formats = self.formats().iter().count(),
+            primary_scanout_formats = scanout_formats.len(),
+            "prepared per-output DMA-BUF feedback"
+        );
+        Ok(SurfaceDmabufFeedback { render, scanout })
+    }
+
     pub(super) fn capture_dma_config(&self) -> Option<CaptureDmaConfig> {
-        let device = EGLDevice::device_for_display(self.renderer.egl_context().display()).ok()?;
-        let node = device.try_get_render_node().ok().flatten()?;
         Some(CaptureDmaConfig {
-            node,
+            node: self.render_node,
             formats: self.formats(),
         })
     }
 
     pub(super) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
         match self.renderer.import_dmabuf(dmabuf, None) {
-            Ok(_) => true,
+            Ok(_) => {
+                dmabuf.set_node(self.render_node);
+                true
+            }
             Err(error) => {
                 debug!(%error, "native renderer rejected DMA-BUF import");
                 false
             }
         }
     }
+
+    pub(super) fn render_node(&self) -> DrmNode {
+        self.render_node
+    }
+}
+
+fn renderer_node(renderer: &GlesRenderer) -> Result<DrmNode, ScanoutError> {
+    let device = EGLDevice::device_for_display(renderer.egl_context().display())
+        .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?;
+    device
+        .try_get_render_node()
+        .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?
+        .ok_or(ScanoutError::MissingRenderNode)
 }
 
 #[allow(unsafe_code)]

@@ -1,0 +1,154 @@
+use smithay::{backend::drm::compositor::FrameFlags, utils::Transform};
+
+use crate::shell::SceneElement;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct PlanePolicy {
+    primary: bool,
+    cursor: bool,
+    inputs: PlanePolicyInputs,
+}
+
+impl PlanePolicy {
+    pub(super) fn for_output(
+        output_name: &str,
+        transform: Transform,
+        scene: &[SceneElement],
+        fullscreen: bool,
+        capture_blocked: bool,
+        secure_scene: bool,
+    ) -> Self {
+        let mut output_elements = scene
+            .iter()
+            .filter(|element| element.output_name() == output_name);
+        let single_surface = matches!(output_elements.next(), Some(SceneElement::Surface(_)))
+            && output_elements.next().is_none();
+        Self::from_inputs(PlanePolicyInputs {
+            fullscreen,
+            single_surface,
+            capture_blocked,
+            secure_scene,
+            normal_transform: transform == Transform::Normal,
+        })
+    }
+
+    fn from_inputs(inputs: PlanePolicyInputs) -> Self {
+        Self {
+            primary: inputs.fullscreen
+                && inputs.single_surface
+                && !inputs.capture_blocked
+                && !inputs.secure_scene
+                && inputs.normal_transform,
+            cursor: !inputs.capture_blocked && !inputs.secure_scene,
+            inputs,
+        }
+    }
+
+    pub(super) fn inputs(self) -> PlanePolicyInputs {
+        self.inputs
+    }
+
+    pub(super) fn primary_enabled(self) -> bool {
+        self.primary
+    }
+
+    pub(super) fn frame_flags(self) -> FrameFlags {
+        let mut flags = FrameFlags::empty();
+        if self.primary {
+            flags.insert(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY);
+        }
+        if self.cursor {
+            flags.insert(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT);
+        }
+        flags
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct PlanePolicyInputs {
+    pub(super) fullscreen: bool,
+    pub(super) single_surface: bool,
+    pub(super) capture_blocked: bool,
+    pub(super) secure_scene: bool,
+    pub(super) normal_transform: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::backend::drm::compositor::FrameFlags;
+
+    use super::{PlanePolicy, PlanePolicyInputs};
+
+    const ELIGIBLE: PlanePolicyInputs = PlanePolicyInputs {
+        fullscreen: true,
+        single_surface: true,
+        capture_blocked: false,
+        secure_scene: false,
+        normal_transform: true,
+    };
+
+    #[test]
+    fn primary_plane_requires_an_unobstructed_fullscreen_surface() {
+        let eligible = PlanePolicy::from_inputs(ELIGIBLE);
+        assert!(eligible.primary);
+        assert!(
+            eligible
+                .frame_flags()
+                .contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY)
+        );
+        assert!(
+            !eligible
+                .frame_flags()
+                .contains(FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT)
+        );
+
+        for blocked in [
+            PlanePolicyInputs {
+                fullscreen: false,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                single_surface: false,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                capture_blocked: true,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                secure_scene: true,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                normal_transform: false,
+                ..ELIGIBLE
+            },
+        ] {
+            let blocked = PlanePolicy::from_inputs(blocked);
+            assert!(!blocked.primary);
+            assert!(!blocked.frame_flags().intersects(
+                FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT
+                    | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY
+            ));
+        }
+    }
+
+    #[test]
+    fn capture_and_lock_disable_the_cursor_plane() {
+        assert!(PlanePolicy::from_inputs(ELIGIBLE).cursor);
+        assert!(
+            !PlanePolicy::from_inputs(PlanePolicyInputs {
+                capture_blocked: true,
+                ..ELIGIBLE
+            })
+            .cursor
+        );
+        assert!(
+            !PlanePolicy::from_inputs(PlanePolicyInputs {
+                secure_scene: true,
+                ..ELIGIBLE
+            })
+            .cursor
+        );
+    }
+}

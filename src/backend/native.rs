@@ -6,6 +6,8 @@ mod frame_security;
 mod gpu;
 mod input;
 mod output;
+mod planes;
+mod profile;
 mod render;
 
 use std::{
@@ -49,6 +51,14 @@ pub(crate) struct NativeBackend {
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
     power_states: HashMap<String, bool>,
+    session_access: NativeSessionAccess,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum NativeSessionAccess {
+    Active,
+    Deactivating,
+    Paused,
 }
 
 impl NativeBackend {
@@ -75,6 +85,11 @@ impl NativeBackend {
         }
         let input = LibinputInputBackend::new(libinput.clone());
 
+        let session_access = if session.is_active() {
+            NativeSessionAccess::Active
+        } else {
+            NativeSessionAccess::Paused
+        };
         let mut backend = Self {
             devices: HashMap::new(),
             input_devices: HashSet::new(),
@@ -85,6 +100,7 @@ impl NativeBackend {
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
             power_states: HashMap::new(),
+            session_access,
         };
         let drm = if backend.session.is_active() {
             backend.open_missing_drm_devices()
@@ -137,10 +153,7 @@ impl NativeBackend {
         match event {
             SessionEvent::PauseSession => {
                 info!("pausing native session devices");
-                self.libinput.suspend();
-                for device in self.devices.values_mut() {
-                    device.pause();
-                }
+                self.pause_session_devices(NativeSessionAccess::Paused);
                 Ok(Vec::new())
             }
             SessionEvent::ActivateSession => {
@@ -165,6 +178,7 @@ impl NativeBackend {
                 }
                 let sources = self.open_missing_drm_devices();
                 self.reconfigure_connected_outputs(true)?;
+                self.session_access = NativeSessionAccess::Active;
                 Ok(sources)
             }
         }
@@ -180,8 +194,7 @@ impl NativeBackend {
                 self.known_drm_nodes.insert(device_id, path.clone());
                 info!(device_id, ?path, "DRM device appeared");
                 let source = self
-                    .session
-                    .is_active()
+                    .rendering_active()
                     .then(|| self.open_drm_device(device_id, path))
                     .flatten();
                 if let Err(error) = self.reconfigure_connected_outputs(true) {
@@ -190,7 +203,7 @@ impl NativeBackend {
                 source
             }
             UdevEvent::Changed { device_id } => {
-                if !self.session.is_active() {
+                if !self.rendering_active() {
                     debug!(device_id, "deferring DRM change while session is paused");
                 } else if self.devices.contains_key(&device_id) {
                     if let Err(error) = self.reconfigure_connected_outputs(true) {
@@ -298,7 +311,7 @@ impl NativeBackend {
         output_name: &str,
         powered: bool,
     ) -> Result<bool, NativeBackendError> {
-        let session_active = self.session.is_active();
+        let session_active = self.rendering_active();
         let Some(output) = self.devices.values_mut().find_map(|device| {
             device
                 .outputs_mut()
@@ -316,6 +329,18 @@ impl NativeBackend {
             })?;
         self.power_states.insert(output_name.to_owned(), powered);
         Ok(changed)
+    }
+
+    pub(crate) fn rendering_active(&self) -> bool {
+        self.session_access == NativeSessionAccess::Active && self.session.is_active()
+    }
+
+    fn pause_session_devices(&mut self, state: NativeSessionAccess) {
+        self.session_access = state;
+        self.libinput.suspend();
+        for device in self.devices.values_mut() {
+            device.pause();
+        }
     }
 }
 

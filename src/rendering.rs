@@ -1,30 +1,32 @@
 use smithay::{
-    backend::renderer::{
-        Color32F,
-        element::{
-            Kind, render_elements,
-            solid::{SolidColorBuffer, SolidColorRenderElement},
-            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-            utils::CropRenderElement,
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Color32F,
+            element::{
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                render_elements,
+                solid::{SolidColorBuffer, SolidColorRenderElement},
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::CropRenderElement,
+            },
+            gles::GlesRenderer,
         },
-        gles::GlesRenderer,
     },
-    desktop::utils::{OutputPresentationFeedback, take_presentation_feedback_surface_tree},
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
-    output::Output,
-    reexports::{
-        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
-        wayland_server::protocol::wl_surface::WlSurface,
-    },
-    utils::{IsAlive, Logical, Point, Rectangle, Size},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::compositor::with_states,
 };
 
 use crate::shell::SceneElement;
 
 mod capture;
+mod feedback;
 
 pub(crate) use capture::{CaptureRenderContext, CaptureRenderError, render_capture};
+pub(crate) use feedback::take_presentation_feedback;
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -34,6 +36,7 @@ render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
 }
 
@@ -44,6 +47,7 @@ pub(crate) struct CursorSnapshot {
 }
 
 pub(crate) struct CursorRenderer {
+    fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
 }
@@ -76,6 +80,7 @@ impl RenderTarget {
 impl CursorRenderer {
     pub(crate) fn new() -> Self {
         Self {
+            fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
         }
@@ -193,16 +198,30 @@ impl CursorRenderer {
                 .collect()
             }
             CursorImageStatus::Surface(_) | CursorImageStatus::Named(_) => {
-                self.fallback_elements(local.to_i32_round(), output_scale)
+                self.fallback_elements(renderer, local.to_i32_round(), output_scale)
             }
         }
     }
 
     fn fallback_elements(
         &self,
+        renderer: &mut GlesRenderer,
         location: Point<i32, Logical>,
         output_scale: f64,
     ) -> Vec<SceneRenderElement> {
+        let physical_location: Point<i32, Physical> =
+            location.to_physical_precise_round(output_scale);
+        if let Ok(element) = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            physical_location.to_f64(),
+            &self.fallback,
+            None,
+            None,
+            None,
+            Kind::Cursor,
+        ) {
+            return vec![element.into()];
+        }
         let fill_location = location + Point::from(CURSOR_FILL_OFFSET);
         vec![
             SolidColorRenderElement::from_buffer(
@@ -242,36 +261,25 @@ pub(crate) fn output_geometry(
     Rectangle::new(location, size)
 }
 
-pub(crate) fn take_presentation_feedback(
-    output: &Output,
-    elements: &[SceneElement],
-    cursor: &CursorSnapshot,
-    output_geometry: Rectangle<i32, Logical>,
-) -> OutputPresentationFeedback {
-    let mut feedback = OutputPresentationFeedback::new(output);
-    for scene_surface in elements.iter().filter_map(|element| match element {
-        SceneElement::Surface(surface) if surface.output_name == output.name() => Some(surface),
-        SceneElement::Surface(_) | SceneElement::Border(_) | SceneElement::Solid(_) => None,
-    }) {
-        take_surface_feedback(&scene_surface.surface, output, &mut feedback);
+fn fallback_cursor_buffer() -> MemoryRenderBuffer {
+    let mut pixels = vec![0_u8; (CURSOR_OUTLINE_SIZE.0 * CURSOR_OUTLINE_SIZE.1 * 4) as usize];
+    for y in 0..CURSOR_OUTLINE_SIZE.1 {
+        for x in 0..CURSOR_OUTLINE_SIZE.0 {
+            let offset = ((y * CURSOR_OUTLINE_SIZE.0 + x) * 4) as usize;
+            let fill = x >= CURSOR_FILL_OFFSET.0
+                && x < CURSOR_FILL_OFFSET.0 + CURSOR_FILL_SIZE.0
+                && y >= CURSOR_FILL_OFFSET.1
+                && y < CURSOR_FILL_OFFSET.1 + CURSOR_FILL_SIZE.1;
+            let color = if fill { 255 } else { 0 };
+            pixels[offset..offset + 4].copy_from_slice(&[color, color, color, 255]);
+        }
     }
-    if output_geometry.to_f64().contains(cursor.location)
-        && let CursorImageStatus::Surface(surface) = &cursor.image
-    {
-        take_surface_feedback(surface, output, &mut feedback);
-    }
-    feedback
-}
-
-fn take_surface_feedback(
-    surface: &WlSurface,
-    output: &Output,
-    feedback: &mut OutputPresentationFeedback,
-) {
-    take_presentation_feedback_surface_tree(
-        surface,
-        feedback,
-        |_, _| Some(output.clone()),
-        |_, _| wp_presentation_feedback::Kind::empty(),
-    );
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        CURSOR_OUTLINE_SIZE,
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(CURSOR_OUTLINE_SIZE.into())]),
+    )
 }

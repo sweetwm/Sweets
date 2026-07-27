@@ -5,27 +5,28 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags},
         },
         drm::{
-            DrmDevice, DrmDeviceFd,
-            compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement},
+            DrmDevice, DrmDeviceFd, compositor::DrmCompositor,
             exporter::gbm::GbmFramebufferExporter,
         },
-        renderer::gles::GlesRenderer,
+        renderer::element::RenderElementStates,
     },
     desktop::utils::OutputPresentationFeedback,
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
     reexports::drm::control::{Mode, connector, crtc},
     utils::{Logical, Size},
 };
+use tracing::info;
 
-use super::{error::ScanoutError, frame_security::PendingPageFlip, gpu::NativeGpu};
-use crate::{
-    capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
-    rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
-        SceneOutput, output_geometry, render_capture, take_presentation_feedback,
-    },
-    shell::SceneElement,
+use super::{
+    error::ScanoutError,
+    frame_security::PendingPageFlip,
+    gpu::{NativeGpu, SurfaceDmabufFeedback},
+    planes::PlanePolicyInputs,
+    profile::RenderProfiler,
 };
+use crate::rendering::{CursorRenderer, CursorSnapshot};
+
+mod render;
 
 type ScanoutCompositor = DrmCompositor<
     GbmAllocator<DrmDeviceFd>,
@@ -62,6 +63,16 @@ pub(super) enum RenderOutcome {
     PoweredOff,
 }
 
+pub(super) struct OutputRenderState {
+    pub(super) states: RenderElementStates,
+    pub(super) dmabuf_feedback: SurfaceDmabufFeedback,
+}
+
+pub(super) struct OutputRenderResult {
+    pub(super) outcome: RenderOutcome,
+    pub(super) state: Option<OutputRenderState>,
+}
+
 pub(super) struct NativeOutput {
     name: String,
     connector: connector::Handle,
@@ -73,10 +84,15 @@ pub(super) struct NativeOutput {
     output: Output,
     cursor_renderer: CursorRenderer,
     compositor: ScanoutCompositor,
+    dmabuf_feedback: SurfaceDmabufFeedback,
     clear_color: [f32; 4],
     page_flip: PendingPageFlip,
     redraw_pending: bool,
     powered: bool,
+    last_plane_policy_inputs: Option<PlanePolicyInputs>,
+    last_primary_scanout: Option<bool>,
+    last_hardware_cursor: Option<bool>,
+    profiler: RenderProfiler,
 }
 
 impl NativeOutput {
@@ -97,11 +113,12 @@ impl NativeOutput {
             .map_err(ScanoutError::CreateSurface)?;
         let gbm = gpu.gbm();
         let renderer_formats = gpu.formats();
+        let render_node = gpu.render_node();
         let allocator = GbmAllocator::new(
             gbm.clone(),
             GbmBufferFlags::SCANOUT | GbmBufferFlags::RENDERING,
         );
-        let exporter = GbmFramebufferExporter::new(gbm.clone(), None.into());
+        let exporter = GbmFramebufferExporter::new(gbm.clone(), render_node.into());
         let output = initial.output.unwrap_or_else(|| create_output(&candidate));
         let output_mode = OutputMode::from(mode);
         let output_scale = Scale::Fractional(scale.as_f64());
@@ -130,7 +147,18 @@ impl NativeOutput {
             Some(gbm),
         )
         .map_err(|source| ScanoutError::Compositor(Box::new(source)))?;
+        let primary_plane_formats = compositor.surface().plane_info().formats.clone();
+        let dmabuf_feedback = gpu.surface_feedback(device.device_id(), &primary_plane_formats)?;
+        info!(
+            output = candidate.name,
+            swapchain_format = ?compositor.format(),
+            primary_formats = primary_plane_formats.iter().count(),
+            cursor_width = device.cursor_size().w,
+            cursor_height = device.cursor_size().h,
+            "initialized DRM output planes"
+        );
 
+        let profiler = RenderProfiler::new(&output);
         let mut output = Self {
             name: candidate.name,
             connector: candidate.handle,
@@ -142,17 +170,22 @@ impl NativeOutput {
             output,
             cursor_renderer: CursorRenderer::new(),
             compositor,
+            dmabuf_feedback,
             clear_color,
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
             powered: initial.powered,
+            last_plane_policy_inputs: None,
+            last_primary_scanout: None,
+            last_hardware_cursor: None,
+            profiler,
         };
         if initial.powered {
             let cursor = CursorSnapshot {
                 location: (0.0, 0.0).into(),
                 image: smithay::input::pointer::CursorImageStatus::Hidden,
             };
-            let _ = output.render(gpu.renderer(), &[], &cursor, false)?;
+            let _ = output.render(gpu.renderer(), &[], &cursor, false, false, false)?;
         } else {
             output.compositor.clear().map_err(ScanoutError::Power)?;
         }
@@ -203,6 +236,7 @@ impl NativeOutput {
         );
         self.redraw_pending = true;
         self.compositor.reset_buffer_ages();
+        self.reset_plane_tracking();
         true
     }
 
@@ -219,6 +253,7 @@ impl NativeOutput {
         self.page_flip.clear();
         self.redraw_pending = self.powered;
         self.compositor.reset_buffer_ages();
+        self.reset_plane_tracking();
     }
 
     pub(super) fn resume(&mut self) -> Result<(), ScanoutError> {
@@ -226,6 +261,7 @@ impl NativeOutput {
         self.redraw_pending = self.powered;
         self.compositor.reset_state().map_err(ScanoutError::Reset)?;
         self.compositor.reset_buffers();
+        self.reset_plane_tracking();
         if !self.powered {
             self.compositor.clear().map_err(ScanoutError::Power)?;
         }
@@ -247,109 +283,15 @@ impl NativeOutput {
         self.page_flip.clear();
         self.redraw_pending = powered;
         self.compositor.reset_buffer_ages();
+        self.reset_plane_tracking();
         Ok(true)
     }
 
-    pub(super) fn render(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        surfaces: &[SceneElement],
-        cursor: &CursorSnapshot,
-        secure_scene: bool,
-    ) -> Result<RenderOutcome, ScanoutError> {
-        if !self.powered {
-            return Ok(RenderOutcome::PoweredOff);
-        }
-        if self.page_flip.is_pending() {
-            self.redraw_pending = true;
-            return Ok(RenderOutcome::Deferred);
-        }
-
-        let geometry = output_geometry(self.output.current_location(), self.logical_size());
-        let output_name = self.output.name();
-        let elements = self.cursor_renderer.scene_elements(
-            renderer,
-            surfaces,
-            cursor,
-            SceneOutput {
-                geometry,
-                name: &output_name,
-                scale: self.scale.as_f64(),
-                target: RenderTarget::Display,
-            },
-        );
-        let frame = self
-            .compositor
-            .render_frame(renderer, &elements, self.clear_color, FrameFlags::empty())
-            .map_err(|source| ScanoutError::Render(Box::new(source)))?;
-        self.redraw_pending = false;
-        if frame.is_empty {
-            return Ok(RenderOutcome::NoDamage);
-        }
-        if frame.needs_sync()
-            && let PrimaryPlaneElement::Swapchain(primary) = &frame.primary_element
-        {
-            primary
-                .sync
-                .wait()
-                .map_err(|source| ScanoutError::Sync(Box::new(source)))?;
-        }
-        drop(frame);
-
-        let feedback = take_presentation_feedback(&self.output, surfaces, cursor, geometry);
-        self.compositor
-            .queue_frame(feedback)
-            .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
-        self.page_flip.queue(secure_scene);
-        Ok(RenderOutcome::Queued)
-    }
-
-    pub(super) fn capture(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        surfaces: &[SceneElement],
-        cursor: &CursorSnapshot,
-        target: &CaptureTarget,
-        buffer: &CaptureBuffer,
-        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
-    ) -> Result<CaptureOutcome, CaptureRenderError> {
-        let geometry = output_geometry(self.output.current_location(), self.logical_size);
-        render_capture(
-            renderer,
-            CaptureRenderContext {
-                cursor_renderer: &self.cursor_renderer,
-                scene: surfaces,
-                cursor,
-                output_geometry: geometry,
-                clear_color: self.clear_color,
-            },
-            target,
-            buffer,
-            damage_tracker,
-        )
-    }
-
-    pub(super) fn complete_page_flip(&mut self) -> Result<FrameCompletion, ScanoutError> {
-        if !self.page_flip.is_pending() {
-            return Ok(FrameCompletion {
-                submitted: false,
-                secure: false,
-                redraw_pending: false,
-                presentation_feedback: None,
-            });
-        }
-        let presentation_feedback = self
-            .compositor
-            .frame_submitted()
-            .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
-        let submitted = presentation_feedback.is_some();
-        let secure = self.page_flip.complete(submitted);
-        Ok(FrameCompletion {
-            submitted,
-            secure,
-            redraw_pending: std::mem::take(&mut self.redraw_pending),
-            presentation_feedback,
-        })
+    fn reset_plane_tracking(&mut self) {
+        self.last_plane_policy_inputs = None;
+        self.last_primary_scanout = None;
+        self.last_hardware_cursor = None;
+        self.profiler.reset(&self.output);
     }
 }
 

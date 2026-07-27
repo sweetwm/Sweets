@@ -261,18 +261,44 @@ impl RuntimeState {
         let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
         let secure_scene = self.compositor.is_session_locked();
+        let fullscreen_outputs = self.compositor.primary_scanout_candidate_outputs();
+        let capture_blocked_outputs = self.compositor.capture_scanout_blocked_outputs();
         let backend = self
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
         let status = backend
-            .render(&surfaces, &cursor, secure_scene)
+            .render(
+                &surfaces,
+                &cursor,
+                secure_scene,
+                &fullscreen_outputs,
+                &capture_blocked_outputs,
+            )
             .context("rendering native outputs")?;
+        if status.session_deactivated {
+            self.suspend_native_session_policy();
+            return Ok(status);
+        }
+        for frame in &status.frame_states {
+            self.compositor.apply_output_render_state(
+                &frame.output,
+                &frame.states,
+                &frame.dmabuf_feedback.render,
+                &frame.dmabuf_feedback.scanout,
+            );
+        }
         for output in &status.callback_outputs {
             self.compositor
                 .send_frame_callbacks(output, backend.elapsed());
         }
         Ok(status)
+    }
+
+    fn suspend_native_session_policy(&mut self) {
+        self.compositor.suspend_capture();
+        self.capture.invalidate();
+        self.compositor.cancel_window_grab();
     }
 
     fn dispatch_and_flush(

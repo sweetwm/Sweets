@@ -1,10 +1,18 @@
 use std::time::Duration;
 
 use smithay::{
-    desktop::utils::send_frames_surface_tree,
+    backend::renderer::element::{
+        RenderElementStates, default_primary_scanout_output_compare, utils::select_dmabuf_feedback,
+    },
+    desktop::utils::{
+        send_dmabuf_feedback_surface_tree, send_frames_surface_tree,
+        surface_primary_scanout_output, update_surface_primary_scanout_output,
+        with_surfaces_surface_tree,
+    },
     output::Output,
     reexports::wayland_server::{DisplayHandle, backend::GlobalId},
     utils::{Logical, Rectangle, Size},
+    wayland::dmabuf::DmabufFeedback,
 };
 use tracing::info;
 
@@ -189,6 +197,41 @@ impl State {
         }
     }
 
+    pub(crate) fn apply_output_render_state(
+        &self,
+        output: &Output,
+        states: &RenderElementStates,
+        render_feedback: &DmabufFeedback,
+        scanout_feedback: &DmabufFeedback,
+    ) {
+        for surface in self
+            .scene_surfaces()
+            .into_iter()
+            .filter(|surface| surface.output_name == output.name())
+        {
+            apply_surface_render_state(
+                &surface.surface,
+                output,
+                states,
+                render_feedback,
+                scanout_feedback,
+            );
+        }
+
+        let cursor_on_output = self
+            .outputs
+            .iter()
+            .find(|entry| entry.output == *output)
+            .is_some_and(|entry| {
+                Rectangle::new(entry.output.current_location(), entry.size)
+                    .to_f64()
+                    .contains(self.input.pointer_location)
+            });
+        if cursor_on_output && let Some(surface) = self.cursor_surface() {
+            apply_surface_render_state(surface, output, states, render_feedback, scanout_feedback);
+        }
+    }
+
     fn output_descriptors(&self) -> Vec<OutputDescriptor> {
         self.outputs
             .iter()
@@ -212,4 +255,29 @@ impl State {
             })
             .collect()
     }
+}
+
+fn apply_surface_render_state(
+    surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    output: &Output,
+    states: &RenderElementStates,
+    render_feedback: &DmabufFeedback,
+    scanout_feedback: &DmabufFeedback,
+) {
+    with_surfaces_surface_tree(surface, |surface, surface_data| {
+        update_surface_primary_scanout_output(
+            surface,
+            output,
+            surface_data,
+            None,
+            states,
+            default_primary_scanout_output_compare,
+        );
+    });
+    send_dmabuf_feedback_surface_tree(
+        surface,
+        output,
+        surface_primary_scanout_output,
+        |surface, _| select_dmabuf_feedback(surface, states, render_feedback, scanout_feedback),
+    );
 }
