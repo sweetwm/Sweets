@@ -41,7 +41,7 @@ impl ActiveConfig {
         match result.outcome {
             Ok(candidate) => ReloadDecision::Candidate {
                 generation: result.generation,
-                candidate,
+                candidate: Box::new(candidate),
             },
             Err(error) => ReloadDecision::Failed {
                 generation: result.generation,
@@ -65,7 +65,7 @@ pub(crate) enum ReloadDecision {
     },
     Candidate {
         generation: u64,
-        candidate: ReloadCandidate,
+        candidate: Box<ReloadCandidate>,
     },
 }
 

@@ -183,6 +183,7 @@ impl State {
             security_context_count: 0,
             shell: ShellState::new(
                 crate::layout::MasterRatio::new(config.layout().master_percent()),
+                crate::layout::LayoutGaps::from_config(config.gaps()),
                 config.workspace_rules(),
             ),
             layers: LayerScene::default(),

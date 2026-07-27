@@ -1,7 +1,8 @@
-use crate::layout::{self, LayoutRect, MasterRatio};
+use crate::layout::{self, LayoutGaps, LayoutRect, MasterRatio};
 
 mod floating;
 mod fullscreen;
+mod layout_config;
 mod lifecycle;
 mod navigation;
 mod output;
@@ -163,6 +164,7 @@ pub(crate) struct DesktopState {
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
+    gaps: LayoutGaps,
     selected_output: Option<OutputId>,
     next_view_id: u64,
     next_output_id: u64,
@@ -170,12 +172,12 @@ pub(crate) struct DesktopState {
 
 impl Default for DesktopState {
     fn default() -> Self {
-        Self::new(MasterRatio::default())
+        Self::new(MasterRatio::default(), LayoutGaps::default())
     }
 }
 
 impl DesktopState {
-    pub(crate) fn new(master_ratio: MasterRatio) -> Self {
+    pub(crate) fn new(master_ratio: MasterRatio, gaps: LayoutGaps) -> Self {
         Self {
             views: Vec::new(),
             workspaces: (1..=WORKSPACE_COUNT)
@@ -184,6 +186,7 @@ impl DesktopState {
             outputs: Vec::new(),
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
+            gaps,
             selected_output: None,
             next_view_id: 1,
             next_output_id: 1,
@@ -255,6 +258,7 @@ impl DesktopState {
             bounds,
             mapped_count.saturating_add(1),
             self.workspace(view.workspace)?.master_ratio,
+            self.gaps,
         )
         .into_iter()
         .next()

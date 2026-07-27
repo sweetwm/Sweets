@@ -5,6 +5,8 @@ mod binding_defaults;
 mod binding_key;
 mod binding_lua;
 mod error;
+mod gaps;
+mod gaps_lua;
 mod limits;
 mod loader;
 mod lua;
@@ -19,6 +21,7 @@ pub use binding::{
     KeyBinding, ModKey, ResizeDirection,
 };
 pub use error::{ConfigError, ConfigErrorKind};
+pub use gaps::GapsConfig;
 pub use loader::{
     ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
 };

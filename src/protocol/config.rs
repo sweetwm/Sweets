@@ -37,8 +37,12 @@ impl State {
         self.input.replace_bindings(config);
     }
 
-    pub(crate) fn update_default_master_ratio(&mut self, percent: u8) -> bool {
-        let changed = self.shell.update_default_master_ratio(percent);
+    pub(crate) fn update_layout_config(
+        &mut self,
+        master_percent: Option<u8>,
+        gaps: Option<&sweets_config::GapsConfig>,
+    ) -> bool {
+        let changed = self.shell.update_layout_config(master_percent, gaps);
         self.redraw_requested |= changed;
         changed
     }

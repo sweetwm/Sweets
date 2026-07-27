@@ -8,6 +8,7 @@ use crate::{
     layout::LayoutRect,
 };
 
+mod config;
 mod configure;
 mod fullscreen;
 mod grab;
@@ -49,16 +50,21 @@ struct FloatingResize {
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self::new(crate::layout::MasterRatio::default(), &[])
+        Self::new(
+            crate::layout::MasterRatio::default(),
+            crate::layout::LayoutGaps::default(),
+            &[],
+        )
     }
 }
 
 impl ShellState {
     pub(crate) fn new(
         master_ratio: crate::layout::MasterRatio,
+        gaps: crate::layout::LayoutGaps,
         workspace_rules: &[sweets_config::WorkspaceRule],
     ) -> Self {
-        let mut desktop = DesktopState::new(master_ratio);
+        let mut desktop = DesktopState::new(master_ratio, gaps);
         desktop.set_workspace_rules(workspace_rules);
         Self {
             desktop,
@@ -67,28 +73,6 @@ impl ShellState {
             delivered_focus: None,
             floating_resize: None,
         }
-    }
-
-    pub(crate) fn update_default_master_ratio(&mut self, percent: u8) -> bool {
-        let visible_targets = self
-            .views
-            .iter()
-            .filter(|view| self.desktop.is_visible(view.id()))
-            .map(|view| (view.id(), self.desktop.target(view.id())))
-            .collect::<Vec<_>>();
-        if !self
-            .desktop
-            .update_default_master_ratio(crate::layout::MasterRatio::new(percent))
-        {
-            return false;
-        }
-        let configured = self.sync_toplevel_configures();
-        if configured {
-            self.reconfigure_popups_for_output();
-        }
-        visible_targets
-            .into_iter()
-            .any(|(view, previous)| self.desktop.target(view) != previous)
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {

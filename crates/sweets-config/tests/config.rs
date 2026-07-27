@@ -16,12 +16,16 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
         br#"
             sweets.general({})
             sweets.layout({})
+            sweets.gaps({})
             sweets.keyboard({})
         "#,
     )?;
     assert_eq!(loaded, Config::default());
     assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
     assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.gaps().inner(), 8);
+    assert_eq!(loaded.gaps().outer(), 8);
+    assert!(!loaded.gaps().smart());
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
     let unique = loaded
@@ -57,6 +61,11 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 mod_key = "ALT",
             })
             sweets.layout({ master = master })
+            sweets.gaps({
+                inner = 12,
+                outer = 20,
+                smart = true,
+            })
             sweets.keyboard({
                 rules = "evdev",
                 model = "pc105",
@@ -83,6 +92,9 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     );
     assert_eq!(loaded.general().mod_key(), ModKey::Alt);
     assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.gaps().inner(), 12);
+    assert_eq!(loaded.gaps().outer(), 20);
+    assert!(loaded.gaps().smart());
     assert_eq!(loaded.keyboard().rules(), "evdev");
     assert_eq!(loaded.keyboard().model(), "pc105");
     assert_eq!(loaded.keyboard().layout(), "us,lv");
@@ -119,6 +131,11 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ typo = true })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
+        br#"sweets.gaps({ inner = -1 })"#,
+        br#"sweets.gaps({ outer = 4097 })"#,
+        br#"sweets.gaps({ smart = 1 })"#,
+        br#"sweets.gaps({ typo = 8 })"#,
+        br#"sweets.gaps({}); sweets.gaps({})"#,
         br#"sweets.keyboard({ layout = "\0" })"#,
         br#"sweets.general({}); sweets.general({})"#,
         br#"sweets.keyboard({ [1] = "us" })"#,

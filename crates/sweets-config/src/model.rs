@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{
-    DirectCommand, EnvironmentVariable, KeyBinding, ModKey, MonitorRule, WorkspaceRule,
+    DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey, MonitorRule, WorkspaceRule,
     binding_defaults::default_bindings,
 };
 
@@ -10,6 +10,7 @@ use crate::{
 pub struct Config {
     general: GeneralConfig,
     layout: LayoutConfig,
+    gaps: GapsConfig,
     keyboard: KeyboardConfig,
     bindings: Vec<KeyBinding>,
     environment: Arc<[EnvironmentVariable]>,
@@ -27,6 +28,11 @@ impl Config {
     /// Initial layout settings
     pub fn layout(&self) -> &LayoutConfig {
         &self.layout
+    }
+
+    /// Tiled-window gap policy
+    pub fn gaps(&self) -> &GapsConfig {
+        &self.gaps
     }
 
     /// Keyboard map and repeat settings used when creating the seat
@@ -67,6 +73,10 @@ impl Config {
         &mut self.layout
     }
 
+    pub(crate) fn gaps_mut(&mut self) -> &mut GapsConfig {
+        &mut self.gaps
+    }
+
     pub(crate) fn keyboard_mut(&mut self) -> &mut KeyboardConfig {
         &mut self.keyboard
     }
@@ -101,6 +111,7 @@ impl Default for Config {
         Self {
             general,
             layout: LayoutConfig::default(),
+            gaps: GapsConfig::default(),
             keyboard: KeyboardConfig::default(),
             bindings,
             environment: Arc::from([]),

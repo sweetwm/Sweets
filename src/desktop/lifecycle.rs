@@ -171,7 +171,9 @@ impl DesktopState {
         let bounds = workspace.last_bounds;
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let targets = bounds
-            .map(|bounds| layout::master_stack(bounds, tiled.len(), workspace.master_ratio))
+            .map(|bounds| {
+                layout::master_stack(bounds, tiled.len(), workspace.master_ratio, self.gaps)
+            })
             .unwrap_or_default();
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
 

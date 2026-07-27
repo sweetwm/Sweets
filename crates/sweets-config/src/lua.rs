@@ -3,8 +3,8 @@ use std::{cell::RefCell, path::Path, rc::Rc};
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, limits,
-    output::OutputBuilder, output_lua, session::SessionBuilder, session_lua,
+    Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, gaps_lua,
+    limits, output::OutputBuilder, output_lua, session::SessionBuilder, session_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -12,9 +12,10 @@ const STRING_LIMIT_BYTES: usize = 256;
 
 #[derive(Default)]
 pub(crate) struct Candidate {
-    config: Config,
+    pub(crate) config: Config,
     general_seen: bool,
     layout_seen: bool,
+    pub(crate) gaps_seen: bool,
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
     session_builder: SessionBuilder,
@@ -126,6 +127,7 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
         })?,
     )?;
 
+    gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;
@@ -194,7 +196,7 @@ fn parse_keyboard(table: Table, config: &mut Config) -> mlua::Result<()> {
     })
 }
 
-fn for_each_field(
+pub(crate) fn for_each_field(
     table: Table,
     section: &str,
     mut visit: impl FnMut(String, Value) -> mlua::Result<()>,

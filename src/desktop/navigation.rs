@@ -1,5 +1,5 @@
 use super::{DesktopState, ViewId};
-use crate::layout::{LayoutRect, MasterRatio};
+use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CycleDirection {
@@ -124,24 +124,6 @@ impl DesktopState {
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
-    }
-
-    pub(crate) fn update_default_master_ratio(&mut self, master_ratio: MasterRatio) -> bool {
-        let changed = self
-            .workspaces
-            .iter_mut()
-            .filter(|workspace| {
-                !workspace.master_ratio_overridden && workspace.master_ratio != master_ratio
-            })
-            .map(|workspace| {
-                workspace.master_ratio = master_ratio;
-                workspace.id
-            })
-            .collect::<Vec<_>>();
-        for workspace in &changed {
-            self.retile_workspace(*workspace);
-        }
-        !changed.is_empty()
     }
 
     fn tiled_order(&self) -> Vec<ViewId> {

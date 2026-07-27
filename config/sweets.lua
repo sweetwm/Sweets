@@ -1,5 +1,6 @@
--- Sweets uses these defaults when this file is absent. Copy this example to
+-- Copy this maintained example to
 -- ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua and edit the values.
+-- The configuration guide records the built-in defaults for every field.
 
 sweets.general({
     background = "#06080A",
@@ -9,6 +10,14 @@ sweets.general({
 
 sweets.layout({
     master = 50,
+})
+
+-- Gaps use logical pixels. Smart gaps remove the outer margin when exactly one
+-- tiled window is visible; floating windows do not affect that count.
+sweets.gaps({
+    inner = 8,
+    outer = 8,
+    smart = true,
 })
 
 sweets.keyboard({
