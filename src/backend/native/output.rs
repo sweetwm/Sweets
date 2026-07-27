@@ -1,5 +1,3 @@
-use std::{error::Error, fmt};
-
 use smithay::{
     backend::{
         allocator::{
@@ -16,10 +14,10 @@ use smithay::{
     desktop::utils::OutputPresentationFeedback,
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
     reexports::drm::control::{Mode, connector, crtc},
-    utils::{Logical, Size, Transform},
+    utils::{Logical, Size},
 };
 
-use super::gpu::NativeGpu;
+use super::{error::ScanoutError, gpu::NativeGpu};
 use crate::{
     rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
     shell::SceneElement,
@@ -31,8 +29,6 @@ type ScanoutCompositor = DrmCompositor<
     OutputPresentationFeedback,
     DrmDeviceFd,
 >;
-type BoxedError = Box<dyn Error + Send + Sync>;
-
 pub(super) struct ConnectorCandidate {
     pub(super) handle: connector::Handle,
     pub(super) name: String,
@@ -60,6 +56,9 @@ pub(super) struct NativeOutput {
     connector: connector::Handle,
     mode: Mode,
     crtc: crtc::Handle,
+    scale: sweets_config::MonitorScale,
+    transform: sweets_config::MonitorTransform,
+    logical_size: Size<i32, Logical>,
     output: Output,
     cursor_renderer: CursorRenderer,
     compositor: ScanoutCompositor,
@@ -73,11 +72,14 @@ impl NativeOutput {
         device: &mut DrmDevice,
         gpu: &mut NativeGpu,
         candidate: ConnectorCandidate,
-        crtc: crtc::Handle,
-        mode: Mode,
+        scanout: (crtc::Handle, Mode),
+        desired: &crate::backend::output_config::DesiredOutputState,
         existing_output: Option<Output>,
         clear_color: [f32; 4],
     ) -> Result<Self, ScanoutError> {
+        let (crtc, mode) = scanout;
+        let scale = desired.scale;
+        let transform = desired.transform;
         let surface = device
             .create_surface(crtc, mode, &[candidate.handle])
             .map_err(ScanoutError::CreateSurface)?;
@@ -90,14 +92,16 @@ impl NativeOutput {
         let exporter = GbmFramebufferExporter::new(gbm.clone(), None.into());
         let output = existing_output.unwrap_or_else(|| create_output(&candidate));
         let output_mode = OutputMode::from(mode);
+        let output_scale = Scale::Fractional(scale.as_f64());
+        let output_transform = crate::backend::output_config::smithay_transform(transform);
         if output.current_mode() != Some(output_mode)
-            || output.current_transform() != Transform::Normal
-            || !matches!(output.current_scale(), Scale::Integer(1))
+            || output.current_transform() != output_transform
+            || output.current_scale().fractional_scale() != scale.as_f64()
         {
             output.change_current_state(
                 Some(output_mode),
-                Some(Transform::Normal),
-                Some(Scale::Integer(1)),
+                Some(output_transform),
+                Some(output_scale),
                 None,
             );
         }
@@ -120,6 +124,9 @@ impl NativeOutput {
             connector: candidate.handle,
             mode,
             crtc,
+            scale,
+            transform,
+            logical_size: desired.logical_size().into(),
             output,
             cursor_renderer: CursorRenderer::new(),
             compositor,
@@ -143,7 +150,7 @@ impl NativeOutput {
         self.crtc
     }
 
-    pub(super) fn matches(&self, candidate: &ConnectorCandidate, mode: Mode) -> bool {
+    pub(super) fn matches_scanout(&self, candidate: &ConnectorCandidate, mode: Mode) -> bool {
         self.connector == candidate.handle
             && self.mode == mode
             && candidate.compatible_crtcs.contains(&self.crtc)
@@ -154,11 +161,28 @@ impl NativeOutput {
     }
 
     pub(super) fn logical_size(&self) -> Size<i32, Logical> {
-        self.output
-            .current_mode()
-            .map(|mode| mode.size)
-            .unwrap_or_default()
-            .to_logical(1)
+        self.logical_size
+    }
+
+    pub(super) fn apply_output_state(
+        &mut self,
+        desired: &crate::backend::output_config::DesiredOutputState,
+    ) -> bool {
+        if self.scale == desired.scale && self.transform == desired.transform {
+            return false;
+        }
+        self.scale = desired.scale;
+        self.transform = desired.transform;
+        self.logical_size = desired.logical_size().into();
+        self.output.change_current_state(
+            None,
+            Some(desired.smithay_transform()),
+            Some(desired.smithay_scale()),
+            None,
+        );
+        self.redraw_pending = true;
+        self.compositor.reset_buffer_ages();
+        true
     }
 
     pub(super) fn set_position(&self, position: (i32, i32)) {
@@ -202,6 +226,7 @@ impl NativeOutput {
             cursor,
             geometry,
             &self.output.name(),
+            self.scale.as_f64(),
         );
         let frame = self
             .compositor
@@ -263,79 +288,4 @@ fn create_output(candidate: &ConnectorCandidate) -> Output {
             serial_number: "Unknown".to_owned(),
         },
     )
-}
-
-#[derive(Debug)]
-pub(crate) enum ScanoutError {
-    CreateSurface(smithay::backend::drm::DrmError),
-    Gbm(BoxedError),
-    Egl(BoxedError),
-    Renderer(BoxedError),
-    DmabufFeedback(BoxedError),
-    MissingRenderNode,
-    Compositor(BoxedError),
-    Render(BoxedError),
-    Sync(BoxedError),
-    Queue(BoxedError),
-    FrameSubmitted(BoxedError),
-    Reset(smithay::backend::drm::DrmError),
-}
-
-impl fmt::Display for ScanoutError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if matches!(self, Self::MissingRenderNode) {
-            return write!(
-                formatter,
-                "failed while finding the EGL render node: no render node is available"
-            );
-        }
-        let operation = match self {
-            Self::CreateSurface(_) => "creating the DRM surface",
-            Self::Gbm(_) => "creating the GBM device",
-            Self::Egl(_) => "initializing EGL",
-            Self::Renderer(_) => "initializing the GLES renderer",
-            Self::DmabufFeedback(_) => "building DMA-BUF feedback",
-            Self::MissingRenderNode => unreachable!(),
-            Self::Compositor(_) => "creating the DRM compositor",
-            Self::Render(_) => "rendering the output frame",
-            Self::Sync(_) => "waiting for GPU rendering",
-            Self::Queue(_) => "queueing the output frame",
-            Self::FrameSubmitted(_) => "completing the page flip",
-            Self::Reset(_) => "resetting the DRM compositor after session resume",
-        };
-        write!(
-            formatter,
-            "failed while {operation}: {}",
-            self.source_error()
-        )
-    }
-}
-
-impl Error for ScanoutError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::MissingRenderNode => None,
-            _ => Some(self.source_error()),
-        }
-    }
-}
-
-impl ScanoutError {
-    fn source_error(&self) -> &(dyn Error + 'static) {
-        match self {
-            Self::CreateSurface(error) | Self::Reset(error) => error,
-            Self::Gbm(error)
-            | Self::Egl(error)
-            | Self::Renderer(error)
-            | Self::DmabufFeedback(error)
-            | Self::Compositor(error)
-            | Self::Render(error)
-            | Self::Sync(error)
-            | Self::Queue(error)
-            | Self::FrameSubmitted(error) => error.as_ref(),
-            Self::MissingRenderNode => {
-                unreachable!("missing render node has no source error")
-            }
-        }
-    }
 }

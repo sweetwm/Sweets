@@ -184,19 +184,6 @@ impl State {
         }
     }
 
-    pub(super) fn sync_surface_output_membership(&self) {
-        for (surface, assigned) in self.surface_output_assignments() {
-            for output in &self.outputs {
-                let output_name = output.output.name();
-                if assigned.as_deref() == Some(output_name.as_str()) {
-                    output.output.enter(&surface);
-                } else {
-                    output.output.leave(&surface);
-                }
-            }
-        }
-    }
-
     fn output_descriptors(&self) -> Vec<OutputDescriptor> {
         self.outputs
             .iter()

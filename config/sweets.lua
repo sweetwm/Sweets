@@ -42,13 +42,16 @@ sweets.keyboard({
 })
 
 -- Monitor names are connector names from the Sweets log. Positions are logical
--- coordinates; modes are physical pixels. Refresh is matched to the closest
--- advertised rate within 0.5 Hz. Every field is optional, but a rule must set
--- at least one. Unlisted monitors use backend defaults and automatic placement.
+-- coordinates; modes are physical pixels. Scale uses exact 1/120 increments.
+-- Refresh is matched to the closest advertised rate within 0.5 Hz. Every field
+-- is optional, but a rule must set at least one. Unlisted monitors use backend
+-- defaults and automatic placement.
 -- sweets.monitor("DP-1", {
 --     position = { -2560, 0 },
 --     mode = { 2560, 1440 },
 --     refresh_hz = 144,
+--     scale = 1.5,
+--     transform = "normal",
 --     enabled = true,
 -- })
 -- sweets.monitor("eDP-1", { enabled = false })

@@ -29,5 +29,8 @@ pub use loader::{
     ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
 };
 pub use model::{Config, GeneralConfig, KeyboardConfig, LayoutConfig, Rgba};
-pub use output::{MonitorMode, MonitorRule, RefreshRate, WorkspaceRule};
+pub use output::{
+    FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale, MonitorTransform,
+    RefreshRate, WorkspaceRule,
+};
 pub use session::EnvironmentVariable;

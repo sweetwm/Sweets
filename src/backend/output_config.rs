@@ -20,6 +20,23 @@ pub(crate) struct DesiredOutputState {
     pub(crate) name: String,
     pub(crate) enabled: bool,
     pub(crate) mode: AdvertisedMode,
+    pub(crate) scale: sweets_config::MonitorScale,
+    pub(crate) transform: sweets_config::MonitorTransform,
+    logical_size: (i32, i32),
+}
+
+impl DesiredOutputState {
+    pub(crate) fn logical_size(&self) -> (i32, i32) {
+        self.logical_size
+    }
+
+    pub(crate) fn smithay_scale(&self) -> smithay::output::Scale {
+        smithay::output::Scale::Fractional(self.scale.as_f64())
+    }
+
+    pub(crate) fn smithay_transform(&self) -> smithay::utils::Transform {
+        smithay_transform(self.transform)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -35,6 +52,7 @@ pub(crate) enum OutputConfigError {
         size: (u16, u16),
         refresh_millihertz: i32,
     },
+    LogicalSizeOverflow(String),
     AllConnectedDisabled,
 }
 
@@ -65,6 +83,10 @@ impl fmt::Display for OutputConfigError {
                 size.0,
                 size.1,
                 f64::from(*refresh_millihertz) / 1_000.0
+            ),
+            Self::LogicalSizeOverflow(output) => write!(
+                formatter,
+                "output `{output}` has a transformed logical size outside signed 32-bit bounds"
             ),
             Self::AllConnectedDisabled => {
                 write!(
@@ -164,11 +186,53 @@ fn resolve_output(
             })
             .ok_or_else(|| OutputConfigError::NoModes(output.name.clone()))?
     };
+    let scale = rule.and_then(|rule| rule.scale()).unwrap_or_default();
+    let transform = rule.and_then(|rule| rule.transform()).unwrap_or_default();
+    let logical_size = logical_output_size(mode.size, scale, transform)
+        .ok_or_else(|| OutputConfigError::LogicalSizeOverflow(output.name.clone()))?;
     Ok(DesiredOutputState {
         name: output.name.clone(),
         enabled: rule.and_then(|rule| rule.enabled()).unwrap_or(true),
         mode,
+        scale,
+        transform,
+        logical_size,
     })
+}
+
+pub(crate) fn logical_output_size(
+    physical: (i32, i32),
+    scale: sweets_config::MonitorScale,
+    transform: sweets_config::MonitorTransform,
+) -> Option<(i32, i32)> {
+    let units = i64::from(scale.units());
+    let denominator = i64::from(sweets_config::FRACTIONAL_SCALE_DENOMINATOR);
+    let scaled = |value: i32| {
+        let numerator = i64::from(value) * denominator;
+        i32::try_from(((numerator + units / 2) / units).max(1)).ok()
+    };
+    let size = (scaled(physical.0)?, scaled(physical.1)?);
+    if transform.swaps_axes() {
+        Some((size.1, size.0))
+    } else {
+        Some(size)
+    }
+}
+
+pub(crate) fn smithay_transform(
+    transform: sweets_config::MonitorTransform,
+) -> smithay::utils::Transform {
+    use smithay::utils::Transform;
+    match transform {
+        sweets_config::MonitorTransform::Normal => Transform::Normal,
+        sweets_config::MonitorTransform::Rotate90 => Transform::_90,
+        sweets_config::MonitorTransform::Rotate180 => Transform::_180,
+        sweets_config::MonitorTransform::Rotate270 => Transform::_270,
+        sweets_config::MonitorTransform::Flipped => Transform::Flipped,
+        sweets_config::MonitorTransform::Flipped90 => Transform::Flipped90,
+        sweets_config::MonitorTransform::Flipped180 => Transform::Flipped180,
+        sweets_config::MonitorTransform::Flipped270 => Transform::Flipped270,
+    }
 }
 
 fn rule_for<'a>(
@@ -182,7 +246,12 @@ fn rule_for<'a>(
 mod tests {
     use std::path::Path;
 
-    use super::{AdvertisedMode, ConnectedOutput, OutputConfigError, resolve_desired_outputs};
+    use crate::desktop::{OutputPlacementError, OutputPlacementInput, resolve_output_placements};
+
+    use super::{
+        AdvertisedMode, ConnectedOutput, OutputConfigError, logical_output_size,
+        resolve_desired_outputs,
+    };
 
     fn modes() -> Vec<AdvertisedMode> {
         vec![
@@ -227,6 +296,8 @@ mod tests {
                 sweets.monitor("DP-1", {
                     mode = { 1920, 1080 },
                     refresh_hz = 144,
+                    scale = 1.5,
+                    transform = "90",
                 })
                 sweets.monitor("DP-2", { enabled = false })
             "#,
@@ -235,6 +306,7 @@ mod tests {
         let second = resolve_desired_outputs(&connected, &configured).unwrap_or_default();
         assert_eq!(first, second);
         assert_eq!(first[0].mode.refresh_millihertz, 143_997);
+        assert_eq!(first[0].logical_size(), (720, 1280));
         assert!(!first[1].enabled);
     }
 
@@ -292,5 +364,91 @@ mod tests {
         let defaults = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
         assert_eq!(defaults[0].mode.refresh_millihertz, 59_940);
         assert!(defaults[0].enabled);
+        assert_eq!(defaults[0].logical_size(), (1920, 1080));
+    }
+
+    #[test]
+    fn logical_size_handles_fractional_scale_and_every_transform_family() {
+        let configured = rules(
+            br#"
+                sweets.monitor("normal", { scale = 1.5, transform = "normal" })
+                sweets.monitor("90", { scale = 1.5, transform = "90" })
+                sweets.monitor("180", { scale = 1.5, transform = "180" })
+                sweets.monitor("270", { scale = 1.5, transform = "270" })
+                sweets.monitor("flipped", { scale = 1.5, transform = "flipped" })
+                sweets.monitor("flipped-90", { scale = 1.5, transform = "flipped-90" })
+                sweets.monitor("flipped-180", { scale = 1.5, transform = "flipped-180" })
+                sweets.monitor("flipped-270", { scale = 1.5, transform = "flipped-270" })
+            "#,
+        );
+        let scale = configured[0].scale().unwrap_or_default();
+        for rule in configured {
+            let expected = if rule.transform().is_some_and(|value| value.swaps_axes()) {
+                (1440, 2560)
+            } else {
+                (2560, 1440)
+            };
+            assert_eq!(
+                logical_output_size((3840, 2160), scale, rule.transform().unwrap_or_default()),
+                Some(expected),
+                "{}",
+                rule.name()
+            );
+        }
+    }
+
+    #[test]
+    fn mixed_scale_placement_uses_transformed_logical_rectangles() {
+        let connected = vec![
+            ConnectedOutput {
+                name: "DP-1".to_owned(),
+                modes: modes(),
+            },
+            ConnectedOutput {
+                name: "DP-2".to_owned(),
+                modes: modes(),
+            },
+        ];
+        let configured = rules(
+            br#"
+                sweets.monitor("DP-1", { position = { 0, 0 } })
+                sweets.monitor("DP-2", { scale = 1.5, transform = "90" })
+            "#,
+        );
+        let desired = resolve_desired_outputs(&connected, &configured).unwrap_or_default();
+        let placements = resolve_output_placements(
+            desired
+                .iter()
+                .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
+                .collect(),
+            &configured,
+        )
+        .unwrap_or_default();
+        assert_eq!(placements[0].location(), (0, 0));
+        assert_eq!(placements[1].location(), (1920, 0));
+
+        let overlapping = rules(
+            br#"
+                sweets.monitor("DP-1", { position = { 0, 0 } })
+                sweets.monitor("DP-2", {
+                    position = { 1900, 0 },
+                    scale = 1.5,
+                    transform = "90",
+                })
+            "#,
+        );
+        let desired = resolve_desired_outputs(&connected, &overlapping).unwrap_or_default();
+        assert!(matches!(
+            resolve_output_placements(
+                desired
+                    .iter()
+                    .map(|output| {
+                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
+                    })
+                    .collect(),
+                &overlapping,
+            ),
+            Err(OutputPlacementError::Overlap { .. })
+        ));
     }
 }

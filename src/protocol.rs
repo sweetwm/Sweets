@@ -28,6 +28,7 @@ use smithay::{
             CompositorClientState, CompositorHandler, CompositorState as SmithayCompositorState,
         },
         dmabuf::{DmabufGlobal, DmabufState},
+        fractional_scale::FractionalScaleManagerState,
         output::{OutputHandler, OutputManagerState},
         presentation::PresentationState,
         security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
@@ -65,6 +66,7 @@ mod scene;
 mod seat;
 mod security;
 mod selection;
+mod surface_state;
 mod window_grab;
 mod workspace;
 mod xdg;
@@ -80,6 +82,7 @@ pub(crate) struct State {
     _presentation: PresentationState,
     _security_context: SecurityContextState,
     _viewporter: ViewporterState,
+    _fractional_scale: FractionalScaleManagerState,
     activation: XdgActivationState,
     dmabuf: DmabufState,
     dmabuf_global: Option<DmabufGlobal>,
@@ -170,6 +173,7 @@ impl State {
                 security::client_is_unrestricted,
             ),
             _viewporter: ViewporterState::new::<Self>(display),
+            _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
             dmabuf_global: None,
@@ -355,6 +359,10 @@ impl CompositorHandler for State {
             .get_data::<ConnectionData>()
             .map(|data| &data.compositor)
             .unwrap_or_else(|| unreachable!("Sweets registers every client with ConnectionData"))
+    }
+
+    fn new_subsurface(&mut self, surface: &WlSurface, parent: &WlSurface) {
+        self.sync_new_subsurface_state(surface, parent);
     }
 
     fn commit(&mut self, surface: &WlSurface) {

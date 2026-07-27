@@ -126,6 +126,7 @@ impl State {
 
     pub(super) fn set_cursor_image(&mut self, image: CursorImageStatus) {
         self.input.cursor_image = image;
+        self.sync_cursor_surface_state();
         self.redraw_requested = true;
     }
 
@@ -191,6 +192,7 @@ impl State {
         }
         self.update_pointer_focus(time);
         self.finish_window_grab_pointer_repair(time);
+        self.sync_cursor_surface_state();
         self.redraw_requested = true;
         trace!(
             old_x = previous.x,

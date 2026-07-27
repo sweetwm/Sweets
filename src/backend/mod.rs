@@ -132,7 +132,7 @@ impl Backend {
                     .output()
                     .current_mode()
                     .unwrap_or(smithay::output::Mode {
-                        size: backend.logical_size().to_physical(1),
+                        size: backend.physical_size(),
                         refresh: 60_000,
                     });
                 let connected = [output_config::ConnectedOutput {
@@ -148,11 +148,16 @@ impl Backend {
                 let inputs = desired
                     .iter()
                     .filter(|output| output.enabled)
-                    .map(|output| OutputPlacementInput::new(output.name.clone(), output.mode.size))
+                    .map(|output| {
+                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
+                    })
                     .collect();
                 let placements = resolve_output_placements(inputs, rules)
                     .map_err(BackendOutputConfigError::Placement)?;
-                Ok(backend.apply_output_placements(&placements))
+                let state_changed = desired
+                    .first()
+                    .is_some_and(|desired| backend.apply_output_state(desired));
+                Ok(backend.apply_output_placements(&placements) || state_changed)
             }
             Self::Native(backend) => backend
                 .apply_monitor_rules(rules)
@@ -170,7 +175,7 @@ impl Backend {
                     .output()
                     .current_mode()
                     .unwrap_or(smithay::output::Mode {
-                        size: backend.logical_size().to_physical(1),
+                        size: backend.physical_size(),
                         refresh: 60_000,
                     });
                 let connected = [output_config::ConnectedOutput {
@@ -186,7 +191,9 @@ impl Backend {
                 let inputs = desired
                     .iter()
                     .filter(|output| output.enabled)
-                    .map(|output| OutputPlacementInput::new(output.name.clone(), output.mode.size))
+                    .map(|output| {
+                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
+                    })
                     .collect();
                 resolve_output_placements(inputs, rules)
                     .map(|_| ())

@@ -35,6 +35,9 @@ pub(crate) struct NestedBackend {
     damage_tracker: OutputDamageTracker,
     cursor_renderer: CursorRenderer,
     clear_color: [f32; 4],
+    scale: sweets_config::MonitorScale,
+    transform: sweets_config::MonitorTransform,
+    logical_size: Size<i32, Logical>,
     started_at: Instant,
     presentation_sequence: u64,
 }
@@ -70,12 +73,14 @@ impl NestedBackend {
             size: graphics.window_size(),
             refresh: REFRESH_MILLIHZ,
         };
+        let scale = sweets_config::MonitorScale::default();
+        let transform = sweets_config::MonitorTransform::default();
         output.change_current_state(
             Some(mode),
             // Winit's framebuffer is vertically inverted relative to output
             // coordinates at this Smithay revision.
-            Some(Transform::Flipped180),
-            Some(Scale::Integer(1)),
+            Some(nested_transform(transform)),
+            Some(Scale::Fractional(scale.as_f64())),
             Some((0, 0).into()),
         );
         output.set_preferred(mode);
@@ -86,6 +91,9 @@ impl NestedBackend {
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 cursor_renderer: CursorRenderer::new(),
                 clear_color,
+                scale,
+                transform,
+                logical_size: mode.size.to_logical(1),
                 output,
                 started_at: Instant::now(),
                 presentation_sequence: 0,
@@ -99,8 +107,34 @@ impl NestedBackend {
     }
 
     pub(crate) fn logical_size(&self) -> Size<i32, Logical> {
-        let size = self.graphics.window_size();
-        (size.w, size.h).into()
+        self.logical_size
+    }
+
+    pub(crate) fn physical_size(&self) -> Size<i32, smithay::utils::Physical> {
+        self.graphics.window_size()
+    }
+
+    pub(crate) fn configured_transform(&self) -> Transform {
+        desired_transform(self.transform)
+    }
+
+    pub(crate) fn apply_output_state(
+        &mut self,
+        desired: &crate::backend::output_config::DesiredOutputState,
+    ) -> bool {
+        if self.scale == desired.scale && self.transform == desired.transform {
+            return false;
+        }
+        self.scale = desired.scale;
+        self.transform = desired.transform;
+        self.logical_size = desired.logical_size().into();
+        self.output.change_current_state(
+            None,
+            Some(nested_transform(desired.transform)),
+            Some(desired.smithay_scale()),
+            None,
+        );
+        true
     }
 
     pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
@@ -184,6 +218,13 @@ impl NestedBackend {
         self.output
             .change_current_state(Some(mode), None, None, None);
         self.output.set_preferred(mode);
+        if let Some(logical_size) = crate::backend::output_config::logical_output_size(
+            (size.w, size.h),
+            self.scale,
+            self.transform,
+        ) {
+            self.logical_size = logical_size.into();
+        }
     }
 
     pub(crate) fn render(
@@ -203,6 +244,7 @@ impl NestedBackend {
                 cursor,
                 geometry,
                 &self.output.name(),
+                self.scale.as_f64(),
             );
 
             self.damage_tracker
@@ -231,6 +273,14 @@ impl NestedBackend {
 
         Ok(())
     }
+}
+
+fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {
+    crate::backend::output_config::smithay_transform(transform)
+}
+
+fn nested_transform(transform: sweets_config::MonitorTransform) -> Transform {
+    Transform::Flipped180 + desired_transform(transform)
 }
 
 #[derive(Debug)]

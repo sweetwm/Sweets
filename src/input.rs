@@ -83,6 +83,22 @@ pub(crate) fn handle_event<I: InputBackend>(
     state: &mut State,
     event: InputEvent<I>,
 ) -> Option<Action> {
+    handle_event_with_transform(state, event, None)
+}
+
+pub(crate) fn handle_nested_event<I: InputBackend>(
+    state: &mut State,
+    event: InputEvent<I>,
+    transform: smithay::utils::Transform,
+) -> Option<Action> {
+    handle_event_with_transform(state, event, Some(transform))
+}
+
+fn handle_event_with_transform<I: InputBackend>(
+    state: &mut State,
+    event: InputEvent<I>,
+    transform: Option<smithay::utils::Transform>,
+) -> Option<Action> {
     match event {
         InputEvent::Keyboard { event } => handle_keyboard_event::<I>(state, event),
         InputEvent::PointerMotion { event } => {
@@ -91,7 +107,16 @@ pub(crate) fn handle_event<I: InputBackend>(
         }
         InputEvent::PointerMotionAbsolute { event } => {
             if let Some((origin, size)) = state.pointer_absolute_space() {
-                let location = event.position_transformed(size) + origin.to_f64();
+                let location = if let Some(transform) = transform {
+                    let input_size = transform.invert().transform_size(size);
+                    transformed_absolute_point(
+                        event.position_transformed(input_size),
+                        size,
+                        transform,
+                    ) + origin.to_f64()
+                } else {
+                    event.position_transformed(size) + origin.to_f64()
+                };
                 state.pointer_motion_absolute(location, event.time_msec());
             }
             None
@@ -106,6 +131,15 @@ pub(crate) fn handle_event<I: InputBackend>(
         }
         _ => None,
     }
+}
+
+fn transformed_absolute_point(
+    point: Point<f64, Logical>,
+    output_size: smithay::utils::Size<i32, Logical>,
+    transform: smithay::utils::Transform,
+) -> Point<f64, Logical> {
+    let input_size = transform.invert().transform_size(output_size).to_f64();
+    transform.transform_point_in(point, &input_size)
 }
 
 fn axis_frame<I: InputBackend>(event: &I::PointerAxisEvent) -> AxisFrame {
@@ -167,4 +201,44 @@ fn handle_keyboard_event<I: InputBackend>(
         info!(action = action.log_name(), "shortcut matched");
     }
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::utils::{Logical, Point, Size, Transform};
+
+    use super::transformed_absolute_point;
+
+    #[test]
+    fn transformed_absolute_coordinates_round_trip() {
+        let source_size: Size<i32, Logical> = (1920, 1080).into();
+        let point: Point<f64, Logical> = (211.25, 347.75).into();
+        for transform in [
+            Transform::Normal,
+            Transform::_90,
+            Transform::_180,
+            Transform::_270,
+            Transform::Flipped,
+            Transform::Flipped90,
+            Transform::Flipped180,
+            Transform::Flipped270,
+        ] {
+            let output_size = transform.transform_size(source_size);
+            let transformed = transformed_absolute_point(point, output_size, transform);
+            // Reflections are self-inverse in coordinate space. Smithay's
+            // `invert()` swaps their angle labels for buffer-transform
+            // composition, which is not the inverse needed by this point test.
+            let inverse = match transform {
+                Transform::_90 => Transform::_270,
+                Transform::_270 => Transform::_90,
+                transform => transform,
+            };
+            let restored = transformed_absolute_point(transformed, source_size, inverse);
+            assert!(
+                (restored.x - point.x).abs() < f64::EPSILON
+                    && (restored.y - point.y).abs() < f64::EPSILON,
+                "{transform:?}: {point:?} -> {transformed:?} -> {restored:?}"
+            );
+        }
+    }
 }

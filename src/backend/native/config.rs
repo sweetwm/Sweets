@@ -56,8 +56,9 @@ impl NativeBackend {
         match self.rebuild_to(&desired, None) {
             Ok(topology_changed) => {
                 self.monitor_rules = rules.to_vec();
+                let state_changed = self.apply_desired_output_states(&desired);
                 let position_changed = self.apply_output_placements(&placements);
-                let changed = topology_changed || position_changed;
+                let changed = topology_changed || state_changed || position_changed;
                 log_desired_state(&desired, changed);
                 Ok(changed)
             }
@@ -118,6 +119,7 @@ impl NativeBackend {
         let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
         let placements = placements_for(&desired, rules)?;
         self.rebuild_to(&desired, Some(preserved_handles))?;
+        self.apply_desired_output_states(&desired);
         self.apply_output_placements(&placements);
         self.monitor_rules = rules.to_vec();
         Ok(())
@@ -142,7 +144,8 @@ impl NativeBackend {
                 let desired = resolve_desired_outputs(&self.connected_outputs()?, &[])?;
                 let placements = placements_for(&desired, &[])?;
                 let changed = self.rebuild_to(&desired, None)?;
-                Ok(self.apply_output_placements(&placements) || changed)
+                let state_changed = self.apply_desired_output_states(&desired);
+                Ok(self.apply_output_placements(&placements) || state_changed || changed)
             }
             Err(error) => Err(error),
         }
@@ -155,6 +158,24 @@ impl NativeBackend {
             .map(|output| (output.name().to_owned(), output.output().clone()))
             .collect()
     }
+
+    fn apply_desired_output_states(&mut self, desired: &[DesiredOutputState]) -> bool {
+        let mut changed = false;
+        for output in self
+            .devices
+            .values_mut()
+            .flat_map(super::device::NativeDrmDevice::outputs_mut)
+        {
+            let Some(target) = desired
+                .iter()
+                .find(|target| target.name == output.name() && target.enabled)
+            else {
+                continue;
+            };
+            changed |= output.apply_output_state(target);
+        }
+        changed
+    }
 }
 
 fn placements_for(
@@ -164,7 +185,7 @@ fn placements_for(
     let inputs = desired
         .iter()
         .filter(|output| output.enabled)
-        .map(|output| OutputPlacementInput::new(output.name.clone(), output.mode.size))
+        .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
         .collect();
     crate::desktop::resolve_output_placements(inputs, rules)
 }
@@ -177,6 +198,8 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 enabled = output.enabled,
                 mode = ?output.mode.size,
                 refresh_millihertz = output.mode.refresh_millihertz,
+                scale = output.scale.as_f64(),
+                transform = ?output.transform,
                 "applied monitor desired state"
             );
         } else {

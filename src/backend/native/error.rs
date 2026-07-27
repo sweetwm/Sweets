@@ -2,9 +2,85 @@ use std::{error::Error, fmt, io, path::PathBuf};
 
 use smithay::backend::{drm::DrmError, session::libseat};
 
-use super::output::ScanoutError;
 use crate::backend::output_config::OutputConfigError;
 use crate::desktop::OutputPlacementError;
+
+type BoxedError = Box<dyn Error + Send + Sync>;
+
+#[derive(Debug)]
+pub(crate) enum ScanoutError {
+    CreateSurface(DrmError),
+    Gbm(BoxedError),
+    Egl(BoxedError),
+    Renderer(BoxedError),
+    DmabufFeedback(BoxedError),
+    MissingRenderNode,
+    Compositor(BoxedError),
+    Render(BoxedError),
+    Sync(BoxedError),
+    Queue(BoxedError),
+    FrameSubmitted(BoxedError),
+    Reset(DrmError),
+}
+
+impl fmt::Display for ScanoutError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if matches!(self, Self::MissingRenderNode) {
+            return write!(
+                formatter,
+                "failed while finding the EGL render node: no render node is available"
+            );
+        }
+        let operation = match self {
+            Self::CreateSurface(_) => "creating the DRM surface",
+            Self::Gbm(_) => "creating the GBM device",
+            Self::Egl(_) => "initializing EGL",
+            Self::Renderer(_) => "initializing the GLES renderer",
+            Self::DmabufFeedback(_) => "building DMA-BUF feedback",
+            Self::MissingRenderNode => unreachable!(),
+            Self::Compositor(_) => "creating the DRM compositor",
+            Self::Render(_) => "rendering the output frame",
+            Self::Sync(_) => "waiting for GPU rendering",
+            Self::Queue(_) => "queueing the output frame",
+            Self::FrameSubmitted(_) => "completing the page flip",
+            Self::Reset(_) => "resetting the DRM compositor after session resume",
+        };
+        write!(
+            formatter,
+            "failed while {operation}: {}",
+            self.source_error()
+        )
+    }
+}
+
+impl Error for ScanoutError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::MissingRenderNode => None,
+            _ => Some(self.source_error()),
+        }
+    }
+}
+
+impl ScanoutError {
+    fn source_error(&self) -> &(dyn Error + 'static) {
+        match self {
+            Self::CreateSurface(error) | Self::Reset(error) => error,
+            Self::Gbm(error)
+            | Self::Egl(error)
+            | Self::Renderer(error)
+            | Self::DmabufFeedback(error)
+            | Self::Compositor(error)
+            | Self::Render(error)
+            | Self::Sync(error)
+            | Self::Queue(error)
+            | Self::FrameSubmitted(error) => error.as_ref(),
+            Self::MissingRenderNode => {
+                unreachable!("missing render node has no source error")
+            }
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) enum NativeBackendError {

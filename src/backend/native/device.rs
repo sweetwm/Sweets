@@ -14,11 +14,8 @@ use smithay::{
 };
 use tracing::info;
 
-use super::{NativeBackendError, output::NativeOutput};
-use super::{
-    gpu::NativeGpu,
-    output::{RenderOutcome, ScanoutError},
-};
+use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
+use super::{gpu::NativeGpu, output::RenderOutcome};
 use crate::{rendering::CursorSnapshot, shell::SceneElement};
 
 pub(crate) struct NativeDrmSource {

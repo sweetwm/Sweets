@@ -2,11 +2,17 @@ use std::{cell::RefCell, rc::Rc};
 
 use mlua::{Lua, MultiValue, Table, Value};
 
-use crate::lua::{Candidate, boolean_value, integer_value, schema_error, string_value};
+use crate::{
+    MonitorRule, MonitorTransform,
+    lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
+    output::FRACTIONAL_SCALE_DENOMINATOR,
+};
 
 const MODE_DIMENSION_MAX: i32 = 16_384;
 const REFRESH_HZ_MIN: f64 = 1.0;
 const REFRESH_HZ_MAX: f64 = 1_000.0;
+const SCALE_MIN: f64 = 0.1;
+const SCALE_MAX: f64 = 16.0;
 
 pub(crate) fn install(
     lua: &Lua,
@@ -21,13 +27,7 @@ pub(crate) fn install(
             monitors
                 .borrow_mut()
                 .output_builder_mut()
-                .push_monitor(
-                    rule.name,
-                    rule.position,
-                    rule.mode,
-                    rule.refresh_millihertz,
-                    rule.enabled,
-                )
+                .push_monitor(rule)
                 .map_err(schema_error)
         })?,
     )?;
@@ -45,15 +45,7 @@ pub(crate) fn install(
     )
 }
 
-struct ParsedMonitor {
-    name: String,
-    position: Option<(i32, i32)>,
-    mode: Option<(u16, u16)>,
-    refresh_millihertz: Option<i32>,
-    enabled: Option<bool>,
-}
-
-fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<ParsedMonitor> {
+fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     if arguments.len() != 2 {
         return Err(schema_error(
             "sweets.monitor expects exactly a name and rule table",
@@ -74,6 +66,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<ParsedMonitor> {
     let mut position = None;
     let mut mode = None;
     let mut refresh_millihertz = None;
+    let mut scale_units = None;
+    let mut transform = None;
     let mut enabled = None;
     for_each_string_field(table, "monitor", |key, value| match key.as_str() {
         "position" => {
@@ -88,19 +82,29 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<ParsedMonitor> {
             refresh_millihertz = Some(parse_refresh(value)?);
             Ok(())
         }
+        "scale" => {
+            scale_units = Some(parse_scale(value)?);
+            Ok(())
+        }
+        "transform" => {
+            transform = Some(parse_transform(value)?);
+            Ok(())
+        }
         "enabled" => {
             enabled = Some(boolean_value(value, "monitor enabled")?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
     })?;
-    Ok(ParsedMonitor {
+    Ok(MonitorRule::new(
         name,
         position,
         mode,
         refresh_millihertz,
+        scale_units,
+        transform,
         enabled,
-    })
+    ))
 }
 
 fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<(u8, String)> {
@@ -215,6 +219,47 @@ fn parse_refresh(value: Value) -> mlua::Result<i32> {
         )));
     }
     Ok((hz * 1_000.0).round() as i32)
+}
+
+fn parse_scale(value: Value) -> mlua::Result<u16> {
+    let scale = match value {
+        Value::Integer(value) => value as f64,
+        Value::Number(value) => value,
+        value => {
+            return Err(schema_error(format!(
+                "monitor scale must be a number, got {}",
+                value.type_name()
+            )));
+        }
+    };
+    if !scale.is_finite() || !(SCALE_MIN..=SCALE_MAX).contains(&scale) {
+        return Err(schema_error(format!(
+            "monitor scale must be finite and between {SCALE_MIN} and {SCALE_MAX}"
+        )));
+    }
+    let units = (scale * f64::from(FRACTIONAL_SCALE_DENOMINATOR)).round();
+    let represented = units / f64::from(FRACTIONAL_SCALE_DENOMINATOR);
+    if (represented - scale).abs() > 1e-9 {
+        return Err(schema_error(
+            "monitor scale must be representable in increments of 1/120",
+        ));
+    }
+    Ok(units as u16)
+}
+
+fn parse_transform(value: Value) -> mlua::Result<MonitorTransform> {
+    let value = string_value(value, "monitor transform")?;
+    match value.as_str() {
+        "normal" => Ok(MonitorTransform::Normal),
+        "90" => Ok(MonitorTransform::Rotate90),
+        "180" => Ok(MonitorTransform::Rotate180),
+        "270" => Ok(MonitorTransform::Rotate270),
+        "flipped" => Ok(MonitorTransform::Flipped),
+        "flipped-90" => Ok(MonitorTransform::Flipped90),
+        "flipped-180" => Ok(MonitorTransform::Flipped180),
+        "flipped-270" => Ok(MonitorTransform::Flipped270),
+        _ => Err(schema_error(format!("unknown monitor transform `{value}`"))),
+    }
 }
 
 fn table_value(value: Value, field: &str) -> mlua::Result<Table> {

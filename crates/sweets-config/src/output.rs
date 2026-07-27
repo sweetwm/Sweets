@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 const MONITOR_RULE_LIMIT: usize = 32;
 const WORKSPACE_RULE_LIMIT: usize = 10;
+pub const FRACTIONAL_SCALE_DENOMINATOR: u16 = 120;
 
 /// Advertised physical mode requested for one connector
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -33,6 +34,56 @@ impl RefreshRate {
     }
 }
 
+/// Output scale represented in fractional-scale protocol units of 1/120
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MonitorScale(u16);
+
+impl Default for MonitorScale {
+    fn default() -> Self {
+        Self(FRACTIONAL_SCALE_DENOMINATOR)
+    }
+}
+
+impl MonitorScale {
+    pub(crate) fn from_units(units: u16) -> Self {
+        Self(units)
+    }
+
+    /// Scale numerator over [`FRACTIONAL_SCALE_DENOMINATOR`]
+    pub fn units(self) -> u16 {
+        self.0
+    }
+
+    /// Scale as a floating-point value for Smithay protocol state
+    pub fn as_f64(self) -> f64 {
+        f64::from(self.0) / f64::from(FRACTIONAL_SCALE_DENOMINATOR)
+    }
+}
+
+/// User-visible output transform
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MonitorTransform {
+    #[default]
+    Normal,
+    Rotate90,
+    Rotate180,
+    Rotate270,
+    Flipped,
+    Flipped90,
+    Flipped180,
+    Flipped270,
+}
+
+impl MonitorTransform {
+    /// Whether the transform swaps the physical width and height
+    pub fn swaps_axes(self) -> bool {
+        matches!(
+            self,
+            Self::Rotate90 | Self::Rotate270 | Self::Flipped90 | Self::Flipped270
+        )
+    }
+}
+
 /// Configured desired state for one connector name
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MonitorRule {
@@ -40,22 +91,28 @@ pub struct MonitorRule {
     position: Option<(i32, i32)>,
     mode: Option<MonitorMode>,
     refresh: Option<RefreshRate>,
+    scale: Option<MonitorScale>,
+    transform: Option<MonitorTransform>,
     enabled: Option<bool>,
 }
 
 impl MonitorRule {
-    fn new(
+    pub(crate) fn new(
         name: String,
         position: Option<(i32, i32)>,
-        mode: Option<MonitorMode>,
-        refresh: Option<RefreshRate>,
+        mode: Option<(u16, u16)>,
+        refresh_millihertz: Option<i32>,
+        scale_units: Option<u16>,
+        transform: Option<MonitorTransform>,
         enabled: Option<bool>,
     ) -> Self {
         Self {
             name,
             position,
-            mode,
-            refresh,
+            mode: mode.map(|(width, height)| MonitorMode { width, height }),
+            refresh: refresh_millihertz.map(RefreshRate),
+            scale: scale_units.map(MonitorScale::from_units),
+            transform,
             enabled,
         }
     }
@@ -78,6 +135,16 @@ impl MonitorRule {
     /// Requested refresh, or backend policy when omitted
     pub fn refresh(&self) -> Option<RefreshRate> {
         self.refresh
+    }
+
+    /// Requested output scale, or scale 1 when omitted
+    pub fn scale(&self) -> Option<MonitorScale> {
+        self.scale
+    }
+
+    /// Requested output transform, or normal when omitted
+    pub fn transform(&self) -> Option<MonitorTransform> {
+        self.transform
     }
 
     /// Requested connector enablement, or enabled backend policy when omitted
@@ -116,37 +183,33 @@ pub(crate) struct OutputBuilder {
 }
 
 impl OutputBuilder {
-    pub(crate) fn push_monitor(
-        &mut self,
-        name: String,
-        position: Option<(i32, i32)>,
-        mode: Option<(u16, u16)>,
-        refresh_millihertz: Option<i32>,
-        enabled: Option<bool>,
-    ) -> Result<(), String> {
-        if name.is_empty() {
+    pub(crate) fn push_monitor(&mut self, rule: MonitorRule) -> Result<(), String> {
+        if rule.name.is_empty() {
             return Err("monitor name must not be empty".to_owned());
         }
         if self.monitors.len() == MONITOR_RULE_LIMIT {
             return Err(format!("monitor rule count exceeds {MONITOR_RULE_LIMIT}"));
         }
-        if self.monitors.iter().any(|rule| rule.name() == name) {
-            return Err(format!("duplicate monitor rule `{name}`"));
+        if self
+            .monitors
+            .iter()
+            .any(|existing| existing.name() == rule.name)
+        {
+            return Err(format!("duplicate monitor rule `{}`", rule.name));
         }
-        if position.is_none() && mode.is_none() && refresh_millihertz.is_none() && enabled.is_none()
+        if rule.position.is_none()
+            && rule.mode.is_none()
+            && rule.refresh.is_none()
+            && rule.scale.is_none()
+            && rule.transform.is_none()
+            && rule.enabled.is_none()
         {
             return Err("monitor rule requires at least one field".to_owned());
         }
-        if refresh_millihertz.is_some() && mode.is_none() {
+        if rule.refresh.is_some() && rule.mode.is_none() {
             return Err("monitor refresh_hz requires a mode field".to_owned());
         }
-        self.monitors.push(MonitorRule::new(
-            name,
-            position,
-            mode.map(|(width, height)| MonitorMode { width, height }),
-            refresh_millihertz.map(RefreshRate),
-            enabled,
-        ));
+        self.monitors.push(rule);
         Ok(())
     }
 

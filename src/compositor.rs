@@ -101,12 +101,19 @@ impl RuntimeState {
         match event {
             WinitEvent::Resized { size, .. } if size.w > 0 && size.h > 0 => {
                 backend.resize(size);
-                self.compositor.resize_output((size.w, size.h).into());
+                self.compositor.resize_output(backend.logical_size());
                 backend.request_redraw();
-                debug!(?size, "resized nested output");
+                debug!(
+                    physical_size = ?size,
+                    logical_size = ?backend.logical_size(),
+                    "resized nested output"
+                );
             }
             WinitEvent::Input(event) => {
-                if let Some(action) = input::handle_event(&mut self.compositor, event) {
+                let transform = backend.configured_transform();
+                if let Some(action) =
+                    input::handle_nested_event(&mut self.compositor, event, transform)
+                {
                     self.queue_action(action);
                 }
             }

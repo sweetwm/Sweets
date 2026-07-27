@@ -84,8 +84,8 @@ impl NativeDrmDevice {
                 &mut self.drm,
                 &mut self.gpu,
                 candidate,
-                crtc,
-                mode,
+                (crtc, mode),
+                target,
                 previous,
                 self.clear_color,
             ) {
@@ -133,7 +133,7 @@ fn take_reusable_outputs(
                 let crtc_matches = assignments
                     .iter()
                     .any(|(assigned, crtc)| assigned == &name && *crtc == output.crtc());
-                Some(crtc_matches && output.matches(candidate, mode))
+                Some(crtc_matches && output.matches_scanout(candidate, mode))
             })
             .unwrap_or(false);
         if can_reuse {
@@ -241,7 +241,7 @@ fn topology_matches(
                 return false;
             };
             assigned_crtc(assignments, output.name()) == Some(output.crtc())
-                && output.matches(candidate, mode)
+                && output.matches_scanout(candidate, mode)
         })
 }
 

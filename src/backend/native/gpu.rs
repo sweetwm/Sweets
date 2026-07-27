@@ -9,7 +9,7 @@ use smithay::{
 };
 use tracing::debug;
 
-use super::output::ScanoutError;
+use super::error::ScanoutError;
 
 pub(super) struct NativeGpu {
     gbm: GbmDevice<DrmDeviceFd>,

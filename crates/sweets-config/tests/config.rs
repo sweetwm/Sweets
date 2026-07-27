@@ -1,7 +1,8 @@
 use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
-    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, ModKey, load_source,
+    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, ModKey, MonitorTransform,
+    load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -105,6 +106,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 position = { -2560, 0 },
                 mode = { 2560, 1440 },
                 refresh_hz = 143.997,
+                scale = 1.5,
+                transform = "flipped-270",
                 enabled = true,
             })
             sweets.monitor("eDP-1", { position = { 0, 320 }, enabled = false })
@@ -165,6 +168,17 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             .millihertz(),
         143_997
     );
+    assert_eq!(
+        loaded.monitor_rules()[0]
+            .scale()
+            .expect("configured scale")
+            .units(),
+        180
+    );
+    assert_eq!(
+        loaded.monitor_rules()[0].transform(),
+        Some(MonitorTransform::Flipped270)
+    );
     assert_eq!(loaded.monitor_rules()[0].enabled(), Some(true));
     assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
     assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
@@ -221,6 +235,14 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 1001 })"#,
         br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 0/0 })"#,
         br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 1/0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 16.1 })"#,
+        br#"sweets.monitor("DP-1", { scale = 0/0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 1/0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 1.31 })"#,
+        br#"sweets.monitor("DP-1", { scale = "1.5" })"#,
+        br#"sweets.monitor("DP-1", { transform = "clockwise" })"#,
+        br#"sweets.monitor("DP-1", { transform = 90 })"#,
         br#"sweets.monitor("DP-1", { enabled = 1 })"#,
         br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
         br#"sweets.workspace(0, { monitor = "DP-1" })"#,
