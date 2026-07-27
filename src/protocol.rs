@@ -61,8 +61,11 @@ mod config;
 mod decoration;
 mod dmabuf;
 mod foreign_toplevel;
+mod idle;
+pub(crate) use idle::IdleTimerUpdate;
 mod layer;
 mod output;
+mod output_power;
 mod pointer;
 mod scene;
 mod seat;
@@ -96,6 +99,8 @@ pub(crate) struct State {
     workspace_manager: workspace::WorkspaceManagerState,
     foreign_toplevel: foreign_toplevel::ForeignToplevelManagerState,
     session_lock: session_lock::SessionLock,
+    idle: idle::IdleState,
+    output_power: output_power::OutputPowerState,
     pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
     pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
     security_context_count: usize,
@@ -189,6 +194,8 @@ impl State {
             workspace_manager,
             foreign_toplevel,
             session_lock: session_lock::SessionLock::new(display),
+            idle: idle::IdleState::new(display),
+            output_power: output_power::OutputPowerState::new(display),
             pending_dmabuf_imports: Vec::new(),
             pending_security_contexts: Vec::new(),
             security_context_count: 0,

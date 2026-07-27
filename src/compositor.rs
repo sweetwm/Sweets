@@ -6,7 +6,7 @@ mod startup;
 use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
 
 use calloop::{
-    EventLoop,
+    EventLoop, RegistrationToken,
     signals::Signal,
     timer::{TimeoutAction, Timer},
 };
@@ -18,7 +18,7 @@ use crate::{
     capture::CaptureEngine,
     config::{ActiveConfig, ReloadWorker},
     input,
-    protocol::State,
+    protocol::{IdleTimerUpdate, State},
     session::{ProcessLauncher, SessionManager},
 };
 
@@ -80,6 +80,7 @@ struct RuntimeState {
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
     pending_actions: VecDeque<QueuedAction>,
+    idle_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
@@ -281,6 +282,9 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.compositor.refresh_idle_inhibition();
+        self.process_output_power_requests();
+        self.update_idle_timer(loop_handle)?;
         if let Some((generation, delay)) = self.compositor.take_session_lock_deadline() {
             loop_handle
                 .insert_source(Timer::from_duration(delay), move |_, _, state| {
@@ -323,6 +327,66 @@ impl RuntimeState {
         self.display
             .flush_clients()
             .context("flushing Wayland clients")
+    }
+
+    fn process_output_power_requests(&mut self) {
+        for request in self.compositor.take_output_power_requests() {
+            match self
+                .backend
+                .set_output_power(&request.output_name, request.powered)
+            {
+                Ok(changed) => {
+                    self.compositor
+                        .output_power_applied(&request.output_name, request.powered);
+                    if changed {
+                        info!(
+                            output = request.output_name,
+                            powered = request.powered,
+                            "applied temporary output power state"
+                        );
+                    }
+                }
+                Err(error) => {
+                    warn!(
+                        output = request.output_name,
+                        powered = request.powered,
+                        %error,
+                        "failed to apply output power request"
+                    );
+                    self.compositor.output_power_failed(&request.output_name);
+                }
+            }
+        }
+    }
+
+    fn update_idle_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
+        match self.compositor.take_idle_timer_update() {
+            IdleTimerUpdate::Unchanged => return Ok(()),
+            IdleTimerUpdate::Cancel => {
+                if let Some(token) = self.idle_timer.take() {
+                    loop_handle.remove(token);
+                }
+                return Ok(());
+            }
+            IdleTimerUpdate::Schedule { revision, delay } => {
+                if let Some(token) = self.idle_timer.take() {
+                    loop_handle.remove(token);
+                }
+                let token = loop_handle
+                    .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                        state.idle_timer = None;
+                        state.compositor.handle_idle_timeout(revision);
+                        TimeoutAction::Drop
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering idle notification deadline")?;
+                self.idle_timer = Some(token);
+            }
+        }
+        Ok(())
     }
 }
 

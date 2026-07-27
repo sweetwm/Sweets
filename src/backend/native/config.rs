@@ -105,7 +105,8 @@ impl NativeBackend {
         ids.sort_unstable();
         for id in ids {
             if let Some(device) = self.devices.get_mut(&id) {
-                changed |= device.rebuild_outputs(desired, preserved_handles)?;
+                changed |=
+                    device.rebuild_outputs(desired, preserved_handles, &self.power_states)?;
             }
         }
         Ok(changed)

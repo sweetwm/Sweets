@@ -42,6 +42,11 @@ pub(super) struct ConnectorCandidate {
     pub(super) compatible_crtcs: Vec<crtc::Handle>,
 }
 
+pub(super) struct InitialOutputState {
+    pub(super) output: Option<Output>,
+    pub(super) powered: bool,
+}
+
 pub(crate) struct FrameCompletion {
     pub(crate) submitted: bool,
     pub(crate) secure: bool,
@@ -54,6 +59,7 @@ pub(super) enum RenderOutcome {
     Queued,
     Deferred,
     NoDamage,
+    PoweredOff,
 }
 
 pub(super) struct NativeOutput {
@@ -70,6 +76,7 @@ pub(super) struct NativeOutput {
     clear_color: [f32; 4],
     page_flip: PendingPageFlip,
     redraw_pending: bool,
+    powered: bool,
 }
 
 impl NativeOutput {
@@ -79,7 +86,7 @@ impl NativeOutput {
         candidate: ConnectorCandidate,
         scanout: (crtc::Handle, Mode),
         desired: &crate::backend::output_config::DesiredOutputState,
-        existing_output: Option<Output>,
+        initial: InitialOutputState,
         clear_color: [f32; 4],
     ) -> Result<Self, ScanoutError> {
         let (crtc, mode) = scanout;
@@ -95,7 +102,7 @@ impl NativeOutput {
             GbmBufferFlags::SCANOUT | GbmBufferFlags::RENDERING,
         );
         let exporter = GbmFramebufferExporter::new(gbm.clone(), None.into());
-        let output = existing_output.unwrap_or_else(|| create_output(&candidate));
+        let output = initial.output.unwrap_or_else(|| create_output(&candidate));
         let output_mode = OutputMode::from(mode);
         let output_scale = Scale::Fractional(scale.as_f64());
         let output_transform = crate::backend::output_config::smithay_transform(transform);
@@ -138,12 +145,17 @@ impl NativeOutput {
             clear_color,
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
+            powered: initial.powered,
         };
-        let cursor = CursorSnapshot {
-            location: (0.0, 0.0).into(),
-            image: smithay::input::pointer::CursorImageStatus::Hidden,
-        };
-        let _ = output.render(gpu.renderer(), &[], &cursor, false)?;
+        if initial.powered {
+            let cursor = CursorSnapshot {
+                location: (0.0, 0.0).into(),
+                image: smithay::input::pointer::CursorImageStatus::Hidden,
+            };
+            let _ = output.render(gpu.renderer(), &[], &cursor, false)?;
+        } else {
+            output.compositor.clear().map_err(ScanoutError::Power)?;
+        }
         Ok(output)
     }
 
@@ -167,6 +179,10 @@ impl NativeOutput {
 
     pub(super) fn logical_size(&self) -> Size<i32, Logical> {
         self.logical_size
+    }
+
+    pub(super) fn is_powered(&self) -> bool {
+        self.powered
     }
 
     pub(super) fn apply_output_state(
@@ -201,16 +217,37 @@ impl NativeOutput {
 
     pub(super) fn pause(&mut self) {
         self.page_flip.clear();
-        self.redraw_pending = true;
+        self.redraw_pending = self.powered;
         self.compositor.reset_buffer_ages();
     }
 
     pub(super) fn resume(&mut self) -> Result<(), ScanoutError> {
         self.page_flip.clear();
-        self.redraw_pending = true;
+        self.redraw_pending = self.powered;
         self.compositor.reset_state().map_err(ScanoutError::Reset)?;
         self.compositor.reset_buffers();
+        if !self.powered {
+            self.compositor.clear().map_err(ScanoutError::Power)?;
+        }
         Ok(())
+    }
+
+    pub(super) fn set_powered(
+        &mut self,
+        powered: bool,
+        session_active: bool,
+    ) -> Result<bool, ScanoutError> {
+        if self.powered == powered {
+            return Ok(false);
+        }
+        if !powered && session_active {
+            self.compositor.clear().map_err(ScanoutError::Power)?;
+        }
+        self.powered = powered;
+        self.page_flip.clear();
+        self.redraw_pending = powered;
+        self.compositor.reset_buffer_ages();
+        Ok(true)
     }
 
     pub(super) fn render(
@@ -220,6 +257,9 @@ impl NativeOutput {
         cursor: &CursorSnapshot,
         secure_scene: bool,
     ) -> Result<RenderOutcome, ScanoutError> {
+        if !self.powered {
+            return Ok(RenderOutcome::PoweredOff);
+        }
         if self.page_flip.is_pending() {
             self.redraw_pending = true;
             return Ok(RenderOutcome::Deferred);

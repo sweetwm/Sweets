@@ -21,6 +21,7 @@ pub(crate) enum ScanoutError {
     Queue(BoxedError),
     FrameSubmitted(BoxedError),
     Reset(DrmError),
+    Power(DrmError),
 }
 
 impl fmt::Display for ScanoutError {
@@ -44,6 +45,7 @@ impl fmt::Display for ScanoutError {
             Self::Queue(_) => "queueing the output frame",
             Self::FrameSubmitted(_) => "completing the page flip",
             Self::Reset(_) => "resetting the DRM compositor after session resume",
+            Self::Power(_) => "changing output power state",
         };
         write!(
             formatter,
@@ -65,7 +67,7 @@ impl Error for ScanoutError {
 impl ScanoutError {
     fn source_error(&self) -> &(dyn Error + 'static) {
         match self {
-            Self::CreateSurface(error) | Self::Reset(error) => error,
+            Self::CreateSurface(error) | Self::Reset(error) | Self::Power(error) => error,
             Self::Gbm(error)
             | Self::Egl(error)
             | Self::Renderer(error)
@@ -92,6 +94,9 @@ pub(crate) enum NativeBackendError {
     OutputConfig(OutputConfigError),
     OutputPlacement(OutputPlacementError),
     NoCrtc {
+        output: String,
+    },
+    UnknownOutput {
         output: String,
     },
     ConfigureOutput {
@@ -123,6 +128,10 @@ pub(crate) enum NativeBackendError {
         source: ScanoutError,
     },
     ResumeOutput {
+        output: String,
+        source: ScanoutError,
+    },
+    PowerOutput {
         output: String,
         source: ScanoutError,
     },
@@ -158,6 +167,7 @@ impl fmt::Display for NativeBackendError {
                     "no compatible CRTC is available for output `{output}`"
                 )
             }
+            Self::UnknownOutput { output } => write!(formatter, "unknown output `{output}`"),
             Self::ConfigureOutput {
                 output,
                 source: error,
@@ -219,6 +229,13 @@ impl fmt::Display for NativeBackendError {
                 formatter,
                 "failed to resume native output '{output}': {error}"
             ),
+            Self::PowerOutput {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to change native output '{output}' power state: {error}"
+            ),
         }
     }
 }
@@ -229,7 +246,7 @@ impl Error for NativeBackendError {
             Self::Session(error) => Some(error),
             Self::Udev(error) => Some(error),
             Self::LibinputSeat | Self::LibinputResume => None,
-            Self::NoUsableOutputs | Self::NoCrtc { .. } => None,
+            Self::NoUsableOutputs | Self::NoCrtc { .. } | Self::UnknownOutput { .. } => None,
             Self::OutputConfig(error) => Some(error),
             Self::OutputPlacement(error) => Some(error),
             Self::ConfigureOutput { source, .. } => Some(source),
@@ -240,6 +257,7 @@ impl Error for NativeBackendError {
             Self::RenderOutput { source, .. } => Some(source),
             Self::FrameSubmitted { source, .. } => Some(source),
             Self::ResumeOutput { source, .. } => Some(source),
+            Self::PowerOutput { source, .. } => Some(source),
         }
     }
 }

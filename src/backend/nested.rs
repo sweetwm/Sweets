@@ -45,6 +45,7 @@ pub(crate) struct NestedBackend {
     started_at: Instant,
     presentation_sequence: u64,
     presented_secure: bool,
+    powered: bool,
 }
 
 impl NestedBackend {
@@ -103,6 +104,7 @@ impl NestedBackend {
                 started_at: Instant::now(),
                 presentation_sequence: 0,
                 presented_secure: false,
+                powered: true,
             },
             event_source,
         ))
@@ -173,7 +175,29 @@ impl NestedBackend {
     }
 
     pub(crate) fn request_redraw(&self) {
-        self.graphics.window().request_redraw();
+        if self.powered {
+            self.graphics.window().request_redraw();
+        }
+    }
+
+    pub(crate) fn set_output_power(&mut self, output_name: &str, powered: bool) -> Option<bool> {
+        if output_name != self.output.name() {
+            return None;
+        }
+        if self.powered == powered {
+            return Some(false);
+        }
+        self.powered = powered;
+        self.presented_secure = false;
+        if powered {
+            self.damage_tracker = OutputDamageTracker::from_output(&self.output);
+            self.request_redraw();
+        }
+        Some(true)
+    }
+
+    pub(crate) fn is_powered(&self) -> bool {
+        self.powered
     }
 
     pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
@@ -275,6 +299,9 @@ impl NestedBackend {
         cursor: &CursorSnapshot,
         secure_scene: bool,
     ) -> Result<bool, Error> {
+        if !self.powered {
+            return Ok(false);
+        }
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let result = {
             let (renderer, mut framebuffer) = self

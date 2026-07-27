@@ -143,13 +143,15 @@ impl RuntimeState {
             }
         };
         if status.no_damage_count != 0
-            || status.queued_count + status.deferred_count != status.output_count
+            || status.queued_count + status.deferred_count + status.powered_off_count
+                != status.output_count
         {
             error!(
                 outputs = status.output_count,
                 queued = status.queued_count,
                 deferred = status.deferred_count,
                 no_damage = status.no_damage_count,
+                powered_off = status.powered_off_count,
                 "native session resume did not schedule every output"
             );
             self.fatal_error = Some(RuntimeError::message(
@@ -161,6 +163,7 @@ impl RuntimeState {
             outputs = status.output_count,
             queued = status.queued_count,
             deferred = status.deferred_count,
+            powered_off = status.powered_off_count,
             "scheduled native recovery frames after session resume"
         );
     }
@@ -233,6 +236,8 @@ impl RuntimeState {
         let outputs = self.backend.outputs();
         self.compositor
             .sync_outputs(&self.display.handle(), outputs);
+        self.compositor
+            .sync_output_power_modes(&self.backend.output_power_states());
         self.capture.invalidate();
         self.compositor
             .update_capture_dma_configs(self.backend.capture_dma_configs());

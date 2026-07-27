@@ -145,6 +145,20 @@ impl SessionLock {
         self.confirm_if_secure()
     }
 
+    fn output_power_changed(&mut self, output_name: &str, powered: bool) -> bool {
+        if self.phase != LockPhase::Locking {
+            return false;
+        }
+        if let Some(output) = self
+            .outputs
+            .iter_mut()
+            .find(|output| output.output.name() == output_name)
+        {
+            output.secure_presented = !powered;
+        }
+        self.confirm_if_secure()
+    }
+
     fn confirm_if_secure(&mut self) -> bool {
         if self.phase != LockPhase::Locking
             || !all_secure(self.outputs.iter().map(|output| output.secure_presented))

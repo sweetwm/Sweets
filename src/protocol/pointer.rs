@@ -13,6 +13,10 @@ use crate::rendering::CursorSnapshot;
 
 use super::State;
 
+mod geometry;
+
+use geometry::{bounding_geometry, clamp_to_outputs};
+
 impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
@@ -128,7 +132,7 @@ impl State {
         ) {
             self.input.pointer_location = location;
         }
-        self.update_pointer_focus(0);
+        self.repair_pointer_focus();
     }
 
     pub(super) fn set_cursor_image(&mut self, image: CursorImageStatus) {
@@ -216,6 +220,18 @@ impl State {
         &mut self,
         time: u32,
     ) -> Option<crate::shell::PointerTarget> {
+        self.update_pointer_focus_inner(time, true)
+    }
+
+    fn repair_pointer_focus(&mut self) {
+        self.update_pointer_focus_inner(0, false);
+    }
+
+    fn update_pointer_focus_inner(
+        &mut self,
+        time: u32,
+        always_send_motion: bool,
+    ) -> Option<crate::shell::PointerTarget> {
         let location = self.input.pointer_location;
         let on_output = self
             .output_geometries()
@@ -228,6 +244,14 @@ impl State {
                 .clone()
                 .map(|surface| (surface, target.location))
         });
+        let focus_snapshot = focus
+            .as_ref()
+            .map(|(surface, origin)| (surface.id(), *origin));
+        let focus_changed = self.input.pointer_focus != focus_snapshot;
+        self.input.pointer_focus = focus_snapshot;
+        if !always_send_motion && !focus_changed {
+            return target;
+        }
         let pointer = self.pointer();
         pointer.motion(
             self,
@@ -268,66 +292,4 @@ fn root_surface(surface: &WlSurface) -> WlSurface {
         root = parent;
     }
     root
-}
-
-fn bounding_geometry(
-    mut geometries: impl Iterator<Item = Rectangle<i32, Logical>>,
-) -> Option<Rectangle<i32, Logical>> {
-    let first = geometries.next()?;
-    Some(geometries.fold(first, |bounds, geometry| bounds.merge(geometry)))
-}
-
-fn clamp_to_outputs(
-    point: Point<f64, Logical>,
-    geometries: impl Iterator<Item = Rectangle<i32, Logical>>,
-) -> Option<Point<f64, Logical>> {
-    let geometries = geometries.collect::<Vec<_>>();
-    if geometries
-        .iter()
-        .any(|geometry| geometry.to_f64().contains(point))
-    {
-        return Some(point);
-    }
-
-    geometries
-        .into_iter()
-        .map(|geometry| {
-            let minimum = geometry.loc.to_f64();
-            let maximum = Point::<f64, Logical>::from((
-                f64::from(geometry.loc.x + geometry.size.w - 1),
-                f64::from(geometry.loc.y + geometry.size.h - 1),
-            ));
-            let clamped = Point::from((
-                point.x.clamp(minimum.x, maximum.x),
-                point.y.clamp(minimum.y, maximum.y),
-            ));
-            let delta = clamped - point;
-            (delta.x * delta.x + delta.y * delta.y, clamped)
-        })
-        .min_by(|(first, _), (second, _)| first.total_cmp(second))
-        .map(|(_, point)| point)
-}
-
-#[cfg(test)]
-mod tests {
-    use smithay::utils::{Logical, Point, Rectangle};
-
-    use super::clamp_to_outputs;
-
-    #[test]
-    fn pointer_clamps_to_the_nearest_active_output() {
-        let outputs = [
-            Rectangle::<i32, Logical>::new((0, 0).into(), (100, 100).into()),
-            Rectangle::new((200, 0).into(), (100, 100).into()),
-        ];
-
-        assert_eq!(
-            clamp_to_outputs(Point::from((140.0, 20.0)), outputs.into_iter()),
-            Some((99.0, 20.0).into())
-        );
-        assert_eq!(
-            clamp_to_outputs(Point::from((290.0, 50.0)), outputs.into_iter()),
-            Some((290.0, 50.0).into())
-        );
-    }
 }

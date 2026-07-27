@@ -55,6 +55,30 @@ impl Error for BackendOutputConfigError {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum BackendOutputPowerError {
+    Native(NativeBackendError),
+    UnknownOutput(String),
+}
+
+impl fmt::Display for BackendOutputPowerError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native(error) => error.fmt(formatter),
+            Self::UnknownOutput(output) => write!(formatter, "unknown output `{output}`"),
+        }
+    }
+}
+
+impl Error for BackendOutputPowerError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Native(error) => Some(error),
+            Self::UnknownOutput(_) => None,
+        }
+    }
+}
+
 pub(crate) enum Backend {
     Nested(Box<NestedBackend>),
     Native(Box<NativeBackend>),
@@ -85,6 +109,21 @@ impl Backend {
     pub(crate) fn request_redraw(&self) {
         if let Self::Nested(backend) = self {
             backend.request_redraw();
+        }
+    }
+
+    pub(crate) fn set_output_power(
+        &mut self,
+        output_name: &str,
+        powered: bool,
+    ) -> Result<bool, BackendOutputPowerError> {
+        match self {
+            Self::Nested(backend) => backend
+                .set_output_power(output_name, powered)
+                .ok_or_else(|| BackendOutputPowerError::UnknownOutput(output_name.to_owned())),
+            Self::Native(backend) => backend
+                .set_output_power(output_name, powered)
+                .map_err(BackendOutputPowerError::Native),
         }
     }
 
@@ -216,6 +255,13 @@ impl Backend {
                 vec![(backend.output().clone(), backend.logical_size())]
             }
             Self::Native(backend) => backend.outputs(),
+        }
+    }
+
+    pub(crate) fn output_power_states(&self) -> Vec<(String, bool)> {
+        match self {
+            Self::Nested(backend) => vec![(backend.output().name(), backend.is_powered())],
+            Self::Native(backend) => backend.output_power_states(),
         }
     }
 

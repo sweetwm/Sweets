@@ -48,6 +48,7 @@ impl Runtime {
                     )
                 })?;
                 compositor.register_output(&display.handle(), output, size);
+                compositor.sync_output_power_modes(&backend.output_power_states());
                 backend.request_redraw();
                 event_loop
                     .handle()
@@ -69,6 +70,7 @@ impl Runtime {
                         .context("resolving configured output positions")?;
                 backend.apply_output_placements(&placements);
                 compositor.sync_outputs(&display.handle(), backend.outputs());
+                compositor.sync_output_power_modes(&backend.output_power_states());
                 native::install_sources(&mut event_loop, &mut backend, sources)?;
                 Backend::Native(Box::new(backend))
             }
@@ -161,6 +163,7 @@ impl Runtime {
                 config_reloader,
                 pending_config_result: None,
                 pending_actions: Default::default(),
+                idle_timer: None,
                 shutdown_requested: false,
                 fatal_error: None,
             },

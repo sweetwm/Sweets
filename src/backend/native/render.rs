@@ -22,6 +22,7 @@ pub(crate) struct NativeRenderStatus {
     pub(crate) queued_count: usize,
     pub(crate) deferred_count: usize,
     pub(crate) no_damage_count: usize,
+    pub(crate) powered_off_count: usize,
 }
 
 impl NativeBackend {
@@ -45,6 +46,7 @@ impl NativeBackend {
                     RenderOutcome::Queued => status.queued_count += 1,
                     RenderOutcome::Deferred => status.deferred_count += 1,
                     RenderOutcome::NoDamage => status.no_damage_count += 1,
+                    RenderOutcome::PoweredOff => status.powered_off_count += 1,
                 }
                 trace!(
                     output = output.name(),

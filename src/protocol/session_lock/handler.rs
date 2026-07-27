@@ -38,6 +38,12 @@ impl State {
         }
     }
 
+    pub(crate) fn session_lock_output_power_changed(&mut self, output_name: &str, powered: bool) {
+        if self.session_lock.output_power_changed(output_name, powered) {
+            info!("confirmed session lock after powered-off outputs became secure");
+        }
+    }
+
     pub(crate) fn sync_session_lock_outputs(&mut self) {
         let active = self
             .outputs
@@ -130,6 +136,16 @@ impl State {
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
         self.update_keyboard_focus();
         self.repair_pointer();
+        let powered_off = self
+            .session_lock
+            .outputs
+            .iter()
+            .filter(|output| !self.output_is_powered(&output.output.name()))
+            .map(|output| output.output.name())
+            .collect::<Vec<_>>();
+        for output_name in powered_off {
+            let _ = self.session_lock.output_power_changed(&output_name, false);
+        }
         self.redraw_requested = true;
         if self.session_lock.confirm_if_secure() {
             info!("confirmed output-less session lock");

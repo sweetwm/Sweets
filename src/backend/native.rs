@@ -48,6 +48,7 @@ pub(crate) struct NativeBackend {
     clear_color: [f32; 4],
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
+    power_states: HashMap<String, bool>,
 }
 
 impl NativeBackend {
@@ -83,6 +84,7 @@ impl NativeBackend {
             clear_color,
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
+            power_states: HashMap::new(),
         };
         let drm = if backend.session.is_active() {
             backend.open_missing_drm_devices()
@@ -242,6 +244,14 @@ impl NativeBackend {
         outputs
     }
 
+    pub(crate) fn output_power_states(&self) -> Vec<(String, bool)> {
+        self.devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(|output| (output.name().to_owned(), output.is_powered()))
+            .collect()
+    }
+
     pub(crate) fn elapsed(&self) -> Duration {
         self.started_at.elapsed()
     }
@@ -281,6 +291,31 @@ impl NativeBackend {
         self.devices
             .values()
             .any(|device| device.outputs().next().is_some())
+    }
+
+    pub(crate) fn set_output_power(
+        &mut self,
+        output_name: &str,
+        powered: bool,
+    ) -> Result<bool, NativeBackendError> {
+        let session_active = self.session.is_active();
+        let Some(output) = self.devices.values_mut().find_map(|device| {
+            device
+                .outputs_mut()
+                .find(|output| output.name() == output_name)
+        }) else {
+            return Err(NativeBackendError::UnknownOutput {
+                output: output_name.to_owned(),
+            });
+        };
+        let changed = output
+            .set_powered(powered, session_active)
+            .map_err(|source| NativeBackendError::PowerOutput {
+                output: output_name.to_owned(),
+                source,
+            })?;
+        self.power_states.insert(output_name.to_owned(), powered);
+        Ok(changed)
     }
 }
 

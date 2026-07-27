@@ -4,7 +4,11 @@ use smithay::reexports::drm::control::{ModeTypeFlags, crtc};
 
 use super::NativeDrmDevice;
 use crate::backend::{
-    native::{NativeBackendError, connector::discover_connectors, output::NativeOutput},
+    native::{
+        NativeBackendError,
+        connector::discover_connectors,
+        output::{InitialOutputState, NativeOutput},
+    },
     output_config::{AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError},
 };
 
@@ -39,6 +43,7 @@ impl NativeDrmDevice {
         &mut self,
         desired: &[DesiredOutputState],
         preserved_handles: Option<&HashMap<String, smithay::output::Output>>,
+        power_states: &HashMap<String, bool>,
     ) -> Result<bool, NativeBackendError> {
         let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
         let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
@@ -86,7 +91,10 @@ impl NativeDrmDevice {
                 candidate,
                 (crtc, mode),
                 target,
-                previous,
+                InitialOutputState {
+                    output: previous,
+                    powered: power_states.get(&target.name).copied().unwrap_or(true),
+                },
                 self.clear_color,
             ) {
                 Ok(output) => outputs.push(output),

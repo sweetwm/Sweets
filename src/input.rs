@@ -28,6 +28,7 @@ pub(crate) struct InputState {
     shortcuts: ShortcutState,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pub(crate) pointer_location: Point<f64, Logical>,
+    pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) cursor_image: CursorImageStatus,
 }
 
@@ -40,6 +41,7 @@ impl InputState {
             shortcuts: ShortcutState::new(config),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pointer_location: (0.0, 0.0).into(),
+            pointer_focus: None,
             cursor_image: CursorImageStatus::default_named(),
         }
     }
@@ -104,6 +106,16 @@ fn handle_event_with_transform<I: InputBackend>(
     event: InputEvent<I>,
     transform: Option<smithay::utils::Transform>,
 ) -> Option<Action> {
+    if matches!(
+        &event,
+        InputEvent::Keyboard { .. }
+            | InputEvent::PointerMotion { .. }
+            | InputEvent::PointerMotionAbsolute { .. }
+            | InputEvent::PointerButton { .. }
+            | InputEvent::PointerAxis { .. }
+    ) {
+        state.notify_user_activity();
+    }
     match event {
         InputEvent::Keyboard { event } => handle_keyboard_event::<I>(state, event),
         InputEvent::PointerMotion { event } => {

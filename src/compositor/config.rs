@@ -180,6 +180,8 @@ impl RuntimeState {
                 candidate.workspace_rules(),
             );
             self.compositor
+                .sync_output_power_modes(&self.backend.output_power_states());
+            self.compositor
                 .update_capture_dma_configs(self.backend.capture_dma_configs());
             self.capture.invalidate();
             true

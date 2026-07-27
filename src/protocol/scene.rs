@@ -121,24 +121,9 @@ impl State {
     }
 
     pub(super) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
-        if self.is_session_locked() {
-            return self
-                .session_lock_scene_surfaces()
-                .iter()
-                .any(|lock| super::surface_state::surface_tree_contains(&lock.surface, surface));
-        }
-        if self.shell.surface_is_visible(surface) {
-            return true;
-        }
-        self.layers
-            .surface_layer_and_output(surface)
-            .is_some_and(|(layer, output)| {
-                layer == Layer::Overlay
-                    || !self
-                        .shell
-                        .fullscreen_output_names()
-                        .contains(&output.as_str())
-            })
+        self.scene_surfaces()
+            .iter()
+            .any(|visible| super::surface_state::surface_tree_contains(&visible.surface, surface))
     }
 
     pub(super) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
