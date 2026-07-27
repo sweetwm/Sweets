@@ -17,6 +17,7 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
             sweets.general({})
             sweets.layout({})
             sweets.gaps({})
+            sweets.border({})
             sweets.keyboard({})
         "#,
     )?;
@@ -26,6 +27,20 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
     assert_eq!(loaded.gaps().inner(), 8);
     assert_eq!(loaded.gaps().outer(), 8);
     assert!(!loaded.gaps().smart());
+    assert_eq!(loaded.border().width(), 2);
+    assert!(!loaded.border().smart());
+    assert_eq!(
+        loaded.border().focused().channels(),
+        [0xc2, 0x7a, 0xff, 0xff]
+    );
+    assert_eq!(
+        loaded.border().unfocused().channels(),
+        [0x33, 0x33, 0x38, 0xff]
+    );
+    assert_eq!(
+        loaded.border().urgent().channels(),
+        [0xf7, 0x76, 0x8e, 0xff]
+    );
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
     let unique = loaded
@@ -66,6 +81,13 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 outer = 20,
                 smart = true,
             })
+            sweets.border({
+                width = 4,
+                smart = true,
+                focused = "#10203040",
+                unfocused = "#506070",
+                urgent = "#8090A0B0",
+            })
             sweets.keyboard({
                 rules = "evdev",
                 model = "pc105",
@@ -95,6 +117,20 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.gaps().inner(), 12);
     assert_eq!(loaded.gaps().outer(), 20);
     assert!(loaded.gaps().smart());
+    assert_eq!(loaded.border().width(), 4);
+    assert!(loaded.border().smart());
+    assert_eq!(
+        loaded.border().focused().channels(),
+        [0x10, 0x20, 0x30, 0x40]
+    );
+    assert_eq!(
+        loaded.border().unfocused().channels(),
+        [0x50, 0x60, 0x70, 0xff]
+    );
+    assert_eq!(
+        loaded.border().urgent().channels(),
+        [0x80, 0x90, 0xa0, 0xb0]
+    );
     assert_eq!(loaded.keyboard().rules(), "evdev");
     assert_eq!(loaded.keyboard().model(), "pc105");
     assert_eq!(loaded.keyboard().layout(), "us,lv");
@@ -136,6 +172,14 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.gaps({ smart = 1 })"#,
         br#"sweets.gaps({ typo = 8 })"#,
         br#"sweets.gaps({}); sweets.gaps({})"#,
+        br#"sweets.border({ width = -1 })"#,
+        br#"sweets.border({ width = 65 })"#,
+        br#"sweets.border({ smart = 1 })"#,
+        br##"sweets.border({ focused = "C27AFF" })"##,
+        br##"sweets.border({ unfocused = "#12345" })"##,
+        br##"sweets.border({ urgent = "#GG0000" })"##,
+        br#"sweets.border({ typo = true })"#,
+        br#"sweets.border({}); sweets.border({})"#,
         br#"sweets.keyboard({ layout = "\0" })"#,
         br#"sweets.general({}); sweets.general({})"#,
         br#"sweets.keyboard({ [1] = "us" })"#,

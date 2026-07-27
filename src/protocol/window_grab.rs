@@ -48,7 +48,10 @@ impl State {
         };
         let grab = WindowGrab {
             start_data: GrabStartData {
-                focus: Some((target.surface.clone(), target.location)),
+                focus: target
+                    .surface
+                    .clone()
+                    .map(|surface| (surface, target.location)),
                 button,
                 location: self.input.pointer_location,
             },

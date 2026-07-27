@@ -20,6 +20,16 @@ sweets.gaps({
     smart = true,
 })
 
+-- Borders wrap the client content in logical pixels. Smart borders hide only
+-- for a sole tiled window; floating windows retain their border.
+sweets.border({
+    width = 2,
+    smart = false,
+    focused = "#C27AFF",
+    unfocused = "#333338",
+    urgent = "#F7768E",
+})
+
 sweets.keyboard({
     -- Empty XKB names inherit the XKB/environment defaults.
     rules = "",

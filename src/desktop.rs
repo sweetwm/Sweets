@@ -1,5 +1,6 @@
-use crate::layout::{self, LayoutGaps, LayoutRect, MasterRatio};
+use crate::layout::{self, LayoutBorder, LayoutGaps, LayoutRect, MasterRatio};
 
+mod border;
 mod floating;
 mod fullscreen;
 mod layout_config;
@@ -107,6 +108,7 @@ struct ViewRecord {
     presentation: ViewPresentation,
     target: Option<LayoutRect>,
     floating_geometry: Option<LayoutRect>,
+    urgent: bool,
 }
 
 struct WorkspaceRecord {
@@ -165,6 +167,7 @@ pub(crate) struct DesktopState {
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
     gaps: LayoutGaps,
+    border: LayoutBorder,
     selected_output: Option<OutputId>,
     next_view_id: u64,
     next_output_id: u64,
@@ -172,12 +175,16 @@ pub(crate) struct DesktopState {
 
 impl Default for DesktopState {
     fn default() -> Self {
-        Self::new(MasterRatio::default(), LayoutGaps::default())
+        Self::new(
+            MasterRatio::default(),
+            LayoutGaps::default(),
+            LayoutBorder::default(),
+        )
     }
 }
 
 impl DesktopState {
-    pub(crate) fn new(master_ratio: MasterRatio, gaps: LayoutGaps) -> Self {
+    pub(crate) fn new(master_ratio: MasterRatio, gaps: LayoutGaps, border: LayoutBorder) -> Self {
         Self {
             views: Vec::new(),
             workspaces: (1..=WORKSPACE_COUNT)
@@ -187,6 +194,7 @@ impl DesktopState {
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
             gaps,
+            border,
             selected_output: None,
             next_view_id: 1,
             next_output_id: 1,
@@ -437,6 +445,9 @@ impl DesktopState {
             workspace.focus_history.retain(|focused| *focused != id);
             workspace.focus_history.push(id);
             workspace.focused = Some(id);
+        }
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+            view.urgent = false;
         }
     }
 

@@ -75,7 +75,7 @@ impl LayerScene {
                 WindowSurfaceType::ALL,
             )
             .map(|(surface, location)| PointerTarget {
-                surface,
+                surface: Some(surface),
                 location: location.to_f64(),
                 focus_surface: root,
             })

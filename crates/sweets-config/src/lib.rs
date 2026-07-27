@@ -4,6 +4,8 @@ mod binding;
 mod binding_defaults;
 mod binding_key;
 mod binding_lua;
+mod border;
+mod border_lua;
 mod error;
 mod gaps;
 mod gaps_lua;
@@ -20,6 +22,7 @@ pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
     KeyBinding, ModKey, ResizeDirection,
 };
+pub use border::BorderConfig;
 pub use error::{ConfigError, ConfigErrorKind};
 pub use gaps::GapsConfig;
 pub use loader::{

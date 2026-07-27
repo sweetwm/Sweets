@@ -5,11 +5,52 @@ use smithay::{
 };
 use tracing::debug;
 
-use crate::shell::{KeyboardFocusChange, PointerTarget, SceneSurface};
+use crate::shell::{KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface};
 
 use super::State;
 
 impl State {
+    pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
+        let fullscreen_outputs = self
+            .shell
+            .fullscreen_output_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let on_fullscreen_output = |element: &SceneElement| {
+            fullscreen_outputs
+                .iter()
+                .any(|output| output == element.output_name())
+        };
+        let shell = self.shell.scene_elements();
+        let mut elements = layer_elements(self.layers.scene_surfaces(&[Layer::Overlay]));
+        elements.extend(
+            shell
+                .iter()
+                .filter(|element| on_fullscreen_output(element))
+                .cloned(),
+        );
+        elements.extend(
+            layer_elements(self.layers.scene_surfaces(&[Layer::Top]))
+                .into_iter()
+                .filter(|element| !on_fullscreen_output(element)),
+        );
+        elements.extend(
+            shell
+                .into_iter()
+                .filter(|element| !on_fullscreen_output(element)),
+        );
+        elements.extend(
+            layer_elements(
+                self.layers
+                    .scene_surfaces(&[Layer::Bottom, Layer::Background]),
+            )
+            .into_iter()
+            .filter(|element| !on_fullscreen_output(element)),
+        );
+        elements
+    }
+
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
         let fullscreen_outputs = self.shell.fullscreen_output_names();
         let on_fullscreen_output =
@@ -43,12 +84,13 @@ impl State {
     }
 
     pub(super) fn repair_keyboard_focus(&mut self) {
-        self.shell.repair_keyboard_focus();
-        self.update_keyboard_focus();
+        let change = self.shell.repair_keyboard_focus();
+        self.apply_keyboard_focus(change);
     }
 
-    pub(super) fn apply_keyboard_focus(&mut self, _change: Option<KeyboardFocusChange>) {
+    pub(super) fn apply_keyboard_focus(&mut self, change: Option<KeyboardFocusChange>) {
         self.update_keyboard_focus();
+        self.redraw_requested |= change.is_some();
     }
 
     pub(super) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
@@ -118,4 +160,8 @@ impl State {
         self.redraw_requested = true;
         self.sync_foreign_toplevel_protocol();
     }
+}
+
+fn layer_elements(surfaces: Vec<SceneSurface>) -> Vec<SceneElement> {
+    surfaces.into_iter().map(SceneElement::Surface).collect()
 }

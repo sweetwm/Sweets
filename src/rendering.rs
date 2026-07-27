@@ -20,7 +20,7 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
-use crate::shell::SceneSurface;
+use crate::shell::SceneElement;
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -55,16 +55,32 @@ impl CursorRenderer {
     pub(crate) fn scene_elements(
         &self,
         renderer: &mut GlesRenderer,
-        surfaces: &[SceneSurface],
+        scene: &[SceneElement],
         cursor: &CursorSnapshot,
         output_geometry: Rectangle<i32, Logical>,
         output_name: &str,
     ) -> Vec<SceneRenderElement> {
         let mut elements = self.cursor_elements(renderer, cursor, output_geometry);
-        elements.extend(surfaces.iter().flat_map(|surface| {
-            if surface.output_name != output_name {
+        elements.extend(scene.iter().flat_map(|element| {
+            if element.output_name() != output_name {
                 return Vec::new().into_iter();
             }
+            if let SceneElement::Border(border) = element {
+                return vec![
+                    SolidColorRenderElement::from_buffer(
+                        &border.buffer,
+                        (border.location - output_geometry.loc).to_physical(1),
+                        1.0,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                    .into(),
+                ]
+                .into_iter();
+            }
+            let SceneElement::Surface(surface) = element else {
+                unreachable!();
+            };
             let location = surface.location - output_geometry.loc;
             let clip = surface
                 .clip
@@ -174,15 +190,15 @@ pub(crate) fn output_geometry(
 
 pub(crate) fn take_presentation_feedback(
     output: &Output,
-    surfaces: &[SceneSurface],
+    elements: &[SceneElement],
     cursor: &CursorSnapshot,
     output_geometry: Rectangle<i32, Logical>,
 ) -> OutputPresentationFeedback {
     let mut feedback = OutputPresentationFeedback::new(output);
-    for scene_surface in surfaces
-        .iter()
-        .filter(|surface| surface.output_name == output.name())
-    {
+    for scene_surface in elements.iter().filter_map(|element| match element {
+        SceneElement::Surface(surface) if surface.output_name == output.name() => Some(surface),
+        _ => None,
+    }) {
         take_surface_feedback(&scene_surface.surface, output, &mut feedback);
     }
     if output_geometry.to_f64().contains(cursor.location)

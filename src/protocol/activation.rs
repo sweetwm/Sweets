@@ -15,6 +15,8 @@ use super::State;
 const TOKEN_MAX_AGE: Duration = Duration::from_secs(10);
 const TOKEN_LIMIT: usize = 64;
 
+struct UrgentOnlyMarker;
+
 impl XdgActivationHandler for State {
     fn activation_state(&mut self) -> &mut XdgActivationState {
         &mut self.activation
@@ -28,8 +30,8 @@ impl XdgActivationHandler for State {
             return false;
         }
         let Some((serial, seat_resource)) = data.serial.as_ref() else {
-            debug!("denied XDG activation token without an input serial");
-            return false;
+            data.user_data.insert_if_missing(|| UrgentOnlyMarker);
+            return true;
         };
         if Seat::<State>::from_resource(seat_resource).is_none() {
             debug!("denied XDG activation token for an unknown seat");
@@ -59,6 +61,18 @@ impl XdgActivationHandler for State {
         self.activation.remove_token(&token);
         if token_data.timestamp.elapsed() > TOKEN_MAX_AGE {
             debug!(surface = ?surface.id(), "ignored stale XDG activation request");
+            return;
+        }
+        if token_data.user_data.get::<UrgentOnlyMarker>().is_some() {
+            let (managed, changed) = self.shell.mark_toplevel_urgent(&surface);
+            if !managed {
+                debug!(
+                    surface = ?surface.id(),
+                    "ignored urgency request for an unmanaged surface"
+                );
+                return;
+            }
+            self.redraw_requested |= changed;
             return;
         }
         let (managed, change) = self.shell.activate_toplevel(&surface);

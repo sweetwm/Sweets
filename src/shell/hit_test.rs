@@ -1,4 +1,5 @@
 use smithay::{
+    backend::renderer::element::solid::SolidColorBuffer,
     desktop::{PopupManager, WindowSurfaceType, utils::under_from_surface_tree},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
@@ -14,47 +15,163 @@ pub(crate) struct SceneSurface {
     pub(crate) output_name: String,
 }
 
+#[derive(Clone)]
+pub(crate) struct SceneBorder {
+    pub(crate) buffer: SolidColorBuffer,
+    pub(crate) location: Point<i32, Logical>,
+    pub(crate) output_name: String,
+}
+
+#[derive(Clone)]
+pub(crate) enum SceneElement {
+    Surface(SceneSurface),
+    Border(SceneBorder),
+}
+
+impl SceneElement {
+    pub(crate) fn output_name(&self) -> &str {
+        match self {
+            Self::Surface(surface) => &surface.output_name,
+            Self::Border(border) => &border.output_name,
+        }
+    }
+}
+
 pub(crate) struct PointerTarget {
-    pub(crate) surface: WlSurface,
+    pub(crate) surface: Option<WlSurface>,
     pub(crate) location: Point<f64, Logical>,
     pub(crate) focus_surface: WlSurface,
 }
 
-struct StackedSurface {
-    scene: SceneSurface,
-    focus_surface: WlSurface,
-}
-
 impl ShellState {
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
-        self.stacked_surfaces()
-            .into_iter()
-            .map(|stacked| stacked.scene)
+        self.desktop
+            .stacking_top_to_bottom()
+            .filter_map(|id| {
+                let view = self.views.iter().find(|view| view.id() == id)?;
+                let content = self.desktop.content_target(id)?;
+                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
+                let root = view.surface().clone();
+                let mut surfaces = PopupManager::popups_for_surface(&root)
+                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                    .map(|(popup, offset)| SceneSurface {
+                        surface: popup.wl_surface().clone(),
+                        location: Point::from(content.location) + offset - popup.geometry().loc,
+                        clip: None,
+                        output_name: output_name.clone(),
+                    })
+                    .collect::<Vec<_>>();
+                surfaces.push(SceneSurface {
+                    surface: root,
+                    location: view.surface_location(content),
+                    clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+                    output_name,
+                });
+                Some(surfaces)
+            })
+            .flatten()
             .collect()
     }
 
-    pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
-        self.stacked_surfaces().into_iter().find_map(|stacked| {
-            if stacked
-                .scene
-                .clip
-                .is_some_and(|clip| !clip.to_f64().contains(point))
-            {
-                return None;
-            }
+    pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
+        let ids = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let mut elements = Vec::new();
+        for id in ids {
+            let Some(index) = self.views.iter().position(|view| view.id() == id) else {
+                continue;
+            };
+            let Some(outer) = self.desktop.target(id) else {
+                continue;
+            };
+            let Some(content) = self.desktop.content_target(id) else {
+                continue;
+            };
+            let Some(output_name) = self.desktop.output_name_for_view(id).map(str::to_owned) else {
+                continue;
+            };
+            let root = self.views[index].surface().clone();
+            elements.extend(
+                PopupManager::popups_for_surface(&root)
+                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                    .map(|(popup, offset)| {
+                        SceneElement::Surface(SceneSurface {
+                            surface: popup.wl_surface().clone(),
+                            location: Point::from(content.location) + offset - popup.geometry().loc,
+                            clip: None,
+                            output_name: output_name.clone(),
+                        })
+                    }),
+            );
+            elements.push(SceneElement::Surface(SceneSurface {
+                surface: root,
+                location: self.views[index].surface_location(content),
+                clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+                output_name: output_name.clone(),
+            }));
+            let color = self.border_color(id).as_f32().into();
+            elements.extend(
+                self.views[index]
+                    .border_elements(outer, content, color, &output_name)
+                    .into_iter()
+                    .map(SceneElement::Border),
+            );
+        }
+        elements
+    }
 
-            under_from_surface_tree(
-                &stacked.scene.surface,
-                point,
-                stacked.scene.location,
-                WindowSurfaceType::ALL,
-            )
-            .map(|(surface, location)| PointerTarget {
-                surface,
-                location: location.to_f64(),
-                focus_surface: stacked.focus_surface,
-            })
-        })
+    pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+        for id in self.desktop.stacking_top_to_bottom() {
+            let Some(view) = self.views.iter().find(|view| view.id() == id) else {
+                continue;
+            };
+            let Some(outer) = self.desktop.target(id) else {
+                continue;
+            };
+            let Some(content) = self.desktop.content_target(id) else {
+                continue;
+            };
+            let root = view.surface().clone();
+            let content_location = Point::from(content.location);
+            let content_rect = Rectangle::new(content_location, content.size.into());
+            let mut surfaces = PopupManager::popups_for_surface(&root)
+                .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                .map(|(popup, offset)| {
+                    (
+                        popup.wl_surface().clone(),
+                        content_location + offset - popup.geometry().loc,
+                        None,
+                    )
+                })
+                .collect::<Vec<_>>();
+            surfaces.push((
+                root.clone(),
+                view.surface_location(content),
+                Some(content_rect),
+            ));
+            if let Some(target) = surfaces.into_iter().find_map(|(surface, location, clip)| {
+                if clip.is_some_and(|clip| !clip.to_f64().contains(point)) {
+                    return None;
+                }
+                under_from_surface_tree(&surface, point, location, WindowSurfaceType::ALL).map(
+                    |(surface, location)| PointerTarget {
+                        surface: Some(surface),
+                        location: location.to_f64(),
+                        focus_surface: root.clone(),
+                    },
+                )
+            }) {
+                return Some(target);
+            }
+            let outer = Rectangle::new(outer.location.into(), outer.size.into()).to_f64();
+            if outer.contains(point) && !content_rect.to_f64().contains(point) {
+                return Some(PointerTarget {
+                    surface: None,
+                    location: point,
+                    focus_surface: root,
+                });
+            }
+        }
+        None
     }
 
     pub(crate) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
@@ -86,40 +203,45 @@ impl ShellState {
         assignments
     }
 
-    fn stacked_surfaces(&self) -> Vec<StackedSurface> {
-        self.desktop
-            .stacking_top_to_bottom()
-            .filter_map(|id| {
-                let view = self.views.iter().find(|view| view.id() == id)?;
-                let target = self.desktop.target(id)?;
-                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
-                let root = view.surface().clone();
-                let target_location = Point::from(target.location);
-                let target_rect = Rectangle::new(target_location, target.size.into());
-                let mut surfaces = PopupManager::popups_for_surface(&root)
-                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                    .map(|(popup, offset)| StackedSurface {
-                        scene: SceneSurface {
-                            surface: popup.wl_surface().clone(),
-                            location: target_location + offset - popup.geometry().loc,
-                            clip: None,
-                            output_name: output_name.clone(),
-                        },
-                        focus_surface: root.clone(),
-                    })
-                    .collect::<Vec<_>>();
-                surfaces.push(StackedSurface {
-                    scene: SceneSurface {
-                        surface: root.clone(),
-                        location: view.surface_location(target),
-                        clip: Some(target_rect),
-                        output_name,
-                    },
-                    focus_surface: root,
-                });
-                Some(surfaces)
-            })
-            .flatten()
-            .collect()
+    fn border_color(&self, id: crate::desktop::ViewId) -> sweets_config::Rgba {
+        resolved_border_color(
+            self.border,
+            self.desktop.focused() == Some(id),
+            self.desktop.is_urgent(id),
+        )
+    }
+}
+
+fn resolved_border_color(
+    config: sweets_config::BorderConfig,
+    focused: bool,
+    urgent: bool,
+) -> sweets_config::Rgba {
+    if focused {
+        config.focused()
+    } else if urgent {
+        config.urgent()
+    } else {
+        config.unfocused()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn focused_color_takes_precedence_over_urgent() {
+        let config = sweets_config::BorderConfig::default();
+        assert_eq!(
+            super::resolved_border_color(config, true, true),
+            config.focused()
+        );
+        assert_eq!(
+            super::resolved_border_color(config, false, true),
+            config.urgent()
+        );
+        assert_eq!(
+            super::resolved_border_color(config, false, false),
+            config.unfocused()
+        );
     }
 }

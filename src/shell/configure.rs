@@ -17,7 +17,7 @@ impl ShellState {
         if !self.desktop.is_mapped(id) {
             return false;
         }
-        let target = self.desktop.target(id);
+        let target = self.desktop.content_target(id);
         let active = self.desktop.focused() == Some(id);
         let fullscreen = self.desktop.is_fullscreen(id);
         let tiled = !fullscreen && !self.desktop.is_floating(id);

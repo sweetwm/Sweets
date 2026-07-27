@@ -1,4 +1,5 @@
 use smithay::{
+    backend::renderer::Color32F,
     backend::renderer::utils::{RendererSurfaceStateUserData, with_renderer_surface_state},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
@@ -12,7 +13,9 @@ use smithay::{
 };
 use tracing::trace;
 
-use crate::{desktop::ViewId, layout::LayoutRect};
+use crate::{desktop::ViewId, layout::LayoutRect, shell::hit_test::SceneBorder};
+
+use super::visual::ViewVisual;
 
 pub(super) struct View {
     id: ViewId,
@@ -23,6 +26,7 @@ pub(super) struct View {
     configured_fullscreen: bool,
     configured_resizing: bool,
     committed_geometry: Option<Rectangle<i32, Logical>>,
+    visual: ViewVisual,
 }
 
 impl View {
@@ -36,6 +40,7 @@ impl View {
             configured_fullscreen: false,
             configured_resizing: false,
             committed_geometry: None,
+            visual: ViewVisual::new(),
         }
     }
 
@@ -119,6 +124,31 @@ impl View {
         ))
     }
 
+    pub(super) fn committed_outer_rect(
+        &self,
+        outer: LayoutRect,
+        content: LayoutRect,
+    ) -> Option<LayoutRect> {
+        let committed = self.committed_logical_rect(content)?;
+        let horizontal = content.location.0.saturating_sub(outer.location.0);
+        let vertical = content.location.1.saturating_sub(outer.location.1);
+        Some(LayoutRect::new(
+            outer.location,
+            (
+                committed
+                    .size
+                    .0
+                    .saturating_add(horizontal.saturating_mul(2))
+                    .min(outer.size.0),
+                committed
+                    .size
+                    .1
+                    .saturating_add(vertical.saturating_mul(2))
+                    .min(outer.size.1),
+            ),
+        ))
+    }
+
     pub(super) fn committed_size(&self) -> Option<(i32, i32)> {
         self.committed_geometry
             .map(|geometry| (geometry.size.w, geometry.size.h))
@@ -130,6 +160,16 @@ impl View {
 
     pub(super) fn send_configure(&self) {
         self.surface.send_configure();
+    }
+
+    pub(super) fn border_elements(
+        &mut self,
+        outer: LayoutRect,
+        content: LayoutRect,
+        color: Color32F,
+        output_name: &str,
+    ) -> Vec<SceneBorder> {
+        self.visual.elements(outer, content, color, output_name)
     }
 
     pub(super) fn metadata(&self) -> (Option<String>, Option<String>) {

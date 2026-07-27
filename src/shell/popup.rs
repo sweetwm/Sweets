@@ -224,7 +224,7 @@ impl ShellState {
         let root = find_popup_root_surface(&popup).ok()?;
         let view = self.views.iter().find(|view| view.surface() == &root)?;
         let output_bounds = self.desktop.bounds_for_view(view.id())?;
-        let target = self.desktop.target(view.id())?;
+        let target = self.desktop.content_target(view.id())?;
         let parent_location = Point::from(target.location) + get_popup_toplevel_coords(&popup);
 
         Some(constrained_geometry(

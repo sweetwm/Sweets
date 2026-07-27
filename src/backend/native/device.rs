@@ -20,7 +20,7 @@ use super::{
     gpu::NativeGpu,
     output::{RenderOutcome, ScanoutError},
 };
-use crate::{rendering::CursorSnapshot, shell::SceneSurface};
+use crate::{rendering::CursorSnapshot, shell::SceneElement};
 
 pub(crate) struct NativeDrmSource {
     pub(crate) device_id: u64,
@@ -107,7 +107,7 @@ impl NativeDrmDevice {
 
     pub(super) fn render(
         &mut self,
-        surfaces: &[SceneSurface],
+        surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
     ) -> Result<Vec<(smithay::output::Output, RenderOutcome)>, (String, ScanoutError)> {
         let renderer = self.gpu.renderer();

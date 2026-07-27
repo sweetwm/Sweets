@@ -51,8 +51,8 @@ impl State {
     pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
         let target = self.update_pointer_focus(time);
         let serial = SERIAL_COUNTER.next_serial();
-        if let Some(target) = &target {
-            self.input.record_serial(serial, target.surface.id());
+        if let Some(surface) = target.as_ref().and_then(|target| target.surface.as_ref()) {
+            self.input.record_serial(serial, surface.id());
         }
         if state == ButtonState::Pressed
             && target
@@ -211,9 +211,12 @@ impl State {
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
-        let focus = target
-            .as_ref()
-            .map(|target| (target.surface.clone(), target.location));
+        let focus = target.as_ref().and_then(|target| {
+            target
+                .surface
+                .clone()
+                .map(|surface| (surface, target.location))
+        });
         let pointer = self.pointer();
         pointer.motion(
             self,

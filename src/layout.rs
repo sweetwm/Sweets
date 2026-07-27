@@ -8,6 +8,47 @@ impl LayoutRect {
     pub(crate) fn new(location: (i32, i32), size: (i32, i32)) -> Self {
         Self { location, size }
     }
+
+    pub(crate) fn inset(self, amount: i32) -> Self {
+        let amount = amount
+            .max(0)
+            .min(self.size.0.max(0).saturating_sub(1) / 2)
+            .min(self.size.1.max(0).saturating_sub(1) / 2);
+        Self::new(
+            (
+                self.location.0.saturating_add(amount),
+                self.location.1.saturating_add(amount),
+            ),
+            (
+                self.size.0.saturating_sub(amount.saturating_mul(2)),
+                self.size.1.saturating_sub(amount.saturating_mul(2)),
+            ),
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LayoutBorder {
+    pub(crate) width: i32,
+    pub(crate) smart: bool,
+}
+
+impl LayoutBorder {
+    pub(crate) fn from_config(config: &sweets_config::BorderConfig) -> Self {
+        Self {
+            width: i32::from(config.width()),
+            smart: config.smart(),
+        }
+    }
+}
+
+impl Default for LayoutBorder {
+    fn default() -> Self {
+        Self {
+            width: 2,
+            smart: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

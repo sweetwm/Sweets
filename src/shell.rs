@@ -17,9 +17,10 @@ mod layer;
 mod lifecycle;
 mod popup;
 mod view;
+mod visual;
 
 pub(crate) use grab::WindowGrabStart;
-pub(crate) use hit_test::{PointerTarget, SceneSurface};
+pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSurface};
 pub(crate) use layer::LayerScene;
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
@@ -41,6 +42,7 @@ pub(crate) struct ShellState {
     popups: Vec<Popup>,
     delivered_focus: Option<WlSurface>,
     floating_resize: Option<FloatingResize>,
+    border: sweets_config::BorderConfig,
 }
 
 struct FloatingResize {
@@ -53,6 +55,7 @@ impl Default for ShellState {
         Self::new(
             crate::layout::MasterRatio::default(),
             crate::layout::LayoutGaps::default(),
+            sweets_config::BorderConfig::default(),
             &[],
         )
     }
@@ -62,9 +65,14 @@ impl ShellState {
     pub(crate) fn new(
         master_ratio: crate::layout::MasterRatio,
         gaps: crate::layout::LayoutGaps,
+        border: sweets_config::BorderConfig,
         workspace_rules: &[sweets_config::WorkspaceRule],
     ) -> Self {
-        let mut desktop = DesktopState::new(master_ratio, gaps);
+        let mut desktop = DesktopState::new(
+            master_ratio,
+            gaps,
+            crate::layout::LayoutBorder::from_config(&border),
+        );
         desktop.set_workspace_rules(workspace_rules);
         Self {
             desktop,
@@ -72,6 +80,7 @@ impl ShellState {
             popups: Vec::new(),
             delivered_focus: None,
             floating_resize: None,
+            border,
         }
     }
 
@@ -146,6 +155,18 @@ impl ShellState {
             self.reconfigure_popups_for_output();
         }
         (true, self.deliver_keyboard_focus())
+    }
+
+    pub(crate) fn mark_toplevel_urgent(&mut self, surface: &WlSurface) -> (bool, bool) {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(View::id)
+        else {
+            return (false, false);
+        };
+        (true, self.desktop.set_urgent(id))
     }
 
     pub(crate) fn close_focused(&self) -> bool {
@@ -269,6 +290,11 @@ impl ShellState {
             .find(|view| view.id() == focused)
             .and_then(View::committed_size)
             .unwrap_or((640, 480));
+        let border = i32::from(self.border.width()).saturating_mul(2);
+        let preferred_size = (
+            preferred_size.0.saturating_add(border),
+            preferred_size.1.saturating_add(border),
+        );
         if !self.desktop.toggle_focused_floating(preferred_size) {
             return false;
         }
@@ -368,8 +394,9 @@ impl ShellState {
         self.views
             .iter()
             .filter_map(|view| {
-                let target = self.desktop.target(view.id())?;
-                let committed = view.committed_logical_rect(target)?;
+                let outer = self.desktop.target(view.id())?;
+                let content = self.desktop.content_target(view.id())?;
+                let committed = view.committed_outer_rect(outer, content)?;
                 Some((view.id(), committed))
             })
             .collect()

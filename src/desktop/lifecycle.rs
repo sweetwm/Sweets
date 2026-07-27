@@ -36,6 +36,7 @@ impl DesktopState {
             presentation: ViewPresentation::Normal,
             target: None,
             floating_geometry,
+            urgent: false,
         });
         Some(id)
     }
@@ -89,6 +90,7 @@ impl DesktopState {
             return false;
         }
         view.lifecycle = ViewLifecycle::Unmapped;
+        view.urgent = false;
         if view.mode == ViewMode::Floating && view.presentation == ViewPresentation::Normal {
             view.floating_geometry = view.target;
         }
@@ -124,6 +126,9 @@ impl DesktopState {
             if let Some(workspace) = self.workspace_mut(workspace_id) {
                 workspace.focused = Some(fullscreen);
             }
+            if let Some(view) = self.views.iter_mut().find(|view| view.id == fullscreen) {
+                view.urgent = false;
+            }
             return;
         }
         let candidate = self.workspace(workspace_id).and_then(|workspace| {
@@ -149,6 +154,11 @@ impl DesktopState {
         });
         if let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.focused = candidate;
+        }
+        if let Some(candidate) = candidate
+            && let Some(view) = self.views.iter_mut().find(|view| view.id == candidate)
+        {
+            view.urgent = false;
         }
     }
 

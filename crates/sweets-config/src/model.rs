@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey, MonitorRule, WorkspaceRule,
-    binding_defaults::default_bindings,
+    BorderConfig, DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey, MonitorRule,
+    WorkspaceRule, binding_defaults::default_bindings,
 };
 
 /// Fully validated configuration owned independently of the Lua VM
@@ -11,6 +11,7 @@ pub struct Config {
     general: GeneralConfig,
     layout: LayoutConfig,
     gaps: GapsConfig,
+    border: BorderConfig,
     keyboard: KeyboardConfig,
     bindings: Vec<KeyBinding>,
     environment: Arc<[EnvironmentVariable]>,
@@ -33,6 +34,11 @@ impl Config {
     /// Tiled-window gap policy
     pub fn gaps(&self) -> &GapsConfig {
         &self.gaps
+    }
+
+    /// Compositor-side window border policy
+    pub fn border(&self) -> &BorderConfig {
+        &self.border
     }
 
     /// Keyboard map and repeat settings used when creating the seat
@@ -77,6 +83,10 @@ impl Config {
         &mut self.gaps
     }
 
+    pub(crate) fn border_mut(&mut self) -> &mut BorderConfig {
+        &mut self.border
+    }
+
     pub(crate) fn keyboard_mut(&mut self) -> &mut KeyboardConfig {
         &mut self.keyboard
     }
@@ -112,6 +122,7 @@ impl Default for Config {
             general,
             layout: LayoutConfig::default(),
             gaps: GapsConfig::default(),
+            border: BorderConfig::default(),
             keyboard: KeyboardConfig::default(),
             bindings,
             environment: Arc::from([]),

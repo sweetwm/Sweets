@@ -48,7 +48,7 @@ impl ShellState {
 
         let id = self.views[index].id();
         let was_mapped = self.desktop.is_mapped(id);
-        let initial_target = self.desktop.initial_target(id);
+        let initial_target = self.desktop.initial_content_target(id);
         let active = self.desktop.focused() == Some(id);
         let fullscreen = self.desktop.is_fullscreen(id);
         let tiled = !fullscreen && !self.desktop.is_floating(id);

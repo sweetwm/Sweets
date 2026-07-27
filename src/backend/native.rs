@@ -34,7 +34,7 @@ pub(crate) use self::{device::NativeDrmSource, error::NativeBackendError};
 use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::CursorSnapshot,
-    shell::SceneSurface,
+    shell::SceneElement,
 };
 
 pub(crate) struct NativeSources {
@@ -272,7 +272,7 @@ impl NativeBackend {
 
     pub(crate) fn render(
         &mut self,
-        surfaces: &[SceneSurface],
+        surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.session.is_active() {

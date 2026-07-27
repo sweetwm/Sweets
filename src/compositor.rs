@@ -207,7 +207,7 @@ impl RuntimeState {
     }
 
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
-        let surfaces = self.compositor.scene_surfaces();
+        let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
         let backend = self
             .backend
@@ -222,7 +222,7 @@ impl RuntimeState {
     }
 
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
-        let surfaces = self.compositor.scene_surfaces();
+        let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
         let backend = self
             .backend

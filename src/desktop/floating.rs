@@ -151,13 +151,18 @@ impl DesktopState {
         let Some(bounds) = self.bounds_for_view(id) else {
             return false;
         };
+        let border = self.border_width(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
         let Some(target) = view.target else {
             return false;
         };
-        let geometry = clamp_recoverable(LayoutRect::new(target.location, size), bounds);
+        let outer_size = (
+            size.0.saturating_add(border.saturating_mul(2)),
+            size.1.saturating_add(border.saturating_mul(2)),
+        );
+        let geometry = clamp_recoverable(LayoutRect::new(target.location, outer_size), bounds);
         if target == geometry {
             return false;
         }

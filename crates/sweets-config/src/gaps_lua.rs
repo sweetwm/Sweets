@@ -1,10 +1,10 @@
 use std::{cell::RefCell, rc::Rc};
 
-use mlua::{Lua, Table, Value};
+use mlua::{Lua, Table};
 
 use crate::{
     GapsConfig,
-    lua::{Candidate, for_each_field, integer_value, schema_error},
+    lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error},
 };
 
 pub(crate) fn install(
@@ -23,16 +23,6 @@ pub(crate) fn install(
             parse(table, &mut candidate.config)
         })?,
     )
-}
-
-fn boolean_value(value: Value, field: &str) -> mlua::Result<bool> {
-    let Value::Boolean(value) = value else {
-        return Err(schema_error(format!(
-            "{field} must be a boolean, got {}",
-            value.type_name()
-        )));
-    };
-    Ok(value)
 }
 
 fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {

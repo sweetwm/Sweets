@@ -88,6 +88,7 @@ impl RuntimeState {
             repeat_changed = report.repeat_changed,
             master_default_changed = report.master_default_changed,
             gaps_changed = report.gaps_changed,
+            border_changed = report.border_changed,
             visible_layout_changed = report.visible_layout_changed,
             monitor_rules_changed = report.monitor_rules_changed,
             output_positions_changed = report.output_positions_changed,
@@ -118,6 +119,7 @@ impl RuntimeState {
         let master_default_changed =
             candidate.layout().master_percent() != previous.layout().master_percent();
         let gaps_changed = candidate.gaps() != previous.gaps();
+        let border_changed = candidate.border() != previous.border();
         let monitor_rules_changed = candidate.monitor_rules() != previous.monitor_rules();
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let environment_changed = candidate.environment() != previous.environment();
@@ -146,10 +148,11 @@ impl RuntimeState {
                 .set_clear_color(candidate.general().background().as_f32());
             self.compositor.request_redraw();
         }
-        let visible_layout_changed = (master_default_changed || gaps_changed)
+        let visible_layout_changed = (master_default_changed || gaps_changed || border_changed)
             && self.compositor.update_layout_config(
                 master_default_changed.then(|| candidate.layout().master_percent()),
                 gaps_changed.then(|| candidate.gaps()),
+                border_changed.then(|| candidate.border()),
             );
         let output_positions_changed = placements
             .as_deref()
@@ -175,6 +178,7 @@ impl RuntimeState {
             repeat_changed,
             master_default_changed,
             gaps_changed,
+            border_changed,
             visible_layout_changed,
             monitor_rules_changed,
             output_positions_changed,
@@ -194,6 +198,7 @@ struct ConfigApplyReport {
     repeat_changed: bool,
     master_default_changed: bool,
     gaps_changed: bool,
+    border_changed: bool,
     visible_layout_changed: bool,
     monitor_rules_changed: bool,
     output_positions_changed: bool,
@@ -211,6 +216,7 @@ impl ConfigApplyReport {
             || self.repeat_changed
             || self.master_default_changed
             || self.gaps_changed
+            || self.border_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.environment_changed

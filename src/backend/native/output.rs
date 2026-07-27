@@ -22,7 +22,7 @@ use smithay::{
 use super::gpu::NativeGpu;
 use crate::{
     rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
-    shell::SceneSurface,
+    shell::SceneElement,
 };
 
 type ScanoutCompositor = DrmCompositor<
@@ -181,7 +181,7 @@ impl NativeOutput {
     pub(super) fn render(
         &mut self,
         renderer: &mut GlesRenderer,
-        surfaces: &[SceneSurface],
+        surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
     ) -> Result<RenderOutcome, ScanoutError> {
         if self.page_flip_pending {

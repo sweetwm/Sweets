@@ -24,7 +24,7 @@ use tracing::{debug, trace, warn};
 use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{CursorRenderer, CursorSnapshot, output_geometry, take_presentation_feedback},
-    shell::SceneSurface,
+    shell::SceneElement,
 };
 
 const REFRESH_MILLIHZ: i32 = 60_000;
@@ -188,7 +188,7 @@ impl NestedBackend {
 
     pub(crate) fn render(
         &mut self,
-        surfaces: &[SceneSurface],
+        surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
     ) -> Result<(), Error> {
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
