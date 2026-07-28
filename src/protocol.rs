@@ -60,6 +60,7 @@ mod compatibility;
 mod config;
 mod decoration;
 mod dmabuf;
+mod dnd;
 mod foreign_toplevel;
 mod idle;
 pub(crate) use idle::IdleTimerUpdate;
@@ -115,6 +116,7 @@ pub(crate) struct State {
     pointer: PointerHandle<Self>,
     popup_manager: PopupManager,
     popup_grab: Option<ActivePopupGrab>,
+    dnd: dnd::DndState,
     window_grab_ended: bool,
     window_grab_cancelled: bool,
     input: InputState,
@@ -215,6 +217,7 @@ impl State {
             pointer,
             popup_manager: PopupManager::default(),
             popup_grab: None,
+            dnd: dnd::DndState::default(),
             window_grab_ended: false,
             window_grab_cancelled: false,
             input: InputState::new(config),
@@ -250,6 +253,7 @@ impl State {
         self.prune_session_lock();
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab();
+            self.cancel_dnd_grab();
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
             if layer_removed {
@@ -293,6 +297,7 @@ impl State {
 
     pub(crate) fn cancel_active_grabs(&mut self) {
         self.cancel_window_grab();
+        self.cancel_dnd_grab();
         if let Some(active) = self.popup_grab.as_mut() {
             active.grab.ungrab(PopupUngrabStrategy::All);
         }
@@ -384,6 +389,7 @@ impl CompositorHandler for State {
         on_commit_buffer_handler::<Self>(surface);
         let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
+        let dnd_icon_changed = self.handle_dnd_icon_commit(surface);
         self.popup_manager.commit(surface);
         let was_visible = self.surface_is_visible(surface);
         let layer_commit = self.layers.handle_commit(surface);
@@ -423,6 +429,7 @@ impl CompositorHandler for State {
         }
         if lock_commit
             || cursor_changed
+            || dnd_icon_changed
             || layer_commit.redraw
             || was_visible
             || self.surface_is_visible(surface)
@@ -435,6 +442,7 @@ impl CompositorHandler for State {
         let was_visible = self.surface_is_visible(surface);
         self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
+        self.forget_dnd_icon_surface(surface);
         let layer_root = self.layers.is_layer_root(surface);
         if layer_root {
             self.dismiss_popups_for_root(surface);

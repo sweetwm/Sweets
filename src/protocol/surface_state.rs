@@ -36,6 +36,7 @@ impl State {
             }
         }
         self.sync_cursor_surface_state();
+        self.sync_dnd_icon_state();
     }
 
     pub(super) fn sync_new_subsurface_state(&self, surface: &WlSurface, parent: &WlSurface) {
@@ -73,6 +74,21 @@ impl State {
     }
 
     fn output_for_surface(&self, target: &WlSurface) -> Option<Output> {
+        if self
+            .dnd_icon_surface()
+            .is_some_and(|root| surface_tree_contains(root, target))
+        {
+            let location = self.input.pointer_location;
+            return self
+                .outputs
+                .iter()
+                .find(|output| {
+                    Rectangle::new(output.output.current_location(), output.size)
+                        .to_f64()
+                        .contains(location)
+                })
+                .map(|output| output.output.clone());
+        }
         self.surface_output_assignments()
             .into_iter()
             .find(|(root, _)| surface_tree_contains(root, target))

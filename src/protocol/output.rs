@@ -51,7 +51,7 @@ impl State {
         display: &DisplayHandle,
         mut active: Vec<(Output, Size<i32, Logical>)>,
     ) {
-        self.cancel_window_grab();
+        self.cancel_active_grabs();
         active.sort_by_key(|(output, _)| output.name());
         let mut previous = std::mem::take(&mut self.outputs);
         let mut outputs = Vec::with_capacity(active.len());
@@ -195,6 +195,18 @@ impl State {
                 Some(output.clone())
             });
         }
+        let output_geometry = self
+            .outputs
+            .iter()
+            .find(|entry| entry.output == *output)
+            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
+        if output_geometry.is_some_and(|geometry| self.dnd_icon_on_output(geometry))
+            && let Some(surface) = self.dnd_icon_surface()
+        {
+            send_frames_surface_tree(surface, output, time, Some(Duration::ZERO), |_, _| {
+                Some(output.clone())
+            });
+        }
     }
 
     pub(crate) fn apply_output_render_state(
@@ -228,6 +240,16 @@ impl State {
                     .contains(self.input.pointer_location)
             });
         if cursor_on_output && let Some(surface) = self.cursor_surface() {
+            apply_surface_render_state(surface, output, states, render_feedback, scanout_feedback);
+        }
+        let output_geometry = self
+            .outputs
+            .iter()
+            .find(|entry| entry.output == *output)
+            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
+        if output_geometry.is_some_and(|geometry| self.dnd_icon_on_output(geometry))
+            && let Some(surface) = self.dnd_icon_surface()
+        {
             apply_surface_render_state(surface, output, states, render_feedback, scanout_feedback);
         }
     }

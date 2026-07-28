@@ -1,7 +1,13 @@
 use smithay::{
     delegate_data_device, delegate_seat,
-    input::{Seat, SeatHandler, SeatState, pointer::CursorImageStatus},
+    input::{
+        Seat, SeatHandler, SeatState,
+        dnd::{GrabType, Source},
+        pointer::CursorImageStatus,
+    },
+    reexports::wayland_server::protocol::wl_data_device_manager::DndAction as WlDndAction,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::Serial,
     wayland::selection::{
         SelectionHandler,
         data_device::{
@@ -39,11 +45,34 @@ impl SelectionHandler for State {
     type SelectionUserData = ();
 }
 
-impl WaylandDndGrabHandler for State {}
+impl WaylandDndGrabHandler for State {
+    fn dnd_requested<S: Source>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        grab_type: GrabType,
+    ) {
+        self.start_dnd(source, icon, seat, serial, grab_type);
+    }
+}
 
 impl DataDeviceHandler for State {
     fn data_device_state(&mut self) -> &mut DataDeviceState {
         &mut self.data_device
+    }
+
+    fn action_choice(&mut self, available: WlDndAction, preferred: WlDndAction) -> WlDndAction {
+        let chosen = super::dnd::choose_dnd_action(available, preferred);
+        self.record_dnd_action(chosen);
+        tracing::debug!(
+            ?available,
+            ?preferred,
+            ?chosen,
+            "negotiated drag-and-drop action"
+        );
+        chosen
     }
 }
 

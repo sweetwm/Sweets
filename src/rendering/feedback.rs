@@ -1,8 +1,8 @@
 use smithay::{
     backend::renderer::element::RenderElementStates,
     desktop::utils::{
-        OutputPresentationFeedback, surface_presentation_feedback_flags_from_states,
-        take_presentation_feedback_surface_tree,
+        OutputPresentationFeedback, bbox_from_surface_tree,
+        surface_presentation_feedback_flags_from_states, take_presentation_feedback_surface_tree,
     },
     input::pointer::CursorImageStatus,
     output::Output,
@@ -31,6 +31,12 @@ pub(crate) fn take_presentation_feedback(
         && let CursorImageStatus::Surface(surface) = &cursor.image
     {
         take_surface_feedback(surface, output, render_states, &mut feedback);
+    }
+    if let Some(icon) = cursor.dnd_icon.as_ref()
+        && bbox_from_surface_tree(&icon.surface, icon.location.to_i32_round())
+            .overlaps(output_geometry)
+    {
+        take_surface_feedback(&icon.surface, output, render_states, &mut feedback);
     }
     feedback
 }

@@ -44,6 +44,13 @@ render_elements! {
 pub(crate) struct CursorSnapshot {
     pub(crate) location: Point<f64, Logical>,
     pub(crate) image: CursorImageStatus,
+    pub(crate) dnd_icon: Option<DndIconSnapshot>,
+}
+
+#[derive(Clone)]
+pub(crate) struct DndIconSnapshot {
+    pub(crate) surface: WlSurface,
+    pub(crate) location: Point<f64, Logical>,
 }
 
 pub(crate) struct CursorRenderer {
@@ -98,6 +105,11 @@ impl CursorRenderer {
         } else {
             Vec::new()
         };
+        if output.target.includes_cursor()
+            && let Some(icon) = cursor.dnd_icon.as_ref()
+        {
+            elements.extend(self.dnd_icon_elements(renderer, icon, output.geometry, output.scale));
+        }
         elements.extend(scene.iter().flat_map(|element| {
             if element.output_name() != output.name {
                 return Vec::new().into_iter();
@@ -163,6 +175,34 @@ impl CursorRenderer {
             .into_iter()
         }));
         elements
+    }
+
+    fn dnd_icon_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        icon: &DndIconSnapshot,
+        output_geometry: Rectangle<i32, Logical>,
+        output_scale: f64,
+    ) -> Vec<SceneRenderElement> {
+        if !icon.surface.alive() {
+            return Vec::new();
+        }
+        let location: Point<i32, Logical> =
+            (icon.location - output_geometry.loc.to_f64()).to_i32_round();
+        render_elements_from_surface_tree::<
+            GlesRenderer,
+            WaylandSurfaceRenderElement<GlesRenderer>,
+        >(
+            renderer,
+            &icon.surface,
+            location.to_physical_precise_round(output_scale),
+            output_scale,
+            1.0,
+            Kind::Unspecified,
+        )
+        .into_iter()
+        .map(SceneRenderElement::from)
+        .collect()
     }
 
     fn cursor_elements(

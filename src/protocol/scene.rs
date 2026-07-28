@@ -11,7 +11,7 @@ use super::State;
 
 impl State {
     pub(crate) fn primary_scanout_candidate_outputs(&self) -> Vec<String> {
-        if self.is_session_locked() {
+        if self.is_session_locked() || self.dnd_icon_surface().is_some() {
             return Vec::new();
         }
         self.shell

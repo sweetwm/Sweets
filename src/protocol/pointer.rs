@@ -26,6 +26,9 @@ impl State {
             } else {
                 self.input.cursor_image.clone()
             },
+            dnd_icon: (!self.is_session_locked())
+                .then(|| self.dnd_icon_snapshot())
+                .flatten(),
         }
     }
 
@@ -82,6 +85,7 @@ impl State {
         );
         pointer.frame(self);
         self.finish_window_grab_pointer_repair(time);
+        self.finish_dnd_pointer_repair(time);
         if !self.is_session_locked()
             && state == ButtonState::Released
             && !self.pointer().is_grabbed()
@@ -206,6 +210,7 @@ impl State {
         self.update_pointer_focus(time);
         self.finish_window_grab_pointer_repair(time);
         self.sync_cursor_surface_state();
+        self.sync_dnd_icon_state();
         self.redraw_requested = true;
         trace!(
             old_x = previous.x,

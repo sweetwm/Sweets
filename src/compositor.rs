@@ -57,6 +57,7 @@ impl Runtime {
             Ok(())
         })();
 
+        self.state.compositor.cancel_active_grabs();
         self.state.session.stop(&mut self.state.processes);
         let _ = self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
@@ -298,7 +299,7 @@ impl RuntimeState {
     fn suspend_native_session_policy(&mut self) {
         self.compositor.suspend_capture();
         self.capture.invalidate();
-        self.compositor.cancel_window_grab();
+        self.compositor.cancel_active_grabs();
     }
 
     fn dispatch_and_flush(

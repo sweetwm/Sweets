@@ -172,6 +172,8 @@ impl State {
         self.session_lock_output_power_changed(output_name, powered);
         if powered {
             self.redraw_requested = true;
+        } else {
+            self.cancel_dnd_grab();
         }
     }
 
