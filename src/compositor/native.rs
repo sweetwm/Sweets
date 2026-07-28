@@ -67,6 +67,9 @@ impl RuntimeState {
     fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
         match event {
             event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
+                if matches!(&event, InputEvent::DeviceRemoved { .. }) {
+                    self.compositor.pointer_device_removed();
+                }
                 if let Some(backend) = self.backend.native_mut() {
                     backend.handle_input_event(event);
                 }
@@ -123,6 +126,7 @@ impl RuntimeState {
             return;
         }
         self.compositor.resume_capture();
+        self.compositor.resume_native_pointer_interactions();
         self.capture.invalidate();
         self.render_native_resume_outputs();
     }

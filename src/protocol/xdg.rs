@@ -162,6 +162,10 @@ impl XdgShellHandler for State {
             .grab_popup(root.clone(), popup, &seat, serial)
         {
             Ok(grab) => {
+                self.suspend_pointer_interactions(
+                    super::pointer_extensions::PointerSuspension::Grab,
+                    0,
+                );
                 let pointer = self.pointer.clone();
                 pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
                 if keyboard_grab == Some(true) {

@@ -5,7 +5,8 @@ use std::sync::{
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_output, delegate_shm, delegate_xdg_dialog,
+    delegate_compositor, delegate_output, delegate_pointer_constraints, delegate_pointer_gestures,
+    delegate_relative_pointer, delegate_shm, delegate_xdg_dialog,
     desktop::{PopupGrab, PopupManager, PopupUngrabStrategy},
     input::{
         Seat, SeatState,
@@ -30,7 +31,10 @@ use smithay::{
         dmabuf::{DmabufGlobal, DmabufState},
         fractional_scale::FractionalScaleManagerState,
         output::{OutputHandler, OutputManagerState},
+        pointer_constraints::PointerConstraintsState,
+        pointer_gestures::PointerGesturesState,
         presentation::PresentationState,
+        relative_pointer::RelativePointerManagerState,
         security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
         selection::{
             data_device::DataDeviceState,
@@ -68,6 +72,7 @@ mod layer;
 mod output;
 mod output_power;
 mod pointer;
+mod pointer_extensions;
 mod scene;
 mod seat;
 mod security;
@@ -90,6 +95,9 @@ pub(crate) struct State {
     _security_context: SecurityContextState,
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
+    _pointer_constraints: PointerConstraintsState,
+    _pointer_gestures: PointerGesturesState,
+    _relative_pointer: RelativePointerManagerState,
     capture: capture::CaptureProtocolState,
     activation: XdgActivationState,
     dmabuf: DmabufState,
@@ -117,6 +125,7 @@ pub(crate) struct State {
     popup_manager: PopupManager,
     popup_grab: Option<ActivePopupGrab>,
     dnd: dnd::DndState,
+    pointer_extensions: pointer_extensions::PointerExtensionState,
     window_grab_ended: bool,
     window_grab_cancelled: bool,
     input: InputState,
@@ -186,6 +195,9 @@ impl State {
             ),
             _viewporter: ViewporterState::new::<Self>(display),
             _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
+            _pointer_constraints: PointerConstraintsState::new::<Self>(display),
+            _pointer_gestures: PointerGesturesState::new::<Self>(display),
+            _relative_pointer: RelativePointerManagerState::new::<Self>(display),
             capture: capture::CaptureProtocolState::new(display),
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
@@ -218,6 +230,7 @@ impl State {
             popup_manager: PopupManager::default(),
             popup_grab: None,
             dnd: dnd::DndState::default(),
+            pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
             window_grab_cancelled: false,
             input: InputState::new(config),
@@ -251,6 +264,7 @@ impl State {
 
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
         self.prune_session_lock();
+        self.finish_dnd_pointer_repair(0);
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab();
             self.cancel_dnd_grab();
@@ -279,6 +293,7 @@ impl State {
         }
 
         let grab = self.popup_grab.take();
+        let resume_pointer_interactions = grab.is_some();
         if let Some(active) = grab {
             let serial = active.grab.serial();
             let pointer = self.pointer.clone();
@@ -292,6 +307,9 @@ impl State {
         }
         self.repair_keyboard_focus();
         self.repair_pointer();
+        if resume_pointer_interactions {
+            self.resume_pointer_interactions(pointer_extensions::PointerSuspension::Grab, 0);
+        }
         self.redraw_requested = true;
     }
 
@@ -440,6 +458,7 @@ impl CompositorHandler for State {
 
     fn destroyed(&mut self, surface: &WlSurface) {
         let was_visible = self.surface_is_visible(surface);
+        self.pointer_surface_destroyed(surface);
         self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
         self.forget_dnd_icon_surface(surface);
@@ -479,5 +498,8 @@ impl OutputHandler for State {
 
 delegate_compositor!(State);
 delegate_output!(State);
+delegate_pointer_constraints!(State);
+delegate_pointer_gestures!(State);
+delegate_relative_pointer!(State);
 delegate_shm!(State);
 delegate_xdg_dialog!(State);

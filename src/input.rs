@@ -5,7 +5,8 @@ use std::{
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, Event, InputBackend, InputEvent, KeyState,
+        AbsolutePositionEvent, Axis, AxisSource, Event, GestureBeginEvent, GestureEndEvent,
+        GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState,
         KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     },
     input::{
@@ -113,13 +114,26 @@ fn handle_event_with_transform<I: InputBackend>(
             | InputEvent::PointerMotionAbsolute { .. }
             | InputEvent::PointerButton { .. }
             | InputEvent::PointerAxis { .. }
+            | InputEvent::GestureSwipeBegin { .. }
+            | InputEvent::GestureSwipeUpdate { .. }
+            | InputEvent::GestureSwipeEnd { .. }
+            | InputEvent::GesturePinchBegin { .. }
+            | InputEvent::GesturePinchUpdate { .. }
+            | InputEvent::GesturePinchEnd { .. }
+            | InputEvent::GestureHoldBegin { .. }
+            | InputEvent::GestureHoldEnd { .. }
     ) {
         state.notify_user_activity();
     }
     match event {
         InputEvent::Keyboard { event } => handle_keyboard_event::<I>(state, event),
         InputEvent::PointerMotion { event } => {
-            state.pointer_motion_relative(event.delta(), event.time_msec());
+            state.pointer_motion_relative(
+                event.delta(),
+                event.delta_unaccel(),
+                event.time_msec(),
+                event.time(),
+            );
             None
         }
         InputEvent::PointerMotionAbsolute { event } => {
@@ -144,6 +158,47 @@ fn handle_event_with_transform<I: InputBackend>(
         }
         InputEvent::PointerAxis { event } => {
             state.pointer_axis(axis_frame::<I>(&event));
+            None
+        }
+        InputEvent::GestureSwipeBegin { event } => {
+            state.pointer_gesture_swipe_begin(event.fingers(), event.time_msec());
+            None
+        }
+        InputEvent::GestureSwipeUpdate { event } => {
+            state.pointer_gesture_swipe_update(event.delta(), event.time_msec());
+            None
+        }
+        InputEvent::GestureSwipeEnd { event } => {
+            state.pointer_gesture_swipe_end(event.cancelled(), event.time_msec());
+            None
+        }
+        InputEvent::GesturePinchBegin { event } => {
+            state.pointer_gesture_pinch_begin(event.fingers(), event.time_msec());
+            None
+        }
+        InputEvent::GesturePinchUpdate { event } => {
+            state.pointer_gesture_pinch_update(
+                event.delta(),
+                event.scale(),
+                event.rotation(),
+                event.time_msec(),
+            );
+            None
+        }
+        InputEvent::GesturePinchEnd { event } => {
+            state.pointer_gesture_pinch_end(event.cancelled(), event.time_msec());
+            None
+        }
+        InputEvent::GestureHoldBegin { event } => {
+            state.pointer_gesture_hold_begin(event.fingers(), event.time_msec());
+            None
+        }
+        InputEvent::GestureHoldEnd { event } => {
+            state.pointer_gesture_hold_end(event.cancelled(), event.time_msec());
+            None
+        }
+        InputEvent::DeviceRemoved { .. } => {
+            state.pointer_device_removed();
             None
         }
         _ => None,

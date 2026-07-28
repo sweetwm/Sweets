@@ -2,6 +2,7 @@ use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::State;
+use super::pointer_extensions::PointerSuspension;
 
 impl State {
     pub(crate) fn close_focused_window(&self) {
@@ -124,6 +125,7 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.switch_workspace(workspace);
@@ -131,6 +133,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
     }
 
@@ -138,6 +141,7 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_workspace(workspace);
@@ -145,6 +149,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
     }
 
@@ -152,6 +157,7 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.move_focused_to_output(direction);
@@ -159,6 +165,7 @@ impl State {
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
     }
 }

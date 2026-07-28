@@ -17,6 +17,7 @@ use smithay::{
 use tracing::info;
 
 use super::State;
+use super::pointer_extensions::PointerSuspension;
 use crate::desktop::{OutputDescriptor, OutputIdentity};
 
 pub(super) struct RegisteredOutput {
@@ -51,6 +52,7 @@ impl State {
         display: &DisplayHandle,
         mut active: Vec<(Output, Size<i32, Logical>)>,
     ) {
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_active_grabs();
         active.sort_by_key(|(output, _)| output.name());
         let mut previous = std::mem::take(&mut self.outputs);
@@ -109,6 +111,7 @@ impl State {
         self.repair_popup_grab();
         self.repair_keyboard_focus();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
     }
 
@@ -129,17 +132,20 @@ impl State {
         if !self.shell.replace_workspace_rules(rules) {
             return false;
         }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
         self.repair_keyboard_focus();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
         true
     }
 
     pub(crate) fn resize_output(&mut self, size: Size<i32, Logical>) {
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_active_grabs();
         if let Some(output) = self.outputs.first_mut() {
             output.size = size;
@@ -163,6 +169,7 @@ impl State {
         self.repair_popup_grab();
         self.repair_keyboard_focus();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
     }
 

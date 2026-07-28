@@ -14,6 +14,7 @@ use crate::{
 };
 
 use super::State;
+use super::pointer_extensions::PointerSuspension;
 
 mod pointer;
 
@@ -63,6 +64,7 @@ impl State {
             kind,
             forward_buttons: false,
         };
+        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         let pointer = self.pointer.clone();
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.redraw_requested = true;
@@ -118,6 +120,7 @@ impl State {
             kind: requested,
             forward_buttons: true,
         };
+        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         pointer.set_grab(self, grab, serial, Focus::Clear);
         self.redraw_requested = true;
         debug!(
@@ -137,6 +140,7 @@ impl State {
             self.window_grab_cancelled = true;
             pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
             self.window_grab_ended = false;
+            self.resume_pointer_interactions(PointerSuspension::Grab, 0);
         }
     }
 
@@ -153,12 +157,14 @@ impl State {
             self.window_grab_cancelled = true;
             pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
             self.window_grab_ended = false;
+            self.resume_pointer_interactions(PointerSuspension::Grab, 0);
         }
     }
 
     pub(super) fn finish_window_grab_pointer_repair(&mut self, time: u32) {
         if std::mem::take(&mut self.window_grab_ended) {
             self.update_pointer_focus(time);
+            self.resume_pointer_interactions(PointerSuspension::Grab, time);
             self.redraw_requested = true;
         }
     }

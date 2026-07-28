@@ -299,6 +299,7 @@ impl RuntimeState {
     fn suspend_native_session_policy(&mut self) {
         self.compositor.suspend_capture();
         self.capture.invalidate();
+        self.compositor.suspend_native_pointer_interactions();
         self.compositor.cancel_active_grabs();
     }
 

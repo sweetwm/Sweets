@@ -15,6 +15,7 @@ use crate::shell::{PointerTarget, SceneElement, SceneSurface};
 
 use super::{LockPrune, LockRequest, output::configure_surface};
 use crate::protocol::State;
+use crate::protocol::pointer_extensions::PointerSuspension;
 
 impl State {
     pub(crate) fn is_session_locked(&self) -> bool {
@@ -130,6 +131,7 @@ impl State {
         if !self.session_lock.begin_locking() {
             return;
         }
+        self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.cancel_active_grabs();
         self.suspend_capture_for_lock();
         let keyboard = self.keyboard.clone();
@@ -183,6 +185,7 @@ impl SessionLockHandler for State {
         self.resume_capture_after_unlock();
         self.repair_keyboard_focus();
         self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.redraw_requested = true;
     }
 

@@ -13,6 +13,7 @@ use smithay::{
 use tracing::{debug, trace};
 
 use super::State;
+use super::pointer_extensions::PointerSuspension;
 
 mod icon;
 
@@ -79,6 +80,7 @@ impl State {
         };
 
         self.cancel_dnd_grab();
+        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         self.dnd = DndState {
             active: true,
             icon: icon.map(|surface| DndIcon {
@@ -150,6 +152,7 @@ impl State {
     pub(super) fn finish_dnd_pointer_repair(&mut self, time: u32) {
         if std::mem::take(&mut self.dnd.pointer_repair_pending) {
             self.update_pointer_focus(time);
+            self.resume_pointer_interactions(PointerSuspension::Grab, time);
             self.redraw_requested = true;
         }
     }

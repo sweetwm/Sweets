@@ -2,6 +2,7 @@ use smithay::{
     backend::input::ButtonState,
     input::pointer::{
         AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
+        RelativeMotionEvent,
     },
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Point, Rectangle, SERIAL_COUNTER, Size},
@@ -50,9 +51,35 @@ impl State {
             .map(|geometry| (geometry.loc, geometry.size))
     }
 
-    pub(crate) fn pointer_motion_relative(&mut self, delta: Point<f64, Logical>, time: u32) {
+    pub(crate) fn pointer_motion_relative(
+        &mut self,
+        delta: Point<f64, Logical>,
+        delta_unaccel: Point<f64, Logical>,
+        time: u32,
+        utime: u64,
+    ) {
+        self.refresh_pointer_constraint(time);
         let location = self.input.pointer_location + delta;
-        self.move_pointer(location, time);
+        let pointer = self.pointer();
+        let focus_snapshot = self.input.pointer_focus.clone();
+        let focus = pointer.current_focus().and_then(move |surface| {
+            focus_snapshot
+                .as_ref()
+                .filter(|(id, _)| *id == surface.id())
+                .map(|(_, origin)| (surface, *origin))
+        });
+        pointer.relative_motion(
+            self,
+            focus,
+            &RelativeMotionEvent {
+                delta,
+                delta_unaccel,
+                utime,
+            },
+        );
+        if !self.move_pointer(location, time) {
+            pointer.frame(self);
+        }
     }
 
     pub(crate) fn pointer_motion_absolute(&mut self, location: Point<f64, Logical>, time: u32) {
@@ -187,13 +214,14 @@ impl State {
         }
     }
 
-    fn move_pointer(&mut self, location: Point<f64, Logical>, time: u32) {
+    pub(super) fn move_pointer(&mut self, location: Point<f64, Logical>, time: u32) -> bool {
         let Some(location) = clamp_to_outputs(location, self.output_geometries().into_iter())
         else {
-            return;
+            return false;
         };
-        if location == self.input.pointer_location {
-            return;
+        if location == self.input.pointer_location || self.pointer_constraint_blocks(location, time)
+        {
+            return false;
         }
 
         let previous = self.input.pointer_location;
@@ -219,6 +247,7 @@ impl State {
             y = location.y,
             "pointer moved"
         );
+        true
     }
 
     pub(super) fn update_pointer_focus(
@@ -255,9 +284,11 @@ impl State {
         let focus_changed = self.input.pointer_focus != focus_snapshot;
         self.input.pointer_focus = focus_snapshot;
         if !always_send_motion && !focus_changed {
+            self.refresh_pointer_constraint(time);
             return target;
         }
         let pointer = self.pointer();
+        let previous_protocol_focus = pointer.current_focus();
         pointer.motion(
             self,
             focus,
@@ -268,6 +299,10 @@ impl State {
             },
         );
         pointer.frame(self);
+        if pointer.current_focus() != previous_protocol_focus {
+            self.pointer_focus_will_change();
+        }
+        self.refresh_pointer_constraint(time);
         target
     }
 
@@ -282,7 +317,7 @@ impl State {
         }
     }
 
-    fn output_geometries(&self) -> Vec<Rectangle<i32, Logical>> {
+    pub(super) fn output_geometries(&self) -> Vec<Rectangle<i32, Logical>> {
         self.outputs
             .iter()
             .filter(|output| output.size.w > 0 && output.size.h > 0)
