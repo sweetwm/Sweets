@@ -18,12 +18,7 @@ if [ "${1:-}" = "--debug-log" ]; then
 	shift
 fi
 
-resolve_log_file() {
-	if [ -n "${SWEETS_SESSION_LOG:-}" ]; then
-		printf '%s\n' "$SWEETS_SESSION_LOG"
-		return
-	fi
-
+resolve_state_base() {
 	if [ -n "${XDG_STATE_HOME:-}" ]; then
 		base=$XDG_STATE_HOME
 	elif [ -n "${HOME:-}" ]; then
@@ -34,16 +29,59 @@ resolve_log_file() {
 		printf 'sweets-session: cannot choose a private state directory\n' >&2
 		exit 1
 	fi
-	printf '%s\n' "$base/sweets/sweets-session.log"
+	printf '%s\n' "$base"
 }
 
-log_file=$(resolve_log_file)
+managed_log=0
+if [ -n "${SWEETS_SESSION_LOG:-}" ]; then
+	log_file=$SWEETS_SESSION_LOG
+else
+	managed_log=1
+	state_base=$(resolve_state_base)
+	case "$state_base" in
+	/*) ;;
+	*) printf 'sweets-session: state path must be absolute: %s\n' "$state_base" >&2; exit 1 ;;
+	esac
+
+	state_dir=$state_base/sweets
+	sessions_dir=$state_dir/sessions
+	if [ -L "$state_dir" ] || ! mkdir -p -- "$state_dir" 2>/dev/null; then
+		printf 'sweets-session: log state path is not a real directory: %s\n' "$state_dir" >&2
+		exit 1
+	fi
+	if [ -L "$sessions_dir" ] || ! mkdir -p -- "$sessions_dir" 2>/dev/null; then
+		printf 'sweets-session: cannot create log directory: %s\n' "$sessions_dir" >&2
+		exit 1
+	fi
+	chmod 700 -- "$state_dir" "$sessions_dir" 2>/dev/null || :
+
+	timestamp=$(date -u '+%Y%m%dT%H%M%S.%NZ' 2>/dev/null || :)
+	case "$timestamp" in
+	'' | *N*) timestamp=$(date -u '+%Y%m%dT%H%M%SZ') ;;
+	esac
+	session_name=sweets-$timestamp-$$.log
+	log_file=$sessions_dir/$session_name
+fi
+
 case "$log_file" in
 /*) ;;
 *) printf 'sweets-session: log path must be absolute: %s\n' "$log_file" >&2; exit 1 ;;
 esac
 log_dir=$(dirname -- "$log_file")
-if ! mkdir -p -- "$log_dir" 2>/dev/null || ! : >> "$log_file" 2>/dev/null; then
+if [ -L "$log_file" ] || { [ -e "$log_file" ] && [ ! -f "$log_file" ]; }; then
+	printf 'sweets-session: log path is not a regular file: %s\n' "$log_file" >&2
+	exit 1
+fi
+if [ "$managed_log" -eq 1 ] && [ -e "$log_file" ]; then
+	printf 'sweets-session: generated log already exists: %s\n' "$log_file" >&2
+	exit 1
+fi
+if ! mkdir -p -- "$log_dir" 2>/dev/null; then
+	printf 'sweets-session: cannot create log directory: %s\n' "$log_dir" >&2
+	exit 1
+fi
+if { [ "$managed_log" -eq 1 ] && ! : > "$log_file"; } 2>/dev/null ||
+	{ [ "$managed_log" -eq 0 ] && ! : >> "$log_file"; } 2>/dev/null; then
 	printf 'sweets-session: cannot create log file: %s\n' "$log_file" >&2
 	exit 1
 fi
@@ -53,11 +91,74 @@ log() {
 	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log_file" 2>/dev/null || :
 }
 
+warn() {
+	log "WARN $*"
+	printf 'sweets-session: %s\n' "$*" >&2
+}
+
 fail() {
 	log "ERROR $*"
 	printf 'sweets-session: %s\n' "$*" >&2
 	exit 1
 }
+
+is_session_log_name() {
+	name=$1
+	case "$name" in
+	sweets-????????T??????.?????????Z-*.log | sweets-????????T??????Z-*.log) ;;
+	*) return 1 ;;
+	esac
+
+	stem=${name#sweets-}
+	stem=${stem%.log}
+	pid_part=${stem##*-}
+	stamp_part=${stem%-*}
+	stamp_digits=$(printf '%s' "$stamp_part" | tr -d 'TZ.')
+	case "$stamp_digits$pid_part" in
+	'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "${#pid_part}" -le 10 ]
+}
+
+publish_current_log() {
+	link_path=$state_dir/sweets.log
+	link_target=sessions/$session_name
+	temp_link=$state_dir/.sweets.log.$timestamp-$$
+
+	if [ -e "$link_path" ] && [ ! -L "$link_path" ]; then
+		warn "cannot replace non-symlink log alias: $link_path"
+		return
+	fi
+	if ! ln -s -- "$link_target" "$temp_link" 2>/dev/null; then
+		warn "cannot create temporary log alias: $temp_link"
+		return
+	fi
+	if ! mv -f -- "$temp_link" "$link_path" 2>/dev/null; then
+		warn "cannot publish current log alias: $link_path"
+		rm -f -- "$temp_link" 2>/dev/null || :
+	fi
+}
+
+prune_session_logs() {
+	kept=0
+	find "$sessions_dir" -mindepth 1 -maxdepth 1 -type f -name 'sweets-*.log' -print 2>/dev/null |
+		LC_ALL=C sort -r |
+		while IFS= read -r old_log; do
+			old_name=${old_log##*/}
+			is_session_log_name "$old_name" || continue
+			[ "$old_name" = "$session_name" ] && continue
+			kept=$((kept + 1))
+			[ "$kept" -le 9 ] && continue
+			if ! rm -f -- "$old_log" 2>/dev/null; then
+				warn "cannot remove expired session log: $old_log"
+			fi
+		done
+}
+
+if [ "$managed_log" -eq 1 ]; then
+	publish_current_log
+	prune_session_logs
+fi
 
 validate_runtime_dir() {
 	if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
