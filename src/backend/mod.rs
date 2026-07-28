@@ -1,0 +1,294 @@
+mod mode;
+mod native;
+mod nested;
+mod output_config;
+
+use std::{error::Error, fmt};
+
+use smithay::{
+    backend::allocator::dmabuf::Dmabuf,
+    output::Output,
+    utils::{Logical, Size},
+    wayland::dmabuf::DmabufFeedback,
+};
+
+use crate::desktop::{
+    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+};
+use crate::{
+    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    rendering::{CaptureRenderError, CursorSnapshot},
+    shell::SceneElement,
+};
+
+pub(crate) use mode::BackendMode;
+pub(crate) use native::{
+    NativeBackend, NativeBackendError, NativeDrmSource, NativeRenderStatus, NativeSources,
+};
+pub(crate) use nested::NestedBackend;
+pub(crate) use output_config::OutputConfigError;
+
+#[derive(Debug)]
+pub(crate) enum BackendOutputConfigError {
+    Native(NativeBackendError),
+    Placement(OutputPlacementError),
+    Policy(OutputConfigError),
+}
+
+impl fmt::Display for BackendOutputConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native(error) => error.fmt(formatter),
+            Self::Placement(error) => error.fmt(formatter),
+            Self::Policy(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl Error for BackendOutputConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Native(error) => Some(error),
+            Self::Placement(error) => Some(error),
+            Self::Policy(error) => Some(error),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum BackendOutputPowerError {
+    Native(NativeBackendError),
+    UnknownOutput(String),
+}
+
+impl fmt::Display for BackendOutputPowerError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native(error) => error.fmt(formatter),
+            Self::UnknownOutput(output) => write!(formatter, "unknown output `{output}`"),
+        }
+    }
+}
+
+impl Error for BackendOutputPowerError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Native(error) => Some(error),
+            Self::UnknownOutput(_) => None,
+        }
+    }
+}
+
+pub(crate) enum Backend {
+    Nested(Box<NestedBackend>),
+    Native(Box<NativeBackend>),
+}
+
+impl Backend {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Nested(_) => "nested",
+            Self::Native(_) => "native",
+        }
+    }
+
+    pub(crate) fn nested_mut(&mut self) -> Option<&mut NestedBackend> {
+        match self {
+            Self::Nested(backend) => Some(backend),
+            Self::Native(_) => None,
+        }
+    }
+
+    pub(crate) fn native_mut(&mut self) -> Option<&mut NativeBackend> {
+        match self {
+            Self::Nested(_) => None,
+            Self::Native(backend) => Some(backend),
+        }
+    }
+
+    pub(crate) fn request_redraw(&self) {
+        if let Self::Nested(backend) = self {
+            backend.request_redraw();
+        }
+    }
+
+    pub(crate) fn set_output_power(
+        &mut self,
+        output_name: &str,
+        powered: bool,
+    ) -> Result<bool, BackendOutputPowerError> {
+        match self {
+            Self::Nested(backend) => backend
+                .set_output_power(output_name, powered)
+                .ok_or_else(|| BackendOutputPowerError::UnknownOutput(output_name.to_owned())),
+            Self::Native(backend) => backend
+                .set_output_power(output_name, powered)
+                .map_err(BackendOutputPowerError::Native),
+        }
+    }
+
+    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        match self {
+            Self::Nested(backend) => backend.set_clear_color(clear_color),
+            Self::Native(backend) => backend.set_clear_color(clear_color),
+        }
+    }
+
+    pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
+        match self {
+            Self::Nested(backend) => backend.dmabuf_feedback(),
+            Self::Native(backend) => backend.dmabuf_feedback(),
+        }
+    }
+
+    pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        match self {
+            Self::Nested(backend) => backend.import_dmabuf(dmabuf),
+            Self::Native(backend) => backend.import_dmabuf(dmabuf),
+        }
+    }
+
+    pub(crate) fn resolve_output_placements(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
+        let inputs = match self {
+            Self::Nested(backend) => backend.placement_inputs(),
+            Self::Native(backend) => backend.placement_inputs(),
+        };
+        resolve_output_placements(inputs, rules)
+    }
+
+    pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
+        match self {
+            Self::Nested(backend) => backend.apply_output_placements(placements),
+            Self::Native(backend) => backend.apply_output_placements(placements),
+        }
+    }
+
+    pub(crate) fn apply_monitor_rules(
+        &mut self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<bool, BackendOutputConfigError> {
+        match self {
+            Self::Nested(backend) => {
+                let mode = backend
+                    .output()
+                    .current_mode()
+                    .unwrap_or(smithay::output::Mode {
+                        size: backend.physical_size(),
+                        refresh: 60_000,
+                    });
+                let connected = [output_config::ConnectedOutput {
+                    name: backend.output().name(),
+                    modes: vec![output_config::AdvertisedMode {
+                        size: (mode.size.w, mode.size.h),
+                        refresh_millihertz: mode.refresh,
+                        preferred: true,
+                    }],
+                }];
+                let desired = output_config::resolve_desired_outputs(&connected, rules)
+                    .map_err(BackendOutputConfigError::Policy)?;
+                let inputs = desired
+                    .iter()
+                    .filter(|output| output.enabled)
+                    .map(|output| {
+                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
+                    })
+                    .collect();
+                let placements = resolve_output_placements(inputs, rules)
+                    .map_err(BackendOutputConfigError::Placement)?;
+                let state_changed = desired
+                    .first()
+                    .is_some_and(|desired| backend.apply_output_state(desired));
+                Ok(backend.apply_output_placements(&placements) || state_changed)
+            }
+            Self::Native(backend) => backend
+                .apply_monitor_rules(rules)
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn validate_monitor_rules(
+        &self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<(), BackendOutputConfigError> {
+        match self {
+            Self::Nested(backend) => {
+                let mode = backend
+                    .output()
+                    .current_mode()
+                    .unwrap_or(smithay::output::Mode {
+                        size: backend.physical_size(),
+                        refresh: 60_000,
+                    });
+                let connected = [output_config::ConnectedOutput {
+                    name: backend.output().name(),
+                    modes: vec![output_config::AdvertisedMode {
+                        size: (mode.size.w, mode.size.h),
+                        refresh_millihertz: mode.refresh,
+                        preferred: true,
+                    }],
+                }];
+                let desired = output_config::resolve_desired_outputs(&connected, rules)
+                    .map_err(BackendOutputConfigError::Policy)?;
+                let inputs = desired
+                    .iter()
+                    .filter(|output| output.enabled)
+                    .map(|output| {
+                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
+                    })
+                    .collect();
+                resolve_output_placements(inputs, rules)
+                    .map(|_| ())
+                    .map_err(BackendOutputConfigError::Placement)
+            }
+            Self::Native(backend) => backend
+                .validate_monitor_rules(rules)
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
+        match self {
+            Self::Nested(backend) => {
+                vec![(backend.output().clone(), backend.logical_size())]
+            }
+            Self::Native(backend) => backend.outputs(),
+        }
+    }
+
+    pub(crate) fn output_power_states(&self) -> Vec<(String, bool)> {
+        match self {
+            Self::Nested(backend) => vec![(backend.output().name(), backend.is_powered())],
+            Self::Native(backend) => backend.output_power_states(),
+        }
+    }
+
+    pub(crate) fn capture_dma_configs(&mut self) -> Vec<(String, CaptureDmaConfig)> {
+        match self {
+            Self::Nested(backend) => backend
+                .capture_dma_config()
+                .map(|config| vec![(backend.output().name(), config)])
+                .unwrap_or_default(),
+            Self::Native(backend) => backend.capture_dma_configs(),
+        }
+    }
+
+    pub(crate) fn capture(
+        &mut self,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
+        match self {
+            Self::Nested(backend) if backend.output().name() == target.output_name => backend
+                .capture(scene, cursor, target, buffer, damage_tracker)
+                .map(Some),
+            Self::Nested(_) => Ok(None),
+            Self::Native(backend) => backend.capture(scene, cursor, target, buffer, damage_tracker),
+        }
+    }
+}

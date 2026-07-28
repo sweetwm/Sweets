@@ -1,0 +1,164 @@
+use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+
+use super::State;
+
+impl State {
+    pub(crate) fn close_focused_window(&self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.shell.close_focused();
+    }
+
+    pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.cycle_focus(direction);
+        self.apply_keyboard_focus(change);
+    }
+
+    pub(crate) fn focus_direction(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.focus_direction(direction);
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+    }
+
+    pub(crate) fn focus_output(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.focus_output(direction);
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_focused(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
+        if self.shell.move_focused(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) {
+        if self.is_session_locked() {
+            return;
+        }
+        if self.shell.resize_master(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn toggle_focused_floating(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        if self.shell.toggle_focused_floating() {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn toggle_focused_fullscreen(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.toggle_focused_fullscreen();
+        if !changed {
+            return;
+        }
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(super) fn set_toplevel_fullscreen(
+        &mut self,
+        surface: &WlSurface,
+        requested_output: Option<&str>,
+        fullscreen: bool,
+        force_configure: bool,
+    ) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab_for_surface(surface);
+        let (changed, focus) = self.shell.set_toplevel_fullscreen(
+            surface,
+            requested_output,
+            fullscreen,
+            force_configure,
+        );
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if !changed {
+            return;
+        }
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.switch_workspace(workspace);
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.move_focused_to_workspace(workspace);
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let change = self.shell.move_focused_to_output(direction);
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+}

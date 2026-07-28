@@ -1,0 +1,107 @@
+use std::process::ExitCode;
+
+mod backend;
+mod capture;
+mod cli;
+mod compositor;
+mod config;
+mod desktop;
+mod input;
+mod layout;
+mod logging;
+mod protocol;
+mod rendering;
+mod session;
+mod shell;
+
+fn main() -> ExitCode {
+    let command = match cli::parse() {
+        Ok(command) => command,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    match command {
+        cli::Command::Help => {
+            println!("{}", cli::help());
+            return ExitCode::SUCCESS;
+        }
+        cli::Command::Version => {
+            println!("sweets {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        cli::Command::CheckConfig(path) => return check_config(path),
+        cli::Command::Run => {}
+    }
+
+    if let Err(error) = logging::init() {
+        eprintln!("failed to initialize logging: {error}");
+        return ExitCode::FAILURE;
+    }
+
+    let config = startup_config();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sweets");
+
+    match compositor::run(&config) {
+        Ok(()) => {
+            tracing::info!("Sweets stopped cleanly");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            tracing::error!(%error, "Sweets stopped with an error");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
+    let result = match path {
+        Some(path) => sweets_config::load_explicit(&path).map(|_| (path, false)),
+        None => sweets_config::load_user().map(|loaded| {
+            let missing = loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults;
+            (loaded.path().to_path_buf(), missing)
+        }),
+    };
+    match result {
+        Ok((path, true)) => {
+            println!(
+                "configuration valid: {} (missing; defaults apply)",
+                path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Ok((path, false)) => {
+            println!("configuration valid: {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn startup_config() -> sweets_config::Config {
+    match sweets_config::load_user() {
+        Ok(loaded) if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults => {
+            tracing::debug!(
+                path = %loaded.path().display(),
+                "configuration is missing; using defaults"
+            );
+            loaded.into_config()
+        }
+        Ok(loaded) => {
+            tracing::info!(
+                path = %loaded.path().display(),
+                "loaded configuration"
+            );
+            loaded.into_config()
+        }
+        Err(error) => {
+            tracing::error!(%error, "configuration rejected; using safe defaults");
+            sweets_config::Config::default()
+        }
+    }
+}

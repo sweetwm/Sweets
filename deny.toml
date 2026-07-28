@@ -1,0 +1,60 @@
+[graph]
+targets = [
+    { triple = "x86_64-unknown-linux-gnu" },
+    { triple = "aarch64-unknown-linux-gnu" },
+]
+
+[advisories]
+version = 2
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+ignore = [
+    # Smithay 0.7 still uses cgmath for geometry. The advisory marks it
+    # unmaintained, not vulnerable, and offers no safe upgrade. Re-evaluate when
+    # the pinned Smithay revision replaces cgmath.
+    "RUSTSEC-2026-0196",
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "GPL-3.0-or-later",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+exceptions = []
+
+[bans]
+multiple-versions = "warn"
+# Cargo-deny classifies every Git dependency as a wildcard even with an exact
+# `rev`. Smithay is pinned by commit and restricted under `[sources]`.
+wildcards = "allow"
+highlight = "all"
+deny = []
+# These older transitive versions are selected by Smithay's nested winit stack
+# or its current DRM stack. Keep the newer direct/runtime versions visible and
+# remove skips as upstream dependency ranges converge.
+skip = [
+    { name = "calloop", version = "=0.13.0" },
+    { name = "getrandom", version = "=0.3.4" },
+    { name = "linux-raw-sys", version = "=0.4.15" },
+    { name = "linux-raw-sys", version = "=0.9.4" },
+    { name = "rustix", version = "=0.38.44" },
+    { name = "syn", version = "=2.0.119" },
+    { name = "thiserror", version = "=1.0.69" },
+    { name = "thiserror-impl", version = "=1.0.69" },
+]
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/Smithay/smithay.git"]

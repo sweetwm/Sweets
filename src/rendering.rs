@@ -1,0 +1,285 @@
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Color32F,
+            element::{
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+                render_elements,
+                solid::{SolidColorBuffer, SolidColorRenderElement},
+                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                utils::CropRenderElement,
+            },
+            gles::GlesRenderer,
+        },
+    },
+    input::pointer::{CursorImageStatus, CursorImageSurfaceData},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
+    wayland::compositor::with_states,
+};
+
+use crate::shell::SceneElement;
+
+mod capture;
+mod feedback;
+
+pub(crate) use capture::{CaptureRenderContext, CaptureRenderError, render_capture};
+pub(crate) use feedback::take_presentation_feedback;
+
+const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
+const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
+const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
+
+render_elements! {
+    pub(crate) SceneRenderElement<=GlesRenderer>;
+    Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Solid=SolidColorRenderElement,
+}
+
+#[derive(Clone)]
+pub(crate) struct CursorSnapshot {
+    pub(crate) location: Point<f64, Logical>,
+    pub(crate) image: CursorImageStatus,
+}
+
+pub(crate) struct CursorRenderer {
+    fallback: MemoryRenderBuffer,
+    outline: SolidColorBuffer,
+    fill: SolidColorBuffer,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RenderTarget {
+    Display,
+    Capture { include_cursor: bool },
+}
+
+pub(crate) struct SceneOutput<'a> {
+    pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) name: &'a str,
+    pub(crate) scale: f64,
+    pub(crate) target: RenderTarget,
+}
+
+impl RenderTarget {
+    fn includes_cursor(self) -> bool {
+        matches!(
+            self,
+            Self::Display
+                | Self::Capture {
+                    include_cursor: true
+                }
+        )
+    }
+}
+
+impl CursorRenderer {
+    pub(crate) fn new() -> Self {
+        Self {
+            fallback: fallback_cursor_buffer(),
+            outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
+            fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
+        }
+    }
+
+    pub(crate) fn scene_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        output: SceneOutput<'_>,
+    ) -> Vec<SceneRenderElement> {
+        let mut elements = if output.target.includes_cursor() {
+            self.cursor_elements(renderer, cursor, output.geometry, output.scale)
+        } else {
+            Vec::new()
+        };
+        elements.extend(scene.iter().flat_map(|element| {
+            if element.output_name() != output.name {
+                return Vec::new().into_iter();
+            }
+            if let SceneElement::Border(border) = element {
+                return vec![
+                    SolidColorRenderElement::from_buffer(
+                        &border.buffer,
+                        (border.location - output.geometry.loc)
+                            .to_physical_precise_round(output.scale),
+                        output.scale,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                    .into(),
+                ]
+                .into_iter();
+            }
+            if let SceneElement::Solid(solid) = element {
+                return vec![
+                    SolidColorRenderElement::from_buffer(
+                        &solid.buffer,
+                        (solid.location - output.geometry.loc)
+                            .to_physical_precise_round(output.scale),
+                        output.scale,
+                        1.0,
+                        Kind::Unspecified,
+                    )
+                    .into(),
+                ]
+                .into_iter();
+            }
+            let SceneElement::Surface(surface) = element else {
+                unreachable!();
+            };
+            let location = surface.location - output.geometry.loc;
+            let clip = surface
+                .clip
+                .unwrap_or(output.geometry)
+                .intersection(output.geometry);
+            let Some(clip) = clip else {
+                return Vec::new().into_iter();
+            };
+            let local_clip = Rectangle::new(clip.loc - output.geometry.loc, clip.size)
+                .to_physical_precise_round(output.scale);
+            render_elements_from_surface_tree::<
+                GlesRenderer,
+                WaylandSurfaceRenderElement<GlesRenderer>,
+            >(
+                renderer,
+                &surface.surface,
+                location.to_physical_precise_round(output.scale),
+                output.scale,
+                1.0,
+                Kind::Unspecified,
+            )
+            .into_iter()
+            .filter_map(move |element| {
+                CropRenderElement::from_element(element, output.scale, local_clip)
+            })
+            .map(SceneRenderElement::from)
+            .collect::<Vec<_>>()
+            .into_iter()
+        }));
+        elements
+    }
+
+    fn cursor_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        cursor: &CursorSnapshot,
+        output_geometry: Rectangle<i32, Logical>,
+        output_scale: f64,
+    ) -> Vec<SceneRenderElement> {
+        if !output_geometry.contains(cursor.location.to_i32_round()) {
+            return Vec::new();
+        }
+
+        let local = cursor.location - output_geometry.loc.to_f64();
+        match &cursor.image {
+            CursorImageStatus::Hidden => Vec::new(),
+            CursorImageStatus::Surface(surface) if surface.alive() => {
+                let hotspot = cursor_surface_hotspot(surface);
+                let location: Point<i32, Logical> = (local - hotspot.to_f64()).to_i32_round();
+                render_elements_from_surface_tree::<
+                    GlesRenderer,
+                    WaylandSurfaceRenderElement<GlesRenderer>,
+                >(
+                    renderer,
+                    surface,
+                    location.to_physical_precise_round(output_scale),
+                    output_scale,
+                    1.0,
+                    Kind::Cursor,
+                )
+                .into_iter()
+                .map(SceneRenderElement::from)
+                .collect()
+            }
+            CursorImageStatus::Surface(_) | CursorImageStatus::Named(_) => {
+                self.fallback_elements(renderer, local.to_i32_round(), output_scale)
+            }
+        }
+    }
+
+    fn fallback_elements(
+        &self,
+        renderer: &mut GlesRenderer,
+        location: Point<i32, Logical>,
+        output_scale: f64,
+    ) -> Vec<SceneRenderElement> {
+        let physical_location: Point<i32, Physical> =
+            location.to_physical_precise_round(output_scale);
+        if let Ok(element) = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            physical_location.to_f64(),
+            &self.fallback,
+            None,
+            None,
+            None,
+            Kind::Cursor,
+        ) {
+            return vec![element.into()];
+        }
+        let fill_location = location + Point::from(CURSOR_FILL_OFFSET);
+        vec![
+            SolidColorRenderElement::from_buffer(
+                &self.fill,
+                fill_location.to_physical_precise_round(output_scale),
+                output_scale,
+                1.0,
+                Kind::Cursor,
+            )
+            .into(),
+            SolidColorRenderElement::from_buffer(
+                &self.outline,
+                location.to_physical_precise_round(output_scale),
+                output_scale,
+                1.0,
+                Kind::Cursor,
+            )
+            .into(),
+        ]
+    }
+}
+
+fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<CursorImageSurfaceData>()
+            .and_then(|data| data.lock().ok().map(|attributes| attributes.hotspot))
+            .unwrap_or_default()
+    })
+}
+
+pub(crate) fn output_geometry(
+    location: Point<i32, Logical>,
+    size: Size<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    Rectangle::new(location, size)
+}
+
+fn fallback_cursor_buffer() -> MemoryRenderBuffer {
+    let mut pixels = vec![0_u8; (CURSOR_OUTLINE_SIZE.0 * CURSOR_OUTLINE_SIZE.1 * 4) as usize];
+    for y in 0..CURSOR_OUTLINE_SIZE.1 {
+        for x in 0..CURSOR_OUTLINE_SIZE.0 {
+            let offset = ((y * CURSOR_OUTLINE_SIZE.0 + x) * 4) as usize;
+            let fill = x >= CURSOR_FILL_OFFSET.0
+                && x < CURSOR_FILL_OFFSET.0 + CURSOR_FILL_SIZE.0
+                && y >= CURSOR_FILL_OFFSET.1
+                && y < CURSOR_FILL_OFFSET.1 + CURSOR_FILL_SIZE.1;
+            let color = if fill { 255 } else { 0 };
+            pixels[offset..offset + 4].copy_from_slice(&[color, color, color, 255]);
+        }
+    }
+    MemoryRenderBuffer::from_slice(
+        &pixels,
+        Fourcc::Argb8888,
+        CURSOR_OUTLINE_SIZE,
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size(CURSOR_OUTLINE_SIZE.into())]),
+    )
+}

@@ -1,6 +1,20 @@
 version: 2
+
 updates:
-  # Keep GitHub Actions (checkout, upload-artifact, flawfinder, ...) up to date
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      rust-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    commit-message:
+      prefix: deps
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,0 +1,161 @@
+mod buffer;
+mod target;
+
+use std::{collections::HashMap, error::Error, fmt};
+
+use smithay::backend::{
+    allocator::{Fourcc, format::FormatSet},
+    drm::DrmNode,
+    renderer::{damage::OutputDamageTracker, sync::SyncPoint},
+};
+
+pub(crate) use buffer::CaptureBuffer;
+pub(crate) use target::CaptureTarget;
+
+pub(crate) const CAPTURE_BYTES_PER_PIXEL: u32 = 4;
+pub(crate) const MAX_CAPTURE_AREA: u64 = 33_554_432;
+pub(crate) const MAX_PENDING_CAPTURE_BYTES: u64 = 268_435_456;
+pub(crate) const MAX_PENDING_CAPTURES: usize = 8;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CaptureMode {
+    Immediate,
+    Damage(u64),
+}
+
+#[derive(Debug)]
+pub(crate) enum CaptureOutcome {
+    Captured { sync: Option<SyncPoint> },
+    NoDamage,
+}
+
+#[derive(Default)]
+pub(crate) struct CaptureEngine {
+    trackers: HashMap<(u64, CaptureTarget), OutputDamageTracker>,
+    generation: u64,
+    in_flight: usize,
+}
+
+impl CaptureEngine {
+    pub(crate) fn tracker(
+        &mut self,
+        stream: u64,
+        target: &CaptureTarget,
+    ) -> &mut OutputDamageTracker {
+        self.trackers
+            .entry((stream, target.clone()))
+            .or_insert_with(|| {
+                OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform)
+            })
+    }
+
+    pub(crate) fn retain_outputs(&mut self, names: &[String]) {
+        self.trackers
+            .retain(|(_, target), _| names.contains(&target.output_name));
+    }
+
+    pub(crate) fn invalidate(&mut self) {
+        self.trackers.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub(crate) fn in_flight(&self) -> usize {
+        self.in_flight
+    }
+
+    pub(crate) fn begin_sync(&mut self) {
+        self.in_flight += 1;
+    }
+
+    pub(crate) fn finish_sync(&mut self) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CaptureDmaConfig {
+    pub(crate) node: DrmNode,
+    pub(crate) formats: FormatSet,
+}
+
+impl CaptureDmaConfig {
+    pub(crate) fn xrgb_formats(&self) -> Vec<(Fourcc, Vec<smithay::backend::allocator::Modifier>)> {
+        let modifiers = self
+            .formats
+            .iter()
+            .filter(|format| format.code == Fourcc::Xrgb8888)
+            .map(|format| format.modifier)
+            .collect::<Vec<_>>();
+        (!modifiers.is_empty())
+            .then_some((Fourcc::Xrgb8888, modifiers))
+            .into_iter()
+            .collect()
+    }
+
+    fn accepts(&self, format: smithay::backend::allocator::Format) -> bool {
+        format.code == Fourcc::Xrgb8888 && self.formats.contains(&format)
+    }
+}
+
+pub(crate) fn capture_queue_fits(
+    pending_count: usize,
+    pending_bytes: u64,
+    request_bytes: u64,
+) -> bool {
+    pending_count < MAX_PENDING_CAPTURES
+        && pending_bytes
+            .checked_add(request_bytes)
+            .is_some_and(|total| total <= MAX_PENDING_CAPTURE_BYTES)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CaptureError {
+    MissingMode,
+    InvalidScale,
+    InvalidRegion,
+    BufferTooLarge,
+    UnsupportedBuffer,
+    InvalidBuffer,
+}
+
+impl fmt::Display for CaptureError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let message = match self {
+            Self::MissingMode => "capture output has no active mode",
+            Self::InvalidScale => "capture output has an invalid scale",
+            Self::InvalidRegion => "capture region is empty or outside the output",
+            Self::BufferTooLarge => "capture exceeds the bounded pixel or byte limit",
+            Self::UnsupportedBuffer => "capture buffer type is unsupported",
+            Self::InvalidBuffer => "capture buffer does not match the advertised constraints",
+        };
+        formatter.write_str(message)
+    }
+}
+
+impl Error for CaptureError {}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PENDING_CAPTURE_BYTES, MAX_PENDING_CAPTURES, capture_queue_fits};
+
+    #[test]
+    fn capture_queue_bounds_count_bytes_and_overflow() {
+        assert!(capture_queue_fits(0, 0, 4));
+        assert!(!capture_queue_fits(MAX_PENDING_CAPTURES, 0, 4));
+        assert!(capture_queue_fits(
+            MAX_PENDING_CAPTURES - 1,
+            MAX_PENDING_CAPTURE_BYTES - 4,
+            4,
+        ));
+        assert!(!capture_queue_fits(
+            MAX_PENDING_CAPTURES - 1,
+            MAX_PENDING_CAPTURE_BYTES - 3,
+            4,
+        ));
+        assert!(!capture_queue_fits(0, u64::MAX, 1));
+    }
+}

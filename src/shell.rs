@@ -1,0 +1,416 @@
+use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
+use tracing::info;
+
+use crate::{
+    desktop::{
+        CycleDirection, DesktopState, Direction, OutputDescriptor, ResizeDirection, WorkspaceId,
+    },
+    layout::LayoutRect,
+};
+
+mod config;
+mod configure;
+mod fullscreen;
+mod grab;
+mod hit_test;
+mod layer;
+mod lifecycle;
+mod popup;
+mod view;
+mod visual;
+
+pub(crate) use grab::WindowGrabStart;
+pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
+pub(crate) use layer::LayerScene;
+use popup::Popup;
+pub(crate) use popup::PopupConstraint;
+use view::View;
+
+#[derive(Clone, Debug)]
+pub(crate) struct ToplevelSnapshot {
+    pub(crate) surface: WlSurface,
+    pub(crate) title: Option<String>,
+    pub(crate) app_id: Option<String>,
+    pub(crate) active: bool,
+    pub(crate) fullscreen: bool,
+    pub(crate) output_name: Option<String>,
+}
+
+pub(crate) struct ShellState {
+    desktop: DesktopState,
+    views: Vec<View>,
+    popups: Vec<Popup>,
+    delivered_focus: Option<WlSurface>,
+    floating_resize: Option<FloatingResize>,
+    border: sweets_config::BorderConfig,
+}
+
+struct FloatingResize {
+    view_id: crate::desktop::ViewId,
+    configure_in_flight: bool,
+}
+
+impl Default for ShellState {
+    fn default() -> Self {
+        Self::new(
+            crate::layout::MasterRatio::default(),
+            crate::layout::LayoutGaps::default(),
+            sweets_config::BorderConfig::default(),
+            &[],
+        )
+    }
+}
+
+impl ShellState {
+    pub(crate) fn new(
+        master_ratio: crate::layout::MasterRatio,
+        gaps: crate::layout::LayoutGaps,
+        border: sweets_config::BorderConfig,
+        workspace_rules: &[sweets_config::WorkspaceRule],
+    ) -> Self {
+        let mut desktop = DesktopState::new(
+            master_ratio,
+            gaps,
+            crate::layout::LayoutBorder::from_config(&border),
+        );
+        desktop.set_workspace_rules(workspace_rules);
+        Self {
+            desktop,
+            views: Vec::new(),
+            popups: Vec::new(),
+            delivered_focus: None,
+            floating_resize: None,
+            border,
+        }
+    }
+
+    pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
+        self.desktop.sync_outputs(outputs);
+    }
+
+    pub(crate) fn finish_output_sync(&mut self, work_areas: &[(String, LayoutRect)]) {
+        self.desktop.set_output_work_areas(work_areas);
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+    }
+
+    pub(crate) fn update_work_areas(&mut self, work_areas: &[(String, LayoutRect)]) -> bool {
+        if !self.desktop.set_output_work_areas(work_areas) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {
+        self.desktop.set_workspace_rules(rules);
+    }
+
+    pub(crate) fn replace_workspace_rules(
+        &mut self,
+        rules: &[sweets_config::WorkspaceRule],
+    ) -> bool {
+        if !self.desktop.replace_workspace_rules(rules) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
+        let id = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(View::id)?;
+        if !self.desktop.focus(id) {
+            return self.deliver_keyboard_focus();
+        }
+
+        self.sync_toplevel_configures();
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn activate_toplevel(
+        &mut self,
+        surface: &WlSurface,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(View::id)
+        else {
+            return (false, None);
+        };
+        let Some(workspace) = self.desktop.workspace_for_view(id) else {
+            return (false, None);
+        };
+        let switched = self.desktop.switch_workspace(workspace);
+        let focused = self.desktop.focus(id);
+        if switched || focused {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        }
+        (true, self.deliver_keyboard_focus())
+    }
+
+    pub(crate) fn mark_toplevel_urgent(&mut self, surface: &WlSurface) -> (bool, bool) {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(View::id)
+        else {
+            return (false, false);
+        };
+        (true, self.desktop.set_urgent(id))
+    }
+
+    pub(crate) fn close_focused(&self) -> bool {
+        let Some(focused) = self.desktop.focused() else {
+            return false;
+        };
+        let Some(view) = self.views.iter().find(|view| view.id() == focused) else {
+            return false;
+        };
+        view.send_close();
+        true
+    }
+
+    pub(crate) fn close_toplevel(&self, surface: &WlSurface) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface && self.desktop.is_mapped(view.id()))
+        else {
+            return false;
+        };
+        view.send_close();
+        true
+    }
+
+    pub(crate) fn workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
+        self.desktop.workspace_snapshots()
+    }
+
+    pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
+        self.views
+            .iter()
+            .filter(|view| self.desktop.is_mapped(view.id()))
+            .map(|view| {
+                let (title, app_id) = view.metadata();
+                let workspace = self.desktop.workspace_for_view(view.id());
+                ToplevelSnapshot {
+                    surface: view.surface().clone(),
+                    title,
+                    app_id,
+                    active: self.desktop.focused() == Some(view.id())
+                        && self.desktop.is_visible(view.id()),
+                    fullscreen: self.desktop.is_fullscreen(view.id()),
+                    output_name: workspace
+                        .and_then(|workspace| self.desktop.workspace_group_output_name(workspace)),
+                }
+            })
+            .collect()
+    }
+
+    pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
+        if self.desktop.cycle_focus(direction) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_direction(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
+        let geometry = self.committed_tiled_geometry();
+        if self.desktop.focus_direction(direction, &geometry) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_output(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
+        if self.desktop.focus_output(direction) {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_output_at(
+        &mut self,
+        location: (f64, f64),
+    ) -> (Option<KeyboardFocusChange>, bool) {
+        let output_changed = self.desktop.select_output_at(location);
+        if output_changed {
+            self.sync_toplevel_configures();
+        }
+        (self.deliver_keyboard_focus(), output_changed)
+    }
+
+    pub(crate) fn move_focused_to_output(
+        &mut self,
+        direction: Direction,
+    ) -> Option<KeyboardFocusChange> {
+        if self.desktop.move_focused_to_output(direction) {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
+        let geometry = self.committed_tiled_geometry();
+        if !self.desktop.move_focused(direction, &geometry) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+        if !self.desktop.resize_master(direction) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn toggle_focused_floating(&mut self) -> bool {
+        let Some(focused) = self.desktop.focused() else {
+            return false;
+        };
+        let preferred_size = self
+            .views
+            .iter()
+            .find(|view| view.id() == focused)
+            .and_then(View::committed_size)
+            .unwrap_or((640, 480));
+        let border = i32::from(self.border.width()).saturating_mul(2);
+        let preferred_size = (
+            preferred_size.0.saturating_add(border),
+            preferred_size.1.saturating_add(border),
+        );
+        if !self.desktop.toggle_focused_floating(preferred_size) {
+            return false;
+        }
+        self.sync_toplevel_configures();
+        self.reconfigure_popups_for_output();
+        true
+    }
+
+    pub(crate) fn switch_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+    ) -> Option<KeyboardFocusChange> {
+        if self.desktop.switch_workspace(workspace) {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+            info!(workspace = workspace.number(), "switched workspace");
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn move_focused_to_workspace(
+        &mut self,
+        workspace: WorkspaceId,
+    ) -> Option<KeyboardFocusChange> {
+        if self.desktop.move_focused_to_workspace(workspace) {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+            info!(
+                workspace = workspace.number(),
+                "moved focused XDG toplevel to workspace"
+            );
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .is_some_and(|view| {
+                self.desktop.is_visible(view.id()) && self.desktop.focused() == Some(view.id())
+            })
+    }
+
+    pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .is_some_and(|view| self.desktop.is_visible(view.id()))
+            || self.popup_root_view(surface).is_some_and(|view_id| {
+                self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
+            })
+    }
+
+    pub(crate) fn selected_output_name(&self) -> Option<&str> {
+        self.desktop.selected_output_name()
+    }
+
+    pub(crate) fn keyboard_focus_surface(&self) -> Option<WlSurface> {
+        self.desktop.focused().and_then(|focused| {
+            self.views
+                .iter()
+                .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
+                .map(|view| view.surface().clone())
+        })
+    }
+
+    pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
+        let previous = self.desktop.focused();
+        self.desktop.repair_focus();
+        if previous != self.desktop.focused() {
+            self.sync_toplevel_configures();
+        }
+        self.deliver_keyboard_focus()
+    }
+
+    fn deliver_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
+        let next = self.keyboard_focus_surface();
+        if self.delivered_focus == next {
+            return None;
+        }
+
+        self.delivered_focus.clone_from(&next);
+        match next {
+            Some(surface) => {
+                info!(surface = ?surface.id(), "focused XDG toplevel");
+                Some(KeyboardFocusChange::Changed)
+            }
+            None => {
+                info!("cleared XDG toplevel focus");
+                Some(KeyboardFocusChange::Changed)
+            }
+        }
+    }
+
+    fn committed_tiled_geometry(&self) -> Vec<(crate::desktop::ViewId, LayoutRect)> {
+        self.views
+            .iter()
+            .filter_map(|view| {
+                let outer = self.desktop.target(view.id())?;
+                let content = self.desktop.content_target(view.id())?;
+                let committed = view.committed_outer_rect(outer, content)?;
+                Some((view.id(), committed))
+            })
+            .collect()
+    }
+}
+
+pub(crate) enum SurfaceTransition {
+    None,
+    Mapped(WlSurface),
+    Unmapped(WlSurface),
+    PopupMapped,
+    PopupUnmapped,
+}
+
+pub(crate) enum KeyboardFocusChange {
+    Changed,
+}

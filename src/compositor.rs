@@ -1,0 +1,472 @@
+mod capture;
+mod config;
+mod native;
+mod startup;
+
+use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
+
+use calloop::{
+    EventLoop, RegistrationToken,
+    signals::Signal,
+    timer::{TimeoutAction, Timer},
+};
+use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
+use tracing::{debug, error, info, trace, warn};
+
+use crate::{
+    backend::{Backend, NativeRenderStatus},
+    capture::CaptureEngine,
+    config::{ActiveConfig, ReloadWorker},
+    input,
+    protocol::{IdleTimerUpdate, State},
+    session::{ProcessLauncher, SessionManager},
+};
+
+pub fn run(config: &sweets_config::Config) -> Result<(), RuntimeError> {
+    Runtime::new(config)?.run()
+}
+
+struct Runtime {
+    // Drop backend and protocol state while native session sources are still
+    // alive in calloop, then close the listening socket and event sources.
+    state: RuntimeState,
+    event_loop: EventLoop<'static, RuntimeState>,
+    socket_name: OsString,
+}
+
+impl Runtime {
+    fn run(mut self) -> Result<(), RuntimeError> {
+        info!(
+            socket = %self.socket_name.to_string_lossy(),
+            backend = self.state.backend.name(),
+            "Wayland socket ready"
+        );
+        self.state.session.start(&mut self.state.processes);
+        info!("starting Wayland event loop");
+
+        let event_loop_result = (|| {
+            while !self.state.shutdown_requested && self.state.fatal_error.is_none() {
+                self.event_loop
+                    .dispatch(None, &mut self.state)
+                    .context("dispatching the event loop")?;
+                self.state.process_pending_actions();
+                self.state.process_pending_config_result();
+                let loop_handle = self.event_loop.handle();
+                self.state.dispatch_and_flush(&loop_handle)?;
+            }
+            Ok(())
+        })();
+
+        self.state.session.stop(&mut self.state.processes);
+        let _ = self.state.processes.reap_finished();
+        info!("stopping Wayland event loop");
+        event_loop_result?;
+        match self.state.fatal_error.take() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
+struct RuntimeState {
+    // Drop backend devices before protocol state and the Wayland display.
+    backend: Backend,
+    capture: CaptureEngine,
+    compositor: State,
+    display: Display<State>,
+    processes: ProcessLauncher,
+    session: SessionManager,
+    active_config: ActiveConfig,
+    config_reloader: ReloadWorker,
+    pending_config_result: Option<crate::config::ReloadResult>,
+    pending_actions: VecDeque<QueuedAction>,
+    idle_timer: Option<RegistrationToken>,
+    shutdown_requested: bool,
+    fatal_error: Option<RuntimeError>,
+}
+
+impl RuntimeState {
+    fn handle_signal(&mut self, signal: Signal) {
+        if signal == Signal::SIGCHLD {
+            for exit in self.processes.reap_finished() {
+                self.session.handle_exit(exit, &mut self.processes);
+            }
+            return;
+        }
+
+        if !self.shutdown_requested {
+            self.shutdown_requested = true;
+            info!(signal = ?signal, "received shutdown signal");
+        }
+    }
+
+    fn handle_winit_event(&mut self, event: WinitEvent) {
+        let Some(backend) = self.backend.nested_mut() else {
+            error!("received a nested event while the native backend is active");
+            return;
+        };
+
+        match event {
+            WinitEvent::Resized { size, .. } if size.w > 0 && size.h > 0 => {
+                backend.resize(size);
+                self.compositor.resize_output(backend.logical_size());
+                self.compositor.update_capture_dma_configs(
+                    backend
+                        .capture_dma_config()
+                        .map(|config| vec![(backend.output().name(), config)])
+                        .unwrap_or_default(),
+                );
+                self.capture.invalidate();
+                backend.request_redraw();
+                debug!(
+                    physical_size = ?size,
+                    logical_size = ?backend.logical_size(),
+                    "resized nested output"
+                );
+            }
+            WinitEvent::Input(event) => {
+                let transform = backend.configured_transform();
+                if let Some(action) =
+                    input::handle_nested_event(&mut self.compositor, event, transform)
+                {
+                    self.queue_action(action);
+                }
+            }
+            WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
+            WinitEvent::Redraw => {
+                if let Err(error) = self.render_nested_output() {
+                    error!(%error, "nested output rendering failed");
+                    self.fatal_error = Some(error);
+                }
+            }
+            WinitEvent::CloseRequested => {
+                info!("nested window requested shutdown");
+                self.shutdown_requested = true;
+            }
+        }
+    }
+
+    fn process_pending_actions(&mut self) {
+        while let Some(queued) = self.pending_actions.pop_front() {
+            if self.compositor.is_session_locked()
+                && !matches!(queued.action, input::Action::ChangeVt(_))
+            {
+                debug!(
+                    action = queued.action.log_name(),
+                    "suppressed compositor action while the session is locked"
+                );
+                continue;
+            }
+            match queued.action {
+                input::Action::ChangeVt(vt) => {
+                    let Some(backend) = self.backend.native_mut() else {
+                        debug!(
+                            vt = vt.number(),
+                            "ignoring VT switch outside the native backend"
+                        );
+                        continue;
+                    };
+                    match backend.change_vt(vt.number()) {
+                        Ok(()) => {
+                            self.compositor.input_state().clear_suppressed_keys();
+                            info!(vt = vt.number(), "requested native VT switch");
+                        }
+                        Err(error) => {
+                            warn!(
+                                vt = vt.number(),
+                                %error,
+                                "failed to request native VT switch"
+                            );
+                        }
+                    }
+                }
+                input::Action::Spawn(command) => {
+                    self.processes
+                        .launch(&command, queued.requested_at.elapsed());
+                }
+                input::Action::Close => {
+                    self.compositor.close_focused_window();
+                }
+                input::Action::FocusCycle(direction) => {
+                    self.compositor.cycle_focus(direction);
+                }
+                input::Action::FocusDirection(direction) => {
+                    self.compositor.focus_direction(direction);
+                }
+                input::Action::FocusOutput(direction) => {
+                    self.compositor.focus_output(direction);
+                }
+                input::Action::MoveDirection(direction) => {
+                    self.compositor.move_focused(direction);
+                }
+                input::Action::MoveToOutput(direction) => {
+                    self.compositor.move_focused_to_output(direction);
+                }
+                input::Action::MoveToWorkspace(workspace) => {
+                    self.compositor.move_focused_to_workspace(workspace);
+                }
+                input::Action::Quit => {
+                    info!("quit shortcut requested compositor shutdown");
+                    self.shutdown_requested = true;
+                    self.pending_actions.clear();
+                    break;
+                }
+                input::Action::ReloadConfig => {
+                    self.request_config_reload();
+                }
+                input::Action::ResizeMaster(direction) => {
+                    self.compositor.resize_master(direction);
+                }
+                input::Action::SwitchWorkspace(workspace) => {
+                    self.compositor.switch_workspace(workspace);
+                }
+                input::Action::ToggleFloating => {
+                    self.compositor.toggle_focused_floating();
+                }
+                input::Action::ToggleFullscreen => {
+                    self.compositor.toggle_focused_fullscreen();
+                }
+            }
+        }
+    }
+
+    fn queue_action(&mut self, action: input::Action) {
+        self.pending_actions.push_back(QueuedAction {
+            action,
+            requested_at: Instant::now(),
+        });
+    }
+
+    fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
+        let surfaces = self.compositor.scene_elements();
+        let cursor = self.compositor.cursor_snapshot();
+        let secure_scene = self.compositor.is_session_locked();
+        let backend = self
+            .backend
+            .nested_mut()
+            .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
+        let secure_presented = backend
+            .render(&surfaces, &cursor, secure_scene)
+            .context("rendering the nested output")?;
+        let output = backend.output().clone();
+        if secure_presented {
+            self.compositor.session_lock_output_presented(&output);
+        }
+        self.compositor
+            .send_frame_callbacks(&output, backend.elapsed());
+        Ok(())
+    }
+
+    fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
+        let surfaces = self.compositor.scene_elements();
+        let cursor = self.compositor.cursor_snapshot();
+        let secure_scene = self.compositor.is_session_locked();
+        let fullscreen_outputs = self.compositor.primary_scanout_candidate_outputs();
+        let capture_blocked_outputs = self.compositor.capture_scanout_blocked_outputs();
+        let backend = self
+            .backend
+            .native_mut()
+            .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
+        let status = backend
+            .render(
+                &surfaces,
+                &cursor,
+                secure_scene,
+                &fullscreen_outputs,
+                &capture_blocked_outputs,
+            )
+            .context("rendering native outputs")?;
+        if status.session_deactivated {
+            self.suspend_native_session_policy();
+            return Ok(status);
+        }
+        for frame in &status.frame_states {
+            self.compositor.apply_output_render_state(
+                &frame.output,
+                &frame.states,
+                &frame.dmabuf_feedback.render,
+                &frame.dmabuf_feedback.scanout,
+            );
+        }
+        for output in &status.callback_outputs {
+            self.compositor
+                .send_frame_callbacks(output, backend.elapsed());
+        }
+        Ok(status)
+    }
+
+    fn suspend_native_session_policy(&mut self) {
+        self.compositor.suspend_capture();
+        self.capture.invalidate();
+        self.compositor.cancel_window_grab();
+    }
+
+    fn dispatch_and_flush(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
+        self.display
+            .dispatch_clients(&mut self.compositor)
+            .context("dispatching Wayland clients")?;
+        self.compositor.refresh_idle_inhibition();
+        self.process_output_power_requests();
+        self.update_idle_timer(loop_handle)?;
+        if let Some((generation, delay)) = self.compositor.take_session_lock_deadline() {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                    state.compositor.handle_session_lock_timeout(generation);
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering session-lock surface deadline")?;
+        }
+        for (source, context) in self.compositor.take_pending_security_contexts() {
+            loop_handle
+                .insert_source(source, move |stream, _, state| {
+                    trace!(?context, "accepted restricted security-context client");
+                    let data = state.compositor.new_restricted_connection_data();
+                    if let Err(error) = state.display.handle().insert_client(stream, Arc::new(data))
+                    {
+                        error!(%error, "failed to register restricted Wayland client");
+                    }
+                })
+                .map_err(calloop::Error::from)
+                .context("registering a security-context listener")?;
+        }
+        for pending in self.compositor.take_pending_dmabuf_imports() {
+            if self.backend.import_dmabuf(&pending.dmabuf) {
+                let _ = pending.notifier.successful::<State>();
+            } else {
+                pending.notifier.failed();
+            }
+        }
+        self.compositor.prune_disconnected_surfaces();
+        self.compositor.cleanup_popups();
+        if self.compositor.take_redraw_requested() {
+            if matches!(self.backend, Backend::Native(_)) {
+                let _ = self.render_native_outputs()?;
+            } else {
+                self.backend.request_redraw();
+            }
+        }
+        self.process_pending_captures(loop_handle)?;
+        self.display
+            .flush_clients()
+            .context("flushing Wayland clients")
+    }
+
+    fn process_output_power_requests(&mut self) {
+        for request in self.compositor.take_output_power_requests() {
+            match self
+                .backend
+                .set_output_power(&request.output_name, request.powered)
+            {
+                Ok(changed) => {
+                    self.compositor
+                        .output_power_applied(&request.output_name, request.powered);
+                    if changed {
+                        info!(
+                            output = request.output_name,
+                            powered = request.powered,
+                            "applied temporary output power state"
+                        );
+                    }
+                }
+                Err(error) => {
+                    warn!(
+                        output = request.output_name,
+                        powered = request.powered,
+                        %error,
+                        "failed to apply output power request"
+                    );
+                    self.compositor.output_power_failed(&request.output_name);
+                }
+            }
+        }
+    }
+
+    fn update_idle_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
+        match self.compositor.take_idle_timer_update() {
+            IdleTimerUpdate::Unchanged => return Ok(()),
+            IdleTimerUpdate::Cancel => {
+                if let Some(token) = self.idle_timer.take() {
+                    loop_handle.remove(token);
+                }
+                return Ok(());
+            }
+            IdleTimerUpdate::Schedule { revision, delay } => {
+                if let Some(token) = self.idle_timer.take() {
+                    loop_handle.remove(token);
+                }
+                let token = loop_handle
+                    .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                        state.idle_timer = None;
+                        state.compositor.handle_idle_timeout(revision);
+                        TimeoutAction::Drop
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering idle notification deadline")?;
+                self.idle_timer = Some(token);
+            }
+        }
+        Ok(())
+    }
+}
+
+struct QueuedAction {
+    action: input::Action,
+    requested_at: Instant,
+}
+
+#[derive(Debug)]
+pub struct RuntimeError {
+    operation: &'static str,
+    source: Box<dyn Error>,
+}
+
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.operation, self.source)
+    }
+}
+
+impl Error for RuntimeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
+impl RuntimeError {
+    fn message(message: &'static str) -> Self {
+        Self {
+            operation: message,
+            source: Box::new(std::io::Error::other(message)),
+        }
+    }
+
+    fn with_source(operation: &'static str, source: impl Error + 'static) -> Self {
+        Self {
+            operation,
+            source: Box::new(source),
+        }
+    }
+}
+
+trait ResultContext<T> {
+    fn context(self, operation: &'static str) -> Result<T, RuntimeError>;
+}
+
+impl<T, E> ResultContext<T> for Result<T, E>
+where
+    E: Error + 'static,
+{
+    fn context(self, operation: &'static str) -> Result<T, RuntimeError> {
+        self.map_err(|source| RuntimeError {
+            operation,
+            source: Box::new(source),
+        })
+    }
+}

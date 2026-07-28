@@ -1,0 +1,463 @@
+use crate::layout::{self, LayoutBorder, LayoutGaps, LayoutRect, MasterRatio};
+
+mod border;
+mod floating;
+mod fullscreen;
+mod layout_config;
+mod lifecycle;
+mod navigation;
+mod output;
+mod workspace;
+
+pub(crate) use floating::{GrabKind, ResizeEdge};
+pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
+pub(crate) use output::{
+    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+};
+
+const WORKSPACE_COUNT: u8 = 10;
+const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId(1);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct ViewId(u64);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct WorkspaceId(u8);
+
+impl WorkspaceId {
+    pub(crate) fn from_number(number: u8) -> Option<Self> {
+        (1..=WORKSPACE_COUNT)
+            .contains(&number)
+            .then_some(Self(number))
+    }
+
+    pub(crate) fn number(self) -> u8 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct OutputId(u64);
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct OutputIdentity(String);
+
+impl OutputIdentity {
+    pub(crate) fn new(connector: &str, make: &str, model: &str, serial_number: &str) -> Self {
+        Self(format!(
+            "{connector}\u{1f}{make}\u{1f}{model}\u{1f}{serial_number}"
+        ))
+    }
+}
+
+pub(crate) struct OutputDescriptor {
+    identity: OutputIdentity,
+    name: String,
+    bounds: LayoutRect,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct WorkspaceSnapshot {
+    pub(crate) id: WorkspaceId,
+    pub(crate) output_name: Option<String>,
+    pub(crate) active: bool,
+}
+
+impl OutputDescriptor {
+    pub(crate) fn new(identity: OutputIdentity, name: String, bounds: LayoutRect) -> Self {
+        Self {
+            identity,
+            name,
+            bounds,
+        }
+    }
+
+    #[cfg(test)]
+    fn test(name: &str, bounds: LayoutRect) -> Self {
+        Self::new(
+            OutputIdentity::new(name, "test", "test", name),
+            name.to_owned(),
+            bounds,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ViewLifecycle {
+    Unmapped,
+    Mapped,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ViewMode {
+    Tiled,
+    Floating,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ViewPresentation {
+    Normal,
+    Fullscreen,
+}
+
+struct ViewRecord {
+    id: ViewId,
+    workspace: WorkspaceId,
+    lifecycle: ViewLifecycle,
+    mode: ViewMode,
+    presentation: ViewPresentation,
+    target: Option<LayoutRect>,
+    floating_geometry: Option<LayoutRect>,
+    urgent: bool,
+}
+
+struct WorkspaceRecord {
+    id: WorkspaceId,
+    tiled_order: Vec<ViewId>,
+    floating_stack: Vec<ViewId>,
+    focus_history: Vec<ViewId>,
+    focused: Option<ViewId>,
+    master_ratio: MasterRatio,
+    master_ratio_overridden: bool,
+    home_output: Option<OutputId>,
+    last_bounds: Option<LayoutRect>,
+}
+
+impl WorkspaceRecord {
+    fn new(id: WorkspaceId, master_ratio: MasterRatio) -> Self {
+        Self {
+            id,
+            tiled_order: Vec::new(),
+            floating_stack: Vec::new(),
+            focus_history: Vec::new(),
+            focused: None,
+            master_ratio,
+            master_ratio_overridden: false,
+            home_output: None,
+            last_bounds: None,
+        }
+    }
+}
+
+struct OutputRecord {
+    id: OutputId,
+    identity: OutputIdentity,
+    name: String,
+    bounds: LayoutRect,
+    work_area: LayoutRect,
+    workspace: Option<WorkspaceId>,
+}
+
+struct OutputMemory {
+    id: OutputId,
+    identity: OutputIdentity,
+    workspace: Option<WorkspaceId>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct WorkspacePin {
+    workspace: WorkspaceId,
+    monitor: String,
+}
+
+pub(crate) struct DesktopState {
+    views: Vec<ViewRecord>,
+    workspaces: Vec<WorkspaceRecord>,
+    outputs: Vec<OutputRecord>,
+    output_memory: Vec<OutputMemory>,
+    workspace_pins: Vec<WorkspacePin>,
+    gaps: LayoutGaps,
+    border: LayoutBorder,
+    selected_output: Option<OutputId>,
+    next_view_id: u64,
+    next_output_id: u64,
+}
+
+impl Default for DesktopState {
+    fn default() -> Self {
+        Self::new(
+            MasterRatio::default(),
+            LayoutGaps::default(),
+            LayoutBorder::default(),
+        )
+    }
+}
+
+impl DesktopState {
+    pub(crate) fn new(master_ratio: MasterRatio, gaps: LayoutGaps, border: LayoutBorder) -> Self {
+        Self {
+            views: Vec::new(),
+            workspaces: (1..=WORKSPACE_COUNT)
+                .map(|number| WorkspaceRecord::new(WorkspaceId(number), master_ratio))
+                .collect(),
+            outputs: Vec::new(),
+            output_memory: Vec::new(),
+            workspace_pins: Vec::new(),
+            gaps,
+            border,
+            selected_output: None,
+            next_view_id: 1,
+            next_output_id: 1,
+        }
+    }
+
+    pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {
+        self.workspace_pins = rules
+            .iter()
+            .filter_map(|rule| {
+                WorkspaceId::from_number(rule.number()).map(|workspace| WorkspacePin {
+                    workspace,
+                    monitor: rule.monitor().to_owned(),
+                })
+            })
+            .collect();
+        self.workspace_pins
+            .sort_by_key(|pin| pin.workspace.number());
+    }
+
+    pub(crate) fn focus(&mut self, id: ViewId) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Mapped)
+        else {
+            return false;
+        };
+        let workspace = view.workspace;
+        if self
+            .fullscreen_for_workspace(workspace)
+            .is_some_and(|fullscreen| fullscreen != id)
+        {
+            return false;
+        }
+        let Some(output) = self.output_id_for_workspace(workspace) else {
+            return false;
+        };
+        let previous = self.focused();
+        let previous_output = self.selected_output;
+        self.selected_output = Some(output);
+        self.remember_focus(workspace, id);
+        self.raise_floating(workspace, id);
+        previous != Some(id) || previous_output != Some(output)
+    }
+
+    pub(crate) fn target(&self, id: ViewId) -> Option<LayoutRect> {
+        self.view(id).and_then(|view| view.target)
+    }
+
+    pub(crate) fn initial_target(&self, id: ViewId) -> Option<LayoutRect> {
+        let view = self.view(id)?;
+        if view.presentation == ViewPresentation::Fullscreen {
+            return self.full_bounds_for_workspace(view.workspace);
+        }
+        let bounds = self.bounds_for_workspace(view.workspace)?;
+        if view.mode == ViewMode::Floating {
+            return view
+                .floating_geometry
+                .or_else(|| Some(floating::initial_geometry(bounds)));
+        }
+        let mapped_count = self
+            .workspace(view.workspace)?
+            .tiled_order
+            .iter()
+            .filter(|id| self.is_mapped(**id))
+            .count();
+        layout::master_stack(
+            bounds,
+            mapped_count.saturating_add(1),
+            self.workspace(view.workspace)?.master_ratio,
+            self.gaps,
+        )
+        .into_iter()
+        .next()
+    }
+
+    pub(crate) fn focused(&self) -> Option<ViewId> {
+        self.selected_workspace_id()
+            .and_then(|id| self.workspace(id))
+            .and_then(|workspace| workspace.focused)
+            .filter(|id| self.is_mapped(*id))
+    }
+
+    pub(crate) fn is_mapped(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped)
+    }
+
+    pub(crate) fn is_visible(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| {
+            view.lifecycle == ViewLifecycle::Mapped
+                && self.output_id_for_workspace(view.workspace).is_some()
+                && self
+                    .fullscreen_for_workspace(view.workspace)
+                    .is_none_or(|fullscreen| fullscreen == id)
+        })
+    }
+
+    pub(crate) fn is_floating(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| view.mode == ViewMode::Floating)
+    }
+
+    pub(crate) fn workspace_for_view(&self, id: ViewId) -> Option<WorkspaceId> {
+        self.view(id).map(|view| view.workspace)
+    }
+
+    pub(crate) fn output_name_for_view(&self, id: ViewId) -> Option<&str> {
+        let workspace = self.view(id)?.workspace;
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(workspace))
+            .map(|output| output.name.as_str())
+    }
+
+    pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
+        self.workspaces
+            .iter()
+            .map(|workspace| WorkspaceSnapshot {
+                id: workspace.id,
+                output_name: self.workspace_group_output_name(workspace.id),
+                active: self
+                    .outputs
+                    .iter()
+                    .any(|output| output.workspace == Some(workspace.id)),
+            })
+            .collect()
+    }
+
+    pub(crate) fn workspace_group_output_name(&self, id: WorkspaceId) -> Option<String> {
+        let workspace = self.workspace(id)?;
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(id))
+            .or_else(|| {
+                workspace
+                    .home_output
+                    .and_then(|home| self.outputs.iter().find(|output| output.id == home))
+            })
+            .or_else(|| {
+                self.selected_output
+                    .and_then(|selected| self.outputs.iter().find(|output| output.id == selected))
+            })
+            .map(|output| output.name.clone())
+    }
+
+    pub(crate) fn selected_output_name(&self) -> Option<&str> {
+        let selected = self.selected_output?;
+        self.outputs
+            .iter()
+            .find(|output| output.id == selected)
+            .map(|output| output.name.as_str())
+    }
+
+    pub(crate) fn bounds_for_view(&self, id: ViewId) -> Option<LayoutRect> {
+        let view = self.view(id)?;
+        if view.presentation == ViewPresentation::Fullscreen {
+            self.full_bounds_for_workspace(view.workspace)
+        } else {
+            self.bounds_for_workspace(view.workspace)
+        }
+    }
+
+    pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
+        let mut ordered = Vec::new();
+        for output in &self.outputs {
+            let Some(workspace) = output.workspace.and_then(|id| self.workspace(id)) else {
+                continue;
+            };
+            if let Some(fullscreen) = self.fullscreen_for_workspace(workspace.id) {
+                ordered.push(fullscreen);
+                continue;
+            }
+            ordered.extend(
+                workspace
+                    .floating_stack
+                    .iter()
+                    .rev()
+                    .copied()
+                    .filter(|id| self.is_mapped(*id)),
+            );
+            ordered.extend(
+                workspace
+                    .focus_history
+                    .iter()
+                    .rev()
+                    .copied()
+                    .filter(|id| self.is_mapped(*id) && !self.is_floating(*id)),
+            );
+        }
+        ordered.into_iter()
+    }
+
+    fn active_workspace_id(&self) -> WorkspaceId {
+        self.selected_workspace_id().unwrap_or(DEFAULT_WORKSPACE)
+    }
+
+    fn selected_workspace_id(&self) -> Option<WorkspaceId> {
+        let selected = self.selected_output?;
+        self.outputs
+            .iter()
+            .find(|output| output.id == selected)
+            .and_then(|output| output.workspace)
+    }
+
+    fn view(&self, id: ViewId) -> Option<&ViewRecord> {
+        self.views.iter().find(|view| view.id == id)
+    }
+
+    fn workspace(&self, id: WorkspaceId) -> Option<&WorkspaceRecord> {
+        self.workspaces.iter().find(|workspace| workspace.id == id)
+    }
+
+    fn workspace_mut(&mut self, id: WorkspaceId) -> Option<&mut WorkspaceRecord> {
+        self.workspaces
+            .iter_mut()
+            .find(|workspace| workspace.id == id)
+    }
+
+    fn bounds_for_workspace(&self, id: WorkspaceId) -> Option<LayoutRect> {
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(id))
+            .map(|output| output.work_area)
+            .or_else(|| {
+                self.workspace(id)
+                    .and_then(|workspace| workspace.last_bounds)
+            })
+    }
+
+    fn full_bounds_for_workspace(&self, id: WorkspaceId) -> Option<LayoutRect> {
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(id))
+            .map(|output| output.bounds)
+    }
+
+    fn output_id_for_workspace(&self, id: WorkspaceId) -> Option<OutputId> {
+        self.outputs
+            .iter()
+            .find(|output| output.workspace == Some(id))
+            .map(|output| output.id)
+    }
+
+    fn remember_focus(&mut self, workspace: WorkspaceId, id: ViewId) {
+        if let Some(workspace) = self.workspace_mut(workspace) {
+            workspace.focus_history.retain(|focused| *focused != id);
+            workspace.focus_history.push(id);
+            workspace.focused = Some(id);
+        }
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+            view.urgent = false;
+        }
+    }
+
+    fn raise_floating(&mut self, workspace: WorkspaceId, id: ViewId) {
+        if !self.is_floating(id) {
+            return;
+        }
+        if let Some(workspace) = self.workspace_mut(workspace) {
+            workspace.floating_stack.retain(|stacked| *stacked != id);
+            workspace.floating_stack.push(id);
+        }
+    }
+}

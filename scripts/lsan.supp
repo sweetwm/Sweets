@@ -1,4 +1,0 @@
-# LeakSanitizer suppressions for driver-side allocations LSan cannot see freed
-
-leak:libEGL_mesa.so
-leak:libgallium

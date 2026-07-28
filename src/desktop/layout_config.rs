@@ -1,0 +1,160 @@
+use super::DesktopState;
+use crate::layout::{LayoutBorder, LayoutGaps, MasterRatio};
+
+impl DesktopState {
+    pub(crate) fn update_layout_config(
+        &mut self,
+        master_ratio: Option<MasterRatio>,
+        gaps: Option<LayoutGaps>,
+        border: Option<LayoutBorder>,
+    ) -> bool {
+        let mut changed = false;
+        let mut retile = Vec::new();
+        if let Some(master_ratio) = master_ratio {
+            for workspace in self.workspaces.iter_mut().filter(|workspace| {
+                !workspace.master_ratio_overridden && workspace.master_ratio != master_ratio
+            }) {
+                workspace.master_ratio = master_ratio;
+                retile.push(workspace.id);
+                changed = true;
+            }
+        }
+
+        if let Some(gaps) = gaps
+            && self.gaps != gaps
+        {
+            self.gaps = gaps;
+            retile.extend(self.outputs.iter().filter_map(|output| output.workspace));
+            changed = true;
+        }
+
+        if let Some(border) = border
+            && self.border != border
+        {
+            self.border = border;
+            retile.extend(self.outputs.iter().filter_map(|output| output.workspace));
+            changed = true;
+        }
+
+        retile.sort_by_key(|workspace| workspace.number());
+        retile.dedup();
+        for workspace in retile {
+            self.retile_workspace(workspace);
+        }
+        changed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn update_default_master_ratio(&mut self, master_ratio: MasterRatio) -> bool {
+        self.update_layout_config(Some(master_ratio), None, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DesktopState;
+    use crate::{
+        desktop::ViewId,
+        layout::{LayoutBorder, LayoutGaps, LayoutRect},
+    };
+
+    #[test]
+    fn smart_gaps_ignore_floating_views_and_a_sole_tile_can_enter_a_move() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        assert!(desktop.update_layout_config(None, Some(LayoutGaps::new(8, 8, true)), None));
+
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+        assert_eq!(desktop.target(tiled), Some(bounds));
+
+        assert!(desktop.begin_floating_grab(tiled).is_some());
+        assert!(desktop.is_floating(tiled));
+        assert_eq!(desktop.target(tiled), Some(bounds));
+
+        assert!(desktop.toggle_focused_floating((1, 1)));
+        assert!(!desktop.is_floating(tiled));
+        assert_eq!(desktop.target(tiled), Some(bounds));
+
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(second));
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((8, 8), (488, 784)))
+        );
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((504, 8), (488, 784)))
+        );
+
+        let work_area = LayoutRect::new((0, 32), (1000, 768));
+        assert!(desktop.set_output_work_areas(&[("test".to_owned(), work_area)]));
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((8, 40), (488, 752)))
+        );
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((504, 40), (488, 752)))
+        );
+
+        assert!(desktop.set_fullscreen(second, None, true));
+        assert_eq!(desktop.target(second), Some(bounds));
+        assert!(desktop.set_fullscreen(second, None, false));
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((8, 40), (488, 752)))
+        );
+    }
+
+    #[test]
+    fn smart_borders_ignore_floats_and_urgency_clears_on_focus_and_unmap() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            Some(LayoutBorder {
+                width: 4,
+                smart: true,
+            }),
+        ));
+
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        assert_eq!(desktop.content_target(tiled), desktop.target(tiled));
+
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(floating));
+        let floating_outer = desktop.target(floating).unwrap_or(bounds);
+        assert_eq!(
+            desktop.content_target(floating),
+            Some(floating_outer.inset(4))
+        );
+        assert!(!desktop.set_urgent(floating));
+
+        assert!(desktop.focus(tiled));
+        assert!(desktop.set_urgent(floating));
+        assert!(desktop.is_urgent(floating));
+        assert!(desktop.focus(floating));
+        assert!(!desktop.is_urgent(floating));
+
+        assert!(desktop.focus(tiled));
+        assert!(desktop.set_urgent(floating));
+        assert!(desktop.unmap_view(floating));
+        assert!(!desktop.is_urgent(floating));
+
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(second));
+        assert_eq!(
+            desktop.content_target(tiled),
+            desktop.target(tiled).map(|target| target.inset(4))
+        );
+        assert!(desktop.set_fullscreen(second, None, true));
+        assert_eq!(desktop.content_target(second), desktop.target(second));
+    }
+}

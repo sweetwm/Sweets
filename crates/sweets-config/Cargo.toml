@@ -1,0 +1,16 @@
+[package]
+name = "sweets-config"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Nauris Steins"]
+description = "Bounded typed Lua configuration for Sweets"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+mlua.workspace = true
+xkbcommon.workspace = true

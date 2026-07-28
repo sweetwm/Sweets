@@ -1,0 +1,174 @@
+use std::{os::fd::AsFd, sync::Arc};
+
+use calloop::{
+    Interest, Mode, PostAction,
+    generic::Generic,
+    signals::{Signal, Signals},
+    timer::{TimeoutAction, Timer},
+};
+use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
+use tracing::{debug, info, warn};
+
+use crate::{
+    backend::{Backend, BackendMode, NativeBackend, NestedBackend},
+    capture::CaptureEngine,
+    config::{ActiveConfig, ReloadWorker},
+    desktop::resolve_output_placements,
+    protocol::State,
+    session::{ProcessLauncher, SessionManager},
+};
+
+use super::{ResultContext, Runtime, RuntimeState, native};
+
+impl Runtime {
+    pub(super) fn new(config: &sweets_config::Config) -> Result<Self, super::RuntimeError> {
+        let mode = BackendMode::from_env().context("selecting the compositor backend")?;
+        let display = Display::new().context("creating the Wayland display")?;
+        let mut compositor =
+            State::new(&display.handle(), config).context("creating compositor protocol state")?;
+        let display_fd = display
+            .as_fd()
+            .try_clone_to_owned()
+            .context("cloning the Wayland display poll descriptor")?;
+        let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
+
+        let mut backend = match mode {
+            BackendMode::Nested => {
+                let (backend, events) =
+                    NestedBackend::new(&display.handle(), config.general().background().as_f32())
+                        .context("creating the nested backend")?;
+                let mut backend = Backend::Nested(Box::new(backend));
+                backend
+                    .apply_monitor_rules(config.monitor_rules())
+                    .context("applying nested monitor configuration")?;
+                let mut outputs = backend.outputs();
+                let (output, size) = outputs.pop().ok_or_else(|| {
+                    super::RuntimeError::message(
+                        "nested backend did not create its synthetic output",
+                    )
+                })?;
+                compositor.register_output(&display.handle(), output, size);
+                compositor.sync_output_power_modes(&backend.output_power_states());
+                backend.request_redraw();
+                event_loop
+                    .handle()
+                    .insert_source(events, |event, _, state: &mut RuntimeState| {
+                        state.handle_winit_event(event);
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering the nested backend with the event loop")?;
+                backend
+            }
+            BackendMode::Native => {
+                let (mut backend, sources) = NativeBackend::new(
+                    config.general().background().as_f32(),
+                    config.monitor_rules(),
+                )
+                .context("creating the native backend foundation")?;
+                let placements =
+                    resolve_output_placements(backend.placement_inputs(), config.monitor_rules())
+                        .context("resolving configured output positions")?;
+                backend.apply_output_placements(&placements);
+                compositor.sync_outputs(&display.handle(), backend.outputs());
+                compositor.sync_output_power_modes(&backend.output_power_states());
+                native::install_sources(&mut event_loop, &mut backend, sources)?;
+                Backend::Native(Box::new(backend))
+            }
+        };
+        if let Some(feedback) = backend.dmabuf_feedback() {
+            compositor.install_dmabuf_global(&feedback);
+            info!("advertising DMA-BUF formats accepted by the active renderer");
+        } else {
+            warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
+        }
+        compositor.update_capture_dma_configs(backend.capture_dma_configs());
+
+        event_loop
+            .handle()
+            .insert_source(
+                Generic::new(display_fd, Interest::READ, Mode::Level),
+                |_, _, _state: &mut RuntimeState| Ok(PostAction::Continue),
+            )
+            .map_err(calloop::Error::from)
+            .context("registering the Wayland display with the event loop")?;
+
+        let socket = ListeningSocketSource::new_auto()
+            .context("creating an automatically named Wayland socket")?;
+        let socket_name = socket.socket_name().to_os_string();
+        event_loop
+            .handle()
+            .insert_source(socket, |stream, _, state| {
+                let connection_data = state.compositor.new_connection_data();
+                match state
+                    .display
+                    .handle()
+                    .insert_client(stream, Arc::new(connection_data))
+                {
+                    Ok(_) => debug!("accepted Wayland client"),
+                    Err(error) => warn!(%error, "failed to register Wayland client"),
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering the Wayland listening socket")?;
+
+        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
+            .context("creating the process signal source")?;
+        event_loop
+            .handle()
+            .insert_source(signals, |event, _, state| {
+                state.handle_signal(event.signal());
+            })
+            .map_err(calloop::Error::from)
+            .context("registering process signals")?;
+
+        event_loop
+            .handle()
+            .insert_source(Timer::immediate(), |now, _, state| {
+                state
+                    .session
+                    .handle_timeout(now, &mut state.processes)
+                    .map(TimeoutAction::ToInstant)
+                    .unwrap_or(TimeoutAction::Drop)
+            })
+            .map_err(calloop::Error::from)
+            .context("registering session helper deadline")?;
+
+        let (config_reloader, config_results) =
+            ReloadWorker::start().context("starting the config reload worker")?;
+        event_loop
+            .handle()
+            .insert_source(config_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(result) => {
+                    state.queue_config_reload_result(result);
+                }
+                calloop::channel::Event::Closed => {
+                    warn!("config reload worker result channel closed");
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering config reload results")?;
+
+        info!(backend = backend.name(), "selected compositor backend");
+        let native_backend = matches!(mode, BackendMode::Native);
+        let session = SessionManager::new(native_backend, &socket_name, config);
+        Ok(Self {
+            state: RuntimeState {
+                display,
+                compositor,
+                backend,
+                capture: CaptureEngine::default(),
+                processes: ProcessLauncher::new(socket_name.clone(), config.environment()),
+                session,
+                active_config: ActiveConfig::new(config.clone()),
+                config_reloader,
+                pending_config_result: None,
+                pending_actions: Default::default(),
+                idle_timer: None,
+                shutdown_requested: false,
+                fatal_error: None,
+            },
+            event_loop,
+            socket_name,
+        })
+    }
+}

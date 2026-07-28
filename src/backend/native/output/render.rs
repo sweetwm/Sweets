@@ -1,0 +1,273 @@
+use std::time::{Duration, Instant};
+
+use smithay::backend::{
+    drm::compositor::PrimaryPlaneElement,
+    renderer::{
+        damage::OutputDamageTracker,
+        element::{Element, Id},
+        gles::GlesRenderer,
+    },
+};
+use tracing::info;
+
+use super::{FrameCompletion, NativeOutput, OutputRenderResult, OutputRenderState, RenderOutcome};
+use crate::{
+    backend::native::{
+        error::ScanoutError,
+        planes::PlanePolicy,
+        profile::{RenderProfileSample, RenderProfiler},
+    },
+    capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
+    rendering::{
+        CaptureRenderContext, CaptureRenderError, CursorSnapshot, RenderTarget, SceneOutput,
+        output_geometry, render_capture, take_presentation_feedback,
+    },
+    shell::SceneElement,
+};
+
+impl NativeOutput {
+    pub(in crate::backend::native) fn render(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        surfaces: &[SceneElement],
+        cursor: &CursorSnapshot,
+        secure_scene: bool,
+        fullscreen: bool,
+        capture_blocked: bool,
+    ) -> Result<OutputRenderResult, ScanoutError> {
+        if !self.powered {
+            return Ok(OutputRenderResult {
+                outcome: RenderOutcome::PoweredOff,
+                state: None,
+            });
+        }
+        if self.page_flip.is_pending() {
+            self.redraw_pending = true;
+            return Ok(OutputRenderResult {
+                outcome: RenderOutcome::Deferred,
+                state: None,
+            });
+        }
+
+        let geometry = output_geometry(self.output.current_location(), self.logical_size());
+        let output_name = self.output.name();
+        let elements = self.cursor_renderer.scene_elements(
+            renderer,
+            surfaces,
+            cursor,
+            SceneOutput {
+                geometry,
+                name: &output_name,
+                scale: self.scale.as_f64(),
+                target: RenderTarget::Display,
+            },
+        );
+        let policy = PlanePolicy::for_output(
+            &output_name,
+            self.output.current_transform(),
+            surfaces,
+            fullscreen,
+            capture_blocked,
+            secure_scene,
+        );
+        self.log_plane_policy_transition(policy);
+        let render_started = Instant::now();
+        let mut frame = self
+            .compositor
+            .render_frame(renderer, &elements, self.clear_color, policy.frame_flags())
+            .map_err(|source| ScanoutError::Render(Box::new(source)))?;
+        let render_time = render_started.elapsed();
+        self.redraw_pending = false;
+        let direct_primary = match &frame.primary_element {
+            PrimaryPlaneElement::Element(element) => {
+                Some((element.id().clone(), element.current_commit()))
+            }
+            PrimaryPlaneElement::Swapchain(_) => None,
+        };
+        let hardware_cursor = frame.cursor_element.is_some();
+        self.log_plane_transition(direct_primary.is_some(), hardware_cursor);
+        let (damage_rectangles, damage_pixels) = diagnostic_damage(&frame, &mut self.profiler);
+        let feedback = (!frame.is_empty).then(|| {
+            take_presentation_feedback(&self.output, surfaces, cursor, geometry, &frame.states)
+        });
+        let state = OutputRenderState {
+            states: std::mem::take(&mut frame.states),
+            dmabuf_feedback: self.dmabuf_feedback.clone(),
+        };
+        let (sync_waited, sync_time) = wait_for_frame_sync(&frame)?;
+        self.profiler.record(RenderProfileSample {
+            queued: !frame.is_empty,
+            no_damage: frame.is_empty,
+            direct_primary,
+            hardware_cursor,
+            sync_waited,
+            render_time,
+            sync_time,
+            damage_rectangles,
+            damage_pixels,
+        });
+        if frame.is_empty {
+            return Ok(OutputRenderResult {
+                outcome: RenderOutcome::NoDamage,
+                state: Some(state),
+            });
+        }
+        drop(frame);
+
+        if let Some(feedback) = feedback {
+            self.compositor
+                .queue_frame(feedback)
+                .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
+        }
+        self.page_flip.queue(secure_scene);
+        Ok(OutputRenderResult {
+            outcome: RenderOutcome::Queued,
+            state: Some(state),
+        })
+    }
+
+    pub(in crate::backend::native) fn capture(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        surfaces: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        damage_tracker: Option<&mut OutputDamageTracker>,
+    ) -> Result<CaptureOutcome, CaptureRenderError> {
+        let geometry = output_geometry(self.output.current_location(), self.logical_size);
+        render_capture(
+            renderer,
+            CaptureRenderContext {
+                cursor_renderer: &self.cursor_renderer,
+                scene: surfaces,
+                cursor,
+                output_geometry: geometry,
+                clear_color: self.clear_color,
+            },
+            target,
+            buffer,
+            damage_tracker,
+        )
+    }
+
+    pub(in crate::backend::native) fn complete_page_flip(
+        &mut self,
+    ) -> Result<FrameCompletion, ScanoutError> {
+        if !self.page_flip.is_pending() {
+            return Ok(FrameCompletion {
+                submitted: false,
+                secure: false,
+                redraw_pending: false,
+                presentation_feedback: None,
+            });
+        }
+        let presentation_feedback = self
+            .compositor
+            .frame_submitted()
+            .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
+        let submitted = presentation_feedback.is_some();
+        let secure = self.page_flip.complete(submitted);
+        Ok(FrameCompletion {
+            submitted,
+            secure,
+            redraw_pending: std::mem::take(&mut self.redraw_pending),
+            presentation_feedback,
+        })
+    }
+
+    fn log_plane_transition(&mut self, primary_scanout: bool, hardware_cursor: bool) {
+        if self.last_primary_scanout != Some(primary_scanout)
+            || self.last_hardware_cursor != Some(hardware_cursor)
+        {
+            info!(
+                output = self.name,
+                primary = if primary_scanout {
+                    "direct-scanout"
+                } else {
+                    "composited"
+                },
+                cursor = if hardware_cursor {
+                    "hardware"
+                } else {
+                    "software-or-hidden"
+                },
+                "DRM plane assignment changed"
+            );
+        }
+        self.last_primary_scanout = Some(primary_scanout);
+        self.last_hardware_cursor = Some(hardware_cursor);
+    }
+
+    fn log_plane_policy_transition(&mut self, policy: PlanePolicy) {
+        let inputs = policy.inputs();
+        if self.last_plane_policy_inputs != Some(inputs) {
+            info!(
+                output = self.name,
+                fullscreen = inputs.fullscreen,
+                single_surface = inputs.single_surface,
+                capture_blocked = inputs.capture_blocked,
+                secure_scene = inputs.secure_scene,
+                normal_transform = inputs.normal_transform,
+                primary_enabled = policy.primary_enabled(),
+                "DRM primary-plane policy changed"
+            );
+        }
+        self.last_plane_policy_inputs = Some(inputs);
+    }
+}
+
+fn wait_for_frame_sync<B, F, E>(
+    frame: &smithay::backend::drm::compositor::RenderFrameResult<'_, B, F, E>,
+) -> Result<(bool, Duration), ScanoutError>
+where
+    B: smithay::backend::allocator::Buffer,
+    F: smithay::backend::drm::Framebuffer,
+{
+    let wait =
+        frame.needs_sync() && matches!(frame.primary_element, PrimaryPlaneElement::Swapchain(_));
+    if !wait {
+        return Ok((false, Duration::ZERO));
+    }
+    let started = Instant::now();
+    if let PrimaryPlaneElement::Swapchain(primary) = &frame.primary_element {
+        primary
+            .sync
+            .wait()
+            .map_err(|source| ScanoutError::Sync(Box::new(source)))?;
+    }
+    Ok((true, started.elapsed()))
+}
+
+fn diagnostic_damage<B, F, E>(
+    frame: &smithay::backend::drm::compositor::RenderFrameResult<'_, B, F, E>,
+    profiler: &mut RenderProfiler,
+) -> (usize, u64)
+where
+    B: smithay::backend::allocator::Buffer,
+    F: smithay::backend::drm::Framebuffer,
+    E: Element,
+{
+    if !profiler.enabled() {
+        return (0, 0);
+    }
+    profiler
+        .damage_tracker()
+        .and_then(|tracker| {
+            frame
+                .damage_from_age(tracker, 1, std::iter::empty::<Id>())
+                .ok()
+        })
+        .and_then(|(damage, _)| damage.cloned())
+        .map(|damage| {
+            let pixels = damage
+                .iter()
+                .map(|rect| {
+                    u64::try_from(rect.size.w.max(0)).unwrap_or_default()
+                        * u64::try_from(rect.size.h.max(0)).unwrap_or_default()
+                })
+                .sum();
+            (damage.len(), pixels)
+        })
+        .unwrap_or_default()
+}

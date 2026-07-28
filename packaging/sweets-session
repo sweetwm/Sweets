@@ -1,35 +1,53 @@
 #!/usr/bin/env sh
-# Session launcher for display managers (greetd/SDDM/GDM)
-# Sets a clean desktop environment, records diagnostics, and execs Sweets
-#
-# Find order: $SWEETS_BINARY, a `sweets` next to this launcher, then PATH
+# Portable Sweets login-session launcher.
 set -eu
+
+umask 077
+
+debug_log=${SWEETS_SESSION_DEBUG_LOG:-0}
+case "$debug_log" in
+1 | true | yes | on) debug_log=1 ;;
+0 | false | no | off | '') debug_log=0 ;;
+*)
+	printf 'sweets-session: SWEETS_SESSION_DEBUG_LOG must be 0 or 1\n' >&2
+	exit 2
+	;;
+esac
+if [ "${1:-}" = "--debug-log" ]; then
+	debug_log=1
+	shift
+fi
 
 resolve_log_file() {
 	if [ -n "${SWEETS_SESSION_LOG:-}" ]; then
-		dir=$(dirname -- "$SWEETS_SESSION_LOG")
-		mkdir -p "$dir" 2>/dev/null || :
 		printf '%s\n' "$SWEETS_SESSION_LOG"
-		return 0
+		return
 	fi
 
 	if [ -n "${XDG_STATE_HOME:-}" ]; then
 		base=$XDG_STATE_HOME
 	elif [ -n "${HOME:-}" ]; then
 		base=$HOME/.local/state
+	elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
+		base=$XDG_RUNTIME_DIR
 	else
-		base=/tmp
+		printf 'sweets-session: cannot choose a private state directory\n' >&2
+		exit 1
 	fi
-
-	dir=$base/sweets
-	if mkdir -p "$dir" 2>/dev/null; then
-		printf '%s\n' "$dir/sweets-session.log"
-	else
-		printf '%s\n' /tmp/sweets-session.log
-	fi
+	printf '%s\n' "$base/sweets/sweets-session.log"
 }
 
 log_file=$(resolve_log_file)
+case "$log_file" in
+/*) ;;
+*) printf 'sweets-session: log path must be absolute: %s\n' "$log_file" >&2; exit 1 ;;
+esac
+log_dir=$(dirname -- "$log_file")
+if ! mkdir -p -- "$log_dir" 2>/dev/null || ! : >> "$log_file" 2>/dev/null; then
+	printf 'sweets-session: cannot create log file: %s\n' "$log_file" >&2
+	exit 1
+fi
+chmod 600 -- "$log_file" 2>/dev/null || :
 
 log() {
 	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log_file" 2>/dev/null || :
@@ -41,49 +59,33 @@ fail() {
 	exit 1
 }
 
-log_env_summary() {
-	log "env USER=${USER:-<unset>} HOME=${HOME:-<unset>} SHELL=${SHELL:-<unset>}"
-	log "env PATH=${PATH:-<unset>}"
-	log "env XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>} XDG_STATE_HOME=${XDG_STATE_HOME:-<unset>}"
-	log "env WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>} DISPLAY=${DISPLAY:-<unset>}"
-}
-
 validate_runtime_dir() {
 	if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-		fail "XDG_RUNTIME_DIR is not set; the session did not provide a runtime directory"
+		fail "XDG_RUNTIME_DIR is not set"
 	fi
 	case "$XDG_RUNTIME_DIR" in
-		/*) ;;
-		*) fail "XDG_RUNTIME_DIR must be an absolute path: $XDG_RUNTIME_DIR" ;;
+	/*) ;;
+	*) fail "XDG_RUNTIME_DIR must be absolute: $XDG_RUNTIME_DIR" ;;
 	esac
-	if [ -L "$XDG_RUNTIME_DIR" ]; then
-		fail "XDG_RUNTIME_DIR must not be a symbolic link: $XDG_RUNTIME_DIR"
+	if [ -L "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+		fail "XDG_RUNTIME_DIR is not a real directory: $XDG_RUNTIME_DIR"
 	fi
-	if [ ! -d "$XDG_RUNTIME_DIR" ]; then
-		fail "XDG_RUNTIME_DIR does not exist: $XDG_RUNTIME_DIR"
-	fi
-	if runtime_metadata=$(stat -c '%u %a' -- "$XDG_RUNTIME_DIR" 2>/dev/null); then
+
+	if metadata=$(stat -c '%u %a' -- "$XDG_RUNTIME_DIR" 2>/dev/null); then
 		:
-	elif runtime_metadata=$(stat -f '%u %Lp' "$XDG_RUNTIME_DIR" 2>/dev/null); then
+	elif metadata=$(stat -f '%u %Lp' "$XDG_RUNTIME_DIR" 2>/dev/null); then
 		:
 	else
-		fail "could not inspect XDG_RUNTIME_DIR: $XDG_RUNTIME_DIR"
+		fail "cannot inspect XDG_RUNTIME_DIR: $XDG_RUNTIME_DIR"
 	fi
-	case "$runtime_metadata" in
-		*' '*) ;;
-		*) fail "could not parse XDG_RUNTIME_DIR ownership and mode" ;;
-	esac
-	runtime_owner=${runtime_metadata%% *}
-	runtime_mode=${runtime_metadata#* }
-	current_uid=$(id -u) || fail "could not determine the session uid"
-	if [ "$runtime_owner" != "$current_uid" ]; then
-		fail "XDG_RUNTIME_DIR is not owned by uid $current_uid: $XDG_RUNTIME_DIR"
+	owner=${metadata%% *}
+	mode=${metadata#* }
+	uid=$(id -u) || fail "cannot determine the session uid"
+	if [ "$owner" != "$uid" ]; then
+		fail "XDG_RUNTIME_DIR is not owned by uid $uid: $XDG_RUNTIME_DIR"
 	fi
-	case "$runtime_mode" in
-		*[37]00) ;;
-		*00) fail "XDG_RUNTIME_DIR is not owner-writable and searchable: $XDG_RUNTIME_DIR" ;;
-		*) fail "XDG_RUNTIME_DIR must not be accessible to group or other: $XDG_RUNTIME_DIR" ;;
-	esac
+	[ "$mode" = 700 ] ||
+		fail "XDG_RUNTIME_DIR must have mode 0700: $XDG_RUNTIME_DIR"
 	if [ ! -w "$XDG_RUNTIME_DIR" ] || [ ! -x "$XDG_RUNTIME_DIR" ]; then
 		fail "XDG_RUNTIME_DIR is not writable and searchable: $XDG_RUNTIME_DIR"
 	fi
@@ -91,23 +93,49 @@ validate_runtime_dir() {
 
 find_sweets() {
 	if [ -n "${SWEETS_BINARY:-}" ]; then
-		[ -x "$SWEETS_BINARY" ] && { printf '%s\n' "$SWEETS_BINARY"; return 0; }
-		fail "SWEETS_BINARY is not executable: $SWEETS_BINARY"
+		[ -x "$SWEETS_BINARY" ] || fail "SWEETS_BINARY is not executable: $SWEETS_BINARY"
+		printf '%s\n' "$SWEETS_BINARY"
+		return
 	fi
-	dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-	[ -x "$dir/sweets" ] && { printf '%s\n' "$dir/sweets"; return 0; }
-	command -v sweets 2>/dev/null && return 0
-	fail "could not find the sweets binary; set SWEETS_BINARY or install it"
+
+	launcher_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+	if [ -x "$launcher_dir/sweets" ]; then
+		printf '%s\n' "$launcher_dir/sweets"
+		return
+	fi
+	command -v sweets 2>/dev/null || fail "cannot find sweets; install it or set SWEETS_BINARY"
 }
 
 log "starting sweets-session pid=$$"
-log_env_summary
+log "env USER=${USER:-<unset>} HOME=${HOME:-<unset>} PATH=${PATH:-<unset>}"
+log "env XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>} XDG_STATE_HOME=${XDG_STATE_HOME:-<unset>}"
+log "env WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>} DISPLAY=${DISPLAY:-<unset>}"
+log "debug_log=$debug_log"
+
 validate_runtime_dir
 
-export XDG_CURRENT_DESKTOP=sweets
+# A display manager may leave its greeter display in the environment. Sweets
+# creates the authoritative Wayland socket for this session.
+unset WAYLAND_DISPLAY WAYLAND_SOCKET DISPLAY
+unset HYPRLAND_INSTANCE_SIGNATURE HYPRLAND_CMD SWAYSOCK I3SOCK NIRI_SOCKET
+
+export XDG_CURRENT_DESKTOP=Sweets
+export XDG_SESSION_DESKTOP=sweets
+export DESKTOP_SESSION=sweets
 export XDG_SESSION_TYPE=wayland
+export SWEETS_BACKEND=native
 export SWEETS_SESSION=1
 
 sweets=$(find_sweets)
-log "exec $sweets"
-exec "$sweets" "$@"
+log "exec $sweets backend=native"
+
+if [ "$debug_log" -eq 0 ] && [ -t 2 ]; then
+	exec "$sweets" "$@"
+fi
+
+if [ "$debug_log" -eq 1 ]; then
+	log "debug-log mode enabled; appending compositor diagnostics to $log_file"
+else
+	log "stderr is not a terminal; appending compositor diagnostics to $log_file"
+fi
+exec "$sweets" "$@" >> "$log_file" 2>&1

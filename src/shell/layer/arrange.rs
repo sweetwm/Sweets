@@ -1,0 +1,89 @@
+use smithay::{
+    desktop::layer_map_for_output,
+    output::Output,
+    utils::{Logical, Rectangle},
+};
+
+use super::{LayerScene, LayerSurface};
+use crate::layout::LayoutRect;
+
+impl LayerScene {
+    pub(crate) fn work_areas(&self, outputs: &[Output]) -> Vec<(String, LayoutRect)> {
+        outputs
+            .iter()
+            .map(|output| {
+                let zone = layer_map_for_output(output).non_exclusive_zone();
+                let location = output.current_location() + zone.loc;
+                (
+                    output.name(),
+                    LayoutRect::new((location.x, location.y), (zone.size.w, zone.size.h)),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn map_record(&mut self, index: usize) -> Result<(), String> {
+        let Some(output) = self.records[index].resolved_output.clone() else {
+            return Ok(());
+        };
+        layer_map_for_output(&output)
+            .map_layer(&self.records[index].surface)
+            .map_err(|error| error.to_string())?;
+        self.records[index].in_map = true;
+        Ok(())
+    }
+
+    pub(super) fn unmap_record(&mut self, index: usize) {
+        if !self.records[index].in_map {
+            self.records[index].geometry = None;
+            return;
+        }
+        let output = self.records[index].resolved_output.clone();
+        if let Some(output) = &output {
+            layer_map_for_output(output).unmap_layer(&self.records[index].surface);
+        }
+        self.records[index].in_map = false;
+        self.records[index].geometry = None;
+        if let Some(output) = output {
+            self.refresh_output_geometry(&output);
+        }
+    }
+
+    pub(super) fn arrange_output(&mut self, output: &Output) {
+        layer_map_for_output(output).arrange();
+        self.refresh_output_geometry(output);
+    }
+
+    pub(super) fn refresh_output_geometry(&mut self, output: &Output) {
+        let geometries = {
+            let map = layer_map_for_output(output);
+            self.records
+                .iter()
+                .filter(|record| record.in_map && record.resolved_output.as_ref() == Some(output))
+                .map(|record| {
+                    (
+                        record.id,
+                        map.layer_geometry(&record.surface)
+                            .map(|geometry| geometry_to_global(output, &record.surface, geometry)),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        for (id, geometry) in geometries {
+            if let Some(record) = self.records.iter_mut().find(|record| record.id == id) {
+                record.geometry = geometry;
+            }
+        }
+    }
+}
+
+fn geometry_to_global(
+    output: &Output,
+    layer: &LayerSurface,
+    geometry: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    Rectangle::new(
+        output.current_location() + geometry.loc,
+        layer.geometry().size,
+    )
+}

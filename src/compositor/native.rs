@@ -1,0 +1,365 @@
+use std::path::Path;
+
+use calloop::{EventLoop, LoopHandle, RegistrationToken};
+use smithay::backend::{
+    drm::{DrmEvent, DrmEventMetadata, DrmEventTime},
+    input::InputEvent,
+    libinput::LibinputInputBackend,
+    session::Event as SessionEvent,
+    udev::UdevEvent,
+};
+use smithay::{
+    reexports::wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
+    utils::Monotonic, wayland::presentation::Refresh,
+};
+use tracing::{debug, error, info, trace, warn};
+
+use crate::{
+    backend::{NativeBackend, NativeDrmSource, NativeSources},
+    input,
+};
+
+use super::{ResultContext, RuntimeError, RuntimeState};
+
+pub(super) fn install_sources(
+    event_loop: &mut EventLoop<'static, RuntimeState>,
+    backend: &mut NativeBackend,
+    sources: NativeSources,
+) -> Result<(), RuntimeError> {
+    let loop_handle = event_loop.handle();
+    let session_loop_handle = loop_handle.clone();
+    loop_handle
+        .insert_source(sources.session, move |event, _, state| {
+            state.handle_native_session_event(event, &session_loop_handle);
+        })
+        .map_err(calloop::Error::from)
+        .context("registering the native session source")?;
+
+    let udev_loop_handle = loop_handle.clone();
+    loop_handle
+        .insert_source(sources.udev, move |event, _, state| {
+            state.handle_native_udev_event(event, &udev_loop_handle);
+        })
+        .map_err(calloop::Error::from)
+        .context("registering the udev source")?;
+
+    loop_handle
+        .insert_source(sources.input, |event, _, state| {
+            state.handle_native_input_event(event);
+        })
+        .map_err(calloop::Error::from)
+        .context("registering the libinput source")?;
+
+    for source in sources.drm {
+        let device_id = source.device_id;
+        match install_drm_source(&loop_handle, source) {
+            Ok(token) => backend.record_drm_token(device_id, token),
+            Err(error) => {
+                backend.discard_drm_device(device_id);
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
+impl RuntimeState {
+    fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
+        match event {
+            event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
+                if let Some(backend) = self.backend.native_mut() {
+                    backend.handle_input_event(event);
+                }
+            }
+            event => {
+                if let Some(action) = input::handle_event(&mut self.compositor, event) {
+                    self.queue_action(action);
+                }
+            }
+        }
+    }
+
+    fn handle_native_session_event(
+        &mut self,
+        event: SessionEvent,
+        loop_handle: &LoopHandle<'static, RuntimeState>,
+    ) {
+        let activated = matches!(event, SessionEvent::ActivateSession);
+        if !activated {
+            self.suspend_native_session_policy();
+        }
+        let sources = match self
+            .backend
+            .native_mut()
+            .map(|backend| backend.handle_session_event(event))
+        {
+            Some(Ok(sources)) => sources,
+            Some(Err(error)) => {
+                error!(%error, "failed to update native session devices");
+                self.fatal_error = Some(RuntimeError::with_source(
+                    "updating native session devices",
+                    error,
+                ));
+                return;
+            }
+            None => return,
+        };
+        for source in sources {
+            self.install_dynamic_drm_source(loop_handle, source);
+        }
+        self.sync_native_outputs();
+        if !activated {
+            return;
+        }
+        if self
+            .backend
+            .native_mut()
+            .is_some_and(|backend| !backend.has_outputs())
+        {
+            error!("native session resumed without a usable output");
+            self.fatal_error = Some(RuntimeError::message(
+                "native session resumed without a usable output",
+            ));
+            return;
+        }
+        self.compositor.resume_capture();
+        self.capture.invalidate();
+        self.render_native_resume_outputs();
+    }
+
+    fn render_native_resume_outputs(&mut self) {
+        // Output synchronization requests a normal deferred redraw. Consume it
+        // here because reset_state requires the first post-resume render to
+        // queue a real frame before the VT can be considered recovered.
+        let _ = self.compositor.take_redraw_requested();
+        let status = match self.render_native_outputs() {
+            Ok(status) => status,
+            Err(error) => {
+                error!(%error, "native redraw after session resume failed");
+                self.fatal_error = Some(error);
+                return;
+            }
+        };
+        if status.no_damage_count != 0
+            || status.queued_count + status.deferred_count + status.powered_off_count
+                != status.output_count
+        {
+            error!(
+                outputs = status.output_count,
+                queued = status.queued_count,
+                deferred = status.deferred_count,
+                no_damage = status.no_damage_count,
+                powered_off = status.powered_off_count,
+                "native session resume did not schedule every output"
+            );
+            self.fatal_error = Some(RuntimeError::message(
+                "native session resume did not schedule every output",
+            ));
+            return;
+        }
+        info!(
+            outputs = status.output_count,
+            queued = status.queued_count,
+            deferred = status.deferred_count,
+            powered_off = status.powered_off_count,
+            "scheduled native recovery frames after session resume"
+        );
+    }
+
+    fn handle_native_udev_event(
+        &mut self,
+        event: UdevEvent,
+        loop_handle: &LoopHandle<'static, RuntimeState>,
+    ) {
+        if let UdevEvent::Removed { device_id } = &event
+            && let Some(token) = self
+                .backend
+                .native_mut()
+                .and_then(|backend| backend.take_removed_registration(*device_id))
+        {
+            loop_handle.remove(token);
+        }
+
+        log_udev_event(&event);
+        let source = match self.backend.native_mut() {
+            Some(backend) => backend.handle_udev_event(event),
+            None => return,
+        };
+        if let Some(source) = source {
+            self.install_dynamic_drm_source(loop_handle, source);
+        }
+        self.sync_native_outputs();
+    }
+
+    fn install_dynamic_drm_source(
+        &mut self,
+        loop_handle: &LoopHandle<'static, RuntimeState>,
+        source: NativeDrmSource,
+    ) {
+        let device_id = source.device_id;
+        match install_drm_source(loop_handle, source) {
+            Ok(token) => {
+                if let Some(backend) = self.backend.native_mut() {
+                    backend.record_drm_token(device_id, token);
+                }
+            }
+            Err(error) => {
+                if let Some(backend) = self.backend.native_mut() {
+                    backend.discard_drm_device(device_id);
+                }
+                warn!(device_id, %error, "failed to monitor DRM device");
+            }
+        }
+    }
+
+    fn sync_native_outputs(&mut self) {
+        if self.backend.native_mut().is_none() {
+            return;
+        }
+        let config = self.active_config.current().clone();
+        match self
+            .backend
+            .resolve_output_placements(config.monitor_rules())
+        {
+            Ok(placements) => {
+                self.backend.apply_output_placements(&placements);
+            }
+            Err(error) => {
+                warn!(
+                    %error,
+                    "active monitor rules are invalid for the connected outputs; using deterministic automatic placement"
+                );
+            }
+        }
+        let outputs = self.backend.outputs();
+        self.compositor
+            .sync_outputs(&self.display.handle(), outputs);
+        self.compositor
+            .sync_output_power_modes(&self.backend.output_power_states());
+        self.capture.invalidate();
+        self.compositor
+            .update_capture_dma_configs(self.backend.capture_dma_configs());
+        if let Some(feedback) = self
+            .backend
+            .native_mut()
+            .and_then(|backend| backend.dmabuf_feedback())
+        {
+            self.compositor.update_dmabuf_feedback(&feedback);
+        }
+    }
+
+    fn handle_native_drm_event(
+        &mut self,
+        device_id: u64,
+        event: &DrmEvent,
+        metadata: Option<&DrmEventMetadata>,
+    ) {
+        let DrmEvent::VBlank(crtc) = event else {
+            return;
+        };
+        let completion = match self
+            .backend
+            .native_mut()
+            .map(|backend| backend.complete_page_flip(device_id, *crtc))
+        {
+            Some(Ok(completion)) => completion,
+            Some(Err(error)) => {
+                error!(device_id, %error, "failed to complete native page flip");
+                self.fatal_error = Some(RuntimeError::with_source(
+                    "completing a native page flip",
+                    error,
+                ));
+                return;
+            }
+            None => return,
+        };
+        if self
+            .backend
+            .native_mut()
+            .is_some_and(|backend| !backend.rendering_active())
+        {
+            self.suspend_native_session_policy();
+        }
+        let Some((output, completion)) = completion else {
+            return;
+        };
+
+        if completion.submitted {
+            let elapsed = self
+                .backend
+                .native_mut()
+                .map(|backend| backend.elapsed())
+                .unwrap_or_default();
+            self.compositor.send_frame_callbacks(&output, elapsed);
+        }
+        if completion.secure {
+            self.compositor.session_lock_output_presented(&output);
+        }
+        if let Some(mut feedback) = completion.presentation_feedback {
+            let known_time = metadata.and_then(|metadata| match metadata.time {
+                DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
+                DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
+            });
+            let time = known_time
+                .unwrap_or_else(|| smithay::utils::Clock::<Monotonic>::new().now().into());
+            let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
+                Refresh::fixed(std::time::Duration::from_nanos(
+                    1_000_000_000_000_u64 / mode.refresh.max(1) as u64,
+                ))
+            });
+            let sequence = metadata.map_or(0, |metadata| metadata.sequence as u64);
+            let mut flags = wp_presentation_feedback::Kind::Vsync
+                | wp_presentation_feedback::Kind::HwCompletion;
+            if known_time.is_some() {
+                flags.insert(wp_presentation_feedback::Kind::HwClock);
+            }
+            feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
+        }
+        if completion.redraw_pending
+            && let Err(error) = self.render_native_outputs()
+        {
+            error!(%error, "native redraw after page flip failed");
+            self.fatal_error = Some(error);
+        }
+    }
+}
+
+fn install_drm_source(
+    loop_handle: &LoopHandle<'static, RuntimeState>,
+    source: NativeDrmSource,
+) -> Result<RegistrationToken, RuntimeError> {
+    let device_id = source.device_id;
+    let path = source.path;
+    loop_handle
+        .insert_source(source.notifier, move |event, metadata, state| {
+            log_drm_event(&path, &event, metadata.as_ref());
+            state.handle_native_drm_event(device_id, &event, metadata.as_ref());
+        })
+        .map_err(calloop::Error::from)
+        .context("registering a DRM device source")
+}
+
+fn log_udev_event(event: &UdevEvent) {
+    match event {
+        UdevEvent::Added { device_id, path } => {
+            info!(device_id, ?path, "received DRM add event");
+        }
+        UdevEvent::Changed { device_id } => {
+            debug!(device_id, "received DRM change event");
+        }
+        UdevEvent::Removed { device_id } => {
+            info!(device_id, "received DRM remove event");
+        }
+    }
+}
+
+fn log_drm_event(path: &Path, event: &DrmEvent, metadata: Option<&DrmEventMetadata>) {
+    match event {
+        DrmEvent::VBlank(crtc) => {
+            trace!(?path, ?crtc, ?metadata, "received DRM vblank event");
+        }
+        DrmEvent::Error(error) => {
+            warn!(?path, %error, "DRM event source reported an error");
+        }
+    }
+}

@@ -1,0 +1,218 @@
+use smithay::{backend::allocator::dmabuf::Dmabuf, output::Output, reexports::drm::control::crtc};
+use tracing::{info, trace, warn};
+
+use super::{
+    NativeBackend, NativeBackendError,
+    gpu::SurfaceDmabufFeedback,
+    output::{FrameCompletion, OutputRenderState, RenderOutcome},
+};
+use crate::{
+    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    rendering::CaptureRenderError,
+};
+use crate::{rendering::CursorSnapshot, shell::SceneElement};
+
+#[derive(Default)]
+pub(crate) struct NativeRenderStatus {
+    pub(crate) callback_outputs: Vec<Output>,
+    pub(crate) frame_states: Vec<NativeFrameState>,
+    pub(crate) output_count: usize,
+    pub(crate) queued_count: usize,
+    pub(crate) deferred_count: usize,
+    pub(crate) no_damage_count: usize,
+    pub(crate) powered_off_count: usize,
+    pub(crate) session_deactivated: bool,
+}
+
+pub(crate) struct NativeFrameState {
+    pub(crate) output: Output,
+    pub(crate) states: smithay::backend::renderer::element::RenderElementStates,
+    pub(crate) dmabuf_feedback: SurfaceDmabufFeedback,
+}
+
+impl NativeBackend {
+    pub(crate) fn render(
+        &mut self,
+        surfaces: &[SceneElement],
+        cursor: &CursorSnapshot,
+        secure_scene: bool,
+        fullscreen_outputs: &[String],
+        capture_blocked_outputs: &[String],
+    ) -> Result<NativeRenderStatus, NativeBackendError> {
+        if !self.rendering_active() {
+            return Ok(NativeRenderStatus::default());
+        }
+        let mut status = NativeRenderStatus::default();
+        let mut access_loss = None;
+        for device in self.devices.values_mut() {
+            let outcomes = match device.render(
+                surfaces,
+                cursor,
+                secure_scene,
+                fullscreen_outputs,
+                capture_blocked_outputs,
+            ) {
+                Ok(outcomes) => outcomes,
+                Err((output, source)) if source.is_session_access_loss() => {
+                    access_loss = Some((output, source));
+                    break;
+                }
+                Err((output, source)) => {
+                    return Err(NativeBackendError::RenderOutput { output, source });
+                }
+            };
+            for (output, result) in outcomes {
+                status.output_count += 1;
+                let outcome = result.outcome;
+                match outcome {
+                    RenderOutcome::Queued => status.queued_count += 1,
+                    RenderOutcome::Deferred => status.deferred_count += 1,
+                    RenderOutcome::NoDamage => status.no_damage_count += 1,
+                    RenderOutcome::PoweredOff => status.powered_off_count += 1,
+                }
+                trace!(
+                    output = output.name(),
+                    ?outcome,
+                    "native output render outcome"
+                );
+                if outcome == RenderOutcome::NoDamage {
+                    status.callback_outputs.push(output.clone());
+                }
+                if let Some(OutputRenderState {
+                    states,
+                    dmabuf_feedback,
+                }) = result.state
+                {
+                    status.frame_states.push(NativeFrameState {
+                        output,
+                        states,
+                        dmabuf_feedback,
+                    });
+                }
+            }
+        }
+        if let Some((output, error)) = access_loss {
+            info!(
+                output,
+                %error,
+                "DRM access was revoked before the session pause event; deferring rendering"
+            );
+            self.pause_session_devices(super::NativeSessionAccess::Deactivating);
+            return Ok(NativeRenderStatus {
+                session_deactivated: true,
+                ..NativeRenderStatus::default()
+            });
+        }
+        Ok(status)
+    }
+
+    pub(crate) fn complete_page_flip(
+        &mut self,
+        device_id: u64,
+        crtc: crtc::Handle,
+    ) -> Result<Option<(Output, FrameCompletion)>, NativeBackendError> {
+        if !self.rendering_active() {
+            return Ok(None);
+        }
+        let Some(device) = self.devices.get_mut(&device_id) else {
+            return Ok(None);
+        };
+        let Some(output) = device.output_for_crtc_mut(crtc) else {
+            return Ok(None);
+        };
+        let name = output.name().to_owned();
+        let output_handle = output.output().clone();
+        match output.complete_page_flip() {
+            Ok(completion) => Ok(Some((output_handle, completion))),
+            Err(source) if source.is_session_access_loss() => {
+                info!(
+                    output = name,
+                    %source,
+                    "DRM access was revoked before page-flip completion; deferring completion"
+                );
+                self.pause_session_devices(super::NativeSessionAccess::Deactivating);
+                Ok(None)
+            }
+            Err(source) => Err(NativeBackendError::FrameSubmitted {
+                output: name,
+                source,
+            }),
+        }
+    }
+
+    pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
+        self.clear_color = clear_color;
+        for device in self.devices.values_mut() {
+            device.set_clear_color(clear_color);
+        }
+    }
+
+    pub(crate) fn dmabuf_feedback(&self) -> Option<smithay::wayland::dmabuf::DmabufFeedback> {
+        let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
+        device_ids.sort_unstable();
+        for device_id in device_ids {
+            let device = &self.devices[&device_id];
+            match device.dmabuf_feedback() {
+                Ok(feedback) => return Some(feedback),
+                Err(error) => {
+                    warn!(
+                        device_id,
+                        path = ?device.path(),
+                        %error,
+                        "GPU cannot advertise DMA-BUF feedback"
+                    );
+                }
+            }
+        }
+        None
+    }
+
+    pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
+        device_ids.sort_unstable();
+        device_ids.into_iter().any(|device_id| {
+            self.devices
+                .get_mut(&device_id)
+                .is_some_and(|device| device.import_dmabuf(dmabuf))
+        })
+    }
+
+    pub(crate) fn capture_dma_configs(&self) -> Vec<(String, CaptureDmaConfig)> {
+        self.devices
+            .values()
+            .filter_map(|device| {
+                let config = device.capture_dma_config()?;
+                Some(
+                    device
+                        .outputs()
+                        .map(|output| (output.name().to_owned(), config.clone()))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .flatten()
+            .collect()
+    }
+
+    pub(crate) fn capture(
+        &mut self,
+        scene: &[SceneElement],
+        cursor: &CursorSnapshot,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        mut damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+    ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
+        for device in self.devices.values_mut() {
+            if !device
+                .outputs()
+                .any(|output| output.name() == target.output_name)
+            {
+                continue;
+            }
+            let result = device.capture(scene, cursor, target, buffer, damage_tracker.take())?;
+            if result.is_some() {
+                return Ok(result);
+            }
+        }
+        Ok(None)
+    }
+}

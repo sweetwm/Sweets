@@ -1,0 +1,389 @@
+use std::{collections::HashSet, path::Path};
+
+use sweets_config::{
+    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, ModKey, MonitorTransform,
+    load_source,
+};
+use xkbcommon::xkb::keysyms as key;
+
+fn source() -> &'static Path {
+    Path::new("/test/sweets.lua")
+}
+
+#[test]
+fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.general({})
+            sweets.layout({})
+            sweets.gaps({})
+            sweets.border({})
+            sweets.keyboard({})
+        "#,
+    )?;
+    assert_eq!(loaded, Config::default());
+    assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
+    assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.gaps().inner(), 8);
+    assert_eq!(loaded.gaps().outer(), 8);
+    assert!(!loaded.gaps().smart());
+    assert_eq!(loaded.border().width(), 2);
+    assert!(!loaded.border().smart());
+    assert_eq!(
+        loaded.border().focused().channels(),
+        [0xc2, 0x7a, 0xff, 0xff]
+    );
+    assert_eq!(
+        loaded.border().unfocused().channels(),
+        [0x33, 0x33, 0x38, 0xff]
+    );
+    assert_eq!(
+        loaded.border().urgent().channels(),
+        [0xf7, 0x76, 0x8e, 0xff]
+    );
+    assert_eq!(loaded.keyboard().repeat_delay(), 200);
+    assert_eq!(loaded.keyboard().repeat_rate(), 25);
+    let unique = loaded
+        .bindings()
+        .iter()
+        .map(sweets_config::KeyBinding::key)
+        .collect::<HashSet<_>>();
+    assert_eq!(unique.len(), loaded.bindings().len());
+    let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == reload_key && binding.action() == &BindingAction::ReloadConfig
+    }));
+    let fullscreen_key =
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_f);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == fullscreen_key && binding.action() == &BindingAction::ToggleFullscreen
+    }));
+    Ok(())
+}
+
+#[test]
+fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br##"
+            local master = 40
+            for _ = 1, 2 do
+                master = master + 5
+            end
+
+            sweets.general({
+                background = "#123456CC",
+                mod_key = "ALT",
+            })
+            sweets.layout({ master = master })
+            sweets.gaps({
+                inner = 12,
+                outer = 20,
+                smart = true,
+            })
+            sweets.border({
+                width = 4,
+                smart = true,
+                focused = "#10203040",
+                unfocused = "#506070",
+                urgent = "#8090A0B0",
+            })
+            sweets.keyboard({
+                rules = "evdev",
+                model = "pc105",
+                layout = "us,lv",
+                variant = ",apostrophe",
+                options = "grp:win_space_toggle",
+                repeat_delay = 600,
+                repeat_rate = 30,
+            })
+            sweets.env("MOZ_ENABLE_WAYLAND", "1")
+            sweets.env("XCURSOR_SIZE", "24")
+            sweets.exec_once({ "waybar" })
+            sweets.exec_once({ "dunst", "--startup_notification", "false" })
+            sweets.monitor("DP-1", {
+                position = { -2560, 0 },
+                mode = { 2560, 1440 },
+                refresh_hz = 143.997,
+                scale = 1.5,
+                transform = "flipped-270",
+                enabled = true,
+            })
+            sweets.monitor("eDP-1", { position = { 0, 320 }, enabled = false })
+            sweets.workspace(1, { monitor = "eDP-1" })
+            sweets.workspace(4, { monitor = "DP-1" })
+        "##,
+    )?;
+
+    assert_eq!(
+        loaded.general().background().channels(),
+        [0x12, 0x34, 0x56, 0xcc]
+    );
+    assert_eq!(loaded.general().mod_key(), ModKey::Alt);
+    assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.gaps().inner(), 12);
+    assert_eq!(loaded.gaps().outer(), 20);
+    assert!(loaded.gaps().smart());
+    assert_eq!(loaded.border().width(), 4);
+    assert!(loaded.border().smart());
+    assert_eq!(
+        loaded.border().focused().channels(),
+        [0x10, 0x20, 0x30, 0x40]
+    );
+    assert_eq!(
+        loaded.border().unfocused().channels(),
+        [0x50, 0x60, 0x70, 0xff]
+    );
+    assert_eq!(
+        loaded.border().urgent().channels(),
+        [0x80, 0x90, 0xa0, 0xb0]
+    );
+    assert_eq!(loaded.keyboard().rules(), "evdev");
+    assert_eq!(loaded.keyboard().model(), "pc105");
+    assert_eq!(loaded.keyboard().layout(), "us,lv");
+    assert_eq!(loaded.keyboard().variant(), ",apostrophe");
+    assert_eq!(loaded.keyboard().options(), "grp:win_space_toggle");
+    assert_eq!(loaded.keyboard().repeat_delay(), 600);
+    assert_eq!(loaded.keyboard().repeat_rate(), 30);
+    assert_eq!(loaded.environment().len(), 2);
+    assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
+    assert_eq!(loaded.environment()[0].value(), "1");
+    assert_eq!(loaded.environment()[1].name(), "XCURSOR_SIZE");
+    assert_eq!(loaded.startup_commands().len(), 2);
+    assert_eq!(loaded.startup_commands()[0].argv(), ["waybar"]);
+    assert_eq!(
+        loaded.startup_commands()[1].argv(),
+        ["dunst", "--startup_notification", "false"]
+    );
+    assert_eq!(loaded.monitor_rules().len(), 2);
+    assert_eq!(loaded.monitor_rules()[0].name(), "DP-1");
+    assert_eq!(loaded.monitor_rules()[0].position(), Some((-2560, 0)));
+    let mode = loaded.monitor_rules()[0].mode().expect("configured mode");
+    assert_eq!((mode.width(), mode.height()), (2560, 1440));
+    assert_eq!(
+        loaded.monitor_rules()[0]
+            .refresh()
+            .expect("configured refresh")
+            .millihertz(),
+        143_997
+    );
+    assert_eq!(
+        loaded.monitor_rules()[0]
+            .scale()
+            .expect("configured scale")
+            .units(),
+        180
+    );
+    assert_eq!(
+        loaded.monitor_rules()[0].transform(),
+        Some(MonitorTransform::Flipped270)
+    );
+    assert_eq!(loaded.monitor_rules()[0].enabled(), Some(true));
+    assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
+    assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
+    assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
+    assert_eq!(loaded.workspace_rules().len(), 2);
+    assert_eq!(loaded.workspace_rules()[0].number(), 1);
+    assert_eq!(loaded.workspace_rules()[0].monitor(), "eDP-1");
+    assert_eq!(loaded.workspace_rules()[1].number(), 4);
+    assert_eq!(loaded.workspace_rules()[1].monitor(), "DP-1");
+    Ok(())
+}
+
+#[test]
+fn schema_rejects_unknown_invalid_and_duplicate_values() {
+    let cases: &[&[u8]] = &[
+        br#"sweets.general({ typo = true })"#,
+        br#"sweets.layout({ master = "50" })"#,
+        br#"sweets.layout({ master = 91 })"#,
+        br#"sweets.gaps({ inner = -1 })"#,
+        br#"sweets.gaps({ outer = 4097 })"#,
+        br#"sweets.gaps({ smart = 1 })"#,
+        br#"sweets.gaps({ typo = 8 })"#,
+        br#"sweets.gaps({}); sweets.gaps({})"#,
+        br#"sweets.border({ width = -1 })"#,
+        br#"sweets.border({ width = 65 })"#,
+        br#"sweets.border({ smart = 1 })"#,
+        br##"sweets.border({ focused = "C27AFF" })"##,
+        br##"sweets.border({ unfocused = "#12345" })"##,
+        br##"sweets.border({ urgent = "#GG0000" })"##,
+        br#"sweets.border({ typo = true })"#,
+        br#"sweets.border({}); sweets.border({})"#,
+        br#"sweets.keyboard({ layout = "\0" })"#,
+        br#"sweets.general({}); sweets.general({})"#,
+        br#"sweets.keyboard({ [1] = "us" })"#,
+        br#"sweets.env("", "value")"#,
+        br#"sweets.env("1INVALID", "value")"#,
+        br#"sweets.env("HAS-DASH", "value")"#,
+        br#"sweets.env("WAYLAND_DISPLAY", "wrong")"#,
+        br#"sweets.env("NAME", "one"); sweets.env("NAME", "two")"#,
+        br#"sweets.env("NAME")"#,
+        br#"sweets.exec_once("waybar")"#,
+        br#"sweets.exec_once({})"#,
+        br#"sweets.exec_once({ "waybar" }, { "dunst" })"#,
+        br#"sweets.monitor("", { position = { 0, 0 } })"#,
+        br#"sweets.monitor("DP-1", {})"#,
+        br#"sweets.monitor("DP-1", { position = { 0 } })"#,
+        br#"sweets.monitor("DP-1", { position = { 0, "0" } })"#,
+        br#"sweets.monitor("DP-1", { position = { 0, 0 }, typo = true })"#,
+        br#"sweets.monitor("DP-1", { mode = { 0, 1080 } })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 16385 } })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920 } })"#,
+        br#"sweets.monitor("DP-1", { refresh_hz = 60 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 0 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 1001 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 0/0 })"#,
+        br#"sweets.monitor("DP-1", { mode = { 1920, 1080 }, refresh_hz = 1/0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 16.1 })"#,
+        br#"sweets.monitor("DP-1", { scale = 0/0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 1/0 })"#,
+        br#"sweets.monitor("DP-1", { scale = 1.31 })"#,
+        br#"sweets.monitor("DP-1", { scale = "1.5" })"#,
+        br#"sweets.monitor("DP-1", { transform = "clockwise" })"#,
+        br#"sweets.monitor("DP-1", { transform = 90 })"#,
+        br#"sweets.monitor("DP-1", { enabled = 1 })"#,
+        br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
+        br#"sweets.workspace(0, { monitor = "DP-1" })"#,
+        br#"sweets.workspace(1, {})"#,
+        br#"sweets.workspace(1, { monitor = "" })"#,
+        br#"sweets.workspace(1, { monitor = "DP-1", typo = true })"#,
+        br#"sweets.workspace(1, { monitor = "DP-1" }); sweets.workspace(1, { monitor = "DP-2" })"#,
+    ];
+
+    for case in cases {
+        let result = load_source(source(), case);
+        let Err(error) = result else {
+            panic!("invalid schema case unexpectedly passed");
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        assert_eq!(error.path(), Some(source()));
+        assert!(error.to_string().len() < 1_024);
+        assert!(!error.to_string().contains("stack traceback"));
+    }
+}
+
+#[test]
+fn bindings_override_defaults_and_produce_typed_actions() -> Result<(), sweets_config::ConfigError>
+{
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.general({ mod_key = "ALT" })
+            sweets.unbind("MOD+Return")
+            sweets.bind("MOD+q", "spawn", { "alacritty", "--class", "daily" })
+            sweets.bind("SUPER+Q", "close")
+            sweets.bind("MOD+1", "workspace_move", 10)
+        "#,
+    )?;
+
+    let alt_return = BindingKey::new(
+        BindingModifiers::new(false, false, true, false),
+        key::KEY_Return,
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .all(|binding| binding.key() != alt_return)
+    );
+
+    let alt_q = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_q);
+    let action = loaded
+        .bindings()
+        .iter()
+        .find(|binding| binding.key() == alt_q)
+        .map(sweets_config::KeyBinding::action);
+    let Some(BindingAction::Spawn(command)) = action else {
+        panic!("ALT+q should be the configured spawn");
+    };
+    assert_eq!(command.argv(), ["alacritty", "--class", "daily"]);
+
+    let super_q = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_q);
+    assert!(
+        loaded.bindings().iter().any(|binding| {
+            binding.key() == super_q && binding.action() == &BindingAction::Close
+        })
+    );
+
+    let alt_one = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_1);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == alt_one && binding.action() == &BindingAction::MoveToWorkspace(10)
+    }));
+    Ok(())
+}
+
+#[test]
+fn invalid_binding_candidates_fail_as_a_unit() {
+    let cases: &[&[u8]] = &[
+        br#"sweets.general({ mod_key = "CTRL" })"#,
+        br#"sweets.bind("Hyper+q", "close")"#,
+        br#"sweets.bind("MOD+NotARealKeysym", "close")"#,
+        br#"sweets.bind("MOD+b f", "close")"#,
+        br#"sweets.bind("MOD+q", "close"); sweets.bind("SUPER+q", "quit")"#,
+        br#"sweets.bind("MOD+q", "spawn", "foot")"#,
+        br#"sweets.bind("MOD+q", "spawn", {})"#,
+        br#"sweets.bind("MOD+q", "workspace")"#,
+        br#"sweets.bind("MOD+q", "workspace", 11)"#,
+        br#"sweets.bind("MOD+q", "close", true)"#,
+        br#"sweets.unbind("MOD+NotBound")"#,
+        br#"sweets.bind("MOD+SUPER+q", "close")"#,
+    ];
+
+    for case in cases {
+        let Err(error) = load_source(source(), case) else {
+            panic!("invalid binding case unexpectedly passed");
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+}
+
+#[test]
+fn sandbox_and_resource_limits_fail_closed() {
+    let unavailable = load_source(
+        source(),
+        br#"
+            assert(io == nil)
+            assert(os == nil)
+            assert(package == nil)
+            assert(debug == nil)
+            assert(load == nil)
+            assert(dofile == nil)
+            sweets.layout({ master = 50 })
+        "#,
+    );
+    assert!(unavailable.is_ok());
+
+    let oversized_source = vec![b' '; 256 * 1024 + 1];
+    let Err(error) = load_source(source(), &oversized_source) else {
+        panic!("oversized source unexpectedly passed");
+    };
+    assert_eq!(error.kind(), ConfigErrorKind::SourceTooLarge);
+
+    let Err(error) = load_source(source(), br#"while true do end"#) else {
+        panic!("unbounded instruction loop unexpectedly passed");
+    };
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    let Err(error) = load_source(
+        source(),
+        br#"local value = string.rep("x", 20 * 1024 * 1024)"#,
+    ) else {
+        panic!("over-limit memory allocation unexpectedly passed");
+    };
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+
+    let Err(error) = load_source(
+        source(),
+        br#"
+            local function recurse()
+                return 1 + recurse()
+            end
+            recurse()
+        "#,
+    ) else {
+        panic!("over-limit recursion unexpectedly passed");
+    };
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+}

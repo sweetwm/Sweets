@@ -1,0 +1,364 @@
+use super::{DesktopState, ViewId, ViewLifecycle, ViewMode};
+use crate::layout::LayoutRect;
+
+const DEFAULT_SIZE: (i32, i32) = (640, 480);
+const MINIMUM_SIZE: (i32, i32) = (64, 48);
+const RECOVERABLE_EDGE: i32 = 32;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum GrabKind {
+    Move,
+    Resize(ResizeEdge),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ResizeEdge {
+    pub(crate) left: bool,
+    pub(crate) right: bool,
+    pub(crate) top: bool,
+    pub(crate) bottom: bool,
+}
+
+impl ResizeEdge {
+    pub(crate) fn new(left: bool, right: bool, top: bool, bottom: bool) -> Self {
+        Self {
+            left,
+            right,
+            top,
+            bottom,
+        }
+    }
+
+    pub(crate) fn from_quadrant(geometry: LayoutRect, pointer: (f64, f64)) -> Self {
+        let center_x = f64::from(geometry.location.0) + f64::from(geometry.size.0) / 2.0;
+        let center_y = f64::from(geometry.location.1) + f64::from(geometry.size.1) / 2.0;
+        Self {
+            left: pointer.0 < center_x,
+            right: pointer.0 >= center_x,
+            top: pointer.1 < center_y,
+            bottom: pointer.1 >= center_y,
+        }
+    }
+
+    pub(crate) fn is_valid(self) -> bool {
+        !(self.left && self.right)
+            && !(self.top && self.bottom)
+            && (self.left || self.right || self.top || self.bottom)
+    }
+}
+
+impl DesktopState {
+    pub(crate) fn set_dialog_floating(&mut self, id: ViewId) -> bool {
+        if self.is_fullscreen(id) {
+            return false;
+        }
+        let Some(view) = self.views.iter().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.mode == ViewMode::Floating {
+            return false;
+        }
+        let geometry = view
+            .target
+            .or_else(|| self.bounds_for_view(id).map(initial_geometry));
+        self.set_floating(id, geometry)
+    }
+
+    pub(crate) fn toggle_focused_floating(&mut self, preferred_size: (i32, i32)) -> bool {
+        let Some(id) = self.focused() else {
+            return false;
+        };
+        if self.is_fullscreen(id) {
+            return false;
+        }
+        let Some(view) = self.views.iter().find(|view| view.id == id) else {
+            return false;
+        };
+        let floating = view.mode == ViewMode::Floating;
+        if floating {
+            let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+                return false;
+            };
+            view.floating_geometry = view.target;
+            view.mode = ViewMode::Tiled;
+            let workspace_id = view.workspace;
+            if let Some(workspace) = self.workspace_mut(workspace_id) {
+                workspace.floating_stack.retain(|view| *view != id);
+                workspace.tiled_order.insert(0, id);
+            }
+            self.retile_workspace(workspace_id);
+            return true;
+        }
+
+        let geometry = view.floating_geometry.or_else(|| {
+            self.bounds_for_view(id)
+                .map(|bounds| centered_geometry(bounds, preferred_size))
+        });
+        self.set_floating(id, geometry)
+    }
+
+    pub(crate) fn begin_floating_grab(&mut self, id: ViewId) -> Option<LayoutRect> {
+        if !self.is_mapped(id) || self.is_fullscreen(id) {
+            return None;
+        }
+        if !self.is_floating(id) {
+            let geometry = self.target(id)?;
+            self.set_floating(id, Some(geometry));
+        }
+        self.focus(id);
+        self.target(id)
+    }
+
+    pub(crate) fn update_floating_grab(
+        &mut self,
+        id: ViewId,
+        origin: LayoutRect,
+        kind: GrabKind,
+        delta: (i32, i32),
+    ) -> bool {
+        if !self.is_mapped(id) || !self.is_floating(id) || self.is_fullscreen(id) {
+            return false;
+        }
+        let Some(bounds) = self.bounds_for_view(id) else {
+            return false;
+        };
+        let geometry = match kind {
+            GrabKind::Move => LayoutRect::new(
+                (
+                    origin.location.0.saturating_add(delta.0),
+                    origin.location.1.saturating_add(delta.1),
+                ),
+                origin.size,
+            ),
+            GrabKind::Resize(edges) => resized_geometry(origin, edges, delta),
+        };
+        let geometry = clamp_recoverable(geometry, bounds);
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.target == Some(geometry) {
+            return false;
+        }
+        view.target = Some(geometry);
+        view.floating_geometry = Some(geometry);
+        true
+    }
+
+    pub(crate) fn sync_floating_committed_size(&mut self, id: ViewId, size: (i32, i32)) -> bool {
+        if size.0 <= 0 || size.1 <= 0 || !self.is_floating(id) || self.is_fullscreen(id) {
+            return false;
+        }
+        let Some(bounds) = self.bounds_for_view(id) else {
+            return false;
+        };
+        let border = self.border_width(id);
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        let Some(target) = view.target else {
+            return false;
+        };
+        let outer_size = (
+            size.0.saturating_add(border.saturating_mul(2)),
+            size.1.saturating_add(border.saturating_mul(2)),
+        );
+        let geometry = clamp_recoverable(LayoutRect::new(target.location, outer_size), bounds);
+        if target == geometry {
+            return false;
+        }
+        view.target = Some(geometry);
+        view.floating_geometry = Some(geometry);
+        true
+    }
+
+    fn set_floating(&mut self, id: ViewId, geometry: Option<LayoutRect>) -> bool {
+        let Some(index) = self.views.iter().position(|view| view.id == id) else {
+            return false;
+        };
+        let workspace_id = self.views[index].workspace;
+        let bounds = self.bounds_for_view(id);
+        let view = &mut self.views[index];
+        view.mode = ViewMode::Floating;
+        view.floating_geometry = geometry.or_else(|| bounds.map(initial_geometry));
+        if view.lifecycle == ViewLifecycle::Mapped {
+            view.target = view.floating_geometry;
+        }
+        if let Some(workspace) = self.workspace_mut(workspace_id) {
+            workspace.tiled_order.retain(|view| *view != id);
+            workspace.floating_stack.retain(|view| *view != id);
+            workspace.floating_stack.push(id);
+        }
+        self.retile_workspace(workspace_id);
+        true
+    }
+}
+
+pub(super) fn initial_geometry(bounds: LayoutRect) -> LayoutRect {
+    centered_geometry(bounds, DEFAULT_SIZE)
+}
+
+fn centered_geometry(bounds: LayoutRect, preferred_size: (i32, i32)) -> LayoutRect {
+    let width = preferred_size
+        .0
+        .max(MINIMUM_SIZE.0.min(bounds.size.0))
+        .min(bounds.size.0.max(1));
+    let height = preferred_size
+        .1
+        .max(MINIMUM_SIZE.1.min(bounds.size.1))
+        .min(bounds.size.1.max(1));
+    LayoutRect::new(
+        (
+            bounds
+                .location
+                .0
+                .saturating_add((bounds.size.0 - width) / 2),
+            bounds
+                .location
+                .1
+                .saturating_add((bounds.size.1 - height) / 2),
+        ),
+        (width, height),
+    )
+}
+
+fn resized_geometry(origin: LayoutRect, edges: ResizeEdge, delta: (i32, i32)) -> LayoutRect {
+    let mut location = origin.location;
+    let mut size = origin.size;
+    if edges.left {
+        let width = origin.size.0.saturating_sub(delta.0).max(MINIMUM_SIZE.0);
+        location.0 = origin
+            .location
+            .0
+            .saturating_add(origin.size.0.saturating_sub(width));
+        size.0 = width;
+    } else if edges.right {
+        size.0 = origin.size.0.saturating_add(delta.0).max(MINIMUM_SIZE.0);
+    }
+    if edges.top {
+        let height = origin.size.1.saturating_sub(delta.1).max(MINIMUM_SIZE.1);
+        location.1 = origin
+            .location
+            .1
+            .saturating_add(origin.size.1.saturating_sub(height));
+        size.1 = height;
+    } else if edges.bottom {
+        size.1 = origin.size.1.saturating_add(delta.1).max(MINIMUM_SIZE.1);
+    }
+    LayoutRect::new(location, size)
+}
+
+pub(super) fn clamp_recoverable(geometry: LayoutRect, bounds: LayoutRect) -> LayoutRect {
+    let visible_x = RECOVERABLE_EDGE.min(geometry.size.0.max(1));
+    let visible_y = RECOVERABLE_EDGE.min(geometry.size.1.max(1));
+    let minimum_x = bounds
+        .location
+        .0
+        .saturating_sub(geometry.size.0)
+        .saturating_add(visible_x);
+    let maximum_x = bounds
+        .location
+        .0
+        .saturating_add(bounds.size.0)
+        .saturating_sub(visible_x);
+    let minimum_y = bounds
+        .location
+        .1
+        .saturating_sub(geometry.size.1)
+        .saturating_add(visible_y);
+    let maximum_y = bounds
+        .location
+        .1
+        .saturating_add(bounds.size.1)
+        .saturating_sub(visible_y);
+    LayoutRect::new(
+        (
+            geometry.location.0.clamp(minimum_x, maximum_x),
+            geometry.location.1.clamp(minimum_y, maximum_y),
+        ),
+        geometry.size,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GrabKind, ResizeEdge};
+    use crate::{
+        desktop::{CycleDirection, DesktopState, ViewId},
+        layout::LayoutRect,
+    };
+
+    #[test]
+    fn floating_toggle_preserves_geometry_focus_and_layering() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(desktop.focused(), Some(floating));
+        assert_eq!(
+            desktop.target(floating),
+            Some(LayoutRect::new((300, 250), (400, 300)))
+        );
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((0, 0), (1000, 800)))
+        );
+        assert!(desktop.focus(tiled));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![floating, tiled]
+        );
+        assert!(desktop.cycle_focus(CycleDirection::Next));
+        assert_eq!(desktop.focused(), Some(floating));
+
+        let origin = desktop
+            .target(floating)
+            .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
+        assert!(desktop.update_floating_grab(floating, origin, GrabKind::Move, (10_000, 10_000),));
+        let moved = LayoutRect::new((968, 768), (400, 300));
+        assert_eq!(desktop.target(floating), Some(moved));
+
+        assert!(desktop.toggle_focused_floating((1, 1)));
+        assert!(!desktop.is_floating(floating));
+        assert!(desktop.toggle_focused_floating((1, 1)));
+        assert_eq!(desktop.target(floating), Some(moved));
+    }
+
+    #[test]
+    fn top_left_resize_pins_opposite_edges_and_enforces_minimum() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let view = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        let origin = desktop
+            .begin_floating_grab(view)
+            .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
+        let top_left = ResizeEdge::new(true, false, true, false);
+
+        assert!(desktop.update_floating_grab(view, origin, GrabKind::Resize(top_left), (100, 50),));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((280, 210), (540, 430)))
+        );
+
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Resize(top_left),
+            (10_000, 10_000),
+        ));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new((756, 592), (64, 48)))
+        );
+    }
+}

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Sweets (Debug Log)
+Comment=Dynamic Wayland compositor with durable diagnostics
+Exec=sweets-session --debug-log
+TryExec=sweets-session
+Type=Application

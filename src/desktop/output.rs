@@ -1,0 +1,338 @@
+#[cfg(test)]
+use super::OutputDescriptor;
+use super::{DesktopState, Direction, OutputId, ViewId, ViewLifecycle, WorkspaceId};
+use crate::layout::LayoutRect;
+
+mod lifecycle;
+mod placement;
+mod work_area;
+mod workspace_pin;
+
+pub(crate) use placement::{
+    OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
+};
+
+impl DesktopState {
+    pub(crate) fn select_output_at(&mut self, point: (f64, f64)) -> bool {
+        let Some(output) = self
+            .outputs
+            .iter()
+            .find(|output| contains(output.bounds, point))
+            .map(|output| output.id)
+        else {
+            return false;
+        };
+        self.select_output(output)
+    }
+
+    pub(crate) fn focus_output(&mut self, direction: Direction) -> bool {
+        let Some(output) = self.adjacent_output(direction) else {
+            return false;
+        };
+        self.select_output(output)
+    }
+
+    pub(crate) fn move_focused_to_output(&mut self, direction: Direction) -> bool {
+        let Some(output_id) = self.adjacent_output(direction) else {
+            return false;
+        };
+        let Some(workspace) = self
+            .outputs
+            .iter()
+            .find(|output| output.id == output_id)
+            .and_then(|output| output.workspace)
+        else {
+            return false;
+        };
+        self.move_focused_between_workspaces(workspace, Some(output_id))
+    }
+
+    pub(super) fn focus_across_output(
+        &mut self,
+        direction: Direction,
+        geometry: &[(ViewId, LayoutRect)],
+    ) -> bool {
+        let Some(output_id) = self.adjacent_output(direction) else {
+            return false;
+        };
+        let current_rect = self.focused().and_then(|id| geometry_for(geometry, id));
+        let workspace_id = self
+            .outputs
+            .iter()
+            .find(|output| output.id == output_id)
+            .and_then(|output| output.workspace);
+        self.selected_output = Some(output_id);
+        let Some(workspace_id) = workspace_id else {
+            return true;
+        };
+        self.repair_workspace_focus(workspace_id);
+        let target = self.cross_output_target(workspace_id, direction, current_rect, geometry);
+        if let Some(target) = target {
+            self.remember_focus(workspace_id, target);
+            self.raise_floating(workspace_id, target);
+        }
+        true
+    }
+
+    fn select_output(&mut self, output: OutputId) -> bool {
+        if self.selected_output == Some(output) {
+            return false;
+        }
+        self.selected_output = Some(output);
+        if let Some(workspace) = self
+            .outputs
+            .iter()
+            .find(|candidate| candidate.id == output)
+            .and_then(|output| output.workspace)
+        {
+            self.repair_workspace_focus(workspace);
+        }
+        true
+    }
+
+    fn adjacent_output(&self, direction: Direction) -> Option<OutputId> {
+        let current = self
+            .selected_output
+            .and_then(|selected| self.outputs.iter().find(|output| output.id == selected))
+            .or_else(|| self.outputs.first())?;
+        let current_center = center(current.bounds);
+        self.outputs
+            .iter()
+            .filter(|output| output.id != current.id)
+            .filter_map(|output| {
+                let candidate = center(output.bounds);
+                let along = direction.along(current_center, candidate);
+                (along > 0).then(|| {
+                    let inline = direction.cross_overlap(current.bounds, output.bounds);
+                    let cost = if inline {
+                        direction
+                            .leading_edge_gap(current.bounds, output.bounds)
+                            .max(0)
+                    } else {
+                        along.saturating_add(direction.cross_distance(current_center, candidate))
+                    };
+                    (
+                        (
+                            usize::from(!inline),
+                            cost,
+                            output.bounds.location,
+                            output.id.0,
+                        ),
+                        output.id,
+                    )
+                })
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, output)| output)
+    }
+
+    fn cross_output_target(
+        &self,
+        workspace_id: WorkspaceId,
+        direction: Direction,
+        current: Option<LayoutRect>,
+        geometry: &[(ViewId, LayoutRect)],
+    ) -> Option<ViewId> {
+        let workspace = self.workspace(workspace_id)?;
+        if let Some(fullscreen) = self.fullscreen_for_workspace(workspace_id) {
+            return Some(fullscreen);
+        }
+        let candidates = workspace
+            .tiled_order
+            .iter()
+            .chain(workspace.floating_stack.iter())
+            .copied()
+            .filter(|id| {
+                self.view(*id)
+                    .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped)
+            })
+            .collect::<Vec<_>>();
+        let Some(current) = current else {
+            return workspace.focused.or_else(|| candidates.first().copied());
+        };
+        let current_center = center(current);
+        candidates
+            .into_iter()
+            .filter_map(|candidate| {
+                let candidate_rect = geometry_for(geometry, candidate)?;
+                let candidate_center = center(candidate_rect);
+                let cross = direction.cross_distance(current_center, candidate_center);
+                let recency = workspace
+                    .focus_history
+                    .iter()
+                    .rev()
+                    .position(|id| *id == candidate)
+                    .unwrap_or(usize::MAX);
+                Some(((cross, recency), candidate))
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, candidate)| candidate)
+            .or(workspace.focused)
+    }
+}
+
+fn contains(bounds: LayoutRect, point: (f64, f64)) -> bool {
+    point.0 >= f64::from(bounds.location.0)
+        && point.0 < f64::from(bounds.location.0.saturating_add(bounds.size.0))
+        && point.1 >= f64::from(bounds.location.1)
+        && point.1 < f64::from(bounds.location.1.saturating_add(bounds.size.1))
+}
+
+fn center(rect: LayoutRect) -> (i64, i64) {
+    (
+        i64::from(rect.location.0).saturating_add(i64::from(rect.size.0) / 2),
+        i64::from(rect.location.1).saturating_add(i64::from(rect.size.1) / 2),
+    )
+}
+
+fn geometry_for(geometry: &[(ViewId, LayoutRect)], id: ViewId) -> Option<LayoutRect> {
+    geometry
+        .iter()
+        .find_map(|(candidate, rect)| (*candidate == id).then_some(*rect))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    use super::*;
+
+    fn output(name: &str, x: i32) -> OutputDescriptor {
+        OutputDescriptor::test(name, LayoutRect::new((x, 0), (800, 600)))
+    }
+
+    fn workspace(number: u8) -> WorkspaceId {
+        WorkspaceId::from_number(number).unwrap_or(super::super::DEFAULT_WORKSPACE)
+    }
+
+    fn workspace_rules(source: &[u8]) -> sweets_config::Config {
+        sweets_config::load_source(Path::new("workspace-pin-test.lua"), source)
+            .unwrap_or_else(|error| panic!("test config must load: {error}"))
+    }
+
+    #[test]
+    fn removed_selected_output_migrates_and_reconnect_restores_placement() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            output("left", 0),
+            output("middle", 800),
+            output("right", 1_600),
+        ]);
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.switch_workspace(workspace(4)));
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+
+        desktop.sync_outputs(vec![output("left", 0), output("right", 1_600)]);
+        assert_eq!(desktop.output_name_for_view(view), Some("left"));
+        assert_eq!(desktop.focused(), Some(view));
+
+        desktop.sync_outputs(vec![
+            output("left", 0),
+            output("middle", 800),
+            output("right", 1_600),
+        ]);
+        assert_eq!(desktop.output_name_for_view(view), Some("middle"));
+        assert_eq!(
+            desktop
+                .outputs
+                .iter()
+                .filter_map(|output| output.workspace)
+                .collect::<HashSet<_>>()
+                .len(),
+            3
+        );
+        assert_eq!(
+            desktop
+                .outputs
+                .iter()
+                .find(|output| output.name == "left")
+                .and_then(|output| output.workspace),
+            Some(workspace(1))
+        );
+    }
+
+    #[test]
+    fn directional_focus_and_moves_cross_spatial_output_edges() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let left = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(left));
+        assert!(desktop.focus_output(Direction::Right));
+        let right = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(right));
+
+        assert!(desktop.select_output_at((100.0, 100.0)));
+        let geometry = [left, right]
+            .into_iter()
+            .filter_map(|id| desktop.target(id).map(|rect| (id, rect)))
+            .collect::<Vec<_>>();
+        assert!(desktop.focus_direction(Direction::Right, &geometry));
+        assert_eq!(desktop.focused(), Some(right));
+
+        assert!(desktop.move_focused_to_output(Direction::Left));
+        assert_eq!(desktop.output_name_for_view(right), Some("left"));
+        assert_eq!(desktop.focused(), Some(right));
+        assert!(desktop.is_floating(right));
+        assert!(desktop.target(right).is_some_and(|geometry| {
+            geometry.location.0 >= 0
+                && geometry.location.0 < 800
+                && geometry.location.1 >= 0
+                && geometry.location.1 < 600
+        }));
+    }
+
+    #[test]
+    fn work_area_retiles_visible_windows_and_restores_full_bounds() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("panel-output", 0)]);
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+        let floating_geometry = desktop.target(floating);
+
+        let reserved = LayoutRect::new((0, 40), (800, 560));
+        assert!(desktop.set_output_work_areas(&[("panel-output".to_owned(), reserved)]));
+        assert_eq!(desktop.target(tiled), Some(reserved));
+        assert_eq!(desktop.target(floating), floating_geometry);
+        assert!(!desktop.set_output_work_areas(&[("panel-output".to_owned(), reserved)]));
+
+        let full = LayoutRect::new((0, 0), (800, 600));
+        assert!(desktop.set_output_work_areas(&[("panel-output".to_owned(), full)]));
+        assert_eq!(desktop.target(tiled), Some(full));
+        assert_eq!(desktop.target(floating), floating_geometry);
+    }
+
+    #[test]
+    fn workspace_pin_survives_disconnect_and_reclaims_reconnected_monitor() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        let config = workspace_rules(br#"sweets.workspace(1, { monitor = "right" })"#);
+
+        assert!(desktop.replace_workspace_rules(config.workspace_rules()));
+        assert_eq!(desktop.output_name_for_view(view), Some("right"));
+        assert_eq!(desktop.focused(), Some(view));
+
+        desktop.sync_outputs(vec![output("left", 0)]);
+        assert_eq!(desktop.output_name_for_view(view), Some("left"));
+        assert_eq!(desktop.focused(), Some(view));
+
+        desktop.sync_outputs(vec![output("right", 800), output("left", 0)]);
+        assert_eq!(desktop.output_name_for_view(view), Some("right"));
+        assert_eq!(desktop.focused(), Some(view));
+        assert_eq!(
+            desktop
+                .outputs
+                .iter()
+                .filter_map(|output| output.workspace)
+                .collect::<HashSet<_>>()
+                .len(),
+            2
+        );
+        assert!(!desktop.replace_workspace_rules(config.workspace_rules()));
+    }
+}

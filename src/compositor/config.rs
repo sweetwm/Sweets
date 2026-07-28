@@ -1,0 +1,295 @@
+use std::{error::Error, fmt};
+
+use tracing::{debug, info, warn};
+
+use crate::{
+    backend::BackendOutputConfigError,
+    config::{ReloadDecision, ReloadResult},
+};
+
+use super::RuntimeState;
+
+impl RuntimeState {
+    pub(super) fn request_config_reload(&mut self) {
+        let generation = self.active_config.begin_reload();
+        self.config_reloader.request(generation);
+        info!(generation, "requested config reload");
+    }
+
+    pub(super) fn handle_config_reload_result(&mut self, result: ReloadResult) {
+        match self.active_config.consider(result) {
+            ReloadDecision::Stale { generation } => {
+                let latest = self.active_config.latest_requested();
+                debug!(generation, latest, "discarded stale config reload result");
+                self.config_reloader.request(latest);
+            }
+            ReloadDecision::Failed { generation, error } => {
+                warn!(
+                    generation,
+                    %error,
+                    "config reload rejected; keeping last valid config"
+                );
+            }
+            ReloadDecision::Candidate {
+                generation,
+                candidate,
+            } => self.apply_reload_candidate(generation, *candidate),
+        }
+    }
+
+    pub(super) fn queue_config_reload_result(&mut self, result: ReloadResult) {
+        self.pending_config_result = Some(result);
+    }
+
+    pub(super) fn process_pending_config_result(&mut self) {
+        if self.shutdown_requested || self.fatal_error.is_some() {
+            self.pending_config_result = None;
+            return;
+        }
+        if let Some(result) = self.pending_config_result.take() {
+            self.handle_config_reload_result(result);
+        }
+    }
+
+    fn apply_reload_candidate(
+        &mut self,
+        generation: u64,
+        candidate: crate::config::ReloadCandidate,
+    ) {
+        let path = candidate.path().to_path_buf();
+        let origin = candidate.origin();
+        let config = candidate.into_config();
+        let report = match self.apply_config_candidate(&config) {
+            Ok(report) => report,
+            Err(error) => {
+                warn!(
+                    generation,
+                    path = %path.display(),
+                    %error,
+                    "config transition rejected; keeping last valid config"
+                );
+                return;
+            }
+        };
+
+        if report.changed() {
+            // Candidate consideration and application are synchronous on the
+            // event-loop thread, so no request can advance the generation here.
+            self.active_config.commit_current(config);
+        }
+        info!(
+            generation,
+            path = %path.display(),
+            ?origin,
+            changed = report.changed(),
+            bindings_changed = report.bindings_changed,
+            background_changed = report.background_changed,
+            keymap_changed = report.keymap_changed,
+            repeat_changed = report.repeat_changed,
+            master_default_changed = report.master_default_changed,
+            gaps_changed = report.gaps_changed,
+            border_changed = report.border_changed,
+            visible_layout_changed = report.visible_layout_changed,
+            monitor_rules_changed = report.monitor_rules_changed,
+            output_positions_changed = report.output_positions_changed,
+            workspace_rules_changed = report.workspace_rules_changed,
+            workspace_placement_changed = report.workspace_placement_changed,
+            environment_changed = report.environment_changed,
+            startup_changed = report.startup_changed,
+            "config reload applied"
+        );
+    }
+
+    fn apply_config_candidate(
+        &mut self,
+        candidate: &sweets_config::Config,
+    ) -> Result<ConfigApplyReport, ConfigApplyError> {
+        let previous = self.active_config.current().clone();
+        if candidate == &previous {
+            return Ok(ConfigApplyReport::default());
+        }
+
+        let bindings_changed = candidate.bindings() != previous.bindings();
+        let background_changed =
+            candidate.general().background() != previous.general().background();
+        let keymap_changed = keyboard_keymap_changed(candidate.keyboard(), previous.keyboard());
+        let repeat_changed = candidate.keyboard().repeat_delay()
+            != previous.keyboard().repeat_delay()
+            || candidate.keyboard().repeat_rate() != previous.keyboard().repeat_rate();
+        let master_default_changed =
+            candidate.layout().master_percent() != previous.layout().master_percent();
+        let gaps_changed = candidate.gaps() != previous.gaps();
+        let border_changed = candidate.border() != previous.border();
+        let monitor_rules_changed = candidate.monitor_rules() != previous.monitor_rules();
+        let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
+        let environment_changed = candidate.environment() != previous.environment();
+        let startup_changed = candidate.startup_commands() != previous.startup_commands();
+        if monitor_rules_changed {
+            self.backend
+                .validate_monitor_rules(candidate.monitor_rules())?;
+        }
+
+        self.compositor.apply_keyboard_config(
+            candidate.keyboard(),
+            keymap_changed,
+            repeat_changed,
+        )?;
+
+        let output_positions_changed = if monitor_rules_changed {
+            match self.backend.apply_monitor_rules(candidate.monitor_rules()) {
+                Ok(changed) => changed,
+                Err(error) => {
+                    if let Err(rollback) = self.compositor.apply_keyboard_config(
+                        previous.keyboard(),
+                        keymap_changed,
+                        repeat_changed,
+                    ) {
+                        warn!(
+                            %rollback,
+                            "failed to restore keyboard configuration after output rejection"
+                        );
+                    }
+                    return Err(error.into());
+                }
+            }
+        } else {
+            false
+        };
+
+        if bindings_changed || keymap_changed {
+            self.compositor.replace_bindings(candidate);
+        }
+        if environment_changed {
+            self.processes.replace_environment(candidate.environment());
+        }
+        if background_changed {
+            self.backend
+                .set_clear_color(candidate.general().background().as_f32());
+            self.compositor.request_redraw();
+        }
+        let visible_layout_changed = (master_default_changed || gaps_changed || border_changed)
+            && self.compositor.update_layout_config(
+                master_default_changed.then(|| candidate.layout().master_percent()),
+                gaps_changed.then(|| candidate.gaps()),
+                border_changed.then(|| candidate.border()),
+            );
+        let workspace_placement_changed = if output_positions_changed {
+            self.compositor.sync_outputs_with_workspace_rules(
+                &self.display.handle(),
+                self.backend.outputs(),
+                candidate.workspace_rules(),
+            );
+            self.compositor
+                .sync_output_power_modes(&self.backend.output_power_states());
+            self.compositor
+                .update_capture_dma_configs(self.backend.capture_dma_configs());
+            self.capture.invalidate();
+            true
+        } else if workspace_rules_changed {
+            self.compositor
+                .replace_workspace_rules(candidate.workspace_rules())
+        } else {
+            false
+        };
+
+        Ok(ConfigApplyReport {
+            bindings_changed,
+            background_changed,
+            keymap_changed,
+            repeat_changed,
+            master_default_changed,
+            gaps_changed,
+            border_changed,
+            visible_layout_changed,
+            monitor_rules_changed,
+            output_positions_changed,
+            workspace_rules_changed,
+            workspace_placement_changed,
+            environment_changed,
+            startup_changed,
+        })
+    }
+}
+
+#[derive(Default)]
+struct ConfigApplyReport {
+    bindings_changed: bool,
+    background_changed: bool,
+    keymap_changed: bool,
+    repeat_changed: bool,
+    master_default_changed: bool,
+    gaps_changed: bool,
+    border_changed: bool,
+    visible_layout_changed: bool,
+    monitor_rules_changed: bool,
+    output_positions_changed: bool,
+    workspace_rules_changed: bool,
+    workspace_placement_changed: bool,
+    environment_changed: bool,
+    startup_changed: bool,
+}
+
+impl ConfigApplyReport {
+    fn changed(&self) -> bool {
+        self.bindings_changed
+            || self.background_changed
+            || self.keymap_changed
+            || self.repeat_changed
+            || self.master_default_changed
+            || self.gaps_changed
+            || self.border_changed
+            || self.monitor_rules_changed
+            || self.workspace_rules_changed
+            || self.environment_changed
+            || self.startup_changed
+    }
+}
+
+#[derive(Debug)]
+enum ConfigApplyError {
+    Keyboard(smithay::input::keyboard::Error),
+    OutputConfig(BackendOutputConfigError),
+}
+
+impl fmt::Display for ConfigApplyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Keyboard(error) => write!(formatter, "keyboard configuration failed: {error}"),
+            Self::OutputConfig(error) => {
+                write!(formatter, "output configuration failed: {error}")
+            }
+        }
+    }
+}
+
+impl Error for ConfigApplyError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Keyboard(error) => Some(error),
+            Self::OutputConfig(error) => Some(error),
+        }
+    }
+}
+
+impl From<smithay::input::keyboard::Error> for ConfigApplyError {
+    fn from(error: smithay::input::keyboard::Error) -> Self {
+        Self::Keyboard(error)
+    }
+}
+
+impl From<BackendOutputConfigError> for ConfigApplyError {
+    fn from(error: BackendOutputConfigError) -> Self {
+        Self::OutputConfig(error)
+    }
+}
+
+fn keyboard_keymap_changed(
+    next: &sweets_config::KeyboardConfig,
+    previous: &sweets_config::KeyboardConfig,
+) -> bool {
+    next.rules() != previous.rules()
+        || next.model() != previous.model()
+        || next.layout() != previous.layout()
+        || next.variant() != previous.variant()
+        || next.options() != previous.options()
+}

@@ -1,0 +1,311 @@
+use std::{error::Error, fmt, io, path::PathBuf};
+
+use smithay::backend::{drm::DrmError, session::libseat};
+
+use crate::backend::output_config::OutputConfigError;
+use crate::desktop::OutputPlacementError;
+
+type BoxedError = Box<dyn Error + Send + Sync>;
+
+#[derive(Debug)]
+pub(crate) enum ScanoutError {
+    CreateSurface(DrmError),
+    Gbm(BoxedError),
+    Egl(BoxedError),
+    Renderer(BoxedError),
+    DmabufFeedback(BoxedError),
+    MissingRenderNode,
+    Compositor(BoxedError),
+    Render(BoxedError),
+    Sync(BoxedError),
+    Queue(BoxedError),
+    FrameSubmitted(BoxedError),
+    Reset(DrmError),
+    Power(DrmError),
+}
+
+impl fmt::Display for ScanoutError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if matches!(self, Self::MissingRenderNode) {
+            return write!(
+                formatter,
+                "failed while finding the EGL render node: no render node is available"
+            );
+        }
+        let operation = match self {
+            Self::CreateSurface(_) => "creating the DRM surface",
+            Self::Gbm(_) => "creating the GBM device",
+            Self::Egl(_) => "initializing EGL",
+            Self::Renderer(_) => "initializing the GLES renderer",
+            Self::DmabufFeedback(_) => "building DMA-BUF feedback",
+            Self::MissingRenderNode => unreachable!(),
+            Self::Compositor(_) => "creating the DRM compositor",
+            Self::Render(_) => "rendering the output frame",
+            Self::Sync(_) => "waiting for GPU rendering",
+            Self::Queue(_) => "queueing the output frame",
+            Self::FrameSubmitted(_) => "completing the page flip",
+            Self::Reset(_) => "resetting the DRM compositor after session resume",
+            Self::Power(_) => "changing output power state",
+        };
+        write!(
+            formatter,
+            "failed while {operation}: {}",
+            self.source_error()
+        )
+    }
+}
+
+impl Error for ScanoutError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::MissingRenderNode => None,
+            _ => Some(self.source_error()),
+        }
+    }
+}
+
+impl ScanoutError {
+    fn source_error(&self) -> &(dyn Error + 'static) {
+        match self {
+            Self::CreateSurface(error) | Self::Reset(error) | Self::Power(error) => error,
+            Self::Gbm(error)
+            | Self::Egl(error)
+            | Self::Renderer(error)
+            | Self::DmabufFeedback(error)
+            | Self::Compositor(error)
+            | Self::Render(error)
+            | Self::Sync(error)
+            | Self::Queue(error)
+            | Self::FrameSubmitted(error) => error.as_ref(),
+            Self::MissingRenderNode => {
+                unreachable!("missing render node has no source error")
+            }
+        }
+    }
+
+    pub(super) fn is_session_access_loss(&self) -> bool {
+        let mut source = Some(self.source_error());
+        while let Some(error) = source {
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
+                || error
+                    .downcast_ref::<DrmError>()
+                    .is_some_and(|error| matches!(error, DrmError::DeviceInactive))
+            {
+                return true;
+            }
+            source = error.source();
+        }
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ScanoutError;
+    use smithay::backend::drm::DrmError;
+    use std::io;
+
+    #[test]
+    fn classifies_revoked_drm_access_as_a_session_transition() {
+        let revoked =
+            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::PermissionDenied)));
+        let paused = ScanoutError::Reset(DrmError::DeviceInactive);
+        let unrelated = ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::BrokenPipe)));
+
+        assert!(revoked.is_session_access_loss());
+        assert!(paused.is_session_access_loss());
+        assert!(!unrelated.is_session_access_loss());
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum NativeBackendError {
+    Session(libseat::Error),
+    Udev(io::Error),
+    LibinputSeat,
+    LibinputResume,
+    NoUsableOutputs,
+    OutputConfig(OutputConfigError),
+    OutputPlacement(OutputPlacementError),
+    NoCrtc {
+        output: String,
+    },
+    UnknownOutput {
+        output: String,
+    },
+    ConfigureOutput {
+        output: String,
+        source: ScanoutError,
+    },
+    OpenDrm {
+        path: PathBuf,
+        source: libseat::Error,
+    },
+    InitializeDrm {
+        path: PathBuf,
+        source: DrmError,
+    },
+    InitializeGpu {
+        path: PathBuf,
+        source: ScanoutError,
+    },
+    InspectDrm {
+        path: PathBuf,
+        source: io::Error,
+    },
+    RenderOutput {
+        output: String,
+        source: ScanoutError,
+    },
+    FrameSubmitted {
+        output: String,
+        source: ScanoutError,
+    },
+    ResumeOutput {
+        output: String,
+        source: ScanoutError,
+    },
+    PowerOutput {
+        output: String,
+        source: ScanoutError,
+    },
+}
+
+impl fmt::Display for NativeBackendError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Session(error) => {
+                write!(
+                    formatter,
+                    "failed to open a native session through libseat: {error}"
+                )
+            }
+            Self::Udev(error) => {
+                write!(
+                    formatter,
+                    "failed to initialize udev DRM monitoring: {error}"
+                )
+            }
+            Self::LibinputSeat => write!(formatter, "failed to assign libinput to the active seat"),
+            Self::LibinputResume => {
+                write!(formatter, "failed to resume native input devices")
+            }
+            Self::NoUsableOutputs => {
+                write!(formatter, "native session has no usable DRM outputs")
+            }
+            Self::OutputConfig(error) => write!(formatter, "invalid output configuration: {error}"),
+            Self::OutputPlacement(error) => write!(formatter, "invalid output placement: {error}"),
+            Self::NoCrtc { output } => {
+                write!(
+                    formatter,
+                    "no compatible CRTC is available for output `{output}`"
+                )
+            }
+            Self::UnknownOutput { output } => write!(formatter, "unknown output `{output}`"),
+            Self::ConfigureOutput {
+                output,
+                source: error,
+            } => write!(formatter, "failed to configure output `{output}`: {error}"),
+            Self::OpenDrm {
+                path,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to open DRM device '{}' through libseat: {error}",
+                path.display(),
+            ),
+            Self::InitializeDrm {
+                path,
+                source: error,
+            } => {
+                write!(
+                    formatter,
+                    "failed to initialize DRM device '{}': {error}",
+                    path.display()
+                )
+            }
+            Self::InitializeGpu {
+                path,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to initialize GPU rendering for '{}': {error}",
+                path.display()
+            ),
+            Self::InspectDrm {
+                path,
+                source: error,
+            } => {
+                write!(
+                    formatter,
+                    "failed to inspect DRM device '{}': {error}",
+                    path.display()
+                )
+            }
+            Self::RenderOutput {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to render native output '{output}': {error}"
+            ),
+            Self::FrameSubmitted {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to complete native output '{output}' page flip: {error}"
+            ),
+            Self::ResumeOutput {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to resume native output '{output}': {error}"
+            ),
+            Self::PowerOutput {
+                output,
+                source: error,
+            } => write!(
+                formatter,
+                "failed to change native output '{output}' power state: {error}"
+            ),
+        }
+    }
+}
+
+impl Error for NativeBackendError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Session(error) => Some(error),
+            Self::Udev(error) => Some(error),
+            Self::LibinputSeat | Self::LibinputResume => None,
+            Self::NoUsableOutputs | Self::NoCrtc { .. } | Self::UnknownOutput { .. } => None,
+            Self::OutputConfig(error) => Some(error),
+            Self::OutputPlacement(error) => Some(error),
+            Self::ConfigureOutput { source, .. } => Some(source),
+            Self::OpenDrm { source, .. } => Some(source),
+            Self::InitializeDrm { source, .. } => Some(source),
+            Self::InitializeGpu { source, .. } => Some(source),
+            Self::InspectDrm { source, .. } => Some(source),
+            Self::RenderOutput { source, .. } => Some(source),
+            Self::FrameSubmitted { source, .. } => Some(source),
+            Self::ResumeOutput { source, .. } => Some(source),
+            Self::PowerOutput { source, .. } => Some(source),
+        }
+    }
+}
+
+impl From<OutputConfigError> for NativeBackendError {
+    fn from(error: OutputConfigError) -> Self {
+        Self::OutputConfig(error)
+    }
+}
+
+impl From<OutputPlacementError> for NativeBackendError {
+    fn from(error: OutputPlacementError) -> Self {
+        Self::OutputPlacement(error)
+    }
+}

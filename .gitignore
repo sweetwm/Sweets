@@ -1,24 +1,15 @@
-# Meson / Ninja build output
-/build/
-/builddir/
-build-asan
-build-release
-build-valgrind
+/target
+sweetsr.sh
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
 
-# Private local test suite
-/tests
+# Local environment
+.env
+.env.*
 
-/subprojects/*/
-!/subprojects/*.wrap
-
-*.o
-*.a
-*.so
-*.so.*
-
-compile_commands.json
-.cache/
-
-core
-core.*
+# Logs and crash artifacts
 *.log
+core

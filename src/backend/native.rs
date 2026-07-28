@@ -1,0 +1,360 @@
+mod config;
+mod connector;
+mod device;
+mod error;
+mod frame_security;
+mod gpu;
+mod input;
+mod output;
+mod planes;
+mod profile;
+mod render;
+
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use calloop::RegistrationToken;
+use smithay::{
+    backend::{
+        libinput::{LibinputInputBackend, LibinputSessionInterface},
+        session::{Event as SessionEvent, Session, libseat},
+        udev::{UdevBackend, UdevEvent},
+    },
+    output::Output,
+    reexports::input::Libinput,
+    utils::{Logical, Size},
+};
+use tracing::{debug, info, warn};
+
+use self::device::NativeDrmDevice;
+pub(crate) use self::{
+    device::NativeDrmSource, error::NativeBackendError, render::NativeRenderStatus,
+};
+
+pub(crate) struct NativeSources {
+    pub(crate) session: libseat::LibSeatSessionNotifier,
+    pub(crate) udev: UdevBackend,
+    pub(crate) input: LibinputInputBackend,
+    pub(crate) drm: Vec<NativeDrmSource>,
+}
+
+pub(crate) struct NativeBackend {
+    devices: HashMap<u64, NativeDrmDevice>,
+    input_devices: HashSet<String>,
+    known_drm_nodes: HashMap<u64, PathBuf>,
+    libinput: Libinput,
+    session: libseat::LibSeatSession,
+    clear_color: [f32; 4],
+    started_at: Instant,
+    monitor_rules: Vec<sweets_config::MonitorRule>,
+    power_states: HashMap<String, bool>,
+    session_access: NativeSessionAccess,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum NativeSessionAccess {
+    Active,
+    Deactivating,
+    Paused,
+}
+
+impl NativeBackend {
+    pub(crate) fn new(
+        clear_color: [f32; 4],
+        monitor_rules: &[sweets_config::MonitorRule],
+    ) -> Result<(Self, NativeSources), NativeBackendError> {
+        let (session, session_notifier) =
+            libseat::LibSeatSession::new().map_err(NativeBackendError::Session)?;
+        let seat_name = session.seat();
+        let udev = UdevBackend::new(&seat_name).map_err(NativeBackendError::Udev)?;
+        let known_drm_nodes = udev
+            .device_list()
+            .map(|(device_id, path)| (device_id, path.to_path_buf()))
+            .collect();
+
+        let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
+        libinput
+            .udev_assign_seat(&seat_name)
+            .map_err(|()| NativeBackendError::LibinputSeat)?;
+        if !session.is_active() {
+            debug!("native session is inactive; starting libinput suspended");
+            libinput.suspend();
+        }
+        let input = LibinputInputBackend::new(libinput.clone());
+
+        let session_access = if session.is_active() {
+            NativeSessionAccess::Active
+        } else {
+            NativeSessionAccess::Paused
+        };
+        let mut backend = Self {
+            devices: HashMap::new(),
+            input_devices: HashSet::new(),
+            known_drm_nodes,
+            libinput,
+            session,
+            clear_color,
+            started_at: Instant::now(),
+            monitor_rules: monitor_rules.to_vec(),
+            power_states: HashMap::new(),
+            session_access,
+        };
+        let drm = if backend.session.is_active() {
+            backend.open_missing_drm_devices()
+        } else {
+            Vec::new()
+        };
+        if backend.session.is_active()
+            && let Err(error) = backend.reconfigure_connected_outputs(true)
+        {
+            warn!(%error, "failed to apply initial monitor configuration");
+        }
+        if backend.session.is_active() && !backend.has_outputs() {
+            return Err(NativeBackendError::NoUsableOutputs);
+        }
+        info!(
+            seat = %seat_name,
+            active = backend.session.is_active(),
+            drm_nodes = backend.known_drm_nodes.len(),
+            opened_drm_devices = backend.devices.len(),
+            "initialized native session foundation"
+        );
+        Ok((
+            backend,
+            NativeSources {
+                session: session_notifier,
+                udev,
+                input,
+                drm,
+            },
+        ))
+    }
+
+    pub(crate) fn record_drm_token(&mut self, device_id: u64, token: RegistrationToken) {
+        if let Some(device) = self.devices.get_mut(&device_id) {
+            device.set_registration(token);
+        }
+    }
+
+    pub(crate) fn discard_drm_device(&mut self, device_id: u64) {
+        self.devices.remove(&device_id);
+        if let Err(error) = self.reconfigure_connected_outputs(true) {
+            warn!(%error, "failed to repair outputs after discarding a DRM device");
+        }
+    }
+
+    pub(crate) fn handle_session_event(
+        &mut self,
+        event: SessionEvent,
+    ) -> Result<Vec<NativeDrmSource>, NativeBackendError> {
+        match event {
+            SessionEvent::PauseSession => {
+                info!("pausing native session devices");
+                self.pause_session_devices(NativeSessionAccess::Paused);
+                Ok(Vec::new())
+            }
+            SessionEvent::ActivateSession => {
+                info!("resuming native session devices");
+                self.libinput
+                    .resume()
+                    .map_err(|()| NativeBackendError::LibinputResume)?;
+
+                for device in self.devices.values_mut() {
+                    match device.activate() {
+                        Ok(()) => {}
+                        Err(error) => {
+                            warn!(
+                                device_id = device.id(),
+                                path = ?device.path(),
+                                %error,
+                                "failed to reactivate DRM device"
+                            );
+                            device.retire_outputs();
+                        }
+                    }
+                }
+                let sources = self.open_missing_drm_devices();
+                self.reconfigure_connected_outputs(true)?;
+                self.session_access = NativeSessionAccess::Active;
+                Ok(sources)
+            }
+        }
+    }
+
+    pub(crate) fn change_vt(&mut self, vt: i32) -> Result<(), libseat::Error> {
+        self.session.change_vt(vt)
+    }
+
+    pub(crate) fn handle_udev_event(&mut self, event: UdevEvent) -> Option<NativeDrmSource> {
+        match event {
+            UdevEvent::Added { device_id, path } => {
+                self.known_drm_nodes.insert(device_id, path.clone());
+                info!(device_id, ?path, "DRM device appeared");
+                let source = self
+                    .rendering_active()
+                    .then(|| self.open_drm_device(device_id, path))
+                    .flatten();
+                if let Err(error) = self.reconfigure_connected_outputs(true) {
+                    warn!(%error, "failed to repair outputs after DRM device addition");
+                }
+                source
+            }
+            UdevEvent::Changed { device_id } => {
+                if !self.rendering_active() {
+                    debug!(device_id, "deferring DRM change while session is paused");
+                } else if self.devices.contains_key(&device_id) {
+                    if let Err(error) = self.reconfigure_connected_outputs(true) {
+                        warn!(device_id, %error, "failed to refresh changed DRM outputs");
+                    }
+                } else if let Some(path) = self.known_drm_nodes.get(&device_id).cloned() {
+                    let source = self.open_drm_device(device_id, path);
+                    if let Err(error) = self.reconfigure_connected_outputs(true) {
+                        warn!(device_id, %error, "failed to configure newly opened DRM device");
+                    }
+                    return source;
+                }
+                None
+            }
+            UdevEvent::Removed { device_id } => {
+                self.known_drm_nodes.remove(&device_id);
+                if let Some(device) = self.devices.remove(&device_id) {
+                    info!(
+                        device_id,
+                        path = ?device.path(),
+                        "retired removed DRM device"
+                    );
+                } else {
+                    debug!(device_id, "removed DRM device was not open");
+                }
+                if let Err(error) = self.reconfigure_connected_outputs(true) {
+                    warn!(%error, "failed to repair outputs after DRM device removal");
+                }
+                None
+            }
+        }
+    }
+
+    pub(crate) fn take_removed_registration(
+        &mut self,
+        device_id: u64,
+    ) -> Option<RegistrationToken> {
+        self.devices
+            .get_mut(&device_id)
+            .and_then(NativeDrmDevice::take_registration)
+    }
+
+    pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
+        let mut outputs = self
+            .devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(|output| (output.output().clone(), output.logical_size()))
+            .collect::<Vec<_>>();
+        outputs.sort_by_key(|(output, _)| output.name());
+        outputs
+    }
+
+    pub(crate) fn output_power_states(&self) -> Vec<(String, bool)> {
+        self.devices
+            .values()
+            .flat_map(NativeDrmDevice::outputs)
+            .map(|output| (output.name().to_owned(), output.is_powered()))
+            .collect()
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        self.started_at.elapsed()
+    }
+
+    fn open_missing_drm_devices(&mut self) -> Vec<NativeDrmSource> {
+        let missing = self
+            .known_drm_nodes
+            .iter()
+            .filter(|(device_id, _)| !self.devices.contains_key(device_id))
+            .map(|(device_id, path)| (*device_id, path.clone()))
+            .collect::<Vec<_>>();
+        missing
+            .into_iter()
+            .filter_map(|(device_id, path)| self.open_drm_device(device_id, path))
+            .collect()
+    }
+
+    fn open_drm_device(&mut self, device_id: u64, path: PathBuf) -> Option<NativeDrmSource> {
+        match NativeDrmDevice::open(device_id, path.clone(), &mut self.session, self.clear_color) {
+            Ok((device, source)) => {
+                self.devices.insert(device_id, device);
+                Some(source)
+            }
+            Err(error) => {
+                warn!(
+                    device_id,
+                    ?path,
+                    %error,
+                    "failed to inspect DRM device"
+                );
+                None
+            }
+        }
+    }
+
+    pub(crate) fn has_outputs(&self) -> bool {
+        self.devices
+            .values()
+            .any(|device| device.outputs().next().is_some())
+    }
+
+    pub(crate) fn set_output_power(
+        &mut self,
+        output_name: &str,
+        powered: bool,
+    ) -> Result<bool, NativeBackendError> {
+        let session_active = self.rendering_active();
+        let Some(output) = self.devices.values_mut().find_map(|device| {
+            device
+                .outputs_mut()
+                .find(|output| output.name() == output_name)
+        }) else {
+            return Err(NativeBackendError::UnknownOutput {
+                output: output_name.to_owned(),
+            });
+        };
+        let changed = output
+            .set_powered(powered, session_active)
+            .map_err(|source| NativeBackendError::PowerOutput {
+                output: output_name.to_owned(),
+                source,
+            })?;
+        self.power_states.insert(output_name.to_owned(), powered);
+        Ok(changed)
+    }
+
+    pub(crate) fn rendering_active(&self) -> bool {
+        self.session_access == NativeSessionAccess::Active && self.session.is_active()
+    }
+
+    fn pause_session_devices(&mut self, state: NativeSessionAccess) {
+        self.session_access = state;
+        self.libinput.suspend();
+        for device in self.devices.values_mut() {
+            device.pause();
+        }
+    }
+}
+
+impl Drop for NativeBackend {
+    fn drop(&mut self) {
+        info!(
+            drm_devices = self.devices.len(),
+            input_devices = self.input_devices.len(),
+            "releasing native backend resources"
+        );
+        self.libinput.suspend();
+        for device in self.devices.values_mut() {
+            device.pause();
+        }
+        self.devices.clear();
+    }
+}
