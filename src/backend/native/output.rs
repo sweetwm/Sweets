@@ -184,6 +184,7 @@ impl NativeOutput {
             let cursor = CursorSnapshot {
                 location: (0.0, 0.0).into(),
                 image: smithay::input::pointer::CursorImageStatus::Hidden,
+                theme: crate::cursor::CursorThemeSnapshot::empty(),
                 dnd_icon: None,
             };
             let _ = output.render(gpu.renderer(), &[], &cursor, false, false, false)?;

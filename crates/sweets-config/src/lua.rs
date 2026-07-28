@@ -4,7 +4,8 @@ use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
     Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, border_lua,
-    gaps_lua, limits, output::OutputBuilder, output_lua, session::SessionBuilder, session_lua,
+    cursor_lua, gaps_lua, limits, output::OutputBuilder, output_lua, session::SessionBuilder,
+    session_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -17,6 +18,7 @@ pub(crate) struct Candidate {
     layout_seen: bool,
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
+    pub(crate) cursor_seen: bool,
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
     session_builder: SessionBuilder,
@@ -130,6 +132,7 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
 
     gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     border_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    cursor_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;

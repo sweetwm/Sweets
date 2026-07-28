@@ -20,7 +20,7 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
-use crate::shell::SceneElement;
+use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
 mod capture;
 mod feedback;
@@ -44,6 +44,7 @@ render_elements! {
 pub(crate) struct CursorSnapshot {
     pub(crate) location: Point<f64, Logical>,
     pub(crate) image: CursorImageStatus,
+    pub(crate) theme: CursorThemeSnapshot,
     pub(crate) dnd_icon: Option<DndIconSnapshot>,
 }
 
@@ -237,7 +238,29 @@ impl CursorRenderer {
                 .map(SceneRenderElement::from)
                 .collect()
             }
-            CursorImageStatus::Surface(_) | CursorImageStatus::Named(_) => {
+            CursorImageStatus::Named(icon) => cursor
+                .theme
+                .frame(*icon, output_scale.ceil() as i32)
+                .and_then(|(frame, _)| {
+                    let location: Point<i32, Logical> = (local - frame.hotspot).to_i32_round();
+                    let physical_location: Point<i32, Physical> =
+                        location.to_physical_precise_round(output_scale);
+                    MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        physical_location.to_f64(),
+                        &frame.buffer,
+                        None,
+                        None,
+                        None,
+                        Kind::Cursor,
+                    )
+                    .ok()
+                    .map(|element| vec![element.into()])
+                })
+                .unwrap_or_else(|| {
+                    self.fallback_elements(renderer, local.to_i32_round(), output_scale)
+                }),
+            CursorImageStatus::Surface(_) => {
                 self.fallback_elements(renderer, local.to_i32_round(), output_scale)
             }
         }

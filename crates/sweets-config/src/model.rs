@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    BorderConfig, DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey, MonitorRule,
-    WorkspaceRule, binding_defaults::default_bindings,
+    BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey,
+    MonitorRule, WorkspaceRule, binding_defaults::default_bindings,
 };
 
 /// Fully validated configuration owned independently of the Lua VM
@@ -12,6 +12,7 @@ pub struct Config {
     layout: LayoutConfig,
     gaps: GapsConfig,
     border: BorderConfig,
+    cursor: CursorConfig,
     keyboard: KeyboardConfig,
     bindings: Vec<KeyBinding>,
     environment: Arc<[EnvironmentVariable]>,
@@ -39,6 +40,11 @@ impl Config {
     /// Compositor-side window border policy
     pub fn border(&self) -> &BorderConfig {
         &self.border
+    }
+
+    /// Compositor-owned cursor theme and logical size
+    pub fn cursor(&self) -> &CursorConfig {
+        &self.cursor
     }
 
     /// Keyboard map and repeat settings used when creating the seat
@@ -87,6 +93,10 @@ impl Config {
         &mut self.border
     }
 
+    pub(crate) fn cursor_mut(&mut self) -> &mut CursorConfig {
+        &mut self.cursor
+    }
+
     pub(crate) fn keyboard_mut(&mut self) -> &mut KeyboardConfig {
         &mut self.keyboard
     }
@@ -123,6 +133,7 @@ impl Default for Config {
             layout: LayoutConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
+            cursor: CursorConfig::default(),
             keyboard: KeyboardConfig::default(),
             bindings,
             environment: Arc::from([]),

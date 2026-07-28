@@ -30,6 +30,13 @@ sweets.border({
     urgent = "#F7768E",
 })
 
+-- Named cursor-shape requests and compositor move/resize grabs use this
+-- XCursor size. Omit theme to follow XCURSOR_THEME or the system default.
+sweets.cursor({
+    size = 24,
+    -- theme = "Adwaita",
+})
+
 sweets.keyboard({
     -- Empty XKB names inherit the XKB/environment defaults.
     rules = "",
@@ -69,7 +76,6 @@ sweets.bind("MOD+Shift+R", "reload")
 
 -- Environment applies to future binding spawns and startup commands.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
--- sweets.env("XCURSOR_SIZE", "24")
 
 -- Startup commands run once after Sweets is ready. Use direct argv only.
 -- sweets.exec_once({ "mako" })

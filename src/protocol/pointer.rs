@@ -10,7 +10,10 @@ use smithay::{
 };
 use tracing::trace;
 
-use crate::rendering::CursorSnapshot;
+use crate::{
+    cursor::{CursorLoadResult, CursorTimerUpdate},
+    rendering::CursorSnapshot,
+};
 
 use super::State;
 
@@ -27,6 +30,7 @@ impl State {
             } else {
                 self.input.cursor_image.clone()
             },
+            theme: self.cursor_theme.snapshot(),
             dnd_icon: (!self.is_session_locked())
                 .then(|| self.dnd_icon_snapshot())
                 .flatten(),
@@ -167,6 +171,9 @@ impl State {
     }
 
     pub(super) fn set_cursor_image(&mut self, image: CursorImageStatus) {
+        if self.input.cursor_image != image {
+            self.cursor_theme.cursor_changed();
+        }
         self.input.cursor_image = image;
         self.sync_cursor_surface_state();
         self.redraw_requested = true;
@@ -210,6 +217,7 @@ impl State {
             CursorImageStatus::Surface(cursor) if cursor == surface
         ) {
             self.input.cursor_image = CursorImageStatus::default_named();
+            self.cursor_theme.cursor_changed();
             self.redraw_requested = true;
         }
     }
@@ -323,6 +331,54 @@ impl State {
             .filter(|output| output.size.w > 0 && output.size.h > 0)
             .map(|output| Rectangle::new(output.output.current_location(), output.size))
             .collect()
+    }
+
+    pub(crate) fn refresh_cursor_theme(&mut self) {
+        let active = self.active_named_cursor();
+        if let Some((icon, scale)) = active {
+            self.cursor_theme.request(icon, scale);
+        }
+        self.cursor_theme
+            .update_animation(active.map(|active| active.0), active.map(|active| active.1));
+    }
+
+    pub(crate) fn apply_cursor_load_result(&mut self, result: CursorLoadResult) {
+        if self.cursor_theme.apply_result(result) {
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) {
+        self.cursor_theme.replace_config(config);
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn take_cursor_timer_update(&mut self) -> CursorTimerUpdate {
+        self.cursor_theme.take_timer_update()
+    }
+
+    pub(crate) fn handle_cursor_timer(&mut self, revision: u64) {
+        if self.cursor_theme.handle_timer(revision) {
+            self.redraw_requested = true;
+        }
+    }
+
+    fn active_named_cursor(&self) -> Option<(smithay::input::pointer::CursorIcon, i32)> {
+        if self.is_session_locked() {
+            return None;
+        }
+        let CursorImageStatus::Named(icon) = self.input.cursor_image else {
+            return None;
+        };
+        self.outputs
+            .iter()
+            .find(|output| {
+                self.output_is_powered(&output.output.name())
+                    && Rectangle::new(output.output.current_location(), output.size)
+                        .to_f64()
+                        .contains(self.input.pointer_location)
+            })
+            .map(|output| (icon, output.output.current_scale().integer_scale()))
     }
 }
 

@@ -6,6 +6,8 @@ mod binding_key;
 mod binding_lua;
 mod border;
 mod border_lua;
+mod cursor;
+mod cursor_lua;
 mod error;
 mod gaps;
 mod gaps_lua;
@@ -23,6 +25,7 @@ pub use binding::{
     KeyBinding, ModKey, ResizeDirection,
 };
 pub use border::BorderConfig;
+pub use cursor::CursorConfig;
 pub use error::{ConfigError, ConfigErrorKind};
 pub use gaps::GapsConfig;
 pub use loader::{

@@ -161,6 +161,7 @@ impl PointerGrab<State> for WindowGrab {
             data.shell.finish_window_grab(self.target.view_id);
         }
         data.window_grab_ended = true;
+        data.set_cursor_image(smithay::input::pointer::CursorImageStatus::default_named());
         data.redraw_requested = true;
     }
 }

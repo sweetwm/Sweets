@@ -5,8 +5,8 @@ use std::sync::{
 
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
-    delegate_compositor, delegate_output, delegate_pointer_constraints, delegate_pointer_gestures,
-    delegate_relative_pointer, delegate_shm, delegate_xdg_dialog,
+    delegate_compositor, delegate_cursor_shape, delegate_output, delegate_pointer_constraints,
+    delegate_pointer_gestures, delegate_relative_pointer, delegate_shm, delegate_xdg_dialog,
     desktop::{PopupGrab, PopupManager, PopupUngrabStrategy},
     input::{
         Seat, SeatState,
@@ -28,6 +28,7 @@ use smithay::{
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState as SmithayCompositorState,
         },
+        cursor_shape::CursorShapeManagerState,
         dmabuf::{DmabufGlobal, DmabufState},
         fractional_scale::FractionalScaleManagerState,
         output::{OutputHandler, OutputManagerState},
@@ -52,6 +53,7 @@ use smithay::{
 use tracing::{debug, trace};
 
 use crate::{
+    cursor::CursorThemeState,
     input::InputState,
     shell::{LayerScene, ShellState, SurfaceTransition},
 };
@@ -98,6 +100,7 @@ pub(crate) struct State {
     _pointer_constraints: PointerConstraintsState,
     _pointer_gestures: PointerGesturesState,
     _relative_pointer: RelativePointerManagerState,
+    _cursor_shape: CursorShapeManagerState,
     capture: capture::CaptureProtocolState,
     activation: XdgActivationState,
     dmabuf: DmabufState,
@@ -129,6 +132,7 @@ pub(crate) struct State {
     window_grab_ended: bool,
     window_grab_cancelled: bool,
     input: InputState,
+    cursor_theme: CursorThemeState,
     outputs: Vec<output::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,
     redraw_requested: bool,
@@ -138,6 +142,7 @@ impl State {
     pub(crate) fn new(
         display: &DisplayHandle,
         config: &sweets_config::Config,
+        cursor_theme: CursorThemeState,
     ) -> Result<Self, KeyboardError> {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(display, "sweets");
@@ -198,6 +203,7 @@ impl State {
             _pointer_constraints: PointerConstraintsState::new::<Self>(display),
             _pointer_gestures: PointerGesturesState::new::<Self>(display),
             _relative_pointer: RelativePointerManagerState::new::<Self>(display),
+            _cursor_shape: CursorShapeManagerState::new::<Self>(display),
             capture: capture::CaptureProtocolState::new(display),
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
@@ -234,6 +240,7 @@ impl State {
             window_grab_ended: false,
             window_grab_cancelled: false,
             input: InputState::new(config),
+            cursor_theme,
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
             redraw_requested: false,
@@ -497,6 +504,7 @@ impl OutputHandler for State {
 }
 
 delegate_compositor!(State);
+delegate_cursor_shape!(State);
 delegate_output!(State);
 delegate_pointer_constraints!(State);
 delegate_pointer_gestures!(State);

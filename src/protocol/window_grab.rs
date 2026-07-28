@@ -1,5 +1,5 @@
 use smithay::{
-    input::pointer::{Focus, GrabStartData},
+    input::pointer::{CursorIcon, CursorImageStatus, Focus, GrabStartData},
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -67,6 +67,7 @@ impl State {
         self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         let pointer = self.pointer.clone();
         pointer.set_grab(self, grab, serial, Focus::Clear);
+        self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(kind)));
         self.redraw_requested = true;
         debug!(button, ?kind, "started compositor window grab");
         true
@@ -122,6 +123,7 @@ impl State {
         };
         self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         pointer.set_grab(self, grab, serial, Focus::Clear);
+        self.set_cursor_image(CursorImageStatus::Named(cursor_for_grab(requested)));
         self.redraw_requested = true;
         debug!(
             surface = ?surface.id(),
@@ -181,6 +183,23 @@ impl State {
             }
             _ => None,
         }
+    }
+}
+
+fn cursor_for_grab(kind: GrabKind) -> CursorIcon {
+    match kind {
+        GrabKind::Move => CursorIcon::Grabbing,
+        GrabKind::Resize(edge) => match (edge.left, edge.right, edge.top, edge.bottom) {
+            (true, false, true, false) => CursorIcon::NwResize,
+            (false, true, true, false) => CursorIcon::NeResize,
+            (true, false, false, true) => CursorIcon::SwResize,
+            (false, true, false, true) => CursorIcon::SeResize,
+            (true, false, false, false) => CursorIcon::WResize,
+            (false, true, false, false) => CursorIcon::EResize,
+            (false, false, true, false) => CursorIcon::NResize,
+            (false, false, false, true) => CursorIcon::SResize,
+            _ => CursorIcon::Default,
+        },
     }
 }
 

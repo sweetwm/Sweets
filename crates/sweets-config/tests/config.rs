@@ -19,6 +19,7 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
             sweets.layout({})
             sweets.gaps({})
             sweets.border({})
+            sweets.cursor({})
             sweets.keyboard({})
         "#,
     )?;
@@ -42,6 +43,8 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
         loaded.border().urgent().channels(),
         [0xf7, 0x76, 0x8e, 0xff]
     );
+    assert_eq!(loaded.cursor().theme(), None);
+    assert_eq!(loaded.cursor().size(), 24);
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
     let unique = loaded
@@ -89,6 +92,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 unfocused = "#506070",
                 urgent = "#8090A0B0",
             })
+            sweets.cursor({
+                theme = "Breeze_Snow",
+                size = 32,
+            })
             sweets.keyboard({
                 rules = "evdev",
                 model = "pc105",
@@ -99,7 +106,6 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 repeat_rate = 30,
             })
             sweets.env("MOZ_ENABLE_WAYLAND", "1")
-            sweets.env("XCURSOR_SIZE", "24")
             sweets.exec_once({ "waybar" })
             sweets.exec_once({ "dunst", "--startup_notification", "false" })
             sweets.monitor("DP-1", {
@@ -139,6 +145,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         loaded.border().urgent().channels(),
         [0x80, 0x90, 0xa0, 0xb0]
     );
+    assert_eq!(loaded.cursor().theme(), Some("Breeze_Snow"));
+    assert_eq!(loaded.cursor().size(), 32);
     assert_eq!(loaded.keyboard().rules(), "evdev");
     assert_eq!(loaded.keyboard().model(), "pc105");
     assert_eq!(loaded.keyboard().layout(), "us,lv");
@@ -146,10 +154,9 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.keyboard().options(), "grp:win_space_toggle");
     assert_eq!(loaded.keyboard().repeat_delay(), 600);
     assert_eq!(loaded.keyboard().repeat_rate(), 30);
-    assert_eq!(loaded.environment().len(), 2);
+    assert_eq!(loaded.environment().len(), 1);
     assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
     assert_eq!(loaded.environment()[0].value(), "1");
-    assert_eq!(loaded.environment()[1].name(), "XCURSOR_SIZE");
     assert_eq!(loaded.startup_commands().len(), 2);
     assert_eq!(loaded.startup_commands()[0].argv(), ["waybar"]);
     assert_eq!(
@@ -210,6 +217,12 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br##"sweets.border({ urgent = "#GG0000" })"##,
         br#"sweets.border({ typo = true })"#,
         br#"sweets.border({}); sweets.border({})"#,
+        br#"sweets.cursor({ theme = "" })"#,
+        br#"sweets.cursor({ theme = "../Adwaita" })"#,
+        br#"sweets.cursor({ size = 7 })"#,
+        br#"sweets.cursor({ size = 129 })"#,
+        br#"sweets.cursor({ typo = 24 })"#,
+        br#"sweets.cursor({}); sweets.cursor({})"#,
         br#"sweets.keyboard({ layout = "\0" })"#,
         br#"sweets.general({}); sweets.general({})"#,
         br#"sweets.keyboard({ [1] = "us" })"#,

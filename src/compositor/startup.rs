@@ -13,6 +13,7 @@ use crate::{
     backend::{Backend, BackendMode, NativeBackend, NestedBackend},
     capture::CaptureEngine,
     config::{ActiveConfig, ReloadWorker},
+    cursor::{CursorThemeState, CursorWorker},
     desktop::resolve_output_placements,
     protocol::State,
     session::{ProcessLauncher, SessionManager},
@@ -22,10 +23,18 @@ use super::{ResultContext, Runtime, RuntimeState, native};
 
 impl Runtime {
     pub(super) fn new(config: &sweets_config::Config) -> Result<Self, super::RuntimeError> {
+        // Block process signals before any worker or backend may create a
+        // thread. Otherwise SIGCHLD can bypass signalfd on an unblocked thread
+        // and completed session helpers remain unreaped until their timeout.
+        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
+            .context("creating the process signal source")?;
         let mode = BackendMode::from_env().context("selecting the compositor backend")?;
         let display = Display::new().context("creating the Wayland display")?;
-        let mut compositor =
-            State::new(&display.handle(), config).context("creating compositor protocol state")?;
+        let (cursor_worker, cursor_loader, cursor_results) =
+            CursorWorker::start().context("starting the cursor theme worker")?;
+        let cursor_theme = CursorThemeState::new(config.cursor(), cursor_loader);
+        let mut compositor = State::new(&display.handle(), config, cursor_theme)
+            .context("creating compositor protocol state")?;
         let display_fd = display
             .as_fd()
             .try_clone_to_owned()
@@ -111,8 +120,6 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering the Wayland listening socket")?;
 
-        let signals = Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGCHLD])
-            .context("creating the process signal source")?;
         event_loop
             .handle()
             .insert_source(signals, |event, _, state| {
@@ -147,6 +154,18 @@ impl Runtime {
             })
             .map_err(calloop::Error::from)
             .context("registering config reload results")?;
+        event_loop
+            .handle()
+            .insert_source(cursor_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(result) => {
+                    state.compositor.apply_cursor_load_result(result);
+                }
+                calloop::channel::Event::Closed => {
+                    warn!("cursor theme worker result channel closed");
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering cursor theme results")?;
 
         info!(backend = backend.name(), "selected compositor backend");
         let native_backend = matches!(mode, BackendMode::Native);
@@ -157,13 +176,19 @@ impl Runtime {
                 compositor,
                 backend,
                 capture: CaptureEngine::default(),
-                processes: ProcessLauncher::new(socket_name.clone(), config.environment()),
+                processes: ProcessLauncher::new(
+                    socket_name.clone(),
+                    config.environment(),
+                    config.cursor(),
+                ),
+                _cursor_worker: cursor_worker,
                 session,
                 active_config: ActiveConfig::new(config.clone()),
                 config_reloader,
                 pending_config_result: None,
                 pending_actions: Default::default(),
                 idle_timer: None,
+                cursor_timer: None,
                 shutdown_requested: false,
                 fatal_error: None,
             },

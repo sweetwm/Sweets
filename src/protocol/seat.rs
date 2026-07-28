@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::TabletToolDescriptor,
     delegate_data_device, delegate_seat,
     input::{
         Seat, SeatHandler, SeatState,
@@ -15,6 +16,7 @@ use smithay::{
         },
         primary_selection::set_primary_focus,
     },
+    wayland::tablet_manager::TabletSeatHandler,
 };
 
 use super::State;
@@ -43,6 +45,13 @@ impl SeatHandler for State {
 
 impl SelectionHandler for State {
     type SelectionUserData = ();
+}
+
+impl TabletSeatHandler for State {
+    fn tablet_tool_image(&mut self, _tool: &TabletToolDescriptor, _image: CursorImageStatus) {
+        // Tablet input is not advertised yet. Cursor-shape dispatch still
+        // requires this capability boundary for tablet-shape resources.
+    }
 }
 
 impl WaylandDndGrabHandler for State {

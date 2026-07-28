@@ -5,6 +5,7 @@ mod capture;
 mod cli;
 mod compositor;
 mod config;
+mod cursor;
 mod desktop;
 mod input;
 mod layout;

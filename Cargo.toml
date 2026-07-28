@@ -27,6 +27,7 @@ tracing = { version = "0.1.44", features = [
 ] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 xkbcommon = { version = "0.9.0", default-features = false }
+xcursor = "=0.3.10"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -59,3 +60,4 @@ smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392ce
 sweets-config.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+xcursor.workspace = true

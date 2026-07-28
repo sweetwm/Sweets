@@ -67,8 +67,11 @@ fn action_choice_respects_preference_then_file_move_fallback() {
 #[test]
 fn active_drag_cancels_source_and_releases_pointer_grab() {
     let display = Display::<State>::new().expect("test Wayland display");
-    let mut state =
-        State::new(&display.handle(), &sweets_config::Config::default()).expect("test state");
+    let config = sweets_config::Config::default();
+    let (_cursor_worker, cursor_loader, _cursor_results) =
+        crate::cursor::CursorWorker::start().expect("test cursor worker");
+    let cursor_theme = crate::cursor::CursorThemeState::new(config.cursor(), cursor_loader);
+    let mut state = State::new(&display.handle(), &config, cursor_theme).expect("test state");
     let pointer = state.pointer();
     let serial = SERIAL_COUNTER.next_serial();
     pointer.button(

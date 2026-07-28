@@ -16,7 +16,11 @@ fn slice_name_is_display_specific_and_unit_safe() {
 
 #[test]
 fn timed_out_optional_helper_advances_to_startup() {
-    let mut processes = ProcessLauncher::new(OsString::from("wayland-test"), &[]);
+    let mut processes = ProcessLauncher::new(
+        OsString::from("wayland-test"),
+        &[],
+        sweets_config::Config::default().cursor(),
+    );
     assert!(processes.launch_helper(
         Path::new("/usr/bin/sleep"),
         &[OsString::from("30")],
@@ -32,7 +36,11 @@ fn timed_out_optional_helper_advances_to_startup() {
 
 #[test]
 fn timed_out_portal_refresh_does_not_block_startup() {
-    let mut processes = ProcessLauncher::new(OsString::from("wayland-test"), &[]);
+    let mut processes = ProcessLauncher::new(
+        OsString::from("wayland-test"),
+        &[],
+        sweets_config::Config::default().cursor(),
+    );
     assert!(processes.launch_helper(
         Path::new("/usr/bin/sleep"),
         &[OsString::from("30")],

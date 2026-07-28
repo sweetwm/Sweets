@@ -89,6 +89,7 @@ impl RuntimeState {
             master_default_changed = report.master_default_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
+            cursor_changed = report.cursor_changed,
             visible_layout_changed = report.visible_layout_changed,
             monitor_rules_changed = report.monitor_rules_changed,
             output_positions_changed = report.output_positions_changed,
@@ -120,6 +121,7 @@ impl RuntimeState {
             candidate.layout().master_percent() != previous.layout().master_percent();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
+        let cursor_changed = candidate.cursor() != previous.cursor();
         let monitor_rules_changed = candidate.monitor_rules() != previous.monitor_rules();
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let environment_changed = candidate.environment() != previous.environment();
@@ -162,6 +164,10 @@ impl RuntimeState {
         if environment_changed {
             self.processes.replace_environment(candidate.environment());
         }
+        if cursor_changed {
+            self.compositor.replace_cursor_config(candidate.cursor());
+            self.processes.replace_cursor(candidate.cursor());
+        }
         if background_changed {
             self.backend
                 .set_clear_color(candidate.general().background().as_f32());
@@ -200,6 +206,7 @@ impl RuntimeState {
             master_default_changed,
             gaps_changed,
             border_changed,
+            cursor_changed,
             visible_layout_changed,
             monitor_rules_changed,
             output_positions_changed,
@@ -220,6 +227,7 @@ struct ConfigApplyReport {
     master_default_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
+    cursor_changed: bool,
     visible_layout_changed: bool,
     monitor_rules_changed: bool,
     output_positions_changed: bool,
@@ -238,6 +246,7 @@ impl ConfigApplyReport {
             || self.master_default_changed
             || self.gaps_changed
             || self.border_changed
+            || self.cursor_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.environment_changed

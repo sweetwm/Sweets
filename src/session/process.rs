@@ -35,6 +35,8 @@ pub(crate) struct ProcessLauncher {
     wayland_display: OsString,
     environment: Vec<(OsString, OsString)>,
     managed_environment: Vec<OsString>,
+    cursor_theme: Option<OsString>,
+    cursor_size: OsString,
     children: Vec<LaunchedProcess>,
 }
 
@@ -42,14 +44,22 @@ impl ProcessLauncher {
     pub(crate) fn new(
         wayland_display: OsString,
         environment: &[sweets_config::EnvironmentVariable],
+        cursor: &sweets_config::CursorConfig,
     ) -> Self {
         let environment = owned_environment(environment);
         Self {
             wayland_display,
             managed_environment: environment.iter().map(|(name, _)| name.clone()).collect(),
             environment,
+            cursor_theme: cursor.theme().map(Into::into),
+            cursor_size: cursor.size().to_string().into(),
             children: Vec::new(),
         }
+    }
+
+    pub(crate) fn replace_cursor(&mut self, cursor: &sweets_config::CursorConfig) {
+        self.cursor_theme = cursor.theme().map(Into::into);
+        self.cursor_size = cursor.size().to_string().into();
     }
 
     pub(crate) fn replace_environment(
@@ -186,15 +196,24 @@ impl ProcessLauncher {
         let mut environment = self
             .environment
             .iter()
+            .filter(|(name, _)| {
+                let name = name.as_os_str();
+                name != OsStr::new("XCURSOR_SIZE")
+                    && (self.cursor_theme.is_none() || name != OsStr::new("XCURSOR_THEME"))
+            })
             .map(|(name, value)| assignment(name, value))
             .collect::<Vec<_>>();
         environment.extend([
             assignment(OsStr::new("WAYLAND_DISPLAY"), &self.wayland_display),
+            assignment(OsStr::new("XCURSOR_SIZE"), &self.cursor_size),
             OsString::from("XDG_CURRENT_DESKTOP=Sweets"),
             OsString::from("XDG_SESSION_DESKTOP=sweets"),
             OsString::from("DESKTOP_SESSION=sweets"),
             OsString::from("XDG_SESSION_TYPE=wayland"),
         ]);
+        if let Some(theme) = self.cursor_theme.as_ref() {
+            environment.push(assignment(OsStr::new("XCURSOR_THEME"), theme));
+        }
         environment
     }
 
@@ -245,6 +264,7 @@ impl ProcessLauncher {
         command
             .envs(self.environment.iter().cloned())
             .env("WAYLAND_DISPLAY", &self.wayland_display)
+            .env("XCURSOR_SIZE", &self.cursor_size)
             .env("XDG_CURRENT_DESKTOP", "Sweets")
             .env("XDG_SESSION_DESKTOP", "sweets")
             .env("DESKTOP_SESSION", "sweets")
@@ -252,6 +272,9 @@ impl ProcessLauncher {
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null())
             .stdout(Stdio::null());
+        if let Some(theme) = self.cursor_theme.as_ref() {
+            command.env("XCURSOR_THEME", theme);
+        }
         configure_child(command, new_session);
     }
 }
@@ -322,8 +345,11 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("test command must exist"));
 
-        let mut launcher =
-            ProcessLauncher::new(OsString::from("wayland-test"), config.environment());
+        let mut launcher = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            config.environment(),
+            config.cursor(),
+        );
         for _ in 0..16 {
             launcher.launch(command, Duration::ZERO);
         }
@@ -345,12 +371,18 @@ mod tests {
     fn removed_config_environment_stays_removed_from_future_children() {
         let configured = sweets_config::load_source(
             Path::new("environment-test.lua"),
-            br#"sweets.env("SWEETS_TEST_MANAGED", "configured")"#,
+            br#"
+                sweets.env("SWEETS_TEST_MANAGED", "configured")
+                sweets.cursor({ theme = "Adwaita", size = 32 })
+            "#,
         )
         .unwrap_or_else(|error| panic!("test config must load: {error}"));
         let defaults = sweets_config::Config::default();
-        let mut launcher =
-            ProcessLauncher::new(OsString::from("wayland-test"), configured.environment());
+        let mut launcher = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            configured.environment(),
+            configured.cursor(),
+        );
         launcher.replace_environment(defaults.environment());
 
         let mut command = Command::new("/bin/true");
@@ -362,6 +394,74 @@ mod tests {
             managed.is_some_and(|(_, value)| value.is_none()),
             "a name previously owned by config must not fall back to the inherited value"
         );
+        assert!(command.get_envs().any(|(name, value)| {
+            name == "XCURSOR_THEME" && value == Some(std::ffi::OsStr::new("Adwaita"))
+        }));
+        assert!(command.get_envs().any(|(name, value)| {
+            name == "XCURSOR_SIZE" && value == Some(std::ffi::OsStr::new("32"))
+        }));
+
+        launcher.replace_cursor(defaults.cursor());
+        let mut restored = Command::new("/bin/true");
+        launcher.configure(&mut restored, false);
+        assert!(restored.get_envs().all(|(name, _)| name != "XCURSOR_THEME"));
+        assert!(restored.get_envs().any(|(name, value)| {
+            name == "XCURSOR_SIZE" && value == Some(std::ffi::OsStr::new("24"))
+        }));
+    }
+
+    #[test]
+    fn activation_environment_has_unique_authoritative_cursor_values() {
+        let configured = sweets_config::load_source(
+            Path::new("activation-environment-test.lua"),
+            br#"
+                sweets.env("XCURSOR_SIZE", "96")
+                sweets.env("XCURSOR_THEME", "Configured")
+                sweets.cursor({ theme = "Adwaita", size = 32 })
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("test config must load: {error}"));
+        let launcher = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            configured.environment(),
+            configured.cursor(),
+        );
+        let environment = launcher.activation_environment();
+
+        assert_eq!(
+            environment
+                .iter()
+                .filter(|value| value.to_string_lossy().starts_with("XCURSOR_SIZE="))
+                .count(),
+            1
+        );
+        assert_eq!(
+            environment
+                .iter()
+                .filter(|value| value.to_string_lossy().starts_with("XCURSOR_THEME="))
+                .count(),
+            1
+        );
+        assert!(environment.contains(&OsString::from("XCURSOR_SIZE=32")));
+        assert!(environment.contains(&OsString::from("XCURSOR_THEME=Adwaita")));
+        assert!(environment.contains(&OsString::from("WAYLAND_DISPLAY=wayland-test")));
+
+        let compatible = sweets_config::load_source(
+            Path::new("activation-environment-compatibility-test.lua"),
+            br#"
+                sweets.env("XCURSOR_SIZE", "96")
+                sweets.env("XCURSOR_THEME", "Configured")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("test config must load: {error}"));
+        let launcher = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            compatible.environment(),
+            compatible.cursor(),
+        );
+        let environment = launcher.activation_environment();
+        assert!(environment.contains(&OsString::from("XCURSOR_SIZE=24")));
+        assert!(environment.contains(&OsString::from("XCURSOR_THEME=Configured")));
     }
 
     #[test]
@@ -371,8 +471,11 @@ mod tests {
             br#"sweets.exec_once({ "/bin/sh", "-c", "trap '' TERM; sleep 30" })"#,
         )
         .unwrap_or_else(|error| panic!("test config must load: {error}"));
-        let mut launcher =
-            ProcessLauncher::new(OsString::from("wayland-test"), config.environment());
+        let mut launcher = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            config.environment(),
+            config.cursor(),
+        );
         let command = config
             .startup_commands()
             .first()

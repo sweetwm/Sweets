@@ -17,6 +17,7 @@ use crate::{
     backend::{Backend, NativeRenderStatus},
     capture::CaptureEngine,
     config::{ActiveConfig, ReloadWorker},
+    cursor::{CursorTimerUpdate, CursorWorker},
     input,
     protocol::{IdleTimerUpdate, State},
     session::{ProcessLauncher, SessionManager},
@@ -74,6 +75,7 @@ struct RuntimeState {
     backend: Backend,
     capture: CaptureEngine,
     compositor: State,
+    _cursor_worker: CursorWorker,
     display: Display<State>,
     processes: ProcessLauncher,
     session: SessionManager,
@@ -82,6 +84,7 @@ struct RuntimeState {
     pending_config_result: Option<crate::config::ReloadResult>,
     pending_actions: VecDeque<QueuedAction>,
     idle_timer: Option<RegistrationToken>,
+    cursor_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
@@ -312,7 +315,9 @@ impl RuntimeState {
             .context("dispatching Wayland clients")?;
         self.compositor.refresh_idle_inhibition();
         self.process_output_power_requests();
+        self.compositor.refresh_cursor_theme();
         self.update_idle_timer(loop_handle)?;
+        self.update_cursor_timer(loop_handle)?;
         if let Some((generation, delay)) = self.compositor.take_session_lock_deadline() {
             loop_handle
                 .insert_source(Timer::from_duration(delay), move |_, _, state| {
@@ -412,6 +417,35 @@ impl RuntimeState {
                     .map_err(calloop::Error::from)
                     .context("registering idle notification deadline")?;
                 self.idle_timer = Some(token);
+            }
+        }
+        Ok(())
+    }
+
+    fn update_cursor_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
+        match self.compositor.take_cursor_timer_update() {
+            CursorTimerUpdate::Unchanged => return Ok(()),
+            CursorTimerUpdate::Cancel => {
+                if let Some(token) = self.cursor_timer.take() {
+                    loop_handle.remove(token);
+                }
+            }
+            CursorTimerUpdate::Schedule { revision, delay } => {
+                if let Some(token) = self.cursor_timer.take() {
+                    loop_handle.remove(token);
+                }
+                let token = loop_handle
+                    .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                        state.cursor_timer = None;
+                        state.compositor.handle_cursor_timer(revision);
+                        TimeoutAction::Drop
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering animated cursor frame deadline")?;
+                self.cursor_timer = Some(token);
             }
         }
         Ok(())
