@@ -72,12 +72,14 @@ mod decoration;
 mod dmabuf;
 mod dnd;
 mod foreign_toplevel;
+mod gamma_control;
 mod idle;
 pub(crate) use idle::IdleTimerUpdate;
 mod input_method;
 mod keyboard_shortcuts;
 mod layer;
 mod output;
+mod output_management;
 mod output_power;
 mod pointer;
 mod pointer_extensions;
@@ -127,8 +129,10 @@ pub(crate) struct State {
     ext_data_control: ExtDataControlState,
     workspace_manager: workspace::WorkspaceManagerState,
     foreign_toplevel: foreign_toplevel::ForeignToplevelManagerState,
+    gamma_control: gamma_control::GammaControlState,
     session_lock: session_lock::SessionLock,
     idle: idle::IdleState,
+    output_management: output_management::OutputManagementState,
     output_power: output_power::OutputPowerState,
     pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
     pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
@@ -245,8 +249,10 @@ impl State {
             ext_data_control,
             workspace_manager,
             foreign_toplevel,
+            gamma_control: gamma_control::GammaControlState::new(display),
             session_lock: session_lock::SessionLock::new(display),
             idle: idle::IdleState::new(display),
+            output_management: output_management::OutputManagementState::new(display),
             output_power: output_power::OutputPowerState::new(display),
             pending_dmabuf_imports: Vec::new(),
             pending_security_contexts: Vec::new(),

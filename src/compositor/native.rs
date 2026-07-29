@@ -97,6 +97,8 @@ impl RuntimeState {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
+            self.compositor.fail_all_gamma_controls();
+            self.backend.restore_all_gamma();
             self.suspend_native_session_policy();
         }
         let sources = match self
@@ -196,6 +198,8 @@ impl RuntimeState {
         }
 
         log_udev_event(&event);
+        self.compositor.fail_all_gamma_controls();
+        self.backend.restore_all_gamma();
         let source = match self.backend.native_mut() {
             Some(backend) => backend.handle_udev_event(event),
             None => return,
@@ -254,6 +258,7 @@ impl RuntimeState {
         self.capture.invalidate();
         self.compositor
             .update_capture_dma_configs(self.backend.capture_dma_configs());
+        self.sync_output_administration();
         if let Some(feedback) = self
             .backend
             .native_mut()

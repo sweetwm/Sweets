@@ -12,7 +12,7 @@ mod profile;
 mod render;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -51,6 +51,8 @@ pub(crate) struct NativeBackend {
     clear_color: [f32; 4],
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
+    runtime_monitor_rules: Option<Vec<sweets_config::MonitorRule>>,
+    gamma_outputs: HashSet<String>,
     input_config: sweets_config::InputConfig,
     power_states: HashMap<String, bool>,
     session_access: NativeSessionAccess,
@@ -102,6 +104,8 @@ impl NativeBackend {
             clear_color,
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
+            runtime_monitor_rules: None,
+            gamma_outputs: HashSet::new(),
             input_config: input_config.clone(),
             power_states: HashMap::new(),
             session_access,
@@ -335,11 +339,50 @@ impl NativeBackend {
         Ok(changed)
     }
 
+    pub(crate) fn set_gamma(
+        &mut self,
+        output_name: &str,
+        ramp: Option<Vec<u16>>,
+    ) -> Result<(), crate::backend::BackendGammaError> {
+        if !self.rendering_active() {
+            return Err(crate::backend::BackendGammaError::Inactive);
+        }
+        for device in self.devices.values() {
+            if device.set_gamma(output_name, ramp.as_deref())? {
+                if ramp.is_some() {
+                    self.gamma_outputs.insert(output_name.to_owned());
+                } else {
+                    self.gamma_outputs.remove(output_name);
+                }
+                return Ok(());
+            }
+        }
+        Err(crate::backend::BackendGammaError::UnknownOutput(
+            output_name.to_owned(),
+        ))
+    }
+
+    pub(crate) fn restore_all_gamma(&mut self) {
+        for output_name in std::mem::take(&mut self.gamma_outputs) {
+            let result = self.devices.values().find_map(|device| {
+                match device.set_gamma(&output_name, None) {
+                    Ok(true) => Some(Ok(())),
+                    Ok(false) => None,
+                    Err(error) => Some(Err(error)),
+                }
+            });
+            if let Some(Err(error)) = result {
+                warn!(output = output_name, %error, "failed to restore identity gamma table");
+            }
+        }
+    }
+
     pub(crate) fn rendering_active(&self) -> bool {
         self.session_access == NativeSessionAccess::Active && self.session.is_active()
     }
 
     fn pause_session_devices(&mut self, state: NativeSessionAccess) {
+        self.restore_all_gamma();
         self.session_access = state;
         self.libinput.suspend();
         for device in self.devices.values_mut() {
@@ -350,6 +393,7 @@ impl NativeBackend {
 
 impl Drop for NativeBackend {
     fn drop(&mut self) {
+        self.restore_all_gamma();
         info!(
             drm_devices = self.devices.len(),
             input_devices = self.input_devices.len(),

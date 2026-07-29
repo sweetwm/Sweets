@@ -45,8 +45,11 @@ impl Default for MonitorScale {
 }
 
 impl MonitorScale {
-    pub(crate) fn from_units(units: u16) -> Self {
-        Self(units)
+    /// Creates a validated scale from fractional-scale protocol units.
+    pub fn from_units(units: u16) -> Option<Self> {
+        let minimum = FRACTIONAL_SCALE_DENOMINATOR / 10;
+        let maximum = FRACTIONAL_SCALE_DENOMINATOR * 16;
+        (minimum..=maximum).contains(&units).then_some(Self(units))
     }
 
     /// Scale numerator over [`FRACTIONAL_SCALE_DENOMINATOR`]
@@ -97,7 +100,8 @@ pub struct MonitorRule {
 }
 
 impl MonitorRule {
-    pub(crate) fn new(
+    /// Creates a fully typed monitor rule.
+    pub fn new(
         name: String,
         position: Option<(i32, i32)>,
         mode: Option<(u16, u16)>,
@@ -105,16 +109,29 @@ impl MonitorRule {
         scale_units: Option<u16>,
         transform: Option<MonitorTransform>,
         enabled: Option<bool>,
-    ) -> Self {
-        Self {
+    ) -> Option<Self> {
+        if name.is_empty()
+            || (refresh_millihertz.is_some() && mode.is_none())
+            || mode.is_some_and(|(width, height)| {
+                width == 0 || height == 0 || width > 16_384 || height > 16_384
+            })
+            || refresh_millihertz.is_some_and(|refresh| !(1_000..=1_000_000).contains(&refresh))
+        {
+            return None;
+        }
+        let scale = match scale_units {
+            Some(units) => Some(MonitorScale::from_units(units)?),
+            None => None,
+        };
+        Some(Self {
             name,
             position,
             mode: mode.map(|(width, height)| MonitorMode { width, height }),
             refresh: refresh_millihertz.map(RefreshRate),
-            scale: scale_units.map(MonitorScale::from_units),
+            scale,
             transform,
             enabled,
-        }
+        })
     }
 
     /// User-visible connector name matched by this rule

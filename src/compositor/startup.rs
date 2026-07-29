@@ -92,6 +92,11 @@ impl Runtime {
             warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
         }
         compositor.update_capture_dma_configs(backend.capture_dma_configs());
+        let output_snapshot = backend
+            .output_head_snapshots()
+            .context("building initial output-management snapshot")?;
+        compositor.sync_gamma_outputs(&output_snapshot);
+        compositor.sync_output_management(output_snapshot);
 
         event_loop
             .handle()

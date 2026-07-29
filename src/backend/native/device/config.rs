@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use smithay::reexports::drm::control::{ModeTypeFlags, crtc};
+use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, crtc};
 
 use super::NativeDrmDevice;
 use crate::backend::{
@@ -9,7 +9,9 @@ use crate::backend::{
         connector::discover_connectors,
         output::{InitialOutputState, NativeOutput},
     },
-    output_config::{AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError},
+    output_config::{
+        AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
+    },
 };
 
 impl NativeDrmDevice {
@@ -37,6 +39,76 @@ impl NativeDrmDevice {
                 })
                 .collect()
         })
+    }
+
+    pub(in crate::backend::native) fn output_head_snapshots(
+        &self,
+        desired: &[DesiredOutputState],
+        rules: &[sweets_config::MonitorRule],
+        power_states: &HashMap<String, bool>,
+    ) -> Result<Vec<OutputHeadSnapshot>, NativeBackendError> {
+        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        candidates
+            .into_iter()
+            .filter_map(|candidate| {
+                let target = desired
+                    .iter()
+                    .find(|target| target.name == candidate.name)?;
+                let active = self
+                    .outputs
+                    .iter()
+                    .find(|output| output.name() == candidate.name);
+                let position = active.map_or_else(
+                    || {
+                        rules
+                            .iter()
+                            .find(|rule| rule.name() == candidate.name)
+                            .and_then(sweets_config::MonitorRule::position)
+                            .unwrap_or_default()
+                    },
+                    |output| {
+                        let location = output.output().current_location();
+                        (location.x, location.y)
+                    },
+                );
+                let gamma_size = active
+                    .and_then(|output| self.drm.get_crtc(output.crtc()).ok())
+                    .and_then(|info| (info.gamma_length() != 0).then_some(info.gamma_length()));
+                let physical_size = candidate.physical_size_mm.unwrap_or_default();
+                Some(Ok(OutputHeadSnapshot {
+                    name: candidate.name.clone(),
+                    description: format!("Unknown - {} - {}", candidate.name, candidate.name),
+                    make: "Unknown".to_owned(),
+                    model: candidate.name.clone(),
+                    serial_number: "Unknown".to_owned(),
+                    physical_size_mm: (
+                        physical_size.0.min(i32::MAX as u32) as i32,
+                        physical_size.1.min(i32::MAX as u32) as i32,
+                    ),
+                    modes: candidate
+                        .modes
+                        .iter()
+                        .copied()
+                        .map(|mode| {
+                            let mode_type = mode.mode_type();
+                            let mode = smithay::output::Mode::from(mode);
+                            AdvertisedMode {
+                                size: (mode.size.w, mode.size.h),
+                                refresh_millihertz: mode.refresh,
+                                preferred: mode_type.contains(ModeTypeFlags::PREFERRED),
+                            }
+                        })
+                        .collect(),
+                    enabled: active.is_some(),
+                    powered: power_states.get(&candidate.name).copied().unwrap_or(true),
+                    current_mode: active.map_or(target.mode, NativeOutput::advertised_mode),
+                    position,
+                    scale: active.map_or(target.scale, NativeOutput::configured_scale),
+                    transform: active.map_or(target.transform, NativeOutput::configured_transform),
+                    gamma_size,
+                }))
+            })
+            .collect()
     }
 
     pub(in crate::backend::native) fn rebuild_outputs(

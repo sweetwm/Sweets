@@ -15,6 +15,24 @@ pub(crate) struct ConnectedOutput {
     pub(crate) modes: Vec<AdvertisedMode>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OutputHeadSnapshot {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) make: String,
+    pub(crate) model: String,
+    pub(crate) serial_number: String,
+    pub(crate) physical_size_mm: (i32, i32),
+    pub(crate) modes: Vec<AdvertisedMode>,
+    pub(crate) enabled: bool,
+    pub(crate) powered: bool,
+    pub(crate) current_mode: AdvertisedMode,
+    pub(crate) position: (i32, i32),
+    pub(crate) scale: sweets_config::MonitorScale,
+    pub(crate) transform: sweets_config::MonitorTransform,
+    pub(crate) gamma_size: Option<u32>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DesiredOutputState {
     pub(crate) name: String,

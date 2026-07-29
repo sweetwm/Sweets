@@ -1,0 +1,314 @@
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{ErrorKind, Read},
+};
+
+use smithay::{
+    output::Output,
+    reexports::{
+        rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl},
+        wayland_protocols_wlr::gamma_control::v1::server::{
+            zwlr_gamma_control_manager_v1, zwlr_gamma_control_v1,
+        },
+        wayland_server::{
+            Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, backend::ClientId,
+        },
+    },
+};
+use tracing::warn;
+
+use super::{State, security};
+use crate::backend::OutputHeadSnapshot;
+
+const VERSION: u32 = 1;
+const MAX_GAMMA_SIZE: u32 = 65_536;
+const MAX_ACTIVE_CONTROLS: usize = 32;
+const MAX_PENDING_REQUESTS: usize = 32;
+
+type Manager = zwlr_gamma_control_manager_v1::ZwlrGammaControlManagerV1;
+type Control = zwlr_gamma_control_v1::ZwlrGammaControlV1;
+
+pub(super) struct GammaControlState {
+    controls: HashMap<String, Control>,
+    sizes: HashMap<String, u32>,
+    pending: Vec<GammaRequest>,
+}
+
+pub(super) struct ControlData {
+    output_name: String,
+    gamma_size: u32,
+}
+
+pub(crate) struct GammaRequest {
+    pub(crate) output_name: String,
+    pub(crate) ramp: Option<Vec<u16>>,
+    response: Option<Control>,
+}
+
+impl GammaRequest {
+    pub(crate) fn failed(self) {
+        if let Some(control) = self.response {
+            control.failed();
+        }
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.ramp.is_some()
+    }
+}
+
+impl GammaControlState {
+    pub(super) fn new(display: &DisplayHandle) -> Self {
+        display.create_global::<State, Manager, _>(VERSION, ());
+        Self {
+            controls: HashMap::new(),
+            sizes: HashMap::new(),
+            pending: Vec::new(),
+        }
+    }
+}
+
+impl State {
+    pub(crate) fn sync_gamma_outputs(&mut self, snapshot: &[OutputHeadSnapshot]) {
+        let sizes = snapshot
+            .iter()
+            .filter(|output| output.enabled)
+            .filter_map(|output| {
+                output
+                    .gamma_size
+                    .filter(|size| *size != 0 && *size <= MAX_GAMMA_SIZE)
+                    .map(|size| (output.name.clone(), size))
+            })
+            .take(MAX_ACTIVE_CONTROLS)
+            .collect::<HashMap<_, _>>();
+        let retired = self
+            .gamma_control
+            .controls
+            .keys()
+            .filter(|name| self.gamma_control.sizes.get(*name) != sizes.get(*name))
+            .cloned()
+            .collect::<Vec<_>>();
+        for output_name in retired {
+            if let Some(control) = self.gamma_control.controls.remove(&output_name) {
+                control.failed();
+                queue_gamma(&mut self.gamma_control, output_name, None, None);
+            }
+        }
+        self.gamma_control.sizes = sizes;
+    }
+
+    pub(crate) fn fail_all_gamma_controls(&mut self) {
+        let controls = std::mem::take(&mut self.gamma_control.controls);
+        for (output_name, control) in controls {
+            control.failed();
+            queue_gamma(&mut self.gamma_control, output_name, None, None);
+        }
+    }
+
+    pub(crate) fn take_gamma_requests(&mut self) -> Vec<GammaRequest> {
+        std::mem::take(&mut self.gamma_control.pending)
+    }
+
+    pub(crate) fn forget_gamma_control(&mut self, output_name: &str) {
+        self.gamma_control.controls.remove(output_name);
+    }
+}
+
+impl GlobalDispatch<Manager, ()> for State {
+    fn bind(
+        _state: &mut Self,
+        _display: &DisplayHandle,
+        _client: &Client,
+        manager: New<Manager>,
+        _data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(manager, ());
+    }
+
+    fn can_view(client: Client, _data: &()) -> bool {
+        security::client_is_unrestricted(&client)
+    }
+}
+
+impl Dispatch<Manager, ()> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _manager: &Manager,
+        request: zwlr_gamma_control_manager_v1::Request,
+        _data: &(),
+        _display: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            zwlr_gamma_control_manager_v1::Request::GetGammaControl { id, output } => {
+                let output_name = Output::from_resource(&output).and_then(|output| {
+                    state
+                        .outputs
+                        .iter()
+                        .any(|registered| registered.output == output)
+                        .then(|| output.name())
+                });
+                let gamma_size = output_name
+                    .as_ref()
+                    .and_then(|name| state.gamma_control.sizes.get(name))
+                    .copied();
+                let available = output_name.as_ref().is_some_and(|name| {
+                    state.gamma_control.controls.len() < MAX_ACTIVE_CONTROLS
+                        && !state.gamma_control.controls.contains_key(name)
+                });
+                let Some((output_name, gamma_size)) =
+                    output_name.zip(gamma_size).filter(|_| available)
+                else {
+                    data_init
+                        .init(
+                            id,
+                            ControlData {
+                                output_name: String::new(),
+                                gamma_size: 0,
+                            },
+                        )
+                        .failed();
+                    return;
+                };
+                let control = data_init.init(
+                    id,
+                    ControlData {
+                        output_name: output_name.clone(),
+                        gamma_size,
+                    },
+                );
+                control.gamma_size(gamma_size);
+                state.gamma_control.controls.insert(output_name, control);
+            }
+            zwlr_gamma_control_manager_v1::Request::Destroy => {}
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl Dispatch<Control, ControlData> for State {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        control: &Control,
+        request: zwlr_gamma_control_v1::Request,
+        data: &ControlData,
+        _display: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            zwlr_gamma_control_v1::Request::SetGamma { fd } => {
+                match read_gamma(File::from(fd), data.gamma_size) {
+                    Ok(ramp) => {
+                        queue_gamma(
+                            &mut state.gamma_control,
+                            data.output_name.clone(),
+                            Some(ramp),
+                            Some(control.clone()),
+                        );
+                    }
+                    Err(error) => {
+                        warn!(
+                            output = data.output_name,
+                            %error,
+                            "rejected invalid or incomplete gamma table"
+                        );
+                        fail_control(state, control, &data.output_name);
+                    }
+                }
+            }
+            zwlr_gamma_control_v1::Request::Destroy => {}
+            _ => unreachable!(),
+        }
+    }
+
+    fn destroyed(state: &mut Self, _client: ClientId, resource: &Control, data: &ControlData) {
+        if state
+            .gamma_control
+            .controls
+            .get(&data.output_name)
+            .is_some_and(|control| control == resource)
+        {
+            state.gamma_control.controls.remove(&data.output_name);
+            queue_gamma(
+                &mut state.gamma_control,
+                data.output_name.clone(),
+                None,
+                None,
+            );
+        }
+    }
+}
+
+fn fail_control(state: &mut State, control: &Control, output_name: &str) {
+    control.failed();
+    state.gamma_control.controls.remove(output_name);
+    queue_gamma(&mut state.gamma_control, output_name.to_owned(), None, None);
+}
+
+fn queue_gamma(
+    state: &mut GammaControlState,
+    output_name: String,
+    ramp: Option<Vec<u16>>,
+    response: Option<Control>,
+) {
+    state
+        .pending
+        .retain(|pending| pending.output_name != output_name);
+    if state.pending.len() == MAX_PENDING_REQUESTS {
+        if let Some(control) = response {
+            control.failed();
+        }
+        state.controls.remove(&output_name);
+        return;
+    }
+    state.pending.push(GammaRequest {
+        output_name,
+        ramp,
+        response,
+    });
+}
+
+fn read_gamma(mut file: File, gamma_size: u32) -> std::io::Result<Vec<u16>> {
+    if gamma_size == 0 || gamma_size > MAX_GAMMA_SIZE {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            "gamma size is outside supported bounds",
+        ));
+    }
+    let flags = fcntl_getfl(&file)?;
+    fcntl_setfl(&file, flags | OFlags::NONBLOCK)?;
+    let byte_count = usize::try_from(gamma_size)
+        .ok()
+        .and_then(|size| size.checked_mul(6))
+        .ok_or_else(|| std::io::Error::new(ErrorKind::InvalidInput, "gamma size overflow"))?;
+    let mut bytes = vec![0; byte_count + 1];
+    let mut filled = 0;
+    loop {
+        match file.read(&mut bytes[filled..]) {
+            Ok(0) => break,
+            Ok(count) => {
+                filled += count;
+                if filled == bytes.len() {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    if filled != byte_count {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "gamma table has an incorrect byte length",
+        ));
+    }
+    bytes.truncate(byte_count);
+    Ok(bytes
+        .chunks_exact(2)
+        .map(|bytes| u16::from_ne_bytes([bytes[0], bytes[1]]))
+        .collect())
+}
