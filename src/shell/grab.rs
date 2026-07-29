@@ -22,23 +22,6 @@ impl ShellState {
         self.desktop.target(id)
     }
 
-    pub(crate) fn set_dialog_floating(&mut self, surface: &WlSurface) -> bool {
-        let Some(id) = self
-            .views
-            .iter()
-            .find(|view| view.surface() == surface)
-            .map(|view| view.id())
-        else {
-            return false;
-        };
-        if !self.desktop.set_dialog_floating(id) {
-            return false;
-        }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
-        true
-    }
-
     pub(crate) fn begin_window_grab(&mut self, surface: &WlSurface) -> Option<WindowGrabStart> {
         let id = self
             .views

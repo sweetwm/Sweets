@@ -1,5 +1,5 @@
 use smithay::{
-    delegate_xdg_shell,
+    delegate_xdg_foreign, delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, find_popup_root_surface,
     },
@@ -9,9 +9,12 @@ use smithay::{
         protocol::{wl_seat, wl_surface::WlSurface},
     },
     utils::Serial,
-    wayland::shell::xdg::{
-        PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-        dialog::{ToplevelDialogHint, XdgDialogHandler},
+    wayland::{
+        shell::xdg::{
+            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+            dialog::{ToplevelDialogHint, XdgDialogHandler},
+        },
+        xdg_foreign::{XdgForeignHandler, XdgForeignState},
     },
 };
 use tracing::{debug, trace};
@@ -59,7 +62,13 @@ impl XdgShellHandler for State {
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
-        if surface.parent().is_some() && self.shell.set_dialog_floating(surface.wl_surface()) {
+        let changed = match surface.parent() {
+            Some(parent) => self.shell.set_dialog_parent(surface.wl_surface(), &parent),
+            None => false,
+        };
+        if changed {
+            self.sync_surface_output_membership();
+            self.sync_foreign_toplevel_protocol();
             self.repair_pointer();
             self.redraw_requested = true;
         }
@@ -253,4 +262,11 @@ impl XdgDialogHandler for State {
     }
 }
 
+impl XdgForeignHandler for State {
+    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
+        &mut self.xdg_foreign
+    }
+}
+
+delegate_xdg_foreign!(State);
 delegate_xdg_shell!(State);

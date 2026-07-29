@@ -13,6 +13,7 @@ use crate::{
 
 mod config;
 mod configure;
+mod dialog;
 mod fullscreen;
 mod grab;
 mod hit_test;

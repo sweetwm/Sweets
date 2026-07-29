@@ -1,6 +1,7 @@
 use crate::layout::{self, LayoutBorder, LayoutGaps, LayoutRect, MasterRatio};
 
 mod border;
+mod dialog;
 mod floating;
 mod fullscreen;
 mod layout_config;

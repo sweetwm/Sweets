@@ -1,41 +1,36 @@
 mod dispatch;
+mod instance;
 
 use std::collections::HashSet;
 
 use smithay::{
     output::Output,
     reexports::{
+        wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_list_v1::ExtForeignToplevelListV1,
         wayland_protocols_wlr::foreign_toplevel::v1::server::{
-            zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+            zwlr_foreign_toplevel_handle_v1,
             zwlr_foreign_toplevel_manager_v1::ZwlrForeignToplevelManagerV1,
         },
         wayland_server::{
-            Client, DisplayHandle, Resource,
+            DisplayHandle, Resource,
             protocol::{wl_output::WlOutput, wl_surface::WlSurface},
         },
     },
 };
-use tracing::{debug, info};
+use tracing::info;
 
 use super::State;
 use crate::shell::ToplevelSnapshot;
+use instance::ToplevelData;
 
-const VERSION: u32 = 3;
+const EXT_VERSION: u32 = 1;
+const WLR_VERSION: u32 = 3;
 
 pub(super) struct ForeignToplevelManagerState {
     display: DisplayHandle,
-    managers: HashSet<ZwlrForeignToplevelManagerV1>,
+    ext_lists: HashSet<ExtForeignToplevelListV1>,
+    wlr_managers: HashSet<ZwlrForeignToplevelManagerV1>,
     toplevels: Vec<ToplevelData>,
-}
-
-struct ToplevelData {
-    snapshot: ToplevelSnapshot,
-    instances: Vec<ToplevelInstance>,
-}
-
-struct ToplevelInstance {
-    handle: ZwlrForeignToplevelHandleV1,
-    outputs: Vec<WlOutput>,
 }
 
 pub(super) struct ForeignToplevelGlobalData;
@@ -43,12 +38,17 @@ pub(super) struct ForeignToplevelGlobalData;
 impl ForeignToplevelManagerState {
     pub(super) fn new(display: &DisplayHandle) -> Self {
         display.create_global::<State, ZwlrForeignToplevelManagerV1, _>(
-            VERSION,
+            WLR_VERSION,
+            ForeignToplevelGlobalData,
+        );
+        display.create_global::<State, ExtForeignToplevelListV1, _>(
+            EXT_VERSION,
             ForeignToplevelGlobalData,
         );
         Self {
             display: display.clone(),
-            managers: HashSet::new(),
+            ext_lists: HashSet::new(),
+            wlr_managers: HashSet::new(),
             toplevels: Vec::new(),
         }
     }
@@ -61,7 +61,10 @@ impl ForeignToplevelManagerState {
             {
                 return true;
             }
-            for instance in &data.instances {
+            for instance in &data.ext_instances {
+                instance.closed();
+            }
+            for instance in &data.wlr_instances {
                 instance.handle.closed();
             }
             false
@@ -73,13 +76,15 @@ impl ForeignToplevelManagerState {
                 .iter()
                 .position(|data| data.snapshot.surface == snapshot.surface)
             else {
-                let mut data = ToplevelData {
-                    snapshot,
-                    instances: Vec::new(),
-                };
-                for manager in &self.managers {
+                let mut data = ToplevelData::new(snapshot);
+                for list in &self.ext_lists {
+                    if let Some(client) = list.client() {
+                        data.add_ext_instance(&self.display, &client, list);
+                    }
+                }
+                for manager in &self.wlr_managers {
                     if let Some(client) = manager.client() {
-                        data.add_instance(&self.display, &client, manager, outputs);
+                        data.add_wlr_instance(&self.display, &client, manager, outputs);
                     }
                 }
                 self.toplevels.push(data);
@@ -97,7 +102,7 @@ impl ForeignToplevelManagerState {
             if data.snapshot.output_name.as_deref() != Some(output.name().as_str()) {
                 continue;
             }
-            for instance in &mut data.instances {
+            for instance in &mut data.wlr_instances {
                 if instance.handle.client().as_ref() != Some(&client) {
                     continue;
                 }
@@ -129,12 +134,27 @@ impl ForeignToplevelManagerState {
         }
 
         data.snapshot = snapshot;
-        for instance in &mut data.instances {
-            if title_changed && let Some(title) = &data.snapshot.title {
-                instance.handle.title(title.clone());
+        if title_changed || app_id_changed {
+            for instance in &data.ext_instances {
+                if title_changed {
+                    instance.title(data.snapshot.title.clone().unwrap_or_default());
+                }
+                if app_id_changed {
+                    instance.app_id(data.snapshot.app_id.clone().unwrap_or_default());
+                }
+                instance.done();
             }
-            if app_id_changed && let Some(app_id) = &data.snapshot.app_id {
-                instance.handle.app_id(app_id.clone());
+        }
+        for instance in &mut data.wlr_instances {
+            if title_changed {
+                instance
+                    .handle
+                    .title(data.snapshot.title.clone().unwrap_or_default());
+            }
+            if app_id_changed {
+                instance
+                    .handle
+                    .app_id(data.snapshot.app_id.clone().unwrap_or_default());
             }
             if active_changed || maximized_changed || minimized_changed || fullscreen_changed {
                 instance.handle.state(toplevel_state(
@@ -159,51 +179,6 @@ impl ForeignToplevelManagerState {
             }
             instance.handle.done();
         }
-    }
-}
-
-impl ToplevelData {
-    fn add_instance(
-        &mut self,
-        display: &DisplayHandle,
-        client: &Client,
-        manager: &ZwlrForeignToplevelManagerV1,
-        outputs: &[Output],
-    ) {
-        let Ok(handle) = client.create_resource::<ZwlrForeignToplevelHandleV1, _, State>(
-            display,
-            manager.version(),
-            (),
-        ) else {
-            debug!("failed to create wlr foreign-toplevel handle resource");
-            return;
-        };
-        manager.toplevel(&handle);
-        if let Some(title) = &self.snapshot.title {
-            handle.title(title.clone());
-        }
-        if let Some(app_id) = &self.snapshot.app_id {
-            handle.app_id(app_id.clone());
-        }
-        handle.state(toplevel_state(
-            self.snapshot.active,
-            self.snapshot.maximized,
-            self.snapshot.minimized,
-            self.snapshot.fullscreen,
-        ));
-
-        let mut entered = Vec::new();
-        if let Some(output) = output_for_snapshot(outputs, &self.snapshot) {
-            for wl_output in output.client_outputs(client) {
-                handle.output_enter(&wl_output);
-                entered.push(wl_output);
-            }
-        }
-        handle.done();
-        self.instances.push(ToplevelInstance {
-            handle,
-            outputs: entered,
-        });
     }
 }
 

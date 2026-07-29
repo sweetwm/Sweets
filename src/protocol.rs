@@ -6,7 +6,8 @@ use std::sync::{
 use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     delegate_compositor, delegate_cursor_shape, delegate_output, delegate_pointer_constraints,
-    delegate_pointer_gestures, delegate_relative_pointer, delegate_shm, delegate_xdg_dialog,
+    delegate_pointer_gestures, delegate_relative_pointer, delegate_shm,
+    delegate_single_pixel_buffer, delegate_xdg_dialog,
     desktop::{PopupGrab, PopupManager, PopupUngrabStrategy},
     input::{
         Seat, SeatState,
@@ -47,8 +48,11 @@ use smithay::{
         shell::wlr_layer::WlrLayerShellState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         shm::{ShmHandler, ShmState},
+        single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
+        xdg_foreign::XdgForeignState,
+        xdg_system_bell::XdgSystemBellState,
     },
 };
 use tracing::{debug, trace};
@@ -84,6 +88,7 @@ mod security;
 mod selection;
 mod session_lock;
 mod surface_state;
+mod system_bell;
 mod virtual_input;
 mod virtual_keyboard;
 mod virtual_pointer;
@@ -95,6 +100,7 @@ pub(crate) struct State {
     compositor: SmithayCompositorState,
     shm: ShmState,
     xdg_shell: XdgShellState,
+    xdg_foreign: XdgForeignState,
     layer_shell: WlrLayerShellState,
     _xdg_dialog: XdgDialogState,
     _xdg_decoration: XdgDecorationState,
@@ -103,6 +109,8 @@ pub(crate) struct State {
     _security_context: SecurityContextState,
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
+    _single_pixel_buffer: SinglePixelBufferState,
+    _system_bell: XdgSystemBellState,
     _pointer_constraints: PointerConstraintsState,
     _pointer_gestures: PointerGesturesState,
     _relative_pointer: RelativePointerManagerState,
@@ -201,6 +209,7 @@ impl State {
                     WmCapabilities::Minimize,
                 ],
             ),
+            xdg_foreign: XdgForeignState::new::<Self>(display),
             layer_shell: WlrLayerShellState::new_with_filter::<Self, _>(
                 display,
                 security::client_is_unrestricted,
@@ -218,6 +227,8 @@ impl State {
             ),
             _viewporter: ViewporterState::new::<Self>(display),
             _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
+            _single_pixel_buffer: SinglePixelBufferState::new::<Self>(display),
+            _system_bell: XdgSystemBellState::new::<Self>(display),
             _pointer_constraints: PointerConstraintsState::new::<Self>(display),
             _pointer_gestures: PointerGesturesState::new::<Self>(display),
             _relative_pointer: RelativePointerManagerState::new::<Self>(display),
@@ -541,4 +552,5 @@ delegate_pointer_constraints!(State);
 delegate_pointer_gestures!(State);
 delegate_relative_pointer!(State);
 delegate_shm!(State);
+delegate_single_pixel_buffer!(State);
 delegate_xdg_dialog!(State);

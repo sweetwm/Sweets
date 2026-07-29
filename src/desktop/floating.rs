@@ -185,10 +185,11 @@ impl DesktopState {
         let view = &mut self.views[index];
         view.mode = ViewMode::Floating;
         view.floating_geometry = geometry.or_else(|| bounds.map(initial_geometry));
-        if view.lifecycle == ViewLifecycle::Mapped {
+        let mapped = view.lifecycle == ViewLifecycle::Mapped;
+        if mapped {
             view.target = view.floating_geometry;
         }
-        if let Some(workspace) = self.workspace_mut(workspace_id) {
+        if mapped && let Some(workspace) = self.workspace_mut(workspace_id) {
             workspace.tiled_order.retain(|view| *view != id);
             workspace.floating_stack.retain(|view| *view != id);
             workspace.floating_stack.push(id);

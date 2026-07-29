@@ -20,6 +20,7 @@ nix = { version = "0.31.3", default-features = false, features = [
     "process",
     "signal",
 ] }
+rand = "0.9.2"
 sweets-config = { path = "crates/sweets-config" }
 tracing = { version = "0.1.44", features = [
     "max_level_trace",
@@ -43,6 +44,7 @@ workspace = true
 [dependencies]
 calloop.workspace = true
 nix.workspace = true
+rand.workspace = true
 smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef", default-features = false, features = [
     "backend_drm",
     "backend_egl",
