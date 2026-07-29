@@ -83,6 +83,8 @@ gammastep -m wayland -l 56.95:24.10 -t 3500:3500 -r
 Stop the client with `Ctrl+C` to restore the identity color ramp. A disconnect
 or crash also restores it. Unsupported outputs reject only their gamma
 control; output management, locking, capture, and normal rendering continue.
+When a monitor is disconnected or rebuilt, Sweets retires only that monitor's
+gamma control. Night-light ramps on unaffected monitors stay active.
 
 Gamma affects physical scanout, including direct scanout and the lock screen.
 Screenshots and screen sharing capture Sweets' rendered content before the
