@@ -121,6 +121,9 @@ jobs:
   publish-wiki:
     name: Publish Wiki
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: publish-wiki
+      cancel-in-progress: true
     needs:
       - fmt
       - clippy
@@ -134,6 +137,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Andrew-Chen-Wang/github-wiki-action@b7e552d7cb0fa7f83e459012ffc6840fd87bcb83
+      - uses: Andrew-Chen-Wang/github-wiki-action@1bbb4280446f9630e8e21a18012cbacf3b0f992e # v5.0.6
         with:
           path: docs/wiki/
