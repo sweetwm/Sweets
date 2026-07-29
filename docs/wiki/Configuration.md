@@ -1,0 +1,264 @@
+# Configuration
+
+Sweets uses Lua 5.4.
+
+The config file is:
+
+```text
+${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
+```
+
+If the file is missing, Sweets uses built-in defaults.
+
+If the file is invalid at startup, Sweets reports the error and uses the
+defaults.
+
+## Validate the config
+
+Validate the normal config path:
+
+```sh
+sweets --check-config
+```
+
+Validate another file:
+
+```sh
+sweets --check-config /path/to/sweets.lua
+```
+
+## General settings
+
+```lua
+sweets.general({
+    background = "#06080A",
+    mod_key = "SUPER",
+})
+```
+
+| Field | Default | Allowed values |
+| --- | --- | --- |
+| `background` | `"#06080A"` | `#RRGGBB` or `#RRGGBBAA` |
+| `mod_key` | `"SUPER"` | `"SUPER"` or `"ALT"` |
+
+`MOD` in a keybinding uses `mod_key`.
+
+## Layout
+
+```lua
+sweets.layout({
+    master = 50,
+})
+```
+
+`master` sets the initial width of the master area. Use an integer from `10`
+through `90`.
+
+Each workspace keeps its own ratio after you resize it.
+
+## Gaps
+
+```lua
+sweets.gaps({
+    inner = 8,
+    outer = 8,
+    smart = true,
+})
+```
+
+| Field | Default | Allowed values |
+| --- | --- | --- |
+| `inner` | `8` | Integer from `0` through `4096` |
+| `outer` | `8` | Integer from `0` through `4096` |
+| `smart` | `false` | `true` or `false` |
+
+Inner gaps appear once between neighboring tiled windows. Outer gaps sit
+inside the area left by panels. Smart gaps remove that outer margin when the
+workspace has one tiled window. Floating windows do not count and do not
+receive gaps. Fullscreen still covers the complete output.
+
+## Borders
+
+```lua
+sweets.border({
+    width = 2,
+    smart = false,
+    focused = "#C27AFF",
+    unfocused = "#333338",
+    urgent = "#F7768E",
+})
+```
+
+Border widths use logical pixels. Set `width = 0` to disable borders. Colors
+accept `#RRGGBB` and `#RRGGBBAA`, so optional alpha blends over the desktop.
+
+Smart borders hide the border only when one tiled window is present. Floating
+windows keep their border and do not affect that count. Fullscreen windows have
+no border. An application requesting attention without permission to steal
+focus uses the urgent color until it is focused or unmapped.
+
+## Cursor
+
+```lua
+sweets.cursor({
+    size = 24,
+    -- theme = "Adwaita",
+})
+```
+
+`size` is the logical cursor size from 8 through 128 pixels. Omit `theme` to
+use `XCURSOR_THEME` or the system default. Sweets uses the selected XCursor
+theme for application cursor-shape requests and compositor move/resize
+cursors. Client cursor surfaces still take precedence.
+
+Reload applies the new theme to future cursor requests without changing focus
+or pointer locks. Missing or broken theme assets keep the built-in arrow.
+Sweets also passes the cursor size and an explicitly configured theme to newly
+started applications.
+
+## Keyboard
+
+```lua
+sweets.keyboard({
+    rules = "",
+    model = "",
+    layout = "us",
+    variant = "",
+    options = "",
+    repeat_delay = 200,
+    repeat_rate = 25,
+    numlock = true,
+})
+```
+
+| Field | Default | Notes |
+| --- | --- | --- |
+| `rules` | `""` | XKB rules name |
+| `model` | `""` | XKB model |
+| `layout` | `""` | Comma-separated XKB layouts |
+| `variant` | `""` | Comma-separated XKB variants |
+| `options` | `""` | Comma-separated XKB options |
+| `repeat_delay` | `200` | `0` through `5000` milliseconds |
+| `repeat_rate` | `25` | `0` through `100` repeats per second |
+| `numlock` | `true` | `true` keeps Num Lock enabled; `false` keeps it disabled |
+
+Empty XKB strings use the environment defaults. A repeat rate of `0` disables
+key repeat. Sweets applies Num Lock at startup and reload, and synchronizes the
+resulting LED state to physical keyboards.
+
+## Touchpad and mouse settings
+
+The optional global block applies to every physical libinput pointer:
+
+```lua
+sweets.input({
+    natural_scroll = false,
+    left_handed = false,
+    middle_emulation = false,
+    accel_speed = 0.0,
+    accel_profile = "adaptive",
+})
+```
+
+Selector blocks apply afterward in declaration order:
+
+```lua
+sweets.input("touchpad", {
+    tap = true,
+    tap_drag = true,
+    tap_drag_lock = false,
+    natural_scroll = true,
+    disable_while_typing = true,
+})
+
+sweets.input("name:ELAN", {
+    accel_speed = -0.25,
+})
+```
+
+Selectors are:
+
+- `pointer` for every pointer-capable device
+- `touchpad` for pointers with tapping support
+- `mouse` for pointers without tapping support
+- `name:TEXT` for a non-empty, case-insensitive device-name substring
+
+| Field | Allowed values |
+| --- | --- |
+| `tap` | `true` or `false` |
+| `tap_drag` | `true` or `false` |
+| `tap_drag_lock` | `true` or `false` |
+| `natural_scroll` | `true` or `false` |
+| `left_handed` | `true` or `false` |
+| `middle_emulation` | `true` or `false` |
+| `disable_while_typing` | `true` or `false` |
+| `accel_speed` | Finite number from `-1.0` through `1.0` |
+| `accel_profile` | `"adaptive"` or `"flat"` |
+
+Omitted fields use that device's libinput defaults. Removing a field and
+reloading restores its device default instead of retaining a stale Sweets
+value. Unsupported settings are skipped for that device and do not invalidate
+the config. Nested input devices keep their host defaults.
+
+## Other settings
+
+- [Keybindings](Keybindings.md)
+- [Monitors and workspaces](Monitors-and-Workspaces.md)
+- [Startup applications and environment](Startup-Applications.md)
+
+## Reload
+
+Press `MOD+Shift+R` to reload the config.
+
+A valid reload applies:
+
+- Background color
+- Keybindings
+- Keyboard settings
+- Physical touchpad and mouse settings
+- Cursor theme and size
+- The default master ratio
+- Inner, outer, and smart gaps
+- Border width, smart policy, and colors
+- Monitor positions
+- Workspace monitor homes
+- Environment values for future commands
+
+An invalid reload keeps the last valid config.
+
+Reload does not:
+
+- Close windows
+- Change floating, maximized, minimized, or fullscreen state
+- Move the pointer
+- Restart startup applications
+
+Deleting the config and reloading restores built-in defaults.
+
+Reload is manual. Saving the file is not enough.
+
+## Lua restrictions
+
+You can use normal Lua values, functions, loops, and arithmetic.
+
+These libraries are available:
+
+- `string`
+- `table`
+- `utf8`
+- `math`
+
+The config cannot access files, the network, native modules, or the shell.
+
+Common limits:
+
+| Item | Limit |
+| --- | --- |
+| Config file | 256 KiB |
+| Lua memory | 16 MiB |
+| Fields in one section | 32 |
+| String or field name | 256 bytes |
+| Active keybindings | 256 |
+| Startup commands | 64 |
+| Monitor rules | 32 |
+| Input selector rules | 64 |

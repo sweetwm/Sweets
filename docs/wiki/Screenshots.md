@@ -1,0 +1,50 @@
+# Screenshots
+
+Sweets supports output and selected-region screenshots through Grim.
+
+List the output names:
+
+```sh
+wlr-randr
+```
+
+Capture an output:
+
+```sh
+grim -o DP-4 "$HOME/Pictures/DP-4.png"
+```
+
+Capture a selected region with Slurp:
+
+```sh
+grim -g "$(slurp)" "$HOME/Pictures/selection.png"
+```
+
+Add `-c` to embed the cursor:
+
+```sh
+grim -c -o DP-4 "$HOME/Pictures/DP-4-cursor.png"
+```
+
+Captures include windows, borders, gaps, and layer-shell surfaces. Fractional
+scale and output transforms are handled automatically.
+
+## Browser and OBS screen sharing
+
+Sweets supports monitor sharing through `xdg-desktop-portal-wlr` and PipeWire.
+Install the portal frontend, wlr backend, PipeWire, WirePlumber, and a chooser
+such as Rofi.
+
+Install the Sweets portal preference:
+
+```sh
+sudo install -Dm644 packaging/xdg-desktop-portal/sweets-portals.conf \
+  /usr/local/share/xdg-desktop-portal/sweets-portals.conf
+```
+
+Then log out and start a fresh Sweets session. Zen/Firefox,
+Chromium/Electron applications, and OBS can request a monitor stream through
+the system screen-sharing dialog.
+
+Sweets supports whole-monitor streams. Per-window and virtual-output sharing
+are not available.

@@ -117,3 +117,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ${{ env.DEPS_APT }}
       - run: cargo build --release --workspace --all-features --locked
+
+  publish-wiki:
+    name: Publish Wiki
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - fmt
+      - clippy
+      - check
+      - test
+      - dependencies
+      - packaging
+      - release-check
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Andrew-Chen-Wang/github-wiki-action@b7e552d7cb0fa7f83e459012ffc6840fd87bcb83
+        with:
+          path: docs/wiki/

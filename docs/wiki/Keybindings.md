@@ -1,0 +1,94 @@
+# Keybindings
+
+Bindings use one key combination and one action.
+
+## Default keybindings
+
+`MOD` is `Super` by default.
+
+| Keys | Action |
+| --- | --- |
+| `MOD+Return` | Open Foot |
+| `MOD+Q` | Close the focused window |
+| `MOD+Shift+Q` | Exit Sweets |
+| `MOD+Shift+R` | Reload the config |
+| `MOD+Space` | Toggle floating |
+| `MOD+F` | Toggle fullscreen |
+| `MOD+Shift+F` | Toggle maximize |
+| `MOD+M` | Minimize the focused window |
+| `MOD+Shift+M` | Restore the most recently minimized window |
+| `MOD+J/K` | Focus next or previous |
+| `MOD+H/L` | Focus left or right |
+| `MOD+Arrow` | Focus by direction |
+| `MOD+Shift+H/J/K/L` | Move by direction |
+| `MOD+Shift+Arrow` | Move by direction |
+| `MOD+Ctrl+H/J/K/L` | Focus an adjacent monitor |
+| `MOD+Ctrl+Arrow` | Focus an adjacent monitor |
+| `MOD+Ctrl+Shift+H/J/K/L` | Move to an adjacent monitor |
+| `MOD+Ctrl+Shift+Arrow` | Move to an adjacent monitor |
+| `MOD+1..9` | Open workspace 1 through 9 |
+| `MOD+0` | Open workspace 10 |
+| `MOD+Shift+1..9/0` | Move the focused window to a workspace |
+| `MOD+=` or `MOD+KP_Add` | Grow the master area |
+| `MOD+-` or `MOD+KP_Subtract` | Shrink the master area |
+
+## Add a binding
+
+```lua
+sweets.bind("MOD+B", "spawn", { "firefox", "--new-window" })
+sweets.bind("MOD+W", "close")
+sweets.bind("MOD+2", "workspace", 2)
+```
+
+Supported modifiers:
+
+- `MOD`
+- `Ctrl`
+- `Shift`
+- `Alt`
+- `Super`
+
+The last part is an XKB key name. Key names are case-insensitive.
+
+## Remove a binding
+
+```lua
+sweets.unbind("MOD+Space")
+```
+
+Defining the same key twice is an error.
+
+## Actions
+
+| Action | Argument |
+| --- | --- |
+| `spawn` | Command table |
+| `close` | None |
+| `quit` | None |
+| `reload` | None |
+| `toggle_floating` | None |
+| `toggle_fullscreen` | None |
+| `toggle_maximize` | None |
+| `minimize` | None |
+| `restore_minimized` | None |
+| `focus_next`, `focus_prev` | None |
+| `focus_left`, `focus_right`, `focus_up`, `focus_down` | None |
+| `focus_output_left`, `focus_output_right`, `focus_output_up`, `focus_output_down` | None |
+| `move_left`, `move_right`, `move_up`, `move_down` | None |
+| `move_output_left`, `move_output_right`, `move_output_up`, `move_output_down` | None |
+| `workspace` | Workspace number `1` through `10` |
+| `workspace_move` | Workspace number `1` through `10` |
+| `resize_grow`, `resize_shrink` | None |
+
+## Commands do not use a shell
+
+Pass the executable and each argument as separate values:
+
+```lua
+sweets.bind("MOD+B", "spawn", { "firefox", "--new-window" })
+```
+
+Shell syntax is not supported. Pipes, redirects, and variable expansion do not
+work in command tables.
+
+A command table can contain up to 32 strings and 4096 bytes.
