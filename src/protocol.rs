@@ -82,6 +82,7 @@ mod security;
 mod selection;
 mod session_lock;
 mod surface_state;
+mod virtual_keyboard;
 mod window_grab;
 mod workspace;
 mod xdg;
@@ -130,6 +131,7 @@ pub(crate) struct State {
     popup_grab: Option<ActivePopupGrab>,
     dnd: dnd::DndState,
     input_method: input_method::InputMethodState,
+    _virtual_keyboard: virtual_keyboard::VirtualKeyboardState,
     pointer_extensions: pointer_extensions::PointerExtensionState,
     window_grab_ended: bool,
     window_grab_cancelled: bool,
@@ -239,6 +241,7 @@ impl State {
             popup_grab: None,
             dnd: dnd::DndState::default(),
             input_method: input_method::InputMethodState::new(display),
+            _virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
             pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
             window_grab_cancelled: false,
