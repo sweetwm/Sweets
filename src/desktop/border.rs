@@ -61,7 +61,7 @@ impl DesktopState {
                 workspace
                     .tiled_order
                     .iter()
-                    .filter(|candidate| self.is_mapped(**candidate))
+                    .filter(|candidate| self.participates_in_layout(**candidate))
                     .count()
             })
             .unwrap_or(0)

@@ -199,14 +199,14 @@ impl DesktopState {
             }
         }
         self.outputs = outputs;
-        let hidden_fullscreen = self
+        let hidden_covers = self
             .workspaces
             .iter()
             .map(|workspace| workspace.id)
             .filter(|workspace| self.output_id_for_workspace(*workspace).is_none())
             .collect::<Vec<_>>();
-        for workspace in hidden_fullscreen {
-            self.exit_fullscreen(workspace);
+        for workspace in hidden_covers {
+            self.exit_cover(workspace);
         }
         self.remember_output_assignments_from_active();
         self.retile_all();

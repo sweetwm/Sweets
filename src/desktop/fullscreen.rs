@@ -32,32 +32,15 @@ impl DesktopState {
             changed |= self.move_view_between_workspaces(id, target, None);
         }
 
-        let workspace = self.views[index].workspace;
         let next = if fullscreen {
             ViewPresentation::Fullscreen
         } else {
             ViewPresentation::Normal
         };
-        if self.views[index].presentation == next {
+        if !fullscreen && self.views[index].presentation != ViewPresentation::Fullscreen {
             return changed;
         }
-
-        if fullscreen {
-            for view in self.views.iter_mut().filter(|view| {
-                view.workspace == workspace
-                    && view.lifecycle == ViewLifecycle::Mapped
-                    && view.id != id
-            }) {
-                view.presentation = ViewPresentation::Normal;
-            }
-            if self.views[index].lifecycle == ViewLifecycle::Mapped {
-                self.remember_focus(workspace, id);
-            }
-        }
-        self.views[index].presentation = next;
-        self.retile_workspace(workspace);
-        self.repair_workspace_focus(workspace);
-        true
+        changed | self.set_presentation(id, next)
     }
 
     pub(crate) fn fullscreen_output_names(&self) -> Vec<&str> {
@@ -87,6 +70,7 @@ impl DesktopState {
             .find(|view| {
                 view.workspace == workspace
                     && view.lifecycle == ViewLifecycle::Mapped
+                    && !view.minimized
                     && view.presentation == ViewPresentation::Fullscreen
             })
             .map(|view| view.id)
@@ -94,18 +78,6 @@ impl DesktopState {
 
     pub(super) fn fullscreen_target(&self, workspace: WorkspaceId) -> Option<LayoutRect> {
         self.full_bounds_for_workspace(workspace)
-    }
-
-    pub(super) fn exit_fullscreen(&mut self, workspace: WorkspaceId) -> bool {
-        let Some(id) = self.fullscreen_for_workspace(workspace) else {
-            return false;
-        };
-        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
-            return false;
-        };
-        view.presentation = ViewPresentation::Normal;
-        self.retile_workspace(workspace);
-        true
     }
 }
 

@@ -108,11 +108,19 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
             zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => {
                 state.set_toplevel_fullscreen(&surface, None, false, false);
             }
-            zwlr_foreign_toplevel_handle_v1::Request::SetMaximized
-            | zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized
-            | zwlr_foreign_toplevel_handle_v1::Request::SetMinimized
-            | zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized
-            | zwlr_foreign_toplevel_handle_v1::Request::SetRectangle { .. }
+            zwlr_foreign_toplevel_handle_v1::Request::SetMaximized => {
+                state.set_toplevel_maximized(&surface, true, false);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMaximized => {
+                state.set_toplevel_maximized(&surface, false, false);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetMinimized => {
+                state.set_toplevel_minimized(&surface, true);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetMinimized => {
+                state.set_toplevel_minimized(&surface, false);
+            }
+            zwlr_foreign_toplevel_handle_v1::Request::SetRectangle { .. }
             | zwlr_foreign_toplevel_handle_v1::Request::Destroy => {}
             _ => {}
         }

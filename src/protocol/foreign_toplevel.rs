@@ -113,11 +113,15 @@ impl ForeignToplevelManagerState {
         let title_changed = data.snapshot.title != snapshot.title;
         let app_id_changed = data.snapshot.app_id != snapshot.app_id;
         let active_changed = data.snapshot.active != snapshot.active;
+        let maximized_changed = data.snapshot.maximized != snapshot.maximized;
+        let minimized_changed = data.snapshot.minimized != snapshot.minimized;
         let fullscreen_changed = data.snapshot.fullscreen != snapshot.fullscreen;
         let output_changed = data.snapshot.output_name != snapshot.output_name;
         if !title_changed
             && !app_id_changed
             && !active_changed
+            && !maximized_changed
+            && !minimized_changed
             && !fullscreen_changed
             && !output_changed
         {
@@ -132,9 +136,11 @@ impl ForeignToplevelManagerState {
             if app_id_changed && let Some(app_id) = &data.snapshot.app_id {
                 instance.handle.app_id(app_id.clone());
             }
-            if active_changed || fullscreen_changed {
+            if active_changed || maximized_changed || minimized_changed || fullscreen_changed {
                 instance.handle.state(toplevel_state(
                     data.snapshot.active,
+                    data.snapshot.maximized,
+                    data.snapshot.minimized,
                     data.snapshot.fullscreen,
                 ));
             }
@@ -181,6 +187,8 @@ impl ToplevelData {
         }
         handle.state(toplevel_state(
             self.snapshot.active,
+            self.snapshot.maximized,
+            self.snapshot.minimized,
             self.snapshot.fullscreen,
         ));
 
@@ -207,9 +215,11 @@ fn output_for_snapshot<'a>(
     outputs.iter().find(|output| output.name() == name)
 }
 
-fn toplevel_state(active: bool, fullscreen: bool) -> Vec<u8> {
+fn toplevel_state(active: bool, maximized: bool, minimized: bool, fullscreen: bool) -> Vec<u8> {
     [
         active.then_some(zwlr_foreign_toplevel_handle_v1::State::Activated as u32),
+        maximized.then_some(zwlr_foreign_toplevel_handle_v1::State::Maximized as u32),
+        minimized.then_some(zwlr_foreign_toplevel_handle_v1::State::Minimized as u32),
         fullscreen.then_some(zwlr_foreign_toplevel_handle_v1::State::Fullscreen as u32),
     ]
     .into_iter()

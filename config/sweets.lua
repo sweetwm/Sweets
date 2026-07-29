@@ -108,6 +108,12 @@ sweets.keyboard({
 -- Rust provides a small emergency map when no config is usable. This file
 -- completes the everyday workflow without duplicating those recovery bindings.
 -- See the configuration guide for the emergency keys and action definitions.
+--
+-- Built-in window-state bindings are shown here as copyable references. Add
+-- modified versions to your user sweets.lua to replace the defaults:
+-- sweets.bind("MOD+Shift+F", "toggle_maximize")
+-- sweets.bind("MOD+M", "minimize")
+-- sweets.bind("MOD+Shift+M", "restore_minimized")
 
 -- Spatial focus. MOD+J/K already provide emergency next/previous cycling.
 sweets.bind("MOD+H", "focus_left")

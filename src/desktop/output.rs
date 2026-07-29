@@ -134,8 +134,8 @@ impl DesktopState {
         geometry: &[(ViewId, LayoutRect)],
     ) -> Option<ViewId> {
         let workspace = self.workspace(workspace_id)?;
-        if let Some(fullscreen) = self.fullscreen_for_workspace(workspace_id) {
-            return Some(fullscreen);
+        if let Some(cover) = self.cover_for_workspace(workspace_id) {
+            return Some(cover);
         }
         let candidates = workspace
             .tiled_order
@@ -144,7 +144,7 @@ impl DesktopState {
             .copied()
             .filter(|id| {
                 self.view(*id)
-                    .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped)
+                    .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped && !view.minimized)
             })
             .collect::<Vec<_>>();
         let Some(current) = current else {

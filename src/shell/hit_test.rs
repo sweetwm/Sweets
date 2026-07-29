@@ -191,9 +191,13 @@ impl ShellState {
             .map(|view| {
                 (
                     view.surface().clone(),
-                    self.desktop
-                        .output_name_for_view(view.id())
-                        .map(str::to_owned),
+                    (!self.desktop.is_minimized(view.id()))
+                        .then(|| {
+                            self.desktop
+                                .output_name_for_view(view.id())
+                                .map(str::to_owned)
+                        })
+                        .flatten(),
                 )
             })
             .collect::<Vec<_>>();
@@ -201,12 +205,15 @@ impl ShellState {
             self.popups
                 .iter()
                 .filter(|popup| popup.mapped)
-                .filter_map(|popup| {
-                    let output = self
+                .map(|popup| {
+                    let root = self
                         .popup_root_view(popup.surface.wl_surface())
-                        .and_then(|view| self.desktop.output_name_for_view(view))
-                        .map(str::to_owned)?;
-                    Some((popup.surface.wl_surface().clone(), Some(output)))
+                        .filter(|view| !self.desktop.is_minimized(*view));
+                    (
+                        popup.surface.wl_surface().clone(),
+                        root.and_then(|view| self.desktop.output_name_for_view(view))
+                            .map(str::to_owned),
+                    )
                 }),
         );
         assignments

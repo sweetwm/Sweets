@@ -7,6 +7,7 @@ mod layout_config;
 mod lifecycle;
 mod navigation;
 mod output;
+mod presentation;
 mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
@@ -97,6 +98,7 @@ enum ViewMode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ViewPresentation {
     Normal,
+    Maximized,
     Fullscreen,
 }
 
@@ -106,6 +108,7 @@ struct ViewRecord {
     lifecycle: ViewLifecycle,
     mode: ViewMode,
     presentation: ViewPresentation,
+    minimized: bool,
     target: Option<LayoutRect>,
     floating_geometry: Option<LayoutRect>,
     urgent: bool,
@@ -169,6 +172,7 @@ pub(crate) struct DesktopState {
     gaps: LayoutGaps,
     border: LayoutBorder,
     selected_output: Option<OutputId>,
+    minimized_order: Vec<ViewId>,
     next_view_id: u64,
     next_output_id: u64,
 }
@@ -196,6 +200,7 @@ impl DesktopState {
             gaps,
             border,
             selected_output: None,
+            minimized_order: Vec::new(),
             next_view_id: 1,
             next_output_id: 1,
         }
@@ -216,17 +221,15 @@ impl DesktopState {
     }
 
     pub(crate) fn focus(&mut self, id: ViewId) -> bool {
-        let Some(view) = self
-            .views
-            .iter()
-            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Mapped)
-        else {
+        let Some(view) = self.views.iter().find(|view| {
+            view.id == id && view.lifecycle == ViewLifecycle::Mapped && !view.minimized
+        }) else {
             return false;
         };
         let workspace = view.workspace;
         if self
-            .fullscreen_for_workspace(workspace)
-            .is_some_and(|fullscreen| fullscreen != id)
+            .cover_for_workspace(workspace)
+            .is_some_and(|cover| cover != id)
         {
             return false;
         }
@@ -250,6 +253,9 @@ impl DesktopState {
         if view.presentation == ViewPresentation::Fullscreen {
             return self.full_bounds_for_workspace(view.workspace);
         }
+        if view.presentation == ViewPresentation::Maximized {
+            return self.maximized_target(view.workspace);
+        }
         let bounds = self.bounds_for_workspace(view.workspace)?;
         if view.mode == ViewMode::Floating {
             return view
@@ -260,7 +266,7 @@ impl DesktopState {
             .workspace(view.workspace)?
             .tiled_order
             .iter()
-            .filter(|id| self.is_mapped(**id))
+            .filter(|id| self.participates_in_layout(**id))
             .count();
         layout::master_stack(
             bounds,
@@ -276,7 +282,7 @@ impl DesktopState {
         self.selected_workspace_id()
             .and_then(|id| self.workspace(id))
             .and_then(|workspace| workspace.focused)
-            .filter(|id| self.is_mapped(*id))
+            .filter(|id| self.is_focusable(*id))
     }
 
     pub(crate) fn is_mapped(&self, id: ViewId) -> bool {
@@ -287,10 +293,11 @@ impl DesktopState {
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
+                && !view.minimized
                 && self.output_id_for_workspace(view.workspace).is_some()
                 && self
-                    .fullscreen_for_workspace(view.workspace)
-                    .is_none_or(|fullscreen| fullscreen == id)
+                    .cover_for_workspace(view.workspace)
+                    .is_none_or(|cover| cover == id)
         })
     }
 
@@ -365,8 +372,8 @@ impl DesktopState {
             let Some(workspace) = output.workspace.and_then(|id| self.workspace(id)) else {
                 continue;
             };
-            if let Some(fullscreen) = self.fullscreen_for_workspace(workspace.id) {
-                ordered.push(fullscreen);
+            if let Some(cover) = self.cover_for_workspace(workspace.id) {
+                ordered.push(cover);
                 continue;
             }
             ordered.extend(
@@ -375,7 +382,7 @@ impl DesktopState {
                     .iter()
                     .rev()
                     .copied()
-                    .filter(|id| self.is_mapped(*id)),
+                    .filter(|id| self.is_focusable(*id)),
             );
             ordered.extend(
                 workspace
@@ -383,7 +390,7 @@ impl DesktopState {
                     .iter()
                     .rev()
                     .copied()
-                    .filter(|id| self.is_mapped(*id) && !self.is_floating(*id)),
+                    .filter(|id| self.is_focusable(*id) && !self.is_floating(*id)),
             );
         }
         ordered.into_iter()
@@ -431,6 +438,15 @@ impl DesktopState {
             .iter()
             .find(|output| output.workspace == Some(id))
             .map(|output| output.bounds)
+    }
+
+    fn is_focusable(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped && !view.minimized)
+    }
+
+    fn participates_in_layout(&self, id: ViewId) -> bool {
+        self.is_focusable(id)
     }
 
     fn output_id_for_workspace(&self, id: WorkspaceId) -> Option<OutputId> {

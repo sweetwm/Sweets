@@ -84,6 +84,7 @@ impl DesktopState {
             return false;
         };
         let mode = self.views[index].mode;
+        self.exit_cover(target);
         self.views[index].presentation = super::ViewPresentation::Normal;
         let source_bounds = self.bounds_for_workspace(source);
         let target_bounds = self.bounds_for_workspace(target);
@@ -215,6 +216,30 @@ mod tests {
         assert!(desktop.switch_workspace(workspace(3)));
         assert_eq!(desktop.focused(), Some(moved));
         assert!(desktop.is_floating(moved));
+    }
+
+    #[test]
+    fn moving_into_a_covered_workspace_releases_the_existing_cover() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.focus_output(Direction::Right));
+        let cover = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(cover));
+        assert!(desktop.set_maximized(cover, true));
+
+        assert!(desktop.focus_output(Direction::Left));
+        let incoming = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(incoming));
+        assert!(desktop.move_focused_to_workspace(workspace(2)));
+
+        assert!(!desktop.is_maximized(cover));
+        assert_eq!(
+            desktop
+                .workspace(workspace(2))
+                .and_then(|record| record.focused),
+            Some(incoming)
+        );
+        assert!(desktop.is_visible(cover));
+        assert!(desktop.is_visible(incoming));
     }
 
     #[test]

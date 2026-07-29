@@ -91,6 +91,12 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::ToggleFloating
     } else if name.eq_ignore_ascii_case("toggle_fullscreen") {
         BindingAction::ToggleFullscreen
+    } else if name.eq_ignore_ascii_case("toggle_maximize") {
+        BindingAction::ToggleMaximize
+    } else if name.eq_ignore_ascii_case("minimize") {
+        BindingAction::Minimize
+    } else if name.eq_ignore_ascii_case("restore_minimized") {
+        BindingAction::RestoreMinimized
     } else if name.eq_ignore_ascii_case("focus_next") {
         BindingAction::FocusCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_prev") {

@@ -119,6 +119,18 @@ impl XdgShellHandler for State {
         self.set_toplevel_fullscreen(surface.wl_surface(), None, false, true);
     }
 
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_toplevel_maximized(surface.wl_surface(), true, true);
+    }
+
+    fn unmaximize_request(&mut self, surface: ToplevelSurface) {
+        self.set_toplevel_maximized(surface.wl_surface(), false, true);
+    }
+
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        self.set_toplevel_minimized(surface.wl_surface(), true);
+    }
+
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
         let popup = PopupKind::Xdg(surface.clone());
         let Ok(root) = find_popup_root_surface(&popup) else {

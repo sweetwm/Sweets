@@ -74,6 +74,10 @@ impl LayoutGaps {
             config.smart(),
         )
     }
+
+    pub(crate) fn maximize_bounds(self, bounds: LayoutRect) -> LayoutRect {
+        bounds.inset(self.outer)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

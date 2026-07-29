@@ -42,6 +42,19 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
     );
     push(
         &mut bindings,
+        base | SHIFT,
+        key::KEY_f,
+        BindingAction::ToggleMaximize,
+    );
+    push(&mut bindings, base, key::KEY_m, BindingAction::Minimize);
+    push(
+        &mut bindings,
+        base | SHIFT,
+        key::KEY_m,
+        BindingAction::RestoreMinimized,
+    );
+    push(
+        &mut bindings,
         base,
         key::KEY_j,
         BindingAction::FocusCycle(CycleDirection::Next),

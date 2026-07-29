@@ -56,7 +56,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
-    assert_eq!(loaded.bindings().len(), 15);
+    assert_eq!(loaded.bindings().len(), 18);
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
@@ -84,6 +84,19 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_f);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == fullscreen_key && binding.action() == &BindingAction::ToggleFullscreen
+    }));
+    let maximize_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == maximize_key && binding.action() == &BindingAction::ToggleMaximize
+    }));
+    let minimize_key =
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_m);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == minimize_key && binding.action() == &BindingAction::Minimize
+    }));
+    let restore_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_m);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == restore_key && binding.action() == &BindingAction::RestoreMinimized
     }));
     let shortcut_escape_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
@@ -131,7 +144,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 63);
+    assert_eq!(loaded.bindings().len(), 66);
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =

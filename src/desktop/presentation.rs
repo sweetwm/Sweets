@@ -1,0 +1,263 @@
+use super::{DesktopState, ViewId, ViewLifecycle, ViewPresentation, WorkspaceId};
+use crate::layout::LayoutRect;
+
+impl DesktopState {
+    pub(crate) fn is_maximized(&self, id: ViewId) -> bool {
+        self.view(id)
+            .is_some_and(|view| view.presentation == ViewPresentation::Maximized)
+    }
+
+    pub(crate) fn is_minimized(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| view.minimized)
+    }
+
+    pub(crate) fn is_covering(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| {
+            matches!(
+                view.presentation,
+                ViewPresentation::Maximized | ViewPresentation::Fullscreen
+            )
+        })
+    }
+
+    pub(crate) fn set_maximized(&mut self, id: ViewId, maximized: bool) -> bool {
+        let Some(view) = self.view(id) else {
+            return false;
+        };
+        if !maximized && view.presentation != ViewPresentation::Maximized {
+            return false;
+        }
+        self.set_presentation(
+            id,
+            if maximized {
+                ViewPresentation::Maximized
+            } else {
+                ViewPresentation::Normal
+            },
+        )
+    }
+
+    pub(crate) fn set_minimized(&mut self, id: ViewId, minimized: bool) -> bool {
+        let Some(index) = self.views.iter().position(|view| view.id == id) else {
+            return false;
+        };
+        if self.views[index].minimized == minimized {
+            return false;
+        }
+
+        let workspace = self.views[index].workspace;
+        self.views[index].minimized = minimized;
+        self.minimized_order.retain(|candidate| *candidate != id);
+        if minimized {
+            self.minimized_order.push(id);
+        } else if self.views[index].lifecycle == ViewLifecycle::Mapped
+            && matches!(
+                self.views[index].presentation,
+                ViewPresentation::Maximized | ViewPresentation::Fullscreen
+            )
+        {
+            self.normalize_other_covers(workspace, id);
+        }
+
+        self.retile_workspace(workspace);
+        self.repair_workspace_focus(workspace);
+        true
+    }
+
+    pub(crate) fn restore_last_minimized(&mut self) -> Option<ViewId> {
+        let id = self
+            .minimized_order
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| self.is_mapped(*id) && self.is_minimized(*id))?;
+        self.set_minimized(id, false).then_some(id)
+    }
+
+    pub(super) fn set_presentation(&mut self, id: ViewId, presentation: ViewPresentation) -> bool {
+        let Some(index) = self.views.iter().position(|view| view.id == id) else {
+            return false;
+        };
+        if self.views[index].presentation == presentation {
+            return false;
+        }
+
+        let workspace = self.views[index].workspace;
+        if presentation != ViewPresentation::Normal
+            && self.views[index].lifecycle == ViewLifecycle::Mapped
+            && !self.views[index].minimized
+        {
+            self.normalize_other_covers(workspace, id);
+            self.remember_focus(workspace, id);
+        }
+        self.views[index].presentation = presentation;
+        self.retile_workspace(workspace);
+        self.repair_workspace_focus(workspace);
+        true
+    }
+
+    pub(super) fn cover_for_workspace(&self, workspace: WorkspaceId) -> Option<ViewId> {
+        self.views
+            .iter()
+            .filter(|view| {
+                view.workspace == workspace
+                    && view.lifecycle == ViewLifecycle::Mapped
+                    && !view.minimized
+            })
+            .find(|view| view.presentation == ViewPresentation::Fullscreen)
+            .or_else(|| {
+                self.views.iter().find(|view| {
+                    view.workspace == workspace
+                        && view.lifecycle == ViewLifecycle::Mapped
+                        && !view.minimized
+                        && view.presentation == ViewPresentation::Maximized
+                })
+            })
+            .map(|view| view.id)
+    }
+
+    pub(super) fn maximized_target(&self, workspace: WorkspaceId) -> Option<LayoutRect> {
+        self.bounds_for_workspace(workspace)
+            .map(|bounds| self.gaps.maximize_bounds(bounds))
+    }
+
+    pub(super) fn exit_cover(&mut self, workspace: WorkspaceId) -> bool {
+        let Some(id) = self.cover_for_workspace(workspace) else {
+            return false;
+        };
+        self.set_presentation(id, ViewPresentation::Normal)
+    }
+
+    pub(super) fn normalize_other_covers(&mut self, workspace: WorkspaceId, id: ViewId) {
+        for view in self.views.iter_mut().filter(|view| {
+            view.workspace == workspace
+                && view.id != id
+                && !view.minimized
+                && matches!(
+                    view.presentation,
+                    ViewPresentation::Maximized | ViewPresentation::Fullscreen
+                )
+        }) {
+            view.presentation = ViewPresentation::Normal;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        desktop::OutputDescriptor,
+        layout::{LayoutBorder, LayoutGaps, MasterRatio},
+    };
+
+    fn desktop_with_work_area() -> DesktopState {
+        let mut desktop = DesktopState::new(
+            MasterRatio::default(),
+            LayoutGaps::new(8, 8, false),
+            LayoutBorder::default(),
+        );
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "main",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        assert!(
+            desktop.set_output_work_areas(&[(
+                "main".to_owned(),
+                LayoutRect::new((0, 40), (1000, 760)),
+            )])
+        );
+        desktop
+    }
+
+    #[test]
+    fn maximize_and_fullscreen_share_one_cover_and_restore_normal_geometry() {
+        let mut desktop = desktop_with_work_area();
+        let sibling = desktop.create_view(false).unwrap_or(ViewId(0));
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(sibling));
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+        assert!(desktop.focus(tiled));
+        let tiled_target = desktop.target(tiled);
+
+        assert!(desktop.set_maximized(tiled, true));
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((8, 48), (984, 744)))
+        );
+        assert!(desktop.is_maximized(tiled));
+        assert!(!desktop.is_fullscreen(tiled));
+        assert!(!desktop.is_visible(sibling));
+        assert!(!desktop.is_visible(floating));
+
+        assert!(desktop.set_fullscreen(tiled, None, true));
+        assert!(!desktop.is_maximized(tiled));
+        assert!(desktop.is_fullscreen(tiled));
+        assert_eq!(
+            desktop.target(tiled),
+            Some(LayoutRect::new((0, 0), (1000, 800)))
+        );
+        assert!(desktop.set_fullscreen(tiled, None, false));
+        assert_eq!(desktop.target(tiled), tiled_target);
+        assert!(desktop.is_visible(sibling));
+
+        assert!(desktop.focus(floating));
+        let floating_target = desktop.target(floating);
+        assert!(desktop.set_maximized(floating, true));
+        assert!(desktop.set_maximized(floating, false));
+        assert_eq!(desktop.target(floating), floating_target);
+        assert!(desktop.is_floating(floating));
+    }
+
+    #[test]
+    fn minimized_views_leave_live_policy_but_keep_order_and_presentation() {
+        let mut desktop = desktop_with_work_area();
+        let oldest = desktop.create_view(false).unwrap_or(ViewId(0));
+        let survivor = desktop.create_view(false).unwrap_or(ViewId(0));
+        let minimized = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(oldest));
+        assert!(desktop.map_view(survivor));
+        assert!(desktop.map_view(minimized));
+        let original_target = desktop.target(minimized);
+
+        assert!(desktop.set_maximized(minimized, true));
+        assert!(desktop.set_minimized(minimized, true));
+        assert!(desktop.is_mapped(minimized));
+        assert!(desktop.is_minimized(minimized));
+        assert!(desktop.is_maximized(minimized));
+        assert_eq!(desktop.target(minimized), None);
+        assert!(!desktop.is_visible(minimized));
+        assert_eq!(desktop.focused(), Some(survivor));
+        assert!(
+            desktop
+                .stacking_top_to_bottom()
+                .all(|candidate| candidate != minimized)
+        );
+
+        assert!(desktop.set_minimized(minimized, false));
+        assert!(desktop.is_maximized(minimized));
+        assert!(desktop.is_visible(minimized));
+        assert_eq!(desktop.focused(), Some(minimized));
+        assert!(desktop.set_maximized(minimized, false));
+        assert_eq!(desktop.target(minimized), original_target);
+    }
+
+    #[test]
+    fn restore_last_minimized_uses_minimize_recency() {
+        let mut desktop = desktop_with_work_area();
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+        assert!(desktop.set_minimized(second, true));
+        assert!(desktop.set_minimized(first, true));
+
+        assert_eq!(desktop.restore_last_minimized(), Some(first));
+        assert!(!desktop.is_minimized(first));
+        assert!(desktop.is_minimized(second));
+        assert_eq!(desktop.restore_last_minimized(), Some(second));
+        assert_eq!(desktop.restore_last_minimized(), None);
+    }
+}

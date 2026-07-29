@@ -35,6 +35,8 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
     pub(crate) active: bool,
+    pub(crate) maximized: bool,
+    pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) output_name: Option<String>,
 }
@@ -151,9 +153,10 @@ impl ShellState {
         let Some(workspace) = self.desktop.workspace_for_view(id) else {
             return (false, None);
         };
+        let restored = self.desktop.set_minimized(id, false);
         let switched = self.desktop.switch_workspace(workspace);
         let focused = self.desktop.focus(id);
-        if switched || focused {
+        if restored || switched || focused {
             self.sync_toplevel_configures();
             self.reconfigure_popups_for_output();
         }
@@ -212,9 +215,16 @@ impl ShellState {
                     app_id,
                     active: self.desktop.focused() == Some(view.id())
                         && self.desktop.is_visible(view.id()),
+                    maximized: self.desktop.is_maximized(view.id()),
+                    minimized: self.desktop.is_minimized(view.id()),
                     fullscreen: self.desktop.is_fullscreen(view.id()),
-                    output_name: workspace
-                        .and_then(|workspace| self.desktop.workspace_group_output_name(workspace)),
+                    output_name: (!self.desktop.is_minimized(view.id()))
+                        .then(|| {
+                            workspace.and_then(|workspace| {
+                                self.desktop.workspace_group_output_name(workspace)
+                            })
+                        })
+                        .flatten(),
                 }
             })
             .collect()

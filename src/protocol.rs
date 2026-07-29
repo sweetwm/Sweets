@@ -195,7 +195,11 @@ impl State {
             shm: ShmState::new::<Self>(display, []),
             xdg_shell: XdgShellState::new_with_capabilities::<Self>(
                 display,
-                [WmCapabilities::Fullscreen],
+                [
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Minimize,
+                ],
             ),
             layer_shell: WlrLayerShellState::new_with_filter::<Self, _>(
                 display,

@@ -34,6 +34,7 @@ impl DesktopState {
             lifecycle: ViewLifecycle::Unmapped,
             mode,
             presentation: ViewPresentation::Normal,
+            minimized: false,
             target: None,
             floating_geometry,
             urgent: false,
@@ -46,6 +47,7 @@ impl DesktopState {
             return false;
         };
         let view = self.views.remove(index);
+        self.minimized_order.retain(|candidate| *candidate != id);
         self.remove_from_workspace(view.workspace, id);
         self.repair_workspace_focus(view.workspace);
         self.retile_workspace(view.workspace);
@@ -62,6 +64,15 @@ impl DesktopState {
         view.lifecycle = ViewLifecycle::Mapped;
         let workspace = view.workspace;
         let mode = view.mode;
+        let minimized = view.minimized;
+        let covering = matches!(
+            view.presentation,
+            ViewPresentation::Maximized | ViewPresentation::Fullscreen
+        );
+
+        if covering && !minimized {
+            self.normalize_other_covers(workspace, id);
+        }
 
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
@@ -69,9 +80,10 @@ impl DesktopState {
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
-        if self
-            .fullscreen_for_workspace(workspace)
-            .is_none_or(|fullscreen| fullscreen == id)
+        if !minimized
+            && self
+                .cover_for_workspace(workspace)
+                .is_none_or(|cover| cover == id)
         {
             self.remember_focus(workspace, id);
             if let Some(output) = self.output_id_for_workspace(workspace) {
@@ -91,13 +103,18 @@ impl DesktopState {
         }
         view.lifecycle = ViewLifecycle::Unmapped;
         view.urgent = false;
-        if view.mode == ViewMode::Floating && view.presentation == ViewPresentation::Normal {
+        if view.mode == ViewMode::Floating
+            && view.presentation == ViewPresentation::Normal
+            && !view.minimized
+        {
             view.floating_geometry = view.target;
         }
         view.presentation = ViewPresentation::Normal;
+        view.minimized = false;
         view.target = None;
         let workspace = view.workspace;
 
+        self.minimized_order.retain(|candidate| *candidate != id);
         self.remove_from_workspace(workspace, id);
         self.repair_workspace_focus(workspace);
         self.retile_workspace(workspace);
@@ -122,11 +139,11 @@ impl DesktopState {
     }
 
     pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceId) {
-        if let Some(fullscreen) = self.fullscreen_for_workspace(workspace_id) {
+        if let Some(cover) = self.cover_for_workspace(workspace_id) {
             if let Some(workspace) = self.workspace_mut(workspace_id) {
-                workspace.focused = Some(fullscreen);
+                workspace.focused = Some(cover);
             }
-            if let Some(view) = self.views.iter_mut().find(|view| view.id == fullscreen) {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id == cover) {
                 view.urgent = false;
             }
             return;
@@ -134,14 +151,14 @@ impl DesktopState {
         let candidate = self.workspace(workspace_id).and_then(|workspace| {
             workspace
                 .focused
-                .filter(|id| self.is_mapped(*id))
+                .filter(|id| self.is_focusable(*id))
                 .or_else(|| {
                     workspace
                         .focus_history
                         .iter()
                         .rev()
                         .copied()
-                        .find(|id| self.is_mapped(*id))
+                        .find(|id| self.is_focusable(*id))
                 })
                 .or_else(|| {
                     workspace
@@ -149,7 +166,7 @@ impl DesktopState {
                         .iter()
                         .chain(workspace.floating_stack.iter())
                         .copied()
-                        .find(|id| self.is_mapped(*id))
+                        .find(|id| self.is_focusable(*id))
                 })
         });
         if let Some(workspace) = self.workspace_mut(workspace_id) {
@@ -170,16 +187,17 @@ impl DesktopState {
             .tiled_order
             .iter()
             .copied()
-            .filter(|id| self.is_mapped(*id))
+            .filter(|id| self.participates_in_layout(*id))
             .collect::<Vec<_>>();
         let floating = workspace
             .floating_stack
             .iter()
             .copied()
-            .filter(|id| self.is_mapped(*id))
+            .filter(|id| self.participates_in_layout(*id))
             .collect::<Vec<_>>();
         let bounds = workspace.last_bounds;
         let fullscreen_target = self.fullscreen_target(workspace_id);
+        let maximized_target = self.maximized_target(workspace_id);
         let targets = bounds
             .map(|bounds| {
                 layout::master_stack(bounds, tiled.len(), workspace.master_ratio, self.gaps)
@@ -194,8 +212,13 @@ impl DesktopState {
         {
             let previous_target = view.target;
             view.target = target_for_view(view, &assignments, &floating, bounds);
+            if view.minimized {
+                continue;
+            }
             if view.presentation == ViewPresentation::Fullscreen {
                 view.target = fullscreen_target.or(previous_target).or(view.target);
+            } else if view.presentation == ViewPresentation::Maximized {
+                view.target = maximized_target.or(previous_target).or(view.target);
             } else if view.mode == ViewMode::Floating && view.target.is_some() {
                 view.floating_geometry = view.target;
             }
@@ -220,7 +243,7 @@ fn target_for_view(
     floating: &[ViewId],
     bounds: Option<LayoutRect>,
 ) -> Option<LayoutRect> {
-    if view.lifecycle != ViewLifecycle::Mapped {
+    if view.lifecycle != ViewLifecycle::Mapped || view.minimized {
         return None;
     }
     if let Some(target) = tiled

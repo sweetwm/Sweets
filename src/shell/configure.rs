@@ -14,13 +14,16 @@ impl ShellState {
     }
 
     pub(super) fn sync_toplevel_configure(&mut self, id: crate::desktop::ViewId) -> bool {
-        if !self.desktop.is_mapped(id) {
-            return false;
-        }
-        let target = self.desktop.content_target(id);
-        let active = self.desktop.focused() == Some(id);
+        let mapped = self.desktop.is_mapped(id);
+        let target = if mapped {
+            self.desktop.content_target(id)
+        } else {
+            self.desktop.initial_content_target(id)
+        };
+        let active = mapped && self.desktop.focused() == Some(id);
+        let maximized = self.desktop.is_maximized(id);
         let fullscreen = self.desktop.is_fullscreen(id);
-        let tiled = !fullscreen && !self.desktop.is_floating(id);
+        let tiled = !fullscreen && !maximized && !self.desktop.is_floating(id);
         let resizing = self
             .floating_resize
             .as_ref()
@@ -28,7 +31,9 @@ impl ShellState {
         let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
             return false;
         };
-        let Some(serial) = view.sync_configure(target, active, tiled, fullscreen, resizing) else {
+        let Some(serial) =
+            view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)
+        else {
             return false;
         };
         trace!(
@@ -38,6 +43,7 @@ impl ShellState {
             ?target,
             active,
             tiled,
+            maximized,
             fullscreen,
             resizing,
             "configured XDG toplevel"

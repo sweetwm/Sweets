@@ -92,6 +92,61 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn toggle_focused_maximized(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.toggle_focused_maximized();
+        if !changed {
+            return;
+        }
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn minimize_focused(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.minimize_focused();
+        if !changed {
+            return;
+        }
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn restore_last_minimized(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.restore_last_minimized();
+        if !changed {
+            return;
+        }
+        self.apply_keyboard_focus(focus);
+        self.sync_workspace_protocol();
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
     pub(super) fn set_toplevel_fullscreen(
         &mut self,
         surface: &WlSurface,
@@ -115,6 +170,47 @@ impl State {
             return;
         }
         self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(super) fn set_toplevel_maximized(
+        &mut self,
+        surface: &WlSurface,
+        maximized: bool,
+        force_configure: bool,
+    ) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab_for_surface(surface);
+        let (changed, focus) =
+            self.shell
+                .set_toplevel_maximized(surface, maximized, force_configure);
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if !changed {
+            return;
+        }
+        self.sync_surface_output_membership();
+        self.repair_popup_grab();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(super) fn set_toplevel_minimized(&mut self, surface: &WlSurface, minimized: bool) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab_for_surface(surface);
+        let (changed, focus) = self.shell.set_toplevel_minimized(surface, minimized);
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if !changed {
+            return;
+        }
         self.sync_surface_output_membership();
         self.repair_popup_grab();
         self.repair_pointer();

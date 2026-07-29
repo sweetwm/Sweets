@@ -23,7 +23,7 @@ pub(crate) enum ResizeDirection {
 
 impl DesktopState {
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
-        if self.focused().is_some_and(|id| self.is_fullscreen(id)) {
+        if self.focused().is_some_and(|id| self.is_covering(id)) {
             return false;
         }
         let focus_order = self.focus_order();
@@ -46,7 +46,7 @@ impl DesktopState {
                 .is_some_and(|id| self.focus(id))
                 || self.focus_across_output(direction, geometry);
         };
-        if self.is_fullscreen(current) {
+        if self.is_covering(current) {
             return self.focus_across_output(direction, geometry);
         }
         let Some(next) = self.directional_neighbor(current, direction, geometry) else {
@@ -63,7 +63,7 @@ impl DesktopState {
         let Some(current) = self.focused() else {
             return false;
         };
-        if self.is_fullscreen(current) {
+        if self.is_covering(current) {
             return false;
         }
         let Some(neighbor) = self.directional_neighbor(current, direction, geometry) else {
@@ -95,7 +95,7 @@ impl DesktopState {
     }
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
-        if self.focused().is_some_and(|id| self.is_fullscreen(id)) {
+        if self.focused().is_some_and(|id| self.is_covering(id)) {
             return false;
         }
         let tiled = self.tiled_order();
@@ -134,7 +134,7 @@ impl DesktopState {
                     .tiled_order
                     .iter()
                     .copied()
-                    .filter(|id| self.is_mapped(*id))
+                    .filter(|id| self.is_focusable(*id))
                     .collect()
             })
             .unwrap_or_default()
@@ -152,7 +152,7 @@ impl DesktopState {
             .iter()
             .chain(workspace.floating_stack.iter())
             .copied()
-            .filter(|id| self.is_mapped(*id))
+            .filter(|id| self.is_focusable(*id))
             .collect()
     }
 

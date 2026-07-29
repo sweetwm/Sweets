@@ -29,6 +29,9 @@ pub(crate) enum Action {
     SwitchWorkspace(WorkspaceId),
     ToggleFloating,
     ToggleFullscreen,
+    ToggleMaximize,
+    Minimize,
+    RestoreMinimized,
     ToggleShortcutsInhibit,
 }
 
@@ -50,6 +53,9 @@ impl Action {
             Self::SwitchWorkspace(_) => "switch-workspace",
             Self::ToggleFloating => "toggle-floating",
             Self::ToggleFullscreen => "toggle-fullscreen",
+            Self::ToggleMaximize => "toggle-maximize",
+            Self::Minimize => "minimize",
+            Self::RestoreMinimized => "restore-minimized",
             Self::ToggleShortcutsInhibit => "toggle-shortcuts-inhibit",
         }
     }
@@ -211,6 +217,9 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::ToggleShortcutsInhibit => Action::ToggleShortcutsInhibit,
         BindingAction::ToggleFloating => Action::ToggleFloating,
         BindingAction::ToggleFullscreen => Action::ToggleFullscreen,
+        BindingAction::ToggleMaximize => Action::ToggleMaximize,
+        BindingAction::Minimize => Action::Minimize,
+        BindingAction::RestoreMinimized => Action::RestoreMinimized,
         BindingAction::FocusCycle(direction) => Action::FocusCycle(match direction {
             ConfigCycleDirection::Next => CycleDirection::Next,
             ConfigCycleDirection::Previous => CycleDirection::Previous,

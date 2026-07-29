@@ -50,9 +50,10 @@ impl ShellState {
         let was_mapped = self.desktop.is_mapped(id);
         let initial_target = self.desktop.initial_content_target(id);
         let active = self.desktop.focused() == Some(id);
+        let maximized = self.desktop.is_maximized(id);
         let fullscreen = self.desktop.is_fullscreen(id);
-        let tiled = !fullscreen && !self.desktop.is_floating(id);
-        let mapped = self.views[index].commit(initial_target, active, tiled, fullscreen);
+        let tiled = !fullscreen && !maximized && !self.desktop.is_floating(id);
+        let mapped = self.views[index].commit(initial_target, active, tiled, maximized, fullscreen);
         let committed_size = self.views[index].committed_size();
 
         match (was_mapped, mapped) {
