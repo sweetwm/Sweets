@@ -290,6 +290,8 @@ mod tests {
                 sweets.exec_once({ "system-command" })
                 sweets.monitor("DP-1", { position = { 0, 0 }, enabled = true })
                 sweets.workspace(1, { monitor = "DP-1" })
+                sweets.input({ natural_scroll = false, accel_speed = 0.25 })
+                sweets.input("pointer", { left_handed = false })
             "##,
         )
         .unwrap_or_else(|error| panic!("failed to write system config: {error}"));
@@ -304,6 +306,8 @@ mod tests {
                 sweets.exec_once({ "user-command" })
                 sweets.monitor("DP-1", { position = { 100, 0 } })
                 sweets.workspace(1, { monitor = "DP-2" })
+                sweets.input({ natural_scroll = true })
+                sweets.input("name:ELAN", { accel_speed = -0.5 })
             "##,
         )
         .unwrap_or_else(|error| panic!("failed to write user config: {error}"));
@@ -351,6 +355,14 @@ mod tests {
         assert_eq!(config.monitor_rules()[0].enabled(), None);
         assert_eq!(config.workspace_rules().len(), 1);
         assert_eq!(config.workspace_rules()[0].monitor(), "DP-2");
+        let input = config.input().resolve("Elan Touchpad", true, true);
+        assert_eq!(input.settings().natural_scroll(), Some(true));
+        assert_eq!(input.settings().left_handed(), Some(false));
+        assert_eq!(
+            input.settings().accel_speed().map(|speed| speed.as_f64()),
+            Some(-0.5)
+        );
+        assert_eq!(input.matched_selectors().len(), 2);
 
         std::fs::write(
             directory.join("system.lua"),

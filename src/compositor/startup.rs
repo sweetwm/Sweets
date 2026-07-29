@@ -72,6 +72,7 @@ impl Runtime {
                 let (mut backend, sources) = NativeBackend::new(
                     config.general().background().as_f32(),
                     config.monitor_rules(),
+                    config.input(),
                 )
                 .context("creating the native backend foundation")?;
                 let placements =

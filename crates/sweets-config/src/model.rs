@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::{
-    BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey,
-    MonitorRule, WorkspaceRule, binding_emergency::emergency_bindings,
+    BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
+    KeyBinding, ModKey, MonitorRule, WorkspaceRule, binding_emergency::emergency_bindings,
 };
 
 /// Fully validated configuration owned independently of the Lua VM
@@ -14,6 +14,7 @@ pub struct Config {
     border: BorderConfig,
     cursor: CursorConfig,
     keyboard: KeyboardConfig,
+    input: InputConfig,
     bindings: Vec<KeyBinding>,
     environment: Arc<[EnvironmentVariable]>,
     startup_commands: Arc<[DirectCommand]>,
@@ -50,6 +51,11 @@ impl Config {
     /// Keyboard map and repeat settings used when creating the seat
     pub fn keyboard(&self) -> &KeyboardConfig {
         &self.keyboard
+    }
+
+    /// Ordered physical input-device settings
+    pub fn input(&self) -> &InputConfig {
+        &self.input
     }
 
     /// Canonical key bindings and fully typed actions
@@ -105,6 +111,10 @@ impl Config {
         self.bindings = bindings;
     }
 
+    pub(crate) fn set_input(&mut self, input: InputConfig) {
+        self.input = input;
+    }
+
     pub(crate) fn set_session(
         &mut self,
         environment: Arc<[EnvironmentVariable]>,
@@ -135,6 +145,7 @@ impl Default for Config {
             border: BorderConfig::default(),
             cursor: CursorConfig::default(),
             keyboard: KeyboardConfig::default(),
+            input: InputConfig::default(),
             bindings,
             environment: Arc::from([]),
             startup_commands: Arc::from([]),
@@ -213,6 +224,7 @@ pub struct KeyboardConfig {
     options: String,
     repeat_delay: i32,
     repeat_rate: i32,
+    numlock: bool,
 }
 
 impl KeyboardConfig {
@@ -251,6 +263,11 @@ impl KeyboardConfig {
         self.repeat_rate
     }
 
+    /// Whether Num Lock is held as a configured locked modifier
+    pub fn numlock(&self) -> bool {
+        self.numlock
+    }
+
     pub(crate) fn set_rules(&mut self, value: String) {
         self.rules = value;
     }
@@ -278,6 +295,10 @@ impl KeyboardConfig {
     pub(crate) fn set_repeat_rate(&mut self, value: i32) {
         self.repeat_rate = value;
     }
+
+    pub(crate) fn set_numlock(&mut self, value: bool) {
+        self.numlock = value;
+    }
 }
 
 impl Default for KeyboardConfig {
@@ -290,6 +311,7 @@ impl Default for KeyboardConfig {
             options: String::new(),
             repeat_delay: 200,
             repeat_rate: 25,
+            numlock: true,
         }
     }
 }

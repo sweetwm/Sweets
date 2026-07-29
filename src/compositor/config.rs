@@ -86,6 +86,8 @@ impl RuntimeState {
             background_changed = report.background_changed,
             keymap_changed = report.keymap_changed,
             repeat_changed = report.repeat_changed,
+            numlock_changed = report.numlock_changed,
+            input_changed = report.input_changed,
             master_default_changed = report.master_default_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
@@ -117,6 +119,8 @@ impl RuntimeState {
         let repeat_changed = candidate.keyboard().repeat_delay()
             != previous.keyboard().repeat_delay()
             || candidate.keyboard().repeat_rate() != previous.keyboard().repeat_rate();
+        let numlock_changed = candidate.keyboard().numlock() != previous.keyboard().numlock();
+        let input_changed = candidate.input() != previous.input();
         let master_default_changed =
             candidate.layout().master_percent() != previous.layout().master_percent();
         let gaps_changed = candidate.gaps() != previous.gaps();
@@ -135,6 +139,7 @@ impl RuntimeState {
             candidate.keyboard(),
             keymap_changed,
             repeat_changed,
+            numlock_changed,
         )?;
 
         let output_positions_changed = if monitor_rules_changed {
@@ -145,6 +150,7 @@ impl RuntimeState {
                         previous.keyboard(),
                         keymap_changed,
                         repeat_changed,
+                        numlock_changed,
                     ) {
                         warn!(
                             %rollback,
@@ -157,6 +163,13 @@ impl RuntimeState {
         } else {
             false
         };
+        if input_changed {
+            self.backend.replace_input_config(candidate.input());
+        }
+        if keymap_changed || numlock_changed {
+            self.backend
+                .update_keyboard_leds(self.compositor.keyboard_led_state());
+        }
 
         if bindings_changed || keymap_changed {
             self.compositor.replace_bindings(candidate);
@@ -203,6 +216,8 @@ impl RuntimeState {
             background_changed,
             keymap_changed,
             repeat_changed,
+            numlock_changed,
+            input_changed,
             master_default_changed,
             gaps_changed,
             border_changed,
@@ -224,6 +239,8 @@ struct ConfigApplyReport {
     background_changed: bool,
     keymap_changed: bool,
     repeat_changed: bool,
+    numlock_changed: bool,
+    input_changed: bool,
     master_default_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
@@ -243,6 +260,8 @@ impl ConfigApplyReport {
             || self.background_changed
             || self.keymap_changed
             || self.repeat_changed
+            || self.numlock_changed
+            || self.input_changed
             || self.master_default_changed
             || self.gaps_changed
             || self.border_changed

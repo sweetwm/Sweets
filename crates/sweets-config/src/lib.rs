@@ -11,6 +11,8 @@ mod cursor_lua;
 mod error;
 mod gaps;
 mod gaps_lua;
+mod input;
+mod input_lua;
 mod limits;
 mod loader;
 mod lua;
@@ -28,6 +30,10 @@ pub use border::BorderConfig;
 pub use cursor::CursorConfig;
 pub use error::{ConfigError, ConfigErrorKind};
 pub use gaps::GapsConfig;
+pub use input::{
+    AccelProfile, AccelSpeed, InputConfig, InputRule, InputSelector, InputSettings,
+    ResolvedInputConfig,
+};
 pub use loader::{
     ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
 };

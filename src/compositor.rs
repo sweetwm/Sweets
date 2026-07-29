@@ -318,6 +318,9 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
+            self.backend.update_keyboard_leds(leds);
+        }
         self.compositor.enforce_input_method_suspension();
         self.compositor.refresh_idle_inhibition();
         self.process_output_power_requests();

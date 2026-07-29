@@ -5,13 +5,14 @@ mod error;
 mod frame_security;
 mod gpu;
 mod input;
+mod input_device;
 mod output;
 mod planes;
 mod profile;
 mod render;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::PathBuf,
     time::{Duration, Instant},
 };
@@ -43,13 +44,14 @@ pub(crate) struct NativeSources {
 
 pub(crate) struct NativeBackend {
     devices: HashMap<u64, NativeDrmDevice>,
-    input_devices: HashSet<String>,
+    input_devices: HashMap<String, input_device::NativeInputDevice>,
     known_drm_nodes: HashMap<u64, PathBuf>,
     libinput: Libinput,
     session: libseat::LibSeatSession,
     clear_color: [f32; 4],
     started_at: Instant,
     monitor_rules: Vec<sweets_config::MonitorRule>,
+    input_config: sweets_config::InputConfig,
     power_states: HashMap<String, bool>,
     session_access: NativeSessionAccess,
 }
@@ -65,6 +67,7 @@ impl NativeBackend {
     pub(crate) fn new(
         clear_color: [f32; 4],
         monitor_rules: &[sweets_config::MonitorRule],
+        input_config: &sweets_config::InputConfig,
     ) -> Result<(Self, NativeSources), NativeBackendError> {
         let (session, session_notifier) =
             libseat::LibSeatSession::new().map_err(NativeBackendError::Session)?;
@@ -92,13 +95,14 @@ impl NativeBackend {
         };
         let mut backend = Self {
             devices: HashMap::new(),
-            input_devices: HashSet::new(),
+            input_devices: HashMap::new(),
             known_drm_nodes,
             libinput,
             session,
             clear_color,
             started_at: Instant::now(),
             monitor_rules: monitor_rules.to_vec(),
+            input_config: input_config.clone(),
             power_states: HashMap::new(),
             session_access,
         };

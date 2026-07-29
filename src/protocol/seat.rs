@@ -4,6 +4,7 @@ use smithay::{
     input::{
         Seat, SeatHandler, SeatState,
         dnd::{GrabType, Source},
+        keyboard::LedState,
         pointer::CursorImageStatus,
     },
     reexports::wayland_server::protocol::wl_data_device_manager::DndAction as WlDndAction,
@@ -40,6 +41,10 @@ impl SeatHandler for State {
 
     fn cursor_image(&mut self, _seat: &Seat<Self>, image: CursorImageStatus) {
         self.set_cursor_image(image);
+    }
+
+    fn led_state_changed(&mut self, _seat: &Seat<Self>, led_state: LedState) {
+        self.pending_keyboard_leds = Some(led_state);
     }
 }
 

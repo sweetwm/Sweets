@@ -21,6 +21,7 @@ pub(crate) struct Candidate {
     pub(crate) cursor_seen: bool,
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
+    input_builder: crate::input::InputBuilder,
     session_builder: SessionBuilder,
     output_builder: OutputBuilder,
 }
@@ -38,6 +39,10 @@ impl Candidate {
         &mut self.output_builder
     }
 
+    pub(crate) fn input_builder_mut(&mut self) -> &mut crate::input::InputBuilder {
+        &mut self.input_builder
+    }
+
     fn begin_layer(&mut self) {
         self.general_seen = false;
         self.layout_seen = false;
@@ -45,6 +50,7 @@ impl Candidate {
         self.border_seen = false;
         self.cursor_seen = false;
         self.keyboard_seen = false;
+        self.input_builder.begin_layer();
         self.binding_builder.begin_layer();
         self.session_builder.begin_layer();
         self.output_builder.begin_layer();
@@ -94,6 +100,8 @@ pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, Conf
                 invalid(path, error)
             })?;
         candidate.config.set_bindings(bindings);
+        let input = std::mem::take(&mut candidate.input_builder);
+        candidate.config.set_input(input.finish());
         let session = std::mem::take(&mut candidate.session_builder);
         let (environment, startup_commands) = session.finish();
         candidate.config.set_session(environment, startup_commands);
@@ -164,6 +172,7 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
     gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     border_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     cursor_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::input_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;
@@ -226,6 +235,11 @@ fn parse_keyboard(table: Table, config: &mut Config) -> mlua::Result<()> {
         "repeat_rate" => {
             let value = integer_value(value, "keyboard.repeat_rate", 0, 100)?;
             config.keyboard_mut().set_repeat_rate(value);
+            Ok(())
+        }
+        "numlock" => {
+            let value = boolean_value(value, "keyboard.numlock")?;
+            config.keyboard_mut().set_numlock(value);
             Ok(())
         }
         _ => Err(unknown_field("keyboard", &key)),

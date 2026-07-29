@@ -61,7 +61,29 @@ sweets.keyboard({
     options = "",
     repeat_delay = 200,
     repeat_rate = 25,
+    numlock = true,
 })
+
+-- Physical libinput pointer settings are optional. Sweets restores each
+-- supported property to that device's libinput default, applies this global
+-- block, then applies every matching selector block in declaration order.
+-- sweets.input({
+--     natural_scroll = false,
+--     left_handed = false,
+--     middle_emulation = false,
+--     accel_speed = 0.0,
+--     accel_profile = "adaptive",
+-- })
+-- sweets.input("touchpad", {
+--     tap = true,
+--     tap_drag = true,
+--     tap_drag_lock = false,
+--     natural_scroll = true,
+--     disable_while_typing = true,
+-- })
+-- sweets.input("name:ELAN", {
+--     accel_speed = -0.25,
+-- })
 
 -- Monitor names are connector names from the Sweets log. Positions are logical
 -- coordinates; modes are physical pixels. Scale uses exact 1/120 increments.

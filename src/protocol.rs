@@ -10,7 +10,7 @@ use smithay::{
     desktop::{PopupGrab, PopupManager, PopupUngrabStrategy},
     input::{
         Seat, SeatState,
-        keyboard::{Error as KeyboardError, KeyboardHandle, XkbConfig},
+        keyboard::{Error as KeyboardError, KeyboardHandle, LedState, XkbConfig},
         pointer::PointerHandle,
     },
     output::Output,
@@ -131,6 +131,7 @@ pub(crate) struct State {
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
     keyboard: KeyboardHandle<Self>,
+    pending_keyboard_leds: Option<LedState>,
     pointer: PointerHandle<Self>,
     popup_manager: PopupManager,
     popup_grab: Option<ActivePopupGrab>,
@@ -170,6 +171,9 @@ impl State {
             configured_keyboard.repeat_delay(),
             configured_keyboard.repeat_rate(),
         )?;
+        let mut modifiers = keyboard.modifier_state();
+        modifiers.num_lock = configured_keyboard.numlock();
+        keyboard.set_modifier_state(modifiers);
         let pointer = seat.add_pointer();
 
         let primary_selection = PrimarySelectionState::new::<Self>(display);
@@ -243,6 +247,7 @@ impl State {
             seat_state,
             seat,
             keyboard,
+            pending_keyboard_leds: None,
             pointer,
             popup_manager: PopupManager::default(),
             popup_grab: None,

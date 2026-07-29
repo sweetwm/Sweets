@@ -1,8 +1,8 @@
 use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
-    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, Direction, ModKey,
-    MonitorTransform, ResizeDirection, load_source,
+    AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, Direction,
+    InputSelector, ModKey, MonitorTransform, ResizeDirection, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -47,6 +47,9 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.cursor().size(), 24);
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
+    assert!(loaded.keyboard().numlock());
+    assert_eq!(loaded.input().global(), Default::default());
+    assert!(loaded.input().rules().is_empty());
     let unique = loaded
         .bindings()
         .iter()
@@ -196,6 +199,25 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 options = "grp:win_space_toggle",
                 repeat_delay = 600,
                 repeat_rate = 30,
+                numlock = false,
+            })
+            sweets.input({
+                natural_scroll = false,
+                accel_speed = 0.0,
+            })
+            sweets.input("pointer", {
+                left_handed = false,
+            })
+            sweets.input("touchpad", {
+                tap = true,
+                tap_drag = true,
+                tap_drag_lock = false,
+                natural_scroll = true,
+                disable_while_typing = true,
+            })
+            sweets.input("name:ELAN", {
+                accel_speed = -0.25,
+                accel_profile = "flat",
             })
             sweets.env("MOZ_ENABLE_WAYLAND", "1")
             sweets.exec_once({ "waybar" })
@@ -246,6 +268,29 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.keyboard().options(), "grp:win_space_toggle");
     assert_eq!(loaded.keyboard().repeat_delay(), 600);
     assert_eq!(loaded.keyboard().repeat_rate(), 30);
+    assert!(!loaded.keyboard().numlock());
+    let elan = loaded
+        .input()
+        .resolve("Elan Precision Touchpad", true, true);
+    assert_eq!(
+        elan.matched_selectors(),
+        [
+            InputSelector::Pointer,
+            InputSelector::Touchpad,
+            InputSelector::Name("name:ELAN".to_owned()),
+        ]
+    );
+    assert_eq!(elan.settings().tap(), Some(true));
+    assert_eq!(elan.settings().tap_drag(), Some(true));
+    assert_eq!(elan.settings().tap_drag_lock(), Some(false));
+    assert_eq!(elan.settings().natural_scroll(), Some(true));
+    assert_eq!(elan.settings().left_handed(), Some(false));
+    assert_eq!(elan.settings().disable_while_typing(), Some(true));
+    assert_eq!(
+        elan.settings().accel_speed().map(|speed| speed.as_f64()),
+        Some(-0.25)
+    );
+    assert_eq!(elan.settings().accel_profile(), Some(AccelProfile::Flat));
     assert_eq!(loaded.environment().len(), 1);
     assert_eq!(loaded.environment()[0].name(), "MOZ_ENABLE_WAYLAND");
     assert_eq!(loaded.environment()[0].value(), "1");
@@ -316,6 +361,18 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.cursor({ typo = 24 })"#,
         br#"sweets.cursor({}); sweets.cursor({})"#,
         br#"sweets.keyboard({ layout = "\0" })"#,
+        br#"sweets.keyboard({ numlock = 1 })"#,
+        br#"sweets.input({}); sweets.input({})"#,
+        br#"sweets.input("trackball", {})"#,
+        br#"sweets.input("name:", {})"#,
+        br#"sweets.input("pointer")"#,
+        br#"sweets.input("pointer", {}, {})"#,
+        br#"sweets.input({ natural_scroll = 1 })"#,
+        br#"sweets.input({ accel_speed = -1.1 })"#,
+        br#"sweets.input({ accel_speed = 0/0 })"#,
+        br#"sweets.input({ accel_speed = 1/0 })"#,
+        br#"sweets.input({ accel_profile = "linear" })"#,
+        br#"sweets.input({ typo = true })"#,
         br#"sweets.general({}); sweets.general({})"#,
         br#"sweets.keyboard({ [1] = "us" })"#,
         br#"sweets.env("", "value")"#,

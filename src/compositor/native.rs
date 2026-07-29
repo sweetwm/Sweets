@@ -70,15 +70,23 @@ impl RuntimeState {
                 if matches!(&event, InputEvent::DeviceRemoved { .. }) {
                     self.compositor.pointer_device_removed();
                 }
+                let leds = self.compositor.keyboard_led_state();
                 if let Some(backend) = self.backend.native_mut() {
-                    backend.handle_input_event(event);
+                    backend.handle_input_event(event, leds);
                 }
             }
             event => {
                 if let Some(action) = input::handle_event(&mut self.compositor, event) {
                     self.queue_action(action);
                 }
+                self.sync_native_keyboard_leds();
             }
+        }
+    }
+
+    fn sync_native_keyboard_leds(&mut self) {
+        if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
+            self.backend.update_keyboard_leds(leds);
         }
     }
 
@@ -114,6 +122,8 @@ impl RuntimeState {
         if !activated {
             return;
         }
+        self.backend
+            .update_keyboard_leds(self.compositor.keyboard_led_state());
         if self
             .backend
             .native_mut()

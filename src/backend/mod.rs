@@ -7,6 +7,7 @@ use std::{error::Error, fmt};
 
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
+    input::keyboard::LedState,
     output::Output,
     utils::{Logical, Size},
     wayland::dmabuf::DmabufFeedback,
@@ -131,6 +132,18 @@ impl Backend {
         match self {
             Self::Nested(backend) => backend.set_clear_color(clear_color),
             Self::Native(backend) => backend.set_clear_color(clear_color),
+        }
+    }
+
+    pub(crate) fn replace_input_config(&mut self, config: &sweets_config::InputConfig) {
+        if let Self::Native(backend) = self {
+            backend.replace_input_config(config);
+        }
+    }
+
+    pub(crate) fn update_keyboard_leds(&mut self, leds: LedState) {
+        if let Self::Native(backend) = self {
+            backend.update_keyboard_leds(leds);
         }
     }
 
