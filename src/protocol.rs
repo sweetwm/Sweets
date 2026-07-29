@@ -51,7 +51,6 @@ use smithay::{
         single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
-        xdg_foreign::XdgForeignState,
         xdg_system_bell::XdgSystemBellState,
     },
 };
@@ -95,6 +94,9 @@ mod virtual_pointer;
 mod window_grab;
 mod workspace;
 mod xdg;
+mod xdg_foreign;
+
+use self::xdg_foreign::XdgForeignState;
 
 pub(crate) struct State {
     compositor: SmithayCompositorState,
@@ -209,7 +211,7 @@ impl State {
                     WmCapabilities::Minimize,
                 ],
             ),
-            xdg_foreign: XdgForeignState::new::<Self>(display),
+            xdg_foreign: XdgForeignState::new(display),
             layer_shell: WlrLayerShellState::new_with_filter::<Self, _>(
                 display,
                 security::client_is_unrestricted,
@@ -506,6 +508,7 @@ impl CompositorHandler for State {
 
     fn destroyed(&mut self, surface: &WlSurface) {
         let was_visible = self.surface_is_visible(surface);
+        self.xdg_foreign_surface_destroyed(surface);
         let input_method_popup_removed = self.remove_input_method_popup_surface(surface);
         self.pointer_surface_destroyed(surface);
         self.cancel_window_grab_for_surface(surface);

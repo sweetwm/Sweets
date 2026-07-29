@@ -1,5 +1,5 @@
 use smithay::{
-    delegate_xdg_foreign, delegate_xdg_shell,
+    delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, find_popup_root_surface,
     },
@@ -9,12 +9,9 @@ use smithay::{
         protocol::{wl_seat, wl_surface::WlSurface},
     },
     utils::Serial,
-    wayland::{
-        shell::xdg::{
-            PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            dialog::{ToplevelDialogHint, XdgDialogHandler},
-        },
-        xdg_foreign::{XdgForeignHandler, XdgForeignState},
+    wayland::shell::xdg::{
+        PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
+        dialog::{ToplevelDialogHint, XdgDialogHandler},
     },
 };
 use tracing::{debug, trace};
@@ -262,11 +259,4 @@ impl XdgDialogHandler for State {
     }
 }
 
-impl XdgForeignHandler for State {
-    fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
-        &mut self.xdg_foreign
-    }
-}
-
-delegate_xdg_foreign!(State);
 delegate_xdg_shell!(State);
