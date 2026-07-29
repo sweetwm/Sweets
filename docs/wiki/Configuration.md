@@ -226,6 +226,11 @@ A valid reload applies:
 
 An invalid reload keeps the last valid config.
 
+Output changes made by `wlr-randr` are temporary runtime overrides. The next
+valid reload is authoritative: it clears the complete runtime override and
+reapplies the Lua monitor rules, even when the Lua file itself did not change.
+An invalid reload leaves the runtime override in place.
+
 Reload does not:
 
 - Close windows
