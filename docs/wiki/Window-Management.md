@@ -28,6 +28,14 @@ the session awake. Focus moves to another available window.
 Restore returns the window to its original workspace and focuses it. Supported
 taskbars can also minimize, restore, activate, maximize, and fullscreen windows.
 
+Sweets publishes both the modern ext foreign-toplevel list and the older wlr
+foreign-toplevel management protocol. Modern taskbars can observe each mapped
+window's stable identifier, title, application ID, and close lifecycle. The wlr
+protocol remains the control path for window actions.
+
+These desktop-wide lists are hidden from applications launched through a
+restricted Wayland security context.
+
 You can bind the same actions yourself:
 
 ```lua
@@ -35,3 +43,15 @@ sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
 sweets.bind("MOD+Shift+M", "restore_minimized")
 ```
+
+## Dialogs and attention
+
+Cross-client dialogs can use XDG foreign handles to establish their parent.
+Sweets places a late-parented dialog on its parent's workspace, floats it over
+the parent, and keeps existing keyboard focus unless the dialog is focused
+normally.
+
+An application system bell associated with an unfocused window marks that
+window urgent. The urgent border clears when the window receives focus. A bell
+for the focused window, an unknown surface, or no particular window does not
+move focus.
