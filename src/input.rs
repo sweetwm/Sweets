@@ -25,6 +25,13 @@ mod bindings;
 pub(crate) use bindings::Action;
 use bindings::ShortcutState;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum InputOrigin {
+    Physical,
+    VirtualKeyboard,
+    VirtualPointer,
+}
+
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
@@ -78,11 +85,13 @@ impl InputState {
         modifiers: &smithay::input::keyboard::ModifiersState,
         keysym: smithay::input::keyboard::KeysymHandle<'_>,
         locked: bool,
+        shortcuts_inhibited: bool,
     ) -> FilterResult<Option<Action>> {
         if locked {
             self.shortcuts.filter_locked(keycode, key_state, keysym)
         } else {
-            self.shortcuts.filter(keycode, key_state, modifiers, keysym)
+            self.shortcuts
+                .filter(keycode, key_state, modifiers, keysym, shortcuts_inhibited)
         }
     }
 }
@@ -123,7 +132,7 @@ fn handle_event_with_transform<I: InputBackend>(
             | InputEvent::GestureHoldBegin { .. }
             | InputEvent::GestureHoldEnd { .. }
     ) {
-        state.notify_user_activity();
+        state.notify_user_activity(InputOrigin::Physical);
     }
     match event {
         InputEvent::Keyboard { event } => handle_keyboard_event::<I>(state, event),
@@ -244,6 +253,7 @@ fn handle_keyboard_event<I: InputBackend>(
     let time = event.time_msec();
     let keyboard = state.keyboard();
     let serial = SERIAL_COUNTER.next_serial();
+    let shortcuts_inhibited = state.shortcuts_inhibited_for_keyboard_focus();
     if let Some(focus) = keyboard.current_focus() {
         state.input_state().record_serial(serial, focus.id());
     }
@@ -264,9 +274,14 @@ fn handle_keyboard_event<I: InputBackend>(
             time,
             move |state, modifiers, keysym| {
                 let locked = state.is_session_locked();
-                state
-                    .input_state()
-                    .filter_shortcut(keycode, key_state, modifiers, keysym, locked)
+                state.input_state().filter_shortcut(
+                    keycode,
+                    key_state,
+                    modifiers,
+                    keysym,
+                    locked,
+                    shortcuts_inhibited,
+                )
             },
         )
         .flatten();

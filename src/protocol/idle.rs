@@ -17,6 +17,7 @@ use smithay::{
 use tracing::warn;
 
 use super::State;
+use crate::input::InputOrigin;
 
 const IDLE_NOTIFY_VERSION: u32 = 2;
 const MAX_IDLE_NOTIFICATIONS: usize = 128;
@@ -177,7 +178,7 @@ impl IdleState {
 }
 
 impl State {
-    pub(crate) fn notify_user_activity(&mut self) {
+    pub(crate) fn notify_user_activity(&mut self, _origin: InputOrigin) {
         self.idle.notify_activity(Instant::now());
     }
 

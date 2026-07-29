@@ -29,6 +29,7 @@ pub(crate) enum Action {
     SwitchWorkspace(WorkspaceId),
     ToggleFloating,
     ToggleFullscreen,
+    ToggleShortcutsInhibit,
 }
 
 impl Action {
@@ -49,6 +50,7 @@ impl Action {
             Self::SwitchWorkspace(_) => "switch-workspace",
             Self::ToggleFloating => "toggle-floating",
             Self::ToggleFullscreen => "toggle-fullscreen",
+            Self::ToggleShortcutsInhibit => "toggle-shortcuts-inhibit",
         }
     }
 }
@@ -107,6 +109,7 @@ impl ShortcutState {
         key_state: KeyState,
         modifiers: &ModifiersState,
         keysym: KeysymHandle<'_>,
+        inhibited: bool,
     ) -> FilterResult<Option<Action>> {
         let virtual_terminal = VirtualTerminal::from_keysym(keysym.modified_sym().raw());
         let active_modifiers =
@@ -118,7 +121,7 @@ impl ShortcutState {
                     modifiers.logo,
                 )
             });
-        self.filter_key(
+        let result = self.filter_key(
             keycode,
             key_state,
             active_modifiers,
@@ -126,7 +129,29 @@ impl ShortcutState {
                 .raw_latin_sym_or_raw_current_sym()
                 .map(|keysym| keysym.raw()),
             virtual_terminal,
-        )
+        );
+        if !inhibited {
+            return result;
+        }
+        self.apply_inhibition(keycode, result)
+    }
+
+    fn apply_inhibition(
+        &mut self,
+        keycode: Keycode,
+        result: FilterResult<Option<Action>>,
+    ) -> FilterResult<Option<Action>> {
+        match result {
+            FilterResult::Intercept(Some(
+                action @ (Action::ChangeVt(_) | Action::ToggleShortcutsInhibit),
+            )) => FilterResult::Intercept(Some(action)),
+            FilterResult::Intercept(Some(_)) => {
+                self.suppressed_keys.remove(&keycode);
+                FilterResult::Forward
+            }
+            FilterResult::Intercept(None) => FilterResult::Intercept(None),
+            FilterResult::Forward => FilterResult::Forward,
+        }
     }
 
     pub(super) fn filter_locked(
@@ -183,6 +208,7 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::Close => Action::Close,
         BindingAction::Quit => Action::Quit,
         BindingAction::ReloadConfig => Action::ReloadConfig,
+        BindingAction::ToggleShortcutsInhibit => Action::ToggleShortcutsInhibit,
         BindingAction::ToggleFloating => Action::ToggleFloating,
         BindingAction::ToggleFullscreen => Action::ToggleFullscreen,
         BindingAction::FocusCycle(direction) => Action::FocusCycle(match direction {
@@ -335,6 +361,46 @@ mod tests {
         ));
         assert!(matches!(
             shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            FilterResult::Intercept(None)
+        ));
+    }
+
+    #[test]
+    fn inhibition_forwards_bindings_but_preserves_escape_and_balanced_releases() {
+        let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
+        let modifiers = Some(BindingModifiers::new(false, false, false, true));
+        let close_key = Keycode::new(24);
+        let close = shortcuts.filter_key(
+            close_key,
+            KeyState::Pressed,
+            modifiers,
+            Some(key::KEY_q),
+            None,
+        );
+        assert!(matches!(
+            shortcuts.apply_inhibition(close_key, close),
+            FilterResult::Forward
+        ));
+        assert!(matches!(
+            shortcuts.filter_key(close_key, KeyState::Released, None, None, None),
+            FilterResult::Forward
+        ));
+
+        let escape_key = Keycode::new(9);
+        let escape = shortcuts.filter_key(
+            escape_key,
+            KeyState::Pressed,
+            modifiers,
+            Some(key::KEY_Escape),
+            None,
+        );
+        assert!(matches!(
+            shortcuts.apply_inhibition(escape_key, escape),
+            FilterResult::Intercept(Some(Action::ToggleShortcutsInhibit))
+        ));
+        let release = shortcuts.filter_key(escape_key, KeyState::Released, None, None, None);
+        assert!(matches!(
+            shortcuts.apply_inhibition(escape_key, release),
             FilterResult::Intercept(None)
         ));
     }

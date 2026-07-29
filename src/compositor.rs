@@ -231,6 +231,9 @@ impl RuntimeState {
                 input::Action::ToggleFullscreen => {
                     self.compositor.toggle_focused_fullscreen();
                 }
+                input::Action::ToggleShortcutsInhibit => {
+                    self.compositor.toggle_shortcuts_inhibit();
+                }
             }
         }
     }

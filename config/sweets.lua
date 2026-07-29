@@ -71,6 +71,7 @@ sweets.keyboard({
 -- These explicit recovery bindings replace the equivalent built-in defaults.
 -- Commands are direct argv tables: Sweets never sends them through a shell.
 sweets.bind("MOD+Return", "spawn", { "foot" })
+sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 sweets.bind("MOD+Shift+Q", "quit")
 sweets.bind("MOD+Shift+R", "reload")
 

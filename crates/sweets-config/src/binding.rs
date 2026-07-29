@@ -131,6 +131,7 @@ pub enum BindingAction {
     Close,
     Quit,
     ReloadConfig,
+    ToggleShortcutsInhibit,
     ToggleFloating,
     ToggleFullscreen,
     FocusCycle(CycleDirection),

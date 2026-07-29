@@ -62,6 +62,14 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == fullscreen_key && binding.action() == &BindingAction::ToggleFullscreen
     }));
+    let shortcut_escape_key = BindingKey::new(
+        BindingModifiers::new(false, false, false, true),
+        key::KEY_Escape,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == shortcut_escape_key
+            && binding.action() == &BindingAction::ToggleShortcutsInhibit
+    }));
     Ok(())
 }
 
@@ -288,6 +296,7 @@ fn bindings_override_defaults_and_produce_typed_actions() -> Result<(), sweets_c
             sweets.bind("MOD+q", "spawn", { "alacritty", "--class", "daily" })
             sweets.bind("SUPER+Q", "close")
             sweets.bind("MOD+1", "workspace_move", 10)
+            sweets.bind("MOD+i", "toggle_shortcuts_inhibit")
         "#,
     )?;
 
@@ -323,6 +332,10 @@ fn bindings_override_defaults_and_produce_typed_actions() -> Result<(), sweets_c
     let alt_one = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_1);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == alt_one && binding.action() == &BindingAction::MoveToWorkspace(10)
+    }));
+    let alt_i = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_i);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == alt_i && binding.action() == &BindingAction::ToggleShortcutsInhibit
     }));
     Ok(())
 }

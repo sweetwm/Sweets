@@ -31,6 +31,7 @@ use smithay::{
         cursor_shape::CursorShapeManagerState,
         dmabuf::{DmabufGlobal, DmabufState},
         fractional_scale::FractionalScaleManagerState,
+        keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::{OutputHandler, OutputManagerState},
         pointer_constraints::PointerConstraintsState,
         pointer_gestures::PointerGesturesState,
@@ -71,6 +72,7 @@ mod foreign_toplevel;
 mod idle;
 pub(crate) use idle::IdleTimerUpdate;
 mod input_method;
+mod keyboard_shortcuts;
 mod layer;
 mod output;
 mod output_power;
@@ -82,7 +84,9 @@ mod security;
 mod selection;
 mod session_lock;
 mod surface_state;
+mod virtual_input;
 mod virtual_keyboard;
+mod virtual_pointer;
 mod window_grab;
 mod workspace;
 mod xdg;
@@ -103,6 +107,7 @@ pub(crate) struct State {
     _pointer_gestures: PointerGesturesState,
     _relative_pointer: RelativePointerManagerState,
     _cursor_shape: CursorShapeManagerState,
+    keyboard_shortcuts_inhibit: KeyboardShortcutsInhibitState,
     capture: capture::CaptureProtocolState,
     activation: XdgActivationState,
     dmabuf: DmabufState,
@@ -131,7 +136,8 @@ pub(crate) struct State {
     popup_grab: Option<ActivePopupGrab>,
     dnd: dnd::DndState,
     input_method: input_method::InputMethodState,
-    _virtual_keyboard: virtual_keyboard::VirtualKeyboardState,
+    virtual_keyboard: virtual_keyboard::VirtualKeyboardState,
+    virtual_pointer: virtual_pointer::VirtualPointerState,
     pointer_extensions: pointer_extensions::PointerExtensionState,
     window_grab_ended: bool,
     window_grab_cancelled: bool,
@@ -208,6 +214,7 @@ impl State {
             _pointer_gestures: PointerGesturesState::new::<Self>(display),
             _relative_pointer: RelativePointerManagerState::new::<Self>(display),
             _cursor_shape: CursorShapeManagerState::new::<Self>(display),
+            keyboard_shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Self>(display),
             capture: capture::CaptureProtocolState::new(display),
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
@@ -241,7 +248,8 @@ impl State {
             popup_grab: None,
             dnd: dnd::DndState::default(),
             input_method: input_method::InputMethodState::new(display),
-            _virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
+            virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
+            virtual_pointer: virtual_pointer::VirtualPointerState::new(display),
             pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
             window_grab_cancelled: false,
