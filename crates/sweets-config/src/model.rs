@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, KeyBinding, ModKey,
-    MonitorRule, WorkspaceRule, binding_defaults::default_bindings,
+    MonitorRule, WorkspaceRule, binding_emergency::emergency_bindings,
 };
 
 /// Fully validated configuration owned independently of the Lua VM
@@ -127,7 +127,7 @@ impl Config {
 impl Default for Config {
     fn default() -> Self {
         let general = GeneralConfig::default();
-        let bindings = default_bindings(general.mod_key());
+        let bindings = emergency_bindings(general.mod_key());
         Self {
             general,
             layout: LayoutConfig::default(),

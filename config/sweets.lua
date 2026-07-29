@@ -1,6 +1,21 @@
--- Copy this maintained example to
--- ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua and edit the values.
--- The configuration guide records the built-in defaults for every field.
+-- Sweets default configuration
+--
+-- Do not customize the installed copy of this file. It is managed by Sweets
+-- and may be overwritten by the next install or update.
+--
+-- Put personal changes in:
+--   ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
+--
+-- Sweets loads this default first, then applies the user file on top. Your user
+-- file can contain only the settings you want to override. To use this entire
+-- file as a starting point after a default local install, run:
+--
+--   mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/sweets"
+--   cp /usr/local/share/sweets/sweets.lua \
+--      "${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua"
+--
+-- If Sweets was installed with a different prefix, adjust the source path.
+-- The configuration guide documents the built-in values and emergency bindings.
 
 sweets.general({
     background = "#06080A",
@@ -68,12 +83,51 @@ sweets.keyboard({
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
--- These explicit recovery bindings replace the equivalent built-in defaults.
--- Commands are direct argv tables: Sweets never sends them through a shell.
-sweets.bind("MOD+Return", "spawn", { "foot" })
-sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
-sweets.bind("MOD+Shift+Q", "quit")
-sweets.bind("MOD+Shift+R", "reload")
+-- Rust provides a small emergency map when no config is usable. This file
+-- completes the everyday workflow without duplicating those recovery bindings.
+-- See the configuration guide for the emergency keys and action definitions.
+
+-- Spatial focus. MOD+J/K already provide emergency next/previous cycling.
+sweets.bind("MOD+H", "focus_left")
+sweets.bind("MOD+L", "focus_right")
+sweets.bind("MOD+Left", "focus_left")
+sweets.bind("MOD+Right", "focus_right")
+sweets.bind("MOD+Up", "focus_up")
+sweets.bind("MOD+Down", "focus_down")
+
+-- Shifted H/J/K/L already provide emergency movement.
+sweets.bind("MOD+Shift+Left", "move_left")
+sweets.bind("MOD+Shift+Right", "move_right")
+sweets.bind("MOD+Shift+Up", "move_up")
+sweets.bind("MOD+Shift+Down", "move_down")
+
+-- Select adjacent outputs, or add Shift to move the focused window there.
+for _, binding in ipairs({
+    { "H", "left" },
+    { "L", "right" },
+    { "K", "up" },
+    { "J", "down" },
+    { "Left", "left" },
+    { "Right", "right" },
+    { "Up", "up" },
+    { "Down", "down" },
+}) do
+    local key, direction = binding[1], binding[2]
+    sweets.bind("MOD+Ctrl+" .. key, "focus_output_" .. direction)
+    sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction)
+end
+
+-- Switch workspaces, or add Shift to move the focused window without following.
+for number = 1, 9 do
+    sweets.bind("MOD+" .. number, "workspace", number)
+    sweets.bind("MOD+Shift+" .. number, "workspace_move", number)
+end
+sweets.bind("MOD+0", "workspace", 10)
+sweets.bind("MOD+Shift+0", "workspace_move", 10)
+
+-- Keypad aliases for the emergency MOD+equal/minus master resize bindings.
+sweets.bind("MOD+KP_Add", "resize_grow")
+sweets.bind("MOD+KP_Subtract", "resize_shrink")
 
 -- Environment applies to future binding spawns and startup commands.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
@@ -86,5 +140,6 @@ sweets.bind("MOD+Shift+R", "reload")
 -- sweets.bind("MOD+B", "spawn", { "firefox" })
 -- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })
 -- sweets.bind("MOD+D", "spawn", { "fuzzel" })
--- sweets.bind("MOD+F", "toggle_fullscreen")
+-- Emergency bindings may be replaced with sweets.bind or removed with
+-- sweets.unbind when they are not also declared elsewhere in this file.
 -- sweets.unbind("MOD+Space")

@@ -1,8 +1,8 @@
 use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
-    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, ModKey, MonitorTransform,
-    load_source,
+    BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, Direction, ModKey,
+    MonitorTransform, ResizeDirection, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -11,7 +11,7 @@ fn source() -> &'static Path {
 }
 
 #[test]
-fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config::ConfigError> {
+fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
         br#"
@@ -53,6 +53,26 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
+    assert_eq!(loaded.bindings().len(), 15);
+    let terminal_key = BindingKey::new(
+        BindingModifiers::new(false, false, false, true),
+        key::KEY_Return,
+    );
+    let terminal = loaded
+        .bindings()
+        .iter()
+        .find(|binding| binding.key() == terminal_key)
+        .map(sweets_config::KeyBinding::action);
+    let Some(BindingAction::Spawn(command)) = terminal else {
+        panic!("emergency terminal binding is missing");
+    };
+    assert_eq!(command.argv(), ["foot"]);
+    let quit_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_q);
+    assert!(
+        loaded.bindings().iter().any(|binding| {
+            binding.key() == quit_key && binding.action() == &BindingAction::Quit
+        })
+    );
     let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == reload_key && binding.action() == &BindingAction::ReloadConfig
@@ -69,6 +89,70 @@ fn empty_sections_preserve_authoritative_defaults() -> Result<(), sweets_config:
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == shortcut_escape_key
             && binding.action() == &BindingAction::ToggleShortcutsInhibit
+    }));
+    let move_left_key =
+        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_h);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == move_left_key
+            && binding.action() == &BindingAction::MoveDirection(Direction::Left)
+    }));
+    let resize_key = BindingKey::new(
+        BindingModifiers::new(false, false, false, true),
+        key::KEY_equal,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == resize_key
+            && binding.action() == &BindingAction::ResizeMaster(ResizeDirection::Grow)
+    }));
+    assert!(loaded.bindings().iter().all(|binding| {
+        !matches!(
+            binding.action(),
+            BindingAction::FocusOutput(_)
+                | BindingAction::MoveToOutput(_)
+                | BindingAction::SwitchWorkspace(_)
+                | BindingAction::MoveToWorkspace(_)
+        )
+    }));
+    Ok(())
+}
+
+#[test]
+fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        Path::new("/packaged/sweets.lua"),
+        include_bytes!("../../../config/sweets.lua"),
+    )?;
+    let unique = loaded
+        .bindings()
+        .iter()
+        .map(sweets_config::KeyBinding::key)
+        .collect::<HashSet<_>>();
+
+    assert_eq!(loaded.bindings().len(), 63);
+    assert_eq!(unique.len(), loaded.bindings().len());
+
+    let workspace_ten =
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_0);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == workspace_ten && binding.action() == &BindingAction::SwitchWorkspace(10)
+    }));
+
+    let focus_output_left = BindingKey::new(
+        BindingModifiers::new(true, false, false, true),
+        key::KEY_Left,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == focus_output_left
+            && binding.action() == &BindingAction::FocusOutput(Direction::Left)
+    }));
+
+    let keypad_resize = BindingKey::new(
+        BindingModifiers::new(false, false, false, true),
+        key::KEY_KP_Add,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == keypad_resize
+            && binding.action() == &BindingAction::ResizeMaster(ResizeDirection::Grow)
     }));
     Ok(())
 }
@@ -286,8 +370,7 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
 }
 
 #[test]
-fn bindings_override_defaults_and_produce_typed_actions() -> Result<(), sweets_config::ConfigError>
-{
+fn emergency_bindings_can_be_replaced() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
         br#"

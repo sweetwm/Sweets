@@ -1,7 +1,7 @@
 //! Bounded loading and owned configuration types for Sweets
 
 mod binding;
-mod binding_defaults;
+mod binding_emergency;
 mod binding_key;
 mod binding_lua;
 mod border;

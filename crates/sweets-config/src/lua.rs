@@ -37,31 +37,62 @@ impl Candidate {
     pub(crate) fn output_builder_mut(&mut self) -> &mut OutputBuilder {
         &mut self.output_builder
     }
+
+    fn begin_layer(&mut self) {
+        self.general_seen = false;
+        self.layout_seen = false;
+        self.gaps_seen = false;
+        self.border_seen = false;
+        self.cursor_seen = false;
+        self.keyboard_seen = false;
+        self.binding_builder.begin_layer();
+        self.session_builder.begin_layer();
+        self.output_builder.begin_layer();
+    }
 }
 
 pub(super) fn evaluate(path: &Path, source: &[u8]) -> Result<Config, ConfigError> {
+    evaluate_layers(&[(path, source)])
+}
+
+pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, ConfigError> {
+    let Some((first_path, _)) = sources.first() else {
+        return Ok(Config::default());
+    };
+    let last_path = sources.last().map(|(path, _)| *path).unwrap_or(first_path);
     let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
-    let lua =
-        Lua::new_with(libraries, LuaOptions::default()).map_err(|error| invalid(path, error))?;
+    let lua = Lua::new_with(libraries, LuaOptions::default())
+        .map_err(|error| invalid(first_path, error))?;
     lua.set_memory_limit(limits::MEMORY_BYTES)
-        .map_err(|error| invalid(path, error))?;
-    constrain_base_library(&lua).map_err(|error| invalid(path, error))?;
+        .map_err(|error| invalid(first_path, error))?;
+    constrain_base_library(&lua).map_err(|error| invalid(first_path, error))?;
 
     let candidate = Rc::new(RefCell::new(Candidate::default()));
-    install_api(&lua, Rc::clone(&candidate)).map_err(|error| invalid(path, error))?;
-    limits::install(&lua).map_err(|error| invalid(path, error))?;
-    lua.load(source)
-        .set_name(path.to_string_lossy())
-        .set_mode(ChunkMode::Text)
-        .exec()
-        .map_err(|error| invalid(path, error))?;
+    install_api(&lua, Rc::clone(&candidate)).map_err(|error| invalid(first_path, error))?;
+    limits::install(&lua).map_err(|error| invalid(first_path, error))?;
+    for (index, (path, source)) in sources.iter().enumerate() {
+        if index > 0 {
+            candidate.borrow_mut().begin_layer();
+        }
+        lua.load(*source)
+            .set_name(path.to_string_lossy())
+            .set_mode(ChunkMode::Text)
+            .exec()
+            .map_err(|error| invalid(path, error))?;
+    }
 
     let config = {
         let mut candidate = candidate.borrow_mut();
         let builder = std::mem::take(&mut candidate.binding_builder);
         let bindings = builder
             .finish(candidate.config.general().mod_key())
-            .map_err(|error| invalid(path, error))?;
+            .map_err(|(layer, error)| {
+                let path = sources
+                    .get(layer)
+                    .map(|(path, _)| *path)
+                    .unwrap_or(last_path);
+                invalid(path, error)
+            })?;
         candidate.config.set_bindings(bindings);
         let session = std::mem::take(&mut candidate.session_builder);
         let (environment, startup_commands) = session.finish();

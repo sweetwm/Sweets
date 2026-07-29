@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 const MONITOR_RULE_LIMIT: usize = 32;
 const WORKSPACE_RULE_LIMIT: usize = 10;
@@ -180,6 +180,8 @@ impl WorkspaceRule {
 pub(crate) struct OutputBuilder {
     monitors: Vec<MonitorRule>,
     workspaces: Vec<WorkspaceRule>,
+    layer_monitors: HashSet<String>,
+    layer_workspaces: HashSet<u8>,
 }
 
 impl OutputBuilder {
@@ -187,14 +189,7 @@ impl OutputBuilder {
         if rule.name.is_empty() {
             return Err("monitor name must not be empty".to_owned());
         }
-        if self.monitors.len() == MONITOR_RULE_LIMIT {
-            return Err(format!("monitor rule count exceeds {MONITOR_RULE_LIMIT}"));
-        }
-        if self
-            .monitors
-            .iter()
-            .any(|existing| existing.name() == rule.name)
-        {
+        if !self.layer_monitors.insert(rule.name.clone()) {
             return Err(format!("duplicate monitor rule `{}`", rule.name));
         }
         if rule.position.is_none()
@@ -209,6 +204,17 @@ impl OutputBuilder {
         if rule.refresh.is_some() && rule.mode.is_none() {
             return Err("monitor refresh_hz requires a mode field".to_owned());
         }
+        if let Some(existing) = self
+            .monitors
+            .iter_mut()
+            .find(|existing| existing.name() == rule.name)
+        {
+            *existing = rule;
+            return Ok(());
+        }
+        if self.monitors.len() == MONITOR_RULE_LIMIT {
+            return Err(format!("monitor rule count exceeds {MONITOR_RULE_LIMIT}"));
+        }
         self.monitors.push(rule);
         Ok(())
     }
@@ -217,16 +223,29 @@ impl OutputBuilder {
         if monitor.is_empty() {
             return Err("workspace monitor name must not be empty".to_owned());
         }
+        if !self.layer_workspaces.insert(number) {
+            return Err(format!("duplicate workspace rule `{number}`"));
+        }
+        if let Some(existing) = self
+            .workspaces
+            .iter_mut()
+            .find(|rule| rule.number() == number)
+        {
+            *existing = WorkspaceRule::new(number, monitor);
+            return Ok(());
+        }
         if self.workspaces.len() == WORKSPACE_RULE_LIMIT {
             return Err(format!(
                 "workspace rule count exceeds {WORKSPACE_RULE_LIMIT}"
             ));
         }
-        if self.workspaces.iter().any(|rule| rule.number() == number) {
-            return Err(format!("duplicate workspace rule `{number}`"));
-        }
         self.workspaces.push(WorkspaceRule::new(number, monitor));
         Ok(())
+    }
+
+    pub(crate) fn begin_layer(&mut self) {
+        self.layer_monitors.clear();
+        self.layer_workspaces.clear();
     }
 
     pub(crate) fn finish(self) -> (Arc<[MonitorRule]>, Arc<[WorkspaceRule]>) {

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 const ENVIRONMENT_LIMIT: usize = 128;
 const STARTUP_COMMAND_LIMIT: usize = 64;
@@ -29,19 +29,28 @@ impl EnvironmentVariable {
 #[derive(Default)]
 pub(crate) struct SessionBuilder {
     environment: Vec<EnvironmentVariable>,
+    layer_environment: HashSet<String>,
     startup_commands: Vec<crate::DirectCommand>,
 }
 
 impl SessionBuilder {
     pub(crate) fn push_environment(&mut self, name: String, value: String) -> Result<(), String> {
+        validate_environment_name(&name)?;
+        if !self.layer_environment.insert(name.clone()) {
+            return Err(format!("duplicate environment variable `{name}`"));
+        }
+        if let Some(existing) = self
+            .environment
+            .iter_mut()
+            .find(|entry| entry.name() == name)
+        {
+            *existing = EnvironmentVariable::new(name, value);
+            return Ok(());
+        }
         if self.environment.len() == ENVIRONMENT_LIMIT {
             return Err(format!(
                 "environment entry count exceeds {ENVIRONMENT_LIMIT}"
             ));
-        }
-        validate_environment_name(&name)?;
-        if self.environment.iter().any(|entry| entry.name() == name) {
-            return Err(format!("duplicate environment variable `{name}`"));
         }
         self.environment.push(EnvironmentVariable::new(name, value));
         Ok(())
@@ -55,6 +64,10 @@ impl SessionBuilder {
         }
         self.startup_commands.push(command);
         Ok(())
+    }
+
+    pub(crate) fn begin_layer(&mut self) {
+        self.layer_environment.clear();
     }
 
     pub(crate) fn finish(self) -> (Arc<[EnvironmentVariable]>, Arc<[crate::DirectCommand]>) {

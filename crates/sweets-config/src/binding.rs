@@ -1,7 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::{
-    binding_defaults::default_bindings,
+    binding_emergency::emergency_bindings,
     binding_key::{KeyTemplate, parse_key},
 };
 
@@ -113,7 +113,7 @@ impl DirectCommand {
     /// Executable passed directly to `Command::new`
     pub fn program(&self) -> &str {
         // The private constructor is used only after the parser has validated
-        // a non-empty argv or by the non-empty built-in default.
+        // a non-empty argv or by the non-empty emergency terminal binding.
         &self.argv[0]
     }
 
@@ -176,11 +176,13 @@ struct PendingBinding {
     spec: String,
     key: KeyTemplate,
     kind: PendingKind,
+    layer: usize,
 }
 
 #[derive(Default)]
 pub(crate) struct BindingBuilder {
     pending: Vec<PendingBinding>,
+    layer: usize,
 }
 
 impl BindingBuilder {
@@ -197,26 +199,46 @@ impl BindingBuilder {
             return Err(format!("binding count exceeds {BINDING_LIMIT}"));
         }
         let key = parse_key(&spec)?;
-        self.pending.push(PendingBinding { spec, key, kind });
+        self.pending.push(PendingBinding {
+            spec,
+            key,
+            kind,
+            layer: self.layer,
+        });
         Ok(())
     }
 
-    pub(crate) fn finish(self, mod_key: ModKey) -> Result<Vec<KeyBinding>, String> {
-        let mut bindings = default_bindings(mod_key);
+    pub(crate) fn begin_layer(&mut self) {
+        self.layer = self.layer.saturating_add(1);
+    }
+
+    pub(crate) fn finish(self, mod_key: ModKey) -> Result<Vec<KeyBinding>, (usize, String)> {
+        let mut bindings = emergency_bindings(mod_key);
         let mut mentioned = HashSet::new();
+        let mut layer = 0;
         for (index, pending) in self.pending.into_iter().enumerate() {
+            if pending.layer != layer {
+                mentioned.clear();
+                layer = pending.layer;
+            }
             let key = pending.key.resolve(mod_key).map_err(|error| {
-                format!(
-                    "binding declaration {} `{}`: {error}",
-                    index + 1,
-                    pending.spec
+                (
+                    pending.layer,
+                    format!(
+                        "binding declaration {} `{}`: {error}",
+                        index + 1,
+                        pending.spec
+                    ),
                 )
             })?;
             if !mentioned.insert(key) {
-                return Err(format!(
-                    "binding declaration {} duplicates `{}`",
-                    index + 1,
-                    pending.spec
+                return Err((
+                    pending.layer,
+                    format!(
+                        "binding declaration {} duplicates `{}`",
+                        index + 1,
+                        pending.spec
+                    ),
                 ));
             }
 
@@ -231,14 +253,20 @@ impl BindingBuilder {
                     bindings.push(KeyBinding { key, action });
                 }
                 (PendingKind::Bind(_), None) => {
-                    return Err(format!("binding count exceeds {BINDING_LIMIT}"));
+                    return Err((
+                        pending.layer,
+                        format!("binding count exceeds {BINDING_LIMIT}"),
+                    ));
                 }
                 (PendingKind::Unbind, Some(existing)) => {
                     // `existing` has the same position-derived invariant.
                     bindings.swap_remove(existing);
                 }
                 (PendingKind::Unbind, None) => {
-                    return Err(format!("cannot unbind inactive key `{}`", pending.spec));
+                    return Err((
+                        pending.layer,
+                        format!("cannot unbind inactive key `{}`", pending.spec),
+                    ));
                 }
             }
         }
