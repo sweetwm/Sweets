@@ -19,6 +19,7 @@ mod shutdown;
 pub(crate) enum ProcessTag {
     Ordinary,
     SessionReset,
+    EnvironmentCleanup,
     ActivationSync,
     TargetStart,
     PortalRefresh,
@@ -73,6 +74,15 @@ impl ProcessLauncher {
             }
         }
         self.environment = environment;
+    }
+
+    pub(crate) fn retain_managed_environment(&mut self, names: &[String]) {
+        for name in names {
+            let name = OsString::from(name);
+            if !self.managed_environment.contains(&name) {
+                self.managed_environment.push(name);
+            }
+        }
     }
 
     pub(crate) fn launch(&mut self, direct: &sweets_config::DirectCommand, queued_for: Duration) {
@@ -383,6 +393,7 @@ mod tests {
             configured.environment(),
             configured.cursor(),
         );
+        launcher.retain_managed_environment(&[String::from("SWEETS_TEST_PRIOR")]);
         launcher.replace_environment(defaults.environment());
 
         let mut command = Command::new("/bin/true");
@@ -393,6 +404,11 @@ mod tests {
         assert!(
             managed.is_some_and(|(_, value)| value.is_none()),
             "a name previously owned by config must not fall back to the inherited value"
+        );
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| { name == "SWEETS_TEST_PRIOR" && value.is_none() })
         );
         assert!(command.get_envs().any(|(name, value)| {
             name == "XCURSOR_THEME" && value == Some(std::ffi::OsStr::new("Adwaita"))

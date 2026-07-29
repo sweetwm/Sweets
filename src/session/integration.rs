@@ -10,6 +10,7 @@ use tracing::{info, warn};
 
 use super::{
     capabilities::SessionCapabilities,
+    environment::ManagedEnvironment,
     process::{ProcessExit, ProcessLauncher, ProcessTag},
 };
 
@@ -28,6 +29,7 @@ pub(crate) struct SessionManager {
     systemd_run: Option<PathBuf>,
     slice: String,
     startup_commands: Vec<sweets_config::DirectCommand>,
+    managed_environment: ManagedEnvironment,
     helper_deadline: Option<Instant>,
     portal_refresh_ready: bool,
 }
@@ -51,12 +53,14 @@ impl SessionManager {
             .as_ref()
             .and(capabilities.systemd_run.as_ref())
             .cloned();
+        let managed_environment = ManagedEnvironment::load(real_session, config);
 
         info!(
             real_session,
             activation_sync = capabilities.dbus_update.is_some(),
             systemd_user = systemctl.is_some(),
             startup_scopes = systemd_run.is_some(),
+            stale_environment = managed_environment.stale().len(),
             "selected session integration capabilities"
         );
         Self {
@@ -66,9 +70,14 @@ impl SessionManager {
             systemd_run,
             slice: session_slice_name(display),
             startup_commands: config.startup_commands().to_vec(),
+            managed_environment,
             helper_deadline: None,
             portal_refresh_ready: false,
         }
+    }
+
+    pub(crate) fn tracked_environment(&self) -> &[String] {
+        self.managed_environment.tracked()
     }
 
     pub(crate) fn start(&mut self, processes: &mut ProcessLauncher) {
@@ -91,7 +100,7 @@ impl SessionManager {
                 return;
             }
         }
-        self.start_activation_sync(processes);
+        self.start_environment_cleanup(processes);
     }
 
     pub(crate) fn handle_exit(&mut self, exit: ProcessExit, processes: &mut ProcessLauncher) {
@@ -99,6 +108,11 @@ impl SessionManager {
             (StartupPhase::Resetting, ProcessTag::SessionReset) => {
                 self.helper_deadline = None;
                 log_helper_result("stale session slice cleanup", exit);
+                self.start_environment_cleanup(processes);
+            }
+            (StartupPhase::CleaningEnvironment, ProcessTag::EnvironmentCleanup) => {
+                self.helper_deadline = None;
+                log_helper_result("stale activation environment cleanup", exit);
                 self.start_activation_sync(processes);
             }
             (StartupPhase::Syncing, ProcessTag::ActivationSync) => {
@@ -133,6 +147,10 @@ impl SessionManager {
 
         let (tag, operation) = match self.phase {
             StartupPhase::Resetting => (ProcessTag::SessionReset, "stale session slice cleanup"),
+            StartupPhase::CleaningEnvironment => (
+                ProcessTag::EnvironmentCleanup,
+                "stale activation environment cleanup",
+            ),
             StartupPhase::Syncing => (ProcessTag::ActivationSync, "activation environment sync"),
             StartupPhase::StartingTarget => (ProcessTag::TargetStart, "session target start"),
             StartupPhase::RefreshingPortals => {
@@ -147,7 +165,8 @@ impl SessionManager {
         processes.terminate_tag(tag);
         self.helper_deadline = None;
         match self.phase {
-            StartupPhase::Resetting => self.start_activation_sync(processes),
+            StartupPhase::Resetting => self.start_environment_cleanup(processes),
+            StartupPhase::CleaningEnvironment => self.start_activation_sync(processes),
             StartupPhase::Syncing => {
                 self.portal_refresh_ready = false;
                 self.start_target(processes);
@@ -157,6 +176,24 @@ impl SessionManager {
             StartupPhase::Pending | StartupPhase::Running | StartupPhase::Stopped => {}
         }
         self.helper_deadline
+    }
+
+    fn start_environment_cleanup(&mut self, processes: &mut ProcessLauncher) {
+        if let Some(systemctl) = &self.systemctl
+            && !self.managed_environment.stale().is_empty()
+        {
+            let mut arguments = vec![
+                OsString::from("--user"),
+                OsString::from("unset-environment"),
+            ];
+            arguments.extend(self.managed_environment.stale().iter().map(OsString::from));
+            if processes.launch_helper(systemctl, &arguments, ProcessTag::EnvironmentCleanup) {
+                self.phase = StartupPhase::CleaningEnvironment;
+                self.arm_helper_timeout();
+                return;
+            }
+        }
+        self.start_activation_sync(processes);
     }
 
     pub(crate) fn stop(&mut self, processes: &mut ProcessLauncher) {
@@ -249,6 +286,7 @@ impl SessionManager {
 enum StartupPhase {
     Pending,
     Resetting,
+    CleaningEnvironment,
     Syncing,
     StartingTarget,
     RefreshingPortals,

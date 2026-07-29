@@ -1,10 +1,12 @@
 use std::{
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     path::Path,
     time::{Duration, Instant},
 };
 
 use super::{ProcessLauncher, ProcessTag, SessionManager, StartupPhase, session_slice_name};
+use crate::session::environment::ManagedEnvironment;
 
 #[test]
 fn slice_name_is_display_specific_and_unit_safe() {
@@ -54,6 +56,28 @@ fn timed_out_portal_refresh_does_not_block_startup() {
     processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
 }
 
+#[test]
+fn stale_environment_cleanup_precedes_activation_and_target_start() {
+    let mut processes = ProcessLauncher::new(
+        OsString::from("wayland-test"),
+        &[],
+        sweets_config::Config::default().cursor(),
+    );
+    let mut manager = manager_in_phase(StartupPhase::Pending);
+    manager.systemctl = Some(Path::new("/usr/bin/true").to_path_buf());
+    manager.helper_deadline = None;
+    manager.managed_environment = ManagedEnvironment::from_sets(
+        [String::from("GTK_IM_MODULE")].into_iter().collect(),
+        BTreeSet::new(),
+    );
+
+    manager.start(&mut processes);
+
+    assert_eq!(manager.phase, StartupPhase::CleaningEnvironment);
+    assert!(manager.helper_deadline.is_some());
+    processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
+}
+
 fn manager_in_phase(phase: StartupPhase) -> SessionManager {
     SessionManager {
         phase,
@@ -62,6 +86,7 @@ fn manager_in_phase(phase: StartupPhase) -> SessionManager {
         systemd_run: None,
         slice: String::from("sweets-session-wayland_test.slice"),
         startup_commands: Vec::new(),
+        managed_environment: ManagedEnvironment::load(false, &sweets_config::Config::default()),
         helper_deadline: Some(Instant::now()),
         portal_refresh_ready: false,
     }

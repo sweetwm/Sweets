@@ -170,17 +170,16 @@ impl Runtime {
         info!(backend = backend.name(), "selected compositor backend");
         let native_backend = matches!(mode, BackendMode::Native);
         let session = SessionManager::new(native_backend, &socket_name, config);
+        let mut processes =
+            ProcessLauncher::new(socket_name.clone(), config.environment(), config.cursor());
+        processes.retain_managed_environment(session.tracked_environment());
         Ok(Self {
             state: RuntimeState {
                 display,
                 compositor,
                 backend,
                 capture: CaptureEngine::default(),
-                processes: ProcessLauncher::new(
-                    socket_name.clone(),
-                    config.environment(),
-                    config.cursor(),
-                ),
+                processes,
                 _cursor_worker: cursor_worker,
                 session,
                 active_config: ActiveConfig::new(config.clone()),
