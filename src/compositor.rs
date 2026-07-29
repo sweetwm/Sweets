@@ -444,10 +444,6 @@ impl RuntimeState {
                 request.failed();
                 continue;
             }
-            if request.rebuilds_output {
-                self.compositor.fail_all_gamma_controls();
-                self.backend.restore_all_gamma();
-            }
             match self.backend.apply_runtime_monitor_rules(&request.rules) {
                 Ok(changed) => {
                     if changed {
@@ -496,6 +492,7 @@ impl RuntimeState {
     }
 
     fn sync_output_administration(&mut self) {
+        self.sync_retired_gamma_controls();
         match self.backend.output_head_snapshots() {
             Ok(snapshot) => {
                 self.compositor.sync_gamma_outputs(&snapshot);
@@ -505,6 +502,12 @@ impl RuntimeState {
                 warn!(%error, "failed to refresh output administration state");
             }
         }
+    }
+
+    fn sync_retired_gamma_controls(&mut self) {
+        let retired_gamma_controls = self.backend.take_retired_gamma_controls();
+        self.compositor
+            .retire_gamma_controls(&retired_gamma_controls);
     }
 
     fn update_idle_timer(

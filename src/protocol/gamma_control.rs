@@ -106,6 +106,17 @@ impl State {
         }
     }
 
+    pub(crate) fn retire_gamma_controls(&mut self, output_names: &[String]) {
+        self.gamma_control
+            .pending
+            .retain(|request| !output_names.contains(&request.output_name));
+        for output_name in output_names {
+            if let Some(control) = self.gamma_control.controls.remove(output_name) {
+                control.failed();
+            }
+        }
+    }
+
     pub(crate) fn take_gamma_requests(&mut self) -> Vec<GammaRequest> {
         std::mem::take(&mut self.gamma_control.pending)
     }

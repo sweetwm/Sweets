@@ -75,7 +75,6 @@ pub(super) enum ConfigurationHeadState {
 
 pub(crate) struct OutputManagementRequest {
     pub(crate) apply: bool,
-    pub(crate) rebuilds_output: bool,
     pub(crate) rules: Vec<sweets_config::MonitorRule>,
     serial: u32,
     response: Configuration,
@@ -492,7 +491,7 @@ fn finish_configuration(
         return;
     };
     let snapshot = state.output_management.snapshot.clone();
-    let Some((rules, rebuilds_output)) = rules_for_configuration(&snapshot, pending) else {
+    let Some(rules) = rules_for_configuration(&snapshot, pending) else {
         configuration.failed();
         return;
     };
@@ -505,7 +504,6 @@ fn finish_configuration(
         .pending
         .push(OutputManagementRequest {
             apply,
-            rebuilds_output,
             rules,
             serial,
             response: configuration.clone(),

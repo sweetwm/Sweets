@@ -267,18 +267,6 @@ impl Backend {
         }
     }
 
-    pub(crate) fn monitor_rules_rebuild_outputs(
-        &self,
-        rules: &[sweets_config::MonitorRule],
-    ) -> Result<bool, BackendOutputConfigError> {
-        match self {
-            Self::Nested(_) => Ok(false),
-            Self::Native(backend) => backend
-                .monitor_rules_rebuild_outputs(rules)
-                .map_err(BackendOutputConfigError::Native),
-        }
-    }
-
     pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
         match self {
             Self::Nested(backend) => {
@@ -320,6 +308,13 @@ impl Backend {
     pub(crate) fn restore_all_gamma(&mut self) {
         if let Self::Native(backend) = self {
             backend.restore_all_gamma();
+        }
+    }
+
+    pub(crate) fn take_retired_gamma_controls(&mut self) -> Vec<String> {
+        match self {
+            Self::Nested(_) => Vec::new(),
+            Self::Native(backend) => backend.take_retired_gamma_controls(),
         }
     }
 

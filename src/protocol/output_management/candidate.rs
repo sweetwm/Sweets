@@ -8,19 +8,10 @@ use crate::backend::OutputHeadSnapshot;
 pub(super) fn rules_for_configuration(
     snapshot: &[OutputHeadSnapshot],
     pending: HashMap<String, PendingHead>,
-) -> Option<(Vec<sweets_config::MonitorRule>, bool)> {
+) -> Option<Vec<sweets_config::MonitorRule>> {
     if pending.len() != snapshot.len() || pending.values().any(|head| head.invalid) {
         return None;
     }
-    let rebuilds_output = pending.iter().any(|(name, head)| {
-        snapshot
-            .iter()
-            .find(|snapshot| snapshot.name == *name)
-            .is_none_or(|snapshot| {
-                head.enabled != snapshot.enabled
-                    || (head.enabled && head.mode != snapshot.current_mode)
-            })
-    });
     let mut rules = pending
         .into_iter()
         .map(|(name, head)| {
@@ -39,7 +30,7 @@ pub(super) fn rules_for_configuration(
         })
         .collect::<Option<Vec<_>>>()?;
     rules.sort_by(|first, second| first.name().cmp(second.name()));
-    Some((rules, rebuilds_output))
+    Some(rules)
 }
 
 pub(super) fn protocol_scale(scale: f64) -> Option<sweets_config::MonitorScale> {

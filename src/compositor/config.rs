@@ -136,11 +136,6 @@ impl RuntimeState {
             self.backend
                 .validate_monitor_rules(candidate.monitor_rules())?;
         }
-        let output_rebuild = monitor_rules_changed
-            && self
-                .backend
-                .monitor_rules_rebuild_outputs(candidate.monitor_rules())?;
-
         self.compositor.apply_keyboard_config(
             candidate.keyboard(),
             keymap_changed,
@@ -149,11 +144,9 @@ impl RuntimeState {
         )?;
 
         let output_positions_changed = if monitor_rules_changed {
-            if output_rebuild {
-                self.compositor.fail_all_gamma_controls();
-                self.backend.restore_all_gamma();
-            }
-            match self.backend.apply_monitor_rules(candidate.monitor_rules()) {
+            let result = self.backend.apply_monitor_rules(candidate.monitor_rules());
+            self.sync_retired_gamma_controls();
+            match result {
                 Ok(changed) => changed,
                 Err(error) => {
                     if let Err(rollback) = self.compositor.apply_keyboard_config(

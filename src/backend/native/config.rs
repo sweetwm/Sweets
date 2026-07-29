@@ -110,23 +110,6 @@ impl NativeBackend {
         self.runtime_monitor_rules.is_some()
     }
 
-    pub(crate) fn monitor_rules_rebuild_outputs(
-        &self,
-        rules: &[sweets_config::MonitorRule],
-    ) -> Result<bool, NativeBackendError> {
-        let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
-        Ok(desired.iter().any(|target| {
-            let active = self
-                .devices
-                .values()
-                .flat_map(super::device::NativeDrmDevice::outputs)
-                .find(|output| output.name() == target.name);
-            target.enabled != active.is_some()
-                || (target.enabled
-                    && active.is_some_and(|output| output.advertised_mode() != target.mode))
-        }))
-    }
-
     pub(crate) fn output_head_snapshots(
         &self,
     ) -> Result<Vec<crate::backend::OutputHeadSnapshot>, NativeBackendError> {
@@ -163,10 +146,18 @@ impl NativeBackend {
         let mut changed = false;
         let mut ids = self.devices.keys().copied().collect::<Vec<_>>();
         ids.sort_unstable();
+        let devices = &mut self.devices;
+        let gamma_outputs = &mut self.gamma_outputs;
+        let retired_gamma_controls = &mut self.retired_gamma_controls;
         for id in ids {
-            if let Some(device) = self.devices.get_mut(&id) {
-                changed |=
-                    device.rebuild_outputs(desired, preserved_handles, &self.power_states)?;
+            if let Some(device) = devices.get_mut(&id) {
+                changed |= device.rebuild_outputs(
+                    desired,
+                    preserved_handles,
+                    &self.power_states,
+                    gamma_outputs,
+                    retired_gamma_controls,
+                )?;
             }
         }
         Ok(changed)

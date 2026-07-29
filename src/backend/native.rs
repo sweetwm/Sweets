@@ -53,6 +53,7 @@ pub(crate) struct NativeBackend {
     monitor_rules: Vec<sweets_config::MonitorRule>,
     runtime_monitor_rules: Option<Vec<sweets_config::MonitorRule>>,
     gamma_outputs: HashSet<String>,
+    retired_gamma_controls: HashSet<String>,
     input_config: sweets_config::InputConfig,
     power_states: HashMap<String, bool>,
     session_access: NativeSessionAccess,
@@ -106,6 +107,7 @@ impl NativeBackend {
             monitor_rules: monitor_rules.to_vec(),
             runtime_monitor_rules: None,
             gamma_outputs: HashSet::new(),
+            retired_gamma_controls: HashSet::new(),
             input_config: input_config.clone(),
             power_states: HashMap::new(),
             session_access,
@@ -148,6 +150,17 @@ impl NativeBackend {
     }
 
     pub(crate) fn discard_drm_device(&mut self, device_id: u64) {
+        let output_names = self
+            .devices
+            .get(&device_id)
+            .map(|device| {
+                device
+                    .outputs()
+                    .map(|output| output.name().to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        self.retire_gamma_outputs(&output_names);
         self.devices.remove(&device_id);
         if let Err(error) = self.reconfigure_connected_outputs(true) {
             warn!(%error, "failed to repair outputs after discarding a DRM device");
@@ -228,6 +241,17 @@ impl NativeBackend {
             }
             UdevEvent::Removed { device_id } => {
                 self.known_drm_nodes.remove(&device_id);
+                let output_names = self
+                    .devices
+                    .get(&device_id)
+                    .map(|device| {
+                        device
+                            .outputs()
+                            .map(|output| output.name().to_owned())
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                self.retire_gamma_outputs(&output_names);
                 if let Some(device) = self.devices.remove(&device_id) {
                     info!(
                         device_id,
@@ -374,6 +398,32 @@ impl NativeBackend {
             if let Some(Err(error)) = result {
                 warn!(output = output_name, %error, "failed to restore identity gamma table");
             }
+        }
+    }
+
+    pub(crate) fn take_retired_gamma_controls(&mut self) -> Vec<String> {
+        self.retired_gamma_controls.drain().collect()
+    }
+
+    fn retire_gamma_outputs(&mut self, output_names: &[String]) {
+        for output_name in output_names {
+            if self.gamma_outputs.remove(output_name) {
+                let result = self.devices.values().find_map(|device| {
+                    match device.set_gamma(output_name, None) {
+                        Ok(true) => Some(Ok(())),
+                        Ok(false) => None,
+                        Err(error) => Some(Err(error)),
+                    }
+                });
+                if let Some(Err(error)) = result {
+                    warn!(
+                        output = output_name,
+                        %error,
+                        "failed to restore identity gamma table before output removal"
+                    );
+                }
+            }
+            self.retired_gamma_controls.insert(output_name.clone());
         }
     }
 

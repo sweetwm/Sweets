@@ -198,8 +198,6 @@ impl RuntimeState {
         }
 
         log_udev_event(&event);
-        self.compositor.fail_all_gamma_controls();
-        self.backend.restore_all_gamma();
         let source = match self.backend.native_mut() {
             Some(backend) => backend.handle_udev_event(event),
             None => return,
