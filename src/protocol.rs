@@ -70,6 +70,7 @@ mod dnd;
 mod foreign_toplevel;
 mod idle;
 pub(crate) use idle::IdleTimerUpdate;
+mod input_method;
 mod layer;
 mod output;
 mod output_power;
@@ -128,6 +129,7 @@ pub(crate) struct State {
     popup_manager: PopupManager,
     popup_grab: Option<ActivePopupGrab>,
     dnd: dnd::DndState,
+    input_method: input_method::InputMethodState,
     pointer_extensions: pointer_extensions::PointerExtensionState,
     window_grab_ended: bool,
     window_grab_cancelled: bool,
@@ -236,6 +238,7 @@ impl State {
             popup_manager: PopupManager::default(),
             popup_grab: None,
             dnd: dnd::DndState::default(),
+            input_method: input_method::InputMethodState::new(display),
             pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
             window_grab_cancelled: false,
@@ -271,6 +274,7 @@ impl State {
 
     pub(crate) fn prune_disconnected_surfaces(&mut self) {
         self.prune_session_lock();
+        self.prune_input_method_popup();
         self.finish_dnd_pointer_repair(0);
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab();
@@ -311,6 +315,7 @@ impl State {
             if keyboard.has_grab(serial) {
                 keyboard.unset_grab(self);
             }
+            self.resume_input_method_after_popup_grab();
         }
         self.repair_keyboard_focus();
         self.repair_pointer();
@@ -415,8 +420,9 @@ impl CompositorHandler for State {
         let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
         let dnd_icon_changed = self.handle_dnd_icon_commit(surface);
-        self.popup_manager.commit(surface);
         let was_visible = self.surface_is_visible(surface);
+        self.popup_manager.commit(surface);
+        let input_method_mapping_changed = self.handle_input_method_popup_commit(surface);
         let layer_commit = self.layers.handle_commit(surface);
         if layer_commit.root_unmapped {
             self.dismiss_popups_for_root(surface);
@@ -426,10 +432,13 @@ impl CompositorHandler for State {
             self.reconfigure_layer_popups();
         }
         let transition = self.shell.handle_commit(surface);
-        let membership_changed =
-            layer_commit.membership_changed || !matches!(transition, SurfaceTransition::None);
+        let membership_changed = input_method_mapping_changed
+            || layer_commit.membership_changed
+            || !matches!(transition, SurfaceTransition::None);
         let repair_pointer = match transition {
-            SurfaceTransition::None => layer_commit.membership_changed,
+            SurfaceTransition::None => {
+                layer_commit.membership_changed || input_method_mapping_changed
+            }
             SurfaceTransition::Mapped(surface) => {
                 if !self.is_session_locked() {
                     let change = self.shell.focus_toplevel(&surface);
@@ -455,6 +464,7 @@ impl CompositorHandler for State {
         if lock_commit
             || cursor_changed
             || dnd_icon_changed
+            || input_method_mapping_changed
             || layer_commit.redraw
             || was_visible
             || self.surface_is_visible(surface)
@@ -465,6 +475,7 @@ impl CompositorHandler for State {
 
     fn destroyed(&mut self, surface: &WlSurface) {
         let was_visible = self.surface_is_visible(surface);
+        let input_method_popup_removed = self.remove_input_method_popup_surface(surface);
         self.pointer_surface_destroyed(surface);
         self.cancel_window_grab_for_surface(surface);
         self.forget_cursor_surface(surface);
@@ -486,7 +497,7 @@ impl CompositorHandler for State {
             self.sync_foreign_toplevel_protocol();
         }
         self.repair_pointer();
-        self.redraw_requested |= was_visible;
+        self.redraw_requested |= was_visible || input_method_popup_removed;
     }
 }
 

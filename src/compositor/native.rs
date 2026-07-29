@@ -126,6 +126,7 @@ impl RuntimeState {
             return;
         }
         self.compositor.resume_capture();
+        self.compositor.resume_native_input_method();
         self.compositor.resume_native_pointer_interactions();
         self.capture.invalidate();
         self.render_native_resume_outputs();

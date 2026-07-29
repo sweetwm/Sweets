@@ -133,6 +133,7 @@ impl State {
         }
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.cancel_active_grabs();
+        self.suspend_session_lock_input_method();
         self.suspend_capture_for_lock();
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
@@ -183,7 +184,7 @@ impl SessionLockHandler for State {
         }
         info!("unlocked session");
         self.resume_capture_after_unlock();
-        self.repair_keyboard_focus();
+        self.resume_session_lock_input_method();
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.redraw_requested = true;

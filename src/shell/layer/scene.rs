@@ -19,6 +19,26 @@ use crate::{
 };
 
 impl LayerScene {
+    pub(crate) fn input_method_parent_geometry(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<(Rectangle<i32, Logical>, String)> {
+        let record = self
+            .records
+            .iter()
+            .find(|record| record.mapped && record.surface.wl_surface() == surface)?;
+        let output = record.resolved_output.as_ref()?;
+        let map = layer_map_for_output(output);
+        let geometry = map.layer_geometry(&record.surface)?;
+        Some((
+            Rectangle::new(
+                layer_root_location(output, &record.surface, geometry),
+                geometry.size,
+            ),
+            output.name(),
+        ))
+    }
+
     pub(crate) fn scene_surfaces(&self, layers: &[Layer]) -> Vec<SceneSurface> {
         let mut surfaces = Vec::new();
         for layer in layers {

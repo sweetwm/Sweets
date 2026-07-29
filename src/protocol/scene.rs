@@ -37,7 +37,10 @@ impl State {
                 .any(|output| output == element.output_name())
         };
         let shell = self.shell.scene_elements();
-        let mut elements = layer_elements(self.layers.scene_surfaces(&[Layer::Overlay]));
+        let mut elements = self.input_method_scene_elements();
+        elements.extend(layer_elements(
+            self.layers.scene_surfaces(&[Layer::Overlay]),
+        ));
         elements.extend(
             shell
                 .iter()
@@ -73,7 +76,11 @@ impl State {
         let on_fullscreen_output =
             |surface: &SceneSurface| fullscreen_outputs.contains(&surface.output_name.as_str());
         let shell = self.shell.scene_surfaces();
-        let mut surfaces = self.layers.scene_surfaces(&[Layer::Overlay]);
+        let mut surfaces = self
+            .input_method_scene_surface()
+            .into_iter()
+            .collect::<Vec<_>>();
+        surfaces.extend(self.layers.scene_surfaces(&[Layer::Overlay]));
         surfaces.extend(
             shell
                 .iter()
@@ -114,32 +121,36 @@ impl State {
         if self.is_session_locked() {
             return self.session_lock_surface_under(point);
         }
-        self.layers
-            .surface_under(point, &[Layer::Overlay])
-            .or_else(|| {
-                if self.shell.fullscreen_at(point) {
-                    self.shell.surface_under(point)
-                } else {
-                    self.layers
-                        .surface_under(point, &[Layer::Top])
-                        .or_else(|| self.shell.surface_under(point))
-                        .or_else(|| {
-                            self.layers
-                                .surface_under(point, &[Layer::Bottom, Layer::Background])
-                        })
-                }
-            })
+        self.input_method_surface_under(point).or_else(|| {
+            self.layers
+                .surface_under(point, &[Layer::Overlay])
+                .or_else(|| {
+                    if self.shell.fullscreen_at(point) {
+                        self.shell.surface_under(point)
+                    } else {
+                        self.layers
+                            .surface_under(point, &[Layer::Top])
+                            .or_else(|| self.shell.surface_under(point))
+                            .or_else(|| {
+                                self.layers
+                                    .surface_under(point, &[Layer::Bottom, Layer::Background])
+                            })
+                    }
+                })
+        })
     }
 
     pub(super) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
-        self.scene_surfaces()
-            .iter()
-            .any(|visible| super::surface_state::surface_tree_contains(&visible.surface, surface))
+        self.input_method_surface_is_visible(surface)
+            || self.scene_surfaces().iter().any(|visible| {
+                super::surface_state::surface_tree_contains(&visible.surface, surface)
+            })
     }
 
     pub(super) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
         let mut assignments = self.shell.surface_output_assignments();
         assignments.extend(self.layers.surface_output_assignments());
+        assignments.extend(self.input_method_surface_assignment());
         assignments.extend(self.session_lock_surface_assignments());
         assignments
     }
@@ -157,6 +168,7 @@ impl State {
                 keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
                 self.redraw_requested = true;
             }
+            self.clear_text_input_focus();
             return;
         }
         let selected_output = self.shell.selected_output_name();

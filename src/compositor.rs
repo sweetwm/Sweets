@@ -58,6 +58,7 @@ impl Runtime {
             Ok(())
         })();
 
+        self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
         self.state.session.stop(&mut self.state.processes);
         let _ = self.state.processes.reap_finished();
@@ -303,6 +304,7 @@ impl RuntimeState {
         self.compositor.suspend_capture();
         self.capture.invalidate();
         self.compositor.suspend_native_pointer_interactions();
+        self.compositor.suspend_native_input_method();
         self.compositor.cancel_active_grabs();
     }
 
@@ -313,6 +315,7 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.compositor.enforce_input_method_suspension();
         self.compositor.refresh_idle_inhibition();
         self.process_output_power_requests();
         self.compositor.refresh_cursor_theme();

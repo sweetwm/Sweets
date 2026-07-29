@@ -1,4 +1,7 @@
-use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
+use smithay::{
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::{Logical, Rectangle},
+};
 use tracing::info;
 
 use crate::{
@@ -347,6 +350,23 @@ impl ShellState {
             || self.popup_root_view(surface).is_some_and(|view_id| {
                 self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
             })
+    }
+
+    pub(crate) fn input_method_parent_geometry(
+        &self,
+        surface: &WlSurface,
+    ) -> Option<(Rectangle<i32, Logical>, String)> {
+        let view = self.views.iter().find(|view| {
+            view.surface() == surface
+                && self.desktop.is_mapped(view.id())
+                && self.desktop.is_visible(view.id())
+        })?;
+        let content = self.desktop.content_target(view.id())?;
+        let output_name = self.desktop.output_name_for_view(view.id())?.to_owned();
+        Some((
+            Rectangle::new(view.surface_location(content), content.size.into()),
+            output_name,
+        ))
     }
 
     pub(crate) fn selected_output_name(&self) -> Option<&str> {

@@ -169,6 +169,7 @@ impl XdgShellHandler for State {
                 let pointer = self.pointer.clone();
                 pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
                 if keyboard_grab == Some(true) {
+                    self.suspend_input_method_for_popup_grab();
                     let keyboard = self.keyboard.clone();
                     keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
                 }
