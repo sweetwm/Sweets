@@ -96,7 +96,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
     })?;
-    Ok(MonitorRule::new(
+    MonitorRule::new(
         name,
         position,
         mode,
@@ -104,7 +104,8 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         scale_units,
         transform,
         enabled,
-    ))
+    )
+    .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
 }
 
 fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<(u8, String)> {

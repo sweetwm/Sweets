@@ -1,6 +1,7 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use smithay::reexports::drm::control::{ModeTypeFlags, crtc};
+use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, crtc};
+use tracing::warn;
 
 use super::NativeDrmDevice;
 use crate::backend::{
@@ -9,7 +10,9 @@ use crate::backend::{
         connector::discover_connectors,
         output::{InitialOutputState, NativeOutput},
     },
-    output_config::{AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError},
+    output_config::{
+        AdvertisedMode, ConnectedOutput, DesiredOutputState, OutputConfigError, OutputHeadSnapshot,
+    },
 };
 
 impl NativeDrmDevice {
@@ -39,11 +42,83 @@ impl NativeDrmDevice {
         })
     }
 
+    pub(in crate::backend::native) fn output_head_snapshots(
+        &self,
+        desired: &[DesiredOutputState],
+        rules: &[sweets_config::MonitorRule],
+        power_states: &HashMap<String, bool>,
+    ) -> Result<Vec<OutputHeadSnapshot>, NativeBackendError> {
+        let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
+        candidates
+            .into_iter()
+            .filter_map(|candidate| {
+                let target = desired
+                    .iter()
+                    .find(|target| target.name == candidate.name)?;
+                let active = self
+                    .outputs
+                    .iter()
+                    .find(|output| output.name() == candidate.name);
+                let position = active.map_or_else(
+                    || {
+                        rules
+                            .iter()
+                            .find(|rule| rule.name() == candidate.name)
+                            .and_then(sweets_config::MonitorRule::position)
+                            .unwrap_or_default()
+                    },
+                    |output| {
+                        let location = output.output().current_location();
+                        (location.x, location.y)
+                    },
+                );
+                let gamma_size = active
+                    .and_then(|output| self.drm.get_crtc(output.crtc()).ok())
+                    .and_then(|info| (info.gamma_length() != 0).then_some(info.gamma_length()));
+                let physical_size = candidate.physical_size_mm.unwrap_or_default();
+                Some(Ok(OutputHeadSnapshot {
+                    name: candidate.name.clone(),
+                    description: format!("Unknown - {} - {}", candidate.name, candidate.name),
+                    make: "Unknown".to_owned(),
+                    model: candidate.name.clone(),
+                    serial_number: "Unknown".to_owned(),
+                    physical_size_mm: (
+                        physical_size.0.min(i32::MAX as u32) as i32,
+                        physical_size.1.min(i32::MAX as u32) as i32,
+                    ),
+                    modes: candidate
+                        .modes
+                        .iter()
+                        .copied()
+                        .map(|mode| {
+                            let mode_type = mode.mode_type();
+                            let mode = smithay::output::Mode::from(mode);
+                            AdvertisedMode {
+                                size: (mode.size.w, mode.size.h),
+                                refresh_millihertz: mode.refresh,
+                                preferred: mode_type.contains(ModeTypeFlags::PREFERRED),
+                            }
+                        })
+                        .collect(),
+                    enabled: active.is_some(),
+                    powered: power_states.get(&candidate.name).copied().unwrap_or(true),
+                    current_mode: active.map_or(target.mode, NativeOutput::advertised_mode),
+                    position,
+                    scale: active.map_or(target.scale, NativeOutput::configured_scale),
+                    transform: active.map_or(target.transform, NativeOutput::configured_transform),
+                    gamma_size,
+                }))
+            })
+            .collect()
+    }
+
     pub(in crate::backend::native) fn rebuild_outputs(
         &mut self,
         desired: &[DesiredOutputState],
         preserved_handles: Option<&HashMap<String, smithay::output::Output>>,
         power_states: &HashMap<String, bool>,
+        gamma_outputs: &mut HashSet<String>,
+        retired_gamma_controls: &mut HashSet<String>,
     ) -> Result<bool, NativeBackendError> {
         let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
         let assignments = allocate_crtcs(&candidates, desired, &self.outputs)?;
@@ -51,8 +126,28 @@ impl NativeDrmDevice {
             return Ok(false);
         }
 
-        let mut reusable =
-            take_reusable_outputs(&candidates, desired, &assignments, &mut self.outputs);
+        let reusable_names =
+            reusable_output_names(&candidates, desired, &assignments, &self.outputs);
+        let current_names = self
+            .outputs
+            .iter()
+            .map(|output| output.name().to_owned())
+            .collect::<Vec<_>>();
+        let retired = retired_output_names(&current_names, &reusable_names);
+        for output_name in &retired {
+            if gamma_outputs.remove(output_name)
+                && let Err(error) = self.set_gamma(output_name, None)
+            {
+                warn!(
+                    output = output_name,
+                    %error,
+                    "failed to restore identity gamma table before output rebuild"
+                );
+            }
+            retired_gamma_controls.insert(output_name.clone());
+        }
+
+        let mut reusable = take_reusable_outputs(&reusable_names, &mut self.outputs);
         let mut outputs = Vec::new();
         for candidate in candidates {
             let Some(target) = desired
@@ -62,6 +157,8 @@ impl NativeDrmDevice {
                 continue;
             };
             let Some(mode) = drm_mode_for(&candidate, target.mode) else {
+                outputs.extend(reusable.into_values());
+                self.outputs = outputs;
                 return Err(NativeBackendError::OutputConfig(
                     OutputConfigError::UnsupportedMode {
                         output: candidate.name,
@@ -73,6 +170,8 @@ impl NativeDrmDevice {
                 ));
             };
             let Some(crtc) = assigned_crtc(&assignments, &candidate.name) else {
+                outputs.extend(reusable.into_values());
+                self.outputs = outputs;
                 return Err(NativeBackendError::NoCrtc {
                     output: candidate.name,
                 });
@@ -99,6 +198,7 @@ impl NativeDrmDevice {
             ) {
                 Ok(output) => outputs.push(output),
                 Err(error) => {
+                    outputs.extend(reusable.into_values());
                     self.outputs = outputs;
                     return Err(NativeBackendError::ConfigureOutput {
                         output: target.name.clone(),
@@ -122,33 +222,53 @@ impl NativeDrmDevice {
 }
 
 fn take_reusable_outputs(
+    reusable_names: &HashSet<String>,
+    current: &mut Vec<NativeOutput>,
+) -> HashMap<String, NativeOutput> {
+    current
+        .drain(..)
+        .filter_map(|output| {
+            let name = output.name().to_owned();
+            reusable_names.contains(&name).then_some((name, output))
+        })
+        .collect()
+}
+
+fn reusable_output_names(
     candidates: &[crate::backend::native::output::ConnectorCandidate],
     desired: &[DesiredOutputState],
     assignments: &[(String, crtc::Handle)],
-    current: &mut Vec<NativeOutput>,
-) -> HashMap<String, NativeOutput> {
-    let mut reusable = HashMap::new();
-    for output in current.drain(..) {
-        let name = output.name().to_owned();
-        let can_reuse = candidates
-            .iter()
-            .find(|candidate| candidate.name == name)
-            .and_then(|candidate| {
-                let target = desired
-                    .iter()
-                    .find(|target| target.name == name && target.enabled)?;
-                let mode = drm_mode_for(candidate, target.mode)?;
-                let crtc_matches = assignments
-                    .iter()
-                    .any(|(assigned, crtc)| assigned == &name && *crtc == output.crtc());
-                Some(crtc_matches && output.matches_scanout(candidate, mode))
-            })
-            .unwrap_or(false);
-        if can_reuse {
-            reusable.insert(name, output);
-        }
-    }
-    reusable
+    current: &[NativeOutput],
+) -> HashSet<String> {
+    current
+        .iter()
+        .filter_map(|output| {
+            let name = output.name();
+            let can_reuse = candidates
+                .iter()
+                .find(|candidate| candidate.name == name)
+                .and_then(|candidate| {
+                    let target = desired
+                        .iter()
+                        .find(|target| target.name == name && target.enabled)?;
+                    let mode = drm_mode_for(candidate, target.mode)?;
+                    let crtc_matches = assignments
+                        .iter()
+                        .any(|(assigned, crtc)| assigned == name && *crtc == output.crtc());
+                    Some(crtc_matches && output.matches_scanout(candidate, mode))
+                })
+                .unwrap_or(false);
+            can_reuse.then(|| name.to_owned())
+        })
+        .collect()
+}
+
+fn retired_output_names(current_names: &[String], reusable_names: &HashSet<String>) -> Vec<String> {
+    current_names
+        .iter()
+        .filter(|name| !reusable_names.contains(name.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn drm_mode_for(
@@ -260,4 +380,22 @@ fn assigned_crtc(
     assignments
         .iter()
         .find_map(|(name, crtc)| (name == output_name).then_some(*crtc))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::retired_output_names;
+
+    #[test]
+    fn output_rebuild_retires_only_non_reusable_connectors() {
+        let current = ["DP-1", "DP-2", "DP-4"].map(str::to_owned);
+        let reusable = ["DP-1", "DP-2"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<HashSet<_>>();
+
+        assert_eq!(retired_output_names(&current, &reusable), ["DP-4"]);
+    }
 }

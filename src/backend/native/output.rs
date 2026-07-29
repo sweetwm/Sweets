@@ -77,6 +77,7 @@ pub(super) struct NativeOutput {
     name: String,
     connector: connector::Handle,
     mode: Mode,
+    mode_preferred: bool,
     crtc: crtc::Handle,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
@@ -163,6 +164,7 @@ impl NativeOutput {
             name: candidate.name,
             connector: candidate.handle,
             mode,
+            mode_preferred: desired.mode.preferred,
             crtc,
             scale,
             transform,
@@ -214,6 +216,23 @@ impl NativeOutput {
 
     pub(super) fn logical_size(&self) -> Size<i32, Logical> {
         self.logical_size
+    }
+
+    pub(super) fn configured_scale(&self) -> sweets_config::MonitorScale {
+        self.scale
+    }
+
+    pub(super) fn configured_transform(&self) -> sweets_config::MonitorTransform {
+        self.transform
+    }
+
+    pub(super) fn advertised_mode(&self) -> crate::backend::AdvertisedMode {
+        let mode = OutputMode::from(self.mode);
+        crate::backend::AdvertisedMode {
+            size: (mode.size.w, mode.size.h),
+            refresh_millihertz: mode.refresh,
+            preferred: self.mode_preferred,
+        }
     }
 
     pub(super) fn is_powered(&self) -> bool {

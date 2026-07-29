@@ -1,6 +1,9 @@
 mod config;
 
-use std::path::{Path, PathBuf};
+use std::{
+    iter::zip,
+    path::{Path, PathBuf},
+};
 
 use calloop::RegistrationToken;
 use smithay::{
@@ -9,7 +12,10 @@ use smithay::{
         drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier},
         session::{Session, libseat},
     },
-    reexports::{drm::control::crtc, rustix::fs::OFlags},
+    reexports::{
+        drm::control::{Device as ControlDevice, crtc},
+        rustix::fs::OFlags,
+    },
     utils::DeviceFd,
 };
 use tracing::info;
@@ -195,6 +201,50 @@ impl NativeDrmDevice {
         self.outputs.clear();
     }
 
+    pub(super) fn set_gamma(
+        &self,
+        output_name: &str,
+        ramp: Option<&[u16]>,
+    ) -> Result<bool, crate::backend::BackendGammaError> {
+        let Some(output) = self
+            .outputs
+            .iter()
+            .find(|output| output.name() == output_name)
+        else {
+            return Ok(false);
+        };
+        let info = self
+            .drm
+            .get_crtc(output.crtc())
+            .map_err(crate::backend::BackendGammaError::Native)?;
+        let size = usize::try_from(info.gamma_length())
+            .map_err(|_| crate::backend::BackendGammaError::Unsupported(output_name.to_owned()))?;
+        if size == 0 {
+            return Err(crate::backend::BackendGammaError::Unsupported(
+                output_name.to_owned(),
+            ));
+        }
+        let identity;
+        let ramp = match ramp {
+            Some(ramp) if ramp.len() == size * 3 => ramp,
+            Some(_) => {
+                return Err(crate::backend::BackendGammaError::InvalidRamp(
+                    output_name.to_owned(),
+                ));
+            }
+            None => {
+                identity = identity_gamma(size);
+                &identity
+            }
+        };
+        let (red, remaining) = ramp.split_at(size);
+        let (green, blue) = remaining.split_at(size);
+        self.drm
+            .set_gamma(output.crtc(), red, green, blue)
+            .map_err(crate::backend::BackendGammaError::Native)?;
+        Ok(true)
+    }
+
     pub(super) fn pause(&mut self) {
         for output in &mut self.outputs {
             output.pause();
@@ -219,4 +269,22 @@ impl NativeDrmDevice {
         }
         Ok(())
     }
+}
+
+fn identity_gamma(size: usize) -> Vec<u16> {
+    let mut ramp = vec![0; size.saturating_mul(3)];
+    if size <= 1 {
+        ramp.fill(u16::MAX);
+        return ramp;
+    }
+    let (red, remaining) = ramp.split_at_mut(size);
+    let (green, blue) = remaining.split_at_mut(size);
+    let denominator = (size - 1) as u64;
+    for (index, ((red, green), blue)) in zip(zip(red, green), blue).enumerate() {
+        let value = (u64::from(u16::MAX) * index as u64 / denominator) as u16;
+        *red = value;
+        *green = value;
+        *blue = value;
+    }
+    ramp
 }

@@ -46,6 +46,51 @@ Config validation checks syntax and numeric limits. Sweets checks hardware
 support and overlap when the monitors are active. An unchanged reload does not
 reset the output.
 
+## Standard output tools
+
+Sweets supports `wlr-output-management-unstable-v1`. Standard tools such as
+`wlr-randr` can inspect and temporarily change position, advertised mode,
+scale, transform, and enabled state:
+
+```sh
+wlr-randr --json
+wlr-randr --dryrun --output DP-1 --scale 1.25
+wlr-randr --output DP-1 --scale 1.25
+```
+
+`--dryrun` validates the complete requested topology without changing it.
+Apply is also atomic: unsupported modes, custom modes, invalid scale or
+transform, overlap, overflow, stale state, and disabling every connected
+monitor fail without partially moving the desktop.
+
+Changes made by an output tool are session-only. They do not edit
+`sweets.lua`. The next valid config reload clears the complete runtime output
+override and reapplies the Lua monitor rules. An invalid reload keeps both the
+last valid Lua config and the current runtime output state. Lua rules for a
+monitor that was disconnected when the tool applied remain underneath the
+runtime layer and still apply if that monitor reconnects.
+
+## Night light
+
+On native DRM outputs with a hardware gamma table, Sweets supports
+`wlr-gamma-control-unstable-v1`. An external scheduler owns color-temperature
+policy. For example:
+
+```sh
+gammastep -m wayland -l 56.95:24.10 -t 3500:3500 -r
+```
+
+Stop the client with `Ctrl+C` to restore the identity color ramp. A disconnect
+or crash also restores it. Unsupported outputs reject only their gamma
+control; output management, locking, capture, and normal rendering continue.
+When a monitor is disconnected or rebuilt, Sweets retires only that monitor's
+gamma control. Night-light ramps on unaffected monitors stay active.
+
+Gamma affects physical scanout, including direct scanout and the lock screen.
+Screenshots and screen sharing capture Sweets' rendered content before the
+hardware gamma table. Sweets does not advertise color-management or HDR
+support through this protocol.
+
 ## Pin a workspace
 
 Pin a workspace to a connector:

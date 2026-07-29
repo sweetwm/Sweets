@@ -108,7 +108,8 @@ impl RuntimeState {
         candidate: &sweets_config::Config,
     ) -> Result<ConfigApplyReport, ConfigApplyError> {
         let previous = self.active_config.current().clone();
-        if candidate == &previous {
+        let runtime_output_override = self.backend.has_runtime_monitor_override();
+        if candidate == &previous && !runtime_output_override {
             return Ok(ConfigApplyReport::default());
         }
 
@@ -126,7 +127,8 @@ impl RuntimeState {
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let cursor_changed = candidate.cursor() != previous.cursor();
-        let monitor_rules_changed = candidate.monitor_rules() != previous.monitor_rules();
+        let monitor_rules_changed =
+            candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
@@ -134,7 +136,6 @@ impl RuntimeState {
             self.backend
                 .validate_monitor_rules(candidate.monitor_rules())?;
         }
-
         self.compositor.apply_keyboard_config(
             candidate.keyboard(),
             keymap_changed,
@@ -143,7 +144,9 @@ impl RuntimeState {
         )?;
 
         let output_positions_changed = if monitor_rules_changed {
-            match self.backend.apply_monitor_rules(candidate.monitor_rules()) {
+            let result = self.backend.apply_monitor_rules(candidate.monitor_rules());
+            self.sync_retired_gamma_controls();
+            match result {
                 Ok(changed) => changed,
                 Err(error) => {
                     if let Err(rollback) = self.compositor.apply_keyboard_config(
@@ -202,6 +205,7 @@ impl RuntimeState {
                 .sync_output_power_modes(&self.backend.output_power_states());
             self.compositor
                 .update_capture_dma_configs(self.backend.capture_dma_configs());
+            self.sync_output_administration();
             self.capture.invalidate();
             true
         } else if workspace_rules_changed {

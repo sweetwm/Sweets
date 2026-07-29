@@ -114,18 +114,20 @@ impl RuntimeState {
         match event {
             WinitEvent::Resized { size, .. } if size.w > 0 && size.h > 0 => {
                 backend.resize(size);
-                self.compositor.resize_output(backend.logical_size());
+                let logical_size = backend.logical_size();
+                self.compositor.resize_output(logical_size);
                 self.compositor.update_capture_dma_configs(
                     backend
                         .capture_dma_config()
                         .map(|config| vec![(backend.output().name(), config)])
                         .unwrap_or_default(),
                 );
-                self.capture.invalidate();
                 backend.request_redraw();
+                self.sync_output_administration();
+                self.capture.invalidate();
                 debug!(
                     physical_size = ?size,
-                    logical_size = ?backend.logical_size(),
+                    ?logical_size,
                     "resized nested output"
                 );
             }
@@ -333,6 +335,8 @@ impl RuntimeState {
         self.compositor.enforce_input_method_suspension();
         self.compositor.refresh_idle_inhibition();
         self.process_output_power_requests();
+        self.process_output_management_requests();
+        self.process_gamma_requests();
         self.compositor.refresh_cursor_theme();
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
@@ -381,7 +385,11 @@ impl RuntimeState {
     }
 
     fn process_output_power_requests(&mut self) {
-        for request in self.compositor.take_output_power_requests() {
+        let requests = self.compositor.take_output_power_requests();
+        if requests.is_empty() {
+            return;
+        }
+        for request in requests {
             match self
                 .backend
                 .set_output_power(&request.output_name, request.powered)
@@ -408,6 +416,98 @@ impl RuntimeState {
                 }
             }
         }
+        self.sync_output_administration();
+    }
+
+    fn process_output_management_requests(&mut self) {
+        for request in self.compositor.take_output_management_requests() {
+            if !self
+                .compositor
+                .output_management_request_is_current(&request)
+            {
+                request.cancelled();
+                continue;
+            }
+            if !request.apply {
+                match self.backend.validate_monitor_rules(&request.rules) {
+                    Ok(()) => request.succeeded(),
+                    Err(error) => {
+                        warn!(%error, "rejected output-management test");
+                        request.failed();
+                    }
+                }
+                continue;
+            }
+
+            if let Err(error) = self.backend.validate_monitor_rules(&request.rules) {
+                warn!(%error, "rejected output-management apply before mutation");
+                request.failed();
+                continue;
+            }
+            match self.backend.apply_runtime_monitor_rules(&request.rules) {
+                Ok(changed) => {
+                    if changed {
+                        let workspace_rules =
+                            self.active_config.current().workspace_rules().to_vec();
+                        self.compositor.sync_outputs_with_workspace_rules(
+                            &self.display.handle(),
+                            self.backend.outputs(),
+                            &workspace_rules,
+                        );
+                        self.compositor
+                            .sync_output_power_modes(&self.backend.output_power_states());
+                        self.compositor
+                            .update_capture_dma_configs(self.backend.capture_dma_configs());
+                        self.capture.invalidate();
+                    }
+                    self.sync_output_administration();
+                    request.succeeded();
+                    info!(changed, "applied runtime output-management override");
+                }
+                Err(error) => {
+                    warn!(%error, "rejected output-management apply");
+                    self.sync_output_administration();
+                    request.failed();
+                }
+            }
+        }
+    }
+
+    fn process_gamma_requests(&mut self) {
+        for request in self.compositor.take_gamma_requests() {
+            let output_name = request.output_name.clone();
+            let is_set = request.is_set();
+            match self.backend.set_gamma(&output_name, request.ramp.clone()) {
+                Ok(()) => {}
+                Err(error) => {
+                    warn!(output = output_name, %error, "failed to apply hardware gamma table");
+                    if is_set {
+                        let _ = self.backend.set_gamma(&output_name, None);
+                        self.compositor.forget_gamma_control(&output_name);
+                        request.failed();
+                    }
+                }
+            }
+        }
+    }
+
+    fn sync_output_administration(&mut self) {
+        self.sync_retired_gamma_controls();
+        match self.backend.output_head_snapshots() {
+            Ok(snapshot) => {
+                self.compositor.sync_gamma_outputs(&snapshot);
+                self.compositor.sync_output_management(snapshot);
+            }
+            Err(error) => {
+                warn!(%error, "failed to refresh output administration state");
+            }
+        }
+    }
+
+    fn sync_retired_gamma_controls(&mut self) {
+        let retired_gamma_controls = self.backend.take_retired_gamma_controls();
+        self.compositor
+            .retire_gamma_controls(&retired_gamma_controls);
     }
 
     fn update_idle_timer(

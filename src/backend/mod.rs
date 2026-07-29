@@ -3,7 +3,7 @@ mod native;
 mod nested;
 mod output_config;
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, io};
 
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
@@ -27,7 +27,7 @@ pub(crate) use native::{
     NativeBackend, NativeBackendError, NativeDrmSource, NativeRenderStatus, NativeSources,
 };
 pub(crate) use nested::NestedBackend;
-pub(crate) use output_config::OutputConfigError;
+pub(crate) use output_config::{AdvertisedMode, OutputConfigError, OutputHeadSnapshot};
 
 #[derive(Debug)]
 pub(crate) enum BackendOutputConfigError {
@@ -60,6 +60,43 @@ impl Error for BackendOutputConfigError {
 pub(crate) enum BackendOutputPowerError {
     Native(NativeBackendError),
     UnknownOutput(String),
+}
+
+#[derive(Debug)]
+pub(crate) enum BackendGammaError {
+    Native(io::Error),
+    UnknownOutput(String),
+    Unsupported(String),
+    InvalidRamp(String),
+    Inactive,
+}
+
+impl fmt::Display for BackendGammaError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Native(error) => write!(formatter, "DRM gamma operation failed: {error}"),
+            Self::UnknownOutput(output) => write!(formatter, "unknown output `{output}`"),
+            Self::Unsupported(output) => {
+                write!(formatter, "output `{output}` has no hardware gamma table")
+            }
+            Self::InvalidRamp(output) => {
+                write!(
+                    formatter,
+                    "gamma table has the wrong size for output `{output}`"
+                )
+            }
+            Self::Inactive => write!(formatter, "native DRM session is inactive"),
+        }
+    }
+}
+
+impl Error for BackendGammaError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Native(error) => Some(error),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for BackendOutputPowerError {
@@ -185,40 +222,36 @@ impl Backend {
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
             Self::Nested(backend) => {
-                let mode = backend
-                    .output()
-                    .current_mode()
-                    .unwrap_or(smithay::output::Mode {
-                        size: backend.physical_size(),
-                        refresh: 60_000,
-                    });
-                let connected = [output_config::ConnectedOutput {
-                    name: backend.output().name(),
-                    modes: vec![output_config::AdvertisedMode {
-                        size: (mode.size.w, mode.size.h),
-                        refresh_millihertz: mode.refresh,
-                        preferred: true,
-                    }],
-                }];
-                let desired = output_config::resolve_desired_outputs(&connected, rules)
-                    .map_err(BackendOutputConfigError::Policy)?;
-                let inputs = desired
-                    .iter()
-                    .filter(|output| output.enabled)
-                    .map(|output| {
-                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
-                    })
-                    .collect();
-                let placements = resolve_output_placements(inputs, rules)
-                    .map_err(BackendOutputConfigError::Placement)?;
-                let state_changed = desired
-                    .first()
-                    .is_some_and(|desired| backend.apply_output_state(desired));
-                Ok(backend.apply_output_placements(&placements) || state_changed)
+                let changed = apply_nested_monitor_rules(backend, rules)?;
+                backend.set_runtime_monitor_override(false);
+                Ok(changed)
             }
             Self::Native(backend) => backend
                 .apply_monitor_rules(rules)
                 .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn apply_runtime_monitor_rules(
+        &mut self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<bool, BackendOutputConfigError> {
+        match self {
+            Self::Nested(backend) => {
+                let changed = apply_nested_monitor_rules(backend, rules)?;
+                backend.set_runtime_monitor_override(true);
+                Ok(changed)
+            }
+            Self::Native(backend) => backend
+                .apply_runtime_monitor_rules(rules)
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn has_runtime_monitor_override(&self) -> bool {
+        match self {
+            Self::Nested(backend) => backend.has_runtime_monitor_override(),
+            Self::Native(backend) => backend.has_runtime_monitor_rules(),
         }
     }
 
@@ -227,35 +260,7 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<(), BackendOutputConfigError> {
         match self {
-            Self::Nested(backend) => {
-                let mode = backend
-                    .output()
-                    .current_mode()
-                    .unwrap_or(smithay::output::Mode {
-                        size: backend.physical_size(),
-                        refresh: 60_000,
-                    });
-                let connected = [output_config::ConnectedOutput {
-                    name: backend.output().name(),
-                    modes: vec![output_config::AdvertisedMode {
-                        size: (mode.size.w, mode.size.h),
-                        refresh_millihertz: mode.refresh,
-                        preferred: true,
-                    }],
-                }];
-                let desired = output_config::resolve_desired_outputs(&connected, rules)
-                    .map_err(BackendOutputConfigError::Policy)?;
-                let inputs = desired
-                    .iter()
-                    .filter(|output| output.enabled)
-                    .map(|output| {
-                        OutputPlacementInput::new(output.name.clone(), output.logical_size())
-                    })
-                    .collect();
-                resolve_output_placements(inputs, rules)
-                    .map(|_| ())
-                    .map_err(BackendOutputConfigError::Placement)
-            }
+            Self::Nested(backend) => nested_monitor_candidate(backend, rules).map(|_| ()),
             Self::Native(backend) => backend
                 .validate_monitor_rules(rules)
                 .map_err(BackendOutputConfigError::Native),
@@ -275,6 +280,41 @@ impl Backend {
         match self {
             Self::Nested(backend) => vec![(backend.output().name(), backend.is_powered())],
             Self::Native(backend) => backend.output_power_states(),
+        }
+    }
+
+    pub(crate) fn output_head_snapshots(
+        &self,
+    ) -> Result<Vec<OutputHeadSnapshot>, BackendOutputConfigError> {
+        match self {
+            Self::Nested(backend) => Ok(vec![backend.output_head_snapshot()]),
+            Self::Native(backend) => backend
+                .output_head_snapshots()
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn set_gamma(
+        &mut self,
+        output_name: &str,
+        ramp: Option<Vec<u16>>,
+    ) -> Result<(), BackendGammaError> {
+        match self {
+            Self::Nested(_) => Err(BackendGammaError::Unsupported(output_name.to_owned())),
+            Self::Native(backend) => backend.set_gamma(output_name, ramp),
+        }
+    }
+
+    pub(crate) fn restore_all_gamma(&mut self) {
+        if let Self::Native(backend) = self {
+            backend.restore_all_gamma();
+        }
+    }
+
+    pub(crate) fn take_retired_gamma_controls(&mut self) -> Vec<String> {
+        match self {
+            Self::Nested(_) => Vec::new(),
+            Self::Native(backend) => backend.take_retired_gamma_controls(),
         }
     }
 
@@ -304,4 +344,47 @@ impl Backend {
             Self::Native(backend) => backend.capture(scene, cursor, target, buffer, damage_tracker),
         }
     }
+}
+
+fn apply_nested_monitor_rules(
+    backend: &mut NestedBackend,
+    rules: &[sweets_config::MonitorRule],
+) -> Result<bool, BackendOutputConfigError> {
+    let (desired, placements) = nested_monitor_candidate(backend, rules)?;
+    let state_changed = desired
+        .first()
+        .is_some_and(|desired| backend.apply_output_state(desired));
+    Ok(backend.apply_output_placements(&placements) || state_changed)
+}
+
+fn nested_monitor_candidate(
+    backend: &NestedBackend,
+    rules: &[sweets_config::MonitorRule],
+) -> Result<(Vec<output_config::DesiredOutputState>, Vec<OutputPlacement>), BackendOutputConfigError>
+{
+    let mode = backend
+        .output()
+        .current_mode()
+        .unwrap_or(smithay::output::Mode {
+            size: backend.physical_size(),
+            refresh: 60_000,
+        });
+    let connected = [output_config::ConnectedOutput {
+        name: backend.output().name(),
+        modes: vec![output_config::AdvertisedMode {
+            size: (mode.size.w, mode.size.h),
+            refresh_millihertz: mode.refresh,
+            preferred: true,
+        }],
+    }];
+    let desired = output_config::resolve_desired_outputs(&connected, rules)
+        .map_err(BackendOutputConfigError::Policy)?;
+    let inputs = desired
+        .iter()
+        .filter(|output| output.enabled)
+        .map(|output| OutputPlacementInput::new(output.name.clone(), output.logical_size()))
+        .collect();
+    let placements =
+        resolve_output_placements(inputs, rules).map_err(BackendOutputConfigError::Placement)?;
+    Ok((desired, placements))
 }

@@ -46,6 +46,7 @@ pub(crate) struct NestedBackend {
     presentation_sequence: u64,
     presented_secure: bool,
     powered: bool,
+    runtime_monitor_override: bool,
 }
 
 impl NestedBackend {
@@ -105,6 +106,7 @@ impl NestedBackend {
                 presentation_sequence: 0,
                 presented_secure: false,
                 powered: true,
+                runtime_monitor_override: false,
             },
             event_source,
         ))
@@ -144,6 +146,14 @@ impl NestedBackend {
         );
         self.presented_secure = false;
         true
+    }
+
+    pub(crate) fn set_runtime_monitor_override(&mut self, active: bool) {
+        self.runtime_monitor_override = active;
+    }
+
+    pub(crate) fn has_runtime_monitor_override(&self) -> bool {
+        self.runtime_monitor_override
     }
 
     pub(crate) fn placement_inputs(&self) -> Vec<OutputPlacementInput> {
@@ -198,6 +208,44 @@ impl NestedBackend {
 
     pub(crate) fn is_powered(&self) -> bool {
         self.powered
+    }
+
+    pub(crate) fn output_head_snapshot(&self) -> crate::backend::OutputHeadSnapshot {
+        let mode = self.output.current_mode().unwrap_or(Mode {
+            size: self.physical_size(),
+            refresh: REFRESH_MILLIHZ,
+        });
+        let location = self.output.current_location();
+        let properties = self.output.physical_properties();
+        crate::backend::OutputHeadSnapshot {
+            name: self.output.name(),
+            description: format!(
+                "{} - {} - {}",
+                properties.make,
+                properties.model,
+                self.output.name()
+            ),
+            make: properties.make.clone(),
+            model: properties.model.clone(),
+            serial_number: properties.serial_number.clone(),
+            physical_size_mm: (properties.size.w, properties.size.h),
+            modes: vec![crate::backend::output_config::AdvertisedMode {
+                size: (mode.size.w, mode.size.h),
+                refresh_millihertz: mode.refresh,
+                preferred: true,
+            }],
+            enabled: true,
+            powered: self.powered,
+            current_mode: crate::backend::output_config::AdvertisedMode {
+                size: (mode.size.w, mode.size.h),
+                refresh_millihertz: mode.refresh,
+                preferred: true,
+            },
+            position: (location.x, location.y),
+            scale: self.scale,
+            transform: self.transform,
+            gamma_size: None,
+        }
     }
 
     pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {

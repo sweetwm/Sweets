@@ -46,7 +46,27 @@ impl NativeBackend {
         &mut self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, NativeBackendError> {
-        let previous = self.monitor_rules.clone();
+        let changed = self.apply_effective_monitor_rules(rules)?;
+        self.monitor_rules = rules.to_vec();
+        self.runtime_monitor_rules = None;
+        Ok(changed)
+    }
+
+    pub(crate) fn apply_runtime_monitor_rules(
+        &mut self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<bool, NativeBackendError> {
+        let effective = merge_monitor_rules(&self.monitor_rules, rules);
+        let changed = self.apply_effective_monitor_rules(&effective)?;
+        self.runtime_monitor_rules = Some(rules.to_vec());
+        Ok(changed)
+    }
+
+    fn apply_effective_monitor_rules(
+        &mut self,
+        rules: &[sweets_config::MonitorRule],
+    ) -> Result<bool, NativeBackendError> {
+        let previous_rules = self.effective_monitor_rules();
         let previous_handles = self.output_handles();
         let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
         let placements = placements_for(&desired, rules)?;
@@ -55,7 +75,6 @@ impl NativeBackend {
         }
         match self.rebuild_to(&desired, None) {
             Ok(topology_changed) => {
-                self.monitor_rules = rules.to_vec();
                 let state_changed = self.apply_desired_output_states(&desired);
                 let position_changed = self.apply_output_placements(&placements);
                 let changed = topology_changed || state_changed || position_changed;
@@ -63,7 +82,7 @@ impl NativeBackend {
                 Ok(changed)
             }
             Err(error) => {
-                if let Err(rollback) = self.restore_rules(&previous, &previous_handles) {
+                if let Err(rollback) = self.restore_rules(&previous_rules, &previous_handles) {
                     warn!(
                         %error,
                         %rollback,
@@ -87,6 +106,30 @@ impl NativeBackend {
         Ok(())
     }
 
+    pub(crate) fn has_runtime_monitor_rules(&self) -> bool {
+        self.runtime_monitor_rules.is_some()
+    }
+
+    pub(crate) fn output_head_snapshots(
+        &self,
+    ) -> Result<Vec<crate::backend::OutputHeadSnapshot>, NativeBackendError> {
+        let rules = self.effective_monitor_rules();
+        let desired = resolve_desired_outputs(&self.connected_outputs()?, &rules)?;
+        let mut snapshots = Vec::new();
+        for device in self.devices.values() {
+            snapshots.extend(device.output_head_snapshots(&desired, &rules, &self.power_states)?);
+        }
+        snapshots.sort_by(|first, second| first.name.cmp(&second.name));
+        Ok(snapshots)
+    }
+
+    fn effective_monitor_rules(&self) -> Vec<sweets_config::MonitorRule> {
+        self.runtime_monitor_rules.as_ref().map_or_else(
+            || self.monitor_rules.clone(),
+            |runtime| merge_monitor_rules(&self.monitor_rules, runtime),
+        )
+    }
+
     fn connected_outputs(&self) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
         let mut outputs = Vec::new();
         for device in self.devices.values() {
@@ -103,10 +146,18 @@ impl NativeBackend {
         let mut changed = false;
         let mut ids = self.devices.keys().copied().collect::<Vec<_>>();
         ids.sort_unstable();
+        let devices = &mut self.devices;
+        let gamma_outputs = &mut self.gamma_outputs;
+        let retired_gamma_controls = &mut self.retired_gamma_controls;
         for id in ids {
-            if let Some(device) = self.devices.get_mut(&id) {
-                changed |=
-                    device.rebuild_outputs(desired, preserved_handles, &self.power_states)?;
+            if let Some(device) = devices.get_mut(&id) {
+                changed |= device.rebuild_outputs(
+                    desired,
+                    preserved_handles,
+                    &self.power_states,
+                    gamma_outputs,
+                    retired_gamma_controls,
+                )?;
             }
         }
         Ok(changed)
@@ -122,7 +173,6 @@ impl NativeBackend {
         self.rebuild_to(&desired, Some(preserved_handles))?;
         self.apply_desired_output_states(&desired);
         self.apply_output_placements(&placements);
-        self.monitor_rules = rules.to_vec();
         Ok(())
     }
 
@@ -130,8 +180,8 @@ impl NativeBackend {
         &mut self,
         recovery: bool,
     ) -> Result<bool, NativeBackendError> {
-        let rules = self.monitor_rules.clone();
-        match self.apply_monitor_rules(&rules) {
+        let rules = self.effective_monitor_rules();
+        match self.apply_effective_monitor_rules(&rules) {
             Ok(changed) => Ok(changed),
             Err(NativeBackendError::OutputConfig(error))
                 if recovery
@@ -191,6 +241,23 @@ fn placements_for(
     crate::desktop::resolve_output_placements(inputs, rules)
 }
 
+fn merge_monitor_rules(
+    configured: &[sweets_config::MonitorRule],
+    runtime: &[sweets_config::MonitorRule],
+) -> Vec<sweets_config::MonitorRule> {
+    let mut effective = configured.to_vec();
+    for rule in runtime {
+        match effective
+            .iter()
+            .position(|configured| configured.name() == rule.name())
+        {
+            Some(index) => effective[index] = rule.clone(),
+            None => effective.push(rule.clone()),
+        }
+    }
+    effective
+}
+
 fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
     for output in desired {
         if changed {
@@ -210,5 +277,48 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 "monitor desired state is unchanged"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::merge_monitor_rules;
+
+    fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
+        sweets_config::MonitorRule::new(
+            name.to_owned(),
+            None,
+            None,
+            None,
+            Some(scale_units),
+            None,
+            None,
+        )
+        .unwrap_or_else(|| panic!("test monitor rule must be valid"))
+    }
+
+    #[test]
+    fn runtime_output_layer_preserves_disconnected_configured_rules() {
+        let configured = [rule("DP-1", 120), rule("HDMI-A-1", 180)];
+        let runtime = [rule("DP-1", 150)];
+        let effective = merge_monitor_rules(&configured, &runtime);
+
+        assert_eq!(effective.len(), 2);
+        assert_eq!(
+            effective
+                .iter()
+                .find(|rule| rule.name() == "DP-1")
+                .and_then(sweets_config::MonitorRule::scale)
+                .map(sweets_config::MonitorScale::units),
+            Some(150)
+        );
+        assert_eq!(
+            effective
+                .iter()
+                .find(|rule| rule.name() == "HDMI-A-1")
+                .and_then(sweets_config::MonitorRule::scale)
+                .map(sweets_config::MonitorScale::units),
+            Some(180)
+        );
     }
 }
