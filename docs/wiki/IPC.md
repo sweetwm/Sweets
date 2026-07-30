@@ -37,6 +37,30 @@ Put `--json` before the command to print one compact response envelope:
 sweetctl --json outputs
 ```
 
+## Subscribe to changes
+
+Subscriptions avoid polling complete snapshots:
+
+```sh
+sweetctl subscribe focus workspace output config lock shutdown
+sweetctl --json subscribe all
+```
+
+The filters are `focus`, `view`, `workspace`, `output`, `input`, `config`,
+`lock`, and `shutdown`. Filters must be explicit and unique; `all` expands to
+the complete set. The first line acknowledges the filters and current global
+sequence. Later lines are lightweight typed notifications with increasing
+sequence numbers. Run the corresponding query when complete state is needed.
+
+Focus events identify the newly focused view. View events list mapped view IDs,
+workspace events list active workspace IDs, and output/input events list their
+current stable IDs. Config events report generation, pending, and failure
+state. Lock events report the secure-lock state. Shutdown is sent before a
+clean compositor teardown.
+
+Window title changes and pointer motion do not generate events. One event of
+each changed category is emitted per event-loop turn.
+
 ## Actions
 
 Directional actions accept `left`, `right`, `up`, or `down`:
@@ -95,6 +119,11 @@ variable first. Its fallback derives the path from `XDG_RUNTIME_DIR` and
 
 Each compositor instance has a different Wayland display and IPC socket.
 Shutdown removes only the socket inode created by that instance.
+
+Subscriber output is nonblocking and capped at 64 KiB per client. A subscriber
+that does not read is disconnected instead of delaying the compositor.
+Writable polling is enabled only while queued bytes remain, so an idle
+subscription does not cause continuous wakeups.
 
 ## Exit status
 
