@@ -8,7 +8,6 @@ The following features are not available yet:
 
 - XWayland
 - Touchscreen and tablet tool/pad input
-- Compositor IPC and `sweetctl`
 - Alternate layouts
 - Animations
 - Visual effects

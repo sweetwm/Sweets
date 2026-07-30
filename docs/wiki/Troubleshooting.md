@@ -28,6 +28,31 @@ Your display manager or PAM session must create a private runtime directory.
 
 Do not replace it with a shared or world-writable directory.
 
+Sweets disables IPC without stopping the compositor when it cannot prove that
+the runtime directory and socket are private. Check the session log for
+`IPC disabled`, then repair the login session rather than pointing
+`XDG_RUNTIME_DIR` at `/tmp`.
+
+## `sweetctl` cannot connect
+
+Run `sweetctl` from a terminal started by the same Sweets instance. Sweets
+exports the exact socket as `SWEETS_SOCKET`.
+
+If that variable was lost, `sweetctl` falls back to:
+
+```text
+$XDG_RUNTIME_DIR/sweets-$WAYLAND_DISPLAY.sock
+```
+
+Check discovery without changing compositor state:
+
+```sh
+sweetctl version
+sweetctl status
+```
+
+Do not copy a socket path from another nested or native Sweets instance.
+
 ## The config does not work
 
 Validate it:
