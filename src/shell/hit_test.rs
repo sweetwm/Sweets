@@ -41,6 +41,7 @@ pub(crate) struct SceneSolid {
 pub(crate) struct SceneSnapshot {
     pub(crate) view_id: crate::desktop::ViewId,
     pub(crate) output_name: String,
+    pub(crate) border_color: Color32F,
 }
 
 #[derive(Clone)]
@@ -102,6 +103,7 @@ impl ShellState {
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         let ids = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let visually_focused = self.visually_focused_view();
         let mut elements = self
             .closing_presentations
             .iter()
@@ -109,6 +111,13 @@ impl ShellState {
                 SceneElement::Snapshot(SceneSnapshot {
                     view_id: closing.view_id,
                     output_name: closing.output_name.clone(),
+                    border_color: super::border::resolved_border_color(
+                        self.border,
+                        visually_focused == Some(closing.view_id),
+                        closing.urgent,
+                    )
+                    .as_f32()
+                    .into(),
                 })
             })
             .collect::<Vec<_>>();
@@ -147,7 +156,7 @@ impl ShellState {
                 output_name: output_name.clone(),
                 snapshot_owner,
             }));
-            let color = self.border_color(id).as_f32().into();
+            let color = self.border_color(id, visually_focused).as_f32().into();
             elements.extend(
                 self.views[index]
                     .border_elements(outer, content, color, &output_name)
@@ -248,47 +257,5 @@ impl ShellState {
                 }),
         );
         assignments
-    }
-
-    fn border_color(&self, id: crate::desktop::ViewId) -> sweets_config::Rgba {
-        resolved_border_color(
-            self.border,
-            self.desktop.focused() == Some(id),
-            self.desktop.is_urgent(id),
-        )
-    }
-}
-
-fn resolved_border_color(
-    config: sweets_config::BorderConfig,
-    focused: bool,
-    urgent: bool,
-) -> sweets_config::Rgba {
-    if focused {
-        config.focused()
-    } else if urgent {
-        config.urgent()
-    } else {
-        config.unfocused()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn focused_color_takes_precedence_over_urgent() {
-        let config = sweets_config::BorderConfig::default();
-        assert_eq!(
-            super::resolved_border_color(config, true, true),
-            config.focused()
-        );
-        assert_eq!(
-            super::resolved_border_color(config, false, true),
-            config.urgent()
-        );
-        assert_eq!(
-            super::resolved_border_color(config, false, false),
-            config.unfocused()
-        );
     }
 }

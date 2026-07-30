@@ -41,6 +41,11 @@ enum CachedRenderElement {
         size: Size<i32, Logical>,
         clip: Rectangle<i32, Physical>,
     },
+    Border {
+        id: Id,
+        commit: CommitCounter,
+        geometry: Rectangle<i32, Physical>,
+    },
     Solid {
         id: Id,
         commit: CommitCounter,
@@ -56,13 +61,18 @@ impl CloseSnapshotCache {
         }
     }
 
-    pub(super) fn render(&self, view_id: ViewId, output_scale: f64) -> Vec<SceneRenderElement> {
+    pub(super) fn render(
+        &self,
+        view_id: ViewId,
+        output_scale: f64,
+        border_color: Color32F,
+    ) -> Vec<SceneRenderElement> {
         self.snapshots
             .borrow()
             .get(&view_id)
             .into_iter()
             .flatten()
-            .filter_map(|element| element.render(output_scale))
+            .filter_map(|element| element.render(output_scale, border_color))
             .collect()
     }
 
@@ -100,7 +110,6 @@ impl SnapshotRefresh {
         owner: Option<ViewId>,
         id: Id,
         commit: CommitCounter,
-        color: Color32F,
         geometry: Rectangle<i32, Physical>,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
@@ -110,10 +119,9 @@ impl SnapshotRefresh {
         self.entries
             .entry(owner)
             .or_default()
-            .push(CachedRenderElement::Solid {
+            .push(CachedRenderElement::Border {
                 id,
                 commit,
-                color,
                 geometry,
             });
     }
@@ -170,7 +178,7 @@ impl CachedRenderElement {
         }
     }
 
-    fn render(&self, output_scale: f64) -> Option<SceneRenderElement> {
+    fn render(&self, output_scale: f64, border_color: Color32F) -> Option<SceneRenderElement> {
         match self {
             Self::Texture {
                 buffer,
@@ -190,6 +198,21 @@ impl CachedRenderElement {
                 CropRenderElement::from_element(element, output_scale, *clip)
                     .map(SceneRenderElement::from)
             }
+            Self::Border {
+                id,
+                commit,
+                geometry,
+                ..
+            } => Some(
+                SolidColorRenderElement::new(
+                    id.clone(),
+                    *geometry,
+                    *commit,
+                    border_color,
+                    Kind::Unspecified,
+                )
+                .into(),
+            ),
             Self::Solid {
                 id,
                 commit,

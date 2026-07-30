@@ -12,6 +12,7 @@ use crate::{
     layout::LayoutRect,
 };
 
+mod border;
 mod config;
 mod configure;
 mod dialog;
@@ -70,6 +71,8 @@ struct ClosingPresentation {
     view_id: crate::desktop::ViewId,
     output_name: String,
     barrier: Barrier,
+    held_focus: bool,
+    urgent: bool,
 }
 
 impl Default for ShellState {

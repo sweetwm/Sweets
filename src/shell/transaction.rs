@@ -73,6 +73,8 @@ impl ShellState {
         else {
             return ResizeCommitAction::None;
         };
+        let held_focus = self.desktop.focused() == Some(view_id);
+        let urgent = self.desktop.is_urgent(view_id);
 
         self.capture_resize_presentation();
         if !self.desktop.begin_close_reflow(view_id) {
@@ -96,6 +98,8 @@ impl ShellState {
             view_id,
             output_name,
             barrier: barrier.clone(),
+            held_focus,
+            urgent,
         });
         trace!(?view_id, "holding closing buffer for workspace reflow");
         ResizeCommitAction::Block(barrier)

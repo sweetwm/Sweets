@@ -131,7 +131,11 @@ impl CursorRenderer {
             match element {
                 SceneElement::Snapshot(snapshot) => {
                     snapshot_refresh.retain(snapshot.view_id);
-                    elements.extend(self.close_snapshots.render(snapshot.view_id, output.scale));
+                    elements.extend(self.close_snapshots.render(
+                        snapshot.view_id,
+                        output.scale,
+                        snapshot.border_color,
+                    ));
                 }
                 SceneElement::Border(border) => {
                     let geometry = physical_rect_from_rounded_edges(
@@ -143,7 +147,6 @@ impl CursorRenderer {
                         border.snapshot_owner,
                         border.id.clone(),
                         border.commit,
-                        border.color,
                         geometry,
                     );
                     elements.push(
