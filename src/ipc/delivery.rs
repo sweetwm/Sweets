@@ -65,9 +65,7 @@ impl Client {
 
 impl IpcServer {
     pub(crate) fn has_subscribers(&self) -> bool {
-        self.clients
-            .values()
-            .any(|client| client.dispatcher.as_source_ref().get_ref().is_subscribed())
+        !self.subscribers.is_empty()
     }
 
     pub(crate) fn sequence(&self) -> u64 {
@@ -109,6 +107,7 @@ impl IpcServer {
             handle.remove(client.token);
             debug!(client_id = id, "closed IPC client during shutdown");
         }
+        self.subscribers.clear();
         self.socket.take();
     }
 

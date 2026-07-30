@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env, fs, io,
     os::unix::{
         fs::{FileTypeExt, MetadataExt, PermissionsExt},
@@ -35,6 +35,7 @@ pub(crate) struct IpcServer {
     pub(super) socket: Option<SocketGuard>,
     pub(super) listener_token: Option<RegistrationToken>,
     pub(super) clients: HashMap<u64, Client>,
+    pub(super) subscribers: HashSet<u64>,
     pub(super) events: EventTracker,
     next_client_id: u64,
 }
@@ -74,6 +75,7 @@ impl IpcServer {
             socket: Some(guard),
             listener_token: Some(listener_token),
             clients: HashMap::new(),
+            subscribers: HashSet::new(),
             events: EventTracker::default(),
             next_client_id: 1,
         })
@@ -84,6 +86,7 @@ impl IpcServer {
             socket: None,
             listener_token: None,
             clients: HashMap::new(),
+            subscribers: HashSet::new(),
             events: EventTracker::default(),
             next_client_id: 1,
         }
@@ -95,9 +98,14 @@ impl IpcServer {
 
     pub(crate) fn close_client(&mut self, id: u64) {
         self.clients.remove(&id);
-        if !self.has_subscribers() {
+        self.subscribers.remove(&id);
+        if self.subscribers.is_empty() {
             self.events.clear_observation();
         }
+    }
+
+    pub(crate) fn mark_subscribed(&mut self, id: u64) {
+        self.subscribers.insert(id);
     }
 
     fn accept_ready(

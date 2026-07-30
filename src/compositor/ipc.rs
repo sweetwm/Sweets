@@ -101,6 +101,7 @@ impl RuntimeState {
                     handle.remove(token);
                 }
                 connection.subscribe(filters);
+                self.ipc.mark_subscribed(connection.id());
                 debug!(client_id = connection.id(), "registered IPC subscriber");
                 return Ok(PostAction::Continue);
             }
