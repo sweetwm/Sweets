@@ -122,6 +122,16 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for id in ids {
+            // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
+            // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
+            // would composite translucent clients twice in the same slot.
+            if self
+                .closing_presentations
+                .iter()
+                .any(|closing| closing.view_id == id)
+            {
+                continue;
+            }
             let Some(index) = self.views.iter().position(|view| view.id() == id) else {
                 continue;
             };
