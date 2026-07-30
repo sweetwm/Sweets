@@ -18,11 +18,11 @@ use smithay::{
 use super::{CaptureBuffer, CaptureRequest, CaptureTarget, ModernOutput};
 use crate::protocol::State;
 
-pub(super) fn source_output(source: &ImageCaptureSource) -> Option<Output> {
+pub(in crate::protocol) fn source_output(source: &ImageCaptureSource) -> Option<Output> {
     source.user_data().get::<ModernOutput>()?.0.upgrade()
 }
 
-pub(super) fn constraints_for(
+pub(in crate::protocol) fn constraints_for(
     state: &State,
     source: &ImageCaptureSource,
 ) -> Option<BufferConstraints> {

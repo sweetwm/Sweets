@@ -1,0 +1,15 @@
+use super::State;
+use crate::protocol::session::security;
+
+pub(in crate::protocol) mod dnd;
+pub(in crate::protocol) mod extensions;
+mod geometry;
+pub(in crate::protocol) mod grab;
+pub(in crate::protocol) mod method;
+pub(in crate::protocol) mod pointer;
+pub(in crate::protocol) mod seat;
+pub(in crate::protocol) mod selection;
+pub(in crate::protocol) mod shortcuts;
+pub(in crate::protocol) mod synthetic;
+
+use extensions as pointer_extensions;

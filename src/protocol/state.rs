@@ -1,0 +1,294 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use smithay::{
+    desktop::{PopupManager, PopupUngrabStrategy},
+    input::{
+        SeatState,
+        keyboard::{Error as KeyboardError, KeyboardHandle, XkbConfig},
+    },
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel::WmCapabilities,
+        wayland_server::{DisplayHandle, protocol::wl_surface::WlSurface},
+    },
+    utils::{ClockSource, SERIAL_COUNTER},
+    wayland::{
+        compositor::CompositorState as SmithayCompositorState,
+        cursor_shape::CursorShapeManagerState,
+        dmabuf::DmabufState,
+        fractional_scale::FractionalScaleManagerState,
+        keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
+        output::OutputManagerState,
+        pointer_constraints::PointerConstraintsState,
+        pointer_gestures::PointerGesturesState,
+        presentation::PresentationState,
+        relative_pointer::RelativePointerManagerState,
+        security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
+        selection::{
+            data_device::DataDeviceState,
+            ext_data_control::DataControlState as ExtDataControlState,
+            primary_selection::PrimarySelectionState,
+            wlr_data_control::DataControlState as WlrDataControlState,
+        },
+        shell::wlr_layer::WlrLayerShellState,
+        shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
+        shm::ShmState,
+        single_pixel_buffer::SinglePixelBufferState,
+        viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
+        xdg_system_bell::XdgSystemBellState,
+    },
+};
+
+use crate::{
+    cursor::CursorThemeState,
+    input::InputState,
+    shell::{LayerScene, ShellState},
+};
+
+use super::{
+    State, capture, dnd, foreign_toplevel, gamma_control, idle, input_method, output_management,
+    output_power, pointer_extensions, security, session_lock, virtual_keyboard, virtual_pointer,
+    workspace, xdg_foreign::XdgForeignState,
+};
+
+impl State {
+    pub(crate) fn ipc_workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
+        self.shell.workspace_snapshots()
+    }
+
+    pub(crate) fn ipc_view_snapshots(&self) -> Vec<crate::shell::ToplevelSnapshot> {
+        self.shell.toplevel_snapshots()
+    }
+
+    pub(crate) fn new(
+        display: &DisplayHandle,
+        config: &sweets_config::Config,
+        cursor_theme: CursorThemeState,
+    ) -> Result<Self, KeyboardError> {
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(display, "sweets");
+        let configured_keyboard = config.keyboard();
+        let xkb_config = XkbConfig {
+            rules: configured_keyboard.rules(),
+            model: configured_keyboard.model(),
+            layout: configured_keyboard.layout(),
+            variant: configured_keyboard.variant(),
+            options: (!configured_keyboard.options().is_empty())
+                .then(|| configured_keyboard.options().to_owned()),
+        };
+        let keyboard = seat.add_keyboard(
+            xkb_config,
+            configured_keyboard.repeat_delay(),
+            configured_keyboard.repeat_rate(),
+        )?;
+        let mut modifiers = keyboard.modifier_state();
+        modifiers.num_lock = configured_keyboard.numlock();
+        keyboard.set_modifier_state(modifiers);
+        let pointer = seat.add_pointer();
+
+        let primary_selection = PrimarySelectionState::new::<Self>(display);
+        let wlr_data_control = WlrDataControlState::new::<Self, _>(
+            display,
+            Some(&primary_selection),
+            security::client_is_unrestricted,
+        );
+        let ext_data_control = ExtDataControlState::new::<Self, _>(
+            display,
+            Some(&primary_selection),
+            security::client_is_unrestricted,
+        );
+        let workspace_manager = workspace::WorkspaceManagerState::new(display);
+        let foreign_toplevel = foreign_toplevel::ForeignToplevelManagerState::new(display);
+
+        Ok(Self {
+            compositor: SmithayCompositorState::new::<Self>(display),
+            shm: ShmState::new::<Self>(display, []),
+            xdg_shell: XdgShellState::new_with_capabilities::<Self>(
+                display,
+                [
+                    WmCapabilities::Fullscreen,
+                    WmCapabilities::Maximize,
+                    WmCapabilities::Minimize,
+                ],
+            ),
+            xdg_foreign: XdgForeignState::new(display),
+            layer_shell: WlrLayerShellState::new_with_filter::<Self, _>(
+                display,
+                security::client_is_unrestricted,
+            ),
+            _xdg_dialog: XdgDialogState::new::<Self>(display),
+            _xdg_decoration: XdgDecorationState::new::<Self>(display),
+            _output_manager: OutputManagerState::new_with_xdg_output::<Self>(display),
+            _presentation: PresentationState::new::<Self>(
+                display,
+                smithay::utils::Monotonic::ID as u32,
+            ),
+            _security_context: SecurityContextState::new::<Self, _>(
+                display,
+                security::client_is_unrestricted,
+            ),
+            _viewporter: ViewporterState::new::<Self>(display),
+            _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
+            _single_pixel_buffer: SinglePixelBufferState::new::<Self>(display),
+            _system_bell: XdgSystemBellState::new::<Self>(display),
+            _pointer_constraints: PointerConstraintsState::new::<Self>(display),
+            _pointer_gestures: PointerGesturesState::new::<Self>(display),
+            _relative_pointer: RelativePointerManagerState::new::<Self>(display),
+            _cursor_shape: CursorShapeManagerState::new::<Self>(display),
+            keyboard_shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Self>(display),
+            capture: capture::CaptureProtocolState::new(display),
+            activation: XdgActivationState::new::<Self>(display),
+            dmabuf: DmabufState::new(),
+            dmabuf_global: None,
+            primary_selection,
+            wlr_data_control,
+            ext_data_control,
+            workspace_manager,
+            foreign_toplevel,
+            gamma_control: gamma_control::GammaControlState::new(display),
+            session_lock: session_lock::SessionLock::new(display),
+            idle: idle::IdleState::new(display),
+            output_management: output_management::OutputManagementState::new(display),
+            output_power: output_power::OutputPowerState::new(display),
+            pending_dmabuf_imports: Vec::new(),
+            pending_security_contexts: Vec::new(),
+            security_context_count: 0,
+            shell: ShellState::new(
+                crate::layout::MasterRatio::new(config.layout().master_percent()),
+                crate::layout::LayoutGaps::from_config(config.gaps()),
+                *config.border(),
+                config.workspace_rules(),
+            ),
+            layers: LayerScene::default(),
+            disconnect_pending: Arc::new(AtomicBool::new(false)),
+            display_handle: display.clone(),
+            data_device: DataDeviceState::new::<Self>(display),
+            seat_state,
+            seat,
+            keyboard,
+            pending_keyboard_leds: None,
+            pointer,
+            popup_manager: PopupManager::default(),
+            popup_grab: None,
+            dnd: dnd::DndState::default(),
+            input_method: input_method::InputMethodState::new(display),
+            virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
+            virtual_pointer: virtual_pointer::VirtualPointerState::new(display),
+            pointer_extensions: pointer_extensions::PointerExtensionState::default(),
+            window_grab_ended: false,
+            window_grab_cancelled: false,
+            input: InputState::new(config),
+            cursor_theme,
+            outputs: Vec::new(),
+            retired_output_globals: Vec::new(),
+            redraw_requested: false,
+        })
+    }
+
+    pub(crate) fn take_pending_security_contexts(
+        &mut self,
+    ) -> Vec<(SecurityContextListenerSource, SecurityContext)> {
+        std::mem::take(&mut self.pending_security_contexts)
+    }
+
+    pub(crate) fn prune_disconnected_surfaces(&mut self) {
+        self.prune_session_lock();
+        self.prune_input_method_popup();
+        self.finish_dnd_pointer_repair(0);
+        if self.disconnect_pending.swap(false, Ordering::AcqRel) {
+            self.cancel_window_grab();
+            self.cancel_dnd_grab();
+            let shell_removed = self.shell.prune_dead();
+            let layer_removed = self.layers.prune_dead();
+            if layer_removed {
+                self.sync_layer_work_areas();
+                self.reconfigure_layer_popups();
+            }
+            if shell_removed || layer_removed {
+                self.redraw_requested = true;
+                self.repair_keyboard_focus();
+            }
+            self.repair_pointer();
+        }
+    }
+
+    pub(crate) fn cleanup_popups(&mut self) {
+        self.popup_manager.cleanup();
+        let ended = self
+            .popup_grab
+            .as_ref()
+            .is_some_and(|active| active.grab.has_ended());
+        if !ended {
+            return;
+        }
+
+        let grab = self.popup_grab.take();
+        let resume_pointer_interactions = grab.is_some();
+        if let Some(active) = grab {
+            let serial = active.grab.serial();
+            let pointer = self.pointer.clone();
+            if pointer.has_grab(serial) {
+                pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
+            }
+            let keyboard = self.keyboard.clone();
+            if keyboard.has_grab(serial) {
+                keyboard.unset_grab(self);
+            }
+            self.resume_input_method_after_popup_grab();
+        }
+        self.repair_keyboard_focus();
+        self.repair_pointer();
+        if resume_pointer_interactions {
+            self.resume_pointer_interactions(pointer_extensions::PointerSuspension::Grab, 0);
+        }
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn cancel_active_grabs(&mut self) {
+        self.cancel_window_grab();
+        self.cancel_dnd_grab();
+        if let Some(active) = self.popup_grab.as_mut() {
+            active.grab.ungrab(PopupUngrabStrategy::All);
+        }
+        self.cleanup_popups();
+    }
+
+    pub(crate) fn repair_popup_grab(&mut self) {
+        let valid = self
+            .popup_grab
+            .as_ref()
+            .is_none_or(|active| self.surface_is_visible(&active.root));
+        if valid {
+            return;
+        }
+        if let Some(active) = self.popup_grab.as_mut() {
+            active.grab.ungrab(PopupUngrabStrategy::All);
+        }
+        self.cleanup_popups();
+    }
+
+    pub(crate) fn take_redraw_requested(&mut self) -> bool {
+        std::mem::take(&mut self.redraw_requested)
+    }
+
+    pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {
+        self.keyboard.clone()
+    }
+
+    pub(crate) fn input_state(&mut self) -> &mut InputState {
+        &mut self.input
+    }
+
+    pub(in crate::protocol) fn end_popup_grab_for_root(&mut self, root: &WlSurface) {
+        if let Some(active) = self
+            .popup_grab
+            .as_mut()
+            .filter(|active| active.root == *root)
+        {
+            active.grab.ungrab(PopupUngrabStrategy::All);
+        }
+    }
+}

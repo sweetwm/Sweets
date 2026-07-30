@@ -147,7 +147,7 @@ impl State {
         self.redraw_requested = true;
     }
 
-    pub(super) fn set_toplevel_fullscreen(
+    pub(in crate::protocol) fn set_toplevel_fullscreen(
         &mut self,
         surface: &WlSurface,
         requested_output: Option<&str>,
@@ -176,7 +176,7 @@ impl State {
         self.redraw_requested = true;
     }
 
-    pub(super) fn set_toplevel_maximized(
+    pub(in crate::protocol) fn set_toplevel_maximized(
         &mut self,
         surface: &WlSurface,
         maximized: bool,
@@ -200,7 +200,11 @@ impl State {
         self.redraw_requested = true;
     }
 
-    pub(super) fn set_toplevel_minimized(&mut self, surface: &WlSurface, minimized: bool) {
+    pub(in crate::protocol) fn set_toplevel_minimized(
+        &mut self,
+        surface: &WlSurface,
+        minimized: bool,
+    ) {
         if self.is_session_locked() {
             return;
         }
