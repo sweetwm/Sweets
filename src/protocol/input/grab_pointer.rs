@@ -156,9 +156,11 @@ impl PointerGrab<State> for WindowGrab {
 
     fn unset(&mut self, data: &mut State) {
         if std::mem::take(&mut data.window_grab_cancelled) {
-            data.shell.cancel_window_grab_state(self.target.view_id);
+            data.shell.cancel_window_grab_state(&self.target);
         } else {
-            data.shell.finish_window_grab(self.target.view_id);
+            let point = data.input.pointer_location;
+            data.shell
+                .finish_window_grab(&self.target, (point.x, point.y));
         }
         data.window_grab_ended = true;
         data.set_cursor_image(smithay::input::pointer::CursorImageStatus::default_named());

@@ -1,15 +1,31 @@
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::{
-    desktop::{GrabKind, ViewId},
+    desktop::{GrabKind, TiledMove, ViewId},
     layout::LayoutRect,
 };
 
 use super::ShellState;
 
-pub(crate) struct WindowGrabStart {
-    pub(crate) view_id: ViewId,
-    pub(crate) origin: LayoutRect,
+pub(crate) enum WindowGrabStart {
+    Floating { view_id: ViewId, origin: LayoutRect },
+    Tiled(TiledMove),
+}
+
+impl WindowGrabStart {
+    pub(crate) fn view_id(&self) -> ViewId {
+        match self {
+            Self::Floating { view_id, .. } => *view_id,
+            Self::Tiled(grab) => grab.view_id(),
+        }
+    }
+
+    fn origin(&self) -> LayoutRect {
+        match self {
+            Self::Floating { origin, .. } => *origin,
+            Self::Tiled(grab) => grab.origin(),
+        }
+    }
 }
 
 impl ShellState {
@@ -22,16 +38,27 @@ impl ShellState {
         self.desktop.target(id)
     }
 
-    pub(crate) fn begin_window_grab(&mut self, surface: &WlSurface) -> Option<WindowGrabStart> {
+    pub(crate) fn begin_window_grab(
+        &mut self,
+        surface: &WlSurface,
+        kind: GrabKind,
+    ) -> Option<WindowGrabStart> {
         let id = self
             .views
             .iter()
             .find(|view| view.surface() == surface)
             .map(|view| view.id())?;
+        if kind == GrabKind::Move
+            && !self.desktop.is_floating(id)
+            && let Some(grab) = self.desktop.begin_tiled_move(id)
+        {
+            return Some(WindowGrabStart::Tiled(grab));
+        }
+
         let origin = self.desktop.begin_floating_grab(id)?;
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
-        Some(WindowGrabStart {
+        Some(WindowGrabStart::Floating {
             view_id: id,
             origin,
         })
@@ -43,20 +70,27 @@ impl ShellState {
         kind: GrabKind,
         delta: (i32, i32),
     ) -> bool {
-        if !self
-            .desktop
-            .update_floating_grab(grab.view_id, grab.origin, kind, delta)
-        {
+        let changed = match grab {
+            WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
+                self.desktop.update_tiled_move(grab, delta)
+            }
+            WindowGrabStart::Floating { view_id, .. } => {
+                self.desktop
+                    .update_floating_grab(*view_id, grab.origin(), kind, delta)
+            }
+            WindowGrabStart::Tiled(_) => false,
+        };
+        if !changed {
             return false;
         }
         if matches!(kind, GrabKind::Resize(_)) {
             if self
                 .floating_resize
                 .as_ref()
-                .is_none_or(|resize| resize.view_id != grab.view_id)
+                .is_none_or(|resize| resize.view_id != grab.view_id())
             {
                 self.floating_resize = Some(super::FloatingResize {
-                    view_id: grab.view_id,
+                    view_id: grab.view_id(),
                     configure_in_flight: false,
                 });
             }
@@ -65,7 +99,7 @@ impl ShellState {
                 .as_ref()
                 .is_some_and(|resize| resize.configure_in_flight);
             if !in_flight {
-                let sent = self.sync_toplevel_configure(grab.view_id);
+                let sent = self.sync_toplevel_configure(grab.view_id());
                 if let Some(resize) = self.floating_resize.as_mut() {
                     resize.configure_in_flight = sent;
                 }
@@ -75,7 +109,13 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn finish_window_grab(&mut self, view_id: ViewId) -> bool {
+    pub(crate) fn finish_window_grab(&mut self, grab: &WindowGrabStart, point: (f64, f64)) -> bool {
+        let view_id = grab.view_id();
+        if let WindowGrabStart::Tiled(grab) = grab {
+            self.desktop.finish_tiled_move(grab, point);
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        }
         let resizing = self
             .floating_resize
             .as_ref()
@@ -87,7 +127,12 @@ impl ShellState {
         self.desktop.is_mapped(view_id)
     }
 
-    pub(crate) fn cancel_window_grab_state(&mut self, view_id: ViewId) {
+    pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart) {
+        let view_id = grab.view_id();
+        if let WindowGrabStart::Tiled(grab) = grab {
+            self.desktop.cancel_tiled_move(grab);
+            self.reconfigure_popups_for_output();
+        }
         self.cancel_floating_resize(view_id);
     }
 

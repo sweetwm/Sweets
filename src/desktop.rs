@@ -8,6 +8,7 @@ mod layout_config;
 mod lifecycle;
 mod navigation;
 mod output;
+mod placement;
 mod presentation;
 mod workspace;
 
@@ -16,6 +17,7 @@ pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
 pub(crate) use output::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
+pub(crate) use placement::TiledMove;
 
 const WORKSPACE_COUNT: u8 = 10;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId(1);

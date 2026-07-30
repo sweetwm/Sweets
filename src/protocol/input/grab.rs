@@ -48,7 +48,7 @@ impl State {
         };
         let change = self.shell.focus_toplevel(&target.focus_surface);
         self.apply_keyboard_focus(change);
-        let Some(start) = self.shell.begin_window_grab(&target.focus_surface) else {
+        let Some(start) = self.shell.begin_window_grab(&target.focus_surface, kind) else {
             return false;
         };
         let grab = WindowGrab {
@@ -112,7 +112,7 @@ impl State {
             );
             return;
         }
-        let Some(target) = self.shell.begin_window_grab(surface) else {
+        let Some(target) = self.shell.begin_window_grab(surface, requested) else {
             return;
         };
         let grab = WindowGrab {
