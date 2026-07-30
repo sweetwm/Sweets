@@ -1,5 +1,6 @@
 mod capture;
 mod config;
+mod ipc;
 mod native;
 mod startup;
 
@@ -19,11 +20,12 @@ use crate::{
     config::{ActiveConfig, ReloadWorker},
     cursor::{CursorTimerUpdate, CursorWorker},
     input,
+    ipc::IpcServer,
     protocol::{IdleTimerUpdate, State},
     session::{ProcessLauncher, SessionManager},
 };
 
-pub fn run(config: &sweets_config::Config) -> Result<(), RuntimeError> {
+pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
     Runtime::new(config)?.run()
 }
 
@@ -71,7 +73,7 @@ impl Runtime {
     }
 }
 
-struct RuntimeState {
+pub(crate) struct RuntimeState {
     // Drop backend devices before protocol state and the Wayland display.
     backend: Backend,
     capture: CaptureEngine,
@@ -84,6 +86,7 @@ struct RuntimeState {
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
     pending_actions: VecDeque<QueuedAction>,
+    pub(crate) ipc: IpcServer,
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
     shutdown_requested: bool,

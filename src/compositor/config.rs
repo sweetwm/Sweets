@@ -24,6 +24,8 @@ impl RuntimeState {
                 self.config_reloader.request(latest);
             }
             ReloadDecision::Failed { generation, error } => {
+                self.active_config
+                    .record_failure(generation, error.to_string());
                 warn!(
                     generation,
                     %error,
@@ -62,6 +64,8 @@ impl RuntimeState {
         let report = match self.apply_config_candidate(&config) {
             Ok(report) => report,
             Err(error) => {
+                self.active_config
+                    .record_failure(generation, error.to_string());
                 warn!(
                     generation,
                     path = %path.display(),
@@ -72,11 +76,14 @@ impl RuntimeState {
             }
         };
 
-        if report.changed() {
-            // Candidate consideration and application are synchronous on the
-            // event-loop thread, so no request can advance the generation here.
-            self.active_config.commit_current(config);
-        }
+        // Candidate consideration and application are synchronous on the
+        // event-loop thread, so no request can advance the generation here.
+        self.active_config.commit_reload(
+            generation,
+            path.clone(),
+            origin,
+            report.changed().then_some(config),
+        );
         info!(
             generation,
             path = %path.display(),

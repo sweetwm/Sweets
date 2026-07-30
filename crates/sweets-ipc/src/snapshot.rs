@@ -1,0 +1,158 @@
+use serde::{Deserialize, Serialize};
+
+use crate::{InputId, OutputId, ViewId, WorkspaceId};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Capabilities {
+    pub compositor_version: String,
+    pub protocol_version: u16,
+    pub queries: Vec<String>,
+    pub actions: Vec<String>,
+    pub max_request_bytes: u32,
+    pub max_response_bytes: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputSnapshot {
+    pub id: OutputId,
+    pub description: String,
+    pub make: String,
+    pub model: String,
+    pub serial_number: String,
+    pub physical_size_mm: (i32, i32),
+    pub modes: Vec<ModeSnapshot>,
+    pub enabled: bool,
+    pub powered: bool,
+    pub current_mode: ModeSnapshot,
+    pub position: (i32, i32),
+    pub scale: f64,
+    pub transform: Transform,
+    pub gamma_supported: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeSnapshot {
+    pub size: (i32, i32),
+    pub refresh_millihertz: i32,
+    pub preferred: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Transform {
+    Normal,
+    Rotate90,
+    Rotate180,
+    Rotate270,
+    Flipped,
+    Flipped90,
+    Flipped180,
+    Flipped270,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceSnapshot {
+    pub id: WorkspaceId,
+    pub output: Option<OutputId>,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewSnapshot {
+    pub id: ViewId,
+    pub title: Option<String>,
+    pub app_id: Option<String>,
+    pub workspace: WorkspaceId,
+    pub output: Option<OutputId>,
+    pub active: bool,
+    pub floating: bool,
+    pub maximized: bool,
+    pub minimized: bool,
+    pub fullscreen: bool,
+    pub urgent: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputSnapshot {
+    pub id: InputId,
+    pub name: String,
+    pub syspath: Option<String>,
+    pub capabilities: InputCapabilities,
+    pub touchpad: bool,
+    pub matched_selectors: Vec<String>,
+    pub supported_settings: Vec<String>,
+    pub effective: InputSettings,
+    pub unsupported_settings: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputCapabilities {
+    pub keyboard: bool,
+    pub pointer: bool,
+    pub touch: bool,
+    pub tablet_tool: bool,
+    pub tablet_pad: bool,
+    pub gesture: bool,
+    pub switch: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputSettings {
+    pub tap: Option<bool>,
+    pub tap_drag: Option<bool>,
+    pub tap_drag_lock: Option<bool>,
+    pub natural_scroll: Option<bool>,
+    pub left_handed: Option<bool>,
+    pub middle_emulation: Option<bool>,
+    pub disable_while_typing: Option<bool>,
+    pub accel_speed: Option<f64>,
+    pub accel_profile: Option<AccelProfile>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccelProfile {
+    Adaptive,
+    Flat,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigSnapshot {
+    pub path: String,
+    pub origin: ConfigOrigin,
+    pub generation: u64,
+    pub reload_pending: bool,
+    pub last_error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigOrigin {
+    File,
+    MissingDefaults,
+    ErrorDefaults,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockSnapshot {
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackendSnapshot {
+    pub kind: String,
+    pub rendering_active: bool,
+    pub runtime_output_override: bool,
+}

@@ -15,6 +15,7 @@ use crate::{
     config::{ActiveConfig, ReloadWorker},
     cursor::{CursorThemeState, CursorWorker},
     desktop::resolve_output_placements,
+    ipc::IpcServer,
     protocol::State,
     session::{ProcessLauncher, SessionManager},
 };
@@ -22,7 +23,8 @@ use crate::{
 use super::{ResultContext, Runtime, RuntimeState, native};
 
 impl Runtime {
-    pub(super) fn new(config: &sweets_config::Config) -> Result<Self, super::RuntimeError> {
+    pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
+        let config = startup.config();
         // Block process signals before any worker or backend may create a
         // thread. Otherwise SIGCHLD can bypass signalfd on an unblocked thread
         // and completed session helpers remain unreaped until their timeout.
@@ -126,6 +128,23 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering the Wayland listening socket")?;
 
+        let ipc = match IpcServer::start(&event_loop.handle(), &socket_name) {
+            Ok(ipc) => {
+                info!(
+                    path = %ipc
+                        .socket_path()
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_default(),
+                    "Sweets IPC socket ready"
+                );
+                ipc
+            }
+            Err(error) => {
+                warn!(%error, "IPC disabled because its trust boundary could not be established");
+                IpcServer::disabled()
+            }
+        };
+
         event_loop
             .handle()
             .insert_source(signals, |event, _, state| {
@@ -176,8 +195,12 @@ impl Runtime {
         info!(backend = backend.name(), "selected compositor backend");
         let native_backend = matches!(mode, BackendMode::Native);
         let session = SessionManager::new(native_backend, &socket_name, config);
-        let mut processes =
-            ProcessLauncher::new(socket_name.clone(), config.environment(), config.cursor());
+        let mut processes = ProcessLauncher::new_with_ipc(
+            socket_name.clone(),
+            ipc.socket_path(),
+            config.environment(),
+            config.cursor(),
+        );
         processes.retain_managed_environment(session.tracked_environment());
         Ok(Self {
             state: RuntimeState {
@@ -188,10 +211,11 @@ impl Runtime {
                 processes,
                 _cursor_worker: cursor_worker,
                 session,
-                active_config: ActiveConfig::new(config.clone()),
+                active_config: ActiveConfig::from_startup(startup),
                 config_reloader,
                 pending_config_result: None,
                 pending_actions: Default::default(),
+                ipc,
                 idle_timer: None,
                 cursor_timer: None,
                 shutdown_requested: false,

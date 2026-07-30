@@ -32,6 +32,7 @@ use view::View;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ToplevelSnapshot {
+    pub(crate) id: crate::desktop::ViewId,
     pub(crate) surface: WlSurface,
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
@@ -39,6 +40,9 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
+    pub(crate) floating: bool,
+    pub(crate) urgent: bool,
+    pub(crate) workspace: crate::desktop::WorkspaceId,
     pub(crate) output_name: Option<String>,
 }
 
@@ -207,10 +211,11 @@ impl ShellState {
         self.views
             .iter()
             .filter(|view| self.desktop.is_mapped(view.id()))
-            .map(|view| {
+            .filter_map(|view| {
                 let (title, app_id) = view.metadata();
-                let workspace = self.desktop.workspace_for_view(view.id());
-                ToplevelSnapshot {
+                let workspace = self.desktop.workspace_for_view(view.id())?;
+                Some(ToplevelSnapshot {
+                    id: view.id(),
                     surface: view.surface().clone(),
                     title,
                     app_id,
@@ -219,14 +224,13 @@ impl ShellState {
                     maximized: self.desktop.is_maximized(view.id()),
                     minimized: self.desktop.is_minimized(view.id()),
                     fullscreen: self.desktop.is_fullscreen(view.id()),
+                    floating: self.desktop.is_floating(view.id()),
+                    urgent: self.desktop.is_urgent(view.id()),
+                    workspace,
                     output_name: (!self.desktop.is_minimized(view.id()))
-                        .then(|| {
-                            workspace.and_then(|workspace| {
-                                self.desktop.workspace_group_output_name(workspace)
-                            })
-                        })
+                        .then(|| self.desktop.workspace_group_output_name(workspace))
                         .flatten(),
-                }
+                })
             })
             .collect()
     }

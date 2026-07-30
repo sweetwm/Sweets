@@ -1,0 +1,162 @@
+use std::{error::Error, fmt};
+
+use crate::{MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, Response};
+
+#[derive(Debug, Default)]
+/// Incrementally decodes one bounded newline-delimited [`Request`].
+pub struct FrameDecoder {
+    bytes: Vec<u8>,
+}
+
+impl FrameDecoder {
+    /// Creates an empty one-frame decoder.
+    pub fn new() -> Self {
+        Self {
+            bytes: Vec::with_capacity(4096),
+        }
+    }
+
+    /// Adds bytes and returns a request once its terminating newline arrives.
+    pub fn push(&mut self, input: &[u8]) -> Result<Option<Request>, FrameError> {
+        let Some(new_len) = self.bytes.len().checked_add(input.len()) else {
+            return Err(FrameError::TooLarge);
+        };
+        if new_len > MAX_REQUEST_BYTES {
+            return Err(FrameError::TooLarge);
+        }
+        self.bytes.extend_from_slice(input);
+        let Some(newline) = self.bytes.iter().position(|byte| *byte == b'\n') else {
+            return Ok(None);
+        };
+        if self.bytes[newline + 1..]
+            .iter()
+            .any(|byte| !byte.is_ascii_whitespace())
+        {
+            return Err(FrameError::TrailingData);
+        }
+        let request =
+            serde_json::from_slice(&self.bytes[..newline]).map_err(FrameError::InvalidJson)?;
+        Ok(Some(request))
+    }
+}
+
+/// Serializes one bounded newline-terminated request frame.
+pub fn encode_request(request: &Request) -> Result<Vec<u8>, FrameError> {
+    encode(request, MAX_REQUEST_BYTES)
+}
+
+/// Serializes one bounded newline-terminated response frame.
+pub fn encode_response(response: &Response) -> Result<Vec<u8>, FrameError> {
+    encode(response, MAX_RESPONSE_BYTES)
+}
+
+/// Decodes one complete response, with or without its terminating newline.
+pub fn decode_response(line: &[u8]) -> Result<Response, FrameError> {
+    if line.len() > MAX_RESPONSE_BYTES {
+        return Err(FrameError::TooLarge);
+    }
+    let frame = line.strip_suffix(b"\n").unwrap_or(line);
+    serde_json::from_slice(frame).map_err(FrameError::InvalidJson)
+}
+
+fn encode<T: serde::Serialize>(value: &T, limit: usize) -> Result<Vec<u8>, FrameError> {
+    let mut encoded = serde_json::to_vec(value).map_err(FrameError::InvalidJson)?;
+    if encoded.len() >= limit {
+        return Err(FrameError::TooLarge);
+    }
+    encoded.push(b'\n');
+    Ok(encoded)
+}
+
+#[derive(Debug)]
+/// A framing, size, or JSON schema failure.
+pub enum FrameError {
+    TooLarge,
+    TrailingData,
+    InvalidJson(serde_json::Error),
+}
+
+impl fmt::Display for FrameError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge => write!(formatter, "IPC frame exceeds its size limit"),
+            Self::TrailingData => write!(formatter, "IPC connection contains more than one frame"),
+            Self::InvalidJson(error) => write!(formatter, "invalid IPC JSON: {error}"),
+        }
+    }
+}
+
+impl Error for FrameError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidJson(error) => Some(error),
+            Self::TooLarge | Self::TrailingData => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{PROTOCOL_VERSION, Request, RequestKind};
+
+    use super::{FrameDecoder, FrameError, encode_request};
+
+    #[test]
+    fn decoder_bounds_partial_frames_and_rejects_unknown_fields() {
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 7,
+            request: RequestKind::Outputs,
+        };
+        let encoded = encode_request(&request)
+            .unwrap_or_else(|error| panic!("request must serialize: {error}"));
+        let split = encoded.len() / 2;
+        let mut decoder = FrameDecoder::new();
+        assert!(
+            decoder
+                .push(&encoded[..split])
+                .unwrap_or_else(|error| panic!("partial frame must be accepted: {error}"))
+                .is_none()
+        );
+        assert_eq!(
+            decoder
+                .push(&encoded[split..])
+                .unwrap_or_else(|error| panic!("complete frame must decode: {error}")),
+            Some(request)
+        );
+
+        let mut decoder = FrameDecoder::new();
+        let unknown = br#"{"version":1,"id":1,"request":{"type":"outputs"},"unexpected":true}"#;
+        let mut framed = unknown.to_vec();
+        framed.push(b'\n');
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+
+        let mut decoder = FrameDecoder::new();
+        let action_unknown = br#"{"version":1,"id":1,"request":{"action":{"output_power":{"output":"DP-1","powered":true,"unexpected":true}}}}"#;
+        let mut framed = action_unknown.to_vec();
+        framed.push(b'\n');
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+
+        let mut decoder = FrameDecoder::new();
+        let nested_unknown =
+            br#"{"version":1,"id":1,"request":{"type":"outputs","unexpected":true}}"#;
+        let mut framed = nested_unknown.to_vec();
+        framed.push(b'\n');
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.push(&vec![b'x'; crate::MAX_REQUEST_BYTES + 1]),
+            Err(FrameError::TooLarge)
+        ));
+    }
+}

@@ -130,6 +130,20 @@ impl Backend {
         }
     }
 
+    pub(crate) fn rendering_active(&self) -> bool {
+        match self {
+            Self::Nested(_) => true,
+            Self::Native(backend) => backend.rendering_active(),
+        }
+    }
+
+    pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
+        match self {
+            Self::Nested(_) => Vec::new(),
+            Self::Native(backend) => backend.input_snapshots(),
+        }
+    }
+
     pub(crate) fn nested_mut(&mut self) -> Option<&mut NestedBackend> {
         match self {
             Self::Nested(backend) => Some(backend),

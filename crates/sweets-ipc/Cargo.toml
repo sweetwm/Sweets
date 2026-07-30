@@ -1,0 +1,16 @@
+[package]
+name = "sweets-ipc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Nauris Steins"]
+description = "Typed local IPC contract for the Sweets compositor"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

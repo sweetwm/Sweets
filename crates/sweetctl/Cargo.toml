@@ -1,0 +1,16 @@
+[package]
+name = "sweetctl"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Nauris Steins"]
+description = "Command-line control client for the Sweets compositor"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+sweets-ipc.workspace = true

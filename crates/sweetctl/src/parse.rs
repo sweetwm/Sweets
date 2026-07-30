@@ -1,0 +1,134 @@
+use std::ffi::OsString;
+
+use sweets_ipc::{
+    Action, Direction, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, WorkspaceId,
+};
+
+use super::Error;
+
+pub(super) struct Command {
+    pub(super) request: Request,
+    pub(super) json: bool,
+    pub(super) help: bool,
+}
+
+pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Error> {
+    let mut arguments = arguments.collect::<Vec<_>>();
+    let json = arguments
+        .first()
+        .is_some_and(|argument| argument == "--json");
+    if json {
+        arguments.remove(0);
+    }
+    if arguments.is_empty() || arguments.as_slice() == [OsString::from("--help")] {
+        return Ok(Command {
+            request: request(RequestKind::Version),
+            json,
+            help: true,
+        });
+    }
+    let words = arguments
+        .iter()
+        .map(|argument| argument.to_str())
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| usage("arguments must be valid UTF-8"))?;
+    let kind = match words.as_slice() {
+        ["version"] => RequestKind::Version,
+        ["outputs"] => RequestKind::Outputs,
+        ["workspaces"] => RequestKind::Workspaces,
+        ["views"] => RequestKind::Views,
+        ["inputs"] => RequestKind::Inputs,
+        ["config"] => RequestKind::Config,
+        ["status"] => RequestKind::Status,
+        ["close"] => action(Action::Close),
+        ["focus", direction] => action(Action::Focus(parse_direction(direction)?)),
+        ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
+        ["move", direction] => action(Action::Move(parse_direction(direction)?)),
+        ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
+        ["workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
+        ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
+        ["toggle-floating"] => action(Action::ToggleFloating),
+        ["toggle-fullscreen"] => action(Action::ToggleFullscreen),
+        ["toggle-maximize"] => action(Action::ToggleMaximize),
+        ["minimize"] => action(Action::Minimize),
+        ["restore-minimized"] => action(Action::RestoreMinimized),
+        ["reload"] => action(Action::Reload),
+        ["output-power", output, power] => action(Action::OutputPower(OutputPower {
+            output: OutputId(bounded(output, "output name")?),
+            powered: match *power {
+                "on" => true,
+                "off" => false,
+                _ => return Err(usage("output power must be `on` or `off`")),
+            },
+        })),
+        ["quit"] => action(Action::Quit),
+        _ => return Err(usage("unknown command or wrong number of arguments")),
+    };
+    Ok(Command {
+        request: request(kind),
+        json,
+        help: false,
+    })
+}
+
+fn request(kind: RequestKind) -> Request {
+    Request {
+        version: PROTOCOL_VERSION,
+        id: 1,
+        request: kind,
+    }
+}
+
+fn action(action: Action) -> RequestKind {
+    RequestKind::Action(action)
+}
+
+fn parse_direction(value: &str) -> Result<Direction, Error> {
+    match value {
+        "left" => Ok(Direction::Left),
+        "right" => Ok(Direction::Right),
+        "up" => Ok(Direction::Up),
+        "down" => Ok(Direction::Down),
+        _ => Err(usage("direction must be left, right, up, or down")),
+    }
+}
+
+fn parse_workspace(value: &str) -> Result<WorkspaceId, Error> {
+    let number = value
+        .parse::<u8>()
+        .ok()
+        .filter(|number| (1..=10).contains(number))
+        .ok_or_else(|| usage("workspace must be a number from 1 through 10"))?;
+    Ok(WorkspaceId(number))
+}
+
+fn bounded(value: &str, name: &str) -> Result<String, Error> {
+    if value.is_empty() || value.len() > sweets_ipc::MAX_STRING_BYTES {
+        return Err(usage(&format!(
+            "{name} must contain 1 through {} bytes",
+            sweets_ipc::MAX_STRING_BYTES
+        )));
+    }
+    Ok(value.to_owned())
+}
+
+fn usage(message: &str) -> Error {
+    Error::Usage(format!("{message}\n{}", help()))
+}
+
+pub(super) fn help() -> &'static str {
+    "Usage: sweetctl [--json] COMMAND [ARGUMENTS]\n\
+     \n\
+     Queries:\n\
+       version | outputs | workspaces | views | inputs | config | status\n\
+     Actions:\n\
+       close\n\
+       focus DIRECTION | focus-output DIRECTION\n\
+       move DIRECTION | move-to-output DIRECTION\n\
+       workspace NUMBER | move-to-workspace NUMBER\n\
+       toggle-floating | toggle-fullscreen | toggle-maximize\n\
+       minimize | restore-minimized | reload | quit\n\
+       output-power OUTPUT on|off\n\
+     \n\
+     DIRECTION is left, right, up, or down."
+}

@@ -34,6 +34,7 @@ pub(crate) struct ProcessExit {
 
 pub(crate) struct ProcessLauncher {
     wayland_display: OsString,
+    ipc_socket: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
     managed_environment: Vec<OsString>,
     cursor_theme: Option<OsString>,
@@ -42,14 +43,25 @@ pub(crate) struct ProcessLauncher {
 }
 
 impl ProcessLauncher {
+    #[cfg(test)]
     pub(crate) fn new(
         wayland_display: OsString,
+        environment: &[sweets_config::EnvironmentVariable],
+        cursor: &sweets_config::CursorConfig,
+    ) -> Self {
+        Self::new_with_ipc(wayland_display, None, environment, cursor)
+    }
+
+    pub(crate) fn new_with_ipc(
+        wayland_display: OsString,
+        ipc_socket: Option<&Path>,
         environment: &[sweets_config::EnvironmentVariable],
         cursor: &sweets_config::CursorConfig,
     ) -> Self {
         let environment = owned_environment(environment);
         Self {
             wayland_display,
+            ipc_socket: ipc_socket.map(Path::as_os_str).map(OsString::from),
             managed_environment: environment.iter().map(|(name, _)| name.clone()).collect(),
             environment,
             cursor_theme: cursor.theme().map(Into::into),
@@ -209,6 +221,7 @@ impl ProcessLauncher {
             .filter(|(name, _)| {
                 let name = name.as_os_str();
                 name != OsStr::new("XCURSOR_SIZE")
+                    && name != OsStr::new("SWEETS_SOCKET")
                     && (self.cursor_theme.is_none() || name != OsStr::new("XCURSOR_THEME"))
             })
             .map(|(name, value)| assignment(name, value))
@@ -221,6 +234,9 @@ impl ProcessLauncher {
             OsString::from("DESKTOP_SESSION=sweets"),
             OsString::from("XDG_SESSION_TYPE=wayland"),
         ]);
+        if let Some(socket) = &self.ipc_socket {
+            environment.push(assignment(OsStr::new("SWEETS_SOCKET"), socket));
+        }
         if let Some(theme) = self.cursor_theme.as_ref() {
             environment.push(assignment(OsStr::new("XCURSOR_THEME"), theme));
         }
@@ -284,6 +300,11 @@ impl ProcessLauncher {
             .stdout(Stdio::null());
         if let Some(theme) = self.cursor_theme.as_ref() {
             command.env("XCURSOR_THEME", theme);
+        }
+        if let Some(socket) = self.ipc_socket.as_ref() {
+            command.env("SWEETS_SOCKET", socket);
+        } else {
+            command.env_remove("SWEETS_SOCKET");
         }
         configure_child(command, new_session);
     }
@@ -427,18 +448,20 @@ mod tests {
     }
 
     #[test]
-    fn activation_environment_has_unique_authoritative_cursor_values() {
+    fn activation_environment_has_unique_authoritative_session_values() {
         let configured = sweets_config::load_source(
             Path::new("activation-environment-test.lua"),
             br#"
                 sweets.env("XCURSOR_SIZE", "96")
                 sweets.env("XCURSOR_THEME", "Configured")
+                sweets.env("SWEETS_SOCKET", "/wrong/socket")
                 sweets.cursor({ theme = "Adwaita", size = 32 })
             "#,
         )
         .unwrap_or_else(|error| panic!("test config must load: {error}"));
-        let launcher = ProcessLauncher::new(
+        let launcher = ProcessLauncher::new_with_ipc(
             OsString::from("wayland-test"),
+            Some(Path::new("/runtime/sweets-wayland-test.sock")),
             configured.environment(),
             configured.cursor(),
         );
@@ -454,6 +477,13 @@ mod tests {
         assert_eq!(
             environment
                 .iter()
+                .filter(|value| value.to_string_lossy().starts_with("SWEETS_SOCKET="))
+                .count(),
+            1
+        );
+        assert_eq!(
+            environment
+                .iter()
                 .filter(|value| value.to_string_lossy().starts_with("XCURSOR_THEME="))
                 .count(),
             1
@@ -461,6 +491,9 @@ mod tests {
         assert!(environment.contains(&OsString::from("XCURSOR_SIZE=32")));
         assert!(environment.contains(&OsString::from("XCURSOR_THEME=Adwaita")));
         assert!(environment.contains(&OsString::from("WAYLAND_DISPLAY=wayland-test")));
+        assert!(environment.contains(&OsString::from(
+            "SWEETS_SOCKET=/runtime/sweets-wayland-test.sock"
+        )));
 
         let compatible = sweets_config::load_source(
             Path::new("activation-environment-compatibility-test.lua"),

@@ -6,16 +6,70 @@ mod worker;
 
 pub(crate) use worker::{ReloadResult, ReloadWorker};
 
+pub(crate) struct StartupConfig {
+    config: Config,
+    path: PathBuf,
+    origin: ActiveConfigOrigin,
+    error: Option<String>,
+}
+
+impl StartupConfig {
+    pub(crate) fn loaded(load: sweets_config::ConfigLoad) -> Self {
+        let path = load.path().to_path_buf();
+        let origin = ActiveConfigOrigin::from(load.origin());
+        Self {
+            config: load.into_config(),
+            path,
+            origin,
+            error: None,
+        }
+    }
+
+    pub(crate) fn fallback(error: ConfigError) -> Self {
+        let path = sweets_config::resolve_user_path().unwrap_or_default();
+        Self {
+            config: Config::default(),
+            path,
+            origin: ActiveConfigOrigin::ErrorDefaults,
+            error: Some(error.to_string()),
+        }
+    }
+
+    pub(crate) fn config(&self) -> &Config {
+        &self.config
+    }
+}
+
 pub(crate) struct ActiveConfig {
     current: Config,
     latest_requested: u64,
+    completed_generation: u64,
+    path: PathBuf,
+    origin: ActiveConfigOrigin,
+    last_error: Option<String>,
 }
 
 impl ActiveConfig {
+    #[cfg(test)]
     pub(crate) fn new(current: Config) -> Self {
         Self {
             current,
             latest_requested: 0,
+            completed_generation: 0,
+            path: sweets_config::resolve_user_path().unwrap_or_default(),
+            origin: ActiveConfigOrigin::MissingDefaults,
+            last_error: None,
+        }
+    }
+
+    pub(crate) fn from_startup(startup: &StartupConfig) -> Self {
+        Self {
+            current: startup.config.clone(),
+            latest_requested: 0,
+            completed_generation: 0,
+            path: startup.path.clone(),
+            origin: startup.origin,
+            last_error: startup.error.clone(),
         }
     }
 
@@ -50,9 +104,75 @@ impl ActiveConfig {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn commit_current(&mut self, config: Config) {
         self.current = config;
     }
+
+    pub(crate) fn record_failure(&mut self, generation: u64, error: String) {
+        self.completed_generation = generation;
+        self.last_error = Some(error);
+    }
+
+    pub(crate) fn commit_reload(
+        &mut self,
+        generation: u64,
+        path: PathBuf,
+        origin: ConfigOrigin,
+        config: Option<Config>,
+    ) {
+        if let Some(config) = config {
+            self.current = config;
+        }
+        self.completed_generation = generation;
+        self.path = path;
+        self.origin = ActiveConfigOrigin::from(origin);
+        self.last_error = None;
+    }
+
+    pub(crate) fn ipc_snapshot(&self) -> sweets_ipc::ConfigSnapshot {
+        sweets_ipc::ConfigSnapshot {
+            path: bounded(&self.path.to_string_lossy()),
+            origin: self.origin.into(),
+            generation: self.completed_generation,
+            reload_pending: self.latest_requested != self.completed_generation,
+            last_error: self.last_error.as_deref().map(bounded),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ActiveConfigOrigin {
+    File,
+    MissingDefaults,
+    ErrorDefaults,
+}
+
+impl From<ConfigOrigin> for ActiveConfigOrigin {
+    fn from(origin: ConfigOrigin) -> Self {
+        match origin {
+            ConfigOrigin::File => Self::File,
+            ConfigOrigin::MissingDefaults => Self::MissingDefaults,
+        }
+    }
+}
+
+impl From<ActiveConfigOrigin> for sweets_ipc::ConfigOrigin {
+    fn from(origin: ActiveConfigOrigin) -> Self {
+        match origin {
+            ActiveConfigOrigin::File => Self::File,
+            ActiveConfigOrigin::MissingDefaults => Self::MissingDefaults,
+            ActiveConfigOrigin::ErrorDefaults => Self::ErrorDefaults,
+        }
+    }
+}
+
+fn bounded(value: &str) -> String {
+    let mut end = value.len().min(sweets_ipc::MAX_STRING_BYTES);
+    while !value.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    value[..end].to_owned()
 }
 
 pub(crate) enum ReloadDecision {
