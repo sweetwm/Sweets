@@ -21,6 +21,9 @@ const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl ShellState {
     pub(super) fn capture_resize_presentation(&mut self) {
+        if self.resize_transactions.is_active() {
+            return;
+        }
         let targets = self
             .views
             .iter()
@@ -56,7 +59,7 @@ impl ShellState {
             self.resize_transactions.deferred_configure = false;
             self.sync_toplevel_configures_now();
         }
-        if self.tiled_resize.is_none() {
+        if self.tiled_resize.is_none() && self.floating_resize.is_none() {
             self.clear_presented_targets();
         }
     }

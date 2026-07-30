@@ -62,7 +62,6 @@ pub(crate) struct ShellState {
 
 struct FloatingResize {
     view_id: crate::desktop::ViewId,
-    configure_in_flight: bool,
 }
 
 impl Default for ShellState {

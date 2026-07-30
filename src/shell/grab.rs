@@ -75,6 +75,10 @@ impl ShellState {
         }
 
         let origin = self.desktop.begin_floating_grab(id)?;
+        if matches!(kind, GrabKind::Resize(_)) {
+            self.floating_resize = Some(super::FloatingResize { view_id: id });
+            self.capture_resize_presentation();
+        }
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
         Some(WindowGrabStart::Floating {
@@ -104,35 +108,18 @@ impl ShellState {
                 let Some(origin) = grab.floating_origin() else {
                     return false;
                 };
-                self.desktop
-                    .update_floating_grab(*view_id, origin, kind, delta)
+                let changed = self
+                    .desktop
+                    .update_floating_grab(*view_id, origin, kind, delta);
+                if changed && matches!(kind, GrabKind::Resize(_)) {
+                    self.stage_resize_transaction();
+                }
+                changed
             }
             WindowGrabStart::Tiled(_) | WindowGrabStart::TiledResize(_) => false,
         };
         if !changed {
             return false;
-        }
-        if matches!(grab, WindowGrabStart::Floating { .. }) && matches!(kind, GrabKind::Resize(_)) {
-            if self
-                .floating_resize
-                .as_ref()
-                .is_none_or(|resize| resize.view_id != grab.view_id())
-            {
-                self.floating_resize = Some(super::FloatingResize {
-                    view_id: grab.view_id(),
-                    configure_in_flight: false,
-                });
-            }
-            let in_flight = self
-                .floating_resize
-                .as_ref()
-                .is_some_and(|resize| resize.configure_in_flight);
-            if !in_flight {
-                let sent = self.sync_toplevel_configure(grab.view_id());
-                if let Some(resize) = self.floating_resize.as_mut() {
-                    resize.configure_in_flight = sent;
-                }
-            }
         }
         self.reconfigure_popups_for_output();
         true
@@ -155,7 +142,9 @@ impl ShellState {
             .is_some_and(|resize| resize.view_id == view_id);
         if resizing {
             self.floating_resize = None;
+            self.finish_resize_transactions();
             self.sync_toplevel_configure(view_id);
+            self.reconfigure_popups_for_output();
         }
         self.desktop.is_mapped(view_id)
     }
@@ -171,32 +160,23 @@ impl ShellState {
             self.finish_resize_transactions();
             self.reconfigure_popups_for_output();
         }
-        self.cancel_floating_resize(view_id);
+        if self.cancel_floating_resize(view_id) {
+            self.sync_toplevel_configure(view_id);
+            self.reconfigure_popups_for_output();
+        }
     }
 
-    pub(super) fn cancel_floating_resize(&mut self, view_id: ViewId) {
+    pub(super) fn cancel_floating_resize(&mut self, view_id: ViewId) -> bool {
         if self
             .floating_resize
             .as_ref()
             .is_some_and(|resize| resize.view_id == view_id)
         {
             self.floating_resize = None;
+            self.finish_resize_transactions();
+            return true;
         }
-    }
-
-    pub(super) fn handle_floating_resize_commit(&mut self, view_id: ViewId) {
-        let Some(resize) = self
-            .floating_resize
-            .as_mut()
-            .filter(|resize| resize.view_id == view_id)
-        else {
-            return;
-        };
-        resize.configure_in_flight = false;
-        let sent = self.sync_toplevel_configure(view_id);
-        if let Some(resize) = self.floating_resize.as_mut() {
-            resize.configure_in_flight = sent;
-        }
+        false
     }
 
     pub(super) fn sync_floating_committed_size(

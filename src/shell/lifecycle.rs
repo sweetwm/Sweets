@@ -76,7 +76,6 @@ impl ShellState {
             _ => {
                 if mapped {
                     self.sync_floating_committed_size(id, committed_size);
-                    self.handle_floating_resize_commit(id);
                 }
                 trace!(?id, surface = ?surface.id(), mapped, "committed XDG toplevel");
                 SurfaceTransition::None
