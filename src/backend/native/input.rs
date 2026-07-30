@@ -7,6 +7,16 @@ use smithay::input::keyboard::LedState;
 use super::{NativeBackend, input_device::NativeInputDevice};
 
 impl NativeBackend {
+    pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
+        let mut snapshots = self
+            .input_devices
+            .values()
+            .map(NativeInputDevice::ipc_snapshot)
+            .collect::<Vec<_>>();
+        snapshots.sort_by(|first, second| first.id.0.cmp(&second.id.0));
+        snapshots
+    }
+
     pub(crate) fn handle_input_event(
         &mut self,
         event: InputEvent<LibinputInputBackend>,

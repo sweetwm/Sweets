@@ -7,11 +7,11 @@ use smithay::{
 pub(super) struct DeviceCapabilities {
     pub(super) keyboard: bool,
     pub(super) pointer: bool,
-    touch: bool,
-    tablet_tool: bool,
-    tablet_pad: bool,
-    gesture: bool,
-    switch: bool,
+    pub(super) touch: bool,
+    pub(super) tablet_tool: bool,
+    pub(super) tablet_pad: bool,
+    pub(super) gesture: bool,
+    pub(super) switch: bool,
 }
 
 impl DeviceCapabilities {

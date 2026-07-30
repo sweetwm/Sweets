@@ -1,0 +1,147 @@
+use crate::backend::OutputHeadSnapshot;
+use sweets_ipc::{
+    Capabilities, IpcError, ModeSnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, Transform,
+    ViewId, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
+};
+
+use super::{RuntimeState, bounded, bounded_count};
+
+impl RuntimeState {
+    pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
+        let outputs = self.compositor.output_management_snapshot();
+        bounded_count(outputs.len(), sweets_ipc::MAX_OUTPUTS, "outputs")?;
+        outputs.iter().map(output_snapshot).collect()
+    }
+
+    pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
+        let snapshots = self.compositor.ipc_workspace_snapshots();
+        bounded_count(snapshots.len(), sweets_ipc::MAX_WORKSPACES, "workspaces")?;
+        Ok(snapshots
+            .into_iter()
+            .map(|snapshot| WorkspaceSnapshot {
+                id: WorkspaceId(snapshot.id.number()),
+                output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
+                active: snapshot.active,
+            })
+            .collect())
+    }
+
+    pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
+        let snapshots = self.compositor.ipc_view_snapshots();
+        bounded_count(snapshots.len(), sweets_ipc::MAX_VIEWS, "views")?;
+        Ok(snapshots
+            .into_iter()
+            .map(|snapshot| ViewSnapshot {
+                id: ViewId(snapshot.id.number()),
+                title: snapshot.title.as_deref().map(bounded),
+                app_id: snapshot.app_id.as_deref().map(bounded),
+                workspace: WorkspaceId(snapshot.workspace.number()),
+                output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
+                active: snapshot.active,
+                floating: snapshot.floating,
+                maximized: snapshot.maximized,
+                minimized: snapshot.minimized,
+                fullscreen: snapshot.fullscreen,
+                urgent: snapshot.urgent,
+            })
+            .collect())
+    }
+
+    pub(super) fn ipc_inputs(&self) -> Result<Vec<sweets_ipc::InputSnapshot>, IpcError> {
+        let snapshots = self.backend.input_snapshots();
+        bounded_count(snapshots.len(), sweets_ipc::MAX_INPUTS, "inputs")?;
+        Ok(snapshots)
+    }
+}
+
+pub(super) fn capabilities() -> Capabilities {
+    Capabilities {
+        compositor_version: env!("CARGO_PKG_VERSION").to_owned(),
+        protocol_version: PROTOCOL_VERSION,
+        queries: [
+            "version",
+            "outputs",
+            "workspaces",
+            "views",
+            "inputs",
+            "config",
+            "status",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        actions: [
+            "close",
+            "focus",
+            "focus_output",
+            "move",
+            "move_to_output",
+            "switch_workspace",
+            "move_to_workspace",
+            "toggle_floating",
+            "toggle_fullscreen",
+            "toggle_maximize",
+            "minimize",
+            "restore_minimized",
+            "reload",
+            "output_power",
+            "quit",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        events: sweets_ipc::EventFilter::ALL
+            .into_iter()
+            .map(|filter| filter.as_str().to_owned())
+            .collect(),
+        max_request_bytes: sweets_ipc::MAX_REQUEST_BYTES as u32,
+        max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
+        max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
+        max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+    }
+}
+
+fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcError> {
+    bounded_count(
+        snapshot.modes.len(),
+        sweets_ipc::MAX_MODES_PER_OUTPUT,
+        "output modes",
+    )?;
+    Ok(OutputSnapshot {
+        id: OutputId(bounded(&snapshot.name)),
+        description: bounded(&snapshot.description),
+        make: bounded(&snapshot.make),
+        model: bounded(&snapshot.model),
+        serial_number: bounded(&snapshot.serial_number),
+        physical_size_mm: snapshot.physical_size_mm,
+        modes: snapshot.modes.iter().copied().map(mode_snapshot).collect(),
+        enabled: snapshot.enabled,
+        powered: snapshot.powered,
+        current_mode: mode_snapshot(snapshot.current_mode),
+        position: snapshot.position,
+        scale: snapshot.scale.as_f64(),
+        transform: transform(snapshot.transform),
+        gamma_supported: snapshot.gamma_size.is_some(),
+    })
+}
+
+fn mode_snapshot(mode: crate::backend::AdvertisedMode) -> ModeSnapshot {
+    ModeSnapshot {
+        size: mode.size,
+        refresh_millihertz: mode.refresh_millihertz,
+        preferred: mode.preferred,
+    }
+}
+
+fn transform(value: sweets_config::MonitorTransform) -> Transform {
+    match value {
+        sweets_config::MonitorTransform::Normal => Transform::Normal,
+        sweets_config::MonitorTransform::Rotate90 => Transform::Rotate90,
+        sweets_config::MonitorTransform::Rotate180 => Transform::Rotate180,
+        sweets_config::MonitorTransform::Rotate270 => Transform::Rotate270,
+        sweets_config::MonitorTransform::Flipped => Transform::Flipped,
+        sweets_config::MonitorTransform::Flipped90 => Transform::Flipped90,
+        sweets_config::MonitorTransform::Flipped180 => Transform::Flipped180,
+        sweets_config::MonitorTransform::Flipped270 => Transform::Flipped270,
+    }
+}

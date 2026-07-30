@@ -26,6 +26,12 @@ pub(crate) struct ViewId(u64);
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct WorkspaceId(u8);
 
+impl ViewId {
+    pub(crate) fn number(self) -> u64 {
+        self.0
+    }
+}
+
 impl WorkspaceId {
     pub(crate) fn from_number(number: u8) -> Option<Self> {
         (1..=WORKSPACE_COUNT)

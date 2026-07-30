@@ -1,0 +1,222 @@
+use sweets_ipc::{
+    ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
+    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, ViewEvent, ViewId,
+    WorkspaceEvent, WorkspaceId, WorkspaceSnapshot,
+};
+
+use crate::layout::LayoutRect;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ObservedState {
+    pub(crate) focus: Option<ViewId>,
+    pub(crate) views: Vec<ObservedView>,
+    pub(crate) workspaces: Vec<WorkspaceSnapshot>,
+    pub(crate) outputs: Vec<OutputSnapshot>,
+    pub(crate) inputs: Vec<InputSnapshot>,
+    pub(crate) config: ConfigSnapshot,
+    pub(crate) locked: bool,
+    pub(crate) shutdown_requested: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ObservedView {
+    pub(crate) id: ViewId,
+    pub(crate) workspace: WorkspaceId,
+    pub(crate) output: Option<OutputId>,
+    pub(crate) floating: bool,
+    pub(crate) maximized: bool,
+    pub(crate) minimized: bool,
+    pub(crate) fullscreen: bool,
+    pub(crate) urgent: bool,
+    pub(crate) target: Option<LayoutRect>,
+}
+
+#[derive(Default)]
+pub(super) struct EventTracker {
+    previous: Option<ObservedState>,
+    sequence: u64,
+    shutdown_sent: bool,
+}
+
+impl EventTracker {
+    pub(super) fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    pub(super) fn clear_observation(&mut self) {
+        self.previous = None;
+    }
+
+    pub(super) fn seed(&mut self, current: ObservedState) {
+        self.previous = Some(current);
+    }
+
+    pub(super) fn observe(&mut self, current: ObservedState) -> Vec<Event> {
+        let Some(previous) = self.previous.replace(current.clone()) else {
+            return if current.shutdown_requested {
+                self.shutdown_event().into_iter().collect()
+            } else {
+                Vec::new()
+            };
+        };
+        let mut kinds = Vec::with_capacity(8);
+        if previous.focus != current.focus {
+            kinds.push(EventKind::Focus(FocusEvent {
+                focused: current.focus,
+            }));
+        }
+        if previous.views != current.views {
+            kinds.push(EventKind::View(ViewEvent {
+                views: current.views.iter().map(|view| view.id).collect(),
+            }));
+        }
+        if previous.workspaces != current.workspaces {
+            kinds.push(EventKind::Workspace(WorkspaceEvent {
+                active: current
+                    .workspaces
+                    .iter()
+                    .filter(|workspace| workspace.active)
+                    .map(|workspace| workspace.id)
+                    .collect(),
+            }));
+        }
+        if previous.outputs != current.outputs {
+            kinds.push(EventKind::Output(OutputEvent {
+                outputs: current
+                    .outputs
+                    .iter()
+                    .map(|output| output.id.clone())
+                    .collect(),
+            }));
+        }
+        if previous.inputs != current.inputs {
+            kinds.push(EventKind::Input(InputEvent {
+                inputs: current
+                    .inputs
+                    .iter()
+                    .map(|input| InputId(input.id.0.clone()))
+                    .collect(),
+            }));
+        }
+        if previous.config != current.config {
+            kinds.push(config_event(&current.config));
+        }
+        if previous.locked != current.locked {
+            kinds.push(EventKind::Lock(LockEvent {
+                active: current.locked,
+            }));
+        }
+        if !previous.shutdown_requested && current.shutdown_requested {
+            self.shutdown_sent = true;
+            kinds.push(EventKind::Shutdown);
+        }
+        kinds.into_iter().map(|kind| self.next(kind)).collect()
+    }
+
+    pub(super) fn shutdown_event(&mut self) -> Option<Event> {
+        if self.shutdown_sent {
+            return None;
+        }
+        self.shutdown_sent = true;
+        Some(self.next(EventKind::Shutdown))
+    }
+
+    fn next(&mut self, event: EventKind) -> Event {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        Event {
+            version: PROTOCOL_VERSION,
+            sequence: self.sequence,
+            event,
+        }
+    }
+}
+
+fn config_event(config: &ConfigSnapshot) -> EventKind {
+    EventKind::Config(ConfigEvent {
+        generation: config.generation,
+        reload_pending: config.reload_pending,
+        failed: config.last_error.is_some(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use sweets_ipc::{
+        ConfigOrigin, ConfigSnapshot, EventKind, ViewId, WorkspaceId, WorkspaceSnapshot,
+    };
+
+    use super::{EventTracker, ObservedState, ObservedView};
+
+    #[test]
+    fn observation_coalesces_categories_and_ignores_unobserved_metadata() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        assert!(tracker.observe(baseline.clone()).is_empty());
+
+        let mut changed = baseline;
+        changed.focus = Some(ViewId(2));
+        changed.views[0].maximized = true;
+        changed.workspaces[0].active = false;
+        changed.workspaces[1].active = true;
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 3);
+        assert!(matches!(events[0].event, EventKind::Focus(_)));
+        assert!(matches!(events[1].event, EventKind::View(_)));
+        assert!(matches!(events[2].event, EventKind::Workspace(_)));
+        assert_eq!(events[0].sequence, 1);
+        assert_eq!(events[2].sequence, 3);
+    }
+
+    #[test]
+    fn tiled_target_change_emits_one_view_event() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        let mut changed = baseline;
+        changed.views[0].target = Some(crate::layout::LayoutRect::new((100, 0), (100, 100)));
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::View(_)));
+    }
+
+    fn observed() -> ObservedState {
+        ObservedState {
+            focus: Some(ViewId(1)),
+            views: vec![ObservedView {
+                id: ViewId(1),
+                workspace: WorkspaceId(1),
+                output: None,
+                floating: false,
+                maximized: false,
+                minimized: false,
+                fullscreen: false,
+                urgent: false,
+                target: Some(crate::layout::LayoutRect::new((0, 0), (100, 100))),
+            }],
+            workspaces: vec![
+                WorkspaceSnapshot {
+                    id: WorkspaceId(1),
+                    output: None,
+                    active: true,
+                },
+                WorkspaceSnapshot {
+                    id: WorkspaceId(2),
+                    output: None,
+                    active: false,
+                },
+            ],
+            outputs: Vec::new(),
+            inputs: Vec::new(),
+            config: ConfigSnapshot {
+                path: String::new(),
+                origin: ConfigOrigin::MissingDefaults,
+                generation: 0,
+                reload_pending: false,
+                last_error: None,
+            },
+            locked: false,
+            shutdown_requested: false,
+        }
+    }
+}

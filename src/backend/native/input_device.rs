@@ -118,6 +118,57 @@ impl NativeInputDevice {
         );
     }
 
+    pub(super) fn ipc_snapshot(&self) -> sweets_ipc::InputSnapshot {
+        sweets_ipc::InputSnapshot {
+            id: sweets_ipc::InputId(bounded(&self.id)),
+            name: bounded(&self.name),
+            syspath: self
+                .syspath
+                .as_ref()
+                .map(|path| bounded(&path.to_string_lossy())),
+            capabilities: sweets_ipc::InputCapabilities {
+                keyboard: self.capabilities.keyboard,
+                pointer: self.capabilities.pointer,
+                touch: self.capabilities.touch,
+                tablet_tool: self.capabilities.tablet_tool,
+                tablet_pad: self.capabilities.tablet_pad,
+                gesture: self.capabilities.gesture,
+                switch: self.capabilities.switch,
+            },
+            touchpad: self.touchpad,
+            matched_selectors: self
+                .matched_selectors
+                .iter()
+                .map(|value| bounded(value))
+                .collect(),
+            supported_settings: self
+                .supported_settings
+                .iter()
+                .map(|value| (*value).to_owned())
+                .collect(),
+            effective: sweets_ipc::InputSettings {
+                tap: self.effective.tap,
+                tap_drag: self.effective.tap_drag,
+                tap_drag_lock: self.effective.tap_drag_lock,
+                natural_scroll: self.effective.natural_scroll,
+                left_handed: self.effective.left_handed,
+                middle_emulation: self.effective.middle_emulation,
+                disable_while_typing: self.effective.disable_while_typing,
+                accel_speed: self.effective.accel_speed,
+                accel_profile: self.effective.accel_profile.map(|profile| match profile {
+                    sweets_config::AccelProfile::Adaptive => sweets_ipc::AccelProfile::Adaptive,
+                    sweets_config::AccelProfile::Flat => sweets_ipc::AccelProfile::Flat,
+                }),
+            },
+            unsupported_settings: self
+                .unsupported_settings
+                .iter()
+                .map(|value| (*value).to_owned())
+                .collect(),
+            warnings: self.warnings.iter().map(|value| bounded(value)).collect(),
+        }
+    }
+
     fn apply_tapping(&mut self, settings: sweets_config::InputSettings) {
         if self.touchpad {
             self.supported_settings
@@ -295,4 +346,12 @@ impl NativeInputDevice {
             self.unsupported_settings.push(property);
         }
     }
+}
+
+fn bounded(value: &str) -> String {
+    let mut end = value.len().min(sweets_ipc::MAX_STRING_BYTES);
+    while !value.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    value[..end].to_owned()
 }

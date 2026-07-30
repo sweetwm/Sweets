@@ -1,7 +1,13 @@
-# Sweets
+## Home
 
-- [Home](Home.md)
-- [Installation](Installation.md)
+- [[Home|Home]]
+
+## Installation
+
+- [[Installation|Installation]]
+
+### Usage
+
 - [Basic usage](Basic-Usage.md)
 - [Configuration](Configuration.md)
 - [Keybindings](Keybindings.md)
@@ -12,5 +18,6 @@
 - [Session lock](Session-Lock.md)
 - [Idle and output power](Idle-and-Output-Power.md)
 - [Startup applications](Startup-Applications.md)
+- [IPC and sweetctl](IPC.md)
 - [Troubleshooting](Troubleshooting.md)
 - [Current limitations](Current-Limitations.md)

@@ -164,6 +164,14 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(crate) fn ipc_workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
+        self.shell.workspace_snapshots()
+    }
+
+    pub(crate) fn ipc_view_snapshots(&self) -> Vec<crate::shell::ToplevelSnapshot> {
+        self.shell.toplevel_snapshots()
+    }
+
     pub(crate) fn new(
         display: &DisplayHandle,
         config: &sweets_config::Config,

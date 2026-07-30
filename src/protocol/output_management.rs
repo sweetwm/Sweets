@@ -138,6 +138,10 @@ impl State {
         self.output_management.replace_snapshot(snapshot);
     }
 
+    pub(crate) fn output_management_snapshot(&self) -> &[OutputHeadSnapshot] {
+        &self.output_management.snapshot
+    }
+
     pub(crate) fn take_output_management_requests(&mut self) -> Vec<OutputManagementRequest> {
         mem::take(&mut self.output_management.pending)
     }

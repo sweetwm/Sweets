@@ -84,6 +84,7 @@ fn current_names(config: &sweets_config::Config) -> BTreeSet<String> {
     if config.cursor().theme().is_some() {
         names.insert(String::from("XCURSOR_THEME"));
     }
+    names.insert(String::from("SWEETS_SOCKET"));
     names
 }
 

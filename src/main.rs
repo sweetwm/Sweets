@@ -8,6 +8,7 @@ mod config;
 mod cursor;
 mod desktop;
 mod input;
+mod ipc;
 mod layout;
 mod logging;
 mod protocol;
@@ -84,25 +85,25 @@ fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
     }
 }
 
-fn startup_config() -> sweets_config::Config {
+fn startup_config() -> config::StartupConfig {
     match sweets_config::load_user() {
         Ok(loaded) if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults => {
             tracing::debug!(
                 path = %loaded.path().display(),
                 "configuration is missing; using defaults"
             );
-            loaded.into_config()
+            config::StartupConfig::loaded(loaded)
         }
         Ok(loaded) => {
             tracing::info!(
                 path = %loaded.path().display(),
                 "loaded configuration"
             );
-            loaded.into_config()
+            config::StartupConfig::loaded(loaded)
         }
         Err(error) => {
             tracing::error!(%error, "configuration rejected; using safe defaults");
-            sweets_config::Config::default()
+            config::StartupConfig::fallback(error)
         }
     }
 }

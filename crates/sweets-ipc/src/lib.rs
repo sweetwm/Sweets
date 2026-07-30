@@ -1,0 +1,214 @@
+//! Owned wire types for the local Sweets control socket.
+//!
+//! This crate intentionally has no compositor or Smithay dependency.
+
+mod event;
+mod snapshot;
+mod wire;
+
+pub use event::{
+    ConfigEvent, Event, EventFilter, EventKind, FocusEvent, InputEvent, LockEvent, OutputEvent,
+    Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
+};
+pub use snapshot::{
+    AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, InputCapabilities,
+    InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot, Transform,
+    ViewSnapshot, WorkspaceSnapshot,
+};
+pub use wire::{
+    FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
+    encode_response,
+};
+
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL_VERSION: u16 = 1;
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+pub const MAX_EVENT_BYTES: usize = 64 * 1024;
+pub const MAX_SUBSCRIBER_QUEUE_BYTES: usize = 64 * 1024;
+pub const MAX_STRING_BYTES: usize = 512;
+pub const MAX_OUTPUTS: usize = 32;
+pub const MAX_MODES_PER_OUTPUT: usize = 64;
+pub const MAX_WORKSPACES: usize = 32;
+pub const MAX_VIEWS: usize = 256;
+pub const MAX_INPUTS: usize = 64;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub version: u16,
+    pub id: u64,
+    pub request: RequestKind,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestKind {
+    Version,
+    Outputs,
+    Workspaces,
+    Views,
+    Inputs,
+    Config,
+    Status,
+    Subscribe(Subscription),
+    Action(Action),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Close,
+    Focus(Direction),
+    FocusOutput(Direction),
+    Move(Direction),
+    MoveToOutput(Direction),
+    SwitchWorkspace(WorkspaceId),
+    MoveToWorkspace(WorkspaceId),
+    ToggleFloating,
+    ToggleFullscreen,
+    ToggleMaximize,
+    Minimize,
+    RestoreMinimized,
+    Reload,
+    OutputPower(OutputPower),
+    Quit,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputPower {
+    pub output: OutputId,
+    pub powered: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Response {
+    pub version: u16,
+    pub id: u64,
+    pub outcome: Outcome,
+}
+
+impl Response {
+    pub fn success(id: u64, value: ResponseData) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            id,
+            outcome: Outcome::Success(value),
+        }
+    }
+
+    pub fn error(id: u64, error: IpcError) -> Self {
+        Self {
+            version: PROTOCOL_VERSION,
+            id,
+            outcome: Outcome::Error(error),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "status", content = "value", rename_all = "snake_case")]
+pub enum Outcome {
+    Success(ResponseData),
+    Error(IpcError),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(tag = "type", content = "data", rename_all = "snake_case")]
+pub enum ResponseData {
+    Version(Capabilities),
+    Outputs(Vec<OutputSnapshot>),
+    Workspaces(Vec<WorkspaceSnapshot>),
+    Views(Vec<ViewSnapshot>),
+    Inputs(Vec<InputSnapshot>),
+    Config(ConfigSnapshot),
+    Status(StatusSnapshot),
+    Subscribed(SubscriptionAck),
+    Action(ActionResult),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatusSnapshot {
+    pub locked: LockSnapshot,
+    pub backend: BackendSnapshot,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionResult {
+    pub changed: bool,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IpcError {
+    pub code: ErrorCode,
+    pub message: String,
+}
+
+impl IpcError {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    InvalidFrame,
+    InvalidRequest,
+    UnsupportedVersion,
+    LimitExceeded,
+    Locked,
+    NotFound,
+    Unavailable,
+    Internal,
+}
+
+impl ErrorCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::InvalidFrame => "invalid_frame",
+            Self::InvalidRequest => "invalid_request",
+            Self::UnsupportedVersion => "unsupported_version",
+            Self::LimitExceeded => "limit_exceeded",
+            Self::Locked => "locked",
+            Self::NotFound => "not_found",
+            Self::Unavailable => "unavailable",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct OutputId(pub String);
+
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct InputId(pub String);
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct WorkspaceId(pub u8);
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct ViewId(pub u64);

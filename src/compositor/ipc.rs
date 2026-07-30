@@ -1,0 +1,202 @@
+mod actions;
+mod events;
+mod snapshots;
+
+use std::{collections::HashSet, io};
+
+use calloop::{LoopHandle, PostAction, Readiness};
+use sweets_ipc::{
+    BackendSnapshot, ErrorCode, EventFilter, IpcError, LockSnapshot, PROTOCOL_VERSION, Request,
+    RequestKind, Response, ResponseData, StatusSnapshot, Subscription, SubscriptionAck,
+};
+use tracing::debug;
+
+use crate::ipc::{ConnectionRead, IpcConnection};
+
+use self::snapshots::capabilities;
+use super::RuntimeState;
+
+impl RuntimeState {
+    pub(crate) fn handle_ipc_connection(
+        &mut self,
+        readiness: Readiness,
+        connection: &IpcConnection,
+        handle: &LoopHandle<'static, RuntimeState>,
+    ) -> io::Result<PostAction> {
+        if connection.is_subscribed() {
+            if readiness.error
+                || (readiness.writable && connection.flush_output().is_err())
+                || (readiness.readable
+                    && !matches!(connection.read_request(), ConnectionRead::Pending))
+            {
+                self.ipc.close_client(connection.id());
+                return Ok(PostAction::Remove);
+            }
+            return Ok(PostAction::Continue);
+        }
+        if readiness.error {
+            self.ipc.close_client(connection.id());
+            return Ok(PostAction::Remove);
+        }
+        let response = match connection.read_request() {
+            ConnectionRead::Pending => return Ok(PostAction::Continue),
+            ConnectionRead::Request(request) => {
+                if request.version == PROTOCOL_VERSION
+                    && let RequestKind::Subscribe(subscription) = &request.request
+                {
+                    return self.subscribe(connection, request.id, subscription.clone(), handle);
+                }
+                self.ipc_response(request)
+            }
+            ConnectionRead::Closed => {
+                self.ipc.close_client(connection.id());
+                return Ok(PostAction::Remove);
+            }
+            ConnectionRead::Invalid(message) => {
+                Response::error(0, IpcError::new(ErrorCode::InvalidFrame, message))
+            }
+            ConnectionRead::InvalidOwned(message) => {
+                Response::error(0, IpcError::new(ErrorCode::InvalidFrame, bounded(&message)))
+            }
+        };
+        if let Some(token) = connection.take_deadline() {
+            handle.remove(token);
+        }
+        self.ipc.close_client(connection.id());
+        if let Err(error) = connection.send_response(&response) {
+            debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
+        }
+        Ok(PostAction::Remove)
+    }
+
+    fn subscribe(
+        &mut self,
+        connection: &IpcConnection,
+        request_id: u64,
+        subscription: Subscription,
+        handle: &LoopHandle<'static, RuntimeState>,
+    ) -> io::Result<PostAction> {
+        let filters = validated_filters(subscription).and_then(|filters| {
+            if !self.ipc.has_subscribers() {
+                let observed = self.ipc_observed_state()?;
+                self.ipc.seed_events(observed);
+            }
+            Ok(filters)
+        });
+        let response = match filters {
+            Ok(filters) => {
+                let response = Response::success(
+                    request_id,
+                    ResponseData::Subscribed(SubscriptionAck {
+                        filters: filters.clone(),
+                        sequence: self.ipc.sequence(),
+                    }),
+                );
+                if let Err(error) = connection.send_response(&response) {
+                    debug!(client_id = connection.id(), %error, "closed unreadable IPC subscriber");
+                    self.ipc.close_client(connection.id());
+                    return Ok(PostAction::Remove);
+                }
+                if let Some(token) = connection.take_deadline() {
+                    handle.remove(token);
+                }
+                connection.subscribe(filters);
+                self.ipc.mark_subscribed(connection.id());
+                debug!(client_id = connection.id(), "registered IPC subscriber");
+                return Ok(PostAction::Continue);
+            }
+            Err(error) => Response::error(request_id, error),
+        };
+        if let Some(token) = connection.take_deadline() {
+            handle.remove(token);
+        }
+        self.ipc.close_client(connection.id());
+        if let Err(error) = connection.send_response(&response) {
+            debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
+        }
+        Ok(PostAction::Remove)
+    }
+
+    fn ipc_response(&mut self, request: Request) -> Response {
+        if request.version != PROTOCOL_VERSION {
+            return Response::error(
+                request.id,
+                IpcError::new(
+                    ErrorCode::UnsupportedVersion,
+                    format!(
+                        "unsupported IPC version {}; expected {PROTOCOL_VERSION}",
+                        request.version
+                    ),
+                ),
+            );
+        }
+        let result = match request.request {
+            RequestKind::Version => Ok(ResponseData::Version(capabilities())),
+            RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
+            RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
+            RequestKind::Views => self.ipc_views().map(ResponseData::Views),
+            RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
+            RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
+            RequestKind::Status => Ok(ResponseData::Status(StatusSnapshot {
+                locked: LockSnapshot {
+                    active: self.compositor.is_session_locked(),
+                },
+                backend: BackendSnapshot {
+                    kind: self.backend.name().to_owned(),
+                    rendering_active: self.backend.rendering_active(),
+                    runtime_output_override: self.backend.has_runtime_monitor_override(),
+                },
+            })),
+            RequestKind::Subscribe(_) => Err(IpcError::new(
+                ErrorCode::InvalidRequest,
+                "subscription request could not be established",
+            )),
+            RequestKind::Action(action) => self.ipc_action(action).map(ResponseData::Action),
+        };
+        match result {
+            Ok(value) => Response::success(request.id, value),
+            Err(error) => Response::error(request.id, error),
+        }
+    }
+}
+
+fn validated_filters(subscription: Subscription) -> Result<Vec<EventFilter>, IpcError> {
+    if subscription.filters.is_empty() {
+        return Err(IpcError::new(
+            ErrorCode::InvalidRequest,
+            "subscription must contain at least one event filter",
+        ));
+    }
+    if subscription.filters.len() > EventFilter::ALL.len() {
+        return Err(IpcError::new(
+            ErrorCode::LimitExceeded,
+            "subscription contains too many event filters",
+        ));
+    }
+    let unique = subscription.filters.iter().copied().collect::<HashSet<_>>();
+    if unique.len() != subscription.filters.len() {
+        return Err(IpcError::new(
+            ErrorCode::InvalidRequest,
+            "subscription event filters must be unique",
+        ));
+    }
+    Ok(subscription.filters)
+}
+
+fn bounded_count(count: usize, limit: usize, kind: &str) -> Result<(), IpcError> {
+    if count > limit {
+        return Err(IpcError::new(
+            ErrorCode::LimitExceeded,
+            format!("{kind} snapshot exceeds its collection limit"),
+        ));
+    }
+    Ok(())
+}
+
+fn bounded(value: &str) -> String {
+    let mut end = value.len().min(sweets_ipc::MAX_STRING_BYTES);
+    while !value.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    value[..end].to_owned()
+}
