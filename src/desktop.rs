@@ -10,6 +10,7 @@ mod navigation;
 mod output;
 mod placement;
 mod presentation;
+mod resize;
 mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
@@ -18,6 +19,7 @@ pub(crate) use output::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
 pub(crate) use placement::TiledMove;
+pub(crate) use resize::TiledResize;
 
 const WORKSPACE_COUNT: u8 = 10;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId(1);
@@ -120,6 +122,7 @@ struct ViewRecord {
     minimized: bool,
     target: Option<LayoutRect>,
     floating_geometry: Option<LayoutRect>,
+    stack_weight: u32,
     urgent: bool,
 }
 

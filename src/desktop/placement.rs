@@ -20,10 +20,6 @@ impl TiledMove {
     pub(crate) fn view_id(&self) -> ViewId {
         self.view_id
     }
-
-    pub(crate) fn origin(&self) -> LayoutRect {
-        self.origin
-    }
 }
 
 impl DesktopState {

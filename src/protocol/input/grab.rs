@@ -51,6 +51,7 @@ impl State {
         let Some(start) = self.shell.begin_window_grab(&target.focus_surface, kind) else {
             return false;
         };
+        let kind = start.grab_kind(kind);
         let grab = WindowGrab {
             start_data: GrabStartData {
                 focus: target
@@ -115,6 +116,7 @@ impl State {
         let Some(target) = self.shell.begin_window_grab(surface, requested) else {
             return;
         };
+        let requested = target.grab_kind(requested);
         let grab = WindowGrab {
             start_data,
             target,

@@ -37,6 +37,7 @@ impl DesktopState {
             minimized: false,
             target: None,
             floating_geometry,
+            stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: false,
         });
         Some(id)
@@ -201,9 +202,20 @@ impl DesktopState {
         let bounds = workspace.last_bounds;
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let maximized_target = self.maximized_target(workspace_id);
+        let stack_weights = tiled
+            .iter()
+            .skip(1)
+            .filter_map(|id| self.view(*id).map(|view| view.stack_weight))
+            .collect::<Vec<_>>();
         let targets = bounds
             .map(|bounds| {
-                layout::master_stack(bounds, tiled.len(), workspace.master_ratio, self.gaps)
+                layout::master_stack_weighted(
+                    bounds,
+                    tiled.len(),
+                    workspace.master_ratio,
+                    self.gaps,
+                    &stack_weights,
+                )
             })
             .unwrap_or_default();
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();
