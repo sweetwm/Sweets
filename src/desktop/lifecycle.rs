@@ -37,12 +37,14 @@ impl DesktopState {
             minimized: false,
             target: None,
             floating_geometry,
+            stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: false,
         });
         Some(id)
     }
 
     pub(crate) fn remove_view(&mut self, id: ViewId) -> bool {
+        self.clear_tiled_move_visual(id);
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };
@@ -95,6 +97,7 @@ impl DesktopState {
     }
 
     pub(crate) fn unmap_view(&mut self, id: ViewId) -> bool {
+        self.clear_tiled_move_visual(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
@@ -128,6 +131,7 @@ impl DesktopState {
     }
 
     pub(super) fn remove_from_workspace(&mut self, workspace: WorkspaceId, id: ViewId) {
+        self.clear_tiled_move_visual(id);
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.tiled_order.retain(|view| *view != id);
             workspace.floating_stack.retain(|view| *view != id);
@@ -187,7 +191,7 @@ impl DesktopState {
             .tiled_order
             .iter()
             .copied()
-            .filter(|id| self.participates_in_layout(*id))
+            .filter(|id| self.participates_in_tiled_layout(*id))
             .collect::<Vec<_>>();
         let floating = workspace
             .floating_stack
@@ -198,9 +202,20 @@ impl DesktopState {
         let bounds = workspace.last_bounds;
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let maximized_target = self.maximized_target(workspace_id);
+        let stack_weights = tiled
+            .iter()
+            .skip(1)
+            .filter_map(|id| self.view(*id).map(|view| view.stack_weight))
+            .collect::<Vec<_>>();
         let targets = bounds
             .map(|bounds| {
-                layout::master_stack(bounds, tiled.len(), workspace.master_ratio, self.gaps)
+                layout::master_stack_weighted(
+                    bounds,
+                    tiled.len(),
+                    workspace.master_ratio,
+                    self.gaps,
+                    &stack_weights,
+                )
             })
             .unwrap_or_default();
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();

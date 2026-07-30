@@ -20,6 +20,7 @@ mod hit_test;
 mod layer;
 mod lifecycle;
 mod popup;
+mod transaction;
 mod view;
 mod visual;
 
@@ -28,6 +29,7 @@ pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface}
 pub(crate) use layer::LayerScene;
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
+pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 
 #[derive(Clone, Debug)]
@@ -53,12 +55,13 @@ pub(crate) struct ShellState {
     popups: Vec<Popup>,
     delivered_focus: Option<WlSurface>,
     floating_resize: Option<FloatingResize>,
+    tiled_resize: Option<crate::desktop::ViewId>,
+    resize_transactions: transaction::ResizeTransactions,
     border: sweets_config::BorderConfig,
 }
 
 struct FloatingResize {
     view_id: crate::desktop::ViewId,
-    configure_in_flight: bool,
 }
 
 impl Default for ShellState {
@@ -91,6 +94,8 @@ impl ShellState {
             popups: Vec::new(),
             delivered_focus: None,
             floating_resize: None,
+            tiled_resize: None,
+            resize_transactions: Default::default(),
             border,
         }
     }

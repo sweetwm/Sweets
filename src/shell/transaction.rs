@@ -1,0 +1,268 @@
+use std::time::Duration;
+
+use smithay::{
+    reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
+    utils::Serial,
+    wayland::{compositor::Barrier, compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
+};
+use tracing::{debug, trace};
+
+use crate::{desktop::ViewId, layout::LayoutRect};
+
+use super::ShellState;
+
+mod state;
+
+pub(super) use state::ResizeTransactions;
+use state::{ActiveResizeTransaction, PresentedTarget, ResizeParticipant};
+pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
+
+const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
+
+impl ShellState {
+    pub(super) fn capture_resize_presentation(&mut self) {
+        if self.resize_transactions.is_active() {
+            return;
+        }
+        let targets = self
+            .views
+            .iter()
+            .filter_map(|view| {
+                let id = view.id();
+                Some((
+                    id,
+                    self.desktop.target(id)?,
+                    self.desktop.content_target(id)?,
+                ))
+            })
+            .collect::<Vec<_>>();
+        for (id, outer, content) in targets {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                view.set_presented_target(outer, content);
+            }
+        }
+    }
+
+    pub(super) fn stage_resize_transaction(&mut self) {
+        if self.resize_transactions.is_active() {
+            self.resize_transactions.queue_latest();
+            return;
+        }
+        self.begin_resize_transaction();
+    }
+
+    pub(super) fn finish_resize_transactions(&mut self) {
+        if self.resize_transactions.is_active() {
+            return;
+        }
+        if self.resize_transactions.deferred_configure {
+            self.resize_transactions.deferred_configure = false;
+            self.sync_toplevel_configures_now();
+        }
+        if self.tiled_resize.is_none() && self.floating_resize.is_none() {
+            self.clear_presented_targets();
+        }
+    }
+
+    pub(crate) fn handle_resize_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
+        let Some(view_id) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(|view| view.id())
+        else {
+            return ResizeCommitAction::None;
+        };
+        let Some(commit_serial) = last_acked_serial(surface) else {
+            return ResizeCommitAction::None;
+        };
+        let generation = {
+            let Some(active) = self.resize_transactions.active.as_mut() else {
+                return ResizeCommitAction::None;
+            };
+            let Some(index) = active.waiting.iter().position(|participant| {
+                participant.view_id == view_id
+                    && commit_serial.is_no_older_than(&participant.serial)
+            }) else {
+                return ResizeCommitAction::None;
+            };
+
+            let participant = active.waiting.remove(index);
+            trace!(
+                ?view_id,
+                required = ?participant.serial,
+                committed = ?commit_serial,
+                remaining = active.waiting.len(),
+                generation = active.generation,
+                "resize transaction participant is ready"
+            );
+            if !active.waiting.is_empty() {
+                if let Some(client) = surface.client() {
+                    active.blocked_clients.push(client);
+                }
+                return ResizeCommitAction::Block(active.barrier.clone());
+            }
+            active.generation
+        };
+        self.complete_resize_transaction(generation, false);
+        ResizeCommitAction::None
+    }
+
+    pub(crate) fn take_resize_transaction_timer_update(&mut self) -> ResizeTransactionTimerUpdate {
+        self.resize_transactions.take_timer_update()
+    }
+
+    pub(crate) fn handle_resize_transaction_timeout(&mut self, generation: u64) {
+        let current = self
+            .resize_transactions
+            .active
+            .as_ref()
+            .map(|active| active.generation);
+        if current == Some(generation) {
+            self.complete_resize_transaction(generation, true);
+        }
+    }
+
+    pub(crate) fn take_released_resize_clients(&mut self) -> Vec<Client> {
+        self.resize_transactions.take_released_clients()
+    }
+
+    pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
+        let Some(active) = self.resize_transactions.active.as_mut() else {
+            return;
+        };
+        active
+            .waiting
+            .retain(|participant| participant.view_id != view_id);
+        active.targets.retain(|(id, _)| *id != view_id);
+        if active.waiting.is_empty() {
+            let generation = active.generation;
+            self.complete_resize_transaction(generation, false);
+        }
+    }
+
+    pub(super) fn presented_target(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
+        let view = self.views.iter().find(|view| view.id() == view_id)?;
+        view.presented_target().or_else(|| {
+            Some((
+                self.desktop.target(view_id)?,
+                self.desktop.content_target(view_id)?,
+            ))
+        })
+    }
+
+    fn begin_resize_transaction(&mut self) {
+        let targets = self
+            .views
+            .iter()
+            .filter_map(|view| {
+                let id = view.id();
+                let presented = view.presented_target()?;
+                let target = PresentedTarget {
+                    outer: self.desktop.target(id)?,
+                    content: self.desktop.content_target(id)?,
+                };
+                (presented != (target.outer, target.content)).then_some((id, target, presented))
+            })
+            .collect::<Vec<_>>();
+        if targets.is_empty() {
+            self.resize_transactions.queued = false;
+            self.finish_resize_transactions();
+            return;
+        }
+
+        let mut waiting = Vec::new();
+        for (view_id, target, presented) in &targets {
+            let size_changed = presented.1.size != target.content.size;
+            let serial = self.sync_toplevel_configure_to(*view_id, Some(target.content));
+            if size_changed && let Some(serial) = serial {
+                waiting.push(ResizeParticipant {
+                    view_id: *view_id,
+                    serial,
+                });
+            }
+        }
+
+        let generation = self.resize_transactions.next_generation();
+        let active = ActiveResizeTransaction {
+            generation,
+            barrier: Barrier::new(false),
+            targets: targets
+                .into_iter()
+                .map(|(view_id, target, _)| (view_id, target))
+                .collect(),
+            waiting,
+            blocked_clients: Vec::new(),
+        };
+        let waiting = active.waiting.len();
+        self.resize_transactions.active = Some(active);
+        self.resize_transactions.queued = false;
+        if waiting == 0 {
+            self.complete_resize_transaction(generation, false);
+            return;
+        }
+
+        self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Schedule {
+            generation,
+            delay: RESIZE_TRANSACTION_TIMEOUT,
+        };
+        trace!(
+            generation,
+            waiting, "started synchronized resize transaction"
+        );
+    }
+
+    fn complete_resize_transaction(&mut self, generation: u64, timed_out: bool) {
+        let Some(active) = self.resize_transactions.active.take() else {
+            return;
+        };
+        if active.generation != generation {
+            self.resize_transactions.active = Some(active);
+            return;
+        }
+
+        if timed_out {
+            debug!(
+                generation,
+                waiting = active.waiting.len(),
+                "resize transaction timed out"
+            );
+        }
+        active.barrier.signal();
+        for (view_id, target) in active.targets {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
+                view.set_presented_target(target.outer, target.content);
+            }
+        }
+        self.reconfigure_popups_for_output();
+        self.resize_transactions
+            .release_clients(active.blocked_clients);
+        self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
+
+        if self.resize_transactions.queued {
+            self.resize_transactions.queued = false;
+            self.begin_resize_transaction();
+        } else {
+            self.finish_resize_transactions();
+        }
+    }
+
+    fn clear_presented_targets(&mut self) {
+        for view in &mut self.views {
+            view.clear_presented_target();
+        }
+    }
+}
+
+fn last_acked_serial(surface: &WlSurface) -> Option<Serial> {
+    with_states(surface, |states| {
+        states
+            .data_map
+            .get::<XdgToplevelSurfaceData>()?
+            .lock()
+            .ok()?
+            .last_acked
+            .as_ref()
+            .map(|configure| configure.serial)
+    })
+}

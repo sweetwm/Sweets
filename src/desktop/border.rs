@@ -16,7 +16,7 @@ impl DesktopState {
         }
         if self.border.smart
             && view.mode == ViewMode::Tiled
-            && self.mapped_tiled_count(view.workspace) == 1
+            && self.mapped_tiled_count(view.workspace, Some(id)) == 1
         {
             return 0;
         }
@@ -28,7 +28,10 @@ impl DesktopState {
         let view = self.view(id)?;
         let sole_pending_tile = self.border.smart
             && view.mode == ViewMode::Tiled
-            && self.mapped_tiled_count(view.workspace).saturating_add(1) == 1;
+            && self
+                .mapped_tiled_count(view.workspace, None)
+                .saturating_add(1)
+                == 1;
         Some(target.inset(if sole_pending_tile {
             0
         } else {
@@ -55,13 +58,17 @@ impl DesktopState {
         true
     }
 
-    fn mapped_tiled_count(&self, workspace: super::WorkspaceId) -> usize {
+    fn mapped_tiled_count(&self, workspace: super::WorkspaceId, include: Option<ViewId>) -> usize {
         self.workspace(workspace)
             .map(|workspace| {
                 workspace
                     .tiled_order
                     .iter()
-                    .filter(|candidate| self.participates_in_layout(**candidate))
+                    .filter(|candidate| {
+                        self.participates_in_tiled_layout(**candidate)
+                            || (include == Some(**candidate)
+                                && self.participates_in_layout(**candidate))
+                    })
                     .count()
             })
             .unwrap_or(0)

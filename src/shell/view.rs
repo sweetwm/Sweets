@@ -27,6 +27,7 @@ pub(super) struct View {
     configured_fullscreen: bool,
     configured_resizing: bool,
     committed_geometry: Option<Rectangle<i32, Logical>>,
+    presented_target: Option<(LayoutRect, LayoutRect)>,
     visual: ViewVisual,
 }
 
@@ -42,6 +43,7 @@ impl View {
             configured_fullscreen: false,
             configured_resizing: false,
             committed_geometry: None,
+            presented_target: None,
             visual: ViewVisual::new(),
         }
     }
@@ -157,6 +159,18 @@ impl View {
     pub(super) fn committed_size(&self) -> Option<(i32, i32)> {
         self.committed_geometry
             .map(|geometry| (geometry.size.w, geometry.size.h))
+    }
+
+    pub(super) fn presented_target(&self) -> Option<(LayoutRect, LayoutRect)> {
+        self.presented_target
+    }
+
+    pub(super) fn set_presented_target(&mut self, outer: LayoutRect, content: LayoutRect) {
+        self.presented_target = Some((outer, content));
+    }
+
+    pub(super) fn clear_presented_target(&mut self) {
+        self.presented_target = None;
     }
 
     pub(super) fn send_close(&self) {

@@ -177,6 +177,7 @@ impl DesktopState {
     }
 
     fn set_floating(&mut self, id: ViewId, geometry: Option<LayoutRect>) -> bool {
+        self.clear_tiled_move_visual(id);
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };

@@ -81,33 +81,50 @@ impl LayoutGaps {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct MasterRatio(u8);
+pub(crate) struct MasterRatio(u16);
 
 impl MasterRatio {
-    const MIN: u8 = 10;
-    const MAX: u8 = 90;
-    const STEP: i8 = 5;
+    const DENOMINATOR: i64 = 10_000;
+    const MIN: u16 = 1_000;
+    const MAX: u16 = 9_000;
+    const STEP: i32 = 500;
 
     pub(crate) fn new(percent: u8) -> Self {
-        Self(percent.clamp(Self::MIN, Self::MAX))
+        Self(
+            u16::from(percent)
+                .saturating_mul(100)
+                .clamp(Self::MIN, Self::MAX),
+        )
     }
 
     pub(crate) fn adjust(&mut self, grow: bool) -> bool {
         let delta = if grow { Self::STEP } else { -Self::STEP };
-        let next = i16::from(self.0)
-            .saturating_add(i16::from(delta))
-            .clamp(i16::from(Self::MIN), i16::from(Self::MAX)) as u8;
+        let next = i32::from(self.0)
+            .saturating_add(delta)
+            .clamp(i32::from(Self::MIN), i32::from(Self::MAX));
+        let next = u16::try_from(next).unwrap_or(Self::MAX);
         if next == self.0 {
             return false;
         }
         self.0 = next;
         true
     }
+
+    pub(crate) fn resized_by(self, delta: i32, span: i32) -> Self {
+        let ratio_delta = rounded_div(
+            i64::from(delta).saturating_mul(Self::DENOMINATOR),
+            i64::from(span.max(1)),
+        );
+        let next = i64::from(self.0)
+            .saturating_add(ratio_delta)
+            .clamp(i64::from(Self::MIN), i64::from(Self::MAX));
+        Self(u16::try_from(next).unwrap_or(Self::MAX))
+    }
 }
 
 impl Default for MasterRatio {
     fn default() -> Self {
-        Self(50)
+        Self(5_000)
     }
 }
 
@@ -116,6 +133,16 @@ pub(crate) fn master_stack(
     view_count: usize,
     master_ratio: MasterRatio,
     gaps: LayoutGaps,
+) -> Vec<LayoutRect> {
+    master_stack_weighted(bounds, view_count, master_ratio, gaps, &[])
+}
+
+pub(crate) fn master_stack_weighted(
+    bounds: LayoutRect,
+    view_count: usize,
+    master_ratio: MasterRatio,
+    gaps: LayoutGaps,
+    stack_weights: &[u32],
 ) -> Vec<LayoutRect> {
     let width = bounds.size.0.max(0);
     let height = bounds.size.1.max(0);
@@ -144,19 +171,20 @@ pub(crate) fn master_stack(
     let master_width = if column_width <= 1 {
         column_width
     } else {
-        i32::try_from(i64::from(column_width).saturating_mul(i64::from(master_ratio.0)) / 100)
-            .unwrap_or(i32::MAX)
-            .clamp(1, column_width - 1)
+        i32::try_from(
+            i64::from(column_width).saturating_mul(i64::from(master_ratio.0))
+                / MasterRatio::DENOMINATOR,
+        )
+        .unwrap_or(i32::MAX)
+        .clamp(1, column_width - 1)
     };
     let stack_width = column_width.saturating_sub(master_width);
     let stack_count = view_count - 1;
     let row_gap = bounded_inner_gap(height, stack_count, gaps.inner);
-    let stack_count_i64 = i64::try_from(stack_count).unwrap_or(i64::MAX);
     let total_row_gaps = i64::from(row_gap)
         .saturating_mul(i64::try_from(stack_count.saturating_sub(1)).unwrap_or(i64::MAX));
     let height_i64 = i64::from(height).saturating_sub(total_row_gaps);
-    let base_height = height_i64 / stack_count_i64;
-    let extra_height = height_i64 % stack_count_i64;
+    let stack_heights = weighted_sizes(height_i64, stack_count, stack_weights);
     let stack_x = tiled_bounds
         .location
         .0
@@ -169,10 +197,7 @@ pub(crate) fn master_stack(
         tiled_bounds.location,
         (master_width, height),
     ));
-    for index in 0..stack_count {
-        let index_i64 = i64::try_from(index).unwrap_or(i64::MAX);
-        let tile_height_i64 = base_height + i64::from(index_i64 < extra_height);
-        let tile_height = i32::try_from(tile_height_i64).unwrap_or(i32::MAX);
+    for tile_height in stack_heights {
         tiles.push(LayoutRect::new(
             (stack_x, stack_y),
             (stack_width, tile_height),
@@ -181,6 +206,64 @@ pub(crate) fn master_stack(
     }
 
     tiles
+}
+
+fn weighted_sizes(total: i64, count: usize, weights: &[u32]) -> Vec<i32> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let count_i64 = i64::try_from(count).unwrap_or(i64::MAX);
+    if weights.len() != count || weights.iter().all(|weight| *weight == 0) {
+        let base = total / count_i64;
+        let extra = total % count_i64;
+        return (0..count)
+            .map(|index| {
+                let index = i64::try_from(index).unwrap_or(i64::MAX);
+                i32::try_from(base + i64::from(index < extra)).unwrap_or(i32::MAX)
+            })
+            .collect();
+    }
+
+    let total_weight = weights
+        .iter()
+        .fold(0_u64, |total, weight| {
+            total.saturating_add(u64::from(*weight))
+        })
+        .max(1);
+    let mut sizes = Vec::with_capacity(count);
+    let mut remainders = Vec::with_capacity(count);
+    let mut assigned = 0_i64;
+    let total = u64::try_from(total.max(0)).unwrap_or(u64::MAX);
+    for weight in weights {
+        let product = total.saturating_mul(u64::from(*weight));
+        let size = product / total_weight;
+        assigned = assigned.saturating_add(i64::try_from(size).unwrap_or(i64::MAX));
+        sizes.push(i32::try_from(size).unwrap_or(i32::MAX));
+        remainders.push(product % total_weight);
+    }
+
+    let remaining = usize::try_from(
+        i64::try_from(total)
+            .unwrap_or(i64::MAX)
+            .saturating_sub(assigned)
+            .max(0),
+    )
+    .unwrap_or(usize::MAX);
+    let mut order = (0..count).collect::<Vec<_>>();
+    order.sort_by_key(|index| (std::cmp::Reverse(remainders[*index]), *index));
+    for index in order.into_iter().take(remaining.min(count)) {
+        sizes[index] = sizes[index].saturating_add(1);
+    }
+    sizes
+}
+
+fn rounded_div(numerator: i64, denominator: i64) -> i64 {
+    let denominator = denominator.max(1);
+    if numerator.is_negative() {
+        -((-numerator + denominator / 2) / denominator)
+    } else {
+        (numerator + denominator / 2) / denominator
+    }
 }
 
 fn effective_outer_gap(gaps: LayoutGaps, view_count: usize, width: i32, height: i32) -> i32 {

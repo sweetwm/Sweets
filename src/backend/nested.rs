@@ -4,7 +4,11 @@ use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf,
         egl::EGLDevice,
-        renderer::{ImportDma, ImportEgl, damage::OutputDamageTracker, gles::GlesRenderer},
+        renderer::{
+            ImportDma, ImportEgl,
+            damage::OutputDamageTracker,
+            gles::{GlesMapping, GlesRenderer},
+        },
         winit::{self, WinitEventLoop, WinitGraphicsBackend},
     },
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
@@ -26,7 +30,8 @@ use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
-        SceneOutput, output_geometry, render_capture, take_presentation_feedback,
+        SceneOutput, finish_capture_readback, output_geometry, render_capture,
+        take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -317,6 +322,15 @@ impl NestedBackend {
             buffer,
             damage_tracker,
         )
+    }
+
+    pub(crate) fn finish_capture_readback(
+        &mut self,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        mapping: &GlesMapping,
+    ) -> Result<(), CaptureRenderError> {
+        finish_capture_readback(self.graphics.renderer(), target, buffer, mapping)
     }
 
     pub(crate) fn resize(&mut self, size: Size<i32, smithay::utils::Physical>) {

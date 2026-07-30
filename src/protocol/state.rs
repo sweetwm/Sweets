@@ -199,7 +199,7 @@ impl State {
         self.prune_input_method_popup();
         self.finish_dnd_pointer_repair(0);
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
-            self.cancel_window_grab();
+            self.cancel_window_grab_for_dead_surface();
             self.cancel_dnd_grab();
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
@@ -272,6 +272,33 @@ impl State {
 
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
         std::mem::take(&mut self.redraw_requested)
+    }
+
+    pub(crate) fn take_resize_transaction_timer_update(
+        &mut self,
+    ) -> crate::shell::ResizeTransactionTimerUpdate {
+        self.shell.take_resize_transaction_timer_update()
+    }
+
+    pub(crate) fn handle_resize_transaction_timeout(&mut self, generation: u64) {
+        self.shell.handle_resize_transaction_timeout(generation);
+        self.release_resize_transaction_blockers();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn release_resize_transaction_blockers(&mut self) {
+        let display = self.display_handle.clone();
+        loop {
+            let clients = self.shell.take_released_resize_clients();
+            if clients.is_empty() {
+                break;
+            }
+            for client in clients {
+                if let Some(data) = client.get_data::<super::ConnectionData>() {
+                    data.compositor.blocker_cleared(self, &display);
+                }
+            }
+        }
     }
 
     pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {

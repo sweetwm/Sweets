@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
 use smithay::backend::{
+    allocator::dmabuf::AsDmabuf,
     drm::compositor::PrimaryPlaneElement,
     renderer::{
         damage::OutputDamageTracker,
-        element::{Element, Id},
+        element::{Element, Id, Kind},
         gles::GlesRenderer,
     },
 };
@@ -14,13 +15,14 @@ use super::{FrameCompletion, NativeOutput, OutputRenderResult, OutputRenderState
 use crate::{
     backend::native::{
         error::ScanoutError,
+        output::DisplayFrameCapture,
         planes::PlanePolicy,
         profile::{RenderProfileSample, RenderProfiler},
     },
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, RenderTarget, SceneOutput,
-        output_geometry, render_capture, take_presentation_feedback,
+        capture_display_frame, output_geometry, render_capture, take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -33,7 +35,6 @@ impl NativeOutput {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen: bool,
-        capture_blocked: bool,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if !self.powered {
             return Ok(OutputRenderResult {
@@ -67,7 +68,6 @@ impl NativeOutput {
             self.output.current_transform(),
             surfaces,
             fullscreen,
-            capture_blocked,
             secure_scene,
         );
         self.log_plane_policy_transition(policy);
@@ -85,6 +85,21 @@ impl NativeOutput {
             PrimaryPlaneElement::Swapchain(_) => None,
         };
         let hardware_cursor = frame.cursor_element.is_some();
+        let software_cursor = !hardware_cursor
+            && elements
+                .iter()
+                .any(|element| element.kind() == Kind::Cursor);
+        self.display_frame_capture = match &frame.primary_element {
+            PrimaryPlaneElement::Swapchain(primary) if !secure_scene && !software_cursor => primary
+                .buffer()
+                .export()
+                .ok()
+                .map(|buffer| DisplayFrameCapture {
+                    buffer,
+                    sync: primary.sync.clone(),
+                }),
+            _ => None,
+        };
         self.log_plane_transition(direct_primary.is_some(), hardware_cursor);
         let (damage_rectangles, damage_pixels) = diagnostic_damage(&frame, &mut self.profiler);
         let feedback = (!frame.is_empty).then(|| {
@@ -135,6 +150,24 @@ impl NativeOutput {
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut OutputDamageTracker>,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
+        if let Some(display_frame) = &mut self.display_frame_capture
+            && let Some(outcome) = capture_display_frame(
+                renderer,
+                &mut display_frame.buffer,
+                &display_frame.sync,
+                target,
+                buffer,
+            )?
+        {
+            if !self.display_frame_capture_logged {
+                info!(
+                    output = self.name,
+                    "full-output screen capture is reusing the composited display frame"
+                );
+                self.display_frame_capture_logged = true;
+            }
+            return Ok(outcome);
+        }
         let geometry = output_geometry(self.output.current_location(), self.logical_size);
         render_capture(
             renderer,
@@ -206,7 +239,6 @@ impl NativeOutput {
                 output = self.name,
                 fullscreen = inputs.fullscreen,
                 single_surface = inputs.single_surface,
-                capture_blocked = inputs.capture_blocked,
                 secure_scene = inputs.secure_scene,
                 normal_transform = inputs.normal_transform,
                 primary_enabled = policy.primary_enabled(),

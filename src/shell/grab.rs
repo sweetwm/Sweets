@@ -1,15 +1,40 @@
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::{
-    desktop::{GrabKind, ViewId},
+    desktop::{GrabKind, TiledMove, TiledResize, ViewId},
     layout::LayoutRect,
 };
 
 use super::ShellState;
 
-pub(crate) struct WindowGrabStart {
-    pub(crate) view_id: ViewId,
-    pub(crate) origin: LayoutRect,
+pub(crate) enum WindowGrabStart {
+    Floating { view_id: ViewId, origin: LayoutRect },
+    Tiled(TiledMove),
+    TiledResize(TiledResize),
+}
+
+impl WindowGrabStart {
+    pub(crate) fn view_id(&self) -> ViewId {
+        match self {
+            Self::Floating { view_id, .. } => *view_id,
+            Self::Tiled(grab) => grab.view_id(),
+            Self::TiledResize(grab) => grab.view_id(),
+        }
+    }
+
+    pub(crate) fn grab_kind(&self, requested: GrabKind) -> GrabKind {
+        match self {
+            Self::TiledResize(grab) => GrabKind::Resize(grab.edges()),
+            _ => requested,
+        }
+    }
+
+    fn floating_origin(&self) -> Option<LayoutRect> {
+        match self {
+            Self::Floating { origin, .. } => Some(*origin),
+            Self::Tiled(_) | Self::TiledResize(_) => None,
+        }
+    }
 }
 
 impl ShellState {
@@ -19,19 +44,44 @@ impl ShellState {
             .iter()
             .find(|view| view.surface() == surface)
             .map(|view| view.id())?;
-        self.desktop.target(id)
+        self.presented_target(id).map(|(outer, _)| outer)
     }
 
-    pub(crate) fn begin_window_grab(&mut self, surface: &WlSurface) -> Option<WindowGrabStart> {
+    pub(crate) fn begin_window_grab(
+        &mut self,
+        surface: &WlSurface,
+        kind: GrabKind,
+    ) -> Option<WindowGrabStart> {
         let id = self
             .views
             .iter()
             .find(|view| view.surface() == surface)
             .map(|view| view.id())?;
+        if !self.desktop.is_floating(id) {
+            let grab = match kind {
+                GrabKind::Move => self
+                    .desktop
+                    .begin_tiled_move(id)
+                    .map(WindowGrabStart::Tiled),
+                GrabKind::Resize(edges) => self.desktop.begin_tiled_resize(id, edges).map(|grab| {
+                    self.tiled_resize = Some(id);
+                    self.capture_resize_presentation();
+                    WindowGrabStart::TiledResize(grab)
+                }),
+            }?;
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+            return Some(grab);
+        }
+
         let origin = self.desktop.begin_floating_grab(id)?;
+        if matches!(kind, GrabKind::Resize(_)) {
+            self.floating_resize = Some(super::FloatingResize { view_id: id });
+            self.capture_resize_presentation();
+        }
         self.sync_toplevel_configures();
         self.reconfigure_popups_for_output();
-        Some(WindowGrabStart {
+        Some(WindowGrabStart::Floating {
             view_id: id,
             origin,
         })
@@ -43,77 +93,90 @@ impl ShellState {
         kind: GrabKind,
         delta: (i32, i32),
     ) -> bool {
-        if !self
-            .desktop
-            .update_floating_grab(grab.view_id, grab.origin, kind, delta)
-        {
-            return false;
-        }
-        if matches!(kind, GrabKind::Resize(_)) {
-            if self
-                .floating_resize
-                .as_ref()
-                .is_none_or(|resize| resize.view_id != grab.view_id)
-            {
-                self.floating_resize = Some(super::FloatingResize {
-                    view_id: grab.view_id,
-                    configure_in_flight: false,
-                });
+        let changed = match grab {
+            WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
+                self.desktop.update_tiled_move(grab, delta)
             }
-            let in_flight = self
-                .floating_resize
-                .as_ref()
-                .is_some_and(|resize| resize.configure_in_flight);
-            if !in_flight {
-                let sent = self.sync_toplevel_configure(grab.view_id);
-                if let Some(resize) = self.floating_resize.as_mut() {
-                    resize.configure_in_flight = sent;
+            WindowGrabStart::TiledResize(grab) if matches!(kind, GrabKind::Resize(_)) => {
+                let changed = self.desktop.update_tiled_resize(grab, delta);
+                if changed {
+                    self.stage_resize_transaction();
                 }
+                changed
             }
+            WindowGrabStart::Floating { view_id, .. } => {
+                let Some(origin) = grab.floating_origin() else {
+                    return false;
+                };
+                let changed = self
+                    .desktop
+                    .update_floating_grab(*view_id, origin, kind, delta);
+                if changed && matches!(kind, GrabKind::Resize(_)) {
+                    self.stage_resize_transaction();
+                }
+                changed
+            }
+            WindowGrabStart::Tiled(_) | WindowGrabStart::TiledResize(_) => false,
+        };
+        if !changed {
+            return false;
         }
         self.reconfigure_popups_for_output();
         true
     }
 
-    pub(crate) fn finish_window_grab(&mut self, view_id: ViewId) -> bool {
+    pub(crate) fn finish_window_grab(&mut self, grab: &WindowGrabStart, point: (f64, f64)) -> bool {
+        let view_id = grab.view_id();
+        if let WindowGrabStart::Tiled(grab) = grab {
+            self.desktop.finish_tiled_move(grab, point);
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
+            self.tiled_resize = None;
+            self.finish_resize_transactions();
+            self.reconfigure_popups_for_output();
+        }
         let resizing = self
             .floating_resize
             .as_ref()
             .is_some_and(|resize| resize.view_id == view_id);
         if resizing {
             self.floating_resize = None;
+            self.finish_resize_transactions();
             self.sync_toplevel_configure(view_id);
+            self.reconfigure_popups_for_output();
         }
         self.desktop.is_mapped(view_id)
     }
 
-    pub(crate) fn cancel_window_grab_state(&mut self, view_id: ViewId) {
-        self.cancel_floating_resize(view_id);
+    pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart) {
+        let view_id = grab.view_id();
+        if let WindowGrabStart::Tiled(grab) = grab {
+            self.desktop.cancel_tiled_move(grab);
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
+        } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
+            self.tiled_resize = None;
+            self.finish_resize_transactions();
+            self.reconfigure_popups_for_output();
+        }
+        if self.cancel_floating_resize(view_id) {
+            self.sync_toplevel_configure(view_id);
+            self.reconfigure_popups_for_output();
+        }
     }
 
-    pub(super) fn cancel_floating_resize(&mut self, view_id: ViewId) {
+    pub(super) fn cancel_floating_resize(&mut self, view_id: ViewId) -> bool {
         if self
             .floating_resize
             .as_ref()
             .is_some_and(|resize| resize.view_id == view_id)
         {
             self.floating_resize = None;
+            self.finish_resize_transactions();
+            return true;
         }
-    }
-
-    pub(super) fn handle_floating_resize_commit(&mut self, view_id: ViewId) {
-        let Some(resize) = self
-            .floating_resize
-            .as_mut()
-            .filter(|resize| resize.view_id == view_id)
-        else {
-            return;
-        };
-        resize.configure_in_flight = false;
-        let sent = self.sync_toplevel_configure(view_id);
-        if let Some(resize) = self.floating_resize.as_mut() {
-            resize.configure_in_flight = sent;
-        }
+        false
     }
 
     pub(super) fn sync_floating_committed_size(

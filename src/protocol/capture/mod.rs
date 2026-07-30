@@ -273,32 +273,6 @@ impl State {
         self.capture.authorized()
     }
 
-    pub(crate) fn capture_scanout_blocked_outputs(&self) -> Vec<String> {
-        let mut names = self
-            .capture
-            .modern_sessions
-            .iter()
-            .filter_map(|session| modern::source_output(&session.source()))
-            .map(|output| output.name())
-            .chain(
-                self.capture
-                    .pending
-                    .iter()
-                    .map(|request| request.target.output_name.clone()),
-            )
-            .collect::<Vec<_>>();
-        if self.capture.wlr_frame_count > 0 {
-            names.extend(
-                self.outputs
-                    .iter()
-                    .map(|registered| registered.output.name()),
-            );
-        }
-        names.sort_unstable();
-        names.dedup();
-        names
-    }
-
     pub(in crate::protocol) fn suspend_capture_for_lock(&mut self) {
         self.capture.authorization.lock_active = true;
         self.capture.generation = self.capture.generation.wrapping_add(1);

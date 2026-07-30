@@ -76,7 +76,6 @@ impl ShellState {
             _ => {
                 if mapped {
                     self.sync_floating_committed_size(id, committed_size);
-                    self.handle_floating_resize_commit(id);
                 }
                 trace!(?id, surface = ?surface.id(), mapped, "committed XDG toplevel");
                 SurfaceTransition::None
@@ -91,6 +90,7 @@ impl ShellState {
             .position(|view| view.surface() == surface.wl_surface())?;
         let view = self.views.remove(index);
         let mapped = self.desktop.is_mapped(view.id());
+        self.forget_resize_view(view.id());
         self.cancel_floating_resize(view.id());
         self.desktop.remove_view(view.id());
         self.sync_toplevel_configures();
@@ -124,6 +124,8 @@ impl ShellState {
     pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
         let mut removed = false;
         if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
+            let id = self.views[index].id();
+            self.forget_resize_view(id);
             let view = self.views.remove(index);
             let mapped = self.desktop.is_mapped(view.id());
             self.cancel_floating_resize(view.id());
@@ -166,6 +168,8 @@ impl ShellState {
                 continue;
             }
 
+            let id = self.views[index].id();
+            self.forget_resize_view(id);
             let view = self.views.remove(index);
             self.cancel_floating_resize(view.id());
             self.desktop.remove_view(view.id());

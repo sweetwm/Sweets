@@ -48,9 +48,10 @@ impl State {
         };
         let change = self.shell.focus_toplevel(&target.focus_surface);
         self.apply_keyboard_focus(change);
-        let Some(start) = self.shell.begin_window_grab(&target.focus_surface) else {
+        let Some(start) = self.shell.begin_window_grab(&target.focus_surface, kind) else {
             return false;
         };
+        let kind = start.grab_kind(kind);
         let grab = WindowGrab {
             start_data: GrabStartData {
                 focus: target
@@ -112,9 +113,10 @@ impl State {
             );
             return;
         }
-        let Some(target) = self.shell.begin_window_grab(surface) else {
+        let Some(target) = self.shell.begin_window_grab(surface, requested) else {
             return;
         };
+        let requested = target.grab_kind(requested);
         let grab = WindowGrab {
             start_data,
             target,
@@ -135,25 +137,24 @@ impl State {
     }
 
     pub(crate) fn cancel_window_grab(&mut self) {
-        let pointer = self.pointer.clone();
-        let active = pointer
-            .with_grab(|_, grab| grab.as_any().downcast_ref::<WindowGrab>().is_some())
-            .unwrap_or(false);
-        if active {
-            self.window_grab_cancelled = true;
-            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
-            self.window_grab_ended = false;
-            self.resume_pointer_interactions(PointerSuspension::Grab, 0);
-        }
+        self.cancel_window_grab_matching(|_| true);
     }
 
     pub(in crate::protocol) fn cancel_window_grab_for_surface(&mut self, surface: &WlSurface) {
+        self.cancel_window_grab_matching(|grab| grab.surface == *surface);
+    }
+
+    pub(in crate::protocol) fn cancel_window_grab_for_dead_surface(&mut self) {
+        self.cancel_window_grab_matching(|grab| !grab.surface.is_alive());
+    }
+
+    fn cancel_window_grab_matching(&mut self, predicate: impl FnOnce(&WindowGrab) -> bool) {
         let pointer = self.pointer.clone();
         let active = pointer
             .with_grab(|_, grab| {
                 grab.as_any()
                     .downcast_ref::<WindowGrab>()
-                    .is_some_and(|grab| grab.surface == *surface)
+                    .is_some_and(predicate)
             })
             .unwrap_or(false);
         if active {
