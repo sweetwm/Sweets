@@ -1,6 +1,7 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
+    wayland::compositor::Barrier,
 };
 use tracing::info;
 
@@ -57,11 +58,18 @@ pub(crate) struct ShellState {
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
+    closing_presentations: Vec<ClosingPresentation>,
     border: sweets_config::BorderConfig,
 }
 
 struct FloatingResize {
     view_id: crate::desktop::ViewId,
+}
+
+struct ClosingPresentation {
+    view_id: crate::desktop::ViewId,
+    output_name: String,
+    barrier: Barrier,
 }
 
 impl Default for ShellState {
@@ -96,6 +104,7 @@ impl ShellState {
             floating_resize: None,
             tiled_resize: None,
             resize_transactions: Default::default(),
+            closing_presentations: Vec::new(),
             border,
         }
     }

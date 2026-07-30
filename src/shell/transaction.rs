@@ -3,7 +3,10 @@ use std::time::Duration;
 use smithay::{
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     utils::Serial,
-    wayland::{compositor::Barrier, compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
+    wayland::{
+        compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
+        shell::xdg::XdgToplevelSurfaceData,
+    },
 };
 use tracing::{debug, trace};
 
@@ -49,6 +52,53 @@ impl ShellState {
             return;
         }
         self.begin_resize_transaction();
+    }
+
+    pub(crate) fn handle_close_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
+        if !has_pending_buffer_removal(surface) {
+            return ResizeCommitAction::None;
+        }
+        let Some(view_id) = self
+            .views
+            .iter()
+            .find(|view| view.surface() == surface)
+            .map(|view| view.id())
+        else {
+            return ResizeCommitAction::None;
+        };
+        let Some(output_name) = self
+            .desktop
+            .output_name_for_view(view_id)
+            .map(str::to_owned)
+        else {
+            return ResizeCommitAction::None;
+        };
+
+        self.capture_resize_presentation();
+        if !self.desktop.begin_close_reflow(view_id) {
+            return ResizeCommitAction::None;
+        }
+
+        let client = surface.client();
+        let barrier = if self.resize_transactions.is_active() {
+            self.resize_transactions.queue_latest_with_blocker(client)
+        } else {
+            self.begin_resize_transaction();
+            let Some(active) = self.resize_transactions.active.as_mut() else {
+                return ResizeCommitAction::None;
+            };
+            if let Some(client) = client {
+                active.blocked_clients.push(client);
+            }
+            active.barrier.clone()
+        };
+        self.closing_presentations.push(super::ClosingPresentation {
+            view_id,
+            output_name,
+            barrier: barrier.clone(),
+        });
+        trace!(?view_id, "holding closing buffer for workspace reflow");
+        ResizeCommitAction::Block(barrier)
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -152,6 +202,9 @@ impl ShellState {
     }
 
     fn begin_resize_transaction(&mut self) {
+        let queued_barrier = self.resize_transactions.queued_barrier.take();
+        let queued_blocked_clients =
+            std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
         let targets = self
             .views
             .iter()
@@ -167,6 +220,13 @@ impl ShellState {
             .collect::<Vec<_>>();
         if targets.is_empty() {
             self.resize_transactions.queued = false;
+            if let Some(barrier) = queued_barrier {
+                self.closing_presentations
+                    .retain(|closing| closing.barrier != barrier);
+                barrier.signal();
+            }
+            self.resize_transactions
+                .release_clients(queued_blocked_clients);
             self.finish_resize_transactions();
             return;
         }
@@ -186,13 +246,13 @@ impl ShellState {
         let generation = self.resize_transactions.next_generation();
         let active = ActiveResizeTransaction {
             generation,
-            barrier: Barrier::new(false),
+            barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
             targets: targets
                 .into_iter()
                 .map(|(view_id, target, _)| (view_id, target))
                 .collect(),
             waiting,
-            blocked_clients: Vec::new(),
+            blocked_clients: queued_blocked_clients,
         };
         let waiting = active.waiting.len();
         self.resize_transactions.active = Some(active);
@@ -229,6 +289,8 @@ impl ShellState {
             );
         }
         active.barrier.signal();
+        self.closing_presentations
+            .retain(|closing| closing.barrier != active.barrier);
         for (view_id, target) in active.targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
                 view.set_presented_target(target.outer, target.content);
@@ -264,5 +326,15 @@ fn last_acked_serial(surface: &WlSurface) -> Option<Serial> {
             .last_acked
             .as_ref()
             .map(|configure| configure.serial)
+    })
+}
+
+fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+        matches!(
+            attributes.pending().buffer.as_ref(),
+            Some(BufferAssignment::Removed)
+        )
     })
 }

@@ -38,6 +38,8 @@ pub(super) struct ActiveResizeTransaction {
 pub(crate) struct ResizeTransactions {
     pub(super) active: Option<ActiveResizeTransaction>,
     pub(super) queued: bool,
+    pub(super) queued_barrier: Option<Barrier>,
+    pub(super) queued_blocked_clients: Vec<Client>,
     pub(super) deferred_configure: bool,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
@@ -49,6 +51,8 @@ impl Default for ResizeTransactions {
         Self {
             active: None,
             queued: false,
+            queued_barrier: None,
+            queued_blocked_clients: Vec::new(),
             deferred_configure: false,
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
@@ -68,6 +72,16 @@ impl ResizeTransactions {
 
     pub(super) fn queue_latest(&mut self) {
         self.queued = true;
+    }
+
+    pub(super) fn queue_latest_with_blocker(&mut self, client: Option<Client>) -> Barrier {
+        self.queued = true;
+        if let Some(client) = client {
+            self.queued_blocked_clients.push(client);
+        }
+        self.queued_barrier
+            .get_or_insert_with(|| Barrier::new(false))
+            .clone()
     }
 
     pub(super) fn next_generation(&mut self) -> u64 {

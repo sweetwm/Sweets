@@ -9,9 +9,10 @@ use smithay::{
                 render_elements,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                texture::TextureRenderElement,
                 utils::CropRenderElement,
             },
-            gles::GlesRenderer,
+            gles::{GlesRenderer, GlesTexture},
         },
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
@@ -25,6 +26,7 @@ use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 mod capture;
 mod feedback;
 mod geometry;
+mod snapshot;
 
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
@@ -32,6 +34,7 @@ pub(crate) use capture::{
 };
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
+use snapshot::{CloseSnapshotCache, SnapshotRefresh};
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -41,6 +44,7 @@ render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
 }
@@ -63,6 +67,7 @@ pub(crate) struct CursorRenderer {
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
+    close_snapshots: CloseSnapshotCache,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -96,6 +101,7 @@ impl CursorRenderer {
             fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
+            close_snapshots: CloseSnapshotCache::new(),
         }
     }
 
@@ -116,29 +122,42 @@ impl CursorRenderer {
         {
             elements.extend(self.dnd_icon_elements(renderer, icon, output.geometry, output.scale));
         }
-        elements.extend(scene.iter().flat_map(|element| {
+        let refresh_snapshots = output.target == RenderTarget::Display;
+        let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
+        for element in scene {
             if element.output_name() != output.name {
-                return Vec::new().into_iter();
+                continue;
             }
-            if let SceneElement::Border(border) = element {
-                return vec![
-                    SolidColorRenderElement::new(
+            match element {
+                SceneElement::Snapshot(snapshot) => {
+                    snapshot_refresh.retain(snapshot.view_id);
+                    elements.extend(self.close_snapshots.render(snapshot.view_id, output.scale));
+                }
+                SceneElement::Border(border) => {
+                    let geometry = physical_rect_from_rounded_edges(
+                        border.geometry,
+                        output.geometry,
+                        output.scale,
+                    );
+                    snapshot_refresh.cache_border(
+                        border.snapshot_owner,
                         border.id.clone(),
-                        physical_rect_from_rounded_edges(
-                            border.geometry,
-                            output.geometry,
-                            output.scale,
-                        ),
                         border.commit,
                         border.color,
-                        Kind::Unspecified,
-                    )
-                    .into(),
-                ]
-                .into_iter();
-            }
-            if let SceneElement::Solid(solid) = element {
-                return vec![
+                        geometry,
+                    );
+                    elements.push(
+                        SolidColorRenderElement::new(
+                            border.id.clone(),
+                            geometry,
+                            border.commit,
+                            border.color,
+                            Kind::Unspecified,
+                        )
+                        .into(),
+                    );
+                }
+                SceneElement::Solid(solid) => elements.push(
                     SolidColorRenderElement::from_buffer(
                         &solid.buffer,
                         (solid.location - output.geometry.loc)
@@ -148,43 +167,49 @@ impl CursorRenderer {
                         Kind::Unspecified,
                     )
                     .into(),
-                ]
-                .into_iter();
+                ),
+                SceneElement::Surface(surface) => {
+                    let location = surface.location - output.geometry.loc;
+                    let clip = surface
+                        .clip
+                        .unwrap_or(output.geometry)
+                        .intersection(output.geometry);
+                    let Some(clip) = clip else {
+                        continue;
+                    };
+                    let local_clip =
+                        physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
+                    let surface_elements = render_elements_from_surface_tree::<
+                        GlesRenderer,
+                        WaylandSurfaceRenderElement<GlesRenderer>,
+                    >(
+                        renderer,
+                        &surface.surface,
+                        location.to_physical_precise_round(output.scale),
+                        output.scale,
+                        1.0,
+                        Kind::Unspecified,
+                    );
+                    snapshot_refresh.cache_surface(
+                        surface.snapshot_owner,
+                        renderer,
+                        &surface_elements,
+                        output.scale,
+                        local_clip,
+                    );
+                    elements.extend(surface_elements.into_iter().filter_map(|element| {
+                        CropRenderElement::from_element(element, output.scale, local_clip)
+                            .map(SceneRenderElement::from)
+                    }));
+                }
             }
-            let SceneElement::Surface(surface) = element else {
-                unreachable!();
-            };
-            let location = surface.location - output.geometry.loc;
-            let clip = surface
-                .clip
-                .unwrap_or(output.geometry)
-                .intersection(output.geometry);
-            let Some(clip) = clip else {
-                return Vec::new().into_iter();
-            };
-            let local_clip = physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
-            render_elements_from_surface_tree::<
-                GlesRenderer,
-                WaylandSurfaceRenderElement<GlesRenderer>,
-            >(
-                renderer,
-                &surface.surface,
-                location.to_physical_precise_round(output.scale),
-                output.scale,
-                1.0,
-                Kind::Unspecified,
-            )
-            .into_iter()
-            .filter_map(move |element| {
-                CropRenderElement::from_element(element, output.scale, local_clip)
-            })
-            .map(SceneRenderElement::from)
-            .collect::<Vec<_>>()
-            .into_iter()
-        }));
+        }
+        self.close_snapshots.finish_refresh(snapshot_refresh);
         elements
     }
+}
 
+impl CursorRenderer {
     fn dnd_icon_elements(
         &self,
         renderer: &mut GlesRenderer,

@@ -17,6 +17,7 @@ pub(crate) struct SceneSurface {
     pub(crate) location: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) output_name: String,
+    pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
 }
 
 #[derive(Clone)]
@@ -26,6 +27,7 @@ pub(crate) struct SceneBorder {
     pub(crate) color: Color32F,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) output_name: String,
+    pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
 }
 
 #[derive(Clone)]
@@ -36,10 +38,17 @@ pub(crate) struct SceneSolid {
 }
 
 #[derive(Clone)]
+pub(crate) struct SceneSnapshot {
+    pub(crate) view_id: crate::desktop::ViewId,
+    pub(crate) output_name: String,
+}
+
+#[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
     Border(SceneBorder),
     Solid(SceneSolid),
+    Snapshot(SceneSnapshot),
 }
 
 impl SceneElement {
@@ -48,6 +57,7 @@ impl SceneElement {
             Self::Surface(surface) => &surface.output_name,
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
+            Self::Snapshot(snapshot) => &snapshot.output_name,
         }
     }
 }
@@ -74,6 +84,7 @@ impl ShellState {
                         location: Point::from(content.location) + offset - popup.geometry().loc,
                         clip: None,
                         output_name: output_name.clone(),
+                        snapshot_owner: None,
                     })
                     .collect::<Vec<_>>();
                 surfaces.push(SceneSurface {
@@ -81,6 +92,7 @@ impl ShellState {
                     location: view.surface_location(content),
                     clip: Some(Rectangle::new(content.location.into(), content.size.into())),
                     output_name,
+                    snapshot_owner: Some(id),
                 });
                 Some(surfaces)
             })
@@ -90,7 +102,16 @@ impl ShellState {
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         let ids = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let mut elements = Vec::new();
+        let mut elements = self
+            .closing_presentations
+            .iter()
+            .map(|closing| {
+                SceneElement::Snapshot(SceneSnapshot {
+                    view_id: closing.view_id,
+                    output_name: closing.output_name.clone(),
+                })
+            })
+            .collect::<Vec<_>>();
         for id in ids {
             let Some(index) = self.views.iter().position(|view| view.id() == id) else {
                 continue;
@@ -101,6 +122,10 @@ impl ShellState {
             let Some(output_name) = self.desktop.output_name_for_view(id).map(str::to_owned) else {
                 continue;
             };
+            let snapshot_owner = (!self.desktop.is_floating(id)
+                && !self.desktop.is_maximized(id)
+                && !self.desktop.is_fullscreen(id))
+            .then_some(id);
             let root = self.views[index].surface().clone();
             elements.extend(
                 PopupManager::popups_for_surface(&root)
@@ -111,6 +136,7 @@ impl ShellState {
                             location: Point::from(content.location) + offset - popup.geometry().loc,
                             clip: None,
                             output_name: output_name.clone(),
+                            snapshot_owner: None,
                         })
                     }),
             );
@@ -119,12 +145,17 @@ impl ShellState {
                 location: self.views[index].surface_location(content),
                 clip: Some(Rectangle::new(content.location.into(), content.size.into())),
                 output_name: output_name.clone(),
+                snapshot_owner,
             }));
             let color = self.border_color(id).as_f32().into();
             elements.extend(
                 self.views[index]
                     .border_elements(outer, content, color, &output_name)
                     .into_iter()
+                    .map(|mut border| {
+                        border.snapshot_owner = snapshot_owner;
+                        border
+                    })
                     .map(SceneElement::Border),
             );
         }

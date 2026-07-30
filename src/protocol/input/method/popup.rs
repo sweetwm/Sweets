@@ -73,6 +73,7 @@ impl State {
             location: placement.root_location,
             clip: Some(placement.output_bounds),
             output_name: placement.output_name,
+            snapshot_owner: None,
         })
     }
 

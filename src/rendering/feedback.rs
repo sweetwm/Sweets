@@ -23,7 +23,10 @@ pub(crate) fn take_presentation_feedback(
     let mut feedback = OutputPresentationFeedback::new(output);
     for scene_surface in elements.iter().filter_map(|element| match element {
         SceneElement::Surface(surface) if surface.output_name == output.name() => Some(surface),
-        SceneElement::Surface(_) | SceneElement::Border(_) | SceneElement::Solid(_) => None,
+        SceneElement::Surface(_)
+        | SceneElement::Border(_)
+        | SceneElement::Solid(_)
+        | SceneElement::Snapshot(_) => None,
     }) {
         take_surface_feedback(&scene_surface.surface, output, render_states, &mut feedback);
     }
