@@ -18,20 +18,19 @@ use smithay::{
 use super::{CaptureBuffer, CaptureMode, CaptureRequest, CaptureTarget, State};
 use crate::capture::CAPTURE_BYTES_PER_PIXEL;
 
-mod completion;
-pub(in crate::protocol::capture) use completion::WlrCompletion;
+pub(in crate::protocol::capture) use super::completion::WlrCompletion;
 
 const VERSION: u32 = 3;
 const MAX_WLR_FRAMES: usize = 32;
 
-pub(super) struct WlrGlobalData;
+pub(in crate::protocol) struct WlrGlobalData;
 
-pub(super) struct WlrManagerData {
+pub(in crate::protocol) struct WlrManagerData {
     stream: u64,
     counted: bool,
 }
 
-pub(super) struct WlrFrameData {
+pub(in crate::protocol) struct WlrFrameData {
     target: Option<CaptureTarget>,
     stream: u64,
     used: AtomicBool,
@@ -51,7 +50,7 @@ impl WlrFrameData {
     }
 }
 
-pub(super) fn create_global(display: &DisplayHandle) {
+pub(in crate::protocol) fn create_global(display: &DisplayHandle) {
     display.create_global::<State, ZwlrScreencopyManagerV1, _>(VERSION, WlrGlobalData);
 }
 

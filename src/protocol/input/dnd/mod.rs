@@ -1,0 +1,215 @@
+use smithay::{
+    input::{
+        Seat,
+        dnd::{DnDGrab, DndGrabHandler, DndTarget, GrabType, Source},
+        pointer::Focus,
+    },
+    reexports::wayland_server::{
+        Resource,
+        protocol::{wl_data_device_manager::DndAction as WlDndAction, wl_surface::WlSurface},
+    },
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
+};
+use tracing::{debug, trace};
+
+use super::State;
+use super::pointer_extensions::PointerSuspension;
+
+mod icon;
+
+pub(in crate::protocol) struct DndState {
+    active: bool,
+    icon: Option<DndIcon>,
+    serial: Option<Serial>,
+    chosen_action: WlDndAction,
+    pointer_repair_pending: bool,
+}
+
+impl Default for DndState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            icon: None,
+            serial: None,
+            chosen_action: WlDndAction::None,
+            pointer_repair_pending: false,
+        }
+    }
+}
+
+struct DndIcon {
+    surface: WlSurface,
+    offset: Point<i32, Logical>,
+}
+
+impl State {
+    pub(in crate::protocol) fn start_dnd<S: Source>(
+        &mut self,
+        source: S,
+        icon: Option<WlSurface>,
+        seat: Seat<Self>,
+        serial: Serial,
+        grab_type: GrabType,
+    ) {
+        if self.is_session_locked() {
+            source.cancel();
+            debug!(?serial, "denied drag-and-drop while the session is locked");
+            return;
+        }
+        if grab_type == GrabType::Touch {
+            source.cancel();
+            debug!(?serial, "denied touch drag-and-drop without a touch device");
+            return;
+        }
+
+        let Some(pointer) = seat.get_pointer() else {
+            source.cancel();
+            debug!(?serial, "denied drag-and-drop without a pointer");
+            return;
+        };
+        let Some(start_data) = pointer
+            .grab_start_data()
+            .filter(|_| pointer.has_grab(serial))
+        else {
+            source.cancel();
+            debug!(
+                ?serial,
+                "denied drag-and-drop without the matching implicit pointer grab"
+            );
+            return;
+        };
+
+        self.cancel_dnd_grab();
+        self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
+        self.dnd = DndState {
+            active: true,
+            icon: icon.map(|surface| DndIcon {
+                surface,
+                offset: Point::from((0, 0)),
+            }),
+            serial: Some(serial),
+            chosen_action: WlDndAction::None,
+            pointer_repair_pending: false,
+        };
+        self.sync_dnd_icon_state();
+        self.redraw_requested = true;
+
+        let metadata = source.metadata();
+        let grab = DnDGrab::new_pointer(&self.display_handle, start_data, source, seat);
+        pointer.set_grab(self, grab, serial, Focus::Keep);
+        debug!(
+            ?serial,
+            mime_types = ?metadata.as_ref().map(|metadata| &metadata.mime_types),
+            actions = ?metadata.as_ref().map(|metadata| &metadata.dnd_actions),
+            has_icon = self.dnd.icon.is_some(),
+            "started pointer drag-and-drop"
+        );
+    }
+
+    fn finish_dnd(
+        &mut self,
+        target: Option<&WlSurface>,
+        location: Point<f64, Logical>,
+        reason: &'static str,
+        validated: Option<bool>,
+    ) {
+        if !self.dnd.active {
+            return;
+        }
+
+        let serial = self.dnd.serial;
+        let action = self.dnd.chosen_action;
+        self.clear_dnd_icon_outputs();
+        self.dnd = DndState {
+            pointer_repair_pending: true,
+            ..DndState::default()
+        };
+        self.redraw_requested = true;
+        debug!(
+            ?serial,
+            ?action,
+            reason,
+            ?validated,
+            target = ?target.map(Resource::id),
+            x = location.x,
+            y = location.y,
+            "finished pointer drag-and-drop"
+        );
+    }
+
+    pub(crate) fn cancel_dnd_grab(&mut self) {
+        if !self.dnd.active {
+            return;
+        }
+        let pointer = self.pointer.clone();
+        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), 0);
+        if self.dnd.active {
+            self.finish_dnd(None, self.input.pointer_location, "cancelled", None);
+        }
+        self.finish_dnd_pointer_repair(0);
+    }
+
+    pub(in crate::protocol) fn finish_dnd_pointer_repair(&mut self, time: u32) {
+        if std::mem::take(&mut self.dnd.pointer_repair_pending) {
+            self.update_pointer_focus(time);
+            self.resume_pointer_interactions(PointerSuspension::Grab, time);
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(in crate::protocol) fn record_dnd_action(&mut self, action: WlDndAction) {
+        self.dnd.chosen_action = action;
+    }
+}
+
+impl DndGrabHandler for State {
+    fn dropped(
+        &mut self,
+        target: Option<DndTarget<'_, Self>>,
+        validated: bool,
+        _seat: Seat<Self>,
+        location: Point<f64, Logical>,
+    ) {
+        let target = target.map(DndTarget::into_inner).cloned();
+        trace!(?validated, target = ?target.as_ref().map(Resource::id), "drag-and-drop drop");
+        self.finish_dnd(target.as_ref(), location, "dropped", Some(validated));
+
+        if validated
+            && let Some(target) = target.as_ref()
+            && let Some(pointer_target) = self.surface_under(location)
+            && pointer_target.surface.as_ref() == Some(target)
+        {
+            let change = if self.layers.is_layer_root(&pointer_target.focus_surface) {
+                self.layers.focus_on_click(&pointer_target.focus_surface);
+                None
+            } else {
+                self.layers.clear_on_demand_focus();
+                self.shell.focus_toplevel(&pointer_target.focus_surface)
+            };
+            self.apply_keyboard_focus(change);
+        }
+    }
+
+    fn cancelled(&mut self, _seat: Seat<Self>, location: Point<f64, Logical>) {
+        trace!("drag-and-drop cancelled");
+        self.finish_dnd(None, location, "cancelled", None);
+    }
+}
+
+pub(in crate::protocol) fn choose_dnd_action(
+    available: WlDndAction,
+    preferred: WlDndAction,
+) -> WlDndAction {
+    for action in [WlDndAction::Move, WlDndAction::Copy, WlDndAction::Ask] {
+        if preferred.contains(action) && available.contains(action) {
+            return action;
+        }
+    }
+    [WlDndAction::Move, WlDndAction::Copy, WlDndAction::Ask]
+        .into_iter()
+        .find(|action| available.contains(*action))
+        .unwrap_or(WlDndAction::None)
+}
+
+#[cfg(test)]
+mod tests;

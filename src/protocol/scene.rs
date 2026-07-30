@@ -107,17 +107,23 @@ impl State {
         surfaces
     }
 
-    pub(super) fn repair_keyboard_focus(&mut self) {
+    pub(in crate::protocol) fn repair_keyboard_focus(&mut self) {
         let change = self.shell.repair_keyboard_focus();
         self.apply_keyboard_focus(change);
     }
 
-    pub(super) fn apply_keyboard_focus(&mut self, change: Option<KeyboardFocusChange>) {
+    pub(in crate::protocol) fn apply_keyboard_focus(
+        &mut self,
+        change: Option<KeyboardFocusChange>,
+    ) {
         self.update_keyboard_focus();
         self.redraw_requested |= change.is_some();
     }
 
-    pub(super) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+    pub(in crate::protocol) fn surface_under(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<PointerTarget> {
         if self.is_session_locked() {
             return self.session_lock_surface_under(point);
         }
@@ -140,14 +146,16 @@ impl State {
         })
     }
 
-    pub(super) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
+    pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
         self.input_method_surface_is_visible(surface)
             || self.scene_surfaces().iter().any(|visible| {
                 super::surface_state::surface_tree_contains(&visible.surface, surface)
             })
     }
 
-    pub(super) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
+    pub(in crate::protocol) fn surface_output_assignments(
+        &self,
+    ) -> Vec<(WlSurface, Option<String>)> {
         let mut assignments = self.shell.surface_output_assignments();
         assignments.extend(self.layers.surface_output_assignments());
         assignments.extend(self.input_method_surface_assignment());
@@ -155,7 +163,7 @@ impl State {
         assignments
     }
 
-    pub(super) fn update_keyboard_focus(&mut self) {
+    pub(in crate::protocol) fn update_keyboard_focus(&mut self) {
         if self.is_session_locked() {
             let focus = self.session_lock_focus_surface();
             let keyboard = self.keyboard.clone();

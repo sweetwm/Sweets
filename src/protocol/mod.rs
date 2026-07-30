@@ -1,0 +1,159 @@
+use std::sync::{Arc, atomic::AtomicBool};
+
+use smithay::{
+    delegate_compositor, delegate_cursor_shape, delegate_output, delegate_pointer_constraints,
+    delegate_pointer_gestures, delegate_relative_pointer, delegate_shm,
+    delegate_single_pixel_buffer, delegate_xdg_dialog,
+    desktop::{PopupGrab, PopupManager},
+    input::{
+        Seat, SeatState,
+        keyboard::{KeyboardHandle, LedState},
+        pointer::PointerHandle,
+    },
+    reexports::wayland_server::{
+        DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
+    },
+    wayland::{
+        compositor::CompositorState as SmithayCompositorState,
+        cursor_shape::CursorShapeManagerState,
+        dmabuf::{DmabufGlobal, DmabufState},
+        fractional_scale::FractionalScaleManagerState,
+        keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
+        output::OutputManagerState,
+        pointer_constraints::PointerConstraintsState,
+        pointer_gestures::PointerGesturesState,
+        presentation::PresentationState,
+        relative_pointer::RelativePointerManagerState,
+        security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
+        selection::{
+            data_device::DataDeviceState,
+            ext_data_control::DataControlState as ExtDataControlState,
+            primary_selection::PrimarySelectionState,
+            wlr_data_control::DataControlState as WlrDataControlState,
+        },
+        shell::wlr_layer::WlrLayerShellState,
+        shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
+        shm::ShmState,
+        single_pixel_buffer::SinglePixelBufferState,
+        viewporter::ViewporterState,
+        xdg_activation::XdgActivationState,
+        xdg_system_bell::XdgSystemBellState,
+    },
+};
+
+use crate::{
+    cursor::CursorThemeState,
+    input::InputState,
+    shell::{LayerScene, ShellState},
+};
+
+mod actions;
+mod capture;
+pub(crate) use capture::CaptureRequest;
+mod client;
+mod config;
+mod desktop;
+mod input;
+mod output;
+mod scene;
+mod session;
+mod shell;
+mod state;
+mod surface;
+
+pub(crate) use session::IdleTimerUpdate;
+
+use self::{
+    desktop::{toplevel as foreign_toplevel, workspace},
+    input::{
+        dnd, extensions as pointer_extensions, method as input_method,
+        synthetic::{keyboard as virtual_keyboard, pointer as virtual_pointer},
+    },
+    output::{
+        gamma as gamma_control, lifecycle as output_lifecycle, management as output_management,
+        power as output_power,
+    },
+    session::{idle, lock as session_lock, security},
+    shell::foreign as xdg_foreign,
+    surface::{dmabuf, state as surface_state},
+    xdg_foreign::XdgForeignState,
+};
+use client::ConnectionData;
+
+pub(crate) struct State {
+    compositor: SmithayCompositorState,
+    shm: ShmState,
+    xdg_shell: XdgShellState,
+    xdg_foreign: XdgForeignState,
+    layer_shell: WlrLayerShellState,
+    _xdg_dialog: XdgDialogState,
+    _xdg_decoration: XdgDecorationState,
+    _output_manager: OutputManagerState,
+    _presentation: PresentationState,
+    _security_context: SecurityContextState,
+    _viewporter: ViewporterState,
+    _fractional_scale: FractionalScaleManagerState,
+    _single_pixel_buffer: SinglePixelBufferState,
+    _system_bell: XdgSystemBellState,
+    _pointer_constraints: PointerConstraintsState,
+    _pointer_gestures: PointerGesturesState,
+    _relative_pointer: RelativePointerManagerState,
+    _cursor_shape: CursorShapeManagerState,
+    keyboard_shortcuts_inhibit: KeyboardShortcutsInhibitState,
+    capture: capture::CaptureProtocolState,
+    activation: XdgActivationState,
+    dmabuf: DmabufState,
+    dmabuf_global: Option<DmabufGlobal>,
+    primary_selection: PrimarySelectionState,
+    wlr_data_control: WlrDataControlState,
+    ext_data_control: ExtDataControlState,
+    workspace_manager: workspace::WorkspaceManagerState,
+    foreign_toplevel: foreign_toplevel::ForeignToplevelManagerState,
+    gamma_control: gamma_control::GammaControlState,
+    session_lock: session_lock::SessionLock,
+    idle: idle::IdleState,
+    output_management: output_management::OutputManagementState,
+    output_power: output_power::OutputPowerState,
+    pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
+    pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
+    security_context_count: usize,
+    shell: ShellState,
+    layers: LayerScene,
+    disconnect_pending: Arc<AtomicBool>,
+    display_handle: DisplayHandle,
+    data_device: DataDeviceState,
+    seat_state: SeatState<Self>,
+    seat: Seat<Self>,
+    keyboard: KeyboardHandle<Self>,
+    pending_keyboard_leds: Option<LedState>,
+    pointer: PointerHandle<Self>,
+    popup_manager: PopupManager,
+    popup_grab: Option<ActivePopupGrab>,
+    dnd: dnd::DndState,
+    input_method: input_method::InputMethodState,
+    virtual_keyboard: virtual_keyboard::VirtualKeyboardState,
+    virtual_pointer: virtual_pointer::VirtualPointerState,
+    pointer_extensions: pointer_extensions::PointerExtensionState,
+    window_grab_ended: bool,
+    window_grab_cancelled: bool,
+    input: InputState,
+    cursor_theme: CursorThemeState,
+    outputs: Vec<output_lifecycle::RegisteredOutput>,
+    retired_output_globals: Vec<GlobalId>,
+    redraw_requested: bool,
+}
+
+struct ActivePopupGrab {
+    root: WlSurface,
+    grab: PopupGrab<State>,
+}
+
+delegate_compositor!(State);
+delegate_cursor_shape!(State);
+delegate_output!(State);
+delegate_pointer_constraints!(State);
+delegate_pointer_gestures!(State);
+delegate_relative_pointer!(State);
+delegate_shm!(State);
+delegate_single_pixel_buffer!(State);
+delegate_xdg_dialog!(State);

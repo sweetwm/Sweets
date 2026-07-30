@@ -1,0 +1,129 @@
+use smithay::{
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point},
+};
+
+use super::State;
+
+mod constraints;
+mod gestures;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GestureKind {
+    Swipe,
+    Pinch,
+    Hold,
+}
+
+#[derive(Clone)]
+struct ActiveConstraint {
+    surface: WlSurface,
+    origin: Point<f64, Logical>,
+    cursor_hint: Option<Point<f64, Logical>>,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::protocol) enum PointerSuspension {
+    Grab = 1,
+    NativeSession = 1 << 1,
+    SessionLock = 1 << 2,
+    Topology = 1 << 3,
+}
+
+#[derive(Default)]
+struct PointerSuspensions(u8);
+
+impl PointerSuspensions {
+    fn suspend(&mut self, reason: PointerSuspension) -> bool {
+        let was_active = self.0 == 0;
+        self.0 |= reason as u8;
+        was_active
+    }
+
+    fn resume(&mut self, reason: PointerSuspension) -> bool {
+        let flag = reason as u8;
+        let was_suspended = self.0 & flag != 0;
+        self.0 &= !flag;
+        was_suspended && self.0 == 0
+    }
+
+    fn is_active(&self) -> bool {
+        self.0 == 0
+    }
+}
+
+#[derive(Default)]
+pub(in crate::protocol) struct PointerExtensionState {
+    active_constraint: Option<ActiveConstraint>,
+    gesture: Option<GestureKind>,
+    suspensions: PointerSuspensions,
+    reconciling: bool,
+}
+
+impl State {
+    pub(in crate::protocol) fn suspend_pointer_interactions(
+        &mut self,
+        reason: PointerSuspension,
+        time: u32,
+    ) {
+        if self.pointer_extensions.suspensions.suspend(reason) {
+            self.cancel_pointer_gesture(time);
+            self.deactivate_pointer_constraint(time, true);
+        }
+    }
+
+    pub(in crate::protocol) fn resume_pointer_interactions(
+        &mut self,
+        reason: PointerSuspension,
+        time: u32,
+    ) {
+        if self.pointer_extensions.suspensions.resume(reason) {
+            self.refresh_pointer_constraint(time);
+        }
+    }
+
+    pub(in crate::protocol) fn pointer_focus_will_change(&mut self) {
+        self.pointer_extensions.gesture = None;
+    }
+
+    pub(in crate::protocol) fn pointer_surface_destroyed(&mut self, surface: &WlSurface) {
+        let constrained = self
+            .pointer_extensions
+            .active_constraint
+            .as_ref()
+            .is_some_and(|active| active.surface == *surface);
+        if constrained {
+            self.deactivate_pointer_constraint(0, false);
+        }
+    }
+
+    pub(crate) fn suspend_native_pointer_interactions(&mut self) {
+        self.suspend_pointer_interactions(PointerSuspension::NativeSession, 0);
+    }
+
+    pub(crate) fn resume_native_pointer_interactions(&mut self) {
+        self.resume_pointer_interactions(PointerSuspension::NativeSession, 0);
+    }
+
+    pub(crate) fn pointer_device_removed(&mut self) {
+        self.cancel_pointer_gesture(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PointerSuspension, PointerSuspensions};
+
+    #[test]
+    fn lifecycle_suspensions_compose_without_early_reactivation() {
+        let mut suspensions = PointerSuspensions::default();
+        assert!(suspensions.is_active());
+
+        assert!(suspensions.suspend(PointerSuspension::NativeSession));
+        assert!(!suspensions.suspend(PointerSuspension::SessionLock));
+        assert!(!suspensions.resume(PointerSuspension::NativeSession));
+        assert!(!suspensions.is_active());
+        assert!(suspensions.resume(PointerSuspension::SessionLock));
+        assert!(suspensions.is_active());
+    }
+}
