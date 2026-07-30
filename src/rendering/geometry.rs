@@ -30,16 +30,19 @@ mod tests {
     use super::physical_rect_from_rounded_edges;
 
     #[test]
-    fn shared_fractional_scale_edges_stay_aligned() {
+    fn shared_fractional_scale_edges_and_clips_stay_aligned() {
         let output = Rectangle::<i32, Logical>::new((0, 0).into(), (2560, 1440).into());
         let top = Rectangle::new((631, 8).into(), (1929, 4).into());
         let right = Rectangle::new((2556, 12).into(), (4, 1420).into());
+        let content = Rectangle::new((1001, 12).into(), (1547, 1420).into());
 
         let top = physical_rect_from_rounded_edges(top, output, 1.5);
         let right = physical_rect_from_rounded_edges(right, output, 1.5);
+        let content = physical_rect_from_rounded_edges(content, output, 1.5);
 
         assert_eq!(top.loc.x.saturating_add(top.size.w), 3840);
         assert_eq!(right.loc.x.saturating_add(right.size.w), 3840);
         assert_eq!(top.loc.y.saturating_add(top.size.h), right.loc.y);
+        assert_eq!(content.loc.x.saturating_add(content.size.w), 3822);
     }
 }

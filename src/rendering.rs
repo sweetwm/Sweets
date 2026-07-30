@@ -162,8 +162,7 @@ impl CursorRenderer {
             let Some(clip) = clip else {
                 return Vec::new().into_iter();
             };
-            let local_clip = Rectangle::new(clip.loc - output.geometry.loc, clip.size)
-                .to_physical_precise_round(output.scale);
+            let local_clip = physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
             render_elements_from_surface_tree::<
                 GlesRenderer,
                 WaylandSurfaceRenderElement<GlesRenderer>,
