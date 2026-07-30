@@ -1,22 +1,16 @@
-use sweets_ipc::{
-    Capabilities, ErrorCode, IpcError, ModeSnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION,
-    Transform, ViewId, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
-};
-use tracing::warn;
-
 use crate::backend::OutputHeadSnapshot;
+use sweets_ipc::{
+    Capabilities, IpcError, ModeSnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, Transform,
+    ViewId, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
+};
 
 use super::{RuntimeState, bounded, bounded_count};
 
 impl RuntimeState {
     pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
-        let mut outputs = self
-            .backend
-            .output_head_snapshots()
-            .map_err(|error| internal(error.to_string()))?;
-        outputs.sort_by(|first, second| first.name.cmp(&second.name));
+        let outputs = self.compositor.output_management_snapshot();
         bounded_count(outputs.len(), sweets_ipc::MAX_OUTPUTS, "outputs")?;
-        outputs.into_iter().map(output_snapshot).collect()
+        outputs.iter().map(output_snapshot).collect()
     }
 
     pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
@@ -107,7 +101,7 @@ pub(super) fn capabilities() -> Capabilities {
     }
 }
 
-fn output_snapshot(snapshot: OutputHeadSnapshot) -> Result<OutputSnapshot, IpcError> {
+fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcError> {
     bounded_count(
         snapshot.modes.len(),
         sweets_ipc::MAX_MODES_PER_OUTPUT,
@@ -120,7 +114,7 @@ fn output_snapshot(snapshot: OutputHeadSnapshot) -> Result<OutputSnapshot, IpcEr
         model: bounded(&snapshot.model),
         serial_number: bounded(&snapshot.serial_number),
         physical_size_mm: snapshot.physical_size_mm,
-        modes: snapshot.modes.into_iter().map(mode_snapshot).collect(),
+        modes: snapshot.modes.iter().copied().map(mode_snapshot).collect(),
         enabled: snapshot.enabled,
         powered: snapshot.powered,
         current_mode: mode_snapshot(snapshot.current_mode),
@@ -150,9 +144,4 @@ fn transform(value: sweets_config::MonitorTransform) -> Transform {
         sweets_config::MonitorTransform::Flipped180 => Transform::Flipped180,
         sweets_config::MonitorTransform::Flipped270 => Transform::Flipped270,
     }
-}
-
-fn internal(message: String) -> IpcError {
-    warn!(%message, "failed to build IPC snapshot");
-    IpcError::new(ErrorCode::Internal, bounded(&message))
 }
