@@ -1,15 +1,28 @@
-use smithay::backend::renderer::{Color32F, element::solid::SolidColorBuffer};
+use smithay::{
+    backend::renderer::{Color32F, element::Id, utils::CommitCounter},
+    utils::Rectangle,
+};
 
 use crate::{layout::LayoutRect, shell::hit_test::SceneBorder};
 
 pub(super) struct ViewVisual {
-    strips: [SolidColorBuffer; 4],
+    strips: [BorderStrip; 4],
+}
+
+struct BorderStrip {
+    id: Id,
+    commit: CommitCounter,
+    color: Color32F,
 }
 
 impl ViewVisual {
     pub(super) fn new() -> Self {
         Self {
-            strips: std::array::from_fn(|_| SolidColorBuffer::new((0, 0), Color32F::BLACK)),
+            strips: std::array::from_fn(|_| BorderStrip {
+                id: Id::new(),
+                commit: CommitCounter::default(),
+                color: Color32F::BLACK,
+            }),
         }
     }
 
@@ -27,11 +40,16 @@ impl ViewVisual {
         self.strips
             .iter_mut()
             .zip(strip_geometries(outer, content, width))
-            .map(|(buffer, geometry)| {
-                buffer.update(geometry.size, color);
+            .map(|(strip, geometry)| {
+                if strip.color != color {
+                    strip.color = color;
+                    strip.commit.increment();
+                }
                 SceneBorder {
-                    buffer: buffer.clone(),
-                    location: geometry.location.into(),
+                    id: strip.id.clone(),
+                    commit: strip.commit,
+                    color: strip.color,
+                    geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
                     output_name: output_name.to_owned(),
                 }
             })

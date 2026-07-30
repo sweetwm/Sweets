@@ -24,12 +24,14 @@ use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
 mod capture;
 mod feedback;
+mod geometry;
 
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
 pub(crate) use feedback::take_presentation_feedback;
+use geometry::physical_rect_from_rounded_edges;
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -120,12 +122,15 @@ impl CursorRenderer {
             }
             if let SceneElement::Border(border) = element {
                 return vec![
-                    SolidColorRenderElement::from_buffer(
-                        &border.buffer,
-                        (border.location - output.geometry.loc)
-                            .to_physical_precise_round(output.scale),
-                        output.scale,
-                        1.0,
+                    SolidColorRenderElement::new(
+                        border.id.clone(),
+                        physical_rect_from_rounded_edges(
+                            border.geometry,
+                            output.geometry,
+                            output.scale,
+                        ),
+                        border.commit,
+                        border.color,
                         Kind::Unspecified,
                     )
                     .into(),

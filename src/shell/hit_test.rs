@@ -1,5 +1,9 @@
 use smithay::{
-    backend::renderer::element::solid::SolidColorBuffer,
+    backend::renderer::{
+        Color32F,
+        element::{Id, solid::SolidColorBuffer},
+        utils::CommitCounter,
+    },
     desktop::{PopupManager, WindowSurfaceType, utils::under_from_surface_tree},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
@@ -17,8 +21,10 @@ pub(crate) struct SceneSurface {
 
 #[derive(Clone)]
 pub(crate) struct SceneBorder {
-    pub(crate) buffer: SolidColorBuffer,
-    pub(crate) location: Point<i32, Logical>,
+    pub(crate) id: Id,
+    pub(crate) commit: CommitCounter,
+    pub(crate) color: Color32F,
+    pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) output_name: String,
 }
 
