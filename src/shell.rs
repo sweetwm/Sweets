@@ -334,11 +334,12 @@ impl ShellState {
             preferred_size.0.saturating_add(border),
             preferred_size.1.saturating_add(border),
         );
+        self.capture_resize_presentation();
         if !self.desktop.toggle_focused_floating(preferred_size) {
+            self.finish_resize_transactions();
             return false;
         }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 
