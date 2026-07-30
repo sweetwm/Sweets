@@ -5,6 +5,14 @@ use super::ShellState;
 
 impl ShellState {
     pub(super) fn sync_toplevel_configures(&mut self) -> bool {
+        if self.resize_transactions.is_active() {
+            self.resize_transactions.defer_configure();
+            return false;
+        }
+        self.sync_toplevel_configures_now()
+    }
+
+    pub(super) fn sync_toplevel_configures_now(&mut self) -> bool {
         let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
         let mut changed = false;
         for id in ids {
@@ -14,12 +22,25 @@ impl ShellState {
     }
 
     pub(super) fn sync_toplevel_configure(&mut self, id: crate::desktop::ViewId) -> bool {
+        if self.resize_transactions.is_active() {
+            self.resize_transactions.defer_configure();
+            return false;
+        }
         let mapped = self.desktop.is_mapped(id);
         let target = if mapped {
             self.desktop.content_target(id)
         } else {
             self.desktop.initial_content_target(id)
         };
+        self.sync_toplevel_configure_to(id, target).is_some()
+    }
+
+    pub(super) fn sync_toplevel_configure_to(
+        &mut self,
+        id: crate::desktop::ViewId,
+        target: Option<crate::layout::LayoutRect>,
+    ) -> Option<smithay::utils::Serial> {
+        let mapped = self.desktop.is_mapped(id);
         let active = mapped && self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
         let fullscreen = self.desktop.is_fullscreen(id);
@@ -28,14 +49,8 @@ impl ShellState {
             .floating_resize
             .as_ref()
             .is_some_and(|resize| resize.view_id == id);
-        let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
-            return false;
-        };
-        let Some(serial) =
-            view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)
-        else {
-            return false;
-        };
+        let view = self.views.iter_mut().find(|view| view.id() == id)?;
+        let serial = view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)?;
         trace!(
             view = ?view.id(),
             surface = ?view.surface().id(),
@@ -48,6 +63,6 @@ impl ShellState {
             resizing,
             "configured XDG toplevel"
         );
-        true
+        Some(serial)
     }
 }

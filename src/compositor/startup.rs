@@ -218,6 +218,7 @@ impl Runtime {
                 ipc,
                 idle_timer: None,
                 cursor_timer: None,
+                resize_transaction_timer: None,
                 shutdown_requested: false,
                 fatal_error: None,
             },

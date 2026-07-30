@@ -90,6 +90,7 @@ pub(crate) struct RuntimeState {
     pub(crate) ipc: IpcServer,
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
+    resize_transaction_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
@@ -326,6 +327,7 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.compositor.release_resize_transaction_blockers();
         if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
             self.backend.update_keyboard_leds(leds);
         }
@@ -337,6 +339,7 @@ impl RuntimeState {
         self.compositor.refresh_cursor_theme();
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
+        self.update_resize_transaction_timer(loop_handle)?;
         if let Some((generation, delay)) = self.compositor.take_session_lock_deadline() {
             loop_handle
                 .insert_source(Timer::from_duration(delay), move |_, _, state| {
@@ -562,6 +565,39 @@ impl RuntimeState {
                     .map_err(calloop::Error::from)
                     .context("registering animated cursor frame deadline")?;
                 self.cursor_timer = Some(token);
+            }
+        }
+        Ok(())
+    }
+
+    fn update_resize_transaction_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
+        use crate::shell::ResizeTransactionTimerUpdate;
+
+        match self.compositor.take_resize_transaction_timer_update() {
+            ResizeTransactionTimerUpdate::Unchanged => return Ok(()),
+            ResizeTransactionTimerUpdate::Cancel => {
+                if let Some(token) = self.resize_transaction_timer.take() {
+                    loop_handle.remove(token);
+                }
+            }
+            ResizeTransactionTimerUpdate::Schedule { generation, delay } => {
+                if let Some(token) = self.resize_transaction_timer.take() {
+                    loop_handle.remove(token);
+                }
+                let token = loop_handle
+                    .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                        state.resize_transaction_timer = None;
+                        state
+                            .compositor
+                            .handle_resize_transaction_timeout(generation);
+                        TimeoutAction::Drop
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering synchronized resize deadline")?;
+                self.resize_transaction_timer = Some(token);
             }
         }
         Ok(())

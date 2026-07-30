@@ -274,6 +274,33 @@ impl State {
         std::mem::take(&mut self.redraw_requested)
     }
 
+    pub(crate) fn take_resize_transaction_timer_update(
+        &mut self,
+    ) -> crate::shell::ResizeTransactionTimerUpdate {
+        self.shell.take_resize_transaction_timer_update()
+    }
+
+    pub(crate) fn handle_resize_transaction_timeout(&mut self, generation: u64) {
+        self.shell.handle_resize_transaction_timeout(generation);
+        self.release_resize_transaction_blockers();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn release_resize_transaction_blockers(&mut self) {
+        let display = self.display_handle.clone();
+        loop {
+            let clients = self.shell.take_released_resize_clients();
+            if clients.is_empty() {
+                break;
+            }
+            for client in clients {
+                if let Some(data) = client.get_data::<super::ConnectionData>() {
+                    data.compositor.blocker_cleared(self, &display);
+                }
+            }
+        }
+    }
+
     pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {
         self.keyboard.clone()
     }

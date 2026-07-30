@@ -9,6 +9,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState as SmithayCompositorState,
+            add_blocker, add_pre_commit_hook,
         },
         output::OutputHandler,
         shm::{ShmHandler, ShmState},
@@ -35,6 +36,16 @@ impl CompositorHandler for State {
             .get_data::<ConnectionData>()
             .map(|data| &data.compositor)
             .unwrap_or_else(|| unreachable!("Sweets registers every client with ConnectionData"))
+    }
+
+    fn new_surface(&mut self, surface: &WlSurface) {
+        add_pre_commit_hook::<Self, _>(surface, |state, _display, surface| {
+            if let crate::shell::ResizeCommitAction::Block(barrier) =
+                state.shell.handle_resize_pre_commit(surface)
+            {
+                add_blocker(surface, barrier);
+            }
+        });
     }
 
     fn new_subsurface(&mut self, surface: &WlSurface, parent: &WlSurface) {

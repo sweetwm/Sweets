@@ -44,7 +44,7 @@ impl ShellState {
             .iter()
             .find(|view| view.surface() == surface)
             .map(|view| view.id())?;
-        self.desktop.target(id)
+        self.presented_target(id).map(|(outer, _)| outer)
     }
 
     pub(crate) fn begin_window_grab(
@@ -63,10 +63,11 @@ impl ShellState {
                     .desktop
                     .begin_tiled_move(id)
                     .map(WindowGrabStart::Tiled),
-                GrabKind::Resize(edges) => self
-                    .desktop
-                    .begin_tiled_resize(id, edges)
-                    .map(WindowGrabStart::TiledResize),
+                GrabKind::Resize(edges) => self.desktop.begin_tiled_resize(id, edges).map(|grab| {
+                    self.tiled_resize = Some(id);
+                    self.capture_resize_presentation();
+                    WindowGrabStart::TiledResize(grab)
+                }),
             }?;
             self.sync_toplevel_configures();
             self.reconfigure_popups_for_output();
@@ -95,7 +96,7 @@ impl ShellState {
             WindowGrabStart::TiledResize(grab) if matches!(kind, GrabKind::Resize(_)) => {
                 let changed = self.desktop.update_tiled_resize(grab, delta);
                 if changed {
-                    self.sync_toplevel_configures();
+                    self.stage_resize_transaction();
                 }
                 changed
             }
@@ -144,7 +145,8 @@ impl ShellState {
             self.sync_toplevel_configures();
             self.reconfigure_popups_for_output();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
-            self.sync_toplevel_configures();
+            self.tiled_resize = None;
+            self.finish_resize_transactions();
             self.reconfigure_popups_for_output();
         }
         let resizing = self
@@ -165,7 +167,8 @@ impl ShellState {
             self.sync_toplevel_configures();
             self.reconfigure_popups_for_output();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
-            self.sync_toplevel_configures();
+            self.tiled_resize = None;
+            self.finish_resize_transactions();
             self.reconfigure_popups_for_output();
         }
         self.cancel_floating_resize(view_id);

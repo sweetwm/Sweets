@@ -58,7 +58,7 @@ impl ShellState {
             .stacking_top_to_bottom()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
-                let content = self.desktop.content_target(id)?;
+                let (_, content) = self.presented_target(id)?;
                 let output_name = self.desktop.output_name_for_view(id)?.to_owned();
                 let root = view.surface().clone();
                 let mut surfaces = PopupManager::popups_for_surface(&root)
@@ -89,10 +89,7 @@ impl ShellState {
             let Some(index) = self.views.iter().position(|view| view.id() == id) else {
                 continue;
             };
-            let Some(outer) = self.desktop.target(id) else {
-                continue;
-            };
-            let Some(content) = self.desktop.content_target(id) else {
+            let Some((outer, content)) = self.presented_target(id) else {
                 continue;
             };
             let Some(output_name) = self.desktop.output_name_for_view(id).map(str::to_owned) else {
@@ -133,10 +130,7 @@ impl ShellState {
             let Some(view) = self.views.iter().find(|view| view.id() == id) else {
                 continue;
             };
-            let Some(outer) = self.desktop.target(id) else {
-                continue;
-            };
-            let Some(content) = self.desktop.content_target(id) else {
+            let Some((outer, content)) = self.presented_target(id) else {
                 continue;
             };
             let root = view.surface().clone();
