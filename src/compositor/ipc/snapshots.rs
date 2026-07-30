@@ -96,8 +96,14 @@ pub(super) fn capabilities() -> Capabilities {
         .into_iter()
         .map(str::to_owned)
         .collect(),
+        events: sweets_ipc::EventFilter::ALL
+            .into_iter()
+            .map(|filter| filter.as_str().to_owned())
+            .collect(),
         max_request_bytes: sweets_ipc::MAX_REQUEST_BYTES as u32,
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
+        max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
+        max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
     }
 }
 

@@ -60,6 +60,7 @@ impl Runtime {
             Ok(())
         })();
 
+        self.state.ipc.shutdown(&self.event_loop.handle());
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
         self.state.session.stop(&mut self.state.processes);
@@ -382,6 +383,7 @@ impl RuntimeState {
             }
         }
         self.process_pending_captures(loop_handle)?;
+        self.publish_ipc_events(loop_handle);
         self.display
             .flush_clients()
             .context("flushing Wayland clients")

@@ -9,8 +9,11 @@ pub struct Capabilities {
     pub protocol_version: u16,
     pub queries: Vec<String>,
     pub actions: Vec<String>,
+    pub events: Vec<String>,
     pub max_request_bytes: u32,
     pub max_response_bytes: u32,
+    pub max_event_bytes: u32,
+    pub max_subscriber_queue_bytes: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

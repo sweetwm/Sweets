@@ -1,7 +1,8 @@
-use std::ffi::OsString;
+use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
-    Action, Direction, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, WorkspaceId,
+    Action, Direction, EventFilter, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind,
+    Subscription, WorkspaceId,
 };
 
 use super::Error;
@@ -10,6 +11,7 @@ pub(super) struct Command {
     pub(super) request: Request,
     pub(super) json: bool,
     pub(super) help: bool,
+    pub(super) streaming: bool,
 }
 
 pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command, Error> {
@@ -25,6 +27,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             request: request(RequestKind::Version),
             json,
             help: true,
+            streaming: false,
         });
     }
     let words = arguments
@@ -40,6 +43,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["inputs"] => RequestKind::Inputs,
         ["config"] => RequestKind::Config,
         ["status"] => RequestKind::Status,
+        ["subscribe", filters @ ..] => RequestKind::Subscribe(parse_subscription(filters)?),
         ["close"] => action(Action::Close),
         ["focus", direction] => action(Action::Focus(parse_direction(direction)?)),
         ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
@@ -64,11 +68,40 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["quit"] => action(Action::Quit),
         _ => return Err(usage("unknown command or wrong number of arguments")),
     };
+    let streaming = matches!(kind, RequestKind::Subscribe(_));
     Ok(Command {
         request: request(kind),
         json,
         help: false,
+        streaming,
     })
+}
+
+fn parse_subscription(values: &[&str]) -> Result<Subscription, Error> {
+    let filters = match values {
+        ["all"] => EventFilter::ALL.to_vec(),
+        [] => return Err(usage("subscribe requires one or more event filters")),
+        values => values
+            .iter()
+            .map(|value| parse_filter(value))
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    let unique = filters.iter().copied().collect::<HashSet<_>>();
+    if unique.len() != filters.len() {
+        return Err(usage("subscription event filters must be unique"));
+    }
+    Ok(Subscription { filters })
+}
+
+fn parse_filter(value: &str) -> Result<EventFilter, Error> {
+    EventFilter::ALL
+        .into_iter()
+        .find(|filter| filter.as_str() == value)
+        .ok_or_else(|| {
+            usage(
+                "event filter must be focus, view, workspace, output, input, config, lock, or shutdown",
+            )
+        })
 }
 
 fn request(kind: RequestKind) -> Request {
@@ -121,6 +154,9 @@ pub(super) fn help() -> &'static str {
      \n\
      Queries:\n\
        version | outputs | workspaces | views | inputs | config | status\n\
+     Events:\n\
+       subscribe all\n\
+       subscribe FILTER [FILTER ...]\n\
      Actions:\n\
        close\n\
        focus DIRECTION | focus-output DIRECTION\n\
@@ -130,5 +166,5 @@ pub(super) fn help() -> &'static str {
        minimize | restore-minimized | reload | quit\n\
        output-power OUTPUT on|off\n\
      \n\
-     DIRECTION is left, right, up, or down."
+     DIRECTION is left, right, up, or down.\n"
 }

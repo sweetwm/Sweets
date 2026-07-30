@@ -1,4 +1,5 @@
 mod parse;
+mod stream;
 
 use std::{
     env,
@@ -30,6 +31,9 @@ fn run() -> Result<(), Error> {
         return Ok(());
     }
     let socket = socket_path()?;
+    if command.streaming {
+        return stream::subscribe(&socket, command.request, command.json);
+    }
     let response = transact(&socket, command.request)?;
     if command.json {
         println!(
@@ -46,16 +50,7 @@ fn run() -> Result<(), Error> {
 }
 
 fn transact(path: &PathBuf, request: Request) -> Result<Response, Error> {
-    let mut stream = UnixStream::connect(path).map_err(|source| Error::Connect {
-        path: path.clone(),
-        source,
-    })?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .map_err(Error::Io)?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(2)))
-        .map_err(Error::Io)?;
+    let mut stream = connect(path)?;
     let expected_id = request.id;
     let encoded = encode_request(&request).map_err(Error::Frame)?;
     stream.write_all(&encoded).map_err(Error::Io)?;
@@ -72,12 +67,31 @@ fn transact(path: &PathBuf, request: Request) -> Result<Response, Error> {
         ));
     }
     let response = decode_response(&response).map_err(Error::Frame)?;
+    validate_response(&response, expected_id)?;
+    Ok(response)
+}
+
+fn connect(path: &PathBuf) -> Result<UnixStream, Error> {
+    let stream = UnixStream::connect(path).map_err(|source| Error::Connect {
+        path: path.clone(),
+        source,
+    })?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .map_err(Error::Io)?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .map_err(Error::Io)?;
+    Ok(stream)
+}
+
+fn validate_response(response: &Response, expected_id: u64) -> Result<(), Error> {
     if response.version != sweets_ipc::PROTOCOL_VERSION || response.id != expected_id {
         return Err(Error::Protocol(
             "response version or request identifier does not match".to_owned(),
         ));
     }
-    Ok(response)
+    Ok(())
 }
 
 fn print_human(response: Response) -> Result<(), Error> {

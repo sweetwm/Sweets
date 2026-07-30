@@ -1,6 +1,6 @@
 use std::{error::Error, fmt};
 
-use crate::{MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, Response};
+use crate::{Event, MAX_EVENT_BYTES, MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, Request, Response};
 
 #[derive(Debug, Default)]
 /// Incrementally decodes one bounded newline-delimited [`Request`].
@@ -50,9 +50,23 @@ pub fn encode_response(response: &Response) -> Result<Vec<u8>, FrameError> {
     encode(response, MAX_RESPONSE_BYTES)
 }
 
+/// Serializes one bounded newline-terminated event frame.
+pub fn encode_event(event: &Event) -> Result<Vec<u8>, FrameError> {
+    encode(event, MAX_EVENT_BYTES)
+}
+
 /// Decodes one complete response, with or without its terminating newline.
 pub fn decode_response(line: &[u8]) -> Result<Response, FrameError> {
     if line.len() > MAX_RESPONSE_BYTES {
+        return Err(FrameError::TooLarge);
+    }
+    let frame = line.strip_suffix(b"\n").unwrap_or(line);
+    serde_json::from_slice(frame).map_err(FrameError::InvalidJson)
+}
+
+/// Decodes one complete event, with or without its terminating newline.
+pub fn decode_event(line: &[u8]) -> Result<Event, FrameError> {
+    if line.len() > MAX_EVENT_BYTES {
         return Err(FrameError::TooLarge);
     }
     let frame = line.strip_suffix(b"\n").unwrap_or(line);

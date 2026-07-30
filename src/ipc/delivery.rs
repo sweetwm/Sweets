@@ -1,0 +1,143 @@
+use std::{io, sync::Arc};
+
+use calloop::{Dispatcher, Interest, LoopHandle, RegistrationToken, generic::Generic};
+use sweets_ipc::{Event, EventFilter, encode_event};
+use tracing::{debug, warn};
+
+use crate::compositor::RuntimeState;
+
+use super::{IpcConnection, ObservedState, server::IpcServer};
+
+type ClientDispatcher = Dispatcher<'static, Generic<IpcConnection, io::Error>, RuntimeState>;
+
+pub(super) struct Client {
+    token: RegistrationToken,
+    dispatcher: ClientDispatcher,
+    write_interest: bool,
+}
+
+impl Client {
+    pub(super) fn new(token: RegistrationToken, dispatcher: ClientDispatcher) -> Self {
+        Self {
+            token,
+            dispatcher,
+            write_interest: false,
+        }
+    }
+
+    fn matches(&self, filter: EventFilter) -> bool {
+        self.dispatcher.as_source_ref().get_ref().matches(filter)
+    }
+
+    fn deliver(&self, frame: Arc<[u8]>) -> io::Result<()> {
+        let source = self.dispatcher.as_source_ref();
+        let connection = source.get_ref();
+        connection.enqueue_event(frame)?;
+        connection.flush_output()
+    }
+
+    fn has_pending_output(&self) -> bool {
+        self.dispatcher
+            .as_source_ref()
+            .get_ref()
+            .has_pending_output()
+    }
+
+    fn take_deadline(&self) -> Option<RegistrationToken> {
+        self.dispatcher.as_source_ref().get_ref().take_deadline()
+    }
+
+    fn set_write_interest(&mut self, enabled: bool, handle: &LoopHandle<'static, RuntimeState>) {
+        if self.write_interest == enabled {
+            return;
+        }
+        self.dispatcher.as_source_mut().interest = if enabled {
+            Interest::BOTH
+        } else {
+            Interest::READ
+        };
+        self.write_interest = enabled;
+        if let Err(error) = handle.update(&self.token) {
+            warn!(client_token = ?self.token, %error, "failed to update IPC client interest");
+        }
+    }
+}
+
+impl IpcServer {
+    pub(crate) fn has_subscribers(&self) -> bool {
+        self.clients
+            .values()
+            .any(|client| client.dispatcher.as_source_ref().get_ref().is_subscribed())
+    }
+
+    pub(crate) fn sequence(&self) -> u64 {
+        self.events.sequence()
+    }
+
+    pub(crate) fn seed_events(&mut self, observed: ObservedState) {
+        self.events.seed(observed);
+    }
+
+    pub(crate) fn publish(
+        &mut self,
+        observed: ObservedState,
+        handle: &LoopHandle<'static, RuntimeState>,
+    ) {
+        for event in self.events.observe(observed) {
+            self.broadcast(&event, handle);
+        }
+        self.refresh_interests(handle);
+    }
+
+    pub(crate) fn refresh_interests(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+        for client in self.clients.values_mut() {
+            client.set_write_interest(client.has_pending_output(), handle);
+        }
+    }
+
+    pub(crate) fn shutdown(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+        if let Some(event) = self.events.shutdown_event() {
+            self.broadcast(&event, handle);
+        }
+        if let Some(token) = self.listener_token.take() {
+            handle.remove(token);
+        }
+        for (id, client) in self.clients.drain() {
+            if let Some(deadline) = client.take_deadline() {
+                handle.remove(deadline);
+            }
+            handle.remove(client.token);
+            debug!(client_id = id, "closed IPC client during shutdown");
+        }
+        self.socket.take();
+    }
+
+    fn broadcast(&mut self, event: &Event, handle: &LoopHandle<'static, RuntimeState>) {
+        let frame: Arc<[u8]> = match encode_event(event) {
+            Ok(frame) => Arc::from(frame),
+            Err(error) => {
+                warn!(%error, "failed to serialize bounded IPC event");
+                return;
+            }
+        };
+        let filter = event.event.filter();
+        let mut evicted = Vec::new();
+        for (id, client) in &self.clients {
+            if !client.matches(filter) {
+                continue;
+            }
+            if let Err(error) = client.deliver(Arc::clone(&frame)) {
+                debug!(client_id = id, %error, "evicted unreadable or slow IPC subscriber");
+                evicted.push(*id);
+            }
+        }
+        for id in evicted {
+            if let Some(client) = self.clients.remove(&id) {
+                if let Some(deadline) = client.take_deadline() {
+                    handle.remove(deadline);
+                }
+                handle.remove(client.token);
+            }
+        }
+    }
+}

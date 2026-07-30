@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    collections::HashSet,
+    collections::HashMap,
     env, fs, io,
     os::unix::{
         fs::{FileTypeExt, MetadataExt, PermissionsExt},
@@ -12,7 +12,7 @@ use std::{
 };
 
 use calloop::{
-    Interest, LoopHandle, Mode, PostAction,
+    Dispatcher, Interest, LoopHandle, Mode, PostAction, RegistrationToken,
     generic::Generic,
     timer::{TimeoutAction, Timer},
 };
@@ -25,14 +25,17 @@ use tracing::{debug, warn};
 use crate::compositor::RuntimeState;
 
 use super::IpcConnection;
+use super::{delivery::Client, events::EventTracker};
 
 const MAX_CLIENTS: usize = 32;
 const MAX_ACCEPTS_PER_WAKE: usize = 8;
 const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) struct IpcServer {
-    socket: Option<SocketGuard>,
-    clients: HashSet<u64>,
+    pub(super) socket: Option<SocketGuard>,
+    pub(super) listener_token: Option<RegistrationToken>,
+    pub(super) clients: HashMap<u64, Client>,
+    pub(super) events: EventTracker,
     next_client_id: u64,
 }
 
@@ -57,7 +60,7 @@ impl IpcServer {
             inode: metadata.ino(),
         };
         let accept_handle = handle.clone();
-        handle
+        let listener_token = handle
             .insert_source(
                 Generic::new(listener, Interest::READ, Mode::Level),
                 move |_, listener, state| {
@@ -69,7 +72,9 @@ impl IpcServer {
             .map_err(io::Error::other)?;
         Ok(Self {
             socket: Some(guard),
-            clients: HashSet::new(),
+            listener_token: Some(listener_token),
+            clients: HashMap::new(),
+            events: EventTracker::default(),
             next_client_id: 1,
         })
     }
@@ -77,7 +82,9 @@ impl IpcServer {
     pub(crate) fn disabled() -> Self {
         Self {
             socket: None,
-            clients: HashSet::new(),
+            listener_token: None,
+            clients: HashMap::new(),
+            events: EventTracker::default(),
             next_client_id: 1,
         }
     }
@@ -88,6 +95,9 @@ impl IpcServer {
 
     pub(crate) fn close_client(&mut self, id: u64) {
         self.clients.remove(&id);
+        if !self.has_subscribers() {
+            self.events.clear_observation();
+        }
     }
 
     fn accept_ready(
@@ -132,12 +142,14 @@ impl IpcServer {
         let deadline = Rc::new(RefCell::new(None));
         let connection = IpcConnection::new(stream, id, Rc::clone(&deadline));
         let client_handle = handle.clone();
+        let dispatcher = Dispatcher::new(
+            Generic::new(connection, Interest::READ, Mode::Level),
+            move |readiness, connection, state: &mut RuntimeState| {
+                state.handle_ipc_connection(readiness, connection, &client_handle)
+            },
+        );
         let client_token = handle
-            .insert_source(
-                Generic::new(connection, Interest::READ, Mode::Level),
-                move |_, connection, state| state.handle_ipc_connection(connection, &client_handle),
-            )
-            .map_err(calloop::Error::from)
+            .register_dispatcher(dispatcher.clone())
             .map_err(io::Error::other)?;
         let timeout_handle = handle.clone();
         let timer_token = match handle.insert_source(
@@ -156,7 +168,8 @@ impl IpcServer {
             }
         };
         *deadline.borrow_mut() = Some(timer_token);
-        self.clients.insert(id);
+        self.clients
+            .insert(id, Client::new(client_token, dispatcher));
         debug!(client_id = id, "accepted IPC client");
         Ok(())
     }
@@ -229,7 +242,7 @@ fn peer_is_owner(stream: &UnixStream) -> bool {
         .unwrap_or(false)
 }
 
-struct SocketGuard {
+pub(super) struct SocketGuard {
     path: PathBuf,
     device: u64,
     inode: u64,

@@ -1,5 +1,8 @@
 mod connection;
+mod delivery;
+mod events;
 mod server;
 
 pub(crate) use connection::{ConnectionRead, IpcConnection};
+pub(crate) use events::{ObservedState, ObservedView};
 pub(crate) use server::IpcServer;

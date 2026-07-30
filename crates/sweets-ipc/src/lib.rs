@@ -2,21 +2,31 @@
 //!
 //! This crate intentionally has no compositor or Smithay dependency.
 
+mod event;
 mod snapshot;
 mod wire;
 
+pub use event::{
+    ConfigEvent, Event, EventFilter, EventKind, FocusEvent, InputEvent, LockEvent, OutputEvent,
+    Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
+};
 pub use snapshot::{
     AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, InputCapabilities,
     InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot, Transform,
     ViewSnapshot, WorkspaceSnapshot,
 };
-pub use wire::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
+pub use wire::{
+    FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
+    encode_response,
+};
 
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL_VERSION: u16 = 1;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+pub const MAX_EVENT_BYTES: usize = 64 * 1024;
+pub const MAX_SUBSCRIBER_QUEUE_BYTES: usize = 64 * 1024;
 pub const MAX_STRING_BYTES: usize = 512;
 pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
@@ -42,6 +52,7 @@ pub enum RequestKind {
     Inputs,
     Config,
     Status,
+    Subscribe(Subscription),
     Action(Action),
 }
 
@@ -124,6 +135,7 @@ pub enum ResponseData {
     Inputs(Vec<InputSnapshot>),
     Config(ConfigSnapshot),
     Status(StatusSnapshot),
+    Subscribed(SubscriptionAck),
     Action(ActionResult),
 }
 
@@ -200,24 +212,3 @@ pub struct WorkspaceId(pub u8);
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct ViewId(pub u64);
-
-/// Reserved lightweight event envelope for Slice 11 subscriptions.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Event {
-    pub version: u16,
-    pub sequence: u64,
-    pub event: EventKind,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EventKind {
-    Focus,
-    View,
-    Workspace,
-    Output,
-    Input,
-    Config,
-    Lock,
-}
