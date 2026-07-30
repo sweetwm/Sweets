@@ -310,11 +310,12 @@ impl ShellState {
     }
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+        self.capture_resize_presentation();
         if !self.desktop.resize_master(direction) {
+            self.finish_resize_transactions();
             return false;
         }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 
