@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use smithay::{reexports::wayland_server::Client, utils::Serial, wayland::compositor::Barrier};
+use smithay::{reexports::wayland_server::Client, wayland::compositor::Barrier};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
@@ -22,16 +22,11 @@ pub(super) struct PresentedTarget {
     pub(super) content: LayoutRect,
 }
 
-pub(super) struct ResizeParticipant {
-    pub(super) view_id: ViewId,
-    pub(super) serial: Serial,
-}
-
 pub(super) struct ActiveResizeTransaction {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
-    pub(super) waiting: Vec<ResizeParticipant>,
+    pub(super) waiting: Vec<super::readiness::ResizeParticipant>,
     pub(super) blocked_clients: Vec<Client>,
 }
 

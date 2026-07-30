@@ -300,11 +300,12 @@ impl ShellState {
 
     pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
         let geometry = self.committed_tiled_geometry();
+        self.capture_resize_presentation();
         if !self.desktop.move_focused(direction, &geometry) {
+            self.finish_resize_transactions();
             return false;
         }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 

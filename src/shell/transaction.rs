@@ -14,10 +14,12 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::ShellState;
 
+mod readiness;
 mod state;
 
+use readiness::{ResizeParticipant, pending_window_size};
 pub(super) use state::ResizeTransactions;
-use state::{ActiveResizeTransaction, PresentedTarget, ResizeParticipant};
+use state::{ActiveResizeTransaction, PresentedTarget};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
@@ -130,14 +132,26 @@ impl ShellState {
         let Some(commit_serial) = last_acked_serial(surface) else {
             return ResizeCommitAction::None;
         };
+        let committed_size = pending_window_size(surface).or_else(|| {
+            self.views
+                .iter()
+                .find(|view| view.id() == view_id)
+                .and_then(|view| view.committed_size())
+        });
         let generation = {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return ResizeCommitAction::None;
             };
             let Some(index) = active.waiting.iter().position(|participant| {
                 participant.view_id == view_id
-                    && commit_serial.is_no_older_than(&participant.serial)
+                    && participant.is_ready(commit_serial, committed_size)
             }) else {
+                trace!(
+                    ?view_id,
+                    ?commit_serial,
+                    ?committed_size,
+                    "resize transaction commit does not cover its target yet"
+                );
                 return ResizeCommitAction::None;
             };
 
@@ -243,6 +257,7 @@ impl ShellState {
                 waiting.push(ResizeParticipant {
                     view_id: *view_id,
                     serial,
+                    target_size: target.content.size,
                 });
             }
         }
