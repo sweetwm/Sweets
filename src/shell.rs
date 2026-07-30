@@ -44,6 +44,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) urgent: bool,
     pub(crate) workspace: crate::desktop::WorkspaceId,
     pub(crate) output_name: Option<String>,
+    pub(crate) target: Option<LayoutRect>,
 }
 
 pub(crate) struct ShellState {
@@ -230,6 +231,7 @@ impl ShellState {
                     output_name: (!self.desktop.is_minimized(view.id()))
                         .then(|| self.desktop.workspace_group_output_name(workspace))
                         .flatten(),
+                    target: self.desktop.target(view.id()),
                 })
             })
             .collect()

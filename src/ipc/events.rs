@@ -4,6 +4,8 @@ use sweets_ipc::{
     WorkspaceEvent, WorkspaceId, WorkspaceSnapshot,
 };
 
+use crate::layout::LayoutRect;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObservedState {
     pub(crate) focus: Option<ViewId>,
@@ -26,6 +28,7 @@ pub(crate) struct ObservedView {
     pub(crate) minimized: bool,
     pub(crate) fullscreen: bool,
     pub(crate) urgent: bool,
+    pub(crate) target: Option<LayoutRect>,
 }
 
 #[derive(Default)]
@@ -164,6 +167,19 @@ mod tests {
         assert_eq!(events[2].sequence, 3);
     }
 
+    #[test]
+    fn tiled_target_change_emits_one_view_event() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        let mut changed = baseline;
+        changed.views[0].target = Some(crate::layout::LayoutRect::new((100, 0), (100, 100)));
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::View(_)));
+    }
+
     fn observed() -> ObservedState {
         ObservedState {
             focus: Some(ViewId(1)),
@@ -176,6 +192,7 @@ mod tests {
                 minimized: false,
                 fullscreen: false,
                 urgent: false,
+                target: Some(crate::layout::LayoutRect::new((0, 0), (100, 100))),
             }],
             workspaces: vec![
                 WorkspaceSnapshot {

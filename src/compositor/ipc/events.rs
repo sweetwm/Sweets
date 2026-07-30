@@ -2,7 +2,7 @@ use tracing::warn;
 
 use crate::ipc::{ObservedState, ObservedView};
 
-use super::super::RuntimeState;
+use super::{RuntimeState, bounded_count};
 
 impl RuntimeState {
     pub(crate) fn publish_ipc_events(
@@ -28,19 +28,30 @@ impl RuntimeState {
     }
 
     pub(super) fn ipc_observed_state(&self) -> Result<ObservedState, sweets_ipc::IpcError> {
-        let views = self.ipc_views()?;
-        let focus = views.iter().find(|view| view.active).map(|view| view.id);
-        let views = views
+        let view_snapshots = self.compositor.ipc_view_snapshots();
+        bounded_count(
+            view_snapshots.len(),
+            sweets_ipc::MAX_VIEWS,
+            "view event observation",
+        )?;
+        let focus = view_snapshots
+            .iter()
+            .find(|view| view.active)
+            .map(|view| sweets_ipc::ViewId(view.id.number()));
+        let views = view_snapshots
             .into_iter()
             .map(|view| ObservedView {
-                id: view.id,
-                workspace: view.workspace,
-                output: view.output,
+                id: sweets_ipc::ViewId(view.id.number()),
+                workspace: sweets_ipc::WorkspaceId(view.workspace.number()),
+                output: view
+                    .output_name
+                    .map(|name| sweets_ipc::OutputId(super::bounded(&name))),
                 floating: view.floating,
                 maximized: view.maximized,
                 minimized: view.minimized,
                 fullscreen: view.fullscreen,
                 urgent: view.urgent,
+                target: view.target,
             })
             .collect();
         Ok(ObservedState {
