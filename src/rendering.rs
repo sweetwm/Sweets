@@ -25,7 +25,10 @@ use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 mod capture;
 mod feedback;
 
-pub(crate) use capture::{CaptureRenderContext, CaptureRenderError, render_capture};
+pub(crate) use capture::{
+    CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
+    render_capture,
+};
 pub(crate) use feedback::take_presentation_feedback;
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);

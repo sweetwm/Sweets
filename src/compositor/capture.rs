@@ -1,4 +1,10 @@
-use calloop::{Interest, Mode, PostAction, generic::Generic};
+use std::time::Duration;
+
+use calloop::{
+    Interest, Mode, PostAction,
+    generic::Generic,
+    timer::{TimeoutAction, Timer},
+};
 use tracing::warn;
 
 use crate::capture::{CaptureMode, CaptureOutcome, MAX_PENDING_CAPTURES};
@@ -50,8 +56,8 @@ impl RuntimeState {
                 Ok(Some(CaptureOutcome::NoDamage)) => {
                     self.compositor.requeue_capture(request);
                 }
-                Ok(Some(CaptureOutcome::Captured { sync })) => {
-                    self.complete_capture_after_sync(request, sync, loop_handle)?;
+                Ok(Some(CaptureOutcome::Captured { sync, readback })) => {
+                    self.complete_capture_after_sync(request, sync, readback, loop_handle)?;
                 }
                 Ok(None) => request.fail(true),
                 Err(error) => {
@@ -71,41 +77,107 @@ impl RuntimeState {
         &mut self,
         request: crate::protocol::CaptureRequest,
         sync: Option<smithay::backend::renderer::sync::SyncPoint>,
+        readback: Option<smithay::backend::renderer::gles::GlesMapping>,
         loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
     ) -> Result<(), RuntimeError> {
-        let Some(sync_fd) = sync.and_then(|sync| sync.export()) else {
-            request.success(true);
+        let Some(sync) = sync else {
+            self.finish_capture_request(request, readback);
             return Ok(());
         };
+        if sync.is_reached() {
+            self.finish_capture_request(request, readback);
+            return Ok(());
+        }
 
         let generation = self.capture.generation();
         let output_name = request.target.output_name.clone();
         self.capture.begin_sync();
         let mut request = Some(request);
+        let mut readback = readback;
+        let Some(sync_fd) = sync.export() else {
+            loop_handle
+                .insert_source(
+                    Timer::from_duration(Duration::from_millis(1)),
+                    move |_, _, state| {
+                        if !sync.is_reached() {
+                            return TimeoutAction::ToDuration(Duration::from_millis(1));
+                        }
+                        let Some(request) = request.take() else {
+                            return TimeoutAction::Drop;
+                        };
+                        state.finish_fenced_capture(
+                            request,
+                            readback.take(),
+                            generation,
+                            &output_name,
+                        );
+                        TimeoutAction::Drop
+                    },
+                )
+                .map_err(calloop::Error::from)
+                .context("registering a capture render-fence poll")?;
+            return Ok(());
+        };
         loop_handle
             .insert_source(
                 Generic::new(sync_fd, Interest::READ, Mode::OneShot),
                 move |_, _, state| {
-                    state.capture.finish_sync();
                     let Some(request) = request.take() else {
                         return Ok(PostAction::Remove);
                     };
-                    if state.capture.generation() == generation
-                        && state.compositor.capture_authorized()
-                        && state.compositor.has_capture_output_name(&output_name)
-                    {
-                        request.success(true);
-                    } else {
-                        request.fail(true);
-                    }
-                    if let Err(error) = state.display.flush_clients() {
-                        warn!(%error, "failed to flush completed screen capture");
-                    }
+                    state.finish_fenced_capture(request, readback.take(), generation, &output_name);
                     Ok(PostAction::Remove)
                 },
             )
             .map_err(calloop::Error::from)
             .context("registering a capture render fence")
             .map(|_| ())
+    }
+
+    fn finish_fenced_capture(
+        &mut self,
+        request: crate::protocol::CaptureRequest,
+        readback: Option<smithay::backend::renderer::gles::GlesMapping>,
+        generation: u64,
+        output_name: &str,
+    ) {
+        self.capture.finish_sync();
+        if self.capture.generation() == generation
+            && self.compositor.capture_authorized()
+            && self.compositor.has_capture_output_name(output_name)
+        {
+            self.finish_capture_request(request, readback);
+        } else {
+            request.fail(true);
+        }
+        if let Err(error) = self.display.flush_clients() {
+            warn!(%error, "failed to flush completed screen capture");
+        }
+    }
+
+    fn finish_capture_request(
+        &mut self,
+        request: crate::protocol::CaptureRequest,
+        readback: Option<smithay::backend::renderer::gles::GlesMapping>,
+    ) {
+        let Some(readback) = readback else {
+            request.success(true);
+            return;
+        };
+        match self
+            .backend
+            .finish_capture_readback(&request.target, &request.buffer, &readback)
+        {
+            Ok(true) => request.success(true),
+            Ok(false) => request.fail(true),
+            Err(error) => {
+                warn!(
+                    output = request.target.output_name,
+                    %error,
+                    "screen capture readback failed"
+                );
+                request.fail(false);
+            }
+        }
     }
 }

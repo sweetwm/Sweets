@@ -15,7 +15,6 @@ impl PlanePolicy {
         transform: Transform,
         scene: &[SceneElement],
         fullscreen: bool,
-        capture_blocked: bool,
         secure_scene: bool,
     ) -> Self {
         let mut output_elements = scene
@@ -26,7 +25,6 @@ impl PlanePolicy {
         Self::from_inputs(PlanePolicyInputs {
             fullscreen,
             single_surface,
-            capture_blocked,
             secure_scene,
             normal_transform: transform == Transform::Normal,
         })
@@ -36,10 +34,9 @@ impl PlanePolicy {
         Self {
             primary: inputs.fullscreen
                 && inputs.single_surface
-                && !inputs.capture_blocked
                 && !inputs.secure_scene
                 && inputs.normal_transform,
-            cursor: !inputs.capture_blocked && !inputs.secure_scene,
+            cursor: !inputs.secure_scene,
             inputs,
         }
     }
@@ -68,7 +65,6 @@ impl PlanePolicy {
 pub(super) struct PlanePolicyInputs {
     pub(super) fullscreen: bool,
     pub(super) single_surface: bool,
-    pub(super) capture_blocked: bool,
     pub(super) secure_scene: bool,
     pub(super) normal_transform: bool,
 }
@@ -82,7 +78,6 @@ mod tests {
     const ELIGIBLE: PlanePolicyInputs = PlanePolicyInputs {
         fullscreen: true,
         single_surface: true,
-        capture_blocked: false,
         secure_scene: false,
         normal_transform: true,
     };
@@ -112,10 +107,6 @@ mod tests {
                 ..ELIGIBLE
             },
             PlanePolicyInputs {
-                capture_blocked: true,
-                ..ELIGIBLE
-            },
-            PlanePolicyInputs {
                 secure_scene: true,
                 ..ELIGIBLE
             },
@@ -134,15 +125,8 @@ mod tests {
     }
 
     #[test]
-    fn capture_and_lock_disable_the_cursor_plane() {
+    fn session_lock_disables_the_cursor_plane() {
         assert!(PlanePolicy::from_inputs(ELIGIBLE).cursor);
-        assert!(
-            !PlanePolicy::from_inputs(PlanePolicyInputs {
-                capture_blocked: true,
-                ..ELIGIBLE
-            })
-            .cursor
-        );
         assert!(
             !PlanePolicy::from_inputs(PlanePolicyInputs {
                 secure_scene: true,

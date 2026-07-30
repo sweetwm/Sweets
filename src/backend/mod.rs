@@ -7,6 +7,7 @@ use std::{error::Error, fmt, io};
 
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
+    backend::renderer::gles::GlesMapping,
     input::keyboard::LedState,
     output::Output,
     utils::{Logical, Size},
@@ -356,6 +357,21 @@ impl Backend {
                 .map(Some),
             Self::Nested(_) => Ok(None),
             Self::Native(backend) => backend.capture(scene, cursor, target, buffer, damage_tracker),
+        }
+    }
+
+    pub(crate) fn finish_capture_readback(
+        &mut self,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        mapping: &GlesMapping,
+    ) -> Result<bool, CaptureRenderError> {
+        match self {
+            Self::Nested(backend) if backend.output().name() == target.output_name => backend
+                .finish_capture_readback(target, buffer, mapping)
+                .map(|()| true),
+            Self::Nested(_) => Ok(false),
+            Self::Native(backend) => backend.finish_capture_readback(target, buffer, mapping),
         }
     }
 }

@@ -1,4 +1,8 @@
-use smithay::{backend::allocator::dmabuf::Dmabuf, output::Output, reexports::drm::control::crtc};
+use smithay::{
+    backend::{allocator::dmabuf::Dmabuf, renderer::gles::GlesMapping},
+    output::Output,
+    reexports::drm::control::crtc,
+};
 use tracing::{info, trace, warn};
 
 use super::{
@@ -37,7 +41,6 @@ impl NativeBackend {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen_outputs: &[String],
-        capture_blocked_outputs: &[String],
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.rendering_active() {
             return Ok(NativeRenderStatus::default());
@@ -45,13 +48,7 @@ impl NativeBackend {
         let mut status = NativeRenderStatus::default();
         let mut access_loss = None;
         for device in self.devices.values_mut() {
-            let outcomes = match device.render(
-                surfaces,
-                cursor,
-                secure_scene,
-                fullscreen_outputs,
-                capture_blocked_outputs,
-            ) {
+            let outcomes = match device.render(surfaces, cursor, secure_scene, fullscreen_outputs) {
                 Ok(outcomes) => outcomes,
                 Err((output, source)) if source.is_session_access_loss() => {
                     access_loss = Some((output, source));
@@ -214,5 +211,23 @@ impl NativeBackend {
             }
         }
         Ok(None)
+    }
+
+    pub(crate) fn finish_capture_readback(
+        &mut self,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        mapping: &GlesMapping,
+    ) -> Result<bool, CaptureRenderError> {
+        for device in self.devices.values_mut() {
+            if !device
+                .outputs()
+                .any(|output| output.name() == target.output_name)
+            {
+                continue;
+            }
+            return device.finish_capture_readback(target, buffer, mapping);
+        }
+        Ok(false)
     }
 }

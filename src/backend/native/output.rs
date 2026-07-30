@@ -2,13 +2,14 @@ use smithay::{
     backend::{
         allocator::{
             Fourcc,
+            dmabuf::Dmabuf,
             gbm::{GbmAllocator, GbmBufferFlags},
         },
         drm::{
             DrmDevice, DrmDeviceFd, compositor::DrmCompositor,
             exporter::gbm::GbmFramebufferExporter,
         },
-        renderer::element::RenderElementStates,
+        renderer::{element::RenderElementStates, sync::SyncPoint},
     },
     desktop::utils::OutputPresentationFeedback,
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
@@ -34,6 +35,12 @@ type ScanoutCompositor = DrmCompositor<
     OutputPresentationFeedback,
     DrmDeviceFd,
 >;
+
+struct DisplayFrameCapture {
+    buffer: Dmabuf,
+    sync: SyncPoint,
+}
+
 pub(super) struct ConnectorCandidate {
     pub(super) handle: connector::Handle,
     pub(super) name: String,
@@ -93,6 +100,8 @@ pub(super) struct NativeOutput {
     last_plane_policy_inputs: Option<PlanePolicyInputs>,
     last_primary_scanout: Option<bool>,
     last_hardware_cursor: Option<bool>,
+    display_frame_capture: Option<DisplayFrameCapture>,
+    display_frame_capture_logged: bool,
     profiler: RenderProfiler,
 }
 
@@ -180,6 +189,8 @@ impl NativeOutput {
             last_plane_policy_inputs: None,
             last_primary_scanout: None,
             last_hardware_cursor: None,
+            display_frame_capture: None,
+            display_frame_capture_logged: false,
             profiler,
         };
         if initial.powered {
@@ -189,7 +200,7 @@ impl NativeOutput {
                 theme: crate::cursor::CursorThemeSnapshot::empty(),
                 dnd_icon: None,
             };
-            let _ = output.render(gpu.renderer(), &[], &cursor, false, false, false)?;
+            let _ = output.render(gpu.renderer(), &[], &cursor, false, false)?;
         } else {
             output.compositor.clear().map_err(ScanoutError::Power)?;
         }
@@ -312,6 +323,7 @@ impl NativeOutput {
         self.last_plane_policy_inputs = None;
         self.last_primary_scanout = None;
         self.last_hardware_cursor = None;
+        self.display_frame_capture = None;
         self.profiler.reset(&self.output);
     }
 }

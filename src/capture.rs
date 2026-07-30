@@ -6,7 +6,7 @@ use std::{collections::HashMap, error::Error, fmt};
 use smithay::backend::{
     allocator::{Fourcc, format::FormatSet},
     drm::DrmNode,
-    renderer::{damage::OutputDamageTracker, sync::SyncPoint},
+    renderer::{damage::OutputDamageTracker, gles::GlesMapping, sync::SyncPoint},
 };
 
 pub(crate) use buffer::CaptureBuffer;
@@ -25,7 +25,10 @@ pub(crate) enum CaptureMode {
 
 #[derive(Debug)]
 pub(crate) enum CaptureOutcome {
-    Captured { sync: Option<SyncPoint> },
+    Captured {
+        sync: Option<SyncPoint>,
+        readback: Option<GlesMapping>,
+    },
     NoDamage,
 }
 

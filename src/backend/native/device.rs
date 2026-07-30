@@ -10,6 +10,7 @@ use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf,
         drm::{DrmDevice, DrmDeviceFd, DrmDeviceNotifier},
+        renderer::gles::GlesMapping,
         session::{Session, libseat},
     },
     reexports::{
@@ -24,7 +25,7 @@ use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
 use super::{gpu::NativeGpu, output::OutputRenderResult};
 use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
-    rendering::{CaptureRenderError, CursorSnapshot},
+    rendering::{CaptureRenderError, CursorSnapshot, finish_capture_readback},
     shell::SceneElement,
 };
 
@@ -115,7 +116,6 @@ impl NativeDrmDevice {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen_outputs: &[String],
-        capture_blocked_outputs: &[String],
     ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
         let renderer = self.gpu.renderer();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
@@ -127,9 +127,6 @@ impl NativeDrmDevice {
                     cursor,
                     secure_scene,
                     fullscreen_outputs.iter().any(|name| name == output.name()),
-                    capture_blocked_outputs
-                        .iter()
-                        .any(|name| name == output.name()),
                 )
                 .map_err(|error| (output.name().to_owned(), error))?;
             outcomes.push((output.output().clone(), outcome));
@@ -176,6 +173,15 @@ impl NativeDrmDevice {
                 damage_tracker,
             )
             .map(Some)
+    }
+
+    pub(super) fn finish_capture_readback(
+        &mut self,
+        target: &CaptureTarget,
+        buffer: &CaptureBuffer,
+        mapping: &GlesMapping,
+    ) -> Result<bool, CaptureRenderError> {
+        finish_capture_readback(self.gpu.renderer(), target, buffer, mapping).map(|()| true)
     }
 
     pub(super) fn set_clear_color(&mut self, clear_color: [f32; 4]) {

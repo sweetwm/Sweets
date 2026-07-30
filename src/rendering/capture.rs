@@ -2,15 +2,16 @@ use std::{error::Error, fmt};
 
 use smithay::{
     backend::{
-        allocator::Fourcc,
+        allocator::{Buffer as AllocatorBuffer, Fourcc, dmabuf::Dmabuf},
         renderer::{
-            Bind, ExportMem, Offscreen,
+            Bind, ExportMem, Frame, Offscreen, Renderer,
             damage::OutputDamageTracker,
             element::utils::{Relocate, RelocateRenderElement},
-            gles::{GlesRenderer, GlesTexture},
+            gles::{GlesMapping, GlesRenderer, GlesTexture},
+            sync::SyncPoint,
         },
     },
-    utils::{Buffer, Logical, Rectangle, Size},
+    utils::{Buffer, Logical, Rectangle, Size, Transform},
 };
 
 use super::{CursorRenderer, CursorSnapshot, RenderTarget, SceneOutput, SceneRenderElement};
@@ -25,6 +26,47 @@ pub(crate) struct CaptureRenderContext<'a> {
     pub(crate) cursor: &'a CursorSnapshot,
     pub(crate) output_geometry: Rectangle<i32, Logical>,
     pub(crate) clear_color: [f32; 4],
+}
+
+pub(crate) fn capture_display_frame(
+    renderer: &mut GlesRenderer,
+    source: &mut Dmabuf,
+    source_sync: &SyncPoint,
+    target: &CaptureTarget,
+    buffer: &CaptureBuffer,
+) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
+    let full_normal_shm = target.transform == Transform::Normal
+        && target.region_location == (0, 0).into()
+        && (target.buffer_size.w, target.buffer_size.h) == (source.size().w, source.size().h)
+        && !target.include_cursor
+        && buffer.dmabuf().is_none();
+    if !full_normal_shm {
+        return Ok(None);
+    }
+
+    renderer
+        .wait(source_sync)
+        .context("waiting for the displayed capture frame")?;
+    let source_size = source.size();
+    let mut framebuffer = renderer
+        .bind(source)
+        .context("binding the displayed capture frame")?;
+    let mapping = renderer
+        .copy_framebuffer(
+            &framebuffer,
+            Rectangle::<i32, Buffer>::from_size(source_size),
+            Fourcc::Xrgb8888,
+        )
+        .context("copying the displayed capture frame")?;
+    let sync = renderer
+        .render(&mut framebuffer, target.buffer_size, Transform::Normal)
+        .context("starting displayed-frame readback fence")?
+        .finish()
+        .context("finishing displayed-frame readback fence")?;
+    Ok(Some(CaptureOutcome::Captured {
+        sync: Some(sync),
+        readback: Some(mapping),
+    }))
 }
 
 pub(crate) fn render_capture(
@@ -80,6 +122,7 @@ pub(crate) fn render_capture(
                 .context("rendering capture DMA-BUF")?;
             Ok(CaptureOutcome::Captured {
                 sync: Some(result.sync),
+                readback: None,
             })
         }
         None => {
@@ -107,15 +150,31 @@ pub(crate) fn render_capture(
                     Fourcc::Xrgb8888,
                 )
                 .context("copying capture texture")?;
-            let pixels = renderer
-                .map_texture(&mapping)
-                .context("mapping capture texture")?;
-            buffer
-                .write_shm(target.buffer_size, pixels)
-                .context("writing capture SHM buffer")?;
-            Ok(CaptureOutcome::Captured { sync: None })
+            let sync = renderer
+                .render(&mut framebuffer, target.buffer_size, Transform::Normal)
+                .context("starting capture readback fence")?
+                .finish()
+                .context("finishing capture readback fence")?;
+            Ok(CaptureOutcome::Captured {
+                sync: Some(sync),
+                readback: Some(mapping),
+            })
         }
     }
+}
+
+pub(crate) fn finish_capture_readback(
+    renderer: &mut GlesRenderer,
+    target: &CaptureTarget,
+    buffer: &CaptureBuffer,
+    mapping: &GlesMapping,
+) -> Result<(), CaptureRenderError> {
+    let pixels = renderer
+        .map_texture(mapping)
+        .context("mapping capture texture")?;
+    buffer
+        .write_shm(target.buffer_size, pixels)
+        .context("writing capture SHM buffer")
 }
 
 #[derive(Debug)]
