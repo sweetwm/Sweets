@@ -52,6 +52,8 @@ impl ShellState {
             && !self.desktop.is_floating(id)
             && let Some(grab) = self.desktop.begin_tiled_move(id)
         {
+            self.sync_toplevel_configures();
+            self.reconfigure_popups_for_output();
             return Some(WindowGrabStart::Tiled(grab));
         }
 
@@ -131,6 +133,7 @@ impl ShellState {
         let view_id = grab.view_id();
         if let WindowGrabStart::Tiled(grab) = grab {
             self.desktop.cancel_tiled_move(grab);
+            self.sync_toplevel_configures();
             self.reconfigure_popups_for_output();
         }
         self.cancel_floating_resize(view_id);

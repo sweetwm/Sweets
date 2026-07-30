@@ -182,6 +182,7 @@ pub(crate) struct DesktopState {
     border: LayoutBorder,
     selected_output: Option<OutputId>,
     minimized_order: Vec<ViewId>,
+    tiled_move_visual: Option<placement::TiledMoveVisual>,
     next_view_id: u64,
     next_output_id: u64,
 }
@@ -210,6 +211,7 @@ impl DesktopState {
             border,
             selected_output: None,
             minimized_order: Vec::new(),
+            tiled_move_visual: None,
             next_view_id: 1,
             next_output_id: 1,
         }
@@ -254,6 +256,9 @@ impl DesktopState {
     }
 
     pub(crate) fn target(&self, id: ViewId) -> Option<LayoutRect> {
+        if let Some(visual) = self.tiled_move_visual.filter(|visual| visual.view_id == id) {
+            return Some(visual.target);
+        }
         self.view(id).and_then(|view| view.target)
     }
 
@@ -275,7 +280,7 @@ impl DesktopState {
             .workspace(view.workspace)?
             .tiled_order
             .iter()
-            .filter(|id| self.participates_in_layout(**id))
+            .filter(|id| self.participates_in_tiled_layout(**id))
             .count();
         layout::master_stack(
             bounds,

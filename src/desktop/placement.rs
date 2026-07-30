@@ -1,6 +1,14 @@
 use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceId};
 use crate::layout::LayoutRect;
 
+// A tiled drag needs a free-moving render target while the authoritative
+// layout temporarily assigns its slot to the remaining tiled views.
+#[derive(Clone, Copy)]
+pub(super) struct TiledMoveVisual {
+    pub(super) view_id: ViewId,
+    pub(super) target: LayoutRect,
+}
+
 pub(crate) struct TiledMove {
     view_id: ViewId,
     workspace: WorkspaceId,
@@ -20,6 +28,9 @@ impl TiledMove {
 
 impl DesktopState {
     pub(crate) fn begin_tiled_move(&mut self, id: ViewId) -> Option<TiledMove> {
+        if self.tiled_move_visual.is_some() {
+            return None;
+        }
         let view = self.view(id)?;
         if view.lifecycle != ViewLifecycle::Mapped
             || view.mode != ViewMode::Tiled
@@ -42,16 +53,25 @@ impl DesktopState {
             })
             .collect();
         self.focus(id);
-        Some(TiledMove {
+        let grab = TiledMove {
             view_id: id,
             workspace,
             origin,
             slots,
-        })
+        };
+        self.tiled_move_visual = Some(TiledMoveVisual {
+            view_id: id,
+            target: origin,
+        });
+        self.retile_workspace(workspace);
+        Some(grab)
     }
 
     pub(crate) fn update_tiled_move(&mut self, grab: &TiledMove, delta: (i32, i32)) -> bool {
-        let Some(view) = self.views.iter_mut().find(|view| {
+        if !self.tiled_move_is_active(grab.view_id) {
+            return false;
+        }
+        let Some(_view) = self.views.iter().find(|view| {
             view.id == grab.view_id
                 && view.workspace == grab.workspace
                 && view.lifecycle == ViewLifecycle::Mapped
@@ -68,14 +88,24 @@ impl DesktopState {
             ),
             grab.origin.size,
         );
-        if view.target == Some(target) {
+        let Some(visual) = self
+            .tiled_move_visual
+            .as_mut()
+            .filter(|visual| visual.view_id == grab.view_id)
+        else {
+            return false;
+        };
+        if visual.target == target {
             return false;
         }
-        view.target = Some(target);
+        visual.target = target;
         true
     }
 
     pub(crate) fn finish_tiled_move(&mut self, grab: &TiledMove, point: (f64, f64)) -> bool {
+        if !self.clear_tiled_move_visual(grab.view_id) {
+            return false;
+        }
         let target = grab
             .slots
             .iter()
@@ -88,7 +118,24 @@ impl DesktopState {
     }
 
     pub(crate) fn cancel_tiled_move(&mut self, grab: &TiledMove) {
-        self.retile_workspace(grab.workspace);
+        if self.clear_tiled_move_visual(grab.view_id) {
+            self.retile_workspace(grab.workspace);
+        }
+    }
+
+    pub(super) fn clear_tiled_move_visual(&mut self, id: ViewId) -> bool {
+        if !self.tiled_move_is_active(id) {
+            return false;
+        }
+        self.tiled_move_visual = None;
+        true
+    }
+
+    pub(super) fn participates_in_tiled_layout(&self, id: ViewId) -> bool {
+        self.participates_in_layout(id)
+            && self
+                .tiled_move_visual
+                .is_none_or(|visual| visual.view_id != id)
     }
 
     fn place_tiled_at(&mut self, grab: &TiledMove, target: ViewId) -> bool {
@@ -115,6 +162,11 @@ impl DesktopState {
             .insert(to.min(workspace.tiled_order.len()), grab.view_id);
         true
     }
+
+    fn tiled_move_is_active(&self, id: ViewId) -> bool {
+        self.tiled_move_visual
+            .is_some_and(|visual| visual.view_id == id)
+    }
 }
 
 fn contains(slot: LayoutRect, point: (f64, f64)) -> bool {
@@ -132,7 +184,7 @@ mod tests {
     };
 
     #[test]
-    fn tiled_drag_places_without_changing_window_mode() {
+    fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![OutputDescriptor::test(
             "test",
@@ -148,6 +200,14 @@ mod tests {
         let Some(grab) = grab else {
             return;
         };
+        assert_eq!(
+            desktop.target(right),
+            Some(LayoutRect::new((0, 0), (1000, 600)))
+        );
+        assert_eq!(
+            desktop.target(left),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
         assert!(desktop.update_tiled_move(&grab, (500, 0)));
         assert!(!desktop.is_floating(left));
         assert_eq!(

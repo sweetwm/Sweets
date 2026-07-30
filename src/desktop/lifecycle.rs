@@ -43,6 +43,7 @@ impl DesktopState {
     }
 
     pub(crate) fn remove_view(&mut self, id: ViewId) -> bool {
+        self.clear_tiled_move_visual(id);
         let Some(index) = self.views.iter().position(|view| view.id == id) else {
             return false;
         };
@@ -95,6 +96,7 @@ impl DesktopState {
     }
 
     pub(crate) fn unmap_view(&mut self, id: ViewId) -> bool {
+        self.clear_tiled_move_visual(id);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
@@ -128,6 +130,7 @@ impl DesktopState {
     }
 
     pub(super) fn remove_from_workspace(&mut self, workspace: WorkspaceId, id: ViewId) {
+        self.clear_tiled_move_visual(id);
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.tiled_order.retain(|view| *view != id);
             workspace.floating_stack.retain(|view| *view != id);
@@ -187,7 +190,7 @@ impl DesktopState {
             .tiled_order
             .iter()
             .copied()
-            .filter(|id| self.participates_in_layout(*id))
+            .filter(|id| self.participates_in_tiled_layout(*id))
             .collect::<Vec<_>>();
         let floating = workspace
             .floating_stack
