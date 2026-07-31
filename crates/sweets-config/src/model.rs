@@ -9,6 +9,7 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
     general: GeneralConfig,
+    xwayland: XWaylandConfig,
     layout: LayoutConfig,
     gaps: GapsConfig,
     border: BorderConfig,
@@ -26,6 +27,11 @@ impl Config {
     /// General visual and compositor-wide settings
     pub fn general(&self) -> &GeneralConfig {
         &self.general
+    }
+
+    /// Rootless XWayland startup policy
+    pub fn xwayland(&self) -> XWaylandConfig {
+        self.xwayland
     }
 
     /// Initial layout settings
@@ -87,6 +93,10 @@ impl Config {
         &mut self.general
     }
 
+    pub(crate) fn set_xwayland(&mut self, xwayland: XWaylandConfig) {
+        self.xwayland = xwayland;
+    }
+
     pub(crate) fn layout_mut(&mut self) -> &mut LayoutConfig {
         &mut self.layout
     }
@@ -140,6 +150,7 @@ impl Default for Config {
         let bindings = emergency_bindings(general.mod_key());
         Self {
             general,
+            xwayland: XWaylandConfig::default(),
             layout: LayoutConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
@@ -152,6 +163,29 @@ impl Default for Config {
             monitor_rules: Arc::from([]),
             workspace_rules: Arc::from([]),
         }
+    }
+}
+
+/// Rootless XWayland startup policy
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct XWaylandConfig {
+    enabled: bool,
+}
+
+impl XWaylandConfig {
+    /// Whether Sweets should start its private rootless XWayland server
+    pub fn enabled(self) -> bool {
+        self.enabled
+    }
+
+    pub(crate) fn new(enabled: bool) -> Self {
+        Self { enabled }
+    }
+}
+
+impl Default for XWaylandConfig {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 

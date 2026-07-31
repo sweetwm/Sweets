@@ -23,6 +23,11 @@ sweets.general({
     mod_key = "SUPER",
 })
 
+-- XWayland
+sweets.xwayland({
+    enabled = true,
+})
+
 sweets.layout({
     master = 50,
 })

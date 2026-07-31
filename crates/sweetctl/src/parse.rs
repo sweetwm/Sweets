@@ -43,6 +43,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["inputs"] => RequestKind::Inputs,
         ["config"] => RequestKind::Config,
         ["status"] => RequestKind::Status,
+        ["xwayland"] => RequestKind::Xwayland,
         ["subscribe", filters @ ..] => RequestKind::Subscribe(parse_subscription(filters)?),
         ["close"] => action(Action::Close),
         ["focus", direction] => action(Action::Focus(parse_direction(direction)?)),
@@ -153,7 +154,7 @@ pub(super) fn help() -> &'static str {
     "Usage: sweetctl [--json] COMMAND [ARGUMENTS]\n\
      \n\
      Queries:\n\
-       version | outputs | workspaces | views | inputs | config | status\n\
+       version | outputs | workspaces | views | inputs | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
        subscribe FILTER [FILTER ...]\n\

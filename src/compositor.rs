@@ -3,6 +3,7 @@ mod config;
 mod ipc;
 mod native;
 mod startup;
+pub(crate) mod xwayland;
 
 use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
 
@@ -64,6 +65,7 @@ impl Runtime {
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
         self.state.session.stop(&mut self.state.processes);
+        self.state.xwayland.stop(&self.event_loop.handle());
         let _ = self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
         event_loop_result?;
@@ -83,6 +85,7 @@ pub(crate) struct RuntimeState {
     display: Display<State>,
     processes: ProcessLauncher,
     session: SessionManager,
+    xwayland: xwayland::XWaylandRuntime,
     active_config: ActiveConfig,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,

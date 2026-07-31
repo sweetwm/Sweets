@@ -39,6 +39,7 @@ impl SessionManager {
         native_backend: bool,
         display: &OsStr,
         config: &sweets_config::Config,
+        x11_display_available: bool,
     ) -> Self {
         let real_session =
             native_backend && env::var_os("SWEETS_SESSION").as_deref() == Some(OsStr::new("1"));
@@ -53,7 +54,8 @@ impl SessionManager {
             .as_ref()
             .and(capabilities.systemd_run.as_ref())
             .cloned();
-        let managed_environment = ManagedEnvironment::load(real_session, config);
+        let managed_environment =
+            ManagedEnvironment::load(real_session, config, x11_display_available);
 
         info!(
             real_session,

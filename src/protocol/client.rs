@@ -9,10 +9,12 @@ use smithay::{
         backend::{ClientData, ClientId, DisconnectReason},
     },
     wayland::compositor::CompositorClientState,
+    xwayland::XWaylandClientData,
 };
 use tracing::{debug, trace};
 
 use super::State;
+use crate::compositor::xwayland::InternalXWaylandIdentity;
 
 pub(crate) struct ConnectionData {
     pub(in crate::protocol) compositor: CompositorClientState,
@@ -21,10 +23,20 @@ pub(crate) struct ConnectionData {
 }
 
 pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientState {
-    client
-        .get_data::<ConnectionData>()
-        .map(|data| &data.compositor)
-        .unwrap_or_else(|| unreachable!("Sweets registered a client without compositor state"))
+    if let Some(data) = client.get_data::<ConnectionData>() {
+        return &data.compositor;
+    }
+    if let Some(data) = client.get_data::<XWaylandClientData>() {
+        let trusted = data
+            .user_data()
+            .get::<InternalXWaylandIdentity>()
+            .is_some_and(|identity| identity.generation() > 0);
+        if !trusted {
+            unreachable!("XWayland client is missing Sweets' internal identity");
+        }
+        return &data.compositor_state;
+    }
+    unreachable!("Sweets registered a client without compositor state")
 }
 
 impl State {

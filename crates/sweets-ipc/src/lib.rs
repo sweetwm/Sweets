@@ -52,6 +52,7 @@ pub enum RequestKind {
     Inputs,
     Config,
     Status,
+    Xwayland,
     Subscribe(Subscription),
     Action(Action),
 }
@@ -135,6 +136,7 @@ pub enum ResponseData {
     Inputs(Vec<InputSnapshot>),
     Config(ConfigSnapshot),
     Status(StatusSnapshot),
+    Xwayland(XWaylandSnapshot),
     Subscribed(SubscriptionAck),
     Action(ActionResult),
 }
@@ -144,6 +146,28 @@ pub enum ResponseData {
 pub struct StatusSnapshot {
     pub locked: LockSnapshot,
     pub backend: BackendSnapshot,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct XWaylandSnapshot {
+    pub lifecycle: XWaylandRuntimeState,
+    pub display: Option<String>,
+    pub generation: u64,
+    pub restart_required: bool,
+    pub windows: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XWaylandRuntimeState {
+    Disabled,
+    Starting,
+    ReadyToStartXwm,
+    Ready,
+    Backoff,
+    Unavailable,
+    Stopping,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -67,6 +67,7 @@ impl State {
         display: &DisplayHandle,
         config: &sweets_config::Config,
         cursor_theme: CursorThemeState,
+        xwayland_available: bool,
     ) -> Result<Self, KeyboardError> {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(display, "sweets");
@@ -185,6 +186,14 @@ impl State {
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
             redraw_requested: false,
+            xwayland_shell: xwayland_available.then(|| {
+                smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)
+            }),
+            _xwayland_keyboard_grab: xwayland_available.then(|| {
+                smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState::new::<Self>(
+                    display,
+                )
+            }),
         })
     }
 

@@ -66,6 +66,7 @@ pub(super) fn capabilities() -> Capabilities {
             "inputs",
             "config",
             "status",
+            "xwayland",
         ]
         .into_iter()
         .map(str::to_owned)

@@ -207,6 +207,19 @@ find_sweets() {
 	command -v sweets 2>/dev/null || fail "cannot find sweets; install it or set SWEETS_BINARY"
 }
 
+probe_xwayland() {
+	if ! xwayland_path=$(command -v Xwayland 2>/dev/null); then
+		warn "Xwayland was not found in PATH; native Wayland applications remain available"
+		return
+	fi
+	if version_output=$(Xwayland -version 2>&1); then
+		xwayland_version=$(printf '%s\n' "$version_output" | sed -n '1p')
+		log "Xwayland path=$xwayland_path version=${xwayland_version:-<unknown>}"
+	else
+		warn "Xwayland version probe failed at $xwayland_path; compositor startup will retry once"
+	fi
+}
+
 log "starting sweets-session pid=$$"
 log "env USER=${USER:-<unset>} HOME=${HOME:-<unset>} PATH=${PATH:-<unset>}"
 log "env XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>} XDG_STATE_HOME=${XDG_STATE_HOME:-<unset>}"
@@ -214,6 +227,7 @@ log "env WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-<unset>} DISPLAY=${DISPLAY:-<unset>}
 log "debug_log=$debug_log"
 
 validate_runtime_dir
+probe_xwayland
 
 # A display manager may leave its greeter display in the environment. Sweets
 # creates the authoritative Wayland socket for this session.

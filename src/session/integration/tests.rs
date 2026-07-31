@@ -86,7 +86,11 @@ fn manager_in_phase(phase: StartupPhase) -> SessionManager {
         systemd_run: None,
         slice: String::from("sweets-session-wayland_test.slice"),
         startup_commands: Vec::new(),
-        managed_environment: ManagedEnvironment::load(false, &sweets_config::Config::default()),
+        managed_environment: ManagedEnvironment::load(
+            false,
+            &sweets_config::Config::default(),
+            false,
+        ),
         helper_deadline: Some(Instant::now()),
         portal_refresh_ready: false,
     }

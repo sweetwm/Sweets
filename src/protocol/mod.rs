@@ -60,6 +60,7 @@ mod session;
 mod shell;
 mod state;
 mod surface;
+mod xwayland;
 
 pub(crate) use session::IdleTimerUpdate;
 
@@ -141,6 +142,9 @@ pub(crate) struct State {
     outputs: Vec<output_lifecycle::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,
     redraw_requested: bool,
+    xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
+    _xwayland_keyboard_grab:
+        Option<smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState>,
 }
 
 struct ActivePopupGrab {

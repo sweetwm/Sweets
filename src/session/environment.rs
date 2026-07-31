@@ -20,10 +20,17 @@ pub(super) struct ManagedEnvironment {
 }
 
 impl ManagedEnvironment {
-    pub(super) fn load(real_session: bool, config: &sweets_config::Config) -> Self {
-        let current = current_names(config);
+    pub(super) fn load(
+        real_session: bool,
+        config: &sweets_config::Config,
+        x11_display_available: bool,
+    ) -> Self {
+        let current = current_names(config, x11_display_available);
         if !real_session {
-            return Self::from_sets(BTreeSet::new(), current);
+            return Self::with_authoritative_display(
+                Self::from_sets(BTreeSet::new(), current),
+                x11_display_available,
+            );
         }
 
         let Some(runtime_dir) = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) else {
@@ -42,7 +49,10 @@ impl ManagedEnvironment {
                 BTreeSet::new()
             }
         };
-        let managed = Self::from_sets(previous, current);
+        let managed = Self::with_authoritative_display(
+            Self::from_sets(previous, current),
+            x11_display_available,
+        );
         if let Err(error) = write_manifest(&path, managed.tracked.iter().map(String::as_str)) {
             warn!(
                 path = %path.display(),
@@ -73,9 +83,21 @@ impl ManagedEnvironment {
         let tracked = tracked.into_iter().collect();
         Self { tracked, stale }
     }
+
+    fn with_authoritative_display(mut managed: Self, available: bool) -> Self {
+        if !managed.tracked.iter().any(|name| name == "DISPLAY") {
+            managed.tracked.push(String::from("DISPLAY"));
+            managed.tracked.sort_unstable();
+        }
+        if !available && !managed.stale.iter().any(|name| name == "DISPLAY") {
+            managed.stale.push(String::from("DISPLAY"));
+            managed.stale.sort_unstable();
+        }
+        managed
+    }
 }
 
-fn current_names(config: &sweets_config::Config) -> BTreeSet<String> {
+fn current_names(config: &sweets_config::Config, x11_display_available: bool) -> BTreeSet<String> {
     let mut names = config
         .environment()
         .iter()
@@ -85,6 +107,9 @@ fn current_names(config: &sweets_config::Config) -> BTreeSet<String> {
         names.insert(String::from("XCURSOR_THEME"));
     }
     names.insert(String::from("SWEETS_SOCKET"));
+    if x11_display_available {
+        names.insert(String::from("DISPLAY"));
+    }
     names
 }
 
@@ -204,6 +229,25 @@ mod tests {
 
         assert_eq!(managed.stale(), ["REMOVE"]);
         assert_eq!(managed.tracked(), ["KEEP", "NEW", "REMOVE"]);
+    }
+
+    #[test]
+    fn unavailable_xwayland_forces_display_cleanup() {
+        let managed = ManagedEnvironment::with_authoritative_display(
+            ManagedEnvironment::from_sets(Default::default(), Default::default()),
+            false,
+        );
+        assert!(managed.stale().iter().any(|name| name == "DISPLAY"));
+        assert!(managed.tracked().iter().any(|name| name == "DISPLAY"));
+
+        let available = ManagedEnvironment::with_authoritative_display(
+            ManagedEnvironment::from_sets(
+                Default::default(),
+                [String::from("DISPLAY")].into_iter().collect(),
+            ),
+            true,
+        );
+        assert!(!available.stale().iter().any(|name| name == "DISPLAY"));
     }
 
     struct Fixture {

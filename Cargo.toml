@@ -63,6 +63,7 @@ smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392ce
     "renderer_multi",
     "use_system_lib",
     "wayland_frontend",
+    "xwayland",
 ] }
 sweets-config.workspace = true
 sweets-ipc.workspace = true
