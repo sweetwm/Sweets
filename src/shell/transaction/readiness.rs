@@ -27,14 +27,28 @@ impl ResizeParticipant {
     }
 }
 
+pub(super) fn content_requires_commit(
+    size_changed: bool,
+    entering_presentation: bool,
+    configure_sent: bool,
+    target_size: (i32, i32),
+    committed_size: Option<(i32, i32)>,
+) -> bool {
+    (size_changed && configure_sent)
+        || (entering_presentation && !content_covers(target_size, committed_size))
+}
+
+fn content_covers(target_size: (i32, i32), committed_size: Option<(i32, i32)>) -> bool {
+    committed_size.is_some_and(|size| size.0 >= target_size.0 && size.1 >= target_size.1)
+}
+
 fn content_is_ready(
     required_serial: Serial,
     target_size: (i32, i32),
     commit_serial: Serial,
     committed_size: Option<(i32, i32)>,
 ) -> bool {
-    commit_serial.is_no_older_than(&required_serial)
-        && committed_size.is_some_and(|size| size.0 >= target_size.0 && size.1 >= target_size.1)
+    commit_serial.is_no_older_than(&required_serial) && content_covers(target_size, committed_size)
 }
 
 pub(super) fn pending_window_size(surface: &WlSurface) -> Option<(i32, i32)> {
@@ -67,7 +81,25 @@ pub(super) fn pending_window_size(surface: &WlSurface) -> Option<(i32, i32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::content_is_ready;
+    use super::{content_is_ready, content_requires_commit};
+
+    #[test]
+    fn entering_presentation_requires_covering_content_even_at_the_same_layout_size() {
+        assert!(content_requires_commit(
+            false,
+            true,
+            false,
+            (1_000, 1_000),
+            Some((560, 400))
+        ));
+        assert!(!content_requires_commit(
+            false,
+            true,
+            false,
+            (1_000, 1_000),
+            Some((1_000, 1_000))
+        ));
+    }
 
     #[test]
     fn participant_needs_serial_and_covering_content() {

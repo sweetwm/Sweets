@@ -176,12 +176,24 @@ impl ShellState {
         let Some(workspace) = self.desktop.workspace_for_view(id) else {
             return (false, None);
         };
+        let was_minimized = self.desktop.is_minimized(id);
+        if was_minimized {
+            self.capture_resize_presentation();
+        }
         let restored = self.desktop.set_minimized(id, false);
         let switched = self.desktop.switch_workspace(workspace);
         let focused = self.desktop.focus(id);
-        if restored || switched || focused {
+        if restored {
+            self.stage_resize_transaction();
             self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+        } else {
+            if was_minimized {
+                self.finish_resize_transactions();
+            }
+            if switched || focused {
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+            }
         }
         (true, self.deliver_keyboard_focus())
     }

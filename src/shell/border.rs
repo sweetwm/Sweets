@@ -6,6 +6,7 @@ impl ShellState {
     pub(super) fn visually_focused_view(&self) -> Option<ViewId> {
         resolved_visual_focus(
             self.desktop.focused(),
+            self.presented_focus(),
             self.closing_presentations
                 .iter()
                 .map(|closing| (closing.view_id, closing.held_focus)),
@@ -27,12 +28,13 @@ impl ShellState {
 
 fn resolved_visual_focus(
     current: Option<ViewId>,
+    presented: Option<Option<ViewId>>,
     closing: impl Iterator<Item = (ViewId, bool)>,
 ) -> Option<ViewId> {
     closing
         .filter_map(|(view, held_focus)| held_focus.then_some(view))
         .next()
-        .or(current)
+        .or_else(|| presented.unwrap_or(current))
 }
 
 pub(super) fn resolved_border_color(
@@ -64,11 +66,15 @@ mod tests {
             .expect("test view identifier must fit");
 
         assert_eq!(
-            super::resolved_visual_focus(Some(survivor), [(closing, true)].into_iter()),
+            super::resolved_visual_focus(Some(survivor), None, [(closing, true)].into_iter()),
             Some(closing)
         );
         assert_eq!(
-            super::resolved_visual_focus(Some(survivor), [(closing, false)].into_iter()),
+            super::resolved_visual_focus(Some(survivor), Some(Some(closing)), std::iter::empty()),
+            Some(closing)
+        );
+        assert_eq!(
+            super::resolved_visual_focus(Some(survivor), None, [(closing, false)].into_iter()),
             Some(survivor)
         );
     }

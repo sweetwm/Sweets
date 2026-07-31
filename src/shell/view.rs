@@ -181,6 +181,12 @@ impl View {
         self.surface.send_configure();
     }
 
+    pub(super) fn resend_configure(&self) -> Option<Serial> {
+        self.surface
+            .is_initial_configure_sent()
+            .then(|| self.surface.send_configure())
+    }
+
     pub(super) fn border_elements(
         &mut self,
         outer: LayoutRect,

@@ -71,8 +71,7 @@ pub(crate) struct PointerTarget {
 
 impl ShellState {
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
-        self.desktop
-            .stacking_top_to_bottom()
+        self.presentation_order()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
                 let (_, content) = self.presented_target(id)?;
@@ -102,7 +101,7 @@ impl ShellState {
     }
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
-        let ids = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let ids = self.presentation_order().collect::<Vec<_>>();
         let visually_focused = self.visually_focused_view();
         let mut elements = self
             .closing_presentations
@@ -182,7 +181,7 @@ impl ShellState {
     }
 
     pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
-        for id in self.desktop.stacking_top_to_bottom() {
+        for id in self.presentation_order() {
             let Some(view) = self.views.iter().find(|view| view.id() == id) else {
                 continue;
             };
