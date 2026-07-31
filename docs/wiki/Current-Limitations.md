@@ -2,13 +2,16 @@
 
 Sweets is experimental.
 
-It currently maps native Wayland applications only. The compositor can start,
-observe, report, and cleanly stop its private rootless XWayland server, but X11
-window admission begins in the next Phase 6 slice.
+It maps native Wayland applications and ordinary managed X11 toplevels through
+its private rootless XWayland server. Managed X11 windows share Sweets' normal
+layout, workspace, focus, rendering, close, output-membership, IPC, and
+foreign-toplevel paths.
 
 The following features are not available yet:
 
-- Managed and override-redirect X11 windows
+- X11 override-redirect windows such as menus and tooltips
+- X11 client-driven move/resize, clipboard, primary selection, drag-and-drop,
+  urgency/decorations, and mature mixed-scale behavior
 - Touchscreen and tablet tool/pad input
 - Alternate layouts
 - Animations

@@ -33,8 +33,8 @@ sweetctl xwayland
 output without reviewing it.
 
 `xwayland` reports the bounded server lifecycle, private `DISPLAY`, generation,
-restart-required status, and X11 window count. The count remains zero until the
-managed-window slice is implemented; the query never exposes X11 content.
+restart-required status, and current managed, pending, plus recorded
+override-redirect X11 window count. The query never exposes X11 content.
 
 Put `--json` before the command to print one compact response envelope:
 
