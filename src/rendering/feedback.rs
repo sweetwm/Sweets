@@ -21,8 +21,13 @@ pub(crate) fn take_presentation_feedback(
     render_states: &RenderElementStates,
 ) -> OutputPresentationFeedback {
     let mut feedback = OutputPresentationFeedback::new(output);
+    let output_name = output.name();
     for scene_surface in elements.iter().filter_map(|element| match element {
-        SceneElement::Surface(surface) if surface.output_name == output.name() => Some(surface),
+        SceneElement::Surface(surface)
+            if surface.visible_on_output(&output_name, output_geometry) =>
+        {
+            Some(surface)
+        }
         SceneElement::Surface(_)
         | SceneElement::Border(_)
         | SceneElement::Solid(_)

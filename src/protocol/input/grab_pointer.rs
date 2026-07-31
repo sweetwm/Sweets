@@ -32,10 +32,12 @@ impl PointerGrab<State> for WindowGrab {
         }
         let delta = event.location - self.start_data.location;
         let delta = (delta.x.round() as i32, delta.y.round() as i32);
-        if data
-            .shell
-            .update_window_grab(&self.target, self.kind, delta)
-        {
+        if data.shell.update_window_grab(
+            &self.target,
+            self.kind,
+            delta,
+            (event.location.x, event.location.y),
+        ) {
             data.redraw_requested = true;
             trace!(?self.kind, ?delta, "updated window grab");
         }
@@ -156,11 +158,18 @@ impl PointerGrab<State> for WindowGrab {
 
     fn unset(&mut self, data: &mut State) {
         if std::mem::take(&mut data.window_grab_cancelled) {
-            data.shell.cancel_window_grab_state(&self.target);
+            data.shell.cancel_window_grab_state(&self.target, self.kind);
         } else {
             let point = data.input.pointer_location;
-            data.shell
-                .finish_window_grab(&self.target, (point.x, point.y));
+            let finish = data
+                .shell
+                .finish_window_grab(&self.target, self.kind, (point.x, point.y));
+            data.apply_keyboard_focus(finish.focus);
+            if finish.topology_changed {
+                data.sync_workspace_protocol();
+                data.sync_foreign_toplevel_protocol();
+                data.sync_surface_output_membership();
+            }
         }
         data.window_grab_ended = true;
         data.set_cursor_image(smithay::input::pointer::CursorImageStatus::default_named());

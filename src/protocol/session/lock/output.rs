@@ -72,6 +72,7 @@ impl LockOutput {
             surface: self.mapped_surface()?,
             location: self.output.current_location(),
             clip: Some(self.geometry()),
+            visibility: None,
             output_name: self.output.name(),
             snapshot_owner: None,
         })

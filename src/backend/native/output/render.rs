@@ -65,6 +65,7 @@ impl NativeOutput {
         );
         let policy = PlanePolicy::for_output(
             &output_name,
+            geometry,
             self.output.current_transform(),
             surfaces,
             fullscreen,

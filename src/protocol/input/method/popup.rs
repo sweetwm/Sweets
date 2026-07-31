@@ -72,6 +72,7 @@ impl State {
             surface: placement.surface,
             location: placement.root_location,
             clip: Some(placement.output_bounds),
+            visibility: None,
             output_name: placement.output_name,
             snapshot_owner: None,
         })

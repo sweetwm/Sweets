@@ -125,7 +125,7 @@ impl CursorRenderer {
         let refresh_snapshots = output.target == RenderTarget::Display;
         let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
         for element in scene {
-            if element.output_name() != output.name {
+            if !element.visible_on_output(output.name, output.geometry) {
                 continue;
             }
             match element {

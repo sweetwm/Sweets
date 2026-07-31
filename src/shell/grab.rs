@@ -82,6 +82,9 @@ impl ShellState {
         }
 
         let origin = self.desktop.begin_floating_grab(id)?;
+        if kind == GrabKind::Move && !self.desktop.begin_move_overlay(id) {
+            return None;
+        }
         if matches!(kind, GrabKind::Resize(_)) {
             self.floating_resize = Some(super::FloatingResize { view_id: id });
             self.capture_resize_presentation();
@@ -99,6 +102,7 @@ impl ShellState {
         grab: &WindowGrabStart,
         kind: GrabKind,
         delta: (i32, i32),
+        point: (f64, f64),
     ) -> bool {
         let changed = match grab {
             WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
@@ -121,7 +125,7 @@ impl ShellState {
                 };
                 let changed = self
                     .desktop
-                    .update_floating_grab(*view_id, origin, kind, delta);
+                    .update_floating_grab(*view_id, origin, kind, delta, point);
                 if changed && matches!(kind, GrabKind::Resize(_)) {
                     self.stage_resize_transaction();
                 }
@@ -136,16 +140,33 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn finish_window_grab(&mut self, grab: &WindowGrabStart, point: (f64, f64)) -> bool {
+    pub(crate) fn finish_window_grab(
+        &mut self,
+        grab: &WindowGrabStart,
+        kind: GrabKind,
+        point: (f64, f64),
+    ) -> super::WindowGrabFinish {
         let view_id = grab.view_id();
+        let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
             self.capture_resize_presentation();
-            self.desktop.finish_tiled_move(grab, point);
+            topology_changed = self
+                .desktop
+                .finish_tiled_move(grab, point)
+                .is_some_and(|finish| finish.workspace_changed);
             self.stage_resize_transaction();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
             self.tiled_resize = None;
             self.finish_resize_transactions();
             self.reconfigure_popups_for_output();
+        } else if kind == GrabKind::Move {
+            self.capture_resize_presentation();
+            topology_changed = self.desktop.finish_floating_move(view_id, point);
+            if topology_changed {
+                self.stage_resize_transaction();
+            } else {
+                self.finish_resize_transactions();
+            }
         }
         let resizing = self
             .floating_resize
@@ -157,10 +178,13 @@ impl ShellState {
             self.sync_toplevel_configure(view_id);
             self.reconfigure_popups_for_output();
         }
-        self.desktop.is_mapped(view_id)
+        super::WindowGrabFinish {
+            focus: self.deliver_keyboard_focus(),
+            topology_changed,
+        }
     }
 
-    pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart) {
+    pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart, kind: GrabKind) {
         let view_id = grab.view_id();
         if let WindowGrabStart::Tiled(grab) = grab {
             self.capture_resize_presentation();
@@ -169,6 +193,11 @@ impl ShellState {
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
             self.tiled_resize = None;
             self.finish_resize_transactions();
+            self.reconfigure_popups_for_output();
+        } else if kind == GrabKind::Move
+            && let Some(origin) = grab.floating_origin()
+            && self.desktop.cancel_floating_move(view_id, origin)
+        {
             self.reconfigure_popups_for_output();
         }
         if self.cancel_floating_resize(view_id) {

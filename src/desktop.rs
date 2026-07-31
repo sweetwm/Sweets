@@ -187,6 +187,7 @@ pub(crate) struct DesktopState {
     selected_output: Option<OutputId>,
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
+    move_overlay: Option<ViewId>,
     next_view_id: u64,
     next_output_id: u64,
 }
@@ -216,6 +217,7 @@ impl DesktopState {
             selected_output: None,
             minimized_order: Vec::new(),
             tiled_move_visual: None,
+            move_overlay: None,
             next_view_id: 1,
             next_output_id: 1,
         }

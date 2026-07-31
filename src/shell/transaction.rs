@@ -257,11 +257,14 @@ impl ShellState {
 
     pub(super) fn presentation_order(&self) -> impl Iterator<Item = ViewId> + '_ {
         let presented = self.resize_transactions.presented_order.as_deref();
-        presented.into_iter().flatten().copied().chain(
+        let order = presented.into_iter().flatten().copied().chain(
             self.desktop
                 .stacking_top_to_bottom()
                 .filter(move |_| presented.is_none()),
-        )
+        );
+        // A moving root can intersect a different output before ownership changes.
+        // Its source output's discovery position must not decide destination stacking.
+        move_overlay_order(order, self.desktop.move_overlay())
     }
 
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
@@ -430,6 +433,15 @@ impl ShellState {
     }
 }
 
+fn move_overlay_order(
+    order: impl Iterator<Item = ViewId>,
+    overlay: Option<ViewId>,
+) -> impl Iterator<Item = ViewId> {
+    overlay
+        .into_iter()
+        .chain(order.filter(move |id| Some(*id) != overlay))
+}
+
 fn last_acked_serial(surface: &WlSurface) -> Option<Serial> {
     with_states(surface, |states| {
         states
@@ -451,4 +463,30 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
             Some(BufferAssignment::Removed)
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::move_overlay_order;
+    use crate::desktop::DesktopState;
+
+    #[test]
+    fn active_move_is_above_windows_from_earlier_output_groups() {
+        let mut desktop = DesktopState::default();
+        let Some(destination) = desktop.create_view(false) else {
+            return;
+        };
+        let Some(source_sibling) = desktop.create_view(false) else {
+            return;
+        };
+        let Some(dragged) = desktop.create_view(false) else {
+            return;
+        };
+        let grouped_order = [destination, source_sibling, dragged];
+
+        assert_eq!(
+            move_overlay_order(grouped_order.into_iter(), Some(dragged)).collect::<Vec<_>>(),
+            vec![dragged, destination, source_sibling]
+        );
+    }
 }

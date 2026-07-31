@@ -3,6 +3,12 @@ use super::{DesktopState, OutputId, ViewMode, WorkspaceId, floating};
 use super::{Direction, OutputDescriptor, ViewId};
 use crate::layout::LayoutRect;
 
+#[derive(Clone, Copy)]
+pub(super) enum FloatingMigration {
+    Translate,
+    Preserve,
+}
+
 impl DesktopState {
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {
         let previous_output = self.selected_output;
@@ -74,6 +80,23 @@ impl DesktopState {
         target: WorkspaceId,
         follow_output: Option<OutputId>,
     ) -> bool {
+        self.move_view_between_workspaces_at(
+            view_id,
+            target,
+            follow_output,
+            None,
+            FloatingMigration::Translate,
+        )
+    }
+
+    pub(super) fn move_view_between_workspaces_at(
+        &mut self,
+        view_id: super::ViewId,
+        target: WorkspaceId,
+        follow_output: Option<OutputId>,
+        tiled_index: Option<usize>,
+        floating_migration: FloatingMigration,
+    ) -> bool {
         let Some(source) = self.workspace_for_view(view_id) else {
             return false;
         };
@@ -98,24 +121,30 @@ impl DesktopState {
                 target_bounds,
             )
         {
-            let translated = LayoutRect::new(
-                (
-                    target_bounds.location.0.saturating_add(
-                        geometry.location.0.saturating_sub(source_bounds.location.0),
+            let geometry = match floating_migration {
+                FloatingMigration::Translate => LayoutRect::new(
+                    (
+                        target_bounds.location.0.saturating_add(
+                            geometry.location.0.saturating_sub(source_bounds.location.0),
+                        ),
+                        target_bounds.location.1.saturating_add(
+                            geometry.location.1.saturating_sub(source_bounds.location.1),
+                        ),
                     ),
-                    target_bounds.location.1.saturating_add(
-                        geometry.location.1.saturating_sub(source_bounds.location.1),
-                    ),
+                    geometry.size,
                 ),
-                geometry.size,
-            );
+                FloatingMigration::Preserve => geometry,
+            };
             self.views[index].floating_geometry =
-                Some(floating::clamp_recoverable(translated, target_bounds));
+                Some(floating::clamp_recoverable(geometry, target_bounds));
         }
 
         if let Some(workspace) = self.workspace_mut(target) {
             match mode {
-                ViewMode::Tiled => workspace.tiled_order.insert(0, view_id),
+                ViewMode::Tiled => workspace.tiled_order.insert(
+                    tiled_index.unwrap_or(0).min(workspace.tiled_order.len()),
+                    view_id,
+                ),
                 ViewMode::Floating => workspace.floating_stack.push(view_id),
             }
             workspace
