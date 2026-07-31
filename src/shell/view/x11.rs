@@ -1,6 +1,7 @@
 use smithay::{
-    utils::{Logical, Point, Rectangle},
-    xwayland::X11Surface,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Rectangle},
+    xwayland::{X11Surface, xwm::X11SurfaceError},
 };
 use tracing::{debug, warn};
 
@@ -9,6 +10,7 @@ use crate::layout::LayoutRect;
 use super::{
     ConfigureEmission,
     backend::{ViewConfiguration, ViewMetadata},
+    geometry::{committed_surface_geometry, pending_surface_size},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,7 +34,8 @@ impl From<ViewConfiguration> for X11Configuration {
 
 pub(super) struct X11View {
     surface: X11Surface,
-    configured: Option<X11Configuration>,
+    desired: Option<X11Configuration>,
+    configured_target: Option<Option<LayoutRect>>,
     configure_generation: u64,
     commit_epoch: u64,
 }
@@ -41,7 +44,8 @@ impl X11View {
     pub(super) fn new(surface: X11Surface) -> Self {
         Self {
             surface,
-            configured: None,
+            desired: None,
+            configured_target: None,
             configure_generation: 0,
             commit_epoch: 0,
         }
@@ -52,25 +56,26 @@ impl X11View {
     }
 
     pub(super) fn ensure_initial_configure(&mut self, configuration: ViewConfiguration) {
-        if self.configured.is_none() {
-            let _ = self.sync_configure(configuration);
+        if self.desired.is_none() {
+            let _ = self.sync_configure(configuration, None);
         }
     }
 
     pub(super) fn sync_configure(
         &mut self,
         configuration: ViewConfiguration,
+        protocol_target: Option<LayoutRect>,
     ) -> Option<ConfigureEmission> {
         let next = X11Configuration::from(configuration);
-        if self.configured == Some(next) {
+        let protocol_target = protocol_target.or(next.target);
+        if self.desired == Some(next) && self.configured_target == Some(protocol_target) {
             return None;
         }
 
-        let previous_target = self.configured.and_then(|configured| configured.target);
-        let geometry_changed = previous_target != next.target;
+        let geometry_changed = self.configured_target != Some(protocol_target);
         if geometry_changed {
-            let rectangle = next.target.map(layout_rectangle);
-            if let Err(error) = self.surface.configure(rectangle) {
+            let rectangle = protocol_target.map(layout_rectangle);
+            if let Err(error) = configure_x11_surface(&self.surface, protocol_target) {
                 warn!(
                     error = %error,
                     window = self.window_id(),
@@ -90,8 +95,32 @@ impl X11View {
         if let Err(error) = self.surface.set_fullscreen(next.fullscreen) {
             debug!(%error, window = self.window_id(), "failed to update X11 fullscreen state");
         }
-        self.configured = Some(next);
+        self.desired = Some(next);
+        self.configured_target = Some(protocol_target);
         geometry_changed.then_some(ConfigureEmission::X11 {
+            configure_generation: self.configure_generation,
+            required_commit_epoch: self.next_commit_epoch(),
+        })
+    }
+
+    pub(super) fn flush_deferred_configure(&mut self) -> Option<ConfigureEmission> {
+        let target = self.desired?.target;
+        if self.configured_target == Some(target) {
+            return None;
+        }
+        let rectangle = target.map(layout_rectangle);
+        if let Err(error) = configure_x11_surface(&self.surface, target) {
+            warn!(
+                error = %error,
+                window = self.window_id(),
+                ?rectangle,
+                "failed to flush deferred managed X11 geometry"
+            );
+            return None;
+        }
+        self.configured_target = Some(target);
+        self.configure_generation = self.configure_generation.saturating_add(1);
+        Some(ConfigureEmission::X11 {
             configure_generation: self.configure_generation,
             required_commit_epoch: self.next_commit_epoch(),
         })
@@ -105,7 +134,7 @@ impl X11View {
 
     pub(super) fn resend_configure(&self) -> Option<ConfigureEmission> {
         self.send_configure();
-        self.configured?.target.map(|_| ConfigureEmission::X11 {
+        self.desired?.target.map(|_| ConfigureEmission::X11 {
             configure_generation: self.configure_generation,
             required_commit_epoch: self.next_commit_epoch(),
         })
@@ -123,13 +152,20 @@ impl X11View {
         ViewMetadata { title, app_id }
     }
 
-    pub(super) fn committed_window_geometry(&self) -> Rectangle<i32, Logical> {
-        Rectangle::new(Point::from((0, 0)), self.surface.geometry().size)
+    pub(super) fn committed_window_geometry(
+        &self,
+        root_surface: &WlSurface,
+    ) -> Rectangle<i32, Logical> {
+        let geometry = committed_surface_geometry(root_surface);
+        if geometry.size.w > 0 && geometry.size.h > 0 {
+            geometry
+        } else {
+            Rectangle::new((0, 0).into(), self.surface.geometry().size)
+        }
     }
 
-    pub(super) fn pending_window_size(&self) -> Option<(i32, i32)> {
-        let size = self.surface.geometry().size;
-        (size.w > 0 && size.h > 0).then_some((size.w, size.h))
+    pub(super) fn pending_window_size(&self, root_surface: &WlSurface) -> Option<(i32, i32)> {
+        pending_surface_size(root_surface)
     }
 
     pub(super) fn committed(&mut self) {
@@ -143,6 +179,13 @@ impl X11View {
 
 fn layout_rectangle(target: LayoutRect) -> Rectangle<i32, Logical> {
     Rectangle::new(target.location.into(), target.size.into())
+}
+
+pub(in crate::shell) fn configure_x11_surface(
+    surface: &X11Surface,
+    target: Option<LayoutRect>,
+) -> Result<(), X11SurfaceError> {
+    surface.configure(target.map(layout_rectangle))
 }
 
 fn non_empty(value: String) -> Option<String> {

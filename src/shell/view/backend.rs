@@ -23,7 +23,7 @@ impl ViewKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct ViewConfiguration {
+pub(in crate::shell) struct ViewConfiguration {
     pub(super) target: Option<LayoutRect>,
     pub(super) active: bool,
     pub(super) tiled: bool,
@@ -33,7 +33,7 @@ pub(super) struct ViewConfiguration {
 }
 
 impl ViewConfiguration {
-    pub(super) fn new(
+    pub(in crate::shell) fn new(
         target: Option<LayoutRect>,
         active: bool,
         tiled: bool,
@@ -87,12 +87,20 @@ impl ViewBackend {
     pub(super) fn sync_configure(
         &mut self,
         configuration: ViewConfiguration,
+        x11_protocol_target: Option<LayoutRect>,
     ) -> Option<ConfigureEmission> {
         match self {
             Self::Xdg(view) => view
                 .sync_configure(configuration)
                 .map(|serial| ConfigureEmission::Xdg { serial }),
-            Self::X11(view) => view.sync_configure(configuration),
+            Self::X11(view) => view.sync_configure(configuration, x11_protocol_target),
+        }
+    }
+
+    pub(super) fn flush_deferred_x11_configure(&mut self) -> Option<ConfigureEmission> {
+        match self {
+            Self::Xdg(_) => None,
+            Self::X11(view) => view.flush_deferred_configure(),
         }
     }
 
@@ -140,17 +148,20 @@ impl ViewBackend {
         }
     }
 
-    pub(super) fn committed_window_geometry(&self) -> Rectangle<i32, Logical> {
+    pub(super) fn committed_window_geometry(
+        &self,
+        root_surface: &WlSurface,
+    ) -> Rectangle<i32, Logical> {
         match self {
             Self::Xdg(view) => view.committed_window_geometry(),
-            Self::X11(view) => view.committed_window_geometry(),
+            Self::X11(view) => view.committed_window_geometry(root_surface),
         }
     }
 
-    pub(super) fn pending_window_size(&self) -> Option<(i32, i32)> {
+    pub(super) fn pending_window_size(&self, root_surface: &WlSurface) -> Option<(i32, i32)> {
         match self {
             Self::Xdg(view) => view.pending_window_size(),
-            Self::X11(view) => view.pending_window_size(),
+            Self::X11(view) => view.pending_window_size(root_surface),
         }
     }
 

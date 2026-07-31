@@ -13,14 +13,17 @@ use super::visual::ViewVisual;
 
 mod backend;
 mod fence;
+mod geometry;
 mod x11;
 mod xdg;
 
-use backend::{ViewBackend, ViewConfiguration, ViewKind};
+pub(in crate::shell) use backend::ViewConfiguration;
+use backend::{ViewBackend, ViewKind};
 pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
 use x11::X11View;
+pub(in crate::shell) use x11::configure_x11_surface;
 use xdg::XdgView;
 
 pub(super) struct View {
@@ -75,6 +78,10 @@ impl View {
         self.backend.x11_window_id()
     }
 
+    pub(super) fn is_x11(&self) -> bool {
+        self.kind() == ViewKind::X11
+    }
+
     pub(super) fn root_surface(&self) -> &WlSurface {
         &self.root_surface
     }
@@ -111,22 +118,22 @@ impl View {
         if mapped {
             self.backend.committed();
         }
-        self.committed_geometry = mapped.then(|| self.backend.committed_window_geometry());
+        self.committed_geometry =
+            mapped.then(|| self.backend.committed_window_geometry(&self.root_surface));
         mapped
     }
 
     pub(super) fn sync_configure(
         &mut self,
-        target: Option<LayoutRect>,
-        active: bool,
-        tiled: bool,
-        maximized: bool,
-        fullscreen: bool,
-        resizing: bool,
+        configuration: ViewConfiguration,
+        x11_protocol_target: Option<LayoutRect>,
     ) -> Option<ConfigureEmission> {
-        self.backend.sync_configure(ViewConfiguration::new(
-            target, active, tiled, maximized, fullscreen, resizing,
-        ))
+        self.backend
+            .sync_configure(configuration, x11_protocol_target)
+    }
+
+    pub(super) fn flush_deferred_x11_configure(&mut self) -> Option<ConfigureEmission> {
+        self.backend.flush_deferred_x11_configure()
     }
 
     pub(super) fn surface_location(&self, target: LayoutRect) -> Point<i32, Logical> {
@@ -181,7 +188,7 @@ impl View {
     pub(super) fn pending_commit_evidence(&self) -> Option<CommitEvidence> {
         self.backend.pending_commit_evidence(
             self.backend
-                .pending_window_size()
+                .pending_window_size(&self.root_surface)
                 .or_else(|| self.committed_size()),
         )
     }

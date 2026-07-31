@@ -194,7 +194,7 @@ impl State {
             if self.layers.is_layer_root(surface) {
                 "layer"
             } else {
-                "xdg"
+                self.shell.toplevel_kind_label(surface).unwrap_or("surface")
             }
         });
         debug!(

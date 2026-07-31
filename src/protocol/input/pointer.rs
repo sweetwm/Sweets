@@ -95,6 +95,7 @@ impl State {
     }
 
     pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        self.input.record_pointer_button(button, state);
         let target = self.update_pointer_focus(time);
         let serial = SERIAL_COUNTER.next_serial();
         if let Some(surface) = target.as_ref().and_then(|target| target.surface.as_ref()) {

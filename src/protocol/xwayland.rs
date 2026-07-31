@@ -135,6 +135,24 @@ impl State {
             .configure_x11_request(surface, x, y, width, height);
     }
 
+    pub(crate) fn x11_move_request(&mut self, window: u32, button: u32) {
+        let Some(root) = self.shell.x11_surface_root(window) else {
+            return;
+        };
+        self.try_x11_client_window_grab(&root, button, crate::desktop::GrabKind::Move);
+    }
+
+    pub(crate) fn x11_resize_request(&mut self, window: u32, button: u32, edge: ResizeEdge) {
+        let Some(root) = self.shell.x11_surface_root(window) else {
+            return;
+        };
+        self.try_x11_client_window_grab(
+            &root,
+            button,
+            crate::desktop::GrabKind::Resize(super::input::grab::resize_edge_from_x11(edge)),
+        );
+    }
+
     pub(crate) fn x11_set_fullscreen(&mut self, window: u32, fullscreen: bool) {
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_fullscreen(&root, None, fullscreen, true);

@@ -60,8 +60,17 @@ impl ShellState {
         if !has_pending_buffer_removal(surface) {
             return ResizeCommitAction::None;
         }
-        self.begin_close_presentation(surface, true)
-            .map_or(ResizeCommitAction::None, ResizeCommitAction::Block)
+        let block_commit = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .is_some_and(|view| !view.is_x11());
+        let barrier = self.begin_close_presentation(surface, block_commit);
+        if block_commit {
+            barrier.map_or(ResizeCommitAction::None, ResizeCommitAction::Block)
+        } else {
+            ResizeCommitAction::None
+        }
     }
 
     pub(super) fn handle_close_destroy(&mut self, surface: &WlSurface) {
@@ -142,6 +151,7 @@ impl ShellState {
             return ResizeCommitAction::None;
         };
         let view_id = self.views[view_index].id();
+        let is_x11 = self.views[view_index].is_x11();
         let Some(evidence) = self.views[view_index].pending_commit_evidence() else {
             return ResizeCommitAction::None;
         };
@@ -170,6 +180,13 @@ impl ShellState {
                 "resize transaction participant is ready"
             );
             if !active.waiting.is_empty() {
+                if is_x11 {
+                    // Every X11 root belongs to the same Wayland client. The
+                    // growth configure covers the held and target axes, so the
+                    // new buffer can commit under the old clip without
+                    // serializing unrelated X11 roots behind a client queue.
+                    return ResizeCommitAction::None;
+                }
                 if let Some(client) = surface.client() {
                     active.blocked_clients.record(client);
                 }
@@ -296,18 +313,26 @@ impl ShellState {
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
             self.finish_resize_transactions();
+            self.flush_deferred_x11_configures();
             return;
         }
 
         let mut waiting = Vec::new();
         for (view_id, target, presented, entering_presentation) in &targets {
             let size_changed = presented.1.size != target.content.size;
-            let committed_size = self
-                .views
-                .iter()
-                .find(|view| view.id() == *view_id)
-                .and_then(|view| view.committed_size());
-            let mut emission = self.sync_toplevel_configure_to(*view_id, Some(target.content));
+            let view = self.views.iter().find(|view| view.id() == *view_id);
+            let committed_size = view.and_then(|view| view.committed_size());
+            let x11_protocol_target = view
+                .filter(|view| view.is_x11())
+                .map(|_| x11_covering_target(presented.1, target.content));
+            let required_size = x11_protocol_target
+                .map(|target| target.size)
+                .unwrap_or(target.content.size);
+            let mut emission = self.sync_toplevel_configure_to_with_x11_target(
+                *view_id,
+                Some(target.content),
+                x11_protocol_target,
+            );
             if entering_requires_resend(*entering_presentation, target.content.size, committed_size)
                 && emission.is_none()
             {
@@ -327,7 +352,7 @@ impl ShellState {
             {
                 waiting.push(ConfigureParticipant {
                     view_id: *view_id,
-                    fence: emission.fence(target.content.size),
+                    fence: emission.fence(required_size),
                 });
             }
         }
@@ -399,6 +424,7 @@ impl ShellState {
             self.begin_resize_transaction();
         } else {
             self.finish_resize_transactions();
+            self.flush_deferred_x11_configures();
         }
     }
 
@@ -422,6 +448,16 @@ fn move_overlay_order(
         .chain(order.filter(move |id| Some(*id) != overlay))
 }
 
+fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
+    LayoutRect::new(
+        target.location,
+        (
+            held.size.0.max(target.size.0),
+            held.size.1.max(target.size.1),
+        ),
+    )
+}
+
 fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
     with_states(surface, |states| {
         let mut attributes = states.cached_state.get::<SurfaceAttributes>();
@@ -434,8 +470,9 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::move_overlay_order;
+    use super::{move_overlay_order, x11_covering_target};
     use crate::desktop::DesktopState;
+    use crate::layout::LayoutRect;
 
     #[test]
     fn active_move_is_above_windows_from_earlier_output_groups() {
@@ -454,6 +491,21 @@ mod tests {
         assert_eq!(
             move_overlay_order(grouped_order.into_iter(), Some(dragged)).collect::<Vec<_>>(),
             vec![dragged, destination, source_sibling]
+        );
+    }
+
+    #[test]
+    fn x11_mixed_axis_resize_covers_held_and_target_presentations() {
+        let held = LayoutRect::new((100, 50), (800, 700));
+        let target = LayoutRect::new((200, 80), (1_000, 500));
+
+        assert_eq!(
+            x11_covering_target(held, target),
+            LayoutRect::new((200, 80), (1_000, 700))
+        );
+        assert_eq!(
+            x11_covering_target(target, held),
+            LayoutRect::new((100, 50), (1_000, 700))
         );
     }
 }

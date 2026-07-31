@@ -243,6 +243,13 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn toplevel_kind_label(&self, surface: &WlSurface) -> Option<&'static str> {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .map(|view| view.kind().label())
+    }
+
     pub(crate) fn workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
         self.desktop.workspace_snapshots()
     }

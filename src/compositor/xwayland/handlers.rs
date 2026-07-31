@@ -8,7 +8,7 @@ use smithay::{
         xwm::{Reorder, ResizeEdge, WmWindowProperty, X11Window, XwmId},
     },
 };
-use tracing::{debug, warn};
+use tracing::warn;
 
 use super::RuntimeState;
 
@@ -132,19 +132,12 @@ impl XwmHandler for RuntimeState {
     }
 
     fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, button: u32, edge: ResizeEdge) {
-        debug!(
-            window = window.window_id(),
-            button,
-            ?edge,
-            "X11 client-side resize requests are deferred to Slice 5"
-        );
+        self.compositor
+            .x11_resize_request(window.window_id(), button, edge);
     }
 
     fn move_request(&mut self, _xwm: XwmId, window: X11Surface, button: u32) {
-        debug!(
-            window = window.window_id(),
-            button, "X11 client-side move requests are deferred to Slice 5"
-        );
+        self.compositor.x11_move_request(window.window_id(), button);
     }
 
     fn disconnected(&mut self, xwm: XwmId) {

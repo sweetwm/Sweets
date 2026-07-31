@@ -18,6 +18,9 @@ use super::pointer_extensions::PointerSuspension;
 
 #[path = "grab_pointer.rs"]
 mod pointer;
+mod x11;
+
+pub(in crate::protocol) use x11::resize_edge_from_x11;
 
 pub(in crate::protocol) const BTN_LEFT: u32 = 0x110;
 pub(in crate::protocol) const BTN_RIGHT: u32 = 0x111;

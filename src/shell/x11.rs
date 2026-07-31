@@ -7,7 +7,7 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
-use super::{ShellState, View};
+use super::{ShellState, View, view::configure_x11_surface};
 
 const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
 const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
@@ -105,7 +105,7 @@ impl ShellState {
         if let Some(target) = target {
             let rectangle =
                 Rectangle::<i32, Logical>::new(target.location.into(), target.size.into());
-            if let Err(error) = surface.configure(rectangle) {
+            if let Err(error) = configure_x11_surface(&surface, Some(target)) {
                 warn!(%error, window, ?rectangle, "denied X11 map because initial configure failed");
                 return None;
             }
@@ -234,7 +234,11 @@ impl ShellState {
             (x.unwrap_or(current.loc.x), y.unwrap_or(current.loc.y)).into(),
             size.into(),
         );
-        if let Err(error) = surface.configure(requested) {
+        let requested = crate::layout::LayoutRect::new(
+            (requested.loc.x, requested.loc.y),
+            (requested.size.w, requested.size.h),
+        );
+        if let Err(error) = configure_x11_surface(surface, Some(requested)) {
             debug!(%error, window = surface.window_id(), "failed to acknowledge unmapped X11 configure request");
         }
     }

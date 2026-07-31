@@ -63,6 +63,15 @@ impl ShellState {
         id: crate::desktop::ViewId,
         target: Option<crate::layout::LayoutRect>,
     ) -> Option<super::view::ConfigureEmission> {
+        self.sync_toplevel_configure_to_with_x11_target(id, target, None)
+    }
+
+    pub(super) fn sync_toplevel_configure_to_with_x11_target(
+        &mut self,
+        id: crate::desktop::ViewId,
+        target: Option<crate::layout::LayoutRect>,
+        x11_protocol_target: Option<crate::layout::LayoutRect>,
+    ) -> Option<super::view::ConfigureEmission> {
         let mapped = self.desktop.is_mapped(id);
         let active = mapped && self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
@@ -73,8 +82,10 @@ impl ShellState {
             .as_ref()
             .is_some_and(|resize| resize.view_id == id);
         let view = self.views.iter_mut().find(|view| view.id() == id)?;
-        let emission =
-            view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)?;
+        let configuration = super::view::ViewConfiguration::new(
+            target, active, tiled, maximized, fullscreen, resizing,
+        );
+        let emission = view.sync_configure(configuration, x11_protocol_target)?;
         trace!(
             view = ?view.id(),
             kind = view.kind().label(),
@@ -89,5 +100,19 @@ impl ShellState {
             "configured managed toplevel"
         );
         Some(emission)
+    }
+
+    pub(super) fn flush_deferred_x11_configures(&mut self) {
+        for view in &mut self.views {
+            let Some(emission) = view.flush_deferred_x11_configure() else {
+                continue;
+            };
+            trace!(
+                view = ?view.id(),
+                surface = ?view.root_surface().id(),
+                ?emission,
+                "flushed deferred X11 shrink geometry after presentation handoff"
+            );
+        }
     }
 }

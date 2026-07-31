@@ -5,9 +5,10 @@ use std::{
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, Event, GestureBeginEvent, GestureEndEvent,
-        GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend, InputEvent, KeyState,
-        KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, GestureBeginEvent,
+        GestureEndEvent, GesturePinchUpdateEvent, GestureSwipeUpdateEvent, InputBackend,
+        InputEvent, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent,
+        PointerMotionEvent,
     },
     input::{
         keyboard::FilterResult,
@@ -35,6 +36,7 @@ pub(crate) enum InputOrigin {
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
+    pressed_pointer_buttons: Vec<u32>,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) pointer_target_root: Option<ObjectId>,
@@ -49,6 +51,7 @@ impl InputState {
         Self {
             shortcuts: ShortcutState::new(config),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
+            pressed_pointer_buttons: Vec::new(),
             pointer_location: (0.0, 0.0).into(),
             pointer_focus: None,
             pointer_target_root: None,
@@ -70,6 +73,23 @@ impl InputState {
                 && created.elapsed() <= RECENT_INPUT_SERIAL_AGE
                 && focus.same_client_as(root)
         })
+    }
+
+    pub(crate) fn record_pointer_button(&mut self, button: u32, state: ButtonState) {
+        match state {
+            ButtonState::Pressed if !self.pressed_pointer_buttons.contains(&button) => {
+                self.pressed_pointer_buttons.push(button);
+            }
+            ButtonState::Released => {
+                self.pressed_pointer_buttons
+                    .retain(|pressed| *pressed != button);
+            }
+            ButtonState::Pressed => {}
+        }
+    }
+
+    pub(crate) fn pointer_button_is_pressed(&self, button: u32) -> bool {
+        self.pressed_pointer_buttons.contains(&button)
     }
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {
