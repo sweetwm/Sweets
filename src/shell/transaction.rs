@@ -64,33 +64,47 @@ impl ShellState {
         if !has_pending_buffer_removal(surface) {
             return ResizeCommitAction::None;
         }
-        let Some(view_id) = self
+        self.begin_close_presentation(surface, true)
+            .map_or(ResizeCommitAction::None, ResizeCommitAction::Block)
+    }
+
+    pub(super) fn handle_close_destroy(&mut self, surface: &WlSurface) {
+        self.begin_close_presentation(surface, false);
+    }
+
+    fn begin_close_presentation(
+        &mut self,
+        surface: &WlSurface,
+        block_commit: bool,
+    ) -> Option<Barrier> {
+        let view_id = self
             .views
             .iter()
             .find(|view| view.surface() == surface)
-            .map(|view| view.id())
-        else {
-            return ResizeCommitAction::None;
-        };
-        let Some(output_name) = self.presented_output_name(view_id).map(str::to_owned) else {
-            return ResizeCommitAction::None;
-        };
+            .map(|view| view.id())?;
+        if !self.desktop.is_visible(view_id)
+            || !self
+                .presentation_order()
+                .any(|candidate| candidate == view_id)
+        {
+            return None;
+        }
+        let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
         let held_focus = self.desktop.focused() == Some(view_id);
         let urgent = self.desktop.is_urgent(view_id);
 
         self.capture_resize_presentation();
         if !self.desktop.begin_close_reflow(view_id) {
-            return ResizeCommitAction::None;
+            self.finish_resize_transactions();
+            return None;
         }
 
-        let client = surface.client();
+        let client = block_commit.then(|| surface.client()).flatten();
         let barrier = if self.resize_transactions.is_active() {
             self.resize_transactions.queue_latest_with_blocker(client)
         } else {
             self.begin_resize_transaction();
-            let Some(active) = self.resize_transactions.active.as_mut() else {
-                return ResizeCommitAction::None;
-            };
+            let active = self.resize_transactions.active.as_mut()?;
             if let Some(client) = client {
                 active.blocked_clients.push(client);
             }
@@ -103,8 +117,11 @@ impl ShellState {
             held_focus,
             urgent,
         });
-        trace!(?view_id, "holding closing buffer for workspace reflow");
-        ResizeCommitAction::Block(barrier)
+        trace!(
+            ?view_id,
+            "holding closing presentation for workspace reflow"
+        );
+        Some(barrier)
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
