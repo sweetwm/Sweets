@@ -59,18 +59,25 @@ impl ShellState {
             .map(|view| view.id())?;
         if !self.desktop.is_floating(id) {
             let grab = match kind {
-                GrabKind::Move => self
-                    .desktop
-                    .begin_tiled_move(id)
-                    .map(WindowGrabStart::Tiled),
+                GrabKind::Move => {
+                    self.capture_resize_presentation();
+                    let Some(grab) = self.desktop.begin_tiled_move(id) else {
+                        self.finish_resize_transactions();
+                        return None;
+                    };
+                    self.stage_resize_transaction();
+                    Some(WindowGrabStart::Tiled(grab))
+                }
                 GrabKind::Resize(edges) => self.desktop.begin_tiled_resize(id, edges).map(|grab| {
                     self.tiled_resize = Some(id);
                     self.capture_resize_presentation();
                     WindowGrabStart::TiledResize(grab)
                 }),
             }?;
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+            if matches!(kind, GrabKind::Resize(_)) {
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+            }
             return Some(grab);
         }
 
@@ -95,7 +102,11 @@ impl ShellState {
     ) -> bool {
         let changed = match grab {
             WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
-                self.desktop.update_tiled_move(grab, delta)
+                let changed = self.desktop.update_tiled_move(grab, delta);
+                if changed && self.resize_transactions.is_active() {
+                    self.stage_resize_transaction();
+                }
+                changed
             }
             WindowGrabStart::TiledResize(grab) if matches!(kind, GrabKind::Resize(_)) => {
                 let changed = self.desktop.update_tiled_resize(grab, delta);
@@ -128,9 +139,9 @@ impl ShellState {
     pub(crate) fn finish_window_grab(&mut self, grab: &WindowGrabStart, point: (f64, f64)) -> bool {
         let view_id = grab.view_id();
         if let WindowGrabStart::Tiled(grab) = grab {
+            self.capture_resize_presentation();
             self.desktop.finish_tiled_move(grab, point);
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+            self.stage_resize_transaction();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
             self.tiled_resize = None;
             self.finish_resize_transactions();
@@ -152,9 +163,9 @@ impl ShellState {
     pub(crate) fn cancel_window_grab_state(&mut self, grab: &WindowGrabStart) {
         let view_id = grab.view_id();
         if let WindowGrabStart::Tiled(grab) = grab {
+            self.capture_resize_presentation();
             self.desktop.cancel_tiled_move(grab);
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+            self.stage_resize_transaction();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
             self.tiled_resize = None;
             self.finish_resize_transactions();

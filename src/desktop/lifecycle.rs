@@ -32,6 +32,7 @@ impl DesktopState {
             id,
             workspace,
             lifecycle: ViewLifecycle::Unmapped,
+            closing: false,
             mode,
             presentation: ViewPresentation::Normal,
             minimized: false,
@@ -64,6 +65,7 @@ impl DesktopState {
             return false;
         }
         view.lifecycle = ViewLifecycle::Mapped;
+        view.closing = false;
         let workspace = view.workspace;
         let mode = view.mode;
         let minimized = view.minimized;
@@ -105,6 +107,7 @@ impl DesktopState {
             return false;
         }
         view.lifecycle = ViewLifecycle::Unmapped;
+        view.closing = false;
         view.urgent = false;
         if view.mode == ViewMode::Floating
             && view.presentation == ViewPresentation::Normal
@@ -120,6 +123,25 @@ impl DesktopState {
         self.minimized_order.retain(|candidate| *candidate != id);
         self.remove_from_workspace(workspace, id);
         self.repair_workspace_focus(workspace);
+        self.retile_workspace(workspace);
+        true
+    }
+
+    pub(crate) fn begin_close_reflow(&mut self, id: ViewId) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.lifecycle != ViewLifecycle::Mapped
+            || view.closing
+            || view.mode != ViewMode::Tiled
+            || view.presentation != ViewPresentation::Normal
+            || view.minimized
+        {
+            return false;
+        }
+
+        view.closing = true;
+        let workspace = view.workspace;
         self.retile_workspace(workspace);
         true
     }
@@ -261,6 +283,9 @@ fn target_for_view(
     if view.lifecycle != ViewLifecycle::Mapped || view.minimized {
         return None;
     }
+    if view.closing {
+        return view.target;
+    }
     if let Some(target) = tiled
         .iter()
         .find_map(|(id, target)| (*id == view.id).then_some(*target))
@@ -318,5 +343,36 @@ mod tests {
             Some(LayoutRect::new((0, 0), (800, 600)))
         );
         assert_eq!(desktop.focused(), Some(first));
+    }
+
+    #[test]
+    fn close_reflow_keeps_outgoing_target_until_final_unmap() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let survivor = desktop.create_view(false).unwrap_or(ViewId(0));
+        let closing = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(survivor));
+        assert!(desktop.map_view(closing));
+        let closing_target = desktop.target(closing);
+
+        assert!(desktop.begin_close_reflow(closing));
+        assert_eq!(desktop.target(closing), closing_target);
+        assert_eq!(
+            desktop.target(survivor),
+            Some(LayoutRect::new((0, 0), (800, 600)))
+        );
+        assert!(desktop.is_visible(closing));
+        assert!(
+            desktop
+                .stacking_top_to_bottom()
+                .any(|candidate| candidate == closing)
+        );
+
+        assert!(desktop.unmap_view(closing));
+        assert_eq!(desktop.target(closing), None);
+        assert!(!desktop.is_visible(closing));
     }
 }

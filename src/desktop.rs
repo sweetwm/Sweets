@@ -117,6 +117,7 @@ struct ViewRecord {
     id: ViewId,
     workspace: WorkspaceId,
     lifecycle: ViewLifecycle,
+    closing: bool,
     mode: ViewMode,
     presentation: ViewPresentation,
     minimized: bool,
@@ -236,7 +237,10 @@ impl DesktopState {
 
     pub(crate) fn focus(&mut self, id: ViewId) -> bool {
         let Some(view) = self.views.iter().find(|view| {
-            view.id == id && view.lifecycle == ViewLifecycle::Mapped && !view.minimized
+            view.id == id
+                && view.lifecycle == ViewLifecycle::Mapped
+                && !view.closing
+                && !view.minimized
         }) else {
             return false;
         };
@@ -463,7 +467,7 @@ impl DesktopState {
     }
 
     fn participates_in_layout(&self, id: ViewId) -> bool {
-        self.is_focusable(id)
+        self.is_focusable(id) && self.view(id).is_some_and(|view| !view.closing)
     }
 
     fn output_id_for_workspace(&self, id: WorkspaceId) -> Option<OutputId> {

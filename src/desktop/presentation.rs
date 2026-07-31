@@ -102,6 +102,7 @@ impl DesktopState {
             .filter(|view| {
                 view.workspace == workspace
                     && view.lifecycle == ViewLifecycle::Mapped
+                    && !view.closing
                     && !view.minimized
             })
             .find(|view| view.presentation == ViewPresentation::Fullscreen)
@@ -109,6 +110,7 @@ impl DesktopState {
                 self.views.iter().find(|view| {
                     view.workspace == workspace
                         && view.lifecycle == ViewLifecycle::Mapped
+                        && !view.closing
                         && !view.minimized
                         && view.presentation == ViewPresentation::Maximized
                 })

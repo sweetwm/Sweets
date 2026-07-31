@@ -68,6 +68,7 @@ impl LayerScene {
                         location: root_location,
                         clip: Some(output_bounds),
                         output_name: output.name(),
+                        snapshot_owner: None,
                     });
                 }
             }
@@ -143,6 +144,7 @@ fn layer_popup_surfaces(
             location: root_location + offset - popup.geometry().loc,
             clip: Some(clip),
             output_name: output_name.to_owned(),
+            snapshot_owner: None,
         })
         .collect()
 }

@@ -17,6 +17,7 @@ pub(crate) struct SceneSurface {
     pub(crate) location: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) output_name: String,
+    pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
 }
 
 #[derive(Clone)]
@@ -26,6 +27,7 @@ pub(crate) struct SceneBorder {
     pub(crate) color: Color32F,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) output_name: String,
+    pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
 }
 
 #[derive(Clone)]
@@ -36,10 +38,18 @@ pub(crate) struct SceneSolid {
 }
 
 #[derive(Clone)]
+pub(crate) struct SceneSnapshot {
+    pub(crate) view_id: crate::desktop::ViewId,
+    pub(crate) output_name: String,
+    pub(crate) border_color: Color32F,
+}
+
+#[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
     Border(SceneBorder),
     Solid(SceneSolid),
+    Snapshot(SceneSnapshot),
 }
 
 impl SceneElement {
@@ -48,6 +58,7 @@ impl SceneElement {
             Self::Surface(surface) => &surface.output_name,
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
+            Self::Snapshot(snapshot) => &snapshot.output_name,
         }
     }
 }
@@ -60,12 +71,11 @@ pub(crate) struct PointerTarget {
 
 impl ShellState {
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
-        self.desktop
-            .stacking_top_to_bottom()
+        self.presentation_order()
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
                 let (_, content) = self.presented_target(id)?;
-                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
+                let output_name = self.presented_output_name(id)?.to_owned();
                 let root = view.surface().clone();
                 let mut surfaces = PopupManager::popups_for_surface(&root)
                     .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
@@ -74,6 +84,7 @@ impl ShellState {
                         location: Point::from(content.location) + offset - popup.geometry().loc,
                         clip: None,
                         output_name: output_name.clone(),
+                        snapshot_owner: None,
                     })
                     .collect::<Vec<_>>();
                 surfaces.push(SceneSurface {
@@ -81,6 +92,7 @@ impl ShellState {
                     location: view.surface_location(content),
                     clip: Some(Rectangle::new(content.location.into(), content.size.into())),
                     output_name,
+                    snapshot_owner: Some(id),
                 });
                 Some(surfaces)
             })
@@ -89,18 +101,49 @@ impl ShellState {
     }
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
-        let ids = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-        let mut elements = Vec::new();
+        let ids = self.presentation_order().collect::<Vec<_>>();
+        let visually_focused = self.visually_focused_view();
+        let mut elements = self
+            .closing_presentations
+            .iter()
+            .map(|closing| {
+                SceneElement::Snapshot(SceneSnapshot {
+                    view_id: closing.view_id,
+                    output_name: closing.output_name.clone(),
+                    border_color: super::border::resolved_border_color(
+                        self.border,
+                        visually_focused == Some(closing.view_id),
+                        closing.urgent,
+                    )
+                    .as_f32()
+                    .into(),
+                })
+            })
+            .collect::<Vec<_>>();
         for id in ids {
+            // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
+            // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
+            // would composite translucent clients twice in the same slot.
+            if self
+                .closing_presentations
+                .iter()
+                .any(|closing| closing.view_id == id)
+            {
+                continue;
+            }
             let Some(index) = self.views.iter().position(|view| view.id() == id) else {
                 continue;
             };
             let Some((outer, content)) = self.presented_target(id) else {
                 continue;
             };
-            let Some(output_name) = self.desktop.output_name_for_view(id).map(str::to_owned) else {
+            let Some(output_name) = self.presented_output_name(id).map(str::to_owned) else {
                 continue;
             };
+            let snapshot_owner = (!self.desktop.is_floating(id)
+                && !self.desktop.is_maximized(id)
+                && !self.desktop.is_fullscreen(id))
+            .then_some(id);
             let root = self.views[index].surface().clone();
             elements.extend(
                 PopupManager::popups_for_surface(&root)
@@ -111,6 +154,7 @@ impl ShellState {
                             location: Point::from(content.location) + offset - popup.geometry().loc,
                             clip: None,
                             output_name: output_name.clone(),
+                            snapshot_owner: None,
                         })
                     }),
             );
@@ -119,12 +163,17 @@ impl ShellState {
                 location: self.views[index].surface_location(content),
                 clip: Some(Rectangle::new(content.location.into(), content.size.into())),
                 output_name: output_name.clone(),
+                snapshot_owner,
             }));
-            let color = self.border_color(id).as_f32().into();
+            let color = self.border_color(id, visually_focused).as_f32().into();
             elements.extend(
                 self.views[index]
                     .border_elements(outer, content, color, &output_name)
                     .into_iter()
+                    .map(|mut border| {
+                        border.snapshot_owner = snapshot_owner;
+                        border
+                    })
                     .map(SceneElement::Border),
             );
         }
@@ -132,7 +181,7 @@ impl ShellState {
     }
 
     pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
-        for id in self.desktop.stacking_top_to_bottom() {
+        for id in self.presentation_order() {
             let Some(view) = self.views.iter().find(|view| view.id() == id) else {
                 continue;
             };
@@ -217,47 +266,5 @@ impl ShellState {
                 }),
         );
         assignments
-    }
-
-    fn border_color(&self, id: crate::desktop::ViewId) -> sweets_config::Rgba {
-        resolved_border_color(
-            self.border,
-            self.desktop.focused() == Some(id),
-            self.desktop.is_urgent(id),
-        )
-    }
-}
-
-fn resolved_border_color(
-    config: sweets_config::BorderConfig,
-    focused: bool,
-    urgent: bool,
-) -> sweets_config::Rgba {
-    if focused {
-        config.focused()
-    } else if urgent {
-        config.urgent()
-    } else {
-        config.unfocused()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn focused_color_takes_precedence_over_urgent() {
-        let config = sweets_config::BorderConfig::default();
-        assert_eq!(
-            super::resolved_border_color(config, true, true),
-            config.focused()
-        );
-        assert_eq!(
-            super::resolved_border_color(config, false, true),
-            config.urgent()
-        );
-        assert_eq!(
-            super::resolved_border_color(config, false, false),
-            config.unfocused()
-        );
     }
 }

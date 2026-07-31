@@ -73,6 +73,7 @@ impl LockOutput {
             location: self.output.current_location(),
             clip: Some(self.geometry()),
             output_name: self.output.name(),
+            snapshot_owner: None,
         })
     }
 

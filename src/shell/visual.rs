@@ -51,6 +51,7 @@ impl ViewVisual {
                     color: strip.color,
                     geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
                     output_name: output_name.to_owned(),
+                    snapshot_owner: None,
                 }
             })
             .collect()

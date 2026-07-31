@@ -84,17 +84,20 @@ impl ShellState {
     }
 
     pub(crate) fn remove_toplevel(&mut self, surface: &ToplevelSurface) -> Option<WlSurface> {
+        self.handle_close_destroy(surface.wl_surface());
         let index = self
             .views
             .iter()
             .position(|view| view.surface() == surface.wl_surface())?;
         let view = self.views.remove(index);
         let mapped = self.desktop.is_mapped(view.id());
-        self.forget_resize_view(view.id());
         self.cancel_floating_resize(view.id());
         self.desktop.remove_view(view.id());
+        self.forget_resize_view(view.id());
         self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        if !self.resize_transactions.is_active() {
+            self.reconfigure_popups_for_output();
+        }
 
         let wl_surface = view.surface().clone();
         info!(
@@ -124,12 +127,13 @@ impl ShellState {
     pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
         let mut removed = false;
         if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
+            self.handle_close_destroy(surface);
             let id = self.views[index].id();
-            self.forget_resize_view(id);
             let view = self.views.remove(index);
             let mapped = self.desktop.is_mapped(view.id());
             self.cancel_floating_resize(view.id());
             self.desktop.remove_view(view.id());
+            self.forget_resize_view(id);
             removed = true;
             debug!(
                 view = ?view.id(),
@@ -154,7 +158,9 @@ impl ShellState {
         }
         if removed {
             self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+            if !self.resize_transactions.is_active() {
+                self.reconfigure_popups_for_output();
+            }
         }
         removed
     }
@@ -168,11 +174,13 @@ impl ShellState {
                 continue;
             }
 
+            let surface = self.views[index].surface().clone();
+            self.handle_close_destroy(&surface);
             let id = self.views[index].id();
-            self.forget_resize_view(id);
             let view = self.views.remove(index);
             self.cancel_floating_resize(view.id());
             self.desktop.remove_view(view.id());
+            self.forget_resize_view(id);
             removed_view = true;
             debug!(
                 view = ?view.id(),
@@ -194,7 +202,9 @@ impl ShellState {
         });
         if removed_view {
             self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+            if !self.resize_transactions.is_active() {
+                self.reconfigure_popups_for_output();
+            }
         }
         removed_view || popup_count != self.popups.len()
     }

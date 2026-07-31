@@ -45,6 +45,11 @@ impl CompositorHandler for State {
             {
                 add_blocker(surface, barrier);
             }
+            if let crate::shell::ResizeCommitAction::Block(barrier) =
+                state.shell.handle_close_pre_commit(surface)
+            {
+                add_blocker(surface, barrier);
+            }
         });
     }
 

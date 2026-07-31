@@ -27,10 +27,17 @@ impl ShellState {
             return false;
         }
         let mapped = self.desktop.is_mapped(id);
-        let target = if mapped {
-            self.desktop.content_target(id)
-        } else {
+        let target = if !mapped {
             self.desktop.initial_content_target(id)
+        } else if self.desktop.is_minimized(id) {
+            // An unconstrained configure lets a hidden client replace the reusable
+            // slot-sized buffer with an arbitrary fallback before restore.
+            self.views
+                .iter()
+                .find(|view| view.id() == id)
+                .and_then(|view| view.presented_target().map(|(_, content)| content))
+        } else {
+            self.desktop.content_target(id)
         };
         self.sync_toplevel_configure_to(id, target).is_some()
     }

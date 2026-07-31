@@ -1,6 +1,7 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
+    wayland::compositor::Barrier,
 };
 use tracing::info;
 
@@ -11,6 +12,7 @@ use crate::{
     layout::LayoutRect,
 };
 
+mod border;
 mod config;
 mod configure;
 mod dialog;
@@ -57,11 +59,20 @@ pub(crate) struct ShellState {
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
+    closing_presentations: Vec<ClosingPresentation>,
     border: sweets_config::BorderConfig,
 }
 
 struct FloatingResize {
     view_id: crate::desktop::ViewId,
+}
+
+struct ClosingPresentation {
+    view_id: crate::desktop::ViewId,
+    output_name: String,
+    barrier: Barrier,
+    held_focus: bool,
+    urgent: bool,
 }
 
 impl Default for ShellState {
@@ -96,6 +107,7 @@ impl ShellState {
             floating_resize: None,
             tiled_resize: None,
             resize_transactions: Default::default(),
+            closing_presentations: Vec::new(),
             border,
         }
     }
@@ -164,12 +176,24 @@ impl ShellState {
         let Some(workspace) = self.desktop.workspace_for_view(id) else {
             return (false, None);
         };
+        let was_minimized = self.desktop.is_minimized(id);
+        if was_minimized {
+            self.capture_resize_presentation();
+        }
         let restored = self.desktop.set_minimized(id, false);
         let switched = self.desktop.switch_workspace(workspace);
         let focused = self.desktop.focus(id);
-        if restored || switched || focused {
+        if restored {
+            self.stage_resize_transaction();
             self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+        } else {
+            if was_minimized {
+                self.finish_resize_transactions();
+            }
+            if switched || focused {
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+            }
         }
         (true, self.deliver_keyboard_focus())
     }
@@ -279,29 +303,33 @@ impl ShellState {
         &mut self,
         direction: Direction,
     ) -> Option<KeyboardFocusChange> {
-        if self.desktop.move_focused_to_output(direction) {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+        self.capture_resize_presentation();
+        if !self.desktop.move_focused_to_output(direction) {
+            self.finish_resize_transactions();
+            return self.deliver_keyboard_focus();
         }
+        self.stage_resize_transaction();
         self.deliver_keyboard_focus()
     }
 
     pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
         let geometry = self.committed_tiled_geometry();
+        self.capture_resize_presentation();
         if !self.desktop.move_focused(direction, &geometry) {
+            self.finish_resize_transactions();
             return false;
         }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+        self.capture_resize_presentation();
         if !self.desktop.resize_master(direction) {
+            self.finish_resize_transactions();
             return false;
         }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 
@@ -320,11 +348,12 @@ impl ShellState {
             preferred_size.0.saturating_add(border),
             preferred_size.1.saturating_add(border),
         );
+        self.capture_resize_presentation();
         if !self.desktop.toggle_focused_floating(preferred_size) {
+            self.finish_resize_transactions();
             return false;
         }
-        self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.stage_resize_transaction();
         true
     }
 
@@ -344,14 +373,16 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
     ) -> Option<KeyboardFocusChange> {
-        if self.desktop.move_focused_to_workspace(workspace) {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-            info!(
-                workspace = workspace.number(),
-                "moved focused XDG toplevel to workspace"
-            );
+        self.capture_resize_presentation();
+        if !self.desktop.move_focused_to_workspace(workspace) {
+            self.finish_resize_transactions();
+            return self.deliver_keyboard_focus();
         }
+        self.stage_resize_transaction();
+        info!(
+            workspace = workspace.number(),
+            "moved focused XDG toplevel to workspace"
+        );
         self.deliver_keyboard_focus()
     }
 

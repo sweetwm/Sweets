@@ -57,11 +57,18 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let maximized = !self.desktop.is_maximized(focused);
-        let changed = self.desktop.set_maximized(focused, maximized);
-        if changed {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-        }
+        // Entry needs a covering buffer; exit only joins when reversing an
+        // in-flight entry whose held presentation must not be bypassed.
+        let changed = if maximized || self.resize_transactions.is_active() {
+            self.set_maximized_transactional(focused, maximized)
+        } else {
+            let changed = self.desktop.set_maximized(focused, false);
+            if changed {
+                self.sync_toplevel_configures();
+                self.reconfigure_popups_for_output();
+            }
+            changed
+        };
         (changed, self.deliver_keyboard_focus())
     }
 
@@ -79,6 +86,11 @@ impl ShellState {
         else {
             return (false, self.deliver_keyboard_focus());
         };
+        let state_changed = maximized != self.desktop.is_maximized(id);
+        if state_changed && (maximized || self.resize_transactions.is_active()) {
+            let changed = self.set_maximized_transactional(id, maximized);
+            return (changed, self.deliver_keyboard_focus());
+        }
         let changed = self.desktop.set_maximized(id, maximized);
         let configured = self.sync_toplevel_configure(id);
         if force_configure && !configured {
@@ -95,29 +107,40 @@ impl ShellState {
         (changed, self.deliver_keyboard_focus())
     }
 
+    fn set_maximized_transactional(&mut self, id: crate::desktop::ViewId, maximized: bool) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.set_maximized(id, maximized) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        if !self.resize_transactions.is_active() {
+            self.reconfigure_popups_for_output();
+        }
+        true
+    }
+
     pub(crate) fn minimize_focused(&mut self) -> (bool, Option<KeyboardFocusChange>) {
         let Some(focused) = self.desktop.focused() else {
             return (false, self.deliver_keyboard_focus());
         };
-        let changed = self.desktop.set_minimized(focused, true);
-        if changed {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-        }
+        let changed = self.set_minimized_transactional(focused, true);
         (changed, self.deliver_keyboard_focus())
     }
 
     pub(crate) fn restore_last_minimized(&mut self) -> (bool, Option<KeyboardFocusChange>) {
+        self.capture_resize_presentation();
         let Some(id) = self.desktop.restore_last_minimized() else {
+            self.finish_resize_transactions();
             return (false, self.deliver_keyboard_focus());
         };
-        let Some(workspace) = self.desktop.workspace_for_view(id) else {
-            return (false, self.deliver_keyboard_focus());
-        };
-        self.desktop.switch_workspace(workspace);
+        if let Some(workspace) = self.desktop.workspace_for_view(id) {
+            self.desktop.switch_workspace(workspace);
+        }
         self.desktop.focus(id);
+        self.stage_resize_transaction();
         self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
         (true, self.deliver_keyboard_focus())
     }
 
@@ -134,12 +157,23 @@ impl ShellState {
         else {
             return (false, self.deliver_keyboard_focus());
         };
-        let changed = self.desktop.set_minimized(id, minimized);
-        if changed {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-        }
+        let changed = self.set_minimized_transactional(id, minimized);
         (changed, self.deliver_keyboard_focus())
+    }
+
+    pub(super) fn set_minimized_transactional(
+        &mut self,
+        id: crate::desktop::ViewId,
+        minimized: bool,
+    ) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.set_minimized(id, minimized) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        true
     }
 
     pub(crate) fn fullscreen_output_names(&self) -> Vec<&str> {
