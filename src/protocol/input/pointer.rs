@@ -13,11 +13,17 @@ use tracing::trace;
 use crate::{
     cursor::{CursorLoadResult, CursorTimerUpdate},
     rendering::CursorSnapshot,
+    shell::PointerTarget,
 };
 
 use super::State;
 
 use super::geometry::{bounding_geometry, clamp_to_outputs};
+
+struct PointerFocusUpdate {
+    target: Option<PointerTarget>,
+    target_root_changed: bool,
+}
 
 impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
@@ -248,7 +254,10 @@ impl State {
                 self.sync_workspace_protocol();
             }
         }
-        self.update_pointer_focus(time);
+        let focus = self.update_pointer_focus_inner(time, true);
+        if focus.target_root_changed {
+            self.focus_toplevel_on_pointer_entry(focus.target.as_ref());
+        }
         self.finish_window_grab_pointer_repair(time);
         self.sync_cursor_surface_state();
         self.sync_dnd_icon_state();
@@ -263,11 +272,8 @@ impl State {
         true
     }
 
-    pub(in crate::protocol) fn update_pointer_focus(
-        &mut self,
-        time: u32,
-    ) -> Option<crate::shell::PointerTarget> {
-        self.update_pointer_focus_inner(time, true)
+    pub(in crate::protocol) fn update_pointer_focus(&mut self, time: u32) -> Option<PointerTarget> {
+        self.update_pointer_focus_inner(time, true).target
     }
 
     fn repair_pointer_focus(&mut self) {
@@ -278,13 +284,16 @@ impl State {
         &mut self,
         time: u32,
         always_send_motion: bool,
-    ) -> Option<crate::shell::PointerTarget> {
+    ) -> PointerFocusUpdate {
         let location = self.input.pointer_location;
         let on_output = self
             .output_geometries()
             .iter()
             .any(|geometry| geometry.to_f64().contains(location));
         let target = on_output.then(|| self.surface_under(location)).flatten();
+        let target_root = target.as_ref().map(|target| target.focus_surface.id());
+        let target_root_changed = self.input.pointer_target_root != target_root;
+        self.input.pointer_target_root = target_root;
         let focus = target.as_ref().and_then(|target| {
             target
                 .surface
@@ -298,7 +307,10 @@ impl State {
         self.input.pointer_focus = focus_snapshot;
         if !always_send_motion && !focus_changed {
             self.refresh_pointer_constraint(time);
-            return target;
+            return PointerFocusUpdate {
+                target,
+                target_root_changed,
+            };
         }
         let pointer = self.pointer();
         let previous_protocol_focus = pointer.current_focus();
@@ -316,7 +328,31 @@ impl State {
             self.pointer_focus_will_change();
         }
         self.refresh_pointer_constraint(time);
-        target
+        PointerFocusUpdate {
+            target,
+            target_root_changed,
+        }
+    }
+
+    fn focus_toplevel_on_pointer_entry(&mut self, target: Option<&PointerTarget>) {
+        if self.is_session_locked() || self.pointer().is_grabbed() {
+            return;
+        }
+        if self
+            .keyboard
+            .current_focus()
+            .as_ref()
+            .is_some_and(|surface| self.layers.is_layer_root(surface))
+        {
+            return;
+        }
+        let Some(target) =
+            target.filter(|target| !self.layers.is_layer_root(&target.focus_surface))
+        else {
+            return;
+        };
+        let change = self.shell.focus_toplevel(&target.focus_surface);
+        self.apply_keyboard_focus(change);
     }
 
     fn repair_cursor_image(&mut self) {

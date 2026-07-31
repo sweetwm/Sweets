@@ -37,6 +37,7 @@ pub(crate) struct InputState {
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
+    pub(crate) pointer_target_root: Option<ObjectId>,
     pub(crate) cursor_image: CursorImageStatus,
 }
 
@@ -50,6 +51,7 @@ impl InputState {
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pointer_location: (0.0, 0.0).into(),
             pointer_focus: None,
+            pointer_target_root: None,
             cursor_image: CursorImageStatus::default_named(),
         }
     }
