@@ -29,8 +29,28 @@ impl TiledMove {
 }
 
 impl DesktopState {
+    pub(crate) fn move_overlay(&self) -> Option<ViewId> {
+        self.move_overlay
+    }
+
+    pub(crate) fn begin_move_overlay(&mut self, id: ViewId) -> bool {
+        if !self.is_focusable(id) || self.move_overlay.is_some() {
+            return false;
+        }
+        self.move_overlay = Some(id);
+        true
+    }
+
+    pub(crate) fn clear_move_overlay(&mut self, id: ViewId) -> bool {
+        if self.move_overlay != Some(id) {
+            return false;
+        }
+        self.move_overlay = None;
+        true
+    }
+
     pub(crate) fn begin_tiled_move(&mut self, id: ViewId) -> Option<TiledMove> {
-        if self.tiled_move_visual.is_some() {
+        if self.tiled_move_visual.is_some() || self.move_overlay().is_some() {
             return None;
         }
         let view = self.view(id)?;
@@ -65,6 +85,10 @@ impl DesktopState {
             view_id: id,
             target: origin,
         });
+        if !self.begin_move_overlay(id) {
+            self.tiled_move_visual = None;
+            return None;
+        }
         self.retile_workspace(workspace);
         Some(grab)
     }
@@ -106,6 +130,7 @@ impl DesktopState {
 
     pub(crate) fn cancel_tiled_move(&mut self, grab: &TiledMove) {
         if self.clear_tiled_move_visual(grab.view_id) {
+            self.clear_move_overlay(grab.view_id);
             self.retile_workspace(grab.workspace);
         }
     }

@@ -153,6 +153,7 @@ impl DesktopState {
     }
 
     pub(crate) fn finish_floating_move(&mut self, id: ViewId, point: (f64, f64)) -> bool {
+        self.clear_move_overlay(id);
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }
@@ -169,6 +170,7 @@ impl DesktopState {
     }
 
     pub(crate) fn cancel_floating_move(&mut self, id: ViewId, origin: LayoutRect) -> bool {
+        self.clear_move_overlay(id);
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }

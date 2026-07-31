@@ -82,6 +82,9 @@ impl ShellState {
         }
 
         let origin = self.desktop.begin_floating_grab(id)?;
+        if kind == GrabKind::Move && !self.desktop.begin_move_overlay(id) {
+            return None;
+        }
         if matches!(kind, GrabKind::Resize(_)) {
             self.floating_resize = Some(super::FloatingResize { view_id: id });
             self.capture_resize_presentation();

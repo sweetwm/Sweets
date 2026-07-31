@@ -13,6 +13,7 @@ impl DesktopState {
         if !self.clear_tiled_move_visual(grab.view_id) {
             return None;
         }
+        self.clear_move_overlay(grab.view_id);
         let destination = self.output_workspace_at(point);
         if let Some((output, workspace, _)) = destination
             && workspace != grab.workspace
