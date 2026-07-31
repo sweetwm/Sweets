@@ -4,7 +4,10 @@ use std::sync::{
 };
 
 use smithay::{
-    reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason},
+    reexports::wayland_server::{
+        Client,
+        backend::{ClientData, ClientId, DisconnectReason},
+    },
     wayland::compositor::CompositorClientState,
 };
 use tracing::{debug, trace};
@@ -15,6 +18,13 @@ pub(crate) struct ConnectionData {
     pub(in crate::protocol) compositor: CompositorClientState,
     pub(in crate::protocol) disconnect_pending: Arc<AtomicBool>,
     pub(in crate::protocol) restricted: bool,
+}
+
+pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientState {
+    client
+        .get_data::<ConnectionData>()
+        .map(|data| &data.compositor)
+        .unwrap_or_else(|| unreachable!("Sweets registered a client without compositor state"))
 }
 
 impl State {

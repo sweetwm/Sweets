@@ -1,11 +1,11 @@
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Rectangle, Serial},
+    utils::{Logical, Rectangle},
 };
 
 use crate::layout::LayoutRect;
 
-use super::xdg::XdgView;
+use super::{CommitEvidence, ConfigureEmission, xdg::XdgView};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum ViewKind {
@@ -72,9 +72,14 @@ impl ViewBackend {
         }
     }
 
-    pub(super) fn sync_configure(&mut self, configuration: ViewConfiguration) -> Option<Serial> {
+    pub(super) fn sync_configure(
+        &mut self,
+        configuration: ViewConfiguration,
+    ) -> Option<ConfigureEmission> {
         match self {
-            Self::Xdg(view) => view.sync_configure(configuration),
+            Self::Xdg(view) => view
+                .sync_configure(configuration)
+                .map(|serial| ConfigureEmission::Xdg { serial }),
         }
     }
 
@@ -84,9 +89,11 @@ impl ViewBackend {
         }
     }
 
-    pub(super) fn resend_configure(&self) -> Option<Serial> {
+    pub(super) fn resend_configure(&self) -> Option<ConfigureEmission> {
         match self {
-            Self::Xdg(view) => view.resend_configure(),
+            Self::Xdg(view) => view
+                .resend_configure()
+                .map(|serial| ConfigureEmission::Xdg { serial }),
         }
     }
 
@@ -126,9 +133,17 @@ impl ViewBackend {
         }
     }
 
-    pub(super) fn last_acked_serial(&self) -> Option<Serial> {
+    pub(super) fn pending_commit_evidence(
+        &self,
+        content_size: Option<(i32, i32)>,
+    ) -> Option<CommitEvidence> {
         match self {
-            Self::Xdg(view) => view.last_acked_serial(),
+            Self::Xdg(view) => view
+                .last_acked_serial()
+                .map(|acknowledged| CommitEvidence::Xdg {
+                    acknowledged,
+                    content_size,
+                }),
         }
     }
 }

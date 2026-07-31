@@ -62,7 +62,7 @@ impl ShellState {
         &mut self,
         id: crate::desktop::ViewId,
         target: Option<crate::layout::LayoutRect>,
-    ) -> Option<smithay::utils::Serial> {
+    ) -> Option<super::view::ConfigureEmission> {
         let mapped = self.desktop.is_mapped(id);
         let active = mapped && self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
@@ -73,12 +73,13 @@ impl ShellState {
             .as_ref()
             .is_some_and(|resize| resize.view_id == id);
         let view = self.views.iter_mut().find(|view| view.id() == id)?;
-        let serial = view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)?;
+        let emission =
+            view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)?;
         trace!(
             view = ?view.id(),
             kind = view.kind().label(),
             surface = ?view.root_surface().id(),
-            ?serial,
+            ?emission,
             ?target,
             active,
             tiled,
@@ -87,6 +88,6 @@ impl ShellState {
             resizing,
             "configured managed toplevel"
         );
-        Some(serial)
+        Some(emission)
     }
 }

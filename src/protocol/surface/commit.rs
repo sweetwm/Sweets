@@ -18,7 +18,7 @@ use smithay::{
 
 use crate::shell::SurfaceTransition;
 
-use super::super::{ConnectionData, State};
+use super::super::{State, client::compositor_state_for_client};
 
 impl BufferHandler for State {
     fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
@@ -30,12 +30,7 @@ impl CompositorHandler for State {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        // The listening socket is the only client insertion path until XWayland
-        // support, and it always attaches ConnectionData.
-        client
-            .get_data::<ConnectionData>()
-            .map(|data| &data.compositor)
-            .unwrap_or_else(|| unreachable!("Sweets registers every client with ConnectionData"))
+        compositor_state_for_client(client)
     }
 
     fn new_surface(&mut self, surface: &WlSurface) {

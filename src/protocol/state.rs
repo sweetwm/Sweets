@@ -294,9 +294,7 @@ impl State {
                 break;
             }
             for client in clients {
-                if let Some(data) = client.get_data::<super::ConnectionData>() {
-                    data.compositor.blocker_cleared(self, &display);
-                }
+                super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
             }
         }
     }

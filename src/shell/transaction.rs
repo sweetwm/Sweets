@@ -13,7 +13,7 @@ use super::ShellState;
 mod readiness;
 mod state;
 
-use readiness::{ResizeParticipant, content_requires_commit};
+use readiness::{ConfigureParticipant, entering_requires_resend};
 pub(super) use state::ResizeTransactions;
 use state::{ActiveResizeTransaction, PresentedTarget};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -102,7 +102,7 @@ impl ShellState {
             self.begin_resize_transaction();
             let active = self.resize_transactions.active.as_mut()?;
             if let Some(client) = client {
-                active.blocked_clients.push(client);
+                active.blocked_clients.record(client);
             }
             active.barrier.clone()
         };
@@ -142,24 +142,19 @@ impl ShellState {
             return ResizeCommitAction::None;
         };
         let view_id = self.views[view_index].id();
-        let Some(commit_serial) = self.views[view_index].last_acked_serial() else {
+        let Some(evidence) = self.views[view_index].pending_commit_evidence() else {
             return ResizeCommitAction::None;
         };
-        let committed_size = self.views[view_index]
-            .pending_window_size()
-            .or_else(|| self.views[view_index].committed_size());
         let generation = {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return ResizeCommitAction::None;
             };
             let Some(index) = active.waiting.iter().position(|participant| {
-                participant.view_id == view_id
-                    && participant.is_ready(commit_serial, committed_size)
+                participant.view_id == view_id && participant.is_ready(evidence)
             }) else {
                 trace!(
                     ?view_id,
-                    ?commit_serial,
-                    ?committed_size,
+                    ?evidence,
                     "resize transaction commit does not cover its target yet"
                 );
                 return ResizeCommitAction::None;
@@ -168,15 +163,15 @@ impl ShellState {
             let participant = active.waiting.remove(index);
             trace!(
                 ?view_id,
-                required = ?participant.serial,
-                committed = ?commit_serial,
+                required = ?participant.fence,
+                committed = ?evidence,
                 remaining = active.waiting.len(),
                 generation = active.generation,
                 "resize transaction participant is ready"
             );
             if !active.waiting.is_empty() {
                 if let Some(client) = surface.client() {
-                    active.blocked_clients.push(client);
+                    active.blocked_clients.record(client);
                 }
                 return ResizeCommitAction::Block(active.barrier.clone());
             }
@@ -312,35 +307,27 @@ impl ShellState {
                 .iter()
                 .find(|view| view.id() == *view_id)
                 .and_then(|view| view.committed_size());
-            let mut serial = self.sync_toplevel_configure_to(*view_id, Some(target.content));
-            if *entering_presentation
-                && content_requires_commit(
-                    size_changed,
-                    true,
-                    serial.is_some(),
-                    target.content.size,
-                    committed_size,
-                )
-                && serial.is_none()
+            let mut emission = self.sync_toplevel_configure_to(*view_id, Some(target.content));
+            if entering_requires_resend(*entering_presentation, target.content.size, committed_size)
+                && emission.is_none()
             {
-                serial = self
+                emission = self
                     .views
                     .iter()
                     .find(|view| view.id() == *view_id)
                     .and_then(|view| view.resend_configure());
             }
-            if content_requires_commit(
-                size_changed,
-                *entering_presentation,
-                serial.is_some(),
-                target.content.size,
-                committed_size,
-            ) && let Some(serial) = serial
+            if let Some(emission) = emission
+                && emission.requires_fence(
+                    size_changed,
+                    *entering_presentation,
+                    target.content.size,
+                    committed_size,
+                )
             {
-                waiting.push(ResizeParticipant {
+                waiting.push(ConfigureParticipant {
                     view_id: *view_id,
-                    serial,
-                    target_size: target.content.size,
+                    fence: emission.fence(target.content.size),
                 });
             }
         }

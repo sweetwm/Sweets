@@ -2,7 +2,7 @@ use smithay::{
     backend::renderer::Color32F,
     backend::renderer::utils::with_renderer_surface_state,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle, Serial},
+    utils::{Logical, Point, Rectangle},
     wayland::shell::xdg::ToplevelSurface,
 };
 
@@ -11,9 +11,13 @@ use crate::{desktop::ViewId, layout::LayoutRect, shell::hit_test::SceneBorder};
 use super::visual::ViewVisual;
 
 mod backend;
+mod fence;
 mod xdg;
 
 use backend::{ViewBackend, ViewConfiguration, ViewKind};
+pub(in crate::shell) use fence::{
+    CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
+};
 use xdg::XdgView;
 
 pub(super) struct View {
@@ -97,7 +101,7 @@ impl View {
         maximized: bool,
         fullscreen: bool,
         resizing: bool,
-    ) -> Option<Serial> {
+    ) -> Option<ConfigureEmission> {
         self.backend.sync_configure(ViewConfiguration::new(
             target, active, tiled, maximized, fullscreen, resizing,
         ))
@@ -152,12 +156,12 @@ impl View {
             .map(|geometry| (geometry.size.w, geometry.size.h))
     }
 
-    pub(super) fn pending_window_size(&self) -> Option<(i32, i32)> {
-        self.backend.pending_window_size()
-    }
-
-    pub(super) fn last_acked_serial(&self) -> Option<Serial> {
-        self.backend.last_acked_serial()
+    pub(super) fn pending_commit_evidence(&self) -> Option<CommitEvidence> {
+        self.backend.pending_commit_evidence(
+            self.backend
+                .pending_window_size()
+                .or_else(|| self.committed_size()),
+        )
     }
 
     pub(super) fn presented_target(&self) -> Option<(LayoutRect, LayoutRect)> {
@@ -191,7 +195,7 @@ impl View {
         self.backend.send_configure();
     }
 
-    pub(super) fn resend_configure(&self) -> Option<Serial> {
+    pub(super) fn resend_configure(&self) -> Option<ConfigureEmission> {
         self.backend.resend_configure()
     }
 
