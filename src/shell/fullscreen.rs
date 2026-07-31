@@ -29,7 +29,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, self.deliver_keyboard_focus());
@@ -81,7 +81,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, self.deliver_keyboard_focus());
@@ -152,7 +152,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, self.deliver_keyboard_focus());

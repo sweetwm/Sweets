@@ -59,10 +59,7 @@ impl XdgShellHandler for State {
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
-        let changed = match surface.parent() {
-            Some(parent) => self.shell.set_dialog_parent(surface.wl_surface(), &parent),
-            None => false,
-        };
+        let changed = self.shell.sync_toplevel_parent(surface.wl_surface());
         if changed {
             self.sync_surface_output_membership();
             self.sync_foreign_toplevel_protocol();
@@ -250,7 +247,7 @@ impl XdgShellHandler for State {
 impl XdgDialogHandler for State {
     fn dialog_hint_changed(&mut self, surface: ToplevelSurface, hint: ToplevelDialogHint) {
         if hint == ToplevelDialogHint::Modal
-            && surface.parent().is_some()
+            && self.shell.toplevel_has_parent(surface.wl_surface())
             && self.shell.set_dialog_floating(surface.wl_surface())
         {
             self.repair_pointer();

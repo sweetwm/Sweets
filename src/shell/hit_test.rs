@@ -104,7 +104,7 @@ impl ShellState {
                 let view = self.views.iter().find(|view| view.id() == id)?;
                 let (_, content) = self.presented_target(id)?;
                 let output_name = self.presented_output_name(id)?.to_owned();
-                let root = view.surface().clone();
+                let root = view.root_surface().clone();
                 let mut surfaces = PopupManager::popups_for_surface(&root)
                     .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
                     .map(|(popup, offset)| SceneSurface {
@@ -178,7 +178,7 @@ impl ShellState {
                 && !self.desktop.is_fullscreen(id)
                 && self.desktop.output_contains(&output_name, outer))
             .then_some(id);
-            let root = self.views[index].surface().clone();
+            let root = self.views[index].root_surface().clone();
             elements.extend(
                 PopupManager::popups_for_surface(&root)
                     .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
@@ -227,7 +227,7 @@ impl ShellState {
             let Some((outer, content)) = self.presented_target(id) else {
                 continue;
             };
-            let root = view.surface().clone();
+            let root = view.root_surface().clone();
             let content_location = Point::from(content.location);
             let content_rect = Rectangle::new(content_location, content.size.into());
             let mut surfaces = PopupManager::popups_for_surface(&root)
@@ -278,7 +278,7 @@ impl ShellState {
             .filter(|view| self.desktop.is_mapped(view.id()))
             .map(|view| {
                 (
-                    view.surface().clone(),
+                    view.root_surface().clone(),
                     (!self.desktop.is_minimized(view.id()))
                         .then(|| {
                             self.desktop

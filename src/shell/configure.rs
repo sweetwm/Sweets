@@ -4,6 +4,22 @@ use tracing::trace;
 use super::ShellState;
 
 impl ShellState {
+    pub(crate) fn set_toplevel_server_side_decoration(
+        &mut self,
+        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        configure: bool,
+    ) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+        else {
+            return false;
+        };
+        view.set_server_side_decoration(configure);
+        true
+    }
+
     pub(super) fn sync_toplevel_configures(&mut self) -> bool {
         if self.resize_transactions.is_active() {
             self.resize_transactions.defer_configure();
@@ -60,7 +76,8 @@ impl ShellState {
         let serial = view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)?;
         trace!(
             view = ?view.id(),
-            surface = ?view.surface().id(),
+            kind = view.kind().label(),
+            surface = ?view.root_surface().id(),
             ?serial,
             ?target,
             active,
@@ -68,7 +85,7 @@ impl ShellState {
             maximized,
             fullscreen,
             resizing,
-            "configured XDG toplevel"
+            "configured managed toplevel"
         );
         Some(serial)
     }

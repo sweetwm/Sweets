@@ -8,12 +8,12 @@ use super::{ShellState, SurfaceTransition, View};
 
 impl ShellState {
     pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
-        let parent = surface.parent();
+        let parent = View::xdg_parent_surface(&surface);
         let floating = parent.is_some();
         let parent_workspace = parent.as_ref().and_then(|parent| {
             self.views
                 .iter()
-                .find(|view| view.surface() == parent)
+                .find(|view| view.root_surface() == parent)
                 .and_then(|view| self.desktop.workspace_for_view(view.id()))
         });
         let id = match parent_workspace {
@@ -28,12 +28,22 @@ impl ShellState {
             return;
         };
 
-        info!(?id, surface = ?surface.wl_surface().id(), "created XDG toplevel");
-        self.views.push(View::new(id, surface));
+        let view = View::new_xdg(id, surface);
+        info!(
+            ?id,
+            kind = view.kind().label(),
+            surface = ?view.root_surface().id(),
+            "created XDG toplevel"
+        );
+        self.views.push(view);
     }
 
     pub(crate) fn handle_commit(&mut self, surface: &WlSurface) -> SurfaceTransition {
-        let Some(index) = self.views.iter().position(|view| view.surface() == surface) else {
+        let Some(index) = self
+            .views
+            .iter()
+            .position(|view| view.root_surface() == surface)
+        else {
             return self
                 .handle_popup_commit(surface)
                 .map(|mapped| {
@@ -88,7 +98,7 @@ impl ShellState {
         let index = self
             .views
             .iter()
-            .position(|view| view.surface() == surface.wl_surface())?;
+            .position(|view| view.root_surface() == surface.wl_surface())?;
         let view = self.views.remove(index);
         let mapped = self.desktop.is_mapped(view.id());
         self.cancel_floating_resize(view.id());
@@ -99,9 +109,10 @@ impl ShellState {
             self.reconfigure_popups_for_output();
         }
 
-        let wl_surface = view.surface().clone();
+        let wl_surface = view.root_surface().clone();
         info!(
             view = ?view.id(),
+            kind = view.kind().label(),
             surface = ?wl_surface.id(),
             state = view.state_label(mapped),
             "destroyed XDG toplevel"
@@ -126,7 +137,11 @@ impl ShellState {
 
     pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
         let mut removed = false;
-        if let Some(index) = self.views.iter().position(|view| view.surface() == surface) {
+        if let Some(index) = self
+            .views
+            .iter()
+            .position(|view| view.root_surface() == surface)
+        {
             self.handle_close_destroy(surface);
             let id = self.views[index].id();
             let view = self.views.remove(index);
@@ -137,6 +152,7 @@ impl ShellState {
             removed = true;
             debug!(
                 view = ?view.id(),
+                kind = view.kind().label(),
                 surface = ?surface.id(),
                 state = view.state_label(mapped),
                 "removed XDG toplevel after wl_surface destruction"
@@ -169,12 +185,12 @@ impl ShellState {
         let mut removed_view = false;
         let mut index = 0;
         while index < self.views.len() {
-            if self.views[index].surface().is_alive() {
+            if self.views[index].root_surface().is_alive() {
                 index += 1;
                 continue;
             }
 
-            let surface = self.views[index].surface().clone();
+            let surface = self.views[index].root_surface().clone();
             self.handle_close_destroy(&surface);
             let id = self.views[index].id();
             let view = self.views.remove(index);
@@ -184,7 +200,8 @@ impl ShellState {
             removed_view = true;
             debug!(
                 view = ?view.id(),
-                surface = ?view.surface().id(),
+                kind = view.kind().label(),
+                surface = ?view.root_surface().id(),
                 "pruned disconnected XDG toplevel"
             );
         }

@@ -2,11 +2,7 @@ use std::time::Duration;
 
 use smithay::{
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
-    utils::Serial,
-    wayland::{
-        compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
-        shell::xdg::XdgToplevelSurfaceData,
-    },
+    wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
 use tracing::{debug, trace};
 
@@ -17,7 +13,7 @@ use super::ShellState;
 mod readiness;
 mod state;
 
-use readiness::{ResizeParticipant, content_requires_commit, pending_window_size};
+use readiness::{ResizeParticipant, content_requires_commit};
 pub(super) use state::ResizeTransactions;
 use state::{ActiveResizeTransaction, PresentedTarget};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -80,7 +76,7 @@ impl ShellState {
         let view_id = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         if !self.desktop.is_visible(view_id)
             || !self
@@ -138,23 +134,20 @@ impl ShellState {
     }
 
     pub(crate) fn handle_resize_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
-        let Some(view_id) = self
+        let Some(view_index) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
-            .map(|view| view.id())
+            .position(|view| view.root_surface() == surface)
         else {
             return ResizeCommitAction::None;
         };
-        let Some(commit_serial) = last_acked_serial(surface) else {
+        let view_id = self.views[view_index].id();
+        let Some(commit_serial) = self.views[view_index].last_acked_serial() else {
             return ResizeCommitAction::None;
         };
-        let committed_size = pending_window_size(surface).or_else(|| {
-            self.views
-                .iter()
-                .find(|view| view.id() == view_id)
-                .and_then(|view| view.committed_size())
-        });
+        let committed_size = self.views[view_index]
+            .pending_window_size()
+            .or_else(|| self.views[view_index].committed_size());
         let generation = {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return ResizeCommitAction::None;
@@ -440,19 +433,6 @@ fn move_overlay_order(
     overlay
         .into_iter()
         .chain(order.filter(move |id| Some(*id) != overlay))
-}
-
-fn last_acked_serial(surface: &WlSurface) -> Option<Serial> {
-    with_states(surface, |states| {
-        states
-            .data_map
-            .get::<XdgToplevelSurfaceData>()?
-            .lock()
-            .ok()?
-            .last_acked
-            .as_ref()
-            .map(|configure| configure.serial)
-    })
 }
 
 fn has_pending_buffer_removal(surface: &WlSurface) -> bool {

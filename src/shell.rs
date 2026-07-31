@@ -156,7 +156,7 @@ impl ShellState {
         let id = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)?;
         if !self.desktop.focus(id) {
             return self.deliver_keyboard_focus();
@@ -173,7 +173,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, None);
@@ -207,7 +207,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, false);
@@ -230,7 +230,7 @@ impl ShellState {
         let Some(view) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface && self.desktop.is_mapped(view.id()))
+            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))
         else {
             return false;
         };
@@ -251,7 +251,7 @@ impl ShellState {
                 let workspace = self.desktop.workspace_for_view(view.id())?;
                 Some(ToplevelSnapshot {
                     id: view.id(),
-                    surface: view.surface().clone(),
+                    surface: view.root_surface().clone(),
                     title,
                     app_id,
                     active: self.desktop.focused() == Some(view.id())
@@ -394,7 +394,7 @@ impl ShellState {
     pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
         self.views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .is_some_and(|view| {
                 self.desktop.is_visible(view.id()) && self.desktop.focused() == Some(view.id())
             })
@@ -403,7 +403,7 @@ impl ShellState {
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
         self.views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .is_some_and(|view| self.desktop.is_visible(view.id()))
             || self.popup_root_view(surface).is_some_and(|view_id| {
                 self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
@@ -415,7 +415,7 @@ impl ShellState {
         surface: &WlSurface,
     ) -> Option<(Rectangle<i32, Logical>, String)> {
         let view = self.views.iter().find(|view| {
-            view.surface() == surface
+            view.root_surface() == surface
                 && self.desktop.is_mapped(view.id())
                 && self.desktop.is_visible(view.id())
         })?;
@@ -436,7 +436,7 @@ impl ShellState {
             self.views
                 .iter()
                 .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
-                .map(|view| view.surface().clone())
+                .map(|view| view.root_surface().clone())
         })
     }
 
