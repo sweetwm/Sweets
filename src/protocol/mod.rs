@@ -11,7 +11,7 @@ use smithay::{
         pointer::PointerHandle,
     },
     reexports::wayland_server::{
-        DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
+        Client, DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
     },
     wayland::{
         compositor::CompositorState as SmithayCompositorState,
@@ -145,6 +145,8 @@ pub(crate) struct State {
     xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
     _xwayland_keyboard_grab:
         Option<smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState>,
+    xwayland_client: Option<Client>,
+    xwm: Option<smithay::xwayland::X11Wm>,
 }
 
 struct ActivePopupGrab {

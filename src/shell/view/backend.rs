@@ -5,17 +5,19 @@ use smithay::{
 
 use crate::layout::LayoutRect;
 
-use super::{CommitEvidence, ConfigureEmission, xdg::XdgView};
+use super::{CommitEvidence, ConfigureEmission, x11::X11View, xdg::XdgView};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) enum ViewKind {
     Xdg,
+    X11,
 }
 
 impl ViewKind {
     pub(in crate::shell) fn label(self) -> &'static str {
         match self {
             Self::Xdg => "xdg",
+            Self::X11 => "x11",
         }
     }
 }
@@ -57,18 +59,28 @@ pub(super) struct ViewMetadata {
 
 pub(super) enum ViewBackend {
     Xdg(XdgView),
+    X11(Box<X11View>),
 }
 
 impl ViewBackend {
     pub(super) fn kind(&self) -> ViewKind {
         match self {
             Self::Xdg(_) => ViewKind::Xdg,
+            Self::X11(_) => ViewKind::X11,
+        }
+    }
+
+    pub(super) fn x11_window_id(&self) -> Option<u32> {
+        match self {
+            Self::Xdg(_) => None,
+            Self::X11(view) => Some(view.window_id()),
         }
     }
 
     pub(super) fn ensure_initial_configure(&mut self, configuration: ViewConfiguration) {
         match self {
             Self::Xdg(view) => view.ensure_initial_configure(configuration),
+            Self::X11(view) => view.ensure_initial_configure(configuration),
         }
     }
 
@@ -80,12 +92,14 @@ impl ViewBackend {
             Self::Xdg(view) => view
                 .sync_configure(configuration)
                 .map(|serial| ConfigureEmission::Xdg { serial }),
+            Self::X11(view) => view.sync_configure(configuration),
         }
     }
 
     pub(super) fn send_configure(&self) {
         match self {
             Self::Xdg(view) => view.send_configure(),
+            Self::X11(view) => view.send_configure(),
         }
     }
 
@@ -94,42 +108,49 @@ impl ViewBackend {
             Self::Xdg(view) => view
                 .resend_configure()
                 .map(|serial| ConfigureEmission::Xdg { serial }),
+            Self::X11(view) => view.resend_configure(),
         }
     }
 
     pub(super) fn send_close(&self) {
         match self {
             Self::Xdg(view) => view.send_close(),
+            Self::X11(view) => view.send_close(),
         }
     }
 
     pub(super) fn metadata(&self) -> ViewMetadata {
         match self {
             Self::Xdg(view) => view.metadata(),
+            Self::X11(view) => view.metadata(),
         }
     }
 
     pub(super) fn parent_surface(&self) -> Option<WlSurface> {
         match self {
             Self::Xdg(view) => view.parent_surface(),
+            Self::X11(_) => None,
         }
     }
 
     pub(super) fn set_server_side_decoration(&self, configure: bool) {
         match self {
             Self::Xdg(view) => view.set_server_side_decoration(configure),
+            Self::X11(_) => {}
         }
     }
 
     pub(super) fn committed_window_geometry(&self) -> Rectangle<i32, Logical> {
         match self {
             Self::Xdg(view) => view.committed_window_geometry(),
+            Self::X11(view) => view.committed_window_geometry(),
         }
     }
 
     pub(super) fn pending_window_size(&self) -> Option<(i32, i32)> {
         match self {
             Self::Xdg(view) => view.pending_window_size(),
+            Self::X11(view) => view.pending_window_size(),
         }
     }
 
@@ -144,6 +165,16 @@ impl ViewBackend {
                     acknowledged,
                     content_size,
                 }),
+            Self::X11(view) => Some(CommitEvidence::X11 {
+                commit_epoch: view.next_commit_epoch(),
+                content_size,
+            }),
+        }
+    }
+
+    pub(super) fn committed(&mut self) {
+        if let Self::X11(view) = self {
+            view.committed();
         }
     }
 }

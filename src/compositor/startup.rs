@@ -45,7 +45,7 @@ impl Runtime {
             &display.handle(),
             config,
             cursor_theme,
-            xwayland.has_spawned_client(),
+            xwayland.wayland_client(),
         )
         .context("creating compositor protocol state")?;
         let display_fd = display
@@ -225,6 +225,7 @@ impl Runtime {
                 _cursor_worker: cursor_worker,
                 session,
                 xwayland,
+                xwm_seat_state: smithay::input::SeatState::new(),
                 active_config: ActiveConfig::from_startup(startup),
                 config_reloader,
                 pending_config_result: None,

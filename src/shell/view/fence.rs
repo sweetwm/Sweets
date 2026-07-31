@@ -5,13 +5,6 @@ pub(in crate::shell) enum ConfigureEmission {
     Xdg {
         serial: Serial,
     },
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "Slice 2 defines the X11 fence contract before Slice 4 instantiates it"
-        )
-    )]
     X11 {
         configure_generation: u64,
         required_commit_epoch: u64,
@@ -83,13 +76,6 @@ pub(in crate::shell) enum CommitEvidence {
         acknowledged: Serial,
         content_size: Option<(i32, i32)>,
     },
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "defines X11 commit evidence before instantiates it"
-        )
-    )]
     X11 {
         commit_epoch: u64,
         content_size: Option<(i32, i32)>,

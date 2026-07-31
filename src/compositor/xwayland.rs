@@ -1,13 +1,18 @@
 use std::{ffi::OsString, os::unix::net::UnixStream, process::Stdio};
 
-use calloop::{LoopHandle, RegistrationToken};
+use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic};
 use smithay::{
     reexports::wayland_server::{Client, DisplayHandle},
-    xwayland::{XWayland, XWaylandEvent},
+    xwayland::XWayland,
 };
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::RuntimeState;
+
+mod handlers;
+mod lifecycle;
+
+use lifecycle::direct_child_pids;
 
 /// Marks the one Wayland client created for Sweets' current XWayland process.
 #[derive(Debug)]
@@ -27,8 +32,10 @@ pub(super) struct XWaylandRuntime {
     display_number: Option<u32>,
     generation: u64,
     source_token: Option<RegistrationToken>,
+    process_token: Option<RegistrationToken>,
     client: Option<Client>,
     xwm_socket: Option<UnixStream>,
+    cleanup_pending: bool,
 }
 
 impl XWaylandRuntime {
@@ -46,6 +53,7 @@ impl XWaylandRuntime {
         }
 
         let generation = 1;
+        let children_before = direct_child_pids();
         let spawn = XWayland::spawn(
             display,
             None,
@@ -64,6 +72,14 @@ impl XWaylandRuntime {
                 return Self::unavailable(true, generation);
             }
         };
+        let process_pid = direct_child_pids()
+            .difference(&children_before)
+            .next()
+            .copied();
+        debug!(
+            ?process_pid,
+            "resolved direct XWayland child for lifecycle monitoring"
+        );
         let display_number = source.display_number();
         let handle = event_loop.handle();
         let callback_handle = handle.clone();
@@ -76,6 +92,31 @@ impl XWaylandRuntime {
                 return Self::unavailable(true, generation);
             }
         };
+        let process_token = process_pid.and_then(|pid| {
+            let pid = rustix::process::Pid::from_raw(pid)?;
+            let pidfd = match rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::NONBLOCK)
+            {
+                Ok(pidfd) => pidfd,
+                Err(error) => {
+                    warn!(%error, pid = pid.as_raw_nonzero().get(), "could not monitor XWayland with pidfd");
+                    return None;
+                }
+            };
+            let process_handle = handle.clone();
+            match handle.insert_source(
+                Generic::new(pidfd, Interest::READ, Mode::Level),
+                move |_, _, state| {
+                    state.handle_xwayland_process_exit(&process_handle);
+                    Ok(PostAction::Remove)
+                },
+            ) {
+                Ok(token) => Some(token),
+                Err(error) => {
+                    warn!(%error, pid = pid.as_raw_nonzero().get(), "could not register XWayland pidfd");
+                    None
+                }
+            }
+        });
         info!(
             display = %format_args!(":{display_number}"),
             generation,
@@ -88,13 +129,15 @@ impl XWaylandRuntime {
             display_number: Some(display_number),
             generation,
             source_token: Some(token),
+            process_token,
             client: Some(client),
             xwm_socket: None,
+            cleanup_pending: false,
         }
     }
 
-    pub(super) fn has_spawned_client(&self) -> bool {
-        self.client.is_some()
+    pub(super) fn wayland_client(&self) -> Option<Client> {
+        self.client.clone()
     }
 
     pub(super) fn display_environment(&self) -> Option<OsString> {
@@ -102,13 +145,17 @@ impl XWaylandRuntime {
             .map(|number| OsString::from(format!(":{number}")))
     }
 
-    pub(super) fn snapshot(&self, configured_enabled: bool) -> sweets_ipc::XWaylandSnapshot {
+    pub(super) fn snapshot(
+        &self,
+        configured_enabled: bool,
+        windows: usize,
+    ) -> sweets_ipc::XWaylandSnapshot {
         sweets_ipc::XWaylandSnapshot {
             lifecycle: self.lifecycle,
             display: self.display_number.map(|number| format!(":{number}")),
             generation: self.generation,
             restart_required: configured_enabled != self.enabled_at_start,
-            windows: 0,
+            windows: u16::try_from(windows).unwrap_or(u16::MAX),
         }
     }
 
@@ -131,6 +178,32 @@ impl XWaylandRuntime {
         );
     }
 
+    fn take_xwm_startup(&mut self) -> Option<(UnixStream, Client)> {
+        Some((self.xwm_socket.take()?, self.client.clone()?))
+    }
+
+    fn xwm_started(&mut self) {
+        self.lifecycle = sweets_ipc::XWaylandRuntimeState::Ready;
+    }
+
+    pub(super) fn xwm_disconnected(&mut self) {
+        self.lifecycle = sweets_ipc::XWaylandRuntimeState::Backoff;
+        self.cleanup_pending = true;
+    }
+
+    pub(super) fn take_cleanup_pending(&mut self) -> bool {
+        std::mem::take(&mut self.cleanup_pending)
+    }
+
+    pub(super) fn lost_wayland_client(&self, display: &DisplayHandle) -> bool {
+        if self.lifecycle != sweets_ipc::XWaylandRuntimeState::Ready {
+            return false;
+        }
+        self.client
+            .as_ref()
+            .is_some_and(|client| client.get_credentials(display).is_err())
+    }
+
     fn failed(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
         self.lifecycle = sweets_ipc::XWaylandRuntimeState::Backoff;
         warn!(
@@ -142,6 +215,16 @@ impl XWaylandRuntime {
         self.client = None;
         self.xwm_socket = None;
         self.display_number = None;
+        self.cleanup_pending = false;
+        self.lifecycle = sweets_ipc::XWaylandRuntimeState::Unavailable;
+    }
+
+    pub(super) fn crashed(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+        self.lifecycle = sweets_ipc::XWaylandRuntimeState::Backoff;
+        self.client = None;
+        self.xwm_socket = None;
+        self.display_number = None;
+        self.remove_source(handle);
         self.lifecycle = sweets_ipc::XWaylandRuntimeState::Unavailable;
     }
 
@@ -164,6 +247,9 @@ impl XWaylandRuntime {
         if let Some(token) = self.source_token.take() {
             handle.remove(token);
         }
+        if let Some(token) = self.process_token.take() {
+            handle.remove(token);
+        }
     }
 
     fn disabled() -> Self {
@@ -173,8 +259,10 @@ impl XWaylandRuntime {
             display_number: None,
             generation: 0,
             source_token: None,
+            process_token: None,
             client: None,
             xwm_socket: None,
+            cleanup_pending: false,
         }
     }
 
@@ -185,27 +273,10 @@ impl XWaylandRuntime {
             display_number: None,
             generation,
             source_token: None,
+            process_token: None,
             client: None,
             xwm_socket: None,
-        }
-    }
-}
-
-impl RuntimeState {
-    fn handle_xwayland_event(
-        &mut self,
-        event: XWaylandEvent,
-        handle: &LoopHandle<'static, RuntimeState>,
-    ) {
-        match event {
-            XWaylandEvent::Ready {
-                x11_socket,
-                display_number,
-            } => self.xwayland.ready(x11_socket, display_number),
-            XWaylandEvent::Error => {
-                self.processes.replace_x11_display(None);
-                self.xwayland.failed(handle);
-            }
+            cleanup_pending: false,
         }
     }
 }

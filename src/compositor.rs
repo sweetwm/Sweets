@@ -12,7 +12,7 @@ use calloop::{
     signals::Signal,
     timer::{TimeoutAction, Timer},
 };
-use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
+use smithay::{backend::winit::WinitEvent, input::SeatState, reexports::wayland_server::Display};
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
@@ -65,6 +65,7 @@ impl Runtime {
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
         self.state.session.stop(&mut self.state.processes);
+        self.state.compositor.stop_xwm();
         self.state.xwayland.stop(&self.event_loop.handle());
         let _ = self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
@@ -86,6 +87,7 @@ pub(crate) struct RuntimeState {
     processes: ProcessLauncher,
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
+    xwm_seat_state: SeatState<RuntimeState>,
     active_config: ActiveConfig,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
@@ -330,6 +332,14 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        let xwayland_cleanup = self.xwayland.take_cleanup_pending()
+            || self.xwayland.lost_wayland_client(&self.display.handle());
+        if xwayland_cleanup {
+            warn!("XWayland connection closed; removing X11 views and runtime sources");
+            self.compositor.x11_disconnected();
+            self.processes.replace_x11_display(None);
+            self.xwayland.crashed(loop_handle);
+        }
         self.compositor.release_resize_transaction_blockers();
         if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
             self.backend.update_keyboard_leds(leds);

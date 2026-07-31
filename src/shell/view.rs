@@ -4,6 +4,7 @@ use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
     wayland::shell::xdg::ToplevelSurface,
+    xwayland::X11Surface,
 };
 
 use crate::{desktop::ViewId, layout::LayoutRect, shell::hit_test::SceneBorder};
@@ -12,12 +13,14 @@ use super::visual::ViewVisual;
 
 mod backend;
 mod fence;
+mod x11;
 mod xdg;
 
 use backend::{ViewBackend, ViewConfiguration, ViewKind};
 pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
+use x11::X11View;
 use xdg::XdgView;
 
 pub(super) struct View {
@@ -44,6 +47,18 @@ impl View {
         }
     }
 
+    pub(super) fn new_x11(id: ViewId, surface: X11Surface, root_surface: WlSurface) -> Self {
+        Self {
+            id,
+            root_surface,
+            backend: ViewBackend::X11(Box::new(X11View::new(surface))),
+            committed_geometry: None,
+            presented_target: None,
+            presented_output_name: None,
+            visual: ViewVisual::new(),
+        }
+    }
+
     pub(super) fn xdg_parent_surface(surface: &ToplevelSurface) -> Option<WlSurface> {
         XdgView::parent_for_surface(surface)
     }
@@ -54,6 +69,10 @@ impl View {
 
     pub(super) fn kind(&self) -> ViewKind {
         self.backend.kind()
+    }
+
+    pub(super) fn x11_window_id(&self) -> Option<u32> {
+        self.backend.x11_window_id()
     }
 
     pub(super) fn root_surface(&self) -> &WlSurface {
@@ -89,6 +108,9 @@ impl View {
         let mapped =
             with_renderer_surface_state(self.root_surface(), |state| state.buffer().is_some())
                 .unwrap_or(false);
+        if mapped {
+            self.backend.committed();
+        }
         self.committed_geometry = mapped.then(|| self.backend.committed_window_geometry());
         mapped
     }

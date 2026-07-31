@@ -25,6 +25,7 @@ mod popup;
 mod transaction;
 mod view;
 mod visual;
+mod x11;
 
 pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
@@ -65,6 +66,8 @@ pub(crate) struct ShellState {
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
     closing_presentations: Vec<ClosingPresentation>,
+    pending_x11: Vec<x11::PendingX11View>,
+    override_redirect_x11: Vec<smithay::xwayland::X11Surface>,
     border: sweets_config::BorderConfig,
 }
 
@@ -113,6 +116,8 @@ impl ShellState {
             tiled_resize: None,
             resize_transactions: Default::default(),
             closing_presentations: Vec::new(),
+            pending_x11: Vec::new(),
+            override_redirect_x11: Vec::new(),
             border,
         }
     }
@@ -458,11 +463,11 @@ impl ShellState {
         self.delivered_focus.clone_from(&next);
         match next {
             Some(surface) => {
-                info!(surface = ?surface.id(), "focused XDG toplevel");
+                info!(surface = ?surface.id(), "focused managed toplevel");
                 Some(KeyboardFocusChange::Changed)
             }
             None => {
-                info!("cleared XDG toplevel focus");
+                info!("cleared managed toplevel focus");
                 Some(KeyboardFocusChange::Changed)
             }
         }

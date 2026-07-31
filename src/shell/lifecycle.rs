@@ -68,11 +68,20 @@ impl ShellState {
 
         match (was_mapped, mapped) {
             (false, true) => {
+                self.capture_resize_presentation();
                 self.desktop.map_view(id);
                 self.sync_floating_committed_size(id, committed_size);
+                if let (Some(outer), Some(content), Some(output_name)) = (
+                    self.desktop.target(id),
+                    self.desktop.content_target(id),
+                    self.desktop.output_name_for_view(id).map(str::to_owned),
+                ) {
+                    self.views[index].set_presented_target(outer, content, output_name);
+                }
+                self.stage_resize_transaction();
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
-                info!(?id, surface = ?surface.id(), "mapped XDG toplevel");
+                info!(?id, surface = ?surface.id(), "mapped managed toplevel");
                 SurfaceTransition::Mapped(surface.clone())
             }
             (true, false) => {
@@ -80,14 +89,14 @@ impl ShellState {
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
-                info!(?id, surface = ?surface.id(), "unmapped XDG toplevel");
+                info!(?id, surface = ?surface.id(), "unmapped managed toplevel");
                 SurfaceTransition::Unmapped(surface.clone())
             }
             _ => {
                 if mapped {
                     self.sync_floating_committed_size(id, committed_size);
                 }
-                trace!(?id, surface = ?surface.id(), mapped, "committed XDG toplevel");
+                trace!(?id, surface = ?surface.id(), mapped, "committed managed toplevel");
                 SurfaceTransition::None
             }
         }
@@ -136,7 +145,7 @@ impl ShellState {
     }
 
     pub(crate) fn remove_surface(&mut self, surface: &WlSurface) -> bool {
-        let mut removed = false;
+        let mut removed = self.remove_pending_x11_surface(surface);
         if let Some(index) = self
             .views
             .iter()
@@ -155,7 +164,7 @@ impl ShellState {
                 kind = view.kind().label(),
                 surface = ?surface.id(),
                 state = view.state_label(mapped),
-                "removed XDG toplevel after wl_surface destruction"
+                "removed managed toplevel after wl_surface destruction"
             );
         }
 
@@ -202,7 +211,7 @@ impl ShellState {
                 view = ?view.id(),
                 kind = view.kind().label(),
                 surface = ?view.root_surface().id(),
-                "pruned disconnected XDG toplevel"
+                "pruned disconnected managed toplevel"
             );
         }
 

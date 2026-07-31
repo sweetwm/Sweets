@@ -1,6 +1,8 @@
+use std::time::Instant;
+
 use smithay::{
     delegate_xwayland_keyboard_grab, delegate_xwayland_shell,
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     wayland::{
         xwayland_keyboard_grab::XWaylandKeyboardGrabHandler,
@@ -11,85 +13,265 @@ use smithay::{
         xwm::{Reorder, ResizeEdge, X11Window, XwmId},
     },
 };
-use tracing::warn;
+use tracing::{debug, warn};
+
+use crate::shell::SurfaceTransition;
 
 use super::State;
 
+impl State {
+    pub(crate) fn install_xwm(&mut self, xwm: X11Wm) {
+        self.xwm = Some(xwm);
+    }
+
+    pub(crate) fn stop_xwm(&mut self) {
+        self.xwm = None;
+        self.remove_all_x11_windows();
+    }
+
+    pub(crate) fn x11_window_count(&self) -> usize {
+        self.shell.x11_window_count()
+    }
+
+    pub(crate) fn xwayland_shell_state_mut(&mut self) -> &mut XWaylandShellState {
+        self.xwayland_shell.as_mut().unwrap_or_else(|| {
+            unreachable!("the private XWayland shell global exists whenever an XWM can run")
+        })
+    }
+
+    pub(crate) fn xwm_mut(&mut self, id: XwmId) -> &mut X11Wm {
+        self.xwm
+            .as_mut()
+            .filter(|xwm| xwm.id() == id)
+            .unwrap_or_else(|| {
+                unreachable!("Smithay dispatched an event for the installed XWM source")
+            })
+    }
+
+    pub(crate) fn x11_new_window(&mut self, surface: X11Surface) {
+        self.shell.add_x11_window(surface);
+    }
+
+    pub(crate) fn x11_new_override_redirect(&mut self, surface: X11Surface) {
+        self.shell.add_x11_override_redirect_window(surface);
+    }
+
+    pub(crate) fn x11_map_window(&mut self, surface: X11Surface) {
+        let root = self.shell.map_x11_window(surface);
+        self.retry_legacy_x11_associations();
+        if let Some(root) = root {
+            self.finish_x11_surface_change(&root, true);
+        }
+    }
+
+    pub(crate) fn x11_associate_surface(&mut self, surface: X11Surface, root: WlSurface) {
+        if self
+            .shell
+            .associate_x11_surface(surface.clone(), root.clone())
+            .is_some()
+        {
+            self.finish_x11_surface_change(&root, true);
+        }
+        debug!(window = surface.window_id(), surface = ?root.id(), "associated X11 and Wayland surfaces");
+    }
+
+    pub(crate) fn retry_legacy_x11_associations(&mut self) {
+        let Some(client) = self.xwayland_client.clone() else {
+            return;
+        };
+        for (surface, surface_id) in self.shell.pending_legacy_x11(Instant::now()) {
+            match client.object_from_protocol_id::<WlSurface>(&self.display_handle, surface_id) {
+                Ok(root) => self.x11_associate_surface(surface, root),
+                Err(error) => debug!(
+                    ?error,
+                    window = surface.window_id(),
+                    surface = surface_id,
+                    "legacy X11 surface id is not resolvable yet"
+                ),
+            }
+        }
+    }
+
+    pub(crate) fn associate_legacy_x11_commit(&mut self, root: &WlSurface) {
+        let surface_id = root.id().protocol_id();
+        for surface in self
+            .shell
+            .pending_legacy_x11_for_commit(surface_id, Instant::now())
+        {
+            self.x11_associate_surface(surface, root.clone());
+        }
+    }
+
+    pub(crate) fn x11_remove_window(&mut self, window: u32) {
+        if let Some(root) = self.shell.remove_x11_window(window) {
+            self.finish_removed_x11_surface(&root);
+        }
+    }
+
+    pub(crate) fn x11_focus_window(&mut self, window: u32) {
+        let Some(root) = self.shell.x11_surface_root(window) else {
+            return;
+        };
+        let change = self.shell.focus_toplevel(&root);
+        self.apply_keyboard_focus(change);
+        self.sync_foreign_toplevel_protocol();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn x11_property_changed(&mut self) {
+        self.sync_foreign_toplevel_protocol();
+    }
+
+    pub(crate) fn x11_configure_request(
+        &mut self,
+        surface: &X11Surface,
+        x: Option<i32>,
+        y: Option<i32>,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) {
+        self.shell
+            .configure_x11_request(surface, x, y, width, height);
+    }
+
+    pub(crate) fn x11_set_fullscreen(&mut self, window: u32, fullscreen: bool) {
+        if let Some(root) = self.shell.x11_surface_root(window) {
+            self.set_toplevel_fullscreen(&root, None, fullscreen, true);
+        }
+    }
+
+    pub(crate) fn x11_set_maximized(&mut self, window: u32, maximized: bool) {
+        if let Some(root) = self.shell.x11_surface_root(window) {
+            self.set_toplevel_maximized(&root, maximized, true);
+        }
+    }
+
+    pub(crate) fn x11_set_minimized(&mut self, window: u32, minimized: bool) {
+        if let Some(root) = self.shell.x11_surface_root(window) {
+            self.set_toplevel_minimized(&root, minimized);
+        }
+    }
+
+    pub(crate) fn x11_disconnected(&mut self) {
+        self.xwm = None;
+        self.remove_all_x11_windows();
+    }
+
+    fn remove_all_x11_windows(&mut self) {
+        let roots = self.shell.clear_x11_windows();
+        for root in roots {
+            self.finish_removed_x11_surface(&root);
+        }
+    }
+
+    fn finish_x11_surface_change(&mut self, root: &WlSurface, commit_existing: bool) {
+        let transition = if commit_existing {
+            self.shell.handle_commit(root)
+        } else {
+            SurfaceTransition::None
+        };
+        if let SurfaceTransition::Mapped(surface) = transition {
+            if !self.is_session_locked() {
+                let change = self.shell.focus_toplevel(&surface);
+                self.apply_keyboard_focus(change);
+            }
+        }
+        self.repair_keyboard_focus();
+        self.sync_surface_output_membership();
+        self.sync_foreign_toplevel_protocol();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    fn finish_removed_x11_surface(&mut self, root: &WlSurface) {
+        self.cancel_window_grab_for_surface(root);
+        self.dismiss_popups_for_root(root);
+        for output in &self.outputs {
+            output.output.leave(root);
+        }
+        self.repair_keyboard_focus();
+        self.sync_surface_output_membership();
+        self.sync_foreign_toplevel_protocol();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+}
+
 impl XWaylandShellHandler for State {
     fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
-        self.xwayland_shell.as_mut().unwrap_or_else(|| {
-            unreachable!("XWayland shell request received without its private global")
-        })
+        self.xwayland_shell_state_mut()
+    }
+
+    fn surface_associated(&mut self, _xwm: XwmId, root: WlSurface, surface: X11Surface) {
+        self.x11_associate_surface(surface, root);
     }
 }
 
 impl XWaylandKeyboardGrabHandler for State {
-    fn keyboard_focus_for_xsurface(&self, _surface: &WlSurface) -> Option<Self::KeyboardFocus> {
-        // Slice 3 deliberately admits no X11 windows or keyboard grabs.
-        None
+    fn keyboard_focus_for_xsurface(&self, surface: &WlSurface) -> Option<Self::KeyboardFocus> {
+        self.shell
+            .surface_is_visible(surface)
+            .then(|| surface.clone())
     }
 }
 
+// Wayland protocol dispatch runs on `State`, while X11 event dispatch runs on
+// `RuntimeState`. The only XWM callback reachable here is the association hook
+// above; Smithay still requires the complete trait at the protocol type level.
 impl XwmHandler for State {
-    fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
-        unreachable!("XWM state requested before Slice 4 starts an X11 window manager")
+    fn xwm_state(&mut self, xwm: XwmId) -> &mut X11Wm {
+        self.xwm_mut(xwm)
     }
-
-    fn new_window(&mut self, _xwm: XwmId, _window: X11Surface) {
-        warn!("ignored X11 window before XWM admission is implemented");
+    fn new_window(&mut self, _: XwmId, _: X11Surface) {
+        unreachable_protocol_xwm()
     }
-
-    fn new_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {
-        warn!("ignored X11 override-redirect window before XWM admission is implemented");
+    fn new_override_redirect_window(&mut self, _: XwmId, _: X11Surface) {
+        unreachable_protocol_xwm()
     }
-
-    fn map_window_request(&mut self, _xwm: XwmId, _window: X11Surface) {
-        warn!("denied X11 map request before XWM admission is implemented");
+    fn map_window_request(&mut self, _: XwmId, _: X11Surface) {
+        unreachable_protocol_xwm()
     }
-
-    fn mapped_override_redirect_window(&mut self, _xwm: XwmId, _window: X11Surface) {
-        warn!("ignored mapped X11 override-redirect window before XWM admission is implemented");
+    fn mapped_override_redirect_window(&mut self, _: XwmId, _: X11Surface) {
+        unreachable_protocol_xwm()
     }
-
-    fn unmapped_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
-
-    fn destroyed_window(&mut self, _xwm: XwmId, _window: X11Surface) {}
-
+    fn unmapped_window(&mut self, _: XwmId, _: X11Surface) {
+        unreachable_protocol_xwm()
+    }
+    fn destroyed_window(&mut self, _: XwmId, _: X11Surface) {
+        unreachable_protocol_xwm()
+    }
     fn configure_request(
         &mut self,
-        _xwm: XwmId,
-        _window: X11Surface,
-        _x: Option<i32>,
-        _y: Option<i32>,
-        _width: Option<u32>,
-        _height: Option<u32>,
-        _reorder: Option<Reorder>,
+        _: XwmId,
+        _: X11Surface,
+        _: Option<i32>,
+        _: Option<i32>,
+        _: Option<u32>,
+        _: Option<u32>,
+        _: Option<Reorder>,
     ) {
-        warn!("denied X11 configure request before XWM admission is implemented");
+        unreachable_protocol_xwm()
     }
-
     fn configure_notify(
         &mut self,
-        _xwm: XwmId,
-        _window: X11Surface,
-        _geometry: Rectangle<i32, Logical>,
-        _above: Option<X11Window>,
+        _: XwmId,
+        _: X11Surface,
+        _: Rectangle<i32, Logical>,
+        _: Option<X11Window>,
     ) {
+        unreachable_protocol_xwm()
     }
+    fn resize_request(&mut self, _: XwmId, _: X11Surface, _: u32, _: ResizeEdge) {
+        unreachable_protocol_xwm()
+    }
+    fn move_request(&mut self, _: XwmId, _: X11Surface, _: u32) {
+        unreachable_protocol_xwm()
+    }
+}
 
-    fn resize_request(
-        &mut self,
-        _xwm: XwmId,
-        _window: X11Surface,
-        _button: u32,
-        _resize_edge: ResizeEdge,
-    ) {
-        warn!("denied X11 resize request before XWM admission is implemented");
-    }
-
-    fn move_request(&mut self, _xwm: XwmId, _window: X11Surface, _button: u32) {
-        warn!("denied X11 move request before XWM admission is implemented");
-    }
+fn unreachable_protocol_xwm() {
+    warn!("ignored an XWM event routed to Wayland protocol state instead of runtime state");
 }
 
 delegate_xwayland_keyboard_grab!(State);
