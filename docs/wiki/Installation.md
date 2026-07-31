@@ -12,7 +12,12 @@ You need:
 - libinput
 - Wayland
 - XKB
+- `Xwayland` for optional X11 compatibility lifecycle support
 - A Rust toolchain
+
+Sweets remains usable with native Wayland applications when `Xwayland` is not
+installed. The session launcher records the detected executable and version, or
+one warning when it is unavailable.
 
 The default terminal shortcut opens `foot`. Install Foot or change the shortcut
 before your first login.

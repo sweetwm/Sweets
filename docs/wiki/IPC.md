@@ -26,10 +26,15 @@ sweetctl views
 sweetctl inputs
 sweetctl config
 sweetctl status
+sweetctl xwayland
 ```
 
 `views` includes bounded window titles and application IDs. Do not publish its
 output without reviewing it.
+
+`xwayland` reports the bounded server lifecycle, private `DISPLAY`, generation,
+restart-required status, and X11 window count. The count remains zero until the
+managed-window slice is implemented; the query never exposes X11 content.
 
 Put `--json` before the command to print one compact response envelope:
 

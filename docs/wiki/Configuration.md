@@ -43,6 +43,24 @@ sweets.general({
 
 `MOD` in a keybinding uses `mod_key`.
 
+## XWayland startup
+
+```lua
+sweets.xwayland({
+    enabled = true,
+})
+```
+
+`enabled` is a boolean and defaults to `true`. Sweets reserves its own rootless
+X display before startup applications run and never passes through an outer
+session's `DISPLAY`. If `Xwayland` is missing or startup fails, Sweets continues
+as a native Wayland compositor without exporting `DISPLAY`.
+
+Changing this setting during reload takes effect on the next compositor start.
+Use `sweetctl xwayland` to inspect the current lifecycle, selected display,
+generation, zero window count, and whether a restart is required. X11 window
+mapping is intentionally not available in the current Phase 6 slice.
+
 ## Layout
 
 ```lua
@@ -223,6 +241,7 @@ A valid reload applies:
 - Monitor positions
 - Workspace monitor homes
 - Environment values for future commands
+- XWayland startup policy for the next compositor start
 
 An invalid reload keeps the last valid config.
 
@@ -237,6 +256,7 @@ Reload does not:
 - Change floating, maximized, minimized, or fullscreen state
 - Move the pointer
 - Restart startup applications
+- Start or stop XWayland (a restart is required)
 
 Deleting the config and reloading restores built-in defaults.
 

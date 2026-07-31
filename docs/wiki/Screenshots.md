@@ -26,9 +26,6 @@ Add `-c` to embed the cursor:
 grim -c -o DP-4 "$HOME/Pictures/DP-4-cursor.png"
 ```
 
-Captures include windows, borders, gaps, and layer-shell surfaces. Fractional
-scale and output transforms are handled automatically.
-
 ## Browser and OBS screen sharing
 
 Sweets supports monitor sharing through `xdg-desktop-portal-wlr` and PipeWire.
