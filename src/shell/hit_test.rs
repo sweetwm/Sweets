@@ -16,8 +16,23 @@ pub(crate) struct SceneSurface {
     pub(crate) surface: WlSurface,
     pub(crate) location: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
+    pub(crate) visibility: Option<Rectangle<i32, Logical>>,
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
+}
+
+impl SceneSurface {
+    pub(crate) fn visible_on_output(
+        &self,
+        output_name: &str,
+        output_geometry: Rectangle<i32, Logical>,
+    ) -> bool {
+        self.visibility
+            .or(self.clip)
+            .map_or(self.output_name == output_name, |geometry| {
+                geometry.overlaps(output_geometry)
+            })
+    }
 }
 
 #[derive(Clone)]
@@ -61,6 +76,19 @@ impl SceneElement {
             Self::Snapshot(snapshot) => &snapshot.output_name,
         }
     }
+
+    pub(crate) fn visible_on_output(
+        &self,
+        output_name: &str,
+        output_geometry: Rectangle<i32, Logical>,
+    ) -> bool {
+        match self {
+            Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
+            Self::Border(border) => border.geometry.overlaps(output_geometry),
+            Self::Solid(solid) => solid.output_name == output_name,
+            Self::Snapshot(snapshot) => snapshot.output_name == output_name,
+        }
+    }
 }
 
 pub(crate) struct PointerTarget {
@@ -83,6 +111,10 @@ impl ShellState {
                         surface: popup.wl_surface().clone(),
                         location: Point::from(content.location) + offset - popup.geometry().loc,
                         clip: None,
+                        visibility: Some(Rectangle::new(
+                            Point::from(content.location) + offset,
+                            popup.geometry().size,
+                        )),
                         output_name: output_name.clone(),
                         snapshot_owner: None,
                     })
@@ -91,6 +123,7 @@ impl ShellState {
                     surface: root,
                     location: view.surface_location(content),
                     clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+                    visibility: None,
                     output_name,
                     snapshot_owner: Some(id),
                 });
@@ -142,7 +175,8 @@ impl ShellState {
             };
             let snapshot_owner = (!self.desktop.is_floating(id)
                 && !self.desktop.is_maximized(id)
-                && !self.desktop.is_fullscreen(id))
+                && !self.desktop.is_fullscreen(id)
+                && self.desktop.output_contains(&output_name, outer))
             .then_some(id);
             let root = self.views[index].surface().clone();
             elements.extend(
@@ -153,6 +187,10 @@ impl ShellState {
                             surface: popup.wl_surface().clone(),
                             location: Point::from(content.location) + offset - popup.geometry().loc,
                             clip: None,
+                            visibility: Some(Rectangle::new(
+                                Point::from(content.location) + offset,
+                                popup.geometry().size,
+                            )),
                             output_name: output_name.clone(),
                             snapshot_owner: None,
                         })
@@ -162,6 +200,7 @@ impl ShellState {
                 surface: root,
                 location: self.views[index].surface_location(content),
                 clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+                visibility: None,
                 output_name: output_name.clone(),
                 snapshot_owner,
             }));

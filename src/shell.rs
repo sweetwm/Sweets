@@ -28,6 +28,11 @@ mod visual;
 
 pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
+
+pub(crate) struct WindowGrabFinish {
+    pub(crate) focus: Option<KeyboardFocusChange>,
+    pub(crate) topology_changed: bool,
+}
 pub(crate) use layer::LayerScene;
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;

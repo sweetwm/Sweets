@@ -67,6 +67,7 @@ impl LayerScene {
                         surface: surface.wl_surface().clone(),
                         location: root_location,
                         clip: Some(output_bounds),
+                        visibility: None,
                         output_name: output.name(),
                         snapshot_owner: None,
                     });
@@ -143,6 +144,7 @@ fn layer_popup_surfaces(
             surface: popup.wl_surface().clone(),
             location: root_location + offset - popup.geometry().loc,
             clip: Some(clip),
+            visibility: None,
             output_name: output_name.to_owned(),
             snapshot_owner: None,
         })

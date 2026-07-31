@@ -1,4 +1,7 @@
-use smithay::{backend::drm::compositor::FrameFlags, utils::Transform};
+use smithay::{
+    backend::drm::compositor::FrameFlags,
+    utils::{Logical, Rectangle, Transform},
+};
 
 use crate::shell::SceneElement;
 
@@ -12,6 +15,7 @@ pub(super) struct PlanePolicy {
 impl PlanePolicy {
     pub(super) fn for_output(
         output_name: &str,
+        output_geometry: Rectangle<i32, Logical>,
         transform: Transform,
         scene: &[SceneElement],
         fullscreen: bool,
@@ -19,7 +23,7 @@ impl PlanePolicy {
     ) -> Self {
         let mut output_elements = scene
             .iter()
-            .filter(|element| element.output_name() == output_name);
+            .filter(|element| element.visible_on_output(output_name, output_geometry));
         let single_surface = matches!(output_elements.next(), Some(SceneElement::Surface(_)))
             && output_elements.next().is_none();
         Self::from_inputs(PlanePolicyInputs {

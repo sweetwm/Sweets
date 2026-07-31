@@ -115,11 +115,19 @@ impl DesktopState {
         origin: LayoutRect,
         kind: GrabKind,
         delta: (i32, i32),
+        pointer: (f64, f64),
     ) -> bool {
         if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
             return false;
         }
-        let Some(bounds) = self.bounds_for_view(id) else {
+        let bounds = match kind {
+            GrabKind::Move => self
+                .output_workspace_at(pointer)
+                .map(|(_, _, work_area)| work_area)
+                .or_else(|| self.bounds_for_view(id)),
+            GrabKind::Resize(_) => self.bounds_for_view(id),
+        };
+        let Some(bounds) = bounds else {
             return false;
         };
         let geometry = match kind {
@@ -141,6 +149,37 @@ impl DesktopState {
         }
         view.target = Some(geometry);
         view.floating_geometry = Some(geometry);
+        true
+    }
+
+    pub(crate) fn finish_floating_move(&mut self, id: ViewId, point: (f64, f64)) -> bool {
+        if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
+            return false;
+        }
+        let Some((output, workspace, _)) = self.output_workspace_at(point) else {
+            return false;
+        };
+        self.move_view_between_workspaces_at(
+            id,
+            workspace,
+            Some(output),
+            None,
+            super::workspace::FloatingMigration::Preserve,
+        )
+    }
+
+    pub(crate) fn cancel_floating_move(&mut self, id: ViewId, origin: LayoutRect) -> bool {
+        if !self.is_focusable(id) || !self.is_floating(id) || self.is_covering(id) {
+            return false;
+        }
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.target == Some(origin) {
+            return false;
+        }
+        view.target = Some(origin);
+        view.floating_geometry = Some(origin);
         true
     }
 
@@ -327,7 +366,13 @@ mod tests {
         let origin = desktop
             .target(floating)
             .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
-        assert!(desktop.update_floating_grab(floating, origin, GrabKind::Move, (10_000, 10_000),));
+        assert!(desktop.update_floating_grab(
+            floating,
+            origin,
+            GrabKind::Move,
+            (10_000, 10_000),
+            (999.0, 799.0),
+        ));
         let moved = LayoutRect::new((968, 768), (400, 300));
         assert_eq!(desktop.target(floating), Some(moved));
 
@@ -351,7 +396,13 @@ mod tests {
             .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
         let top_left = ResizeEdge::new(true, false, true, false);
 
-        assert!(desktop.update_floating_grab(view, origin, GrabKind::Resize(top_left), (100, 50),));
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Resize(top_left),
+            (100, 50),
+            (0.0, 0.0),
+        ));
         assert_eq!(
             desktop.target(view),
             Some(LayoutRect::new((280, 210), (540, 430)))
@@ -362,10 +413,51 @@ mod tests {
             origin,
             GrabKind::Resize(top_left),
             (10_000, 10_000),
+            (0.0, 0.0),
         ));
         assert_eq!(
             desktop.target(view),
             Some(LayoutRect::new((756, 592), (64, 48)))
         );
+    }
+
+    #[test]
+    fn floating_drag_uses_and_keeps_the_workspace_under_the_pointer() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            crate::desktop::OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+            crate::desktop::OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
+        ]);
+        let view = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        let origin = desktop
+            .begin_floating_grab(view)
+            .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
+
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Move,
+            (900, 0),
+            (1_000.0, 300.0),
+        ));
+        let dropped = desktop.target(view);
+        assert_eq!(dropped, Some(LayoutRect::new((980, 60), (640, 480))));
+        assert!(desktop.cancel_floating_move(view, origin));
+        assert_eq!(desktop.target(view), Some(origin));
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Move,
+            (900, 0),
+            (1_000.0, 300.0),
+        ));
+        assert!(desktop.finish_floating_move(view, (1_000.0, 300.0)));
+
+        assert_eq!(desktop.output_name_for_view(view), Some("right"));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+        assert_eq!(desktop.target(view), dropped);
+        assert!(desktop.is_floating(view));
+        assert_eq!(desktop.focused(), Some(view));
     }
 }

@@ -174,11 +174,16 @@ impl State {
     }
 
     pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
-        for surface in self
-            .scene_surfaces()
-            .into_iter()
-            .filter(|surface| surface.output_name == output.name())
-        {
+        let output_name = output.name();
+        let output_geometry = self
+            .outputs
+            .iter()
+            .find(|entry| entry.output == *output)
+            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
+        for surface in self.scene_surfaces().into_iter().filter(|surface| {
+            output_geometry
+                .is_some_and(|geometry| surface.visible_on_output(&output_name, geometry))
+        }) {
             send_frames_surface_tree(
                 &surface.surface,
                 output,
@@ -202,11 +207,6 @@ impl State {
                 Some(output.clone())
             });
         }
-        let output_geometry = self
-            .outputs
-            .iter()
-            .find(|entry| entry.output == *output)
-            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
         if output_geometry.is_some_and(|geometry| self.dnd_icon_on_output(geometry))
             && let Some(surface) = self.dnd_icon_surface()
         {
@@ -223,11 +223,16 @@ impl State {
         render_feedback: &DmabufFeedback,
         scanout_feedback: &DmabufFeedback,
     ) {
-        for surface in self
-            .scene_surfaces()
-            .into_iter()
-            .filter(|surface| surface.output_name == output.name())
-        {
+        let output_name = output.name();
+        let output_geometry = self
+            .outputs
+            .iter()
+            .find(|entry| entry.output == *output)
+            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
+        for surface in self.scene_surfaces().into_iter().filter(|surface| {
+            output_geometry
+                .is_some_and(|geometry| surface.visible_on_output(&output_name, geometry))
+        }) {
             apply_surface_render_state(
                 &surface.surface,
                 output,
@@ -249,11 +254,6 @@ impl State {
         if cursor_on_output && let Some(surface) = self.cursor_surface() {
             apply_surface_render_state(surface, output, states, render_feedback, scanout_feedback);
         }
-        let output_geometry = self
-            .outputs
-            .iter()
-            .find(|entry| entry.output == *output)
-            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
         if output_geometry.is_some_and(|geometry| self.dnd_icon_on_output(geometry))
             && let Some(surface) = self.dnd_icon_surface()
         {
