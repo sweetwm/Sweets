@@ -10,8 +10,8 @@ foreign-toplevel paths.
 The following features are not available yet:
 
 - X11 override-redirect windows such as menus and tooltips
-- X11 client-driven move/resize, clipboard, primary selection, drag-and-drop,
-  urgency/decorations, and mature mixed-scale behavior
+- X11 clipboard, primary selection, drag-and-drop, urgency/decorations, and
+  mature mixed-scale behavior
 - Touchscreen and tablet tool/pad input
 - Alternate layouts
 - Animations

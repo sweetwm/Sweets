@@ -60,7 +60,9 @@ Changing this setting during reload takes effect on the next compositor start.
 Use `sweetctl xwayland` to inspect the current lifecycle, selected display,
 generation, bounded X11 window count, and whether a restart is required.
 Ordinary managed X11 toplevels map through the common Sweets desktop; X11
-override-redirect and cross-protocol integration remain under development.
+layout changes and client-requested move/resize use the common held-presentation
+and pointer-grab policy. X11 override-redirect and cross-protocol integration
+remain under development.
 
 ## Layout
 
