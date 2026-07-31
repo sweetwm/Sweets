@@ -303,10 +303,12 @@ impl ShellState {
         &mut self,
         direction: Direction,
     ) -> Option<KeyboardFocusChange> {
-        if self.desktop.move_focused_to_output(direction) {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+        self.capture_resize_presentation();
+        if !self.desktop.move_focused_to_output(direction) {
+            self.finish_resize_transactions();
+            return self.deliver_keyboard_focus();
         }
+        self.stage_resize_transaction();
         self.deliver_keyboard_focus()
     }
 
@@ -371,14 +373,16 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
     ) -> Option<KeyboardFocusChange> {
-        if self.desktop.move_focused_to_workspace(workspace) {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-            info!(
-                workspace = workspace.number(),
-                "moved focused XDG toplevel to workspace"
-            );
+        self.capture_resize_presentation();
+        if !self.desktop.move_focused_to_workspace(workspace) {
+            self.finish_resize_transactions();
+            return self.deliver_keyboard_focus();
         }
+        self.stage_resize_transaction();
+        info!(
+            workspace = workspace.number(),
+            "moved focused XDG toplevel to workspace"
+        );
         self.deliver_keyboard_focus()
     }
 

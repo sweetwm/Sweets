@@ -28,6 +28,7 @@ pub(super) struct View {
     configured_resizing: bool,
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
+    presented_output_name: Option<String>,
     visual: ViewVisual,
 }
 
@@ -44,6 +45,7 @@ impl View {
             configured_resizing: false,
             committed_geometry: None,
             presented_target: None,
+            presented_output_name: None,
             visual: ViewVisual::new(),
         }
     }
@@ -165,12 +167,23 @@ impl View {
         self.presented_target
     }
 
-    pub(super) fn set_presented_target(&mut self, outer: LayoutRect, content: LayoutRect) {
+    pub(super) fn presented_output_name(&self) -> Option<&str> {
+        self.presented_output_name.as_deref()
+    }
+
+    pub(super) fn set_presented_target(
+        &mut self,
+        outer: LayoutRect,
+        content: LayoutRect,
+        output_name: String,
+    ) {
         self.presented_target = Some((outer, content));
+        self.presented_output_name = Some(output_name);
     }
 
     pub(super) fn clear_presented_target(&mut self) {
         self.presented_target = None;
+        self.presented_output_name = None;
     }
 
     pub(super) fn send_close(&self) {

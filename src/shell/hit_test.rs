@@ -75,7 +75,7 @@ impl ShellState {
             .filter_map(|id| {
                 let view = self.views.iter().find(|view| view.id() == id)?;
                 let (_, content) = self.presented_target(id)?;
-                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
+                let output_name = self.presented_output_name(id)?.to_owned();
                 let root = view.surface().clone();
                 let mut surfaces = PopupManager::popups_for_surface(&root)
                     .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
@@ -137,7 +137,7 @@ impl ShellState {
             let Some((outer, content)) = self.presented_target(id) else {
                 continue;
             };
-            let Some(output_name) = self.desktop.output_name_for_view(id).map(str::to_owned) else {
+            let Some(output_name) = self.presented_output_name(id).map(str::to_owned) else {
                 continue;
             };
             let snapshot_owner = (!self.desktop.is_floating(id)

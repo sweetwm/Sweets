@@ -16,10 +16,11 @@ pub(crate) enum ResizeCommitAction {
     Block(Barrier),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct PresentedTarget {
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
+    pub(super) output_name: String,
 }
 
 pub(super) struct ActiveResizeTransaction {

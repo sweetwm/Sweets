@@ -41,12 +41,13 @@ impl ShellState {
                     id,
                     self.desktop.target(id)?,
                     self.desktop.content_target(id)?,
+                    self.desktop.output_name_for_view(id)?.to_owned(),
                 ))
             })
             .collect::<Vec<_>>();
-        for (id, outer, content) in targets {
+        for (id, outer, content, output_name) in targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.set_presented_target(outer, content);
+                view.set_presented_target(outer, content, output_name);
             }
         }
     }
@@ -71,11 +72,7 @@ impl ShellState {
         else {
             return ResizeCommitAction::None;
         };
-        let Some(output_name) = self
-            .desktop
-            .output_name_for_view(view_id)
-            .map(str::to_owned)
-        else {
+        let Some(output_name) = self.presented_output_name(view_id).map(str::to_owned) else {
             return ResizeCommitAction::None;
         };
         let held_focus = self.desktop.focused() == Some(view_id);
@@ -233,6 +230,14 @@ impl ShellState {
         })
     }
 
+    pub(super) fn presented_output_name(&self, view_id: ViewId) -> Option<&str> {
+        self.views
+            .iter()
+            .find(|view| view.id() == view_id)?
+            .presented_output_name()
+            .or_else(|| self.desktop.output_name_for_view(view_id))
+    }
+
     pub(super) fn presentation_order(&self) -> impl Iterator<Item = ViewId> + '_ {
         let presented = self.resize_transactions.presented_order.as_deref();
         presented.into_iter().flatten().copied().chain(
@@ -251,24 +256,28 @@ impl ShellState {
         let queued_blocked_clients =
             std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
         let presented_order = self.resize_transactions.presented_order.as_deref();
-        let targets =
-            self.views
-                .iter()
-                .filter_map(|view| {
-                    let id = view.id();
-                    let presented = view.presented_target()?;
-                    let target = PresentedTarget {
-                        outer: self.desktop.target(id)?,
-                        content: self.desktop.content_target(id)?,
-                    };
-                    // Equal geometry is not sufficient when a hidden view re-enters:
-                    // its current client buffer may no longer cover the saved slot.
-                    let entering_presentation =
-                        presented_order.is_some_and(|order| !order.contains(&id));
-                    (presented != (target.outer, target.content) || entering_presentation)
-                        .then_some((id, target, presented, entering_presentation))
-                })
-                .collect::<Vec<_>>();
+        let targets = self
+            .views
+            .iter()
+            .filter_map(|view| {
+                let id = view.id();
+                let presented = view.presented_target()?;
+                let presented_output = view.presented_output_name()?;
+                let target = PresentedTarget {
+                    outer: self.desktop.target(id)?,
+                    content: self.desktop.content_target(id)?,
+                    output_name: self.desktop.output_name_for_view(id)?.to_owned(),
+                };
+                // Equal geometry is not sufficient when a hidden view re-enters:
+                // its current client buffer may no longer cover the saved slot.
+                let entering_presentation =
+                    presented_order.is_some_and(|order| !order.contains(&id));
+                (presented != (target.outer, target.content)
+                    || presented_output != target.output_name
+                    || entering_presentation)
+                    .then_some((id, target, presented, entering_presentation))
+            })
+            .collect::<Vec<_>>();
         if targets.is_empty() {
             self.resize_transactions.queued = false;
             if let Some(barrier) = queued_barrier {
@@ -377,7 +386,7 @@ impl ShellState {
         self.resize_transactions.presented_focus = Some(active.focus);
         for (view_id, target) in active.targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
-                view.set_presented_target(target.outer, target.content);
+                view.set_presented_target(target.outer, target.content, target.output_name);
             }
         }
         self.reconfigure_popups_for_output();
