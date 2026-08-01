@@ -2,7 +2,6 @@ use smithay::{
     desktop::{WindowSurfaceType, utils::under_from_surface_tree},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point, Rectangle},
-    xwayland::xwm::WmInputModel,
 };
 
 use crate::{
@@ -28,7 +27,13 @@ impl ShellState {
             .unmanaged_x11
             .iter()
             .find(|window| window.id == id)
-            .is_some_and(|window| window.surface.input_model() != WmInputModel::None)
+            .is_some_and(|window| {
+                super::super::X11FocusIntent::from_icccm(
+                    window.surface.input_model(),
+                    window.surface.window_type(),
+                )
+                .accepts_explicit_focus()
+            })
             && self.unmanaged_x11_visible(id, 0);
         if !focusable {
             return self.deliver_keyboard_focus();

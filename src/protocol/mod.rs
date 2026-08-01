@@ -54,6 +54,7 @@ mod client;
 mod config;
 mod desktop;
 mod input;
+pub(crate) use input::KeyboardFocusTarget;
 mod output;
 mod scene;
 mod session;

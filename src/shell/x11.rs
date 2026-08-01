@@ -13,8 +13,12 @@ pub(super) const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
 pub(super) const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
 
 mod association;
+mod focus;
+pub(in crate::shell) mod properties;
 mod relations;
 mod unmanaged;
+pub(crate) use focus::X11FocusIntent;
+use properties::X11Properties;
 pub(super) use unmanaged::UnmanagedX11;
 pub(crate) use unmanaged::X11WindowId;
 
@@ -25,6 +29,7 @@ pub(super) struct PendingX11View {
     map_requested: bool,
     association_started: Option<Instant>,
     association_attempts: u8,
+    properties: X11Properties,
 }
 
 impl ShellState {
@@ -49,6 +54,7 @@ impl ShellState {
             window = surface.window_id(),
             "recorded pending managed X11 window"
         );
+        let properties = X11Properties::capture(&surface);
         self.pending_x11.push(PendingX11View {
             id,
             surface,
@@ -56,6 +62,7 @@ impl ShellState {
             map_requested: false,
             association_started: None,
             association_attempts: 0,
+            properties,
         });
     }
 
@@ -102,12 +109,31 @@ impl ShellState {
             return surface.wl_surface();
         };
         let id = self.pending_x11[index].id;
+        let properties = self.pending_x11[index].properties;
+        debug!(
+            window,
+            input_model = ?surface.input_model(),
+            window_type = ?surface.window_type(),
+            focus_intent = ?properties.focus_intent,
+            "resolved X11 map policy"
+        );
+        self.desktop.set_borderless(id, properties.borderless);
+        self.desktop.set_size_hints(id, properties.size_hints);
+        self.desktop.set_stacking_class(id, properties.stacking);
+        self.desktop
+            .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
         self.apply_x11_dialog_policy(id, &surface);
-        if surface.is_fullscreen() {
+        if properties.floating {
+            self.desktop
+                .set_initial_floating_size(id, properties.initial_size);
+        }
+        if properties.fullscreen {
             self.desktop.set_fullscreen(id, None, true);
-        } else if surface.is_maximized() {
+        } else if properties.maximized {
             self.desktop.set_maximized(id, true);
         }
+        self.desktop.set_minimized(id, properties.minimized);
+        self.desktop.set_urgent_state(id, properties.urgent);
         let target = self.desktop.initial_content_target(id);
         if let Some(target) = target {
             let rectangle =

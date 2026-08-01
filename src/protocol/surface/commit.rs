@@ -79,7 +79,7 @@ impl CompositorHandler for State {
             }
             SurfaceTransition::Mapped(surface) => {
                 if !self.is_session_locked() {
-                    let change = self.shell.focus_toplevel(&surface);
+                    let change = self.shell.focus_toplevel_automatically(&surface);
                     self.apply_keyboard_focus(change);
                 }
                 true

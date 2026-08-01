@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation};
+use super::{DesktopState, ViewId, ViewMode, ViewPresentation};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
@@ -12,6 +12,9 @@ impl DesktopState {
             return 0;
         };
         if view.presentation == ViewPresentation::Fullscreen {
+            return 0;
+        }
+        if view.borderless {
             return 0;
         }
         if self.border.smart
@@ -32,11 +35,35 @@ impl DesktopState {
                 .mapped_tiled_count(view.workspace, None)
                 .saturating_add(1)
                 == 1;
-        Some(target.inset(if sole_pending_tile {
+        Some(target.inset(if sole_pending_tile || view.borderless {
             0
         } else {
             self.border.width
         }))
+    }
+
+    pub(crate) fn set_borderless(&mut self, id: ViewId, borderless: bool) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.borderless == borderless {
+            return false;
+        }
+        view.borderless = borderless;
+        let workspace = view.workspace;
+        self.retile_workspace(workspace);
+        true
+    }
+
+    pub(crate) fn set_size_hints(&mut self, id: ViewId, hints: super::WindowSizeHints) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.size_hints == hints {
+            return false;
+        }
+        view.size_hints = hints;
+        true
     }
 
     pub(crate) fn is_urgent(&self, id: ViewId) -> bool {
@@ -44,17 +71,21 @@ impl DesktopState {
     }
 
     pub(crate) fn set_urgent(&mut self, id: ViewId) -> bool {
-        if self.focused() == Some(id) {
+        self.set_urgent_state(id, true)
+    }
+
+    pub(crate) fn set_urgent_state(&mut self, id: ViewId, urgent: bool) -> bool {
+        if urgent && self.focused() == Some(id) {
             return false;
         }
         let Some(view) = self
             .views
             .iter_mut()
-            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Mapped && !view.urgent)
+            .find(|view| view.id == id && view.urgent != urgent)
         else {
             return false;
         };
-        view.urgent = true;
+        view.urgent = urgent;
         true
     }
 

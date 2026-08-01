@@ -215,22 +215,21 @@ mod tests {
 
     #[test]
     fn xdg_configure_payload_ignores_position_but_tracks_size_and_state() {
-        let base = ViewConfiguration::new(
-            Some(LayoutRect::new((0, 0), (800, 600))),
-            false,
-            true,
-            false,
-            false,
-            false,
-        );
-        let moved = ViewConfiguration::new(
-            Some(LayoutRect::new((2_000, 100), (800, 600))),
-            false,
-            true,
-            false,
-            false,
-            false,
-        );
+        let base = ViewConfiguration {
+            target: Some(LayoutRect::new((0, 0), (800, 600))),
+            active: false,
+            tiled: true,
+            maximized: false,
+            fullscreen: false,
+            resizing: false,
+            minimized: false,
+            stacking: crate::desktop::StackingClass::Normal,
+            urgent: false,
+        };
+        let moved = ViewConfiguration {
+            target: Some(LayoutRect::new((2_000, 100), (800, 600))),
+            ..base
+        };
         let activated = ViewConfiguration {
             active: true,
             ..moved

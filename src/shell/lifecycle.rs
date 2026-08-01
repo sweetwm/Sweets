@@ -69,7 +69,8 @@ impl ShellState {
         match (was_mapped, mapped) {
             (false, true) => {
                 self.capture_resize_presentation();
-                self.desktop.map_view(id);
+                let focus_new = self.desktop.auto_focus_on_map(id);
+                self.desktop.map_view_with_focus(id, focus_new);
                 self.sync_floating_committed_size(id, committed_size);
                 if let (Some(outer), Some(content), Some(output_name)) = (
                     self.desktop.target(id),

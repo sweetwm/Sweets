@@ -40,6 +40,10 @@ impl DesktopState {
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: false,
+            borderless: false,
+            size_hints: super::WindowSizeHints::default(),
+            stacking: super::StackingClass::Normal,
+            auto_focus_on_map: true,
         });
         Some(id)
     }
@@ -58,7 +62,12 @@ impl DesktopState {
         view.lifecycle == ViewLifecycle::Mapped
     }
 
+    #[cfg(test)]
     pub(crate) fn map_view(&mut self, id: ViewId) -> bool {
+        self.map_view_with_focus(id, true)
+    }
+
+    pub(crate) fn map_view_with_focus(&mut self, id: ViewId, focus_new: bool) -> bool {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
@@ -85,7 +94,8 @@ impl DesktopState {
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
-        if !minimized
+        if focus_new
+            && !minimized
             && self
                 .cover_for_workspace(workspace)
                 .is_none_or(|cover| cover == id)
@@ -94,6 +104,8 @@ impl DesktopState {
             if let Some(output) = self.output_id_for_workspace(workspace) {
                 self.selected_output = Some(output);
             }
+        } else {
+            self.repair_workspace_focus(workspace);
         }
         self.retile_workspace(workspace);
         true

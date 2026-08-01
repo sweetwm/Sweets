@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::ButtonState,
     input::pointer::{
-        AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
+        AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
         RelativeMotionEvent,
     },
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -71,9 +71,10 @@ impl State {
         let pointer = self.pointer();
         let focus_snapshot = self.input.pointer_focus.clone();
         let focus = pointer.current_focus().and_then(move |surface| {
+            let surface_id = surface.surface_id()?;
             focus_snapshot
                 .as_ref()
-                .filter(|(id, _)| *id == surface.id())
+                .filter(|(id, _)| *id == surface_id)
                 .map(|(_, origin)| (surface, *origin))
         });
         pointer.relative_motion(
@@ -296,14 +297,16 @@ impl State {
         let target_root_changed = self.input.pointer_target_root != target_root;
         self.input.pointer_target_root = target_root;
         let focus = target.as_ref().and_then(|target| {
-            target
-                .surface
-                .clone()
-                .map(|surface| (surface, target.location))
+            target.surface.clone().map(|surface| {
+                (
+                    super::KeyboardFocusTarget::wayland(surface),
+                    target.location,
+                )
+            })
         });
         let focus_snapshot = focus
             .as_ref()
-            .map(|(surface, origin)| (surface.id(), *origin));
+            .and_then(|(surface, origin)| surface.surface_id().map(|id| (id, *origin)));
         let focus_changed = self.input.pointer_focus != focus_snapshot;
         self.input.pointer_focus = focus_snapshot;
         if !always_send_motion && !focus_changed {
@@ -343,7 +346,8 @@ impl State {
             .keyboard
             .current_focus()
             .as_ref()
-            .is_some_and(|surface| self.layers.is_layer_root(surface))
+            .and_then(|focus| focus.wl_surface_owned())
+            .is_some_and(|surface| self.layers.is_layer_root(&surface))
         {
             return;
         }
@@ -352,7 +356,9 @@ impl State {
         else {
             return;
         };
-        let change = self.shell.focus_toplevel(&target.focus_surface);
+        let change = self
+            .shell
+            .focus_toplevel_automatically(&target.focus_surface);
         self.apply_keyboard_focus(change);
     }
 
@@ -376,6 +382,7 @@ impl State {
     }
 
     pub(crate) fn refresh_cursor_theme(&mut self) {
+        self.cursor_theme.request(CursorIcon::Default, 1);
         let active = self.active_named_cursor();
         if let Some((icon, scale)) = active {
             self.cursor_theme.request(icon, scale);
@@ -386,12 +393,14 @@ impl State {
 
     pub(crate) fn apply_cursor_load_result(&mut self, result: CursorLoadResult) {
         if self.cursor_theme.apply_result(result) {
+            self.sync_x11_root_cursor();
             self.redraw_requested = true;
         }
     }
 
     pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) {
         self.cursor_theme.replace_config(config);
+        self.cursor_theme.request(CursorIcon::Default, 1);
         self.redraw_requested = true;
     }
 

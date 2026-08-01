@@ -13,6 +13,7 @@ impl State {
         }
         self.keyboard
             .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
             .and_then(|focus| self.seat.keyboard_shortcuts_inhibitor_for_surface(&focus))
             .is_some_and(|inhibitor| inhibitor.is_active())
     }
@@ -24,6 +25,7 @@ impl State {
         let Some(inhibitor) = self
             .keyboard
             .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
             .and_then(|focus| self.seat.keyboard_shortcuts_inhibitor_for_surface(&focus))
         else {
             return;

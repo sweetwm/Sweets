@@ -65,7 +65,8 @@ impl State {
         let valid_focus = start_data
             .focus
             .as_ref()
-            .is_some_and(|(focus, _)| root_surface(focus) == *surface);
+            .and_then(|(focus, _)| focus.wl_surface_owned())
+            .is_some_and(|focus| root_surface(&focus) == *surface);
         let focused_toplevel = self.shell.is_focused_toplevel(surface);
         if !valid_grab_evidence(
             button,

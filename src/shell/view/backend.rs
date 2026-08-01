@@ -25,32 +25,15 @@ impl ViewKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::shell) struct ViewConfiguration {
-    pub(super) target: Option<LayoutRect>,
-    pub(super) active: bool,
-    pub(super) tiled: bool,
-    pub(super) maximized: bool,
-    pub(super) fullscreen: bool,
-    pub(super) resizing: bool,
-}
-
-impl ViewConfiguration {
-    pub(in crate::shell) fn new(
-        target: Option<LayoutRect>,
-        active: bool,
-        tiled: bool,
-        maximized: bool,
-        fullscreen: bool,
-        resizing: bool,
-    ) -> Self {
-        Self {
-            target,
-            active,
-            tiled,
-            maximized,
-            fullscreen,
-            resizing,
-        }
-    }
+    pub(in crate::shell) target: Option<LayoutRect>,
+    pub(in crate::shell) active: bool,
+    pub(in crate::shell) tiled: bool,
+    pub(in crate::shell) maximized: bool,
+    pub(in crate::shell) fullscreen: bool,
+    pub(in crate::shell) resizing: bool,
+    pub(in crate::shell) minimized: bool,
+    pub(in crate::shell) stacking: crate::desktop::StackingClass,
+    pub(in crate::shell) urgent: bool,
 }
 
 pub(super) struct ViewMetadata {

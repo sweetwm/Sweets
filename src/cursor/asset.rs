@@ -20,6 +20,9 @@ pub(crate) struct CursorCacheKey {
 pub(crate) struct CursorFrame {
     pub(crate) buffer: MemoryRenderBuffer,
     pub(crate) hotspot: Point<f64, Logical>,
+    pub(crate) x11_rgba: Arc<[u8]>,
+    pub(crate) x11_size: (u16, u16),
+    pub(crate) x11_hotspot: (u16, u16),
     pub(super) delay: Duration,
 }
 

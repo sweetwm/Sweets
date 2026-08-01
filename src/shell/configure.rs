@@ -81,10 +81,21 @@ impl ShellState {
             .floating_resize
             .as_ref()
             .is_some_and(|resize| resize.view_id == id);
+        let minimized = self.desktop.is_minimized(id);
+        let stacking = self.desktop.stacking_class(id);
+        let urgent = self.desktop.is_urgent(id);
         let view = self.views.iter_mut().find(|view| view.id() == id)?;
-        let configuration = super::view::ViewConfiguration::new(
-            target, active, tiled, maximized, fullscreen, resizing,
-        );
+        let configuration = super::view::ViewConfiguration {
+            target,
+            active,
+            tiled,
+            maximized,
+            fullscreen,
+            resizing,
+            minimized,
+            stacking,
+            urgent,
+        };
         let emission = view.sync_configure(configuration, x11_protocol_target)?;
         trace!(
             view = ?view.id(),
@@ -97,6 +108,9 @@ impl ShellState {
             maximized,
             fullscreen,
             resizing,
+            minimized,
+            ?stacking,
+            urgent,
             "configured managed toplevel"
         );
         Some(emission)

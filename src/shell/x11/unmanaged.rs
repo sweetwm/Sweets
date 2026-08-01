@@ -54,6 +54,13 @@ impl UnmanagedX11 {
 }
 
 impl ShellState {
+    pub(crate) fn unmanaged_x11_surface_for_root(&self, root: &WlSurface) -> Option<X11Surface> {
+        self.unmanaged_x11
+            .iter()
+            .find(|window| window.root.as_ref() == Some(root))
+            .map(|window| window.surface.clone())
+    }
+
     pub(crate) fn has_unmanaged_x11(&self, id: X11WindowId) -> bool {
         self.unmanaged_x11.iter().any(|window| window.id == id)
     }

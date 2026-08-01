@@ -68,6 +68,15 @@ impl CursorThemeState {
         CursorThemeSnapshot::new(Arc::clone(&self.assets), self.started_at)
     }
 
+    pub(crate) fn x11_default_frame(&self) -> Option<asset::CursorFrame> {
+        self.assets
+            .get(&CursorCacheKey {
+                icon: CursorIcon::Default,
+                scale: 1,
+            })
+            .map(|asset| asset.frame(Duration::ZERO).0.clone())
+    }
+
     pub(crate) fn replace_config(&mut self, config: &sweets_config::CursorConfig) {
         let theme = resolved_theme(config);
         if self.theme == theme && self.size == config.size() {

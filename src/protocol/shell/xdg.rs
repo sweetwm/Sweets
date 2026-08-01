@@ -174,7 +174,7 @@ impl XdgShellHandler for State {
         let seat = self.seat.clone();
         match self
             .popup_manager
-            .grab_popup(root.clone(), popup, &seat, serial)
+            .grab_popup(root.clone().into(), popup, &seat, serial)
         {
             Ok(grab) => {
                 self.suspend_pointer_interactions(

@@ -1,10 +1,11 @@
 use smithay::{
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::shell::wlr_layer::Layer,
 };
 use tracing::debug;
 
+use super::input::KeyboardFocusTarget;
 use crate::shell::{
     KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface, SurfaceOutputAssignment,
 };
@@ -178,11 +179,13 @@ impl State {
 
     pub(in crate::protocol) fn update_keyboard_focus(&mut self) {
         if self.is_session_locked() {
-            let focus = self.session_lock_focus_surface();
+            let focus = self
+                .session_lock_focus_surface()
+                .map(KeyboardFocusTarget::wayland);
             let keyboard = self.keyboard.clone();
             if keyboard.current_focus() != focus {
                 debug!(
-                    surface = ?focus.as_ref().map(Resource::id),
+                    surface = ?focus.as_ref().and_then(KeyboardFocusTarget::surface_id),
                     target = "session-lock",
                     "updated keyboard focus"
                 );
@@ -198,20 +201,24 @@ impl State {
         let focus = self
             .layers
             .keyboard_focus(selected_output, fullscreen)
-            .or_else(|| self.shell.keyboard_focus_surface());
+            .map(KeyboardFocusTarget::wayland)
+            .or_else(|| self.shell.keyboard_focus_target());
         let keyboard = self.keyboard.clone();
         if keyboard.current_focus() == focus {
             return;
         }
-        let target = focus.as_ref().map(|surface| {
-            if self.layers.is_layer_root(surface) {
+        let target = focus.as_ref().and_then(|focus| {
+            let surface = focus.wl_surface_owned()?;
+            Some(if self.layers.is_layer_root(&surface) {
                 "layer"
             } else {
-                self.shell.toplevel_kind_label(surface).unwrap_or("surface")
-            }
+                self.shell
+                    .toplevel_kind_label(&surface)
+                    .unwrap_or("surface")
+            })
         });
         debug!(
-            surface = ?focus.as_ref().map(Resource::id),
+            surface = ?focus.as_ref().and_then(KeyboardFocusTarget::surface_id),
             ?target,
             "updated keyboard focus"
         );

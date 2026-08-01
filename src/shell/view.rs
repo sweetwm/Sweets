@@ -107,15 +107,17 @@ impl View {
         maximized: bool,
         fullscreen: bool,
     ) -> bool {
-        self.backend
-            .ensure_initial_configure(ViewConfiguration::new(
-                initial_target,
-                active,
-                tiled,
-                maximized,
-                fullscreen,
-                false,
-            ));
+        self.backend.ensure_initial_configure(ViewConfiguration {
+            target: initial_target,
+            active,
+            tiled,
+            maximized,
+            fullscreen,
+            resizing: false,
+            minimized: false,
+            stacking: crate::desktop::StackingClass::Normal,
+            urgent: false,
+        });
 
         let mapped =
             with_renderer_surface_state(self.root_surface(), |state| state.buffer().is_some())

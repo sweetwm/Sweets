@@ -8,7 +8,7 @@ use smithay::{
         xwm::{Reorder, ResizeEdge, WmWindowProperty, X11Window, XwmId},
     },
 };
-use tracing::warn;
+use tracing::{trace, warn};
 
 use super::RuntimeState;
 
@@ -114,12 +114,10 @@ impl XwmHandler for RuntimeState {
     }
 
     fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        let _ = window.set_hidden(true);
         self.compositor.x11_set_minimized(window.window_id(), true);
     }
 
     fn unminimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
-        let _ = window.set_hidden(false);
         self.compositor.x11_set_minimized(window.window_id(), false);
     }
 
@@ -127,10 +125,72 @@ impl XwmHandler for RuntimeState {
         &mut self,
         _xwm: XwmId,
         window: X11Surface,
-        _timestamp: u32,
-        _currently_active_window: Option<X11Surface>,
+        timestamp: u32,
+        currently_active_window: Option<X11Surface>,
     ) {
-        self.compositor.x11_focus_window(window.window_id());
+        self.compositor.x11_active_window_request(
+            window.window_id(),
+            timestamp,
+            currently_active_window.map(|window| window.window_id()),
+        );
+    }
+
+    fn above_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.compositor
+            .x11_set_stacking(window.window_id(), crate::desktop::StackingClass::Above);
+    }
+
+    fn unabove_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.compositor
+            .x11_set_stacking(window.window_id(), crate::desktop::StackingClass::Normal);
+    }
+
+    fn below_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.compositor
+            .x11_set_stacking(window.window_id(), crate::desktop::StackingClass::Below);
+    }
+
+    fn unbelow_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.compositor
+            .x11_set_stacking(window.window_id(), crate::desktop::StackingClass::Normal);
+    }
+
+    fn demands_attention_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.compositor.x11_set_attention(window.window_id(), true);
+    }
+
+    fn undemands_attention_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        self.compositor.x11_set_attention(window.window_id(), false);
+    }
+
+    fn stick_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        let _ = window.set_sticky(false);
+        trace!(
+            window = window.window_id(),
+            "ignored unsupported X11 sticky state"
+        );
+    }
+
+    fn unstick_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        trace!(
+            window = window.window_id(),
+            "ignored unsupported X11 unsticky state"
+        );
+    }
+
+    fn shade_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        let _ = window.set_shaded(false);
+        trace!(
+            window = window.window_id(),
+            "ignored unsupported X11 shaded state"
+        );
+    }
+
+    fn unshade_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        trace!(
+            window = window.window_id(),
+            "ignored unsupported X11 unshaded state"
+        );
     }
 
     fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, button: u32, edge: ResizeEdge) {

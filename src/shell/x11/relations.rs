@@ -7,6 +7,105 @@ use tracing::info;
 use crate::shell::{ShellState, View};
 
 impl ShellState {
+    pub(crate) fn x11_pid(&self, window: u32) -> Option<u32> {
+        self.views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(window))
+            .and_then(View::x11_surface)
+            .or_else(|| {
+                self.pending_x11
+                    .iter()
+                    .find(|pending| pending.surface.window_id() == window)
+                    .map(|pending| pending.surface.clone())
+            })
+            .and_then(|surface| surface.pid())
+    }
+
+    pub(crate) fn x11_startup_id(&self, window: u32) -> Option<String> {
+        self.views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(window))
+            .and_then(View::x11_surface)
+            .and_then(|surface| {
+                surface
+                    .startup_id()
+                    .and_then(super::properties::bounded_string)
+            })
+    }
+
+    pub(crate) fn focused_x11_window(&self) -> Option<u32> {
+        let focused = self.desktop.focused()?;
+        self.views
+            .iter()
+            .find(|view| view.id() == focused)
+            .and_then(View::x11_window_id)
+    }
+
+    pub(crate) fn set_x11_stacking(
+        &mut self,
+        window: u32,
+        stacking: crate::desktop::StackingClass,
+    ) -> bool {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(window))
+            .map(View::id)
+        else {
+            return false;
+        };
+        self.capture_resize_presentation();
+        if !self.desktop.set_stacking_class(id, stacking) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        true
+    }
+
+    pub(crate) fn set_x11_attention(&mut self, window: u32, urgent: bool) -> bool {
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(window))
+            .map(View::id)
+        else {
+            return false;
+        };
+        let changed = self.desktop.set_urgent_state(id, urgent);
+        if changed {
+            self.sync_toplevel_configure(id);
+        }
+        changed
+    }
+
+    pub(crate) fn set_pending_x11_state(
+        &mut self,
+        window: u32,
+        update: impl FnOnce(&mut super::properties::X11Properties),
+    ) -> bool {
+        let Some(pending) = self
+            .pending_x11
+            .iter_mut()
+            .find(|pending| pending.surface.window_id() == window)
+        else {
+            return false;
+        };
+        update(&mut pending.properties);
+        true
+    }
+
+    pub(crate) fn refresh_pending_x11_properties(&mut self, window: u32) {
+        if let Some(pending) = self
+            .pending_x11
+            .iter_mut()
+            .find(|pending| pending.surface.window_id() == window)
+        {
+            pending.properties = super::properties::X11Properties::capture(&pending.surface);
+        }
+    }
+
     pub(crate) fn refresh_x11_relationships(&mut self, window: u32) {
         let Some((id, surface)) = self
             .views
@@ -22,7 +121,25 @@ impl ShellState {
         else {
             return;
         };
+        let mapped = self.desktop.is_mapped(id);
+        if mapped {
+            self.capture_resize_presentation();
+        }
+        let properties = super::properties::X11Properties::capture(&surface);
+        let was_floating = self.desktop.is_floating(id);
+        self.desktop.set_borderless(id, properties.borderless);
+        self.desktop.set_size_hints(id, properties.size_hints);
+        self.desktop
+            .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
+        if properties.floating && !was_floating {
+            self.desktop
+                .set_initial_floating_size(id, properties.initial_size);
+        }
+        self.desktop.set_urgent_state(id, properties.urgent);
         self.apply_x11_dialog_policy(id, &surface);
+        if mapped {
+            self.stage_resize_transaction();
+        }
         self.sync_toplevel_configures();
     }
 
@@ -49,15 +166,9 @@ impl ShellState {
         }
         let floating = surface.is_transient_for().is_some()
             || surface.is_popup()
-            || matches!(
-                surface.window_type(),
-                Some(
-                    WmWindowType::Dialog
-                        | WmWindowType::Splash
-                        | WmWindowType::Toolbar
-                        | WmWindowType::Utility
-                )
-            );
+            || surface
+                .window_type()
+                .is_some_and(|kind| kind != WmWindowType::Normal);
         if floating {
             self.desktop.set_dialog_floating(id);
         }
@@ -97,15 +208,17 @@ impl ShellState {
         let pending = self.pending_x11.remove(index);
         let root = pending.root?;
         let view = View::new_x11(pending.id, pending.surface.clone(), root.clone());
+        let metadata = super::properties::X11Metadata::capture(&pending.surface);
         info!(
             view = ?view.id(),
             window,
             surface = ?root.id(),
-            title = %pending.surface.title(),
-            class = %pending.surface.class(),
-            instance = %pending.surface.instance(),
-            pid = ?pending.surface.pid(),
-            startup_id = ?pending.surface.startup_id(),
+            title = ?metadata.title,
+            class = ?metadata.class,
+            instance = ?metadata.instance,
+            pid = ?metadata.pid,
+            startup_id = ?metadata.startup_id,
+            window_type = ?metadata.window_type,
             "published complete managed X11 view"
         );
         self.views.push(view);

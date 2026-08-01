@@ -170,7 +170,9 @@ impl DndGrabHandler for State {
         _seat: Seat<Self>,
         location: Point<f64, Logical>,
     ) {
-        let target = target.map(DndTarget::into_inner).cloned();
+        let target = target
+            .map(DndTarget::into_inner)
+            .and_then(|target| target.wl_surface_owned());
         trace!(?validated, target = ?target.as_ref().map(Resource::id), "drag-and-drop drop");
         self.finish_dnd(target.as_ref(), location, "dropped", Some(validated));
 

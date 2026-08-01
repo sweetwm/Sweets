@@ -3,7 +3,7 @@ use std::time::Instant;
 use smithay::{
     delegate_xwayland_keyboard_grab, delegate_xwayland_shell,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
     wayland::{
         xwayland_keyboard_grab::XWaylandKeyboardGrabHandler,
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
@@ -22,6 +22,23 @@ use super::State;
 impl State {
     pub(crate) fn install_xwm(&mut self, xwm: X11Wm) {
         self.xwm = Some(xwm);
+        self.cursor_theme
+            .request(smithay::input::pointer::CursorIcon::Default, 1);
+        self.sync_x11_root_cursor();
+    }
+
+    pub(crate) fn sync_x11_root_cursor(&mut self) {
+        let Some(frame) = self.cursor_theme.x11_default_frame() else {
+            return;
+        };
+        let Some(xwm) = self.xwm.as_mut() else {
+            return;
+        };
+        let size = Size::<u16, Logical>::from(frame.x11_size);
+        let hotspot = Point::<u16, Logical>::from(frame.x11_hotspot);
+        if let Err(error) = xwm.set_cursor(&frame.x11_rgba, size, hotspot) {
+            tracing::debug!(%error, "failed to update the X11 root cursor");
+        }
     }
 
     pub(crate) fn stop_xwm(&mut self) {
@@ -159,7 +176,40 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn x11_active_window_request(
+        &mut self,
+        window: u32,
+        timestamp: u32,
+        currently_active: Option<u32>,
+    ) {
+        if self.is_session_locked() {
+            self.shell.set_x11_attention(window, true);
+            return;
+        }
+        let already_focused = self.shell.focused_x11_window() == Some(window);
+        let startup_id = self.shell.x11_startup_id(window);
+        let token_authorized = self.consume_x11_startup_activation(startup_id);
+        let same_client_handoff = currently_active
+            .filter(|current| self.shell.focused_x11_window() == Some(*current))
+            .and_then(|current| self.shell.x11_pid(current))
+            .zip(self.shell.x11_pid(window))
+            .is_some_and(|(current, requested)| current == requested);
+        if already_focused || token_authorized || same_client_handoff {
+            self.x11_focus_window(window);
+            return;
+        }
+        let changed = self.shell.set_x11_attention(window, true);
+        self.redraw_requested |= changed;
+        tracing::debug!(
+            window,
+            timestamp,
+            ?currently_active,
+            "converted unauthorized X11 activation request to urgency"
+        );
+    }
+
     pub(crate) fn x11_property_changed(&mut self, window: u32) {
+        self.shell.refresh_pending_x11_properties(window);
         self.shell.refresh_x11_relationships(window);
         self.sync_foreign_toplevel_protocol();
         self.sync_surface_output_membership();
@@ -217,19 +267,49 @@ impl State {
     pub(crate) fn x11_set_fullscreen(&mut self, window: u32, fullscreen: bool) {
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_fullscreen(&root, None, fullscreen, true);
+        } else {
+            self.shell
+                .set_pending_x11_state(window, |state| state.fullscreen = fullscreen);
         }
     }
 
     pub(crate) fn x11_set_maximized(&mut self, window: u32, maximized: bool) {
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_maximized(&root, maximized, true);
+        } else {
+            self.shell
+                .set_pending_x11_state(window, |state| state.maximized = maximized);
         }
     }
 
     pub(crate) fn x11_set_minimized(&mut self, window: u32, minimized: bool) {
         if let Some(root) = self.shell.x11_surface_root(window) {
             self.set_toplevel_minimized(&root, minimized);
+        } else {
+            self.shell
+                .set_pending_x11_state(window, |state| state.minimized = minimized);
         }
+    }
+
+    pub(crate) fn x11_set_stacking(
+        &mut self,
+        window: u32,
+        stacking: crate::desktop::StackingClass,
+    ) {
+        if !self.shell.set_x11_stacking(window, stacking) {
+            self.shell
+                .set_pending_x11_state(window, |state| state.stacking = stacking);
+        }
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn x11_set_attention(&mut self, window: u32, urgent: bool) {
+        let changed = self.shell.set_x11_attention(window, urgent);
+        if !changed {
+            self.shell
+                .set_pending_x11_state(window, |state| state.urgent = urgent);
+        }
+        self.redraw_requested |= changed;
     }
 
     pub(crate) fn x11_disconnected(&mut self) {
@@ -252,7 +332,7 @@ impl State {
         };
         if let SurfaceTransition::Mapped(surface) = transition {
             if !self.is_session_locked() {
-                let change = self.shell.focus_toplevel(&surface);
+                let change = self.shell.focus_toplevel_automatically(&surface);
                 self.apply_keyboard_focus(change);
             }
         }
@@ -289,9 +369,12 @@ impl XWaylandShellHandler for State {
 
 impl XWaylandKeyboardGrabHandler for State {
     fn keyboard_focus_for_xsurface(&self, surface: &WlSurface) -> Option<Self::KeyboardFocus> {
-        self.shell
-            .surface_is_visible(surface)
-            .then(|| surface.clone())
+        self.shell.surface_is_visible(surface).then(|| {
+            self.shell
+                .keyboard_focus_target()
+                .filter(|focus| focus.wl_surface_owned().as_ref() == Some(surface))
+                .unwrap_or_else(|| surface.clone().into())
+        })
     }
 }
 

@@ -1,0 +1,297 @@
+use std::borrow::Cow;
+
+mod dnd;
+
+use smithay::{
+    backend::input::KeyState,
+    desktop::PopupKind,
+    input::{
+        Seat,
+        keyboard::{KeyboardTarget, KeysymHandle, ModifiersState},
+        pointer::{
+            AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent,
+            GesturePinchBeginEvent, GesturePinchEndEvent, GesturePinchUpdateEvent,
+            GestureSwipeBeginEvent, GestureSwipeEndEvent, GestureSwipeUpdateEvent, MotionEvent,
+            PointerTarget, RelativeMotionEvent,
+        },
+        touch::{
+            DownEvent, MotionEvent as TouchMotionEvent, OrientationEvent, ShapeEvent, TouchTarget,
+            UpEvent,
+        },
+    },
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::{IsAlive, Serial},
+    wayland::seat::WaylandFocus,
+    xwayland::X11Surface,
+};
+
+use super::State;
+
+/// A keyboard target that preserves X11 ICCCM focus delivery while sharing
+/// Sweets' one logical seat with native Wayland clients.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum KeyboardFocusTarget {
+    Wayland(WlSurface),
+    X11(Box<X11Surface>),
+}
+
+impl KeyboardFocusTarget {
+    pub(crate) fn wayland(surface: WlSurface) -> Self {
+        Self::Wayland(surface)
+    }
+
+    pub(crate) fn x11(surface: X11Surface) -> Self {
+        Self::X11(Box::new(surface))
+    }
+
+    pub(crate) fn wl_surface_owned(&self) -> Option<WlSurface> {
+        self.wl_surface().map(Cow::into_owned)
+    }
+
+    pub(crate) fn surface_id(
+        &self,
+    ) -> Option<smithay::reexports::wayland_server::backend::ObjectId> {
+        self.wl_surface().map(|surface| surface.id())
+    }
+}
+
+impl IsAlive for KeyboardFocusTarget {
+    fn alive(&self) -> bool {
+        match self {
+            Self::Wayland(surface) => surface.alive(),
+            Self::X11(surface) => surface.as_ref().alive(),
+        }
+    }
+}
+
+impl WaylandFocus for KeyboardFocusTarget {
+    fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
+        match self {
+            Self::Wayland(surface) => surface.wl_surface(),
+            Self::X11(surface) => surface.as_ref().wl_surface().map(Cow::Owned),
+        }
+    }
+}
+
+impl KeyboardTarget<State> for KeyboardFocusTarget {
+    fn enter(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        keys: Vec<KeysymHandle<'_>>,
+        serial: Serial,
+    ) {
+        match self {
+            Self::Wayland(surface) => KeyboardTarget::enter(surface, seat, state, keys, serial),
+            Self::X11(surface) => {
+                KeyboardTarget::enter(surface.as_ref(), seat, state, keys, serial)
+            }
+        }
+    }
+
+    fn leave(&self, seat: &Seat<State>, state: &mut State, serial: Serial) {
+        match self {
+            Self::Wayland(surface) => KeyboardTarget::leave(surface, seat, state, serial),
+            Self::X11(surface) => KeyboardTarget::leave(surface.as_ref(), seat, state, serial),
+        }
+    }
+
+    fn key(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        key: KeysymHandle<'_>,
+        key_state: KeyState,
+        serial: Serial,
+        time: u32,
+    ) {
+        match self {
+            Self::Wayland(surface) => {
+                KeyboardTarget::key(surface, seat, state, key, key_state, serial, time)
+            }
+            Self::X11(surface) => {
+                KeyboardTarget::key(surface.as_ref(), seat, state, key, key_state, serial, time)
+            }
+        }
+    }
+
+    fn modifiers(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        modifiers: ModifiersState,
+        serial: Serial,
+    ) {
+        match self {
+            Self::Wayland(surface) => {
+                KeyboardTarget::modifiers(surface, seat, state, modifiers, serial)
+            }
+            Self::X11(surface) => {
+                KeyboardTarget::modifiers(surface.as_ref(), seat, state, modifiers, serial)
+            }
+        }
+    }
+}
+
+impl From<WlSurface> for KeyboardFocusTarget {
+    fn from(surface: WlSurface) -> Self {
+        Self::Wayland(surface)
+    }
+}
+
+impl From<PopupKind> for KeyboardFocusTarget {
+    fn from(popup: PopupKind) -> Self {
+        Self::Wayland(WlSurface::from(popup))
+    }
+}
+
+macro_rules! delegate_pointer {
+    ($self:ident, $method:ident($($arg:ident),*)) => {
+        match $self {
+            KeyboardFocusTarget::Wayland(surface) => PointerTarget::$method(surface, $($arg),*),
+            KeyboardFocusTarget::X11(surface) => PointerTarget::$method(surface.as_ref(), $($arg),*),
+        }
+    };
+}
+
+impl PointerTarget<State> for KeyboardFocusTarget {
+    fn enter(&self, seat: &Seat<State>, state: &mut State, event: &MotionEvent) {
+        delegate_pointer!(self, enter(seat, state, event));
+    }
+
+    fn motion(&self, seat: &Seat<State>, state: &mut State, event: &MotionEvent) {
+        delegate_pointer!(self, motion(seat, state, event));
+    }
+
+    fn relative_motion(&self, seat: &Seat<State>, state: &mut State, event: &RelativeMotionEvent) {
+        delegate_pointer!(self, relative_motion(seat, state, event));
+    }
+
+    fn button(&self, seat: &Seat<State>, state: &mut State, event: &ButtonEvent) {
+        delegate_pointer!(self, button(seat, state, event));
+    }
+
+    fn axis(&self, seat: &Seat<State>, state: &mut State, frame: AxisFrame) {
+        delegate_pointer!(self, axis(seat, state, frame));
+    }
+
+    fn frame(&self, seat: &Seat<State>, state: &mut State) {
+        delegate_pointer!(self, frame(seat, state));
+    }
+
+    fn gesture_swipe_begin(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GestureSwipeBeginEvent,
+    ) {
+        delegate_pointer!(self, gesture_swipe_begin(seat, state, event));
+    }
+
+    fn gesture_swipe_update(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GestureSwipeUpdateEvent,
+    ) {
+        delegate_pointer!(self, gesture_swipe_update(seat, state, event));
+    }
+
+    fn gesture_swipe_end(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GestureSwipeEndEvent,
+    ) {
+        delegate_pointer!(self, gesture_swipe_end(seat, state, event));
+    }
+
+    fn gesture_pinch_begin(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GesturePinchBeginEvent,
+    ) {
+        delegate_pointer!(self, gesture_pinch_begin(seat, state, event));
+    }
+
+    fn gesture_pinch_update(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GesturePinchUpdateEvent,
+    ) {
+        delegate_pointer!(self, gesture_pinch_update(seat, state, event));
+    }
+
+    fn gesture_pinch_end(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GesturePinchEndEvent,
+    ) {
+        delegate_pointer!(self, gesture_pinch_end(seat, state, event));
+    }
+
+    fn gesture_hold_begin(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &GestureHoldBeginEvent,
+    ) {
+        delegate_pointer!(self, gesture_hold_begin(seat, state, event));
+    }
+
+    fn gesture_hold_end(&self, seat: &Seat<State>, state: &mut State, event: &GestureHoldEndEvent) {
+        delegate_pointer!(self, gesture_hold_end(seat, state, event));
+    }
+
+    fn leave(&self, seat: &Seat<State>, state: &mut State, serial: Serial, time: u32) {
+        delegate_pointer!(self, leave(seat, state, serial, time));
+    }
+}
+
+macro_rules! delegate_touch {
+    ($self:ident, $method:ident($($arg:ident),*)) => {
+        match $self {
+            KeyboardFocusTarget::Wayland(surface) => TouchTarget::$method(surface, $($arg),*),
+            KeyboardFocusTarget::X11(surface) => TouchTarget::$method(surface.as_ref(), $($arg),*),
+        }
+    };
+}
+
+impl TouchTarget<State> for KeyboardFocusTarget {
+    fn down(&self, seat: &Seat<State>, state: &mut State, event: &DownEvent, seq: Serial) {
+        delegate_touch!(self, down(seat, state, event, seq));
+    }
+
+    fn up(&self, seat: &Seat<State>, state: &mut State, event: &UpEvent, seq: Serial) {
+        delegate_touch!(self, up(seat, state, event, seq));
+    }
+
+    fn motion(&self, seat: &Seat<State>, state: &mut State, event: &TouchMotionEvent, seq: Serial) {
+        delegate_touch!(self, motion(seat, state, event, seq));
+    }
+
+    fn frame(&self, seat: &Seat<State>, state: &mut State, seq: Serial) {
+        delegate_touch!(self, frame(seat, state, seq));
+    }
+
+    fn cancel(&self, seat: &Seat<State>, state: &mut State, seq: Serial) {
+        delegate_touch!(self, cancel(seat, state, seq));
+    }
+
+    fn shape(&self, seat: &Seat<State>, state: &mut State, event: &ShapeEvent, seq: Serial) {
+        delegate_touch!(self, shape(seat, state, event, seq));
+    }
+
+    fn orientation(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        event: &OrientationEvent,
+        seq: Serial,
+    ) {
+        delegate_touch!(self, orientation(seat, state, event, seq));
+    }
+}

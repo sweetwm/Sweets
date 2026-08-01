@@ -163,11 +163,17 @@ impl ShellState {
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
-        let id = self
+        let view = self
             .views
             .iter()
-            .find(|view| view.root_surface() == surface)
-            .map(View::id)?;
+            .find(|view| view.root_surface() == surface)?;
+        if view.x11_surface().is_some_and(|surface| {
+            !x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
+                .accepts_explicit_focus()
+        }) {
+            return self.deliver_keyboard_focus();
+        }
+        let id = view.id();
         self.clear_unmanaged_x11_focus();
         if !self.desktop.focus(id) {
             return self.deliver_keyboard_focus();
@@ -175,6 +181,26 @@ impl ShellState {
 
         self.sync_toplevel_configures();
         self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_toplevel_automatically(
+        &mut self,
+        surface: &WlSurface,
+    ) -> Option<KeyboardFocusChange> {
+        let focusable = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .and_then(View::x11_surface)
+            .is_none_or(|surface| {
+                x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
+                    .accepts_automatic_focus()
+            });
+        if focusable {
+            self.focus_toplevel(surface)
+        } else {
+            self.deliver_keyboard_focus()
+        }
     }
 
     pub(crate) fn activate_toplevel(
@@ -459,6 +485,17 @@ impl ShellState {
                     .map(|view| view.root_surface().clone())
             })
         })
+    }
+
+    pub(crate) fn keyboard_focus_target(&self) -> Option<crate::protocol::KeyboardFocusTarget> {
+        let root = self.keyboard_focus_surface()?;
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == &root)
+            .and_then(View::x11_surface)
+            .or_else(|| self.unmanaged_x11_surface_for_root(&root))
+            .map(crate::protocol::KeyboardFocusTarget::x11)
+            .or_else(|| Some(crate::protocol::KeyboardFocusTarget::wayland(root)))
     }
 
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {

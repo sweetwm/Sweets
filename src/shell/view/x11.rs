@@ -12,6 +12,7 @@ use super::{
     backend::{ViewConfiguration, ViewMetadata},
     geometry::{committed_surface_geometry, pending_surface_size},
 };
+use crate::shell::x11::properties::X11Metadata;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct X11Configuration {
@@ -19,6 +20,9 @@ struct X11Configuration {
     active: bool,
     maximized: bool,
     fullscreen: bool,
+    minimized: bool,
+    stacking: crate::desktop::StackingClass,
+    urgent: bool,
 }
 
 impl From<ViewConfiguration> for X11Configuration {
@@ -28,6 +32,9 @@ impl From<ViewConfiguration> for X11Configuration {
             active: value.active,
             maximized: value.maximized,
             fullscreen: value.fullscreen,
+            minimized: value.minimized,
+            stacking: value.stacking,
+            urgent: value.urgent,
         }
     }
 }
@@ -99,6 +106,24 @@ impl X11View {
         if let Err(error) = self.surface.set_fullscreen(next.fullscreen) {
             debug!(%error, window = self.window_id(), "failed to update X11 fullscreen state");
         }
+        if let Err(error) = self.surface.set_hidden(next.minimized) {
+            debug!(%error, window = self.window_id(), "failed to update X11 minimized state");
+        }
+        if let Err(error) = self
+            .surface
+            .set_above(next.stacking == crate::desktop::StackingClass::Above)
+        {
+            debug!(%error, window = self.window_id(), "failed to update X11 above state");
+        }
+        if let Err(error) = self
+            .surface
+            .set_below(next.stacking == crate::desktop::StackingClass::Below)
+        {
+            debug!(%error, window = self.window_id(), "failed to update X11 below state");
+        }
+        if let Err(error) = self.surface.set_demands_attention(next.urgent) {
+            debug!(%error, window = self.window_id(), "failed to update X11 attention state");
+        }
         self.desired = Some(next);
         self.configured_target = Some(protocol_target);
         geometry_changed.then_some(ConfigureEmission::X11 {
@@ -151,9 +176,11 @@ impl X11View {
     }
 
     pub(super) fn metadata(&self) -> ViewMetadata {
-        let title = non_empty(self.surface.title());
-        let app_id = non_empty(self.surface.class()).or_else(|| non_empty(self.surface.instance()));
-        ViewMetadata { title, app_id }
+        let metadata = X11Metadata::capture(&self.surface);
+        ViewMetadata {
+            title: metadata.title,
+            app_id: metadata.class.or(metadata.instance),
+        }
     }
 
     pub(super) fn committed_window_geometry(
@@ -192,10 +219,6 @@ pub(in crate::shell) fn configure_x11_surface(
     surface.configure(target.map(layout_rectangle))
 }
 
-fn non_empty(value: String) -> Option<String> {
-    (!value.is_empty()).then_some(value)
-}
-
 #[cfg(test)]
 mod tests {
     use crate::layout::LayoutRect;
@@ -204,14 +227,17 @@ mod tests {
 
     #[test]
     fn x11_configure_payload_tracks_global_position_size_and_state() {
-        let base = ViewConfiguration::new(
-            Some(LayoutRect::new((0, 0), (800, 600))),
-            false,
-            true,
-            false,
-            false,
-            false,
-        );
+        let base = ViewConfiguration {
+            target: Some(LayoutRect::new((0, 0), (800, 600))),
+            active: false,
+            tiled: true,
+            maximized: false,
+            fullscreen: false,
+            resizing: false,
+            minimized: false,
+            stacking: crate::desktop::StackingClass::Normal,
+            urgent: false,
+        };
         let moved = ViewConfiguration {
             target: Some(LayoutRect::new((2_000, 100), (800, 600))),
             ..base

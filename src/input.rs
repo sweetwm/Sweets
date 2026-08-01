@@ -14,7 +14,7 @@ use smithay::{
         keyboard::FilterResult,
         pointer::{AxisFrame, CursorImageStatus},
     },
-    reexports::wayland_server::{Resource, backend::ObjectId},
+    reexports::wayland_server::backend::ObjectId,
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 use tracing::{info, trace};
@@ -277,7 +277,9 @@ fn handle_keyboard_event<I: InputBackend>(
     let serial = SERIAL_COUNTER.next_serial();
     let shortcuts_inhibited = state.shortcuts_inhibited_for_keyboard_focus();
     if let Some(focus) = keyboard.current_focus() {
-        state.input_state().record_serial(serial, focus.id());
+        if let Some(surface_id) = focus.surface_id() {
+            state.input_state().record_serial(serial, surface_id);
+        }
     }
 
     trace!(
