@@ -1,0 +1,250 @@
+use std::{
+    ffi::OsStr,
+    fs,
+    os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink},
+    path::{Path, PathBuf},
+    process::{Command, Output},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn retains_ten_managed_logs_and_preserves_unrelated_files() {
+    let fixture = Fixture::new("archive");
+    for _ in 0..12 {
+        let output = fixture.launcher("/usr/bin/true").output();
+        assert_success(&output);
+    }
+
+    let sessions = fixture.state.join("sweets/sessions");
+    let unrelated = sessions.join("sweets-not-a-managed-session.log");
+    fs::write(&unrelated, b"keep me").unwrap_or_else(|error| panic!("fixture write: {error}"));
+    let output = fixture.launcher("/usr/bin/true").output();
+    assert_success(&output);
+
+    let managed = managed_logs(&sessions);
+    assert_eq!(managed.len(), 10);
+    assert!(unrelated.is_file());
+    assert!(managed.iter().all(|path| permission_mode(path) == 0o600));
+    assert_eq!(permission_mode(&fixture.state.join("sweets")), 0o700);
+    assert_eq!(permission_mode(&sessions), 0o700);
+
+    let current = fixture.state.join("sweets/sweets.log");
+    let target =
+        fs::read_link(&current).unwrap_or_else(|error| panic!("current log link missing: {error}"));
+    assert!(target.starts_with("sessions"));
+    assert!(fixture.state.join("sweets").join(target).is_file());
+}
+
+#[test]
+fn explicit_log_override_does_not_mutate_the_archive() {
+    let fixture = Fixture::new("override");
+    assert_success(&fixture.launcher("/usr/bin/true").output());
+    let current = fixture.state.join("sweets/sweets.log");
+    let before_target =
+        fs::read_link(&current).unwrap_or_else(|error| panic!("current log link missing: {error}"));
+    let before_logs = managed_logs(&fixture.state.join("sweets/sessions"));
+
+    let override_log = fixture.root.join("override.log");
+    let mut command = fixture.launcher("/usr/bin/true");
+    command.env("SWEETS_SESSION_LOG", &override_log);
+    assert_success(&command.output());
+
+    assert!(override_log.is_file());
+    assert_eq!(permission_mode(&override_log), 0o600);
+    assert_eq!(
+        fs::read_link(current).unwrap_or_else(|error| panic!("current log link missing: {error}")),
+        before_target
+    );
+    assert_eq!(
+        managed_logs(&fixture.state.join("sweets/sessions")),
+        before_logs
+    );
+}
+
+#[test]
+fn prepares_the_native_session_environment_before_exec() {
+    let fixture = Fixture::new("environment");
+    let override_log = fixture.root.join("environment.log");
+    let mut command = fixture.launcher("/usr/bin/env");
+    command
+        .env("SWEETS_SESSION_LOG", &override_log)
+        .env("WAYLAND_DISPLAY", "greeter-0")
+        .env("WAYLAND_SOCKET", "8")
+        .env("DISPLAY", ":99")
+        .env("SWAYSOCK", "/tmp/outer-sway.sock")
+        .env("NIRI_SOCKET", "/tmp/outer-niri.sock");
+    assert_success(&command.output());
+
+    let log = fs::read_to_string(override_log)
+        .unwrap_or_else(|error| panic!("cannot read environment log: {error}"));
+    for expected in [
+        "XDG_CURRENT_DESKTOP=Sweets",
+        "XDG_SESSION_DESKTOP=sweets",
+        "DESKTOP_SESSION=sweets",
+        "XDG_SESSION_TYPE=wayland",
+        "SWEETS_BACKEND=native",
+        "SWEETS_SESSION=1",
+    ] {
+        assert!(
+            log.lines().any(|line| line == expected),
+            "missing {expected}"
+        );
+    }
+    for removed in [
+        "WAYLAND_DISPLAY=greeter-0",
+        "WAYLAND_SOCKET=8",
+        "DISPLAY=:99",
+        "SWAYSOCK=/tmp/outer-sway.sock",
+        "NIRI_SOCKET=/tmp/outer-niri.sock",
+    ] {
+        assert!(
+            !log.lines().any(|line| line == removed),
+            "retained {removed}"
+        );
+    }
+}
+
+#[test]
+fn rejects_an_invalid_debug_environment_value_with_usage_status() {
+    let fixture = Fixture::new("invalid-debug");
+    let output = fixture
+        .launcher("/usr/bin/true")
+        .env("SWEETS_SESSION_DEBUG_LOG", "sometimes")
+        .output()
+        .unwrap_or_else(|error| panic!("launcher did not run: {error}"));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("SWEETS_SESSION_DEBUG_LOG must be 0 or 1")
+    );
+}
+
+#[test]
+fn rejects_an_insecure_runtime_directory() {
+    let fixture = Fixture::new("runtime-mode");
+    fs::set_permissions(&fixture.runtime, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("cannot change runtime permissions: {error}"));
+    let output = fixture
+        .launcher("/usr/bin/true")
+        .output()
+        .unwrap_or_else(|error| panic!("launcher did not run: {error}"));
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("XDG_RUNTIME_DIR must have mode 0700")
+    );
+}
+
+#[test]
+fn refuses_to_follow_an_explicit_log_symlink() {
+    let fixture = Fixture::new("log-symlink");
+    let target = fixture.root.join("target.log");
+    let override_log = fixture.root.join("override.log");
+    fs::write(&target, b"unchanged")
+        .unwrap_or_else(|error| panic!("cannot create symlink target: {error}"));
+    symlink(&target, &override_log)
+        .unwrap_or_else(|error| panic!("cannot create log symlink: {error}"));
+
+    let output = fixture
+        .launcher("/usr/bin/true")
+        .env("SWEETS_SESSION_LOG", &override_log)
+        .output()
+        .unwrap_or_else(|error| panic!("launcher did not run: {error}"));
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not a regular file"));
+    assert_eq!(
+        fs::read(&target).unwrap_or_else(|error| panic!("cannot read symlink target: {error}")),
+        b"unchanged"
+    );
+}
+
+struct Fixture {
+    root: PathBuf,
+    runtime: PathBuf,
+    state: PathBuf,
+    empty_path: PathBuf,
+}
+
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let serial = TEMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "sweets-session-test-{name}-{}-{serial}",
+            std::process::id()
+        ));
+        let runtime = root.join("runtime");
+        let state = root.join("state");
+        let empty_path = root.join("bin");
+        create_private_dir(&runtime);
+        create_private_dir(&state);
+        create_private_dir(&empty_path);
+        Self {
+            root,
+            runtime,
+            state,
+            empty_path,
+        }
+    }
+
+    fn launcher(&self, sweets_binary: impl AsRef<OsStr>) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sweets-session"));
+        command
+            .env_clear()
+            .env("HOME", &self.root)
+            .env("PATH", &self.empty_path)
+            .env("USER", "sweets-test")
+            .env("XDG_RUNTIME_DIR", &self.runtime)
+            .env("XDG_STATE_HOME", &self.state)
+            .env("SWEETS_BINARY", sweets_binary);
+        command
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn create_private_dir(path: &Path) {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .unwrap_or_else(|error| panic!("cannot create fixture directory: {error}"));
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+        .unwrap_or_else(|error| panic!("cannot secure fixture directory: {error}"));
+}
+
+fn managed_logs(directory: &Path) -> Vec<PathBuf> {
+    let mut logs = fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("cannot read session logs: {error}"))
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| name.starts_with("sweets-20") && name.ends_with(".log"))
+        })
+        .collect::<Vec<_>>();
+    logs.sort();
+    logs
+}
+
+fn permission_mode(path: &Path) -> u32 {
+    fs::symlink_metadata(path)
+        .unwrap_or_else(|error| panic!("cannot inspect {}: {error}", path.display()))
+        .mode()
+        & 0o7777
+}
+
+fn assert_success(result: &std::io::Result<Output>) {
+    let output = result
+        .as_ref()
+        .unwrap_or_else(|error| panic!("launcher did not run: {error}"));
+    assert!(
+        output.status.success(),
+        "launcher failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
