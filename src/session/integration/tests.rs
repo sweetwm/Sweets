@@ -78,6 +78,28 @@ fn stale_environment_cleanup_precedes_activation_and_target_start() {
     processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
 }
 
+#[test]
+fn xwayland_display_refresh_waits_for_startup_then_runs_bounded() {
+    let mut processes = ProcessLauncher::new(
+        OsString::from("wayland-test"),
+        &[],
+        sweets_config::Config::default().cursor(),
+    );
+    let mut manager = manager_in_phase(StartupPhase::Pending);
+    manager.dbus_update = Some(Path::new("/usr/bin/true").to_path_buf());
+    manager.helper_deadline = None;
+
+    manager.refresh_activation_environment(&mut processes);
+    assert!(manager.activation_refresh_pending);
+    assert_eq!(manager.phase, StartupPhase::Pending);
+
+    manager.start_commands(&mut processes);
+    assert!(!manager.activation_refresh_pending);
+    assert_eq!(manager.phase, StartupPhase::RefreshingActivation);
+    assert!(manager.helper_deadline.is_some());
+    processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
+}
+
 fn manager_in_phase(phase: StartupPhase) -> SessionManager {
     SessionManager {
         phase,
@@ -93,5 +115,6 @@ fn manager_in_phase(phase: StartupPhase) -> SessionManager {
         ),
         helper_deadline: Some(Instant::now()),
         portal_refresh_ready: false,
+        activation_refresh_pending: false,
     }
 }

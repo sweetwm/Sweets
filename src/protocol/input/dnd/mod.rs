@@ -43,6 +43,17 @@ struct DndIcon {
 }
 
 impl State {
+    pub(crate) fn cancel_x11_dnd_interaction(&mut self) {
+        let x11_focused = self
+            .pointer
+            .current_focus()
+            .and_then(|focus| focus.xwm_id())
+            .is_some();
+        if x11_focused {
+            self.cancel_dnd_grab();
+        }
+    }
+
     pub(in crate::protocol) fn start_dnd<S: Source>(
         &mut self,
         source: S,

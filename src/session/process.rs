@@ -21,6 +21,7 @@ pub(crate) enum ProcessTag {
     SessionReset,
     EnvironmentCleanup,
     ActivationSync,
+    ActivationRefresh,
     TargetStart,
     PortalRefresh,
     StartupPortable,

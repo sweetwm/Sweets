@@ -239,10 +239,7 @@ impl XwmHandler for RuntimeState {
     }
 
     fn disconnected(&mut self, xwm: XwmId) {
-        warn!(?xwm, "XWayland XWM connection closed; removing X11 views");
-        self.cancel_xdnd_pointer_bridge();
-        self.compositor.x11_disconnected();
-        self.processes.replace_x11_display(None);
+        warn!(?xwm, "XWayland XWM connection closed");
         self.xwayland.xwm_disconnected();
     }
 }

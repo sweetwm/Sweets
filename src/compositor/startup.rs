@@ -4,7 +4,7 @@ use calloop::{
     Interest, Mode, PostAction,
     generic::Generic,
     signals::{Signal, Signals},
-    timer::{TimeoutAction, Timer},
+    timer::Timer,
 };
 use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
 use tracing::{debug, info, warn};
@@ -163,14 +163,10 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering process signals")?;
 
-        event_loop
+        let session_timer = event_loop
             .handle()
             .insert_source(Timer::immediate(), |now, _, state| {
-                state
-                    .session
-                    .handle_timeout(now, &mut state.processes)
-                    .map(TimeoutAction::ToInstant)
-                    .unwrap_or(TimeoutAction::Drop)
+                state.handle_session_timer(now)
             })
             .map_err(calloop::Error::from)
             .context("registering session helper deadline")?;
@@ -240,6 +236,7 @@ impl Runtime {
                 idle_timer: None,
                 cursor_timer: None,
                 resize_transaction_timer: None,
+                session_timer: Some(session_timer),
                 shutdown_requested: false,
                 fatal_error: None,
             },

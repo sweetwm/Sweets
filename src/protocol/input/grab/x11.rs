@@ -21,11 +21,11 @@ impl State {
         x11_button: u32,
         requested: GrabKind,
     ) {
-        if self.is_session_locked() {
+        if self.is_session_locked() || self.input_method_is_suspended() {
             debug!(
                 surface = ?surface.id(),
                 x11_button,
-                "denied X11 window grab while the session is locked"
+                "denied X11 window grab while desktop interactions are suspended"
             );
             return;
         }

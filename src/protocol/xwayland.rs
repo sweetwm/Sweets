@@ -22,6 +22,13 @@ use super::State;
 mod output;
 
 impl State {
+    pub(crate) fn replace_xwayland_client(
+        &mut self,
+        client: Option<smithay::reexports::wayland_server::Client>,
+    ) {
+        self.xwayland_client = client;
+    }
+
     pub(crate) fn install_xwm(&mut self, xwm: X11Wm) {
         self.xwm = Some(xwm);
         self.sync_x11_settings();
@@ -168,6 +175,9 @@ impl State {
     }
 
     pub(crate) fn x11_focus_window(&mut self, window: u32) {
+        if self.is_session_locked() || self.input_method_is_suspended() {
+            return;
+        }
         let change = self
             .shell
             .focus_unmanaged_x11(crate::shell::X11WindowId::new(window));
@@ -197,7 +207,7 @@ impl State {
         timestamp: u32,
         currently_active: Option<u32>,
     ) {
-        if self.is_session_locked() {
+        if self.is_session_locked() || self.input_method_is_suspended() {
             self.shell.set_x11_attention(window, true);
             return;
         }
@@ -335,6 +345,16 @@ impl State {
         self.remove_all_x11_windows();
     }
 
+    pub(crate) fn x11_runtime_failed(
+        &mut self,
+        client: &smithay::reexports::wayland_server::Client,
+    ) {
+        self.cancel_x11_keyboard_grab();
+        self.cancel_x11_dnd_interaction();
+        self.cancel_x11_client_pointer_interactions(client);
+        self.x11_disconnected();
+    }
+
     fn remove_all_x11_windows(&mut self) {
         let roots = self.shell.clear_x11_windows();
         for root in roots {
@@ -349,7 +369,7 @@ impl State {
             SurfaceTransition::None
         };
         if let SurfaceTransition::Mapped(surface) = transition {
-            if !self.is_session_locked() {
+            if !self.is_session_locked() && !self.input_method_is_suspended() {
                 let change = self.shell.focus_toplevel_automatically(&surface);
                 self.apply_keyboard_focus(change);
             }

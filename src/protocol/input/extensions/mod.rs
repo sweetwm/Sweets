@@ -1,5 +1,5 @@
 use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Point},
 };
 
@@ -61,6 +61,29 @@ pub(in crate::protocol) struct PointerExtensionState {
 }
 
 impl State {
+    pub(crate) fn cancel_x11_client_pointer_interactions(&mut self, client: &Client) {
+        let constraint_owned = self
+            .pointer_extensions
+            .active_constraint
+            .as_ref()
+            .and_then(|active| active.surface.client())
+            .as_ref()
+            == Some(client);
+        if constraint_owned {
+            self.deactivate_pointer_constraint(0, false);
+        }
+        let focus_owned = self
+            .pointer()
+            .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
+            .and_then(|surface| surface.client())
+            .as_ref()
+            == Some(client);
+        if focus_owned {
+            self.cancel_pointer_gesture(0);
+        }
+    }
+
     pub(in crate::protocol) fn suspend_pointer_interactions(
         &mut self,
         reason: PointerSuspension,

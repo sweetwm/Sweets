@@ -192,10 +192,10 @@ impl State {
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
             redraw_requested: false,
-            xwayland_shell: xwayland_client.as_ref().map(|_| {
+            xwayland_shell: config.xwayland().enabled().then(|| {
                 smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)
             }),
-            _xwayland_keyboard_grab: xwayland_client.as_ref().map(|_| {
+            _xwayland_keyboard_grab: config.xwayland().enabled().then(|| {
                 smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState::new::<Self>(
                     display,
                 )

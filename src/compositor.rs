@@ -100,11 +100,34 @@ pub(crate) struct RuntimeState {
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
+    session_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
 
 impl RuntimeState {
+    fn handle_session_timer(&mut self, now: Instant) -> TimeoutAction {
+        match self.session.handle_timeout(now, &mut self.processes) {
+            Some(deadline) => TimeoutAction::ToInstant(deadline),
+            None => {
+                self.session_timer = None;
+                TimeoutAction::Drop
+            }
+        }
+    }
+
+    fn ensure_session_timer(&mut self, handle: &calloop::LoopHandle<'static, RuntimeState>) {
+        if self.session_timer.is_some() {
+            return;
+        }
+        match handle.insert_source(Timer::immediate(), |now, _, state| {
+            state.handle_session_timer(now)
+        }) {
+            Ok(token) => self.session_timer = Some(token),
+            Err(error) => warn!(%error, "could not register session helper deadline"),
+        }
+    }
+
     fn handle_signal(&mut self, signal: Signal) {
         if signal == Signal::SIGCHLD {
             for exit in self.processes.reap_finished() {
@@ -339,16 +362,9 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.handle_pending_xwayland_failure(loop_handle);
         self.sync_xdnd_pointer_bridge();
         self.dispatch_x11_selection_transfers();
-        let xwayland_cleanup = self.xwayland.take_cleanup_pending()
-            || self.xwayland.lost_wayland_client(&self.display.handle());
-        if xwayland_cleanup {
-            warn!("XWayland connection closed; removing X11 views and runtime sources");
-            self.compositor.x11_disconnected();
-            self.processes.replace_x11_display(None);
-            self.xwayland.crashed(loop_handle);
-        }
         self.compositor.release_resize_transaction_blockers();
         if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
             self.backend.update_keyboard_leds(leds);
