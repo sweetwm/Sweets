@@ -64,6 +64,17 @@ impl State {
         }
     }
 
+    pub(crate) fn x11_map_override_redirect(&mut self, surface: X11Surface) {
+        let root = self.shell.map_unmanaged_x11(surface);
+        self.retry_legacy_x11_associations();
+        if let Some(root) = root {
+            self.finish_x11_surface_change(&root, false);
+        } else {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn x11_associate_surface(&mut self, surface: X11Surface, root: WlSurface) {
         if self
             .shell
@@ -108,7 +119,36 @@ impl State {
         }
     }
 
+    pub(crate) fn x11_unmap_window(&mut self, surface: X11Surface) {
+        let id = crate::shell::X11WindowId::new(surface.window_id());
+        let root = if self.shell.has_unmanaged_x11(id) {
+            self.shell.unmap_unmanaged_x11(id)
+        } else {
+            self.shell.remove_x11_window(surface.window_id())
+        };
+        if let Some(root) = root {
+            self.finish_removed_x11_surface(&root);
+        } else {
+            self.repair_keyboard_focus();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn x11_focus_window(&mut self, window: u32) {
+        let change = self
+            .shell
+            .focus_unmanaged_x11(crate::shell::X11WindowId::new(window));
+        if self
+            .shell
+            .unmanaged_x11_root(crate::shell::X11WindowId::new(window))
+            .is_some()
+        {
+            self.apply_keyboard_focus(change);
+            self.repair_pointer();
+            self.redraw_requested = true;
+            return;
+        }
         let Some(root) = self.shell.x11_surface_root(window) else {
             return;
         };
@@ -119,8 +159,12 @@ impl State {
         self.redraw_requested = true;
     }
 
-    pub(crate) fn x11_property_changed(&mut self) {
+    pub(crate) fn x11_property_changed(&mut self, window: u32) {
+        self.shell.refresh_x11_relationships(window);
         self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
     }
 
     pub(crate) fn x11_configure_request(
@@ -130,9 +174,26 @@ impl State {
         y: Option<i32>,
         width: Option<u32>,
         height: Option<u32>,
+        reorder: Option<Reorder>,
     ) {
         self.shell
-            .configure_x11_request(surface, x, y, width, height);
+            .configure_x11_request(surface, x, y, width, height, reorder);
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.redraw_requested = true;
+    }
+
+    pub(crate) fn x11_configure_notify(
+        &mut self,
+        surface: X11Surface,
+        geometry: Rectangle<i32, Logical>,
+        above: Option<X11Window>,
+    ) {
+        if self.shell.notify_x11_configure(surface, geometry, above) {
+            self.sync_surface_output_membership();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
     }
 
     pub(crate) fn x11_move_request(&mut self, window: u32, button: u32) {

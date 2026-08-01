@@ -9,9 +9,14 @@ use tracing::{debug, info, warn};
 
 use super::{ShellState, View, view::configure_x11_surface};
 
-const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
-const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
-const MAX_OVERRIDE_REDIRECT_WINDOWS: usize = 256;
+pub(super) const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
+pub(super) const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
+
+mod association;
+mod relations;
+mod unmanaged;
+pub(super) use unmanaged::UnmanagedX11;
+pub(crate) use unmanaged::X11WindowId;
 
 pub(super) struct PendingX11View {
     id: crate::desktop::ViewId,
@@ -24,9 +29,14 @@ pub(super) struct PendingX11View {
 
 impl ShellState {
     pub(crate) fn add_x11_window(&mut self, surface: X11Surface) {
+        if surface.is_override_redirect() {
+            self.add_x11_override_redirect_window(surface);
+            return;
+        }
         if self.has_x11_window(surface.window_id()) {
             return;
         }
+        let root = self.remove_unmanaged_x11(X11WindowId::new(surface.window_id()));
         let Some(id) = self.desktop.create_view(false) else {
             warn!(
                 window = surface.window_id(),
@@ -42,7 +52,7 @@ impl ShellState {
         self.pending_x11.push(PendingX11View {
             id,
             surface,
-            root: None,
+            root,
             map_requested: false,
             association_started: None,
             association_attempts: 0,
@@ -50,19 +60,11 @@ impl ShellState {
     }
 
     pub(crate) fn add_x11_override_redirect_window(&mut self, surface: X11Surface) {
-        if self.override_redirect_x11.len() >= MAX_OVERRIDE_REDIRECT_WINDOWS {
-            warn!(
-                window = surface.window_id(),
-                "discarded override-redirect X11 bookkeeping at safety limit"
-            );
-            return;
-        }
-        if !self
-            .override_redirect_x11
-            .iter()
-            .any(|candidate| candidate.window_id() == surface.window_id())
-        {
-            self.override_redirect_x11.push(surface);
+        let window = surface.window_id();
+        let root = self.remove_managed_x11_representation(window);
+        self.record_unmanaged_x11(surface.clone());
+        if let Some(root) = root.or_else(|| surface.wl_surface()) {
+            self.associate_unmanaged_x11(surface, root);
         }
     }
 
@@ -71,6 +73,10 @@ impl ShellState {
         surface: X11Surface,
         root: WlSurface,
     ) -> Option<WlSurface> {
+        if surface.is_override_redirect() {
+            self.remove_managed_x11_representation(surface.window_id());
+            return self.associate_unmanaged_x11(surface, root);
+        }
         self.ensure_pending_x11(surface.clone());
         let pending = self
             .pending_x11
@@ -96,6 +102,7 @@ impl ShellState {
             return surface.wl_surface();
         };
         let id = self.pending_x11[index].id;
+        self.apply_x11_dialog_policy(id, &surface);
         if surface.is_fullscreen() {
             self.desktop.set_fullscreen(id, None, true);
         } else if surface.is_maximized() {
@@ -122,8 +129,9 @@ impl ShellState {
     }
 
     pub(crate) fn remove_x11_window(&mut self, window: u32) -> Option<WlSurface> {
-        self.override_redirect_x11
-            .retain(|surface| surface.window_id() != window);
+        if let Some(root) = self.remove_unmanaged_x11(X11WindowId::new(window)) {
+            return Some(root);
+        }
         if let Some(index) = self
             .pending_x11
             .iter()
@@ -150,6 +158,9 @@ impl ShellState {
     }
 
     pub(crate) fn remove_pending_x11_surface(&mut self, root: &WlSurface) -> bool {
+        if self.dissociate_unmanaged_x11(root) {
+            return true;
+        }
         let Some(index) = self
             .pending_x11
             .iter()
@@ -168,7 +179,7 @@ impl ShellState {
             .iter()
             .filter_map(View::x11_window_id)
             .collect::<Vec<_>>();
-        let roots = windows
+        let roots: Vec<WlSurface> = windows
             .into_iter()
             .filter_map(|window| self.remove_x11_window(window))
             .collect();
@@ -176,7 +187,13 @@ impl ShellState {
         for view in pending {
             self.desktop.remove_view(view.id);
         }
-        self.override_redirect_x11.clear();
+        let mut roots = roots;
+        roots.extend(
+            std::mem::take(&mut self.unmanaged_x11)
+                .into_iter()
+                .filter_map(|window| window.root),
+        );
+        self.unmanaged_focus.clear();
         roots
     }
 
@@ -186,7 +203,7 @@ impl ShellState {
             .filter(|view| view.x11_window_id().is_some())
             .count()
             + self.pending_x11.len()
-            + self.override_redirect_x11.len()
+            + self.unmanaged_x11.len()
     }
 
     pub(crate) fn x11_surface_root(&self, window: u32) -> Option<WlSurface> {
@@ -200,6 +217,7 @@ impl ShellState {
                     .find(|pending| pending.surface.window_id() == window)
                     .and_then(|pending| pending.root.clone())
             })
+            .or_else(|| self.unmanaged_x11_root(X11WindowId::new(window)))
     }
 
     pub(crate) fn configure_x11_request(
@@ -209,7 +227,12 @@ impl ShellState {
         y: Option<i32>,
         width: Option<u32>,
         height: Option<u32>,
+        reorder: Option<smithay::xwayland::xwm::Reorder>,
     ) {
+        if surface.is_override_redirect() {
+            self.configure_unmanaged_x11_request(surface, x, y, width, height, reorder);
+            return;
+        }
         if let Some(id) = self
             .views
             .iter()
@@ -243,90 +266,24 @@ impl ShellState {
         }
     }
 
-    #[allow(
-        deprecated,
-        reason = "bounded fallback for XWayland releases without serial association"
-    )]
-    pub(crate) fn pending_legacy_x11(&mut self, now: Instant) -> Vec<(X11Surface, u32)> {
-        self.pending_x11
-            .iter_mut()
-            .filter_map(|pending| {
-                let started = pending.association_started?;
-                let id = pending.surface.wl_surface_id()?;
-                let allowed = pending.root.is_none()
-                    && pending.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
-                    && now.saturating_duration_since(started) <= LEGACY_ASSOCIATION_DEADLINE;
-                if !allowed {
-                    return None;
-                }
-                pending.association_attempts = pending.association_attempts.saturating_add(1);
-                Some((pending.surface.clone(), id))
-            })
-            .collect()
-    }
-
-    #[allow(
-        deprecated,
-        reason = "bounded fallback for XWayland releases without serial association"
-    )]
-    pub(crate) fn pending_legacy_x11_for_commit(
+    pub(crate) fn notify_x11_configure(
         &mut self,
-        surface_id: u32,
-        now: Instant,
-    ) -> Vec<X11Surface> {
-        self.pending_x11
-            .iter_mut()
-            .filter_map(|pending| {
-                let started = pending.association_started?;
-                let matches = pending.surface.wl_surface_id() == Some(surface_id);
-                let allowed = pending.root.is_none()
-                    && pending.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
-                    && now.saturating_duration_since(started) <= LEGACY_ASSOCIATION_DEADLINE;
-                if !matches || !allowed {
-                    return None;
-                }
-                pending.association_attempts = pending.association_attempts.saturating_add(1);
-                Some(pending.surface.clone())
-            })
-            .collect()
-    }
-
-    fn ensure_pending_x11(&mut self, surface: X11Surface) {
-        if !self.has_x11_window(surface.window_id()) {
-            self.add_x11_window(surface);
+        surface: X11Surface,
+        geometry: Rectangle<i32, Logical>,
+        above: Option<u32>,
+    ) -> bool {
+        if !surface.is_override_redirect() {
+            return false;
         }
-    }
-
-    fn has_x11_window(&self, window: u32) -> bool {
-        self.pending_x11
-            .iter()
-            .any(|pending| pending.surface.window_id() == window)
-            || self
-                .views
+        let above_is_managed = above.is_some_and(|window| {
+            self.views
                 .iter()
                 .any(|view| view.x11_window_id() == Some(window))
-    }
-
-    fn publish_x11(&mut self, window: u32) -> Option<WlSurface> {
-        let index = self
-            .pending_x11
-            .iter()
-            .position(|pending| pending.surface.window_id() == window && pending.root.is_some())?;
-        let pending = self.pending_x11.remove(index);
-        let root = pending.root?;
-        let view = View::new_x11(pending.id, pending.surface.clone(), root.clone());
-        info!(
-            view = ?view.id(),
-            window,
-            surface = ?root.id(),
-            title = %pending.surface.title(),
-            class = %pending.surface.class(),
-            instance = %pending.surface.instance(),
-            pid = ?pending.surface.pid(),
-            startup_id = ?pending.surface.startup_id(),
-            "published complete managed X11 view"
-        );
-        self.views.push(view);
-        Some(root)
+                || self
+                    .pending_x11
+                    .iter()
+                    .any(|pending| pending.surface.window_id() == window)
+        });
+        self.notify_unmanaged_x11_configure(surface, geometry, above, above_is_managed)
     }
 }

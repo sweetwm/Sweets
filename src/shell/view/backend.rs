@@ -1,3 +1,4 @@
+use smithay::xwayland::X11Surface;
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Rectangle},
@@ -74,6 +75,13 @@ impl ViewBackend {
         match self {
             Self::Xdg(_) => None,
             Self::X11(view) => Some(view.window_id()),
+        }
+    }
+
+    pub(super) fn x11_surface(&self) -> Option<X11Surface> {
+        match self {
+            Self::Xdg(_) => None,
+            Self::X11(view) => Some(view.surface().clone()),
         }
     }
 

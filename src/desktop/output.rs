@@ -13,6 +13,24 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
+    pub(crate) fn output_names_intersecting(&self, geometry: LayoutRect) -> Vec<String> {
+        self.outputs
+            .iter()
+            .filter(|output| overlaps(output.bounds, geometry))
+            .map(|output| output.name.clone())
+            .collect()
+    }
+
+    pub(crate) fn preferred_output_intersecting(&self, geometry: LayoutRect) -> Option<String> {
+        self.outputs
+            .iter()
+            .filter_map(|output| {
+                overlap_area(output.bounds, geometry).map(|area| (area, output.name.as_str()))
+            })
+            .max_by_key(|(area, _)| *area)
+            .map(|(_, name)| name.to_owned())
+    }
+
     pub(super) fn output_workspace_at(
         &self,
         point: (f64, f64),
@@ -191,6 +209,36 @@ impl DesktopState {
     }
 }
 
+fn overlaps(first: LayoutRect, second: LayoutRect) -> bool {
+    let first_right = first.location.0.saturating_add(first.size.0);
+    let first_bottom = first.location.1.saturating_add(first.size.1);
+    let second_right = second.location.0.saturating_add(second.size.0);
+    let second_bottom = second.location.1.saturating_add(second.size.1);
+    first.location.0 < second_right
+        && second.location.0 < first_right
+        && first.location.1 < second_bottom
+        && second.location.1 < first_bottom
+}
+
+fn overlap_area(first: LayoutRect, second: LayoutRect) -> Option<i64> {
+    if !overlaps(first, second) {
+        return None;
+    }
+    let left = first.location.0.max(second.location.0);
+    let top = first.location.1.max(second.location.1);
+    let right = first
+        .location
+        .0
+        .saturating_add(first.size.0)
+        .min(second.location.0.saturating_add(second.size.0));
+    let bottom = first
+        .location
+        .1
+        .saturating_add(first.size.1)
+        .min(second.location.1.saturating_add(second.size.1));
+    Some(i64::from(right - left) * i64::from(bottom - top))
+}
+
 fn contains(bounds: LayoutRect, point: (f64, f64)) -> bool {
     point.0 >= f64::from(bounds.location.0)
         && point.0 < f64::from(bounds.location.0.saturating_add(bounds.size.0))
@@ -310,6 +358,22 @@ mod tests {
                 && geometry.location.1 >= 0
                 && geometry.location.1 < 600
         }));
+    }
+
+    #[test]
+    fn intersecting_outputs_choose_the_largest_overlap_as_preferred() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let spanning = LayoutRect::new((700, 100), (500, 200));
+
+        assert_eq!(
+            desktop.output_names_intersecting(spanning),
+            ["left", "right"]
+        );
+        assert_eq!(
+            desktop.preferred_output_intersecting(spanning).as_deref(),
+            Some("right")
+        );
     }
 
     #[test]

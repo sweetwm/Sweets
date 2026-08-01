@@ -56,11 +56,11 @@ impl XwmHandler for RuntimeState {
     }
 
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, window: X11Surface) {
-        self.compositor.x11_new_override_redirect(window);
+        self.compositor.x11_map_override_redirect(window);
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, window: X11Surface) {
-        self.compositor.x11_remove_window(window.window_id());
+        self.compositor.x11_unmap_window(window);
     }
 
     fn destroyed_window(&mut self, _xwm: XwmId, window: X11Surface) {
@@ -75,23 +75,25 @@ impl XwmHandler for RuntimeState {
         y: Option<i32>,
         width: Option<u32>,
         height: Option<u32>,
-        _reorder: Option<Reorder>,
+        reorder: Option<Reorder>,
     ) {
         self.compositor
-            .x11_configure_request(&window, x, y, width, height);
+            .x11_configure_request(&window, x, y, width, height, reorder);
     }
 
     fn configure_notify(
         &mut self,
         _xwm: XwmId,
-        _window: X11Surface,
-        _geometry: Rectangle<i32, Logical>,
-        _above: Option<X11Window>,
+        window: X11Surface,
+        geometry: Rectangle<i32, Logical>,
+        above: Option<X11Window>,
     ) {
+        self.compositor
+            .x11_configure_notify(window, geometry, above);
     }
 
-    fn property_notify(&mut self, _xwm: XwmId, _window: X11Surface, _property: WmWindowProperty) {
-        self.compositor.x11_property_changed();
+    fn property_notify(&mut self, _xwm: XwmId, window: X11Surface, _property: WmWindowProperty) {
+        self.compositor.x11_property_changed(window.window_id());
     }
 
     fn maximize_request(&mut self, _xwm: XwmId, window: X11Surface) {

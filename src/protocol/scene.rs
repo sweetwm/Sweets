@@ -5,7 +5,9 @@ use smithay::{
 };
 use tracing::debug;
 
-use crate::shell::{KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface};
+use crate::shell::{
+    KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface, SurfaceOutputAssignment,
+};
 
 use super::State;
 
@@ -153,13 +155,24 @@ impl State {
             })
     }
 
-    pub(in crate::protocol) fn surface_output_assignments(
-        &self,
-    ) -> Vec<(WlSurface, Option<String>)> {
+    pub(in crate::protocol) fn surface_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
         let mut assignments = self.shell.surface_output_assignments();
-        assignments.extend(self.layers.surface_output_assignments());
-        assignments.extend(self.input_method_surface_assignment());
-        assignments.extend(self.session_lock_surface_assignments());
+        assignments.extend(
+            self.layers
+                .surface_output_assignments()
+                .into_iter()
+                .map(single_output_assignment),
+        );
+        assignments.extend(
+            self.input_method_surface_assignment()
+                .into_iter()
+                .map(single_output_assignment),
+        );
+        assignments.extend(
+            self.session_lock_surface_assignments()
+                .into_iter()
+                .map(single_output_assignment),
+        );
         assignments
     }
 
@@ -206,6 +219,12 @@ impl State {
         self.redraw_requested = true;
         self.sync_foreign_toplevel_protocol();
     }
+}
+
+fn single_output_assignment(
+    (surface, preferred): (WlSurface, Option<String>),
+) -> SurfaceOutputAssignment {
+    SurfaceOutputAssignment::new(surface, preferred.clone().into_iter().collect(), preferred)
 }
 
 fn layer_elements(surfaces: Vec<SceneSurface>) -> Vec<SceneElement> {

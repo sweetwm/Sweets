@@ -55,6 +55,10 @@ impl X11View {
         self.surface.window_id()
     }
 
+    pub(super) fn surface(&self) -> &X11Surface {
+        &self.surface
+    }
+
     pub(super) fn ensure_initial_configure(&mut self, configuration: ViewConfiguration) {
         if self.desired.is_none() {
             let _ = self.sync_configure(configuration, None);

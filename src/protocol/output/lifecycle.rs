@@ -82,8 +82,8 @@ impl State {
         }
 
         for entry in previous {
-            for (surface, _) in self.surface_output_assignments() {
-                entry.output.leave(&surface);
+            for assignment in self.surface_output_assignments() {
+                entry.output.leave(&assignment.surface);
             }
             display.disable_global::<Self>(entry.global.clone());
             self.retired_output_globals.push(entry.global);

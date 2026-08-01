@@ -22,6 +22,7 @@ use backend::{ViewBackend, ViewKind};
 pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
+pub(in crate::shell) use geometry::committed_surface_geometry;
 use x11::X11View;
 pub(in crate::shell) use x11::configure_x11_surface;
 use xdg::XdgView;
@@ -76,6 +77,10 @@ impl View {
 
     pub(super) fn x11_window_id(&self) -> Option<u32> {
         self.backend.x11_window_id()
+    }
+
+    pub(super) fn x11_surface(&self) -> Option<X11Surface> {
+        self.backend.x11_surface()
     }
 
     pub(super) fn is_x11(&self) -> bool {

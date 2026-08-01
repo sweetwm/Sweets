@@ -28,7 +28,9 @@ mod visual;
 mod x11;
 
 pub(crate) use grab::WindowGrabStart;
-pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
+pub(crate) use hit_test::{
+    PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceOutputAssignment,
+};
 
 pub(crate) struct WindowGrabFinish {
     pub(crate) focus: Option<KeyboardFocusChange>,
@@ -39,6 +41,7 @@ use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
+pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ToplevelSnapshot {
@@ -67,7 +70,8 @@ pub(crate) struct ShellState {
     resize_transactions: transaction::ResizeTransactions,
     closing_presentations: Vec<ClosingPresentation>,
     pending_x11: Vec<x11::PendingX11View>,
-    override_redirect_x11: Vec<smithay::xwayland::X11Surface>,
+    unmanaged_x11: Vec<x11::UnmanagedX11>,
+    unmanaged_focus: Vec<x11::X11WindowId>,
     border: sweets_config::BorderConfig,
 }
 
@@ -117,7 +121,8 @@ impl ShellState {
             resize_transactions: Default::default(),
             closing_presentations: Vec::new(),
             pending_x11: Vec::new(),
-            override_redirect_x11: Vec::new(),
+            unmanaged_x11: Vec::new(),
+            unmanaged_focus: Vec::new(),
             border,
         }
     }
@@ -163,6 +168,7 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(View::id)?;
+        self.clear_unmanaged_x11_focus();
         if !self.desktop.focus(id) {
             return self.deliver_keyboard_focus();
         }
@@ -420,6 +426,7 @@ impl ShellState {
             || self.popup_root_view(surface).is_some_and(|view_id| {
                 self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
             })
+            || self.unmanaged_x11_contains_surface(surface)
     }
 
     pub(crate) fn input_method_parent_geometry(
@@ -444,11 +451,13 @@ impl ShellState {
     }
 
     pub(crate) fn keyboard_focus_surface(&self) -> Option<WlSurface> {
-        self.desktop.focused().and_then(|focused| {
-            self.views
-                .iter()
-                .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
-                .map(|view| view.root_surface().clone())
+        self.unmanaged_x11_keyboard_focus().or_else(|| {
+            self.desktop.focused().and_then(|focused| {
+                self.views
+                    .iter()
+                    .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
+                    .map(|view| view.root_surface().clone())
+            })
         })
     }
 

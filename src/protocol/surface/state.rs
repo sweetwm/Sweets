@@ -17,22 +17,24 @@ use super::State;
 
 impl State {
     pub(in crate::protocol) fn sync_surface_output_membership(&self) {
-        for (surface, assigned) in self.surface_output_assignments() {
+        for assignment in self.surface_output_assignments() {
             let assigned_output = self
                 .outputs
                 .iter()
-                .find(|output| assigned.as_deref() == Some(output.output.name().as_str()))
+                .find(|output| {
+                    assignment.preferred.as_deref() == Some(output.output.name().as_str())
+                })
                 .map(|output| output.output.clone());
             for output in &self.outputs {
                 let output_name = output.output.name();
-                if assigned.as_deref() == Some(output_name.as_str()) {
-                    output.output.enter(&surface);
+                if assignment.entered.contains(&output_name) {
+                    output.output.enter(&assignment.surface);
                 } else {
-                    output.output.leave(&surface);
+                    output.output.leave(&assignment.surface);
                 }
             }
             if let Some(output) = assigned_output {
-                sync_surface_tree_state(&surface, &output);
+                sync_surface_tree_state(&assignment.surface, &output);
             }
         }
         self.sync_cursor_surface_state();
@@ -95,9 +97,9 @@ impl State {
         }
         self.surface_output_assignments()
             .into_iter()
-            .find(|(root, _)| surface_tree_contains(root, target))
-            .and_then(|(_, assigned)| {
-                let assigned = assigned?;
+            .find(|assignment| surface_tree_contains(&assignment.surface, target))
+            .and_then(|assignment| {
+                let assigned = assignment.preferred?;
                 self.outputs
                     .iter()
                     .find(|output| output.output.name() == assigned)

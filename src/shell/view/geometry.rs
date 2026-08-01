@@ -27,7 +27,7 @@ pub(super) fn pending_surface_size(surface: &WlSurface) -> Option<(i32, i32)> {
     })
 }
 
-pub(super) fn committed_surface_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
+pub(in crate::shell) fn committed_surface_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
     with_renderer_surface_state(surface, |state| {
         state
             .view()

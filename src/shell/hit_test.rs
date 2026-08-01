@@ -11,6 +11,9 @@ use smithay::{
 
 use super::ShellState;
 
+mod output;
+pub(crate) use output::SurfaceOutputAssignment;
+
 #[derive(Clone)]
 pub(crate) struct SceneSurface {
     pub(crate) surface: WlSurface,
@@ -99,60 +102,70 @@ pub(crate) struct PointerTarget {
 
 impl ShellState {
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
-        self.presentation_order()
-            .filter_map(|id| {
-                let view = self.views.iter().find(|view| view.id() == id)?;
-                let (_, content) = self.presented_target(id)?;
-                let output_name = self.presented_output_name(id)?.to_owned();
-                let root = view.root_surface().clone();
-                let mut surfaces = PopupManager::popups_for_surface(&root)
-                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                    .map(|(popup, offset)| SceneSurface {
-                        surface: popup.wl_surface().clone(),
-                        location: Point::from(content.location) + offset - popup.geometry().loc,
-                        clip: None,
-                        visibility: Some(Rectangle::new(
-                            Point::from(content.location) + offset,
-                            popup.geometry().size,
-                        )),
-                        output_name: output_name.clone(),
-                        snapshot_owner: None,
-                    })
-                    .collect::<Vec<_>>();
-                surfaces.push(SceneSurface {
-                    surface: root,
-                    location: view.surface_location(content),
-                    clip: Some(Rectangle::new(content.location.into(), content.size.into())),
-                    visibility: None,
-                    output_name,
-                    snapshot_owner: Some(id),
-                });
-                Some(surfaces)
-            })
-            .flatten()
-            .collect()
+        let mut scene = self.unmanaged_x11_scene_surfaces();
+        scene.extend(
+            self.presentation_order()
+                .filter_map(|id| {
+                    let view = self.views.iter().find(|view| view.id() == id)?;
+                    let (_, content) = self.presented_target(id)?;
+                    let output_name = self.presented_output_name(id)?.to_owned();
+                    let root = view.root_surface().clone();
+                    let mut surfaces = PopupManager::popups_for_surface(&root)
+                        .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                        .map(|(popup, offset)| SceneSurface {
+                            surface: popup.wl_surface().clone(),
+                            location: Point::from(content.location) + offset - popup.geometry().loc,
+                            clip: None,
+                            visibility: Some(Rectangle::new(
+                                Point::from(content.location) + offset,
+                                popup.geometry().size,
+                            )),
+                            output_name: output_name.clone(),
+                            snapshot_owner: None,
+                        })
+                        .collect::<Vec<_>>();
+                    surfaces.push(SceneSurface {
+                        surface: root,
+                        location: view.surface_location(content),
+                        clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+                        visibility: None,
+                        output_name,
+                        snapshot_owner: Some(id),
+                    });
+                    Some(surfaces)
+                })
+                .flatten()
+                .collect::<Vec<_>>(),
+        );
+        scene
     }
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         let ids = self.presentation_order().collect::<Vec<_>>();
         let visually_focused = self.visually_focused_view();
         let mut elements = self
-            .closing_presentations
-            .iter()
-            .map(|closing| {
-                SceneElement::Snapshot(SceneSnapshot {
-                    view_id: closing.view_id,
-                    output_name: closing.output_name.clone(),
-                    border_color: super::border::resolved_border_color(
-                        self.border,
-                        visually_focused == Some(closing.view_id),
-                        closing.urgent,
-                    )
-                    .as_f32()
-                    .into(),
-                })
-            })
+            .unmanaged_x11_scene_surfaces()
+            .into_iter()
+            .map(SceneElement::Surface)
             .collect::<Vec<_>>();
+        elements.extend(
+            self.closing_presentations
+                .iter()
+                .map(|closing| {
+                    SceneElement::Snapshot(SceneSnapshot {
+                        view_id: closing.view_id,
+                        output_name: closing.output_name.clone(),
+                        border_color: super::border::resolved_border_color(
+                            self.border,
+                            visually_focused == Some(closing.view_id),
+                            closing.urgent,
+                        )
+                        .as_f32()
+                        .into(),
+                    })
+                })
+                .collect::<Vec<_>>(),
+        );
         for id in ids {
             // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
             // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
@@ -220,6 +233,9 @@ impl ShellState {
     }
 
     pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+        if let Some(target) = self.unmanaged_x11_under(point) {
+            return Some(target);
+        }
         for id in self.presentation_order() {
             let Some(view) = self.views.iter().find(|view| view.id() == id) else {
                 continue;
@@ -269,41 +285,5 @@ impl ShellState {
             }
         }
         None
-    }
-
-    pub(crate) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
-        let mut assignments = self
-            .views
-            .iter()
-            .filter(|view| self.desktop.is_mapped(view.id()))
-            .map(|view| {
-                (
-                    view.root_surface().clone(),
-                    (!self.desktop.is_minimized(view.id()))
-                        .then(|| {
-                            self.desktop
-                                .output_name_for_view(view.id())
-                                .map(str::to_owned)
-                        })
-                        .flatten(),
-                )
-            })
-            .collect::<Vec<_>>();
-        assignments.extend(
-            self.popups
-                .iter()
-                .filter(|popup| popup.mapped)
-                .map(|popup| {
-                    let root = self
-                        .popup_root_view(popup.surface.wl_surface())
-                        .filter(|view| !self.desktop.is_minimized(*view));
-                    (
-                        popup.surface.wl_surface().clone(),
-                        root.and_then(|view| self.desktop.output_name_for_view(view))
-                            .map(str::to_owned),
-                    )
-                }),
-        );
-        assignments
     }
 }
