@@ -10,7 +10,11 @@ publish = false
 
 [workspace]
 resolver = "3"
-members = ["crates/sweets-config", "crates/sweets-ipc"]
+members = [
+    "crates/sweets-config",
+    "crates/sweets-ipc",
+    "crates/sweets-session",
+]
 
 [workspace.dependencies]
 calloop = { version = "0.14.4", features = ["signals"] }
