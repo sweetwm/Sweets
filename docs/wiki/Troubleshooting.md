@@ -33,12 +33,12 @@ the runtime directory and socket are private. Check the session log for
 `IPC disabled`, then repair the login session rather than pointing
 `XDG_RUNTIME_DIR` at `/tmp`.
 
-## `sweetctl` cannot connect
+## `sweets msg` cannot connect
 
-Run `sweetctl` from a terminal started by the same Sweets instance. Sweets
+Run `sweets msg` from a terminal started by the same Sweets instance. Sweets
 exports the exact socket as `SWEETS_SOCKET`.
 
-If that variable was lost, `sweetctl` falls back to:
+If that variable was lost, `sweets msg` falls back to:
 
 ```text
 $XDG_RUNTIME_DIR/sweets-$WAYLAND_DISPLAY.sock
@@ -47,8 +47,8 @@ $XDG_RUNTIME_DIR/sweets-$WAYLAND_DISPLAY.sock
 Check discovery without changing compositor state:
 
 ```sh
-sweetctl version
-sweetctl status
+sweets msg version
+sweets msg status
 ```
 
 Do not copy a socket path from another nested or native Sweets instance.
@@ -58,7 +58,7 @@ Do not copy a socket path from another nested or native Sweets instance.
 Inspect the supervised runtime first:
 
 ```sh
-sweetctl xwayland
+sweets msg xwayland
 ```
 
 `disabled` means startup configuration turned XWayland off. `backoff` includes

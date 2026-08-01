@@ -38,7 +38,6 @@ Do not build as root.
 
 ```sh
 sudo install -Dm755 target/release/sweets /usr/local/bin/sweets
-sudo install -Dm755 target/release/sweetctl /usr/local/bin/sweetctl
 sudo install -Dm755 packaging/sweets-session /usr/local/bin/sweets-session
 sudo install -Dm644 packaging/sweets.desktop \
   /usr/share/wayland-sessions/sweets.desktop
