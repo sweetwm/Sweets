@@ -58,6 +58,7 @@ impl CursorAsset {
 #[derive(Clone)]
 pub(crate) struct CursorThemeSnapshot {
     assets: Arc<HashMap<CursorCacheKey, Arc<CursorAsset>>>,
+    logical_size: u16,
     started_at: Instant,
 }
 
@@ -65,15 +66,21 @@ impl CursorThemeSnapshot {
     pub(crate) fn empty() -> Self {
         Self {
             assets: Arc::new(HashMap::new()),
+            logical_size: 0,
             started_at: Instant::now(),
         }
     }
 
     pub(super) fn new(
         assets: Arc<HashMap<CursorCacheKey, Arc<CursorAsset>>>,
+        logical_size: u16,
         started_at: Instant,
     ) -> Self {
-        Self { assets, started_at }
+        Self {
+            assets,
+            logical_size,
+            started_at,
+        }
     }
 
     pub(crate) fn frame(
@@ -97,4 +104,17 @@ impl CursorThemeSnapshot {
             })
             .map(|asset| asset.frame(self.started_at.elapsed()))
     }
+
+    pub(crate) fn x11_target_size(&self, client_scale: f64) -> Option<(u16, u16)> {
+        (self.logical_size > 0).then(|| {
+            let size = scaled_cursor_size(self.logical_size, client_scale);
+            (size, size)
+        })
+    }
+}
+
+pub(super) fn scaled_cursor_size(logical_size: u16, client_scale: f64) -> u16 {
+    (f64::from(logical_size) * client_scale)
+        .round()
+        .clamp(1.0, f64::from(u16::MAX)) as u16
 }

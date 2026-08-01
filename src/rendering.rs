@@ -10,7 +10,7 @@ use smithay::{
                 solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 texture::TextureRenderElement,
-                utils::{CropRenderElement, RescaleRenderElement},
+                utils::CropRenderElement,
             },
             gles::{GlesRenderer, GlesTexture},
         },
@@ -25,6 +25,7 @@ use smithay::{
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
 mod capture;
+mod cursor_scale;
 mod damage;
 mod feedback;
 mod geometry;
@@ -34,6 +35,7 @@ pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
+use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
@@ -48,7 +50,7 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
-    RescaledCursor=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
@@ -282,16 +284,24 @@ impl CursorRenderer {
                     Kind::Cursor,
                 )
                 .into_iter();
-                let client_scale = xwayland_cursor_scale(surface);
+                let client_scale = xwayland_client_scale(surface);
+                let native_size = cursor.theme.x11_target_size(client_scale);
                 if client_scale == 1.0 {
                     elements.map(SceneRenderElement::from).collect()
                 } else {
                     let origin = local.to_physical_precise_round(output_scale);
+                    let program = scale_shader(renderer);
                     elements
                         .map(|element| {
-                            RescaleRenderElement::from_element(element, origin, client_scale)
+                            let scale =
+                                scale_for_buffer(client_scale, element.buffer_size(), native_size);
+                            if scale == 1.0 {
+                                element.into()
+                            } else {
+                                ScaledXwaylandCursor::new(element, origin, scale, program.clone())
+                                    .into()
+                            }
                         })
-                        .map(SceneRenderElement::from)
                         .collect()
                 }
             }
@@ -374,7 +384,7 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
     })
 }
 
-fn xwayland_cursor_scale(surface: &WlSurface) -> f64 {
+fn xwayland_client_scale(surface: &WlSurface) -> f64 {
     surface
         .client()
         .and_then(|client| {

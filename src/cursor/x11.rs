@@ -2,7 +2,10 @@ use std::time::Duration;
 
 use smithay::input::pointer::CursorIcon;
 
-use super::{CursorCacheKey, CursorThemeState, asset::CursorFrame};
+use super::{
+    CursorCacheKey, CursorThemeState,
+    asset::{CursorFrame, scaled_cursor_size},
+};
 
 impl CursorThemeState {
     pub(crate) fn x11_settings(&self) -> (&str, u16) {
@@ -26,12 +29,6 @@ impl CursorThemeState {
             requested_size: Some(scaled_cursor_size(self.size, client_scale)),
         });
     }
-}
-
-fn scaled_cursor_size(logical_size: u16, client_scale: f64) -> u16 {
-    (f64::from(logical_size) * client_scale)
-        .round()
-        .clamp(1.0, f64::from(u16::MAX)) as u16
 }
 
 #[cfg(test)]

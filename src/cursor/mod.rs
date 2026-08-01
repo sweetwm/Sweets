@@ -66,7 +66,7 @@ impl CursorThemeState {
     }
 
     pub(crate) fn snapshot(&self) -> CursorThemeSnapshot {
-        CursorThemeSnapshot::new(Arc::clone(&self.assets), self.started_at)
+        CursorThemeSnapshot::new(Arc::clone(&self.assets), self.size, self.started_at)
     }
 
     pub(crate) fn replace_config(&mut self, config: &sweets_config::CursorConfig) {
