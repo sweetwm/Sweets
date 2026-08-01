@@ -61,8 +61,12 @@ Use `sweetctl xwayland` to inspect the current lifecycle, selected display,
 generation, bounded X11 window count, and whether a restart is required.
 Ordinary managed X11 toplevels map through the common Sweets desktop; X11
 layout changes and client-requested move/resize use the common held-presentation
-and pointer-grab policy. X11 override-redirect and cross-protocol integration
-remain under development.
+and pointer-grab policy. Managed transient dialogs float and center on a live
+parent. Override-redirect menus, tooltips, notifications, and self-positioned
+windows retain their XWM geometry and stacking above ordinary windows without
+appearing in layout, IPC view, border, or foreign-toplevel state. Clipboard,
+primary selection, drag-and-drop, and the remaining mature X11 desktop policy
+are still under development.
 
 ## Layout
 
