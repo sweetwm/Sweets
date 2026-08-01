@@ -3,7 +3,7 @@ mod stream;
 
 use std::{
     env,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     io::{self, Read, Write},
     net::Shutdown,
     os::unix::net::UnixStream,
@@ -17,18 +17,18 @@ use sweets_ipc::{
     XWaylandSnapshot, decode_response, encode_request,
 };
 
-fn main() -> ExitCode {
-    match run() {
+pub(crate) fn run(arguments: Vec<OsString>) -> ExitCode {
+    match execute(arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("sweetctl: {error}");
+            eprintln!("sweets msg: {error}");
             ExitCode::from(error.exit_code())
         }
     }
 }
 
-fn run() -> Result<(), Error> {
-    let command = parse::parse(env::args_os().skip(1))?;
+fn execute(arguments: Vec<OsString>) -> Result<(), Error> {
+    let command = parse::parse(arguments.into_iter())?;
     if command.help {
         print!("{}", parse::help());
         return Ok(());

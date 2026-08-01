@@ -22,7 +22,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
     if json {
         arguments.remove(0);
     }
-    if arguments.is_empty() || arguments.as_slice() == [OsString::from("--help")] {
+    if arguments.is_empty()
+        || arguments.as_slice() == [OsString::from("--help")]
+        || arguments.as_slice() == [OsString::from("-h")]
+    {
         return Ok(Command {
             request: request(RequestKind::Version),
             json,
@@ -151,7 +154,7 @@ fn usage(message: &str) -> Error {
 }
 
 pub(super) fn help() -> &'static str {
-    "Usage: sweetctl [--json] COMMAND [ARGUMENTS]\n\
+    "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n\
      \n\
      Queries:\n\
        version | outputs | workspaces | views | inputs | config | status | xwayland\n\
@@ -168,4 +171,21 @@ pub(super) fn help() -> &'static str {
        output-power OUTPUT on|off\n\
      \n\
      DIRECTION is left, right, up, or down.\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{help, parse};
+    use std::ffi::OsString;
+    use sweets_ipc::RequestKind;
+
+    #[test]
+    fn query_uses_integrated_msg_syntax() {
+        let command = parse([OsString::from("outputs")].into_iter());
+        let Ok(command) = command else {
+            panic!("outputs command should parse");
+        };
+        assert!(matches!(command.request.request, RequestKind::Outputs));
+        assert!(help().starts_with("Usage: sweets msg "));
+    }
 }
