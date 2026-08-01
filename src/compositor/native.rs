@@ -79,6 +79,7 @@ impl RuntimeState {
                 if let Some(action) = input::handle_event(&mut self.compositor, event) {
                     self.queue_action(action);
                 }
+                self.sync_xdnd_pointer_bridge();
                 self.sync_native_keyboard_leds();
             }
         }

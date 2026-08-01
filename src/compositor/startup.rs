@@ -215,6 +215,9 @@ impl Runtime {
             x11_display,
         );
         processes.retain_managed_environment(session.tracked_environment());
+        let mut xwm_seat_state = smithay::input::SeatState::new();
+        let mut xwm_dnd_seat = xwm_seat_state.new_seat("sweets-xdnd");
+        let xwm_dnd_pointer = xwm_dnd_seat.add_pointer();
         Ok(Self {
             state: RuntimeState {
                 display,
@@ -225,7 +228,10 @@ impl Runtime {
                 _cursor_worker: cursor_worker,
                 session,
                 xwayland,
-                xwm_seat_state: smithay::input::SeatState::new(),
+                xwm_seat_state,
+                xwm_dnd_pointer,
+                xwm_pressed_buttons: Vec::new(),
+                xwm_buttons_blocked: false,
                 active_config: ActiveConfig::from_startup(startup),
                 config_reloader,
                 pending_config_result: None,

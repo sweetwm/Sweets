@@ -53,6 +53,13 @@ impl KeyboardFocusTarget {
     ) -> Option<smithay::reexports::wayland_server::backend::ObjectId> {
         self.wl_surface().map(|surface| surface.id())
     }
+
+    pub(crate) fn xwm_id(&self) -> Option<smithay::xwayland::xwm::XwmId> {
+        match self {
+            Self::Wayland(_) => None,
+            Self::X11(surface) => surface.xwm_id(),
+        }
+    }
 }
 
 impl IsAlive for KeyboardFocusTarget {

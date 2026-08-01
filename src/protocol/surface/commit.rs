@@ -129,9 +129,7 @@ impl CompositorHandler for State {
             self.reconfigure_layer_popups();
         }
         if self.shell.remove_surface(surface) || removed_layer {
-            for output in &self.outputs {
-                output.output.leave(surface);
-            }
+            self.leave_surface_outputs(surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();
         }

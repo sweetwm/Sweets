@@ -2,6 +2,7 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     wayland::compositor::Barrier,
+    xwayland::X11Surface,
 };
 use tracing::info;
 
@@ -489,13 +490,17 @@ impl ShellState {
 
     pub(crate) fn keyboard_focus_target(&self) -> Option<crate::protocol::KeyboardFocusTarget> {
         let root = self.keyboard_focus_surface()?;
-        self.views
-            .iter()
-            .find(|view| view.root_surface() == &root)
-            .and_then(View::x11_surface)
-            .or_else(|| self.unmanaged_x11_surface_for_root(&root))
+        self.x11_surface_for_root(&root)
             .map(crate::protocol::KeyboardFocusTarget::x11)
             .or_else(|| Some(crate::protocol::KeyboardFocusTarget::wayland(root)))
+    }
+
+    pub(crate) fn x11_surface_for_root(&self, root: &WlSurface) -> Option<X11Surface> {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == root)
+            .and_then(View::x11_surface)
+            .or_else(|| self.unmanaged_x11_surface_for_root(root))
     }
 
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {

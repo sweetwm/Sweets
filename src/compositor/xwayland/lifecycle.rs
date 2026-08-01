@@ -19,6 +19,7 @@ impl RuntimeState {
             return;
         }
         warn!("XWayland process exited; removing X11 views");
+        self.cancel_xdnd_pointer_bridge();
         self.compositor.x11_disconnected();
         self.processes.replace_x11_display(None);
         self.xwayland.crashed(handle);

@@ -1,13 +1,15 @@
 use smithay::{
-    input::{SeatHandler, SeatState, dnd::DndGrabHandler},
+    input::{SeatHandler, SeatState},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Rectangle},
+    wayland::selection::SelectionTarget,
     wayland::xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     xwayland::{
         X11Surface, X11Wm, XwmHandler,
         xwm::{Reorder, ResizeEdge, WmWindowProperty, X11Window, XwmId},
     },
 };
+use std::os::fd::OwnedFd;
 use tracing::{trace, warn};
 
 use super::RuntimeState;
@@ -24,15 +26,13 @@ impl XWaylandShellHandler for RuntimeState {
 
 impl SeatHandler for RuntimeState {
     type KeyboardFocus = X11Surface;
-    type PointerFocus = X11Surface;
-    type TouchFocus = X11Surface;
+    type PointerFocus = crate::protocol::KeyboardFocusTarget;
+    type TouchFocus = crate::protocol::KeyboardFocusTarget;
 
     fn seat_state(&mut self) -> &mut SeatState<Self> {
         &mut self.xwm_seat_state
     }
 }
-
-impl DndGrabHandler for RuntimeState {}
 
 impl XwmHandler for RuntimeState {
     fn xwm_state(&mut self, xwm: XwmId) -> &mut X11Wm {
@@ -202,8 +202,37 @@ impl XwmHandler for RuntimeState {
         self.compositor.x11_move_request(window.window_id(), button);
     }
 
+    fn allow_selection_access(&mut self, xwm: XwmId, _selection: SelectionTarget) -> bool {
+        super::selection::allow_access(self, xwm)
+    }
+
+    fn send_selection(
+        &mut self,
+        xwm: XwmId,
+        selection: SelectionTarget,
+        mime_type: String,
+        fd: OwnedFd,
+    ) {
+        self.serve_wayland_selection_to_x11(xwm, selection, mime_type, fd);
+    }
+
+    fn new_selection(&mut self, xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
+        trace!(
+            ?xwm,
+            ?selection,
+            mime_count = mime_types.len(),
+            "received X11 selection owner"
+        );
+        super::selection::install(self, xwm, selection, mime_types);
+    }
+
+    fn cleared_selection(&mut self, xwm: XwmId, selection: SelectionTarget) {
+        super::selection::clear(self, xwm, selection);
+    }
+
     fn disconnected(&mut self, xwm: XwmId) {
         warn!(?xwm, "XWayland XWM connection closed; removing X11 views");
+        self.cancel_xdnd_pointer_bridge();
         self.compositor.x11_disconnected();
         self.processes.replace_x11_display(None);
         self.xwayland.xwm_disconnected();

@@ -3,9 +3,9 @@ use std::time::Instant;
 use smithay::{
     delegate_xwayland_keyboard_grab, delegate_xwayland_shell,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Point, Rectangle, Size},
+    utils::{IsAlive, Logical, Point, Rectangle, Size},
     wayland::{
-        xwayland_keyboard_grab::XWaylandKeyboardGrabHandler,
+        xwayland_keyboard_grab::{XWaylandKeyboardGrab, XWaylandKeyboardGrabHandler},
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
@@ -22,6 +22,7 @@ use super::State;
 impl State {
     pub(crate) fn install_xwm(&mut self, xwm: X11Wm) {
         self.xwm = Some(xwm);
+        self.replay_wayland_selections_to_xwm();
         self.cursor_theme
             .request(smithay::input::pointer::CursorIcon::Default, 1);
         self.sync_x11_root_cursor();
@@ -42,6 +43,9 @@ impl State {
     }
 
     pub(crate) fn stop_xwm(&mut self) {
+        if let Some(xwm) = self.xwm.as_ref().map(X11Wm::id) {
+            self.clear_x11_selections(xwm);
+        }
         self.xwm = None;
         self.remove_all_x11_windows();
     }
@@ -63,6 +67,14 @@ impl State {
             .unwrap_or_else(|| {
                 unreachable!("Smithay dispatched an event for the installed XWM source")
             })
+    }
+
+    pub(crate) fn xwm_id(&self) -> Option<XwmId> {
+        self.xwm.as_ref().map(X11Wm::id)
+    }
+
+    pub(crate) fn xwm_for_selection_transfer(&mut self, id: XwmId) -> Option<&mut X11Wm> {
+        self.xwm.as_mut().filter(|xwm| xwm.id() == id)
     }
 
     pub(crate) fn x11_new_window(&mut self, surface: X11Surface) {
@@ -313,6 +325,9 @@ impl State {
     }
 
     pub(crate) fn x11_disconnected(&mut self) {
+        if let Some(xwm) = self.xwm.as_ref().map(X11Wm::id) {
+            self.clear_x11_selections(xwm);
+        }
         self.xwm = None;
         self.remove_all_x11_windows();
     }
@@ -346,9 +361,7 @@ impl State {
     fn finish_removed_x11_surface(&mut self, root: &WlSurface) {
         self.cancel_window_grab_for_surface(root);
         self.dismiss_popups_for_root(root);
-        for output in &self.outputs {
-            output.output.leave(root);
-        }
+        self.leave_surface_outputs(root);
         self.repair_keyboard_focus();
         self.sync_surface_output_membership();
         self.sync_foreign_toplevel_protocol();
@@ -368,13 +381,88 @@ impl XWaylandShellHandler for State {
 }
 
 impl XWaylandKeyboardGrabHandler for State {
+    fn grab(
+        &mut self,
+        surface: WlSurface,
+        seat: smithay::input::Seat<Self>,
+        grab: XWaylandKeyboardGrab<Self>,
+    ) {
+        if self.keyboard_focus_for_xsurface(&surface).is_none() {
+            debug!(surface = ?surface.id(), "denied ineligible X11 keyboard grab");
+            return;
+        }
+        let Some(keyboard) = seat.get_keyboard() else {
+            return;
+        };
+        if keyboard.is_grabbed() {
+            debug!(surface = ?surface.id(), "denied X11 keyboard grab while another grab is active");
+            return;
+        }
+        self.active_x11_keyboard_grab = Some(surface.clone());
+        keyboard.set_grab(self, grab, smithay::utils::SERIAL_COUNTER.next_serial());
+        debug!(surface = ?surface.id(), "accepted focused X11 keyboard grab");
+    }
+
     fn keyboard_focus_for_xsurface(&self, surface: &WlSurface) -> Option<Self::KeyboardFocus> {
-        self.shell.surface_is_visible(surface).then(|| {
-            self.shell
-                .keyboard_focus_target()
-                .filter(|focus| focus.wl_surface_owned().as_ref() == Some(surface))
-                .unwrap_or_else(|| surface.clone().into())
+        if self.is_session_locked()
+            || self.input_method_is_suspended()
+            || self.keyboard.is_grabbed()
+            || !self.shell.is_focused_toplevel(surface)
+        {
+            return None;
+        }
+        self.keyboard.current_focus().filter(|focus| {
+            focus.alive()
+                && self.shell.keyboard_focus_target().as_ref() == Some(focus)
+                && focus.xwm_id().is_some()
+                && focus.wl_surface_owned().as_ref() == Some(surface)
         })
+    }
+}
+
+impl State {
+    pub(crate) fn repair_x11_keyboard_grab(&mut self) {
+        let Some(surface) = self.active_x11_keyboard_grab.clone() else {
+            return;
+        };
+        let live_protocol_grab = self
+            .keyboard
+            .with_grab(|_, grab| {
+                grab.downcast_ref::<XWaylandKeyboardGrab<Self>>()
+                    .is_some_and(|grab| grab.grab().is_alive())
+            })
+            .unwrap_or(false);
+        let selected_output = self.shell.selected_output_name();
+        let fullscreen = selected_output
+            .is_some_and(|selected| self.shell.fullscreen_output_names().contains(&selected));
+        let layer_owns_focus = self
+            .layers
+            .keyboard_focus(selected_output, fullscreen)
+            .is_some();
+        let valid = live_protocol_grab
+            && !self.is_session_locked()
+            && !self.input_method_is_suspended()
+            && !layer_owns_focus
+            && self.shell.is_focused_toplevel(&surface);
+        if valid {
+            return;
+        }
+        self.cancel_x11_keyboard_grab();
+        self.repair_keyboard_focus();
+    }
+
+    pub(crate) fn cancel_x11_keyboard_grab(&mut self) {
+        if self.active_x11_keyboard_grab.take().is_none() {
+            return;
+        }
+        let keyboard = self.keyboard.clone();
+        let is_x11_grab = keyboard
+            .with_grab(|_, grab| grab.downcast_ref::<XWaylandKeyboardGrab<Self>>().is_some())
+            .unwrap_or(false);
+        if is_x11_grab {
+            keyboard.unset_grab(self);
+        }
+        debug!("cancelled X11 keyboard grab");
     }
 }
 

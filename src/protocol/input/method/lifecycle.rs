@@ -46,6 +46,10 @@ impl InputMethodSuspensions {
 }
 
 impl State {
+    pub(crate) fn input_method_is_suspended(&self) -> bool {
+        self.input_method.suspensions.suspended()
+    }
+
     pub(crate) fn suspend_native_input_method(&mut self) {
         self.suspend_input_method(InputMethodSuspension::NativeSession);
     }
@@ -154,9 +158,7 @@ impl State {
         let Some(popup) = self.input_method.popup.take() else {
             return;
         };
-        for output in &self.outputs {
-            output.output.leave(popup.surface.wl_surface());
-        }
+        self.leave_surface_outputs(popup.surface.wl_surface());
         self.redraw_requested = true;
     }
 }

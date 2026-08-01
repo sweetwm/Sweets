@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use smithay::{
     output::Output,
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::Rectangle,
     wayland::{
         compositor::{
@@ -16,6 +16,22 @@ use smithay::{
 use super::State;
 
 impl State {
+    /// Sends output leaves only while the surface resource can still receive events.
+    ///
+    /// Wayland destroys a disconnected client's resources in an unspecified order.
+    /// Role and surface teardown callbacks may therefore run after `wl_surface` has
+    /// already become invalid. Emitting `wl_surface.leave` from that state aborts in
+    /// the Wayland backend instead of returning a recoverable protocol error.
+    pub(in crate::protocol) fn leave_surface_outputs(&self, surface: &WlSurface) {
+        if !surface.is_alive() {
+            return;
+        }
+
+        for output in &self.outputs {
+            output.output.leave(surface);
+        }
+    }
+
     pub(in crate::protocol) fn sync_surface_output_membership(&self) {
         for assignment in self.surface_output_assignments() {
             let assigned_output = self

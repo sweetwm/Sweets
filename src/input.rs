@@ -37,6 +37,7 @@ pub(crate) struct InputState {
     shortcuts: ShortcutState,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
+    pointer_time: u32,
     pub(crate) pointer_location: Point<f64, Logical>,
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) pointer_target_root: Option<ObjectId>,
@@ -52,6 +53,7 @@ impl InputState {
             shortcuts: ShortcutState::new(config),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
+            pointer_time: 0,
             pointer_location: (0.0, 0.0).into(),
             pointer_focus: None,
             pointer_target_root: None,
@@ -90,6 +92,18 @@ impl InputState {
 
     pub(crate) fn pointer_button_is_pressed(&self, button: u32) -> bool {
         self.pressed_pointer_buttons.contains(&button)
+    }
+
+    pub(crate) fn pressed_pointer_buttons(&self) -> &[u32] {
+        &self.pressed_pointer_buttons
+    }
+
+    pub(crate) fn record_pointer_time(&mut self, time: u32) {
+        self.pointer_time = time;
+    }
+
+    pub(crate) fn pointer_time(&self) -> u32 {
+        self.pointer_time
     }
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {

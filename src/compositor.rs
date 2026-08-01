@@ -64,6 +64,7 @@ impl Runtime {
         self.state.ipc.shutdown(&self.event_loop.handle());
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
+        self.state.cancel_xdnd_pointer_bridge();
         self.state.session.stop(&mut self.state.processes);
         self.state.compositor.stop_xwm();
         self.state.xwayland.stop(&self.event_loop.handle());
@@ -88,6 +89,9 @@ pub(crate) struct RuntimeState {
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
     xwm_seat_state: SeatState<RuntimeState>,
+    xwm_dnd_pointer: smithay::input::pointer::PointerHandle<RuntimeState>,
+    xwm_pressed_buttons: Vec<u32>,
+    xwm_buttons_blocked: bool,
     active_config: ActiveConfig,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
@@ -148,6 +152,7 @@ impl RuntimeState {
                 {
                     self.queue_action(action);
                 }
+                self.sync_xdnd_pointer_bridge();
             }
             WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
             WinitEvent::Redraw => {
@@ -165,6 +170,7 @@ impl RuntimeState {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
+            self.cancel_xdnd_pointer_bridge();
             if self.compositor.is_session_locked()
                 && !matches!(queued.action, input::Action::ChangeVt(_))
             {
@@ -318,6 +324,7 @@ impl RuntimeState {
     }
 
     fn suspend_native_session_policy(&mut self) {
+        self.cancel_xdnd_pointer_bridge();
         self.compositor.suspend_capture();
         self.capture.invalidate();
         self.compositor.suspend_native_pointer_interactions();
@@ -332,6 +339,8 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.sync_xdnd_pointer_bridge();
+        self.dispatch_x11_selection_transfers();
         let xwayland_cleanup = self.xwayland.take_cleanup_pending()
             || self.xwayland.lost_wayland_client(&self.display.handle());
         if xwayland_cleanup {
@@ -345,6 +354,7 @@ impl RuntimeState {
             self.backend.update_keyboard_leds(leds);
         }
         self.compositor.enforce_input_method_suspension();
+        self.compositor.repair_x11_keyboard_grab();
         self.compositor.refresh_idle_inhibition();
         self.process_output_power_requests();
         self.process_output_management_requests();

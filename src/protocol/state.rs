@@ -55,6 +55,10 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn seat(&self) -> &smithay::input::Seat<Self> {
+        &self.seat
+    }
+
     pub(crate) fn ipc_workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
         self.shell.workspace_snapshots()
     }
@@ -174,7 +178,9 @@ impl State {
             pointer,
             popup_manager: PopupManager::default(),
             popup_grab: None,
+            active_x11_keyboard_grab: None,
             dnd: dnd::DndState::default(),
+            selection_bridge: super::input::selection::SelectionBridgeState::default(),
             input_method: input_method::InputMethodState::new(display),
             virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
             virtual_pointer: virtual_pointer::VirtualPointerState::new(display),
@@ -259,6 +265,7 @@ impl State {
     }
 
     pub(crate) fn cancel_active_grabs(&mut self) {
+        self.cancel_x11_keyboard_grab();
         self.cancel_window_grab();
         self.cancel_dnd_grab();
         if let Some(active) = self.popup_grab.as_mut() {

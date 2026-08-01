@@ -11,7 +11,6 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::Serial,
     wayland::selection::{
-        SelectionHandler,
         data_device::{
             DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus,
         },
@@ -50,10 +49,6 @@ impl SeatHandler for State {
     fn led_state_changed(&mut self, _seat: &Seat<Self>, led_state: LedState) {
         self.pending_keyboard_leds = Some(led_state);
     }
-}
-
-impl SelectionHandler for State {
-    type SelectionUserData = ();
 }
 
 impl TabletSeatHandler for State {

@@ -25,6 +25,14 @@ struct PointerFocusUpdate {
     target_root_changed: bool,
 }
 
+pub(crate) struct XdndPointerSnapshot {
+    pub(crate) location: Point<f64, Logical>,
+    pub(crate) focus: Option<(super::KeyboardFocusTarget, Point<f64, Logical>)>,
+    pub(crate) buttons: Vec<u32>,
+    pub(crate) time: u32,
+    pub(crate) enabled: bool,
+}
+
 impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
@@ -52,6 +60,26 @@ impl State {
         self.pointer.clone()
     }
 
+    pub(crate) fn xdnd_pointer_snapshot(&self) -> XdndPointerSnapshot {
+        let focus = self.pointer.current_focus().and_then(|focus| {
+            let surface_id = focus.surface_id()?;
+            self.input
+                .pointer_focus
+                .as_ref()
+                .filter(|(id, _)| *id == surface_id)
+                .map(|(_, origin)| (focus, *origin))
+        });
+        XdndPointerSnapshot {
+            location: self.input.pointer_location,
+            focus,
+            buttons: self.input.pressed_pointer_buttons().to_vec(),
+            time: self.input.pointer_time(),
+            enabled: !self.is_session_locked()
+                && !self.input_method_is_suspended()
+                && self.xwm_id().is_some(),
+        }
+    }
+
     pub(crate) fn pointer_absolute_space(
         &self,
     ) -> Option<(Point<i32, Logical>, Size<i32, Logical>)> {
@@ -66,6 +94,7 @@ impl State {
         time: u32,
         utime: u64,
     ) {
+        self.input.record_pointer_time(time);
         self.refresh_pointer_constraint(time);
         let location = self.input.pointer_location + delta;
         let pointer = self.pointer();
@@ -92,10 +121,12 @@ impl State {
     }
 
     pub(crate) fn pointer_motion_absolute(&mut self, location: Point<f64, Logical>, time: u32) {
+        self.input.record_pointer_time(time);
         self.move_pointer(location, time);
     }
 
     pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        self.input.record_pointer_time(time);
         self.input.record_pointer_button(button, state);
         let target = self.update_pointer_focus(time);
         let serial = SERIAL_COUNTER.next_serial();
@@ -153,6 +184,7 @@ impl State {
     }
 
     pub(crate) fn pointer_axis(&mut self, frame: AxisFrame) {
+        self.input.record_pointer_time(frame.time);
         self.update_pointer_focus(frame.time);
         let pointer = self.pointer();
         pointer.axis(self, frame);
@@ -298,10 +330,12 @@ impl State {
         self.input.pointer_target_root = target_root;
         let focus = target.as_ref().and_then(|target| {
             target.surface.clone().map(|surface| {
-                (
-                    super::KeyboardFocusTarget::wayland(surface),
-                    target.location,
-                )
+                let focus = self
+                    .shell
+                    .x11_surface_for_root(&target.focus_surface)
+                    .map(super::KeyboardFocusTarget::x11)
+                    .unwrap_or_else(|| super::KeyboardFocusTarget::wayland(surface));
+                (focus, target.location)
             })
         });
         let focus_snapshot = focus

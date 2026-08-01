@@ -11,6 +11,8 @@ use super::RuntimeState;
 
 mod handlers;
 mod lifecycle;
+mod selection;
+mod xdnd;
 
 use lifecycle::direct_child_pids;
 
