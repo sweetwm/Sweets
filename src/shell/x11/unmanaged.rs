@@ -10,8 +10,10 @@ use tracing::{debug, info, warn};
 use super::{LEGACY_ASSOCIATION_ATTEMPTS, LEGACY_ASSOCIATION_DEADLINE};
 use crate::shell::ShellState;
 
+mod reuse;
 mod scene;
 mod stack;
+use reuse::hold_reused_transient_until_repositioned;
 use stack::{reorder_notified, reorder_requested, requested_geometry};
 
 pub(crate) const MAX_UNMANAGED_X11_WINDOWS: usize = 256;
@@ -35,6 +37,8 @@ pub(crate) struct UnmanagedX11 {
     pub(crate) root: Option<WlSurface>,
     geometry: Rectangle<i32, Logical>,
     mapped: bool,
+    mapped_once: bool,
+    awaiting_reposition: bool,
     association_started: Option<Instant>,
     association_attempts: u8,
 }
@@ -47,6 +51,8 @@ impl UnmanagedX11 {
             geometry: coordinates.to_sweets(surface.geometry()),
             surface,
             mapped: false,
+            mapped_once: false,
+            awaiting_reposition: false,
             association_started: None,
             association_attempts: 0,
         }
@@ -113,18 +119,32 @@ impl ShellState {
 
     pub(crate) fn map_unmanaged_x11(&mut self, surface: X11Surface) -> Option<WlSurface> {
         self.record_unmanaged_x11(surface.clone());
+        let geometry = self.x11_coordinates.to_sweets(surface.geometry());
+        let parent_output = surface
+            .is_transient_for()
+            .and_then(|parent| self.x11_window_output_name(parent));
+        let geometry_output = self
+            .desktop
+            .preferred_output_intersecting(scene::layout_rect(geometry));
         let window = self
             .unmanaged_x11
             .iter_mut()
             .find(|window| window.id.raw() == surface.window_id())?;
         window.surface = surface;
-        window.geometry = self.x11_coordinates.to_sweets(window.surface.geometry());
+        window.geometry = geometry;
+        window.awaiting_reposition = hold_reused_transient_until_repositioned(
+            window.mapped_once,
+            parent_output.as_deref(),
+            geometry_output.as_deref(),
+        );
         window.mapped = true;
+        window.mapped_once = true;
         window.association_started.get_or_insert_with(Instant::now);
         info!(
             window = window.id.raw(),
             geometry = ?window.geometry,
             associated = window.root.is_some(),
+            held_for_reposition = window.awaiting_reposition,
             "mapped unmanaged X11 window"
         );
         window.root.clone()
@@ -159,7 +179,11 @@ impl ShellState {
         self.record_unmanaged_x11(surface.clone());
         let id = X11WindowId::new(surface.window_id());
         if let Some(window) = self.unmanaged_x11.iter_mut().find(|window| window.id == id) {
-            window.geometry = requested_geometry(window.geometry, x, y, width, height);
+            let geometry = requested_geometry(window.geometry, x, y, width, height);
+            if window.geometry != geometry {
+                window.geometry = geometry;
+                window.awaiting_reposition = false;
+            }
         }
         if let Some(reorder) = reorder {
             reorder_requested(&mut self.unmanaged_x11, id, reorder);
@@ -180,6 +204,9 @@ impl ShellState {
         };
         let changed = window.geometry != geometry;
         window.geometry = geometry;
+        if changed {
+            window.awaiting_reposition = false;
+        }
         let reordered = reorder_notified(
             &mut self.unmanaged_x11,
             id,

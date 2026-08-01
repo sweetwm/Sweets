@@ -126,7 +126,10 @@ impl ShellState {
         let Some(window) = self.unmanaged_x11.iter().find(|window| window.id == id) else {
             return false;
         };
-        if !window.mapped || window.root.as_ref().is_none_or(|root| !root.is_alive()) {
+        if !window.mapped
+            || window.awaiting_reposition
+            || window.root.as_ref().is_none_or(|root| !root.is_alive())
+        {
             return false;
         }
         let Some(parent) = window.surface.is_transient_for().map(X11WindowId::new) else {
@@ -143,7 +146,7 @@ impl ShellState {
     }
 }
 
-fn layout_rect(geometry: Rectangle<i32, Logical>) -> LayoutRect {
+pub(super) fn layout_rect(geometry: Rectangle<i32, Logical>) -> LayoutRect {
     LayoutRect::new(
         (geometry.loc.x, geometry.loc.y),
         (geometry.size.w, geometry.size.h),

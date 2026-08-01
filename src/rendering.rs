@@ -10,15 +10,16 @@ use smithay::{
                 solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 texture::TextureRenderElement,
-                utils::CropRenderElement,
+                utils::{CropRenderElement, RescaleRenderElement},
             },
             gles::{GlesRenderer, GlesTexture},
         },
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::compositor::with_states,
+    xwayland::XWaylandClientData,
 };
 
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
@@ -47,6 +48,7 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    RescaledCursor=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
@@ -268,7 +270,7 @@ impl CursorRenderer {
             CursorImageStatus::Surface(surface) if surface.alive() => {
                 let hotspot = cursor_surface_hotspot(surface);
                 let location: Point<i32, Logical> = (local - hotspot.to_f64()).to_i32_round();
-                render_elements_from_surface_tree::<
+                let elements = render_elements_from_surface_tree::<
                     GlesRenderer,
                     WaylandSurfaceRenderElement<GlesRenderer>,
                 >(
@@ -279,9 +281,19 @@ impl CursorRenderer {
                     1.0,
                     Kind::Cursor,
                 )
-                .into_iter()
-                .map(SceneRenderElement::from)
-                .collect()
+                .into_iter();
+                let client_scale = xwayland_cursor_scale(surface);
+                if client_scale == 1.0 {
+                    elements.map(SceneRenderElement::from).collect()
+                } else {
+                    let origin = local.to_physical_precise_round(output_scale);
+                    elements
+                        .map(|element| {
+                            RescaleRenderElement::from_element(element, origin, client_scale)
+                        })
+                        .map(SceneRenderElement::from)
+                        .collect()
+                }
             }
             CursorImageStatus::Named(icon) => cursor
                 .theme
@@ -360,6 +372,18 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
             .and_then(|data| data.lock().ok().map(|attributes| attributes.hotspot))
             .unwrap_or_default()
     })
+}
+
+fn xwayland_cursor_scale(surface: &WlSurface) -> f64 {
+    surface
+        .client()
+        .and_then(|client| {
+            client
+                .get_data::<XWaylandClientData>()
+                .map(|data| data.compositor_state.client_scale())
+        })
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
 }
 
 pub(crate) fn output_geometry(
