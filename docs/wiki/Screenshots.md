@@ -45,3 +45,8 @@ the system screen-sharing dialog.
 
 Sweets supports whole-monitor streams. Per-window and virtual-output sharing
 are not available.
+
+Managed X11 windows and X11 menus or tooltips appear in screenshots and monitor
+streams exactly when they appear on the selected output. X11 clients receive
+no capture privilege from XWayland. Session lock suppresses direct and portal
+capture regardless of whether the visible application is native or X11.

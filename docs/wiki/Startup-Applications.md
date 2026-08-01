@@ -33,6 +33,13 @@ These values apply to:
 After a reload, new programs use the new values. Running programs do not
 change.
 
+When XWayland is enabled and ready, Sweets supplies its private `DISPLAY` to
+startup commands, keybindings, and the activation environment. During crash
+backoff the same value is retained so long-lived launchers can recover. If a
+replacement must use another display, future launches receive the new value
+and `sweetctl xwayland` reports that existing processes may retain a stale one.
+Never set or hard-code `DISPLAY` yourself.
+
 Environment names can contain letters, digits, and underscores. The first
 character must be a letter or underscore.
 

@@ -3,6 +3,12 @@
 Sweets keeps tiled or floating placement when a window is maximized,
 fullscreen, or minimized.
 
+Managed X11 windows use these same policies through Sweets' supervised
+XWayland server. X11 dialogs, menus, tooltips, urgency, focus models, normal
+size hints, and border requests are translated at the shell boundary rather
+than managed as a separate desktop. See [XWayland](XWayland.md) for runtime,
+mixed-DPI, and application guidance.
+
 ## Maximize
 
 Press `Super+Shift+F`.

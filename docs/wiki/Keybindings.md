@@ -92,3 +92,15 @@ Shell syntax is not supported. Pipes, redirects, and variable expansion do not
 work in command tables.
 
 A command table can contain up to 32 strings and 4096 bytes.
+
+To force an application onto X11, use `env` as the executable so the override
+remains a direct argument array:
+
+```lua
+sweets.bind("MOD+Shift+B", "spawn", {
+    "env", "GDK_BACKEND=x11", "gtk4-demo",
+})
+```
+
+Sweets supplies its private `DISPLAY`; do not hard-code a display number. See
+[XWayland](XWayland.md#force-an-application-to-use-x11) for toolkit examples.
