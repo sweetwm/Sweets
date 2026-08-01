@@ -29,7 +29,7 @@ before your first login.
 Run this from the Sweets source directory:
 
 ```sh
-cargo build --release --locked
+cargo build --release --locked --workspace
 ```
 
 Do not build as root.
@@ -38,7 +38,7 @@ Do not build as root.
 
 ```sh
 sudo install -Dm755 target/release/sweets /usr/local/bin/sweets
-sudo install -Dm755 packaging/sweets-session /usr/local/bin/sweets-session
+sudo install -Dm755 target/release/sweets-session /usr/local/bin/sweets-session
 sudo install -Dm644 packaging/sweets.desktop \
   /usr/share/wayland-sessions/sweets.desktop
 sudo install -Dm644 packaging/xdg-desktop-portal/sweets-portals.conf \
