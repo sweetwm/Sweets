@@ -19,17 +19,20 @@ use crate::shell::SurfaceTransition;
 
 use super::State;
 
+mod output;
+
 impl State {
     pub(crate) fn install_xwm(&mut self, xwm: X11Wm) {
         self.xwm = Some(xwm);
+        self.sync_x11_settings();
+        self.sync_x11_output_policy();
         self.replay_wayland_selections_to_xwm();
-        self.cursor_theme
-            .request(smithay::input::pointer::CursorIcon::Default, 1);
+        self.cursor_theme.request_x11_default(self.x11_client_scale);
         self.sync_x11_root_cursor();
     }
 
     pub(crate) fn sync_x11_root_cursor(&mut self) {
-        let Some(frame) = self.cursor_theme.x11_default_frame() else {
+        let Some(frame) = self.cursor_theme.x11_default_frame(self.x11_client_scale) else {
             return;
         };
         let Some(xwm) = self.xwm.as_mut() else {

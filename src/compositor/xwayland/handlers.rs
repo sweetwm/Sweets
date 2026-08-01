@@ -230,6 +230,14 @@ impl XwmHandler for RuntimeState {
         super::selection::clear(self, xwm, selection);
     }
 
+    fn randr_primary_output_change(&mut self, _xwm: XwmId, output_name: Option<String>) {
+        trace!(
+            ?output_name,
+            "reasserting compositor-owned RandR primary output"
+        );
+        self.compositor.reassert_x11_primary_output();
+    }
+
     fn disconnected(&mut self, xwm: XwmId) {
         warn!(?xwm, "XWayland XWM connection closed; removing X11 views");
         self.cancel_xdnd_pointer_bridge();

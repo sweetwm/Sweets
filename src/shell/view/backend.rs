@@ -5,6 +5,7 @@ use smithay::{
 };
 
 use crate::layout::LayoutRect;
+use crate::shell::x11::X11CoordinateSpace;
 
 use super::{CommitEvidence, ConfigureEmission, x11::X11View, xdg::XdgView};
 
@@ -47,6 +48,12 @@ pub(super) enum ViewBackend {
 }
 
 impl ViewBackend {
+    pub(super) fn set_x11_coordinates(&mut self, coordinates: X11CoordinateSpace) {
+        if let Self::X11(view) = self {
+            view.set_coordinates(coordinates);
+        }
+    }
+
     pub(super) fn kind(&self) -> ViewKind {
         match self {
             Self::Xdg(_) => ViewKind::Xdg,

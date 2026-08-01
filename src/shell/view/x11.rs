@@ -6,6 +6,7 @@ use smithay::{
 use tracing::{debug, warn};
 
 use crate::layout::LayoutRect;
+use crate::shell::x11::X11CoordinateSpace;
 
 use super::{
     ConfigureEmission,
@@ -41,6 +42,7 @@ impl From<ViewConfiguration> for X11Configuration {
 
 pub(super) struct X11View {
     surface: X11Surface,
+    coordinates: X11CoordinateSpace,
     desired: Option<X11Configuration>,
     configured_target: Option<Option<LayoutRect>>,
     configure_generation: u64,
@@ -48,14 +50,31 @@ pub(super) struct X11View {
 }
 
 impl X11View {
-    pub(super) fn new(surface: X11Surface) -> Self {
+    pub(super) fn new(surface: X11Surface, coordinates: X11CoordinateSpace) -> Self {
+        // Map admission already configured the X11 window before the Wayland root could
+        // be published. Seed that protocol geometry so the first root commit is not
+        // followed by a redundant configure and an impossible second-commit fence for
+        // quiet clients such as xeyes.
+        let configured = coordinates.to_sweets(surface.geometry());
+        let configured_target = (configured.size.w > 0 && configured.size.h > 0).then(|| {
+            Some(LayoutRect::new(
+                (configured.loc.x, configured.loc.y),
+                (configured.size.w, configured.size.h),
+            ))
+        });
         Self {
             surface,
+            coordinates,
             desired: None,
-            configured_target: None,
+            configured_target,
             configure_generation: 0,
             commit_epoch: 0,
         }
+    }
+
+    pub(super) fn set_coordinates(&mut self, coordinates: X11CoordinateSpace) {
+        self.coordinates = coordinates;
+        self.configured_target = None;
     }
 
     pub(super) fn window_id(&self) -> u32 {
@@ -86,7 +105,9 @@ impl X11View {
         let geometry_changed = self.configured_target != Some(protocol_target);
         if geometry_changed {
             let rectangle = protocol_target.map(layout_rectangle);
-            if let Err(error) = configure_x11_surface(&self.surface, protocol_target) {
+            if let Err(error) =
+                configure_x11_surface(&self.surface, protocol_target, self.coordinates)
+            {
                 warn!(
                     error = %error,
                     window = self.window_id(),
@@ -138,7 +159,7 @@ impl X11View {
             return None;
         }
         let rectangle = target.map(layout_rectangle);
-        if let Err(error) = configure_x11_surface(&self.surface, target) {
+        if let Err(error) = configure_x11_surface(&self.surface, target, self.coordinates) {
             warn!(
                 error = %error,
                 window = self.window_id(),
@@ -215,8 +236,9 @@ fn layout_rectangle(target: LayoutRect) -> Rectangle<i32, Logical> {
 pub(in crate::shell) fn configure_x11_surface(
     surface: &X11Surface,
     target: Option<LayoutRect>,
+    coordinates: X11CoordinateSpace,
 ) -> Result<(), X11SurfaceError> {
-    surface.configure(target.map(layout_rectangle))
+    surface.configure(target.map(|target| layout_rectangle(coordinates.to_x11(target))))
 }
 
 #[cfg(test)]

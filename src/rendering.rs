@@ -24,6 +24,7 @@ use smithay::{
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
 mod capture;
+mod damage;
 mod feedback;
 mod geometry;
 mod snapshot;
@@ -32,6 +33,7 @@ pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
+use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
 use snapshot::{CloseSnapshotCache, SnapshotRefresh};
@@ -44,6 +46,7 @@ render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
@@ -200,9 +203,16 @@ impl CursorRenderer {
                         output.scale,
                         local_clip,
                     );
+                    let full_commit_damage =
+                        requires_full_commit_damage(surface.damage_policy, output.scale);
                     elements.extend(surface_elements.into_iter().filter_map(|element| {
-                        CropRenderElement::from_element(element, output.scale, local_clip)
-                            .map(SceneRenderElement::from)
+                        let element =
+                            CropRenderElement::from_element(element, output.scale, local_clip)?;
+                        Some(if full_commit_damage {
+                            FullCommitDamage::new(element).into()
+                        } else {
+                            element.into()
+                        })
                     }));
                 }
             }

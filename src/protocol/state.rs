@@ -201,6 +201,7 @@ impl State {
                 )
             }),
             xwayland_client,
+            x11_client_scale: 1.0,
             xwm: None,
         })
     }

@@ -390,4 +390,18 @@ mod tests {
         assert_eq!(desktop.target(closing), None);
         assert!(!desktop.is_visible(closing));
     }
+
+    #[test]
+    fn mapped_without_focus_history_still_participates_in_stacking() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+
+        assert!(desktop.map_view_with_focus(view, false));
+        assert_eq!(desktop.focused(), Some(view));
+        assert_eq!(desktop.stacking_top_to_bottom().collect::<Vec<_>>(), [view]);
+    }
 }

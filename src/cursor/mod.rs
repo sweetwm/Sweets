@@ -1,6 +1,7 @@
 mod asset;
 mod decoder;
 mod worker;
+mod x11;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -68,15 +69,6 @@ impl CursorThemeState {
         CursorThemeSnapshot::new(Arc::clone(&self.assets), self.started_at)
     }
 
-    pub(crate) fn x11_default_frame(&self) -> Option<asset::CursorFrame> {
-        self.assets
-            .get(&CursorCacheKey {
-                icon: CursorIcon::Default,
-                scale: 1,
-            })
-            .map(|asset| asset.frame(Duration::ZERO).0.clone())
-    }
-
     pub(crate) fn replace_config(&mut self, config: &sweets_config::CursorConfig) {
         let theme = resolved_theme(config);
         if self.theme == theme && self.size == config.size() {
@@ -110,7 +102,15 @@ impl CursorThemeState {
     }
 
     fn request_one(&mut self, icon: CursorIcon, scale: i32) {
-        let key = CursorCacheKey { icon, scale };
+        let key = CursorCacheKey {
+            icon,
+            scale,
+            requested_size: None,
+        };
+        self.request_key(key);
+    }
+
+    fn request_key(&mut self, key: CursorCacheKey) {
         if self.assets.contains_key(&key)
             || self.pending.contains(&key)
             || self.missing.contains(&key)
@@ -137,6 +137,7 @@ impl CursorThemeState {
                 debug!(
                     icon = result.key.icon.name(),
                     scale = result.key.scale,
+                    requested_size = result.key.requested_size,
                     theme = %self.theme,
                     "loaded themed cursor"
                 );
@@ -146,6 +147,7 @@ impl CursorThemeState {
                 debug!(
                     icon = result.key.icon.name(),
                     scale = result.key.scale,
+                    requested_size = result.key.requested_size,
                     theme = %self.theme,
                     "cursor theme does not provide requested icon"
                 );
@@ -155,6 +157,7 @@ impl CursorThemeState {
                 warn!(
                     icon = result.key.icon.name(),
                     scale = result.key.scale,
+                    requested_size = result.key.requested_size,
                     theme = %self.theme,
                     %reason,
                     "rejected cursor theme asset; retaining fallback"
@@ -196,9 +199,11 @@ impl CursorThemeState {
     }
 
     pub(crate) fn update_animation(&mut self, icon: Option<CursorIcon>, scale: Option<i32>) {
-        let key = icon
-            .zip(scale)
-            .map(|(icon, scale)| CursorCacheKey { icon, scale });
+        let key = icon.zip(scale).map(|(icon, scale)| CursorCacheKey {
+            icon,
+            scale,
+            requested_size: None,
+        });
         let resolved = key.and_then(|key| {
             self.assets
                 .get(&key)
@@ -208,6 +213,7 @@ impl CursorThemeState {
                     let fallback = CursorCacheKey {
                         icon: CursorIcon::Default,
                         scale: key.scale,
+                        requested_size: None,
                     };
                     self.assets
                         .get(&fallback)

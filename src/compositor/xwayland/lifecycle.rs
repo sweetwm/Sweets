@@ -41,6 +41,7 @@ impl RuntimeState {
                     self.xwayland.failed(handle);
                     return;
                 };
+                self.compositor.prepare_x11_client(&client);
                 match smithay::xwayland::X11Wm::start_wm(
                     handle.clone(),
                     &self.display.handle(),

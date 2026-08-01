@@ -14,6 +14,7 @@ use smithay::{
 pub(crate) struct CursorCacheKey {
     pub(crate) icon: CursorIcon,
     pub(crate) scale: i32,
+    pub(crate) requested_size: Option<u16>,
 }
 
 #[derive(Clone)]
@@ -80,13 +81,18 @@ impl CursorThemeSnapshot {
         icon: CursorIcon,
         scale: i32,
     ) -> Option<(&CursorFrame, Option<Duration>)> {
-        let key = CursorCacheKey { icon, scale };
+        let key = CursorCacheKey {
+            icon,
+            scale,
+            requested_size: None,
+        };
         self.assets
             .get(&key)
             .or_else(|| {
                 self.assets.get(&CursorCacheKey {
                     icon: CursorIcon::Default,
                     scale,
+                    requested_size: None,
                 })
             })
             .map(|asset| asset.frame(self.started_at.elapsed()))

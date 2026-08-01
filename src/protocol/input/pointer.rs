@@ -417,6 +417,9 @@ impl State {
 
     pub(crate) fn refresh_cursor_theme(&mut self) {
         self.cursor_theme.request(CursorIcon::Default, 1);
+        if self.xwm.is_some() {
+            self.cursor_theme.request_x11_default(self.x11_client_scale);
+        }
         let active = self.active_named_cursor();
         if let Some((icon, scale)) = active {
             self.cursor_theme.request(icon, scale);
@@ -435,6 +438,10 @@ impl State {
     pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) {
         self.cursor_theme.replace_config(config);
         self.cursor_theme.request(CursorIcon::Default, 1);
+        if self.xwm.is_some() {
+            self.cursor_theme.request_x11_default(self.x11_client_scale);
+        }
+        self.sync_x11_settings();
         self.redraw_requested = true;
     }
 

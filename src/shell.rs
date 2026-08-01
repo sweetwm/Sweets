@@ -30,7 +30,8 @@ mod x11;
 
 pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{
-    PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceOutputAssignment,
+    PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    SurfaceOutputAssignment,
 };
 
 pub(crate) struct WindowGrabFinish {
@@ -73,6 +74,7 @@ pub(crate) struct ShellState {
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
     unmanaged_focus: Vec<x11::X11WindowId>,
+    x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
 }
 
@@ -124,11 +126,20 @@ impl ShellState {
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
             unmanaged_focus: Vec::new(),
+            x11_coordinates: Default::default(),
             border,
         }
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
+        let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
+        if coordinates != self.x11_coordinates {
+            self.x11_coordinates = coordinates;
+            self.sync_unmanaged_x11_coordinates(coordinates);
+            for view in &mut self.views {
+                view.set_x11_coordinates(coordinates);
+            }
+        }
         self.desktop.sync_outputs(outputs);
     }
 

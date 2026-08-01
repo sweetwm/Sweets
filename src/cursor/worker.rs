@@ -139,7 +139,11 @@ fn load_cursor(request: &CursorLoadRequest) -> CursorLoadOutcome {
     };
     match decode(
         &path,
-        u32::from(request.size) * request.key.scale as u32,
+        request
+            .key
+            .requested_size
+            .map(u32::from)
+            .unwrap_or_else(|| u32::from(request.size) * request.key.scale as u32),
         request.key.scale,
     ) {
         Ok(asset) => CursorLoadOutcome::Loaded(asset),

@@ -75,6 +75,7 @@ impl LockOutput {
             visibility: None,
             output_name: self.output.name(),
             snapshot_owner: None,
+            damage_policy: Default::default(),
         })
     }
 

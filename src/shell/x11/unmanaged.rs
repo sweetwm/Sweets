@@ -40,11 +40,11 @@ pub(crate) struct UnmanagedX11 {
 }
 
 impl UnmanagedX11 {
-    fn new(surface: X11Surface) -> Self {
+    fn new(surface: X11Surface, coordinates: super::coordinates::X11CoordinateSpace) -> Self {
         Self {
             id: X11WindowId::new(surface.window_id()),
             root: surface.wl_surface(),
-            geometry: surface.geometry(),
+            geometry: coordinates.to_sweets(surface.geometry()),
             surface,
             mapped: false,
             association_started: None,
@@ -54,6 +54,18 @@ impl UnmanagedX11 {
 }
 
 impl ShellState {
+    pub(in crate::shell) fn sync_unmanaged_x11_coordinates(
+        &mut self,
+        coordinates: super::coordinates::X11CoordinateSpace,
+    ) {
+        for window in &mut self.unmanaged_x11 {
+            // Override-redirect geometry is X11-client authoritative and Smithay
+            // intentionally rejects compositor configures for it. Reinterpret the
+            // retained XWM rectangle whenever the normalized root origin changes.
+            window.geometry = coordinates.to_sweets(window.surface.geometry());
+        }
+    }
+
     pub(crate) fn unmanaged_x11_surface_for_root(&self, root: &WlSurface) -> Option<X11Surface> {
         self.unmanaged_x11
             .iter()
@@ -78,7 +90,8 @@ impl ShellState {
             );
             return;
         }
-        self.unmanaged_x11.insert(0, UnmanagedX11::new(surface));
+        self.unmanaged_x11
+            .insert(0, UnmanagedX11::new(surface, self.x11_coordinates));
         debug!(window = id.raw(), "recorded unmanaged X11 window");
     }
 
@@ -105,7 +118,7 @@ impl ShellState {
             .iter_mut()
             .find(|window| window.id.raw() == surface.window_id())?;
         window.surface = surface;
-        window.geometry = window.surface.geometry();
+        window.geometry = self.x11_coordinates.to_sweets(window.surface.geometry());
         window.mapped = true;
         window.association_started.get_or_insert_with(Instant::now);
         info!(
@@ -126,6 +139,23 @@ impl ShellState {
         height: Option<u32>,
         reorder: Option<Reorder>,
     ) {
+        let (x, y) = match (x, y) {
+            (None, None) => (None, None),
+            (x, y) => {
+                let current = self
+                    .unmanaged_x11
+                    .iter()
+                    .find(|window| window.id.raw() == surface.window_id())
+                    .map(|window| window.geometry.loc)
+                    .unwrap_or_default();
+                let offset = self.x11_coordinates.offset();
+                let (x, y) = self.x11_coordinates.to_sweets_location(
+                    x.unwrap_or(current.x.saturating_add(offset.0)),
+                    y.unwrap_or(current.y.saturating_add(offset.1)),
+                );
+                (Some(x), Some(y))
+            }
+        };
         self.record_unmanaged_x11(surface.clone());
         let id = X11WindowId::new(surface.window_id());
         if let Some(window) = self.unmanaged_x11.iter_mut().find(|window| window.id == id) {

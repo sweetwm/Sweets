@@ -84,6 +84,10 @@ impl OutputDescriptor {
         }
     }
 
+    pub(crate) fn bounds(&self) -> LayoutRect {
+        self.bounds
+    }
+
     #[cfg(test)]
     fn test(name: &str, bounds: LayoutRect) -> Self {
         Self::new(
@@ -496,6 +500,19 @@ impl DesktopState {
                     .copied()
                     .filter(|id| self.is_focusable(*id) && !self.is_floating(*id)),
             );
+            for id in workspace
+                .tiled_order
+                .iter()
+                .copied()
+                .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
+            {
+                if !ordered[start..].contains(&id) {
+                    // ICCCM globally-active or no-input clients may be visible without ever
+                    // entering focus history. Stacking is a presentation membership list,
+                    // so it must still contain every mapped tiled view exactly once.
+                    ordered.push(id);
+                }
+            }
             ordered[start..].sort_by_key(|id| match self.stacking_class(*id) {
                 StackingClass::Above => 0,
                 StackingClass::Normal => 1,

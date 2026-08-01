@@ -13,10 +13,12 @@ pub(super) const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
 pub(super) const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
 
 mod association;
+mod coordinates;
 mod focus;
 pub(in crate::shell) mod properties;
 mod relations;
 mod unmanaged;
+pub(in crate::shell) use coordinates::X11CoordinateSpace;
 pub(crate) use focus::X11FocusIntent;
 use properties::X11Properties;
 pub(super) use unmanaged::UnmanagedX11;
@@ -138,7 +140,8 @@ impl ShellState {
         if let Some(target) = target {
             let rectangle =
                 Rectangle::<i32, Logical>::new(target.location.into(), target.size.into());
-            if let Err(error) = configure_x11_surface(&surface, Some(target)) {
+            if let Err(error) = configure_x11_surface(&surface, Some(target), self.x11_coordinates)
+            {
                 warn!(%error, window, ?rectangle, "denied X11 map because initial configure failed");
                 return None;
             }
@@ -268,7 +271,21 @@ impl ShellState {
             self.sync_toplevel_configure(id);
             return;
         }
-        let current = surface.geometry();
+        let current = self.x11_coordinates.to_sweets(surface.geometry());
+        let (requested_x, requested_y) = self.x11_coordinates.to_sweets_location(
+            x.unwrap_or(
+                current
+                    .loc
+                    .x
+                    .saturating_add(self.x11_coordinates.offset().0),
+            ),
+            y.unwrap_or(
+                current
+                    .loc
+                    .y
+                    .saturating_add(self.x11_coordinates.offset().1),
+            ),
+        );
         let size = (
             width
                 .and_then(|value| i32::try_from(value).ok())
@@ -279,15 +296,13 @@ impl ShellState {
                 .unwrap_or(current.size.h)
                 .max(1),
         );
-        let requested = Rectangle::<i32, Logical>::new(
-            (x.unwrap_or(current.loc.x), y.unwrap_or(current.loc.y)).into(),
-            size.into(),
-        );
+        let requested =
+            Rectangle::<i32, Logical>::new((requested_x, requested_y).into(), size.into());
         let requested = crate::layout::LayoutRect::new(
             (requested.loc.x, requested.loc.y),
             (requested.size.w, requested.size.h),
         );
-        if let Err(error) = configure_x11_surface(surface, Some(requested)) {
+        if let Err(error) = configure_x11_surface(surface, Some(requested), self.x11_coordinates) {
             debug!(%error, window = surface.window_id(), "failed to acknowledge unmapped X11 configure request");
         }
     }
@@ -310,6 +325,11 @@ impl ShellState {
                     .iter()
                     .any(|pending| pending.surface.window_id() == window)
         });
-        self.notify_unmanaged_x11_configure(surface, geometry, above, above_is_managed)
+        self.notify_unmanaged_x11_configure(
+            surface,
+            self.x11_coordinates.to_sweets(geometry),
+            above,
+            above_is_managed,
+        )
     }
 }

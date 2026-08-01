@@ -207,7 +207,12 @@ impl ShellState {
             .position(|pending| pending.surface.window_id() == window && pending.root.is_some())?;
         let pending = self.pending_x11.remove(index);
         let root = pending.root?;
-        let view = View::new_x11(pending.id, pending.surface.clone(), root.clone());
+        let view = View::new_x11(
+            pending.id,
+            pending.surface.clone(),
+            root.clone(),
+            self.x11_coordinates,
+        );
         let metadata = super::properties::X11Metadata::capture(&pending.surface);
         info!(
             view = ?view.id(),

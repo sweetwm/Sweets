@@ -7,8 +7,8 @@ use smithay::{
 use crate::{
     layout::LayoutRect,
     shell::{
-        KeyboardFocusChange, PointerTarget, SceneSurface, ShellState, SurfaceOutputAssignment,
-        view::committed_surface_geometry,
+        KeyboardFocusChange, PointerTarget, SceneSurface, ShellState, SurfaceDamagePolicy,
+        SurfaceOutputAssignment, view::committed_surface_geometry,
     },
 };
 
@@ -115,6 +115,7 @@ impl ShellState {
             visibility: Some(window.geometry),
             output_name,
             snapshot_owner: None,
+            damage_policy: SurfaceDamagePolicy::FullOnFractionalScale,
         })
     }
 

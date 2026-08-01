@@ -14,6 +14,13 @@ use super::ShellState;
 mod output;
 pub(crate) use output::SurfaceOutputAssignment;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SurfaceDamagePolicy {
+    #[default]
+    Tracked,
+    FullOnFractionalScale,
+}
+
 #[derive(Clone)]
 pub(crate) struct SceneSurface {
     pub(crate) surface: WlSurface,
@@ -22,6 +29,7 @@ pub(crate) struct SceneSurface {
     pub(crate) visibility: Option<Rectangle<i32, Logical>>,
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
+    pub(crate) damage_policy: SurfaceDamagePolicy,
 }
 
 impl SceneSurface {
@@ -122,6 +130,7 @@ impl ShellState {
                             )),
                             output_name: output_name.clone(),
                             snapshot_owner: None,
+                            damage_policy: SurfaceDamagePolicy::Tracked,
                         })
                         .collect::<Vec<_>>();
                     surfaces.push(SceneSurface {
@@ -131,6 +140,11 @@ impl ShellState {
                         visibility: None,
                         output_name,
                         snapshot_owner: Some(id),
+                        damage_policy: if view.is_x11() {
+                            SurfaceDamagePolicy::FullOnFractionalScale
+                        } else {
+                            SurfaceDamagePolicy::Tracked
+                        },
                     });
                     Some(surfaces)
                 })
@@ -206,6 +220,7 @@ impl ShellState {
                             )),
                             output_name: output_name.clone(),
                             snapshot_owner: None,
+                            damage_policy: SurfaceDamagePolicy::Tracked,
                         })
                     }),
             );
@@ -216,6 +231,11 @@ impl ShellState {
                 visibility: None,
                 output_name: output_name.clone(),
                 snapshot_owner,
+                damage_policy: if self.views[index].is_x11() {
+                    SurfaceDamagePolicy::FullOnFractionalScale
+                } else {
+                    SurfaceDamagePolicy::Tracked
+                },
             }));
             let color = self.border_color(id, visually_focused).as_f32().into();
             elements.extend(

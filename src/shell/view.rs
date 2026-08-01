@@ -51,16 +51,25 @@ impl View {
         }
     }
 
-    pub(super) fn new_x11(id: ViewId, surface: X11Surface, root_surface: WlSurface) -> Self {
+    pub(super) fn new_x11(
+        id: ViewId,
+        surface: X11Surface,
+        root_surface: WlSurface,
+        coordinates: super::x11::X11CoordinateSpace,
+    ) -> Self {
         Self {
             id,
             root_surface,
-            backend: ViewBackend::X11(Box::new(X11View::new(surface))),
+            backend: ViewBackend::X11(Box::new(X11View::new(surface, coordinates))),
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
             visual: ViewVisual::new(),
         }
+    }
+
+    pub(super) fn set_x11_coordinates(&mut self, coordinates: super::x11::X11CoordinateSpace) {
+        self.backend.set_x11_coordinates(coordinates);
     }
 
     pub(super) fn xdg_parent_surface(surface: &ToplevelSurface) -> Option<WlSurface> {

@@ -75,6 +75,7 @@ impl State {
             visibility: None,
             output_name: placement.output_name,
             snapshot_owner: None,
+            damage_policy: Default::default(),
         })
     }
 
