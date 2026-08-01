@@ -36,6 +36,7 @@ pub use input::{
 };
 pub use loader::{
     ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
+    resolve_watch_paths,
 };
 pub use model::{Config, GeneralConfig, KeyboardConfig, LayoutConfig, Rgba, XWaylandConfig};
 pub use output::{

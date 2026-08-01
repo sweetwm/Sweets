@@ -12,7 +12,7 @@ use tracing::{debug, info, warn};
 use crate::{
     backend::{Backend, BackendMode, NativeBackend, NestedBackend},
     capture::CaptureEngine,
-    config::{ActiveConfig, ReloadWorker},
+    config::{ActiveConfig, ConfigWatcher, ReloadWorker},
     cursor::{CursorThemeState, CursorWorker},
     desktop::resolve_output_placements,
     ipc::IpcServer,
@@ -185,6 +185,27 @@ impl Runtime {
             })
             .map_err(calloop::Error::from)
             .context("registering config reload results")?;
+        let config_watcher = match ConfigWatcher::start(startup.watch_paths()) {
+            Ok((watcher, events)) => {
+                event_loop
+                    .handle()
+                    .insert_source(events, |event, _, state| match event {
+                        calloop::channel::Event::Msg(event) => {
+                            state.handle_config_watch_event(event);
+                        }
+                        calloop::channel::Event::Closed => {
+                            warn!("config watcher event channel closed");
+                        }
+                    })
+                    .map_err(calloop::Error::from)
+                    .context("registering automatic config reload events")?;
+                watcher
+            }
+            Err(error) => {
+                warn!(%error, "automatic config reload disabled; manual reload remains available");
+                ConfigWatcher::disabled()
+            }
+        };
         event_loop
             .handle()
             .insert_source(cursor_results, |event, _, state| match event {
@@ -229,6 +250,7 @@ impl Runtime {
                 xwm_pressed_buttons: Vec::new(),
                 xwm_buttons_blocked: false,
                 active_config: ActiveConfig::from_startup(startup),
+                _config_watcher: config_watcher,
                 config_reloader,
                 pending_config_result: None,
                 pending_actions: Default::default(),

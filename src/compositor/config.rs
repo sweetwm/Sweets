@@ -4,16 +4,28 @@ use tracing::{debug, info, warn};
 
 use crate::{
     backend::BackendOutputConfigError,
-    config::{ReloadDecision, ReloadResult},
+    config::{ConfigWatchEvent, ReloadDecision, ReloadResult},
 };
 
 use super::RuntimeState;
 
 impl RuntimeState {
     pub(super) fn request_config_reload(&mut self) {
+        self.begin_config_reload("manual");
+    }
+
+    pub(super) fn handle_config_watch_event(&mut self, event: ConfigWatchEvent) {
+        let trigger = match event {
+            ConfigWatchEvent::Filesystem => "filesystem",
+            ConfigWatchEvent::PollFallback => "poll-fallback",
+        };
+        self.begin_config_reload(trigger);
+    }
+
+    fn begin_config_reload(&mut self, trigger: &'static str) {
         let generation = self.active_config.begin_reload();
         self.config_reloader.request(generation);
-        info!(generation, "requested config reload");
+        info!(generation, trigger, "requested config reload");
     }
 
     pub(super) fn handle_config_reload_result(&mut self, result: ReloadResult) {
