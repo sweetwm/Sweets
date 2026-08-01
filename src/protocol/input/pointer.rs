@@ -185,7 +185,7 @@ impl State {
 
     pub(crate) fn pointer_axis(&mut self, frame: AxisFrame) {
         self.input.record_pointer_time(frame.time);
-        self.update_pointer_focus(frame.time);
+        self.update_pointer_focus_inner(frame.time, false);
         let pointer = self.pointer();
         pointer.axis(self, frame);
         pointer.frame(self);
