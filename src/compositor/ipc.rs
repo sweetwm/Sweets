@@ -149,7 +149,7 @@ impl RuntimeState {
             })),
             RequestKind::Xwayland => Ok(ResponseData::Xwayland(self.xwayland.snapshot(
                 self.active_config.current().xwayland().enabled(),
-                self.compositor.x11_window_count(),
+                self.compositor.x11_window_counts(),
             ))),
             RequestKind::Subscribe(_) => Err(IpcError::new(
                 ErrorCode::InvalidRequest,

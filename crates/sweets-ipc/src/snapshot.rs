@@ -68,8 +68,11 @@ pub struct WorkspaceSnapshot {
 #[serde(deny_unknown_fields)]
 pub struct ViewSnapshot {
     pub id: ViewId,
+    pub kind: ViewKind,
     pub title: Option<String>,
     pub app_id: Option<String>,
+    pub class: Option<String>,
+    pub instance: Option<String>,
     pub workspace: WorkspaceId,
     pub output: Option<OutputId>,
     pub active: bool,
@@ -78,6 +81,13 @@ pub struct ViewSnapshot {
     pub minimized: bool,
     pub fullscreen: bool,
     pub urgent: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewKind {
+    Xdg,
+    X11,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

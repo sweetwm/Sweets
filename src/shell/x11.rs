@@ -226,13 +226,13 @@ impl ShellState {
         roots
     }
 
-    pub(crate) fn x11_window_count(&self) -> usize {
-        self.views
+    pub(crate) fn x11_window_counts(&self) -> (usize, usize, usize) {
+        let managed = self
+            .views
             .iter()
             .filter(|view| view.x11_window_id().is_some())
-            .count()
-            + self.pending_x11.len()
-            + self.unmanaged_x11.len()
+            .count();
+        (managed, self.pending_x11.len(), self.unmanaged_x11.len())
     }
 
     pub(crate) fn x11_surface_root(&self, window: u32) -> Option<WlSurface> {

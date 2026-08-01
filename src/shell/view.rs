@@ -17,8 +17,9 @@ mod geometry;
 mod x11;
 mod xdg;
 
-pub(in crate::shell) use backend::ViewConfiguration;
-use backend::{ViewBackend, ViewKind};
+use backend::ViewBackend;
+pub(crate) use backend::ViewKind;
+pub(in crate::shell) use backend::{ViewConfiguration, ViewMetadata};
 pub(in crate::shell) use fence::{
     CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
 };
@@ -258,8 +259,7 @@ impl View {
         self.visual.elements(outer, content, color, output_name)
     }
 
-    pub(super) fn metadata(&self) -> (Option<String>, Option<String>) {
-        let metadata = self.backend.metadata();
-        (metadata.title, metadata.app_id)
+    pub(super) fn metadata(&self) -> ViewMetadata {
+        self.backend.metadata()
     }
 }

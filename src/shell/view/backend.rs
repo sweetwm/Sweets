@@ -10,7 +10,7 @@ use crate::shell::x11::X11CoordinateSpace;
 use super::{CommitEvidence, ConfigureEmission, x11::X11View, xdg::XdgView};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::shell) enum ViewKind {
+pub(crate) enum ViewKind {
     Xdg,
     X11,
 }
@@ -37,9 +37,11 @@ pub(in crate::shell) struct ViewConfiguration {
     pub(in crate::shell) urgent: bool,
 }
 
-pub(super) struct ViewMetadata {
-    pub(super) title: Option<String>,
-    pub(super) app_id: Option<String>,
+pub(in crate::shell) struct ViewMetadata {
+    pub(in crate::shell) title: Option<String>,
+    pub(in crate::shell) app_id: Option<String>,
+    pub(in crate::shell) class: Option<String>,
+    pub(in crate::shell) instance: Option<String>,
 }
 
 pub(super) enum ViewBackend {

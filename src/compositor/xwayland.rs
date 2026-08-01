@@ -6,6 +6,7 @@ use tracing::{info, warn};
 
 use super::RuntimeState;
 
+mod diagnostics;
 mod handlers;
 mod lifecycle;
 mod selection;
@@ -36,11 +37,13 @@ pub(super) struct XWaylandRuntime {
     source_token: Option<RegistrationToken>,
     process_token: Option<RegistrationToken>,
     restart_token: Option<RegistrationToken>,
+    retry_delay: Option<std::time::Duration>,
     stable_token: Option<RegistrationToken>,
     client: Option<Client>,
     xwm_socket: Option<UnixStream>,
     failure_pending: Option<(u64, FailureCause)>,
     restart_policy: RestartPolicy,
+    stale_display: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -82,20 +85,6 @@ impl XWaylandRuntime {
     pub(super) fn display_environment(&self) -> Option<OsString> {
         self.display_number
             .map(|number| OsString::from(format!(":{number}")))
-    }
-
-    pub(super) fn snapshot(
-        &self,
-        configured_enabled: bool,
-        windows: usize,
-    ) -> sweets_ipc::XWaylandSnapshot {
-        sweets_ipc::XWaylandSnapshot {
-            lifecycle: self.lifecycle,
-            display: self.display_number.map(|number| format!(":{number}")),
-            generation: self.generation,
-            restart_required: configured_enabled != self.enabled_at_start,
-            windows: u16::try_from(windows).unwrap_or(u16::MAX),
-        }
     }
 
     fn ready(&mut self, socket: UnixStream, display_number: u32) {
@@ -208,6 +197,7 @@ impl XWaylandRuntime {
             return;
         }
         self.lifecycle = sweets_ipc::XWaylandRuntimeState::Stopping;
+        self.retry_delay = None;
         info!(
             generation = self.generation,
             state = "stopping",
@@ -259,11 +249,13 @@ impl XWaylandRuntime {
             source_token: None,
             process_token: None,
             restart_token: None,
+            retry_delay: None,
             stable_token: None,
             client: None,
             xwm_socket: None,
             failure_pending: None,
             restart_policy: RestartPolicy::default(),
+            stale_display: false,
         }
     }
 
@@ -277,11 +269,13 @@ impl XWaylandRuntime {
             source_token: None,
             process_token: None,
             restart_token: None,
+            retry_delay: None,
             stable_token: None,
             client: None,
             xwm_socket: None,
             failure_pending: None,
             restart_policy: RestartPolicy::default(),
+            stale_display: false,
         }
     }
 }

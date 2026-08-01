@@ -114,10 +114,14 @@ impl XdgView {
                 .map(|attributes| ViewMetadata {
                     title: attributes.title.clone(),
                     app_id: attributes.app_id.clone(),
+                    class: None,
+                    instance: None,
                 })
                 .unwrap_or(ViewMetadata {
                     title: None,
                     app_id: None,
+                    class: None,
+                    instance: None,
                 })
         })
     }

@@ -43,14 +43,18 @@ use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
+pub(crate) use view::ViewKind;
 pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ToplevelSnapshot {
     pub(crate) id: crate::desktop::ViewId,
     pub(crate) surface: WlSurface,
+    pub(crate) kind: ViewKind,
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) instance: Option<String>,
     pub(crate) active: bool,
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
@@ -303,13 +307,16 @@ impl ShellState {
             .iter()
             .filter(|view| self.desktop.is_mapped(view.id()))
             .filter_map(|view| {
-                let (title, app_id) = view.metadata();
+                let metadata = view.metadata();
                 let workspace = self.desktop.workspace_for_view(view.id())?;
                 Some(ToplevelSnapshot {
                     id: view.id(),
                     surface: view.root_surface().clone(),
-                    title,
-                    app_id,
+                    kind: view.kind(),
+                    title: metadata.title,
+                    app_id: metadata.app_id,
+                    class: metadata.class,
+                    instance: metadata.instance,
                     active: self.desktop.focused() == Some(view.id())
                         && self.desktop.is_visible(view.id()),
                     maximized: self.desktop.is_maximized(view.id()),

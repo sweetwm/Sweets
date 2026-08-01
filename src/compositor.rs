@@ -32,9 +32,11 @@ pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
 
 struct Runtime {
     // Drop backend and protocol state while native session sources are still
-    // alive in calloop, then close the listening socket and event sources.
+    // alive in calloop. The listening socket is removed explicitly before
+    // teardown; the event loop owns the remaining sources.
     state: RuntimeState,
     event_loop: EventLoop<'static, RuntimeState>,
+    wayland_socket_token: RegistrationToken,
     socket_name: OsString,
 }
 
@@ -61,13 +63,15 @@ impl Runtime {
             Ok(())
         })();
 
-        self.state.ipc.shutdown(&self.event_loop.handle());
+        let loop_handle = self.event_loop.handle();
+        loop_handle.remove(self.wayland_socket_token);
+        self.state.ipc.shutdown(&loop_handle);
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
         self.state.cancel_xdnd_pointer_bridge();
         self.state.session.stop(&mut self.state.processes);
         self.state.compositor.stop_xwm();
-        self.state.xwayland.stop(&self.event_loop.handle());
+        self.state.xwayland.stop(&loop_handle);
         let _ = self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
         event_loop_result?;

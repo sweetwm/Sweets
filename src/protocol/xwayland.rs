@@ -60,8 +60,8 @@ impl State {
         self.remove_all_x11_windows();
     }
 
-    pub(crate) fn x11_window_count(&self) -> usize {
-        self.shell.x11_window_count()
+    pub(crate) fn x11_window_counts(&self) -> (usize, usize, usize) {
+        self.shell.x11_window_counts()
     }
 
     pub(crate) fn xwayland_shell_state_mut(&mut self) -> &mut XWaylandShellState {

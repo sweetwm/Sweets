@@ -122,7 +122,7 @@ impl Runtime {
         let socket = ListeningSocketSource::new_auto()
             .context("creating an automatically named Wayland socket")?;
         let socket_name = socket.socket_name().to_os_string();
-        event_loop
+        let wayland_socket_token = event_loop
             .handle()
             .insert_source(socket, |stream, _, state| {
                 let connection_data = state.compositor.new_connection_data();
@@ -241,6 +241,7 @@ impl Runtime {
                 fatal_error: None,
             },
             event_loop,
+            wayland_socket_token,
             socket_name,
         })
     }

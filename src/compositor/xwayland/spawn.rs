@@ -67,6 +67,7 @@ impl XWaylandRuntime {
         };
 
         let previous = self.preferred_display_number;
+        self.stale_display |= previous.is_some_and(|display| display != generation.display_number);
         self.display_number = Some(generation.display_number);
         self.preferred_display_number = Some(generation.display_number);
         self.source_token = Some(generation.source_token);
@@ -74,6 +75,7 @@ impl XWaylandRuntime {
         self.client = Some(generation.client.clone());
         self.xwm_socket = None;
         self.failure_pending = None;
+        self.retry_delay = None;
         self.lifecycle = sweets_ipc::XWaylandRuntimeState::Starting;
         info!(
             display = %format_args!(":{}", generation.display_number),
@@ -110,6 +112,7 @@ impl XWaylandRuntime {
             }
             FailureDisposition::Exhausted => {
                 self.lifecycle = sweets_ipc::XWaylandRuntimeState::Unavailable;
+                self.retry_delay = None;
                 warn!(
                     generation = self.generation,
                     cause = cause.label(),
@@ -149,10 +152,12 @@ impl XWaylandRuntime {
         }) {
             Ok(token) => {
                 self.restart_token = Some(token);
+                self.retry_delay = Some(delay);
                 true
             }
             Err(error) => {
                 self.lifecycle = sweets_ipc::XWaylandRuntimeState::Unavailable;
+                self.retry_delay = None;
                 warn!(%error, "could not register XWayland restart timer");
                 false
             }

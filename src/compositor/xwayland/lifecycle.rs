@@ -80,6 +80,7 @@ impl RuntimeState {
             return;
         }
         self.xwayland.restart_token = None;
+        self.xwayland.retry_delay = None;
         if self.shutdown_requested {
             return;
         }

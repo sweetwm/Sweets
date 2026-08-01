@@ -2,7 +2,7 @@ use std::time::Duration;
 
 const INITIAL_RESTART_DELAY: Duration = Duration::from_millis(250);
 const MAX_RESTART_DELAY: Duration = Duration::from_secs(4);
-const MAX_CONSECUTIVE_FAILURES: u8 = 6;
+pub(super) const MAX_CONSECUTIVE_FAILURES: u8 = 6;
 pub(super) const STABLE_GENERATION_AGE: Duration = Duration::from_secs(30);
 pub(super) const PAUSED_RESTART_DELAY: Duration = Duration::from_secs(1);
 
@@ -36,8 +36,7 @@ impl RestartPolicy {
         self.consecutive_failures = 0;
     }
 
-    #[cfg(test)]
-    fn failures(&self) -> u8 {
+    pub(super) fn consecutive_failures(&self) -> u8 {
         self.consecutive_failures
     }
 }
@@ -57,10 +56,10 @@ mod tests {
             );
         }
         assert_eq!(policy.record_failure(), FailureDisposition::Exhausted);
-        assert_eq!(policy.failures(), 6);
+        assert_eq!(policy.consecutive_failures(), 6);
 
         policy.mark_stable();
-        assert_eq!(policy.failures(), 0);
+        assert_eq!(policy.consecutive_failures(), 0);
         assert_eq!(
             policy.record_failure(),
             FailureDisposition::RestartAfter(Duration::from_millis(250))

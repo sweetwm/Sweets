@@ -198,9 +198,12 @@ impl X11View {
 
     pub(super) fn metadata(&self) -> ViewMetadata {
         let metadata = X11Metadata::capture(&self.surface);
+        let app_id = metadata.class.clone().or_else(|| metadata.instance.clone());
         ViewMetadata {
             title: metadata.title,
-            app_id: metadata.class.or(metadata.instance),
+            app_id,
+            class: metadata.class,
+            instance: metadata.instance,
         }
     }
 
