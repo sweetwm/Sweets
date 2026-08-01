@@ -18,7 +18,7 @@ use tracing::{debug, error, info, trace, warn};
 use crate::{
     backend::{Backend, NativeRenderStatus},
     capture::CaptureEngine,
-    config::{ActiveConfig, ReloadWorker},
+    config::{ActiveConfig, ConfigWatcher, ReloadWorker},
     cursor::{CursorTimerUpdate, CursorWorker},
     input,
     ipc::IpcServer,
@@ -97,6 +97,7 @@ pub(crate) struct RuntimeState {
     xwm_pressed_buttons: Vec<u32>,
     xwm_buttons_blocked: bool,
     active_config: ActiveConfig,
+    _config_watcher: ConfigWatcher,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
     pending_actions: VecDeque<QueuedAction>,

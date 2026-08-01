@@ -15,7 +15,9 @@
 --      "${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua"
 --
 -- If Sweets was installed with a different prefix, adjust the source path.
--- The configuration guide documents the built-in values and emergency bindings.
+-- Saving the user file reloads it automatically. MOD+Shift+R and
+-- `sweets msg reload` remain available for a manual retry. The configuration
+-- guide documents the built-in values and emergency bindings.
 
 sweets.general({
     background = "#06080A",

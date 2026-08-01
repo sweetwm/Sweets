@@ -254,7 +254,15 @@ the config. Nested input devices keep their host defaults.
 
 ## Reload
 
-Press `MOD+Shift+R` to reload the config.
+Saving, creating, replacing, or deleting the installed or user config reloads
+it automatically. Sweets waits for a 100 ms quiet period so an editor's save
+burst produces one reload, and a five-second symlink-aware stamp check recovers
+from missed filesystem events. Watch and load work runs outside the compositor
+event loop. Unrelated files in the config directory are ignored.
+
+Press `MOD+Shift+R` or run `sweets msg reload` to request the same reload
+manually. Manual reload remains available if the filesystem watcher is
+unavailable or to retry without changing the file.
 
 A valid reload applies:
 
@@ -271,7 +279,8 @@ A valid reload applies:
 - Environment values for future commands
 - XWayland startup policy for the next compositor start
 
-An invalid reload keeps the last valid config.
+An invalid reload keeps the last valid config. Fixing and saving the file
+triggers another automatic attempt.
 
 Output changes made by `wlr-randr` are temporary runtime overrides. The next
 valid reload is authoritative: it clears the complete runtime override and
@@ -286,9 +295,8 @@ Reload does not:
 - Restart startup applications
 - Start or stop XWayland (a restart is required)
 
-Deleting the config and reloading restores built-in defaults.
-
-Reload is manual. Saving the file is not enough.
+Deleting the user config automatically restores the installed layer. If no
+installed layer exists, Sweets restores its built-in defaults.
 
 ## Lua restrictions
 

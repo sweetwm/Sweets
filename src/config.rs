@@ -2,8 +2,10 @@ use std::path::PathBuf;
 
 use sweets_config::{Config, ConfigError, ConfigOrigin};
 
+mod watch;
 mod worker;
 
+pub(crate) use watch::{ConfigWatchEvent, ConfigWatcher};
 pub(crate) use worker::{ReloadResult, ReloadWorker};
 
 pub(crate) struct StartupConfig {
@@ -11,17 +13,20 @@ pub(crate) struct StartupConfig {
     path: PathBuf,
     origin: ActiveConfigOrigin,
     error: Option<String>,
+    watch_paths: Vec<PathBuf>,
 }
 
 impl StartupConfig {
     pub(crate) fn loaded(load: sweets_config::ConfigLoad) -> Self {
         let path = load.path().to_path_buf();
         let origin = ActiveConfigOrigin::from(load.origin());
+        let watch_paths = load.watch_paths().to_vec();
         Self {
             config: load.into_config(),
             path,
             origin,
             error: None,
+            watch_paths,
         }
     }
 
@@ -32,11 +37,16 @@ impl StartupConfig {
             path,
             origin: ActiveConfigOrigin::ErrorDefaults,
             error: Some(error.to_string()),
+            watch_paths: sweets_config::resolve_watch_paths().unwrap_or_default(),
         }
     }
 
     pub(crate) fn config(&self) -> &Config {
         &self.config
+    }
+
+    pub(crate) fn watch_paths(&self) -> &[PathBuf] {
+        &self.watch_paths
     }
 }
 

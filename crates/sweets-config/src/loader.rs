@@ -24,6 +24,7 @@ pub struct ConfigLoad {
     path: PathBuf,
     config: Config,
     origin: ConfigOrigin,
+    watch_paths: Vec<PathBuf>,
 }
 
 impl ConfigLoad {
@@ -42,6 +43,11 @@ impl ConfigLoad {
         self.origin
     }
 
+    /// Installed and user paths whose changes can affect a standard load.
+    pub fn watch_paths(&self) -> &[PathBuf] {
+        &self.watch_paths
+    }
+
     /// Consumes the load result and returns its owned configuration.
     pub fn into_config(self) -> Config {
         self.config
@@ -52,6 +58,15 @@ impl ConfigLoad {
 /// `$HOME/.config/sweets/sweets.lua`.
 pub fn resolve_user_path() -> Result<PathBuf, ConfigError> {
     resolve_from(env::var_os("XDG_CONFIG_HOME"), env::var_os("HOME"))
+}
+
+/// Resolves every path whose contents can affect [`load_user`].
+///
+/// The user path is always first, including when it does not exist. The
+/// installed layer follows when it can be derived from the running executable.
+pub fn resolve_watch_paths() -> Result<Vec<PathBuf>, ConfigError> {
+    let user_path = resolve_user_path()?;
+    Ok(watch_paths(&user_path, resolve_system_path().as_deref()))
 }
 
 /// Loads the installed defaults beside the binary, then applies the user file.
@@ -95,6 +110,7 @@ fn system_path_from_executable(executable: &Path) -> Option<PathBuf> {
 }
 
 fn load_paths(user_path: PathBuf, system_path: Option<PathBuf>) -> Result<ConfigLoad, ConfigError> {
+    let watch_paths = watch_paths(&user_path, system_path.as_deref());
     let system = match system_path {
         Some(path) => read_optional_source(&path)?.map(|source| (path, source)),
         None => None,
@@ -107,18 +123,26 @@ fn load_paths(user_path: PathBuf, system_path: Option<PathBuf>) -> Result<Config
                 (&system_path, &system_source),
                 (&user_path, &user_source),
             ])?;
-            Ok(file_load(user_path, config))
+            Ok(file_load(user_path, config, watch_paths))
         }
         (None, Some(user_source)) => {
             let config = load_source(&user_path, &user_source)?;
-            Ok(file_load(user_path, config))
+            Ok(file_load(user_path, config, watch_paths))
         }
         (Some((system_path, system_source)), None) => {
             let config = load_source(&system_path, &system_source)?;
-            Ok(file_load(system_path, config))
+            Ok(file_load(system_path, config, watch_paths))
         }
-        (None, None) => Ok(missing_load(user_path)),
+        (None, None) => Ok(missing_load(user_path, watch_paths)),
     }
+}
+
+fn watch_paths(user_path: &Path, system_path: Option<&Path>) -> Vec<PathBuf> {
+    let mut paths = vec![user_path.to_path_buf()];
+    if let Some(system_path) = system_path.filter(|path| *path != user_path) {
+        paths.push(system_path.to_path_buf());
+    }
+    paths
 }
 
 fn read_optional_source(path: &Path) -> Result<Option<Vec<u8>>, ConfigError> {
@@ -134,19 +158,21 @@ fn read_optional_source(path: &Path) -> Result<Option<Vec<u8>>, ConfigError> {
     }
 }
 
-fn file_load(path: PathBuf, config: Config) -> ConfigLoad {
+fn file_load(path: PathBuf, config: Config, watch_paths: Vec<PathBuf>) -> ConfigLoad {
     ConfigLoad {
         path,
         config,
         origin: ConfigOrigin::File,
+        watch_paths,
     }
 }
 
-fn missing_load(path: PathBuf) -> ConfigLoad {
+fn missing_load(path: PathBuf, watch_paths: Vec<PathBuf>) -> ConfigLoad {
     ConfigLoad {
         path,
         config: Config::default(),
         origin: ConfigOrigin::MissingDefaults,
+        watch_paths,
     }
 }
 
@@ -264,6 +290,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("installed config should load: {error}"));
 
         assert_eq!(loaded.path(), system_path);
+        assert_eq!(loaded.watch_paths().len(), 2);
         assert_eq!(
             loaded.config().general().background().channels(),
             [0x12, 0x34, 0x56, 255]
@@ -317,6 +344,10 @@ mod tests {
         let config = loaded.config();
 
         assert_eq!(loaded.path(), user_path);
+        assert_eq!(
+            loaded.watch_paths(),
+            [directory.join("user.lua"), directory.join("system.lua")]
+        );
         assert_eq!(
             config.general().background().channels(),
             [0x22, 0x22, 0x22, 255]
