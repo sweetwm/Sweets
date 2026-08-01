@@ -13,6 +13,7 @@
 - [Keybindings](Keybindings.md)
 - [Monitors and workspaces](Monitors-and-Workspaces.md)
 - [Window management](Window-Management.md)
+- [XWayland](XWayland.md)
 - [Screenshots](Screenshots.md)
 - [Screen sharing](Screenshots.md#browser-and-obs-screen-sharing)
 - [Session lock](Session-Lock.md)

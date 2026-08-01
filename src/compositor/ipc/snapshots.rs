@@ -1,7 +1,7 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
     Capabilities, IpcError, ModeSnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, Transform,
-    ViewId, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
+    ViewId, ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
 };
 
 use super::{RuntimeState, bounded, bounded_count};
@@ -33,8 +33,14 @@ impl RuntimeState {
             .into_iter()
             .map(|snapshot| ViewSnapshot {
                 id: ViewId(snapshot.id.number()),
+                kind: match snapshot.kind {
+                    crate::shell::ViewKind::Xdg => ViewKind::Xdg,
+                    crate::shell::ViewKind::X11 => ViewKind::X11,
+                },
                 title: snapshot.title.as_deref().map(bounded),
                 app_id: snapshot.app_id.as_deref().map(bounded),
+                class: snapshot.class.as_deref().map(bounded),
+                instance: snapshot.instance.as_deref().map(bounded),
                 workspace: WorkspaceId(snapshot.workspace.number()),
                 output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
                 active: snapshot.active,
@@ -66,6 +72,7 @@ pub(super) fn capabilities() -> Capabilities {
             "inputs",
             "config",
             "status",
+            "xwayland",
         ]
         .into_iter()
         .map(str::to_owned)

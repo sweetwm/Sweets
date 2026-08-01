@@ -18,7 +18,7 @@ use smithay::{
 
 use crate::shell::SurfaceTransition;
 
-use super::super::{ConnectionData, State};
+use super::super::{State, client::compositor_state_for_client};
 
 impl BufferHandler for State {
     fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
@@ -30,12 +30,7 @@ impl CompositorHandler for State {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
-        // The listening socket is the only client insertion path until XWayland
-        // support, and it always attaches ConnectionData.
-        client
-            .get_data::<ConnectionData>()
-            .map(|data| &data.compositor)
-            .unwrap_or_else(|| unreachable!("Sweets registers every client with ConnectionData"))
+        compositor_state_for_client(client)
     }
 
     fn new_surface(&mut self, surface: &WlSurface) {
@@ -59,6 +54,7 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        self.associate_legacy_x11_commit(surface);
         let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
         let dnd_icon_changed = self.handle_dnd_icon_commit(surface);
@@ -83,7 +79,7 @@ impl CompositorHandler for State {
             }
             SurfaceTransition::Mapped(surface) => {
                 if !self.is_session_locked() {
-                    let change = self.shell.focus_toplevel(&surface);
+                    let change = self.shell.focus_toplevel_automatically(&surface);
                     self.apply_keyboard_focus(change);
                 }
                 true
@@ -133,9 +129,7 @@ impl CompositorHandler for State {
             self.reconfigure_layer_popups();
         }
         if self.shell.remove_surface(surface) || removed_layer {
-            for output in &self.outputs {
-                output.output.leave(surface);
-            }
+            self.leave_surface_outputs(surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();
         }

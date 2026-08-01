@@ -4,6 +4,22 @@ use tracing::trace;
 use super::ShellState;
 
 impl ShellState {
+    pub(crate) fn set_toplevel_server_side_decoration(
+        &mut self,
+        surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        configure: bool,
+    ) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+        else {
+            return false;
+        };
+        view.set_server_side_decoration(configure);
+        true
+    }
+
     pub(super) fn sync_toplevel_configures(&mut self) -> bool {
         if self.resize_transactions.is_active() {
             self.resize_transactions.defer_configure();
@@ -46,7 +62,16 @@ impl ShellState {
         &mut self,
         id: crate::desktop::ViewId,
         target: Option<crate::layout::LayoutRect>,
-    ) -> Option<smithay::utils::Serial> {
+    ) -> Option<super::view::ConfigureEmission> {
+        self.sync_toplevel_configure_to_with_x11_target(id, target, None)
+    }
+
+    pub(super) fn sync_toplevel_configure_to_with_x11_target(
+        &mut self,
+        id: crate::desktop::ViewId,
+        target: Option<crate::layout::LayoutRect>,
+        x11_protocol_target: Option<crate::layout::LayoutRect>,
+    ) -> Option<super::view::ConfigureEmission> {
         let mapped = self.desktop.is_mapped(id);
         let active = mapped && self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
@@ -56,20 +81,52 @@ impl ShellState {
             .floating_resize
             .as_ref()
             .is_some_and(|resize| resize.view_id == id);
+        let minimized = self.desktop.is_minimized(id);
+        let stacking = self.desktop.stacking_class(id);
+        let urgent = self.desktop.is_urgent(id);
         let view = self.views.iter_mut().find(|view| view.id() == id)?;
-        let serial = view.sync_configure(target, active, tiled, maximized, fullscreen, resizing)?;
+        let configuration = super::view::ViewConfiguration {
+            target,
+            active,
+            tiled,
+            maximized,
+            fullscreen,
+            resizing,
+            minimized,
+            stacking,
+            urgent,
+        };
+        let emission = view.sync_configure(configuration, x11_protocol_target)?;
         trace!(
             view = ?view.id(),
-            surface = ?view.surface().id(),
-            ?serial,
+            kind = view.kind().label(),
+            surface = ?view.root_surface().id(),
+            ?emission,
             ?target,
             active,
             tiled,
             maximized,
             fullscreen,
             resizing,
-            "configured XDG toplevel"
+            minimized,
+            ?stacking,
+            urgent,
+            "configured managed toplevel"
         );
-        Some(serial)
+        Some(emission)
+    }
+
+    pub(super) fn flush_deferred_x11_configures(&mut self) {
+        for view in &mut self.views {
+            let Some(emission) = view.flush_deferred_x11_configure() else {
+                continue;
+            };
+            trace!(
+                view = ?view.id(),
+                surface = ?view.root_surface().id(),
+                ?emission,
+                "flushed deferred X11 shrink geometry after presentation handoff"
+            );
+        }
     }
 }

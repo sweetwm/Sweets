@@ -40,6 +40,10 @@ impl DesktopState {
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: false,
+            borderless: false,
+            size_hints: super::WindowSizeHints::default(),
+            stacking: super::StackingClass::Normal,
+            auto_focus_on_map: true,
         });
         Some(id)
     }
@@ -58,7 +62,12 @@ impl DesktopState {
         view.lifecycle == ViewLifecycle::Mapped
     }
 
+    #[cfg(test)]
     pub(crate) fn map_view(&mut self, id: ViewId) -> bool {
+        self.map_view_with_focus(id, true)
+    }
+
+    pub(crate) fn map_view_with_focus(&mut self, id: ViewId, focus_new: bool) -> bool {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
@@ -85,7 +94,8 @@ impl DesktopState {
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
-        if !minimized
+        if focus_new
+            && !minimized
             && self
                 .cover_for_workspace(workspace)
                 .is_none_or(|cover| cover == id)
@@ -94,6 +104,8 @@ impl DesktopState {
             if let Some(output) = self.output_id_for_workspace(workspace) {
                 self.selected_output = Some(output);
             }
+        } else {
+            self.repair_workspace_focus(workspace);
         }
         self.retile_workspace(workspace);
         true
@@ -377,5 +389,19 @@ mod tests {
         assert!(desktop.unmap_view(closing));
         assert_eq!(desktop.target(closing), None);
         assert!(!desktop.is_visible(closing));
+    }
+
+    #[test]
+    fn mapped_without_focus_history_still_participates_in_stacking() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+
+        assert!(desktop.map_view_with_focus(view, false));
+        assert_eq!(desktop.focused(), Some(view));
+        assert_eq!(desktop.stacking_top_to_bottom().collect::<Vec<_>>(), [view]);
     }
 }

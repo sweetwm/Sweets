@@ -106,6 +106,7 @@ impl RuntimeState {
             workspace_placement_changed = report.workspace_placement_changed,
             environment_changed = report.environment_changed,
             startup_changed = report.startup_changed,
+            xwayland_restart_required = report.xwayland_restart_required,
             "config reload applied"
         );
     }
@@ -139,6 +140,7 @@ impl RuntimeState {
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
+        let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
         if monitor_rules_changed {
             self.backend
                 .validate_monitor_rules(candidate.monitor_rules())?;
@@ -240,6 +242,7 @@ impl RuntimeState {
             workspace_placement_changed,
             environment_changed,
             startup_changed,
+            xwayland_restart_required,
         })
     }
 }
@@ -263,6 +266,7 @@ struct ConfigApplyReport {
     workspace_placement_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
+    xwayland_restart_required: bool,
 }
 
 impl ConfigApplyReport {
@@ -281,6 +285,7 @@ impl ConfigApplyReport {
             || self.workspace_rules_changed
             || self.environment_changed
             || self.startup_changed
+            || self.xwayland_restart_required
     }
 }
 

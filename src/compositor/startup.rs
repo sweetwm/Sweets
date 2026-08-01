@@ -4,7 +4,7 @@ use calloop::{
     Interest, Mode, PostAction,
     generic::Generic,
     signals::{Signal, Signals},
-    timer::{TimeoutAction, Timer},
+    timer::Timer,
 };
 use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSocketSource};
 use tracing::{debug, info, warn};
@@ -20,7 +20,7 @@ use crate::{
     session::{ProcessLauncher, SessionManager},
 };
 
-use super::{ResultContext, Runtime, RuntimeState, native};
+use super::{ResultContext, Runtime, RuntimeState, native, xwayland::XWaylandRuntime};
 
 impl Runtime {
     pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
@@ -32,16 +32,26 @@ impl Runtime {
             .context("creating the process signal source")?;
         let mode = BackendMode::from_env().context("selecting the compositor backend")?;
         let display = Display::new().context("creating the Wayland display")?;
+        let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
+        let xwayland = XWaylandRuntime::start(
+            &display.handle(),
+            &mut event_loop,
+            config.xwayland().enabled(),
+        );
         let (cursor_worker, cursor_loader, cursor_results) =
             CursorWorker::start().context("starting the cursor theme worker")?;
         let cursor_theme = CursorThemeState::new(config.cursor(), cursor_loader);
-        let mut compositor = State::new(&display.handle(), config, cursor_theme)
-            .context("creating compositor protocol state")?;
+        let mut compositor = State::new(
+            &display.handle(),
+            config,
+            cursor_theme,
+            xwayland.wayland_client(),
+        )
+        .context("creating compositor protocol state")?;
         let display_fd = display
             .as_fd()
             .try_clone_to_owned()
             .context("cloning the Wayland display poll descriptor")?;
-        let mut event_loop = calloop::EventLoop::try_new().context("creating the event loop")?;
 
         let mut backend = match mode {
             BackendMode::Nested => {
@@ -112,7 +122,7 @@ impl Runtime {
         let socket = ListeningSocketSource::new_auto()
             .context("creating an automatically named Wayland socket")?;
         let socket_name = socket.socket_name().to_os_string();
-        event_loop
+        let wayland_socket_token = event_loop
             .handle()
             .insert_source(socket, |stream, _, state| {
                 let connection_data = state.compositor.new_connection_data();
@@ -153,14 +163,10 @@ impl Runtime {
             .map_err(calloop::Error::from)
             .context("registering process signals")?;
 
-        event_loop
+        let session_timer = event_loop
             .handle()
             .insert_source(Timer::immediate(), |now, _, state| {
-                state
-                    .session
-                    .handle_timeout(now, &mut state.processes)
-                    .map(TimeoutAction::ToInstant)
-                    .unwrap_or(TimeoutAction::Drop)
+                state.handle_session_timer(now)
             })
             .map_err(calloop::Error::from)
             .context("registering session helper deadline")?;
@@ -194,14 +200,20 @@ impl Runtime {
 
         info!(backend = backend.name(), "selected compositor backend");
         let native_backend = matches!(mode, BackendMode::Native);
-        let session = SessionManager::new(native_backend, &socket_name, config);
+        let x11_display = xwayland.display_environment();
+        let session =
+            SessionManager::new(native_backend, &socket_name, config, x11_display.is_some());
         let mut processes = ProcessLauncher::new_with_ipc(
             socket_name.clone(),
             ipc.socket_path(),
             config.environment(),
             config.cursor(),
+            x11_display,
         );
         processes.retain_managed_environment(session.tracked_environment());
+        let mut xwm_seat_state = smithay::input::SeatState::new();
+        let mut xwm_dnd_seat = xwm_seat_state.new_seat("sweets-xdnd");
+        let xwm_dnd_pointer = xwm_dnd_seat.add_pointer();
         Ok(Self {
             state: RuntimeState {
                 display,
@@ -211,6 +223,11 @@ impl Runtime {
                 processes,
                 _cursor_worker: cursor_worker,
                 session,
+                xwayland,
+                xwm_seat_state,
+                xwm_dnd_pointer,
+                xwm_pressed_buttons: Vec::new(),
+                xwm_buttons_blocked: false,
                 active_config: ActiveConfig::from_startup(startup),
                 config_reloader,
                 pending_config_result: None,
@@ -219,10 +236,12 @@ impl Runtime {
                 idle_timer: None,
                 cursor_timer: None,
                 resize_transaction_timer: None,
+                session_timer: Some(session_timer),
                 shutdown_requested: false,
                 fatal_error: None,
             },
             event_loop,
+            wayland_socket_token,
             socket_name,
         })
     }

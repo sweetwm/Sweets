@@ -43,6 +43,52 @@ sweets.general({
 
 `MOD` in a keybinding uses `mod_key`.
 
+## XWayland startup
+
+```lua
+sweets.xwayland({
+    enabled = true,
+})
+```
+
+`enabled` is a boolean and defaults to `true`. Sweets reserves its own rootless
+X display before startup applications run and never passes through an outer
+session's `DISPLAY`. Xwayland 24.1.0 is the supported minimum and 24.1.13 is the
+accepted runtime. If XWayland fails, Sweets removes only X11 state and keeps
+native Wayland clients, IPC, outputs, and compositor bindings running. It
+prefers the same display when restarting, uses bounded exponential backoff, and
+stops retrying after six consecutive failures. A generation that remains ready
+for 30 seconds resets the failure window. If startup never succeeds, Sweets
+continues as a native Wayland compositor without exporting `DISPLAY`.
+
+Changing this setting during reload takes effect on the next compositor start.
+Use `sweetctl xwayland` to inspect the current lifecycle, selected display,
+generation, failure/retry state, separate X11 window counts, stale-display
+warning, and whether a restart is required.
+Ordinary managed X11 toplevels map through the common Sweets desktop; X11
+layout changes and client-requested move/resize use the common held-presentation
+and pointer-grab policy. Managed transient dialogs float and center on a live
+parent. Override-redirect menus, tooltips, notifications, and self-positioned
+windows retain their XWM geometry and stacking above ordinary windows without
+appearing in layout, IPC view, border, or foreign-toplevel state. Clipboard and
+primary selection bridge between native Wayland and X11 applications. XDND and
+focused X11 keyboard grabs share Sweets' normal drag, focus, shortcut, lock,
+and cancellation policy; broad toolkit, game, and mixed-scale acceptance is
+still in progress. ICCCM focus models, startup/active-window focus-steal
+protection, urgency, fullscreen/maximize/minimize, persistent above/below,
+normal size/aspect/increment hints, and Motif border suppression are supported.
+Sticky and shaded EWMH states remain intentionally unsupported.
+
+Session lock hides all X11 content and denies X11 focus, selection, drag, and
+keyboard-grab effects. Native VT pause suspends X11 input and presentation with
+the rest of the desktop; a pending XWayland restart waits for session resume.
+All clients connected to one X display share X11's trust domain and can inspect
+or inject into other X11 clients. They cannot inspect or inject into unrelated
+native Wayland clients through the X server.
+
+See the dedicated [XWayland guide](XWayland.md) for application overrides,
+mixed-DPI policy, diagnostics, crash recovery, and the X11 trust boundary.
+
 ## Layout
 
 ```lua
@@ -223,6 +269,7 @@ A valid reload applies:
 - Monitor positions
 - Workspace monitor homes
 - Environment values for future commands
+- XWayland startup policy for the next compositor start
 
 An invalid reload keeps the last valid config.
 
@@ -237,6 +284,7 @@ Reload does not:
 - Change floating, maximized, minimized, or fullscreen state
 - Move the pointer
 - Restart startup applications
+- Start or stop XWayland (a restart is required)
 
 Deleting the config and reloading restores built-in defaults.
 

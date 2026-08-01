@@ -12,7 +12,7 @@ pub use event::{
 };
 pub use snapshot::{
     AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, InputCapabilities,
-    InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot, Transform,
+    InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot, Transform, ViewKind,
     ViewSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
@@ -22,7 +22,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -52,6 +52,7 @@ pub enum RequestKind {
     Inputs,
     Config,
     Status,
+    Xwayland,
     Subscribe(Subscription),
     Action(Action),
 }
@@ -135,6 +136,7 @@ pub enum ResponseData {
     Inputs(Vec<InputSnapshot>),
     Config(ConfigSnapshot),
     Status(StatusSnapshot),
+    Xwayland(XWaylandSnapshot),
     Subscribed(SubscriptionAck),
     Action(ActionResult),
 }
@@ -144,6 +146,37 @@ pub enum ResponseData {
 pub struct StatusSnapshot {
     pub locked: LockSnapshot,
     pub backend: BackendSnapshot,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct XWaylandSnapshot {
+    pub lifecycle: XWaylandRuntimeState,
+    pub configured_enabled: bool,
+    pub effective_enabled: bool,
+    pub display: Option<String>,
+    pub generation: u64,
+    pub consecutive_failures: u8,
+    pub failure_limit: u8,
+    pub retry_delay_ms: Option<u64>,
+    pub stable_reset_ms: u64,
+    pub stale_display: bool,
+    pub restart_required: bool,
+    pub managed_windows: u16,
+    pub pending_windows: u16,
+    pub unmanaged_windows: u16,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum XWaylandRuntimeState {
+    Disabled,
+    Starting,
+    ReadyToStartXwm,
+    Ready,
+    Backoff,
+    Unavailable,
+    Stopping,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

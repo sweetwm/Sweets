@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::ButtonState,
     input::pointer::{
-        AxisFrame, ButtonEvent, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
+        AxisFrame, ButtonEvent, CursorIcon, CursorImageStatus, CursorImageSurfaceData, MotionEvent,
         RelativeMotionEvent,
     },
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -23,6 +23,14 @@ use super::geometry::{bounding_geometry, clamp_to_outputs};
 struct PointerFocusUpdate {
     target: Option<PointerTarget>,
     target_root_changed: bool,
+}
+
+pub(crate) struct XdndPointerSnapshot {
+    pub(crate) location: Point<f64, Logical>,
+    pub(crate) focus: Option<(super::KeyboardFocusTarget, Point<f64, Logical>)>,
+    pub(crate) buttons: Vec<u32>,
+    pub(crate) time: u32,
+    pub(crate) enabled: bool,
 }
 
 impl State {
@@ -52,6 +60,26 @@ impl State {
         self.pointer.clone()
     }
 
+    pub(crate) fn xdnd_pointer_snapshot(&self) -> XdndPointerSnapshot {
+        let focus = self.pointer.current_focus().and_then(|focus| {
+            let surface_id = focus.surface_id()?;
+            self.input
+                .pointer_focus
+                .as_ref()
+                .filter(|(id, _)| *id == surface_id)
+                .map(|(_, origin)| (focus, *origin))
+        });
+        XdndPointerSnapshot {
+            location: self.input.pointer_location,
+            focus,
+            buttons: self.input.pressed_pointer_buttons().to_vec(),
+            time: self.input.pointer_time(),
+            enabled: !self.is_session_locked()
+                && !self.input_method_is_suspended()
+                && self.xwm_id().is_some(),
+        }
+    }
+
     pub(crate) fn pointer_absolute_space(
         &self,
     ) -> Option<(Point<i32, Logical>, Size<i32, Logical>)> {
@@ -66,14 +94,16 @@ impl State {
         time: u32,
         utime: u64,
     ) {
+        self.input.record_pointer_time(time);
         self.refresh_pointer_constraint(time);
         let location = self.input.pointer_location + delta;
         let pointer = self.pointer();
         let focus_snapshot = self.input.pointer_focus.clone();
         let focus = pointer.current_focus().and_then(move |surface| {
+            let surface_id = surface.surface_id()?;
             focus_snapshot
                 .as_ref()
-                .filter(|(id, _)| *id == surface.id())
+                .filter(|(id, _)| *id == surface_id)
                 .map(|(_, origin)| (surface, *origin))
         });
         pointer.relative_motion(
@@ -91,10 +121,13 @@ impl State {
     }
 
     pub(crate) fn pointer_motion_absolute(&mut self, location: Point<f64, Logical>, time: u32) {
+        self.input.record_pointer_time(time);
         self.move_pointer(location, time);
     }
 
     pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+        self.input.record_pointer_time(time);
+        self.input.record_pointer_button(button, state);
         let target = self.update_pointer_focus(time);
         let serial = SERIAL_COUNTER.next_serial();
         if let Some(surface) = target.as_ref().and_then(|target| target.surface.as_ref()) {
@@ -151,7 +184,8 @@ impl State {
     }
 
     pub(crate) fn pointer_axis(&mut self, frame: AxisFrame) {
-        self.update_pointer_focus(frame.time);
+        self.input.record_pointer_time(frame.time);
+        self.update_pointer_focus_inner(frame.time, false);
         let pointer = self.pointer();
         pointer.axis(self, frame);
         pointer.frame(self);
@@ -295,14 +329,18 @@ impl State {
         let target_root_changed = self.input.pointer_target_root != target_root;
         self.input.pointer_target_root = target_root;
         let focus = target.as_ref().and_then(|target| {
-            target
-                .surface
-                .clone()
-                .map(|surface| (surface, target.location))
+            target.surface.clone().map(|surface| {
+                let focus = self
+                    .shell
+                    .x11_surface_for_root(&target.focus_surface)
+                    .map(super::KeyboardFocusTarget::x11)
+                    .unwrap_or_else(|| super::KeyboardFocusTarget::wayland(surface));
+                (focus, target.location)
+            })
         });
         let focus_snapshot = focus
             .as_ref()
-            .map(|(surface, origin)| (surface.id(), *origin));
+            .and_then(|(surface, origin)| surface.surface_id().map(|id| (id, *origin)));
         let focus_changed = self.input.pointer_focus != focus_snapshot;
         self.input.pointer_focus = focus_snapshot;
         if !always_send_motion && !focus_changed {
@@ -342,7 +380,8 @@ impl State {
             .keyboard
             .current_focus()
             .as_ref()
-            .is_some_and(|surface| self.layers.is_layer_root(surface))
+            .and_then(|focus| focus.wl_surface_owned())
+            .is_some_and(|surface| self.layers.is_layer_root(&surface))
         {
             return;
         }
@@ -351,7 +390,9 @@ impl State {
         else {
             return;
         };
-        let change = self.shell.focus_toplevel(&target.focus_surface);
+        let change = self
+            .shell
+            .focus_toplevel_automatically(&target.focus_surface);
         self.apply_keyboard_focus(change);
     }
 
@@ -375,6 +416,10 @@ impl State {
     }
 
     pub(crate) fn refresh_cursor_theme(&mut self) {
+        self.cursor_theme.request(CursorIcon::Default, 1);
+        if self.xwm.is_some() {
+            self.cursor_theme.request_x11_default(self.x11_client_scale);
+        }
         let active = self.active_named_cursor();
         if let Some((icon, scale)) = active {
             self.cursor_theme.request(icon, scale);
@@ -385,12 +430,18 @@ impl State {
 
     pub(crate) fn apply_cursor_load_result(&mut self, result: CursorLoadResult) {
         if self.cursor_theme.apply_result(result) {
+            self.sync_x11_root_cursor();
             self.redraw_requested = true;
         }
     }
 
     pub(crate) fn replace_cursor_config(&mut self, config: &sweets_config::CursorConfig) {
         self.cursor_theme.replace_config(config);
+        self.cursor_theme.request(CursorIcon::Default, 1);
+        if self.xwm.is_some() {
+            self.cursor_theme.request_x11_default(self.x11_client_scale);
+        }
+        self.sync_x11_settings();
         self.redraw_requested = true;
     }
 

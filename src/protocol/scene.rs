@@ -1,11 +1,14 @@
 use smithay::{
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, SERIAL_COUNTER},
     wayland::shell::wlr_layer::Layer,
 };
 use tracing::debug;
 
-use crate::shell::{KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface};
+use super::input::KeyboardFocusTarget;
+use crate::shell::{
+    KeyboardFocusChange, PointerTarget, SceneElement, SceneSurface, SurfaceOutputAssignment,
+};
 
 use super::State;
 
@@ -153,23 +156,36 @@ impl State {
             })
     }
 
-    pub(in crate::protocol) fn surface_output_assignments(
-        &self,
-    ) -> Vec<(WlSurface, Option<String>)> {
+    pub(in crate::protocol) fn surface_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
         let mut assignments = self.shell.surface_output_assignments();
-        assignments.extend(self.layers.surface_output_assignments());
-        assignments.extend(self.input_method_surface_assignment());
-        assignments.extend(self.session_lock_surface_assignments());
+        assignments.extend(
+            self.layers
+                .surface_output_assignments()
+                .into_iter()
+                .map(single_output_assignment),
+        );
+        assignments.extend(
+            self.input_method_surface_assignment()
+                .into_iter()
+                .map(single_output_assignment),
+        );
+        assignments.extend(
+            self.session_lock_surface_assignments()
+                .into_iter()
+                .map(single_output_assignment),
+        );
         assignments
     }
 
     pub(in crate::protocol) fn update_keyboard_focus(&mut self) {
         if self.is_session_locked() {
-            let focus = self.session_lock_focus_surface();
+            let focus = self
+                .session_lock_focus_surface()
+                .map(KeyboardFocusTarget::wayland);
             let keyboard = self.keyboard.clone();
             if keyboard.current_focus() != focus {
                 debug!(
-                    surface = ?focus.as_ref().map(Resource::id),
+                    surface = ?focus.as_ref().and_then(KeyboardFocusTarget::surface_id),
                     target = "session-lock",
                     "updated keyboard focus"
                 );
@@ -185,20 +201,24 @@ impl State {
         let focus = self
             .layers
             .keyboard_focus(selected_output, fullscreen)
-            .or_else(|| self.shell.keyboard_focus_surface());
+            .map(KeyboardFocusTarget::wayland)
+            .or_else(|| self.shell.keyboard_focus_target());
         let keyboard = self.keyboard.clone();
         if keyboard.current_focus() == focus {
             return;
         }
-        let target = focus.as_ref().map(|surface| {
-            if self.layers.is_layer_root(surface) {
+        let target = focus.as_ref().and_then(|focus| {
+            let surface = focus.wl_surface_owned()?;
+            Some(if self.layers.is_layer_root(&surface) {
                 "layer"
             } else {
-                "xdg"
-            }
+                self.shell
+                    .toplevel_kind_label(&surface)
+                    .unwrap_or("surface")
+            })
         });
         debug!(
-            surface = ?focus.as_ref().map(Resource::id),
+            surface = ?focus.as_ref().and_then(KeyboardFocusTarget::surface_id),
             ?target,
             "updated keyboard focus"
         );
@@ -206,6 +226,12 @@ impl State {
         self.redraw_requested = true;
         self.sync_foreign_toplevel_protocol();
     }
+}
+
+fn single_output_assignment(
+    (surface, preferred): (WlSurface, Option<String>),
+) -> SurfaceOutputAssignment {
+    SurfaceOutputAssignment::new(surface, preferred.clone().into_iter().collect(), preferred)
 }
 
 fn layer_elements(surfaces: Vec<SceneSurface>) -> Vec<SceneElement> {

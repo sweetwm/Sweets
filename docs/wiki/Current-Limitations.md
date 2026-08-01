@@ -2,11 +2,34 @@
 
 Sweets is experimental.
 
-It currently supports native Wayland applications only.
+It maps native Wayland applications and managed X11 toplevels through its
+private rootless XWayland server. Managed X11 windows share Sweets' normal
+layout, workspace, focus, rendering, close, output-membership, IPC, and
+foreign-toplevel paths. X11 menus, tooltips, notifications, and other
+override-redirect surfaces retain their XWM geometry and stacking without
+becoming desktop views; managed transient dialogs float with their parent.
+ICCCM input models and `WM_TAKE_FOCUS` are respected, unauthorized background
+activation becomes urgency, common EWMH state round-trips through Sweets, and
+Motif borderless plus normal-size hints feed the same layout and resize policy
+as native windows.
+
+XWayland is supervised independently. A failed generation removes X11 windows
+and interactions, then restarts on the same display when possible with bounded
+backoff. Repeated startup failures stop after a fixed limit while the native
+desktop remains usable. X11 applications on the shared display retain X11's
+mutual inspection and input-injection trust model; this does not extend to
+native Wayland clients.
+
+Each XWayland generation uses one stable global X11 density chosen from the
+greatest active output scale and clamped to 1.0 through 2.0. This avoids
+per-focus rescaling but means legacy bitmap-font applications and applications
+with their own DPI policy may appear smaller or larger than native clients.
+Broad toolkit/game compatibility remains application-specific.
 
 The following features are not available yet:
 
-- XWayland
+- Automatic per-output X11 DPI changes or guarantees for every legacy
+  toolkit/game input model
 - Touchscreen and tablet tool/pad input
 - Alternate layouts
 - Animations

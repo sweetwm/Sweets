@@ -79,6 +79,9 @@ pub(super) fn decode(
         if cycle_ms > CYCLE_LIMIT_MS {
             return Err(format!("{} animation cycle is too long", path.display()));
         }
+        let x11_rgba = image.pixels_rgba.clone().into();
+        let x11_size = (image.width as u16, image.height as u16);
+        let x11_hotspot = (image.xhot as u16, image.yhot as u16);
         // XCursor exposes RGBA bytes, while ARGB8888 is BGRA in little-endian
         // memory. Swap red and blue once before renderer import.
         for pixel in image.pixels_rgba.chunks_exact_mut(4) {
@@ -99,6 +102,9 @@ pub(super) fn decode(
                 f64::from(image.xhot) / f64::from(scale),
                 f64::from(image.yhot) / f64::from(scale),
             )),
+            x11_rgba,
+            x11_size,
+            x11_hotspot,
             delay: Duration::from_millis(u64::from(image.delay)),
         });
     }

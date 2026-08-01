@@ -42,7 +42,7 @@ impl ShellState {
         let id = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         self.presented_target(id).map(|(outer, _)| outer)
     }
@@ -55,7 +55,7 @@ impl ShellState {
         let id = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         if !self.desktop.is_floating(id) {
             let grab = match kind {

@@ -1,31 +1,37 @@
 use smithay::{
     backend::renderer::Color32F,
-    backend::renderer::utils::{RendererSurfaceStateUserData, with_renderer_surface_state},
-    reexports::{
-        wayland_protocols::xdg::shell::server::xdg_toplevel,
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    },
-    utils::{Logical, Point, Rectangle, Serial, Size},
-    wayland::{
-        compositor::{TraversalAction, with_states, with_surface_tree_downward},
-        shell::xdg::{SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
-    },
+    backend::renderer::utils::with_renderer_surface_state,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point, Rectangle},
+    wayland::shell::xdg::ToplevelSurface,
+    xwayland::X11Surface,
 };
-use tracing::trace;
 
 use crate::{desktop::ViewId, layout::LayoutRect, shell::hit_test::SceneBorder};
 
 use super::visual::ViewVisual;
 
+mod backend;
+mod fence;
+mod geometry;
+mod x11;
+mod xdg;
+
+use backend::ViewBackend;
+pub(crate) use backend::ViewKind;
+pub(in crate::shell) use backend::{ViewConfiguration, ViewMetadata};
+pub(in crate::shell) use fence::{
+    CommitEvidence, ConfigureEmission, ConfigureFence, content_covers,
+};
+pub(in crate::shell) use geometry::committed_surface_geometry;
+use x11::X11View;
+pub(in crate::shell) use x11::configure_x11_surface;
+use xdg::XdgView;
+
 pub(super) struct View {
     id: ViewId,
-    surface: ToplevelSurface,
-    configured_size: Option<Size<i32, Logical>>,
-    configured_active: bool,
-    configured_tiled: bool,
-    configured_maximized: bool,
-    configured_fullscreen: bool,
-    configured_resizing: bool,
+    root_surface: WlSurface,
+    backend: ViewBackend,
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
@@ -33,16 +39,12 @@ pub(super) struct View {
 }
 
 impl View {
-    pub(super) fn new(id: ViewId, surface: ToplevelSurface) -> Self {
+    pub(super) fn new_xdg(id: ViewId, surface: ToplevelSurface) -> Self {
+        let root_surface = surface.wl_surface().clone();
         Self {
             id,
-            surface,
-            configured_size: None,
-            configured_active: false,
-            configured_tiled: false,
-            configured_maximized: false,
-            configured_fullscreen: false,
-            configured_resizing: false,
+            root_surface,
+            backend: ViewBackend::Xdg(XdgView::new(surface)),
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
@@ -50,12 +52,57 @@ impl View {
         }
     }
 
+    pub(super) fn new_x11(
+        id: ViewId,
+        surface: X11Surface,
+        root_surface: WlSurface,
+        coordinates: super::x11::X11CoordinateSpace,
+    ) -> Self {
+        Self {
+            id,
+            root_surface,
+            backend: ViewBackend::X11(Box::new(X11View::new(surface, coordinates))),
+            committed_geometry: None,
+            presented_target: None,
+            presented_output_name: None,
+            visual: ViewVisual::new(),
+        }
+    }
+
+    pub(super) fn set_x11_coordinates(&mut self, coordinates: super::x11::X11CoordinateSpace) {
+        self.backend.set_x11_coordinates(coordinates);
+    }
+
+    pub(super) fn xdg_parent_surface(surface: &ToplevelSurface) -> Option<WlSurface> {
+        XdgView::parent_for_surface(surface)
+    }
+
     pub(super) fn id(&self) -> ViewId {
         self.id
     }
 
-    pub(super) fn surface(&self) -> &WlSurface {
-        self.surface.wl_surface()
+    pub(super) fn kind(&self) -> ViewKind {
+        self.backend.kind()
+    }
+
+    pub(super) fn x11_window_id(&self) -> Option<u32> {
+        self.backend.x11_window_id()
+    }
+
+    pub(super) fn x11_surface(&self) -> Option<X11Surface> {
+        self.backend.x11_surface()
+    }
+
+    pub(super) fn is_x11(&self) -> bool {
+        self.kind() == ViewKind::X11
+    }
+
+    pub(super) fn root_surface(&self) -> &WlSurface {
+        &self.root_surface
+    }
+
+    pub(super) fn parent_surface(&self) -> Option<WlSurface> {
+        self.backend.parent_surface()
     }
 
     pub(super) fn state_label(&self, mapped: bool) -> &'static str {
@@ -70,48 +117,40 @@ impl View {
         maximized: bool,
         fullscreen: bool,
     ) -> bool {
-        if !self.surface.is_initial_configure_sent() {
-            self.apply_pending_state(initial_target, active, tiled, maximized, fullscreen, false);
-            let serial = self.surface.send_configure();
-            trace!(
-                surface = ?self.surface().id(),
-                ?serial,
-                size = ?self.configured_size,
-                "sent initial XDG toplevel configure"
-            );
-        }
+        self.backend.ensure_initial_configure(ViewConfiguration {
+            target: initial_target,
+            active,
+            tiled,
+            maximized,
+            fullscreen,
+            resizing: false,
+            minimized: false,
+            stacking: crate::desktop::StackingClass::Normal,
+            urgent: false,
+        });
 
-        let mapped = with_renderer_surface_state(self.surface(), |state| state.buffer().is_some())
-            .unwrap_or(false);
-        self.committed_geometry = mapped.then(|| window_geometry(self.surface()));
+        let mapped =
+            with_renderer_surface_state(self.root_surface(), |state| state.buffer().is_some())
+                .unwrap_or(false);
+        if mapped {
+            self.backend.committed();
+        }
+        self.committed_geometry =
+            mapped.then(|| self.backend.committed_window_geometry(&self.root_surface));
         mapped
     }
 
     pub(super) fn sync_configure(
         &mut self,
-        target: Option<LayoutRect>,
-        active: bool,
-        tiled: bool,
-        maximized: bool,
-        fullscreen: bool,
-        resizing: bool,
-    ) -> Option<Serial> {
-        let size = protocol_size(target);
-        if self.configured_size == size
-            && self.configured_active == active
-            && self.configured_tiled == tiled
-            && self.configured_maximized == maximized
-            && self.configured_fullscreen == fullscreen
-            && self.configured_resizing == resizing
-        {
-            return None;
-        }
+        configuration: ViewConfiguration,
+        x11_protocol_target: Option<LayoutRect>,
+    ) -> Option<ConfigureEmission> {
+        self.backend
+            .sync_configure(configuration, x11_protocol_target)
+    }
 
-        self.apply_pending_state(target, active, tiled, maximized, fullscreen, resizing);
-        self.surface
-            .is_initial_configure_sent()
-            .then(|| self.surface.send_pending_configure())
-            .flatten()
+    pub(super) fn flush_deferred_x11_configure(&mut self) -> Option<ConfigureEmission> {
+        self.backend.flush_deferred_x11_configure()
     }
 
     pub(super) fn surface_location(&self, target: LayoutRect) -> Point<i32, Logical> {
@@ -163,6 +202,14 @@ impl View {
             .map(|geometry| (geometry.size.w, geometry.size.h))
     }
 
+    pub(super) fn pending_commit_evidence(&self) -> Option<CommitEvidence> {
+        self.backend.pending_commit_evidence(
+            self.backend
+                .pending_window_size(&self.root_surface)
+                .or_else(|| self.committed_size()),
+        )
+    }
+
     pub(super) fn presented_target(&self) -> Option<(LayoutRect, LayoutRect)> {
         self.presented_target
     }
@@ -187,17 +234,19 @@ impl View {
     }
 
     pub(super) fn send_close(&self) {
-        self.surface.send_close();
+        self.backend.send_close();
     }
 
     pub(super) fn send_configure(&self) {
-        self.surface.send_configure();
+        self.backend.send_configure();
     }
 
-    pub(super) fn resend_configure(&self) -> Option<Serial> {
-        self.surface
-            .is_initial_configure_sent()
-            .then(|| self.surface.send_configure())
+    pub(super) fn resend_configure(&self) -> Option<ConfigureEmission> {
+        self.backend.resend_configure()
+    }
+
+    pub(super) fn set_server_side_decoration(&self, configure: bool) {
+        self.backend.set_server_side_decoration(configure);
     }
 
     pub(super) fn border_elements(
@@ -210,111 +259,7 @@ impl View {
         self.visual.elements(outer, content, color, output_name)
     }
 
-    pub(super) fn metadata(&self) -> (Option<String>, Option<String>) {
-        with_states(self.surface(), |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|attributes| attributes.lock().ok())
-                .map(|attributes| (attributes.title.clone(), attributes.app_id.clone()))
-                .unwrap_or_default()
-        })
+    pub(super) fn metadata(&self) -> ViewMetadata {
+        self.backend.metadata()
     }
-
-    fn apply_pending_state(
-        &mut self,
-        target: Option<LayoutRect>,
-        active: bool,
-        tiled: bool,
-        maximized: bool,
-        fullscreen: bool,
-        resizing: bool,
-    ) {
-        let size = protocol_size(target);
-        self.surface.with_pending_state(|state| {
-            state.size = size;
-            state.bounds = size;
-            state.fullscreen_output = None;
-            if maximized {
-                state.states.set(xdg_toplevel::State::Maximized);
-            } else {
-                state.states.unset(xdg_toplevel::State::Maximized);
-            }
-            if fullscreen {
-                state.states.set(xdg_toplevel::State::Fullscreen);
-            } else {
-                state.states.unset(xdg_toplevel::State::Fullscreen);
-            }
-            if !fullscreen && !maximized && (tiled || resizing) {
-                state.states.set(xdg_toplevel::State::TiledTop);
-                state.states.set(xdg_toplevel::State::TiledBottom);
-                state.states.set(xdg_toplevel::State::TiledLeft);
-                state.states.set(xdg_toplevel::State::TiledRight);
-            } else {
-                state.states.unset(xdg_toplevel::State::TiledTop);
-                state.states.unset(xdg_toplevel::State::TiledBottom);
-                state.states.unset(xdg_toplevel::State::TiledLeft);
-                state.states.unset(xdg_toplevel::State::TiledRight);
-            }
-            if resizing {
-                state.states.set(xdg_toplevel::State::Resizing);
-            } else {
-                state.states.unset(xdg_toplevel::State::Resizing);
-            }
-            if active {
-                state.states.set(xdg_toplevel::State::Activated);
-            } else {
-                state.states.unset(xdg_toplevel::State::Activated);
-            }
-        });
-        self.configured_size = size;
-        self.configured_active = active;
-        self.configured_tiled = tiled;
-        self.configured_maximized = maximized;
-        self.configured_fullscreen = fullscreen;
-        self.configured_resizing = resizing;
-    }
-}
-
-fn protocol_size(target: Option<LayoutRect>) -> Option<Size<i32, Logical>> {
-    target
-        .filter(|target| target.size.0 > 0 && target.size.1 > 0)
-        .map(|target| target.size.into())
-}
-
-fn window_geometry(surface: &WlSurface) -> Rectangle<i32, Logical> {
-    let bounding_box = surface_tree_bbox(surface);
-    with_states(surface, |states| {
-        states
-            .cached_state
-            .get::<SurfaceCachedState>()
-            .current()
-            .geometry
-            .and_then(|geometry| geometry.intersection(bounding_box))
-    })
-    .unwrap_or(bounding_box)
-}
-
-fn surface_tree_bbox(surface: &WlSurface) -> Rectangle<i32, Logical> {
-    let mut bounding_box = Rectangle::new((0, 0).into(), (0, 0).into());
-    with_surface_tree_downward(
-        surface,
-        (0, 0).into(),
-        |_, states, location: &Point<i32, Logical>| {
-            let Some(view) = states
-                .data_map
-                .get::<RendererSurfaceStateUserData>()
-                .and_then(|data| data.lock().ok()?.view())
-            else {
-                return TraversalAction::SkipChildren;
-            };
-
-            let location = *location + view.offset;
-            bounding_box = bounding_box.merge(Rectangle::new(location, view.dst));
-            TraversalAction::DoChildren(location)
-        },
-        |_, _, _| {},
-        |_, _, _| true,
-    );
-    bounding_box
 }

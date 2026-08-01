@@ -75,6 +75,7 @@ impl State {
             visibility: None,
             output_name: placement.output_name,
             snapshot_owner: None,
+            damage_policy: Default::default(),
         })
     }
 
@@ -188,9 +189,7 @@ impl InputMethodHandler for State {
             surface: surface.clone(),
             mapped: false,
         }) {
-            for output in &self.outputs {
-                output.output.leave(previous.surface.wl_surface());
-            }
+            self.leave_surface_outputs(previous.surface.wl_surface());
         }
         debug!(surface = ?surface.wl_surface().id(), "tracked input-method candidate popup");
         self.sync_surface_output_membership();

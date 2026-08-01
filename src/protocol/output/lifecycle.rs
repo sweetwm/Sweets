@@ -82,8 +82,8 @@ impl State {
         }
 
         for entry in previous {
-            for (surface, _) in self.surface_output_assignments() {
-                entry.output.leave(&surface);
+            for assignment in self.surface_output_assignments() {
+                entry.output.leave(&assignment.surface);
             }
             display.disable_global::<Self>(entry.global.clone());
             self.retired_output_globals.push(entry.global);
@@ -104,6 +104,7 @@ impl State {
         self.layers.sync_outputs(&outputs, selected.as_deref());
         let work_areas = self.layers.work_areas(&outputs);
         self.shell.finish_output_sync(&work_areas);
+        self.sync_x11_output_policy();
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.reconfigure_layer_popups();
@@ -162,6 +163,7 @@ impl State {
         self.layers.sync_outputs(&outputs, selected.as_deref());
         let work_areas = self.layers.work_areas(&outputs);
         self.shell.finish_output_sync(&work_areas);
+        self.sync_x11_output_policy();
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
         self.reconfigure_layer_popups();

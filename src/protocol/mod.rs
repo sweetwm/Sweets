@@ -11,7 +11,7 @@ use smithay::{
         pointer::PointerHandle,
     },
     reexports::wayland_server::{
-        DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
+        Client, DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
     },
     wayland::{
         compositor::CompositorState as SmithayCompositorState,
@@ -54,12 +54,14 @@ mod client;
 mod config;
 mod desktop;
 mod input;
+pub(crate) use input::KeyboardFocusTarget;
 mod output;
 mod scene;
 mod session;
 mod shell;
 mod state;
 mod surface;
+mod xwayland;
 
 pub(crate) use session::IdleTimerUpdate;
 
@@ -129,7 +131,9 @@ pub(crate) struct State {
     pointer: PointerHandle<Self>,
     popup_manager: PopupManager,
     popup_grab: Option<ActivePopupGrab>,
+    active_x11_keyboard_grab: Option<WlSurface>,
     dnd: dnd::DndState,
+    selection_bridge: input::selection::SelectionBridgeState,
     input_method: input_method::InputMethodState,
     virtual_keyboard: virtual_keyboard::VirtualKeyboardState,
     virtual_pointer: virtual_pointer::VirtualPointerState,
@@ -141,6 +145,12 @@ pub(crate) struct State {
     outputs: Vec<output_lifecycle::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,
     redraw_requested: bool,
+    xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
+    _xwayland_keyboard_grab:
+        Option<smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState>,
+    xwayland_client: Option<Client>,
+    x11_client_scale: f64,
+    xwm: Option<smithay::xwayland::X11Wm>,
 }
 
 struct ActivePopupGrab {

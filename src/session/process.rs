@@ -21,6 +21,7 @@ pub(crate) enum ProcessTag {
     SessionReset,
     EnvironmentCleanup,
     ActivationSync,
+    ActivationRefresh,
     TargetStart,
     PortalRefresh,
     StartupPortable,
@@ -34,6 +35,7 @@ pub(crate) struct ProcessExit {
 
 pub(crate) struct ProcessLauncher {
     wayland_display: OsString,
+    x11_display: Option<OsString>,
     ipc_socket: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
     managed_environment: Vec<OsString>,
@@ -49,7 +51,7 @@ impl ProcessLauncher {
         environment: &[sweets_config::EnvironmentVariable],
         cursor: &sweets_config::CursorConfig,
     ) -> Self {
-        Self::new_with_ipc(wayland_display, None, environment, cursor)
+        Self::new_with_ipc(wayland_display, None, environment, cursor, None)
     }
 
     pub(crate) fn new_with_ipc(
@@ -57,10 +59,12 @@ impl ProcessLauncher {
         ipc_socket: Option<&Path>,
         environment: &[sweets_config::EnvironmentVariable],
         cursor: &sweets_config::CursorConfig,
+        x11_display: Option<OsString>,
     ) -> Self {
         let environment = owned_environment(environment);
         Self {
             wayland_display,
+            x11_display,
             ipc_socket: ipc_socket.map(Path::as_os_str).map(OsString::from),
             managed_environment: environment.iter().map(|(name, _)| name.clone()).collect(),
             environment,
@@ -73,6 +77,10 @@ impl ProcessLauncher {
     pub(crate) fn replace_cursor(&mut self, cursor: &sweets_config::CursorConfig) {
         self.cursor_theme = cursor.theme().map(Into::into);
         self.cursor_size = cursor.size().to_string().into();
+    }
+
+    pub(crate) fn replace_x11_display(&mut self, display: Option<OsString>) {
+        self.x11_display = display;
     }
 
     pub(crate) fn replace_environment(
@@ -222,6 +230,7 @@ impl ProcessLauncher {
                 let name = name.as_os_str();
                 name != OsStr::new("XCURSOR_SIZE")
                     && name != OsStr::new("SWEETS_SOCKET")
+                    && name != OsStr::new("DISPLAY")
                     && (self.cursor_theme.is_none() || name != OsStr::new("XCURSOR_THEME"))
             })
             .map(|(name, value)| assignment(name, value))
@@ -234,6 +243,10 @@ impl ProcessLauncher {
             OsString::from("DESKTOP_SESSION=sweets"),
             OsString::from("XDG_SESSION_TYPE=wayland"),
         ]);
+        environment.push(assignment(
+            OsStr::new("DISPLAY"),
+            self.x11_display.as_deref().unwrap_or_default(),
+        ));
         if let Some(socket) = &self.ipc_socket {
             environment.push(assignment(OsStr::new("SWEETS_SOCKET"), socket));
         }
@@ -298,6 +311,10 @@ impl ProcessLauncher {
             .env_remove("WAYLAND_SOCKET")
             .stdin(Stdio::null())
             .stdout(Stdio::null());
+        command.env_remove("DISPLAY");
+        if let Some(display) = self.x11_display.as_ref() {
+            command.env("DISPLAY", display);
+        }
         if let Some(theme) = self.cursor_theme.as_ref() {
             command.env("XCURSOR_THEME", theme);
         }
@@ -464,6 +481,7 @@ mod tests {
             Some(Path::new("/runtime/sweets-wayland-test.sock")),
             configured.environment(),
             configured.cursor(),
+            Some(OsString::from(":27")),
         );
         let environment = launcher.activation_environment();
 
@@ -491,6 +509,14 @@ mod tests {
         assert!(environment.contains(&OsString::from("XCURSOR_SIZE=32")));
         assert!(environment.contains(&OsString::from("XCURSOR_THEME=Adwaita")));
         assert!(environment.contains(&OsString::from("WAYLAND_DISPLAY=wayland-test")));
+        assert_eq!(
+            environment
+                .iter()
+                .filter(|value| value.to_string_lossy().starts_with("DISPLAY="))
+                .count(),
+            1
+        );
+        assert!(environment.contains(&OsString::from("DISPLAY=:27")));
         assert!(environment.contains(&OsString::from(
             "SWEETS_SOCKET=/runtime/sweets-wayland-test.sock"
         )));
@@ -511,6 +537,38 @@ mod tests {
         let environment = launcher.activation_environment();
         assert!(environment.contains(&OsString::from("XCURSOR_SIZE=24")));
         assert!(environment.contains(&OsString::from("XCURSOR_THEME=Configured")));
+        assert!(environment.contains(&OsString::from("DISPLAY=")));
+    }
+
+    #[test]
+    fn child_display_never_falls_back_to_an_inherited_or_configured_server() {
+        let configured = sweets_config::Config::default();
+
+        let absent = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            configured.environment(),
+            configured.cursor(),
+        );
+        let mut command = Command::new("/bin/true");
+        absent.configure(&mut command, false);
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| { name == "DISPLAY" && value.is_none() })
+        );
+
+        let present = ProcessLauncher::new_with_ipc(
+            OsString::from("wayland-test"),
+            None,
+            configured.environment(),
+            configured.cursor(),
+            Some(OsString::from(":42")),
+        );
+        let mut command = Command::new("/bin/true");
+        present.configure(&mut command, false);
+        assert!(command.get_envs().any(|(name, value)| {
+            name == "DISPLAY" && value == Some(std::ffi::OsStr::new(":42"))
+        }));
     }
 
     #[test]

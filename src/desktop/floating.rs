@@ -140,6 +140,10 @@ impl DesktopState {
             ),
             GrabKind::Resize(edges) => resized_geometry(origin, edges, delta),
         };
+        let geometry = match kind {
+            GrabKind::Move => geometry,
+            GrabKind::Resize(edges) => self.constrain_floating_geometry(id, geometry, edges),
+        };
         let geometry = clamp_recoverable(geometry, bounds);
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
@@ -150,6 +154,61 @@ impl DesktopState {
         view.target = Some(geometry);
         view.floating_geometry = Some(geometry);
         true
+    }
+
+    pub(crate) fn set_initial_floating_size(&mut self, id: ViewId, size: (i32, i32)) -> bool {
+        let Some(bounds) = self.bounds_for_view(id) else {
+            return false;
+        };
+        let border = self.border_width(id).saturating_mul(2);
+        let hints = self
+            .views
+            .iter()
+            .find(|view| view.id == id)
+            .map(|view| view.size_hints)
+            .unwrap_or_default();
+        let content = hints.constrain(size);
+        let geometry = centered_geometry(
+            bounds,
+            (
+                content.0.saturating_add(border),
+                content.1.saturating_add(border),
+            ),
+        );
+        self.set_floating(id, Some(geometry))
+    }
+
+    fn constrain_floating_geometry(
+        &self,
+        id: ViewId,
+        geometry: LayoutRect,
+        edges: ResizeEdge,
+    ) -> LayoutRect {
+        let Some(view) = self.views.iter().find(|view| view.id == id) else {
+            return geometry;
+        };
+        let border = self.border_width(id).saturating_mul(2);
+        let content = view.size_hints.constrain((
+            geometry.size.0.saturating_sub(border),
+            geometry.size.1.saturating_sub(border),
+        ));
+        let size = (
+            content.0.saturating_add(border),
+            content.1.saturating_add(border),
+        );
+        let location = (
+            if edges.left {
+                geometry.location.0.saturating_add(geometry.size.0 - size.0)
+            } else {
+                geometry.location.0
+            },
+            if edges.top {
+                geometry.location.1.saturating_add(geometry.size.1 - size.1)
+            } else {
+                geometry.location.1
+            },
+        );
+        LayoutRect::new(location, size)
     }
 
     pub(crate) fn finish_floating_move(&mut self, id: ViewId, point: (f64, f64)) -> bool {

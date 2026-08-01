@@ -15,6 +15,7 @@ const STRING_LIMIT_BYTES: usize = 256;
 pub(crate) struct Candidate {
     pub(crate) config: Config,
     general_seen: bool,
+    xwayland_seen: bool,
     layout_seen: bool,
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
@@ -45,6 +46,7 @@ impl Candidate {
 
     fn begin_layer(&mut self) {
         self.general_seen = false;
+        self.xwayland_seen = false;
         self.layout_seen = false;
         self.gaps_seen = false;
         self.border_seen = false;
@@ -158,6 +160,17 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
         })?,
     )?;
 
+    let xwayland = Rc::clone(&candidate);
+    sweets.set(
+        "xwayland",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = xwayland.borrow_mut();
+            reject_duplicate(candidate.xwayland_seen, "xwayland")?;
+            candidate.xwayland_seen = true;
+            parse_xwayland(table, &mut candidate.config)
+        })?,
+    )?;
+
     let keyboard = Rc::clone(&candidate);
     sweets.set(
         "keyboard",
@@ -177,6 +190,19 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
+}
+
+fn parse_xwayland(table: Table, config: &mut Config) -> mlua::Result<()> {
+    let mut enabled = config.xwayland().enabled();
+    for_each_field(table, "xwayland", |key, value| match key.as_str() {
+        "enabled" => {
+            enabled = boolean_value(value, "xwayland.enabled")?;
+            Ok(())
+        }
+        _ => Err(unknown_field("xwayland", &key)),
+    })?;
+    config.set_xwayland(crate::XWaylandConfig::new(enabled));
+    Ok(())
 }
 
 fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {

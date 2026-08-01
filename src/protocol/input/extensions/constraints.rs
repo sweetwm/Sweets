@@ -22,7 +22,11 @@ impl State {
         let current = self.input.pointer_location;
         let active = self.pointer_extensions.active_constraint.clone();
         let active_is_valid = active.as_ref().is_some_and(|active| {
-            focused.as_ref() == Some(&active.surface)
+            focused
+                .as_ref()
+                .and_then(|focus| focus.wl_surface_owned())
+                .as_ref()
+                == Some(&active.surface)
                 && with_pointer_constraint(&active.surface, &pointer, |constraint| {
                     constraint.is_some_and(|constraint| {
                         constraint.is_active()
@@ -39,7 +43,9 @@ impl State {
 
         if self.pointer_extensions.suspensions.is_active()
             && self.pointer_extensions.active_constraint.is_none()
-            && let Some(surface) = pointer.current_focus()
+            && let Some(surface) = pointer
+                .current_focus()
+                .and_then(|focus| focus.wl_surface_owned())
             && let Some((focus_id, origin)) = self.input.pointer_focus.as_ref()
             && *focus_id == surface.id()
         {

@@ -12,7 +12,14 @@ You need:
 - libinput
 - Wayland
 - XKB
+- Xwayland 24.1.0 or newer for optional X11 compatibility
 - A Rust toolchain
+
+Sweets remains usable with native Wayland applications when `Xwayland` is not
+installed. Version 24.1.13 is the accepted Phase 6 runtime. The session launcher
+records the detected executable and version, warns for an older or unparseable
+runtime, or emits one warning when it is unavailable. XWayland failure never
+prevents the native session from starting.
 
 The default terminal shortcut opens `foot`. Install Foot or change the shortcut
 before your first login.
@@ -92,4 +99,5 @@ sweets --check-config
 ```
 
 Next, read [Basic usage](Basic-Usage.md) and
-[Configuration](Configuration.md).
+[Configuration](Configuration.md). For X11 applications, continue with the
+[XWayland guide](XWayland.md).

@@ -3,6 +3,7 @@ mod config;
 mod ipc;
 mod native;
 mod startup;
+pub(crate) mod xwayland;
 
 use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
 
@@ -11,7 +12,7 @@ use calloop::{
     signals::Signal,
     timer::{TimeoutAction, Timer},
 };
-use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
+use smithay::{backend::winit::WinitEvent, input::SeatState, reexports::wayland_server::Display};
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
@@ -31,9 +32,11 @@ pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
 
 struct Runtime {
     // Drop backend and protocol state while native session sources are still
-    // alive in calloop, then close the listening socket and event sources.
+    // alive in calloop. The listening socket is removed explicitly before
+    // teardown; the event loop owns the remaining sources.
     state: RuntimeState,
     event_loop: EventLoop<'static, RuntimeState>,
+    wayland_socket_token: RegistrationToken,
     socket_name: OsString,
 }
 
@@ -60,10 +63,15 @@ impl Runtime {
             Ok(())
         })();
 
-        self.state.ipc.shutdown(&self.event_loop.handle());
+        let loop_handle = self.event_loop.handle();
+        loop_handle.remove(self.wayland_socket_token);
+        self.state.ipc.shutdown(&loop_handle);
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
+        self.state.cancel_xdnd_pointer_bridge();
         self.state.session.stop(&mut self.state.processes);
+        self.state.compositor.stop_xwm();
+        self.state.xwayland.stop(&loop_handle);
         let _ = self.state.processes.reap_finished();
         info!("stopping Wayland event loop");
         event_loop_result?;
@@ -83,6 +91,11 @@ pub(crate) struct RuntimeState {
     display: Display<State>,
     processes: ProcessLauncher,
     session: SessionManager,
+    xwayland: xwayland::XWaylandRuntime,
+    xwm_seat_state: SeatState<RuntimeState>,
+    xwm_dnd_pointer: smithay::input::pointer::PointerHandle<RuntimeState>,
+    xwm_pressed_buttons: Vec<u32>,
+    xwm_buttons_blocked: bool,
     active_config: ActiveConfig,
     config_reloader: ReloadWorker,
     pending_config_result: Option<crate::config::ReloadResult>,
@@ -91,11 +104,34 @@ pub(crate) struct RuntimeState {
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
+    session_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
 
 impl RuntimeState {
+    fn handle_session_timer(&mut self, now: Instant) -> TimeoutAction {
+        match self.session.handle_timeout(now, &mut self.processes) {
+            Some(deadline) => TimeoutAction::ToInstant(deadline),
+            None => {
+                self.session_timer = None;
+                TimeoutAction::Drop
+            }
+        }
+    }
+
+    fn ensure_session_timer(&mut self, handle: &calloop::LoopHandle<'static, RuntimeState>) {
+        if self.session_timer.is_some() {
+            return;
+        }
+        match handle.insert_source(Timer::immediate(), |now, _, state| {
+            state.handle_session_timer(now)
+        }) {
+            Ok(token) => self.session_timer = Some(token),
+            Err(error) => warn!(%error, "could not register session helper deadline"),
+        }
+    }
+
     fn handle_signal(&mut self, signal: Signal) {
         if signal == Signal::SIGCHLD {
             for exit in self.processes.reap_finished() {
@@ -143,6 +179,7 @@ impl RuntimeState {
                 {
                     self.queue_action(action);
                 }
+                self.sync_xdnd_pointer_bridge();
             }
             WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
             WinitEvent::Redraw => {
@@ -160,6 +197,7 @@ impl RuntimeState {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
+            self.cancel_xdnd_pointer_bridge();
             if self.compositor.is_session_locked()
                 && !matches!(queued.action, input::Action::ChangeVt(_))
             {
@@ -313,6 +351,7 @@ impl RuntimeState {
     }
 
     fn suspend_native_session_policy(&mut self) {
+        self.cancel_xdnd_pointer_bridge();
         self.compositor.suspend_capture();
         self.capture.invalidate();
         self.compositor.suspend_native_pointer_interactions();
@@ -327,11 +366,15 @@ impl RuntimeState {
         self.display
             .dispatch_clients(&mut self.compositor)
             .context("dispatching Wayland clients")?;
+        self.handle_pending_xwayland_failure(loop_handle);
+        self.sync_xdnd_pointer_bridge();
+        self.dispatch_x11_selection_transfers();
         self.compositor.release_resize_transaction_blockers();
         if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
             self.backend.update_keyboard_leds(leds);
         }
         self.compositor.enforce_input_method_suspension();
+        self.compositor.repair_x11_keyboard_grab();
         self.compositor.refresh_idle_inhibition();
         self.process_output_power_requests();
         self.process_output_management_requests();

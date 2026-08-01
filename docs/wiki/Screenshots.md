@@ -26,9 +26,6 @@ Add `-c` to embed the cursor:
 grim -c -o DP-4 "$HOME/Pictures/DP-4-cursor.png"
 ```
 
-Captures include windows, borders, gaps, and layer-shell surfaces. Fractional
-scale and output transforms are handled automatically.
-
 ## Browser and OBS screen sharing
 
 Sweets supports monitor sharing through `xdg-desktop-portal-wlr` and PipeWire.
@@ -48,3 +45,8 @@ the system screen-sharing dialog.
 
 Sweets supports whole-monitor streams. Per-window and virtual-output sharing
 are not available.
+
+Managed X11 windows and X11 menus or tooltips appear in screenshots and monitor
+streams exactly when they appear on the selected output. X11 clients receive
+no capture privilege from XWayland. Session lock suppresses direct and portal
+capture regardless of whether the visible application is native or X11.

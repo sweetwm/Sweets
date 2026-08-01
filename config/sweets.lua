@@ -23,6 +23,13 @@ sweets.general({
     mod_key = "SUPER",
 })
 
+-- Start Sweets' private rootless XWayland compatibility server. This requires
+-- Xwayland 24.1.0 or newer; 24.1.13 is the accepted release. A missing or
+-- failed server never prevents native Wayland applications from running.
+sweets.xwayland({
+    enabled = true,
+})
+
 sweets.layout({
     master = 50,
 })

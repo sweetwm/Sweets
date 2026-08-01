@@ -17,6 +17,24 @@ const TOKEN_LIMIT: usize = 64;
 
 struct UrgentOnlyMarker;
 
+impl State {
+    pub(in crate::protocol) fn consume_x11_startup_activation(
+        &mut self,
+        startup_id: Option<String>,
+    ) -> bool {
+        let Some(startup_id) = startup_id else {
+            return false;
+        };
+        let token = XdgActivationToken::from(startup_id);
+        let accepted = self.activation.data_for_token(&token).is_some_and(|data| {
+            data.timestamp.elapsed() <= TOKEN_MAX_AGE
+                && data.user_data.get::<UrgentOnlyMarker>().is_none()
+        });
+        self.activation.remove_token(&token);
+        accepted
+    }
+}
+
 impl XdgActivationHandler for State {
     fn activation_state(&mut self) -> &mut XdgActivationState {
         &mut self.activation

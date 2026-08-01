@@ -1,0 +1,161 @@
+use smithay::{
+    desktop::{WindowSurfaceType, utils::under_from_surface_tree},
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    utils::{Logical, Point, Rectangle},
+};
+
+use crate::{
+    layout::LayoutRect,
+    shell::{
+        KeyboardFocusChange, PointerTarget, SceneSurface, ShellState, SurfaceDamagePolicy,
+        SurfaceOutputAssignment, view::committed_surface_geometry,
+    },
+};
+
+use super::{MAX_UNMANAGED_X11_WINDOWS, UnmanagedX11, X11WindowId};
+
+impl ShellState {
+    pub(crate) fn unmanaged_x11_root(&self, id: X11WindowId) -> Option<WlSurface> {
+        self.unmanaged_x11
+            .iter()
+            .find(|window| window.id == id && self.unmanaged_x11_visible(window.id, 0))
+            .and_then(|window| window.root.clone())
+    }
+
+    pub(crate) fn focus_unmanaged_x11(&mut self, id: X11WindowId) -> Option<KeyboardFocusChange> {
+        let focusable = self
+            .unmanaged_x11
+            .iter()
+            .find(|window| window.id == id)
+            .is_some_and(|window| {
+                super::super::X11FocusIntent::from_icccm(
+                    window.surface.input_model(),
+                    window.surface.window_type(),
+                )
+                .accepts_explicit_focus()
+            })
+            && self.unmanaged_x11_visible(id, 0);
+        if !focusable {
+            return self.deliver_keyboard_focus();
+        }
+        self.unmanaged_focus.retain(|focused| *focused != id);
+        self.unmanaged_focus.push(id);
+        self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn clear_unmanaged_x11_focus(&mut self) {
+        self.unmanaged_focus.clear();
+    }
+
+    pub(crate) fn unmanaged_x11_keyboard_focus(&self) -> Option<WlSurface> {
+        self.unmanaged_focus
+            .iter()
+            .rev()
+            .find_map(|id| self.unmanaged_x11_root(*id))
+    }
+
+    pub(crate) fn unmanaged_x11_contains_surface(&self, surface: &WlSurface) -> bool {
+        self.unmanaged_x11_scene_surfaces()
+            .iter()
+            .any(|visible| &visible.surface == surface)
+    }
+
+    pub(crate) fn unmanaged_x11_scene_surfaces(&self) -> Vec<SceneSurface> {
+        self.unmanaged_x11
+            .iter()
+            .filter(|window| self.unmanaged_x11_visible(window.id, 0))
+            .filter_map(|window| self.unmanaged_scene_surface(window))
+            .collect()
+    }
+
+    pub(crate) fn unmanaged_x11_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+        self.unmanaged_x11
+            .iter()
+            .filter(|window| self.unmanaged_x11_visible(window.id, 0))
+            .find_map(|window| {
+                let root = window.root.as_ref()?;
+                let geometry = window.geometry;
+                if !geometry.to_f64().contains(point) {
+                    return None;
+                }
+                let location = unmanaged_surface_location(root, geometry);
+                under_from_surface_tree(root, point, location, WindowSurfaceType::ALL).map(
+                    |(surface, location)| PointerTarget {
+                        surface: Some(surface),
+                        location: location.to_f64(),
+                        focus_surface: root.clone(),
+                    },
+                )
+            })
+    }
+
+    pub(crate) fn unmanaged_x11_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
+        self.unmanaged_x11
+            .iter()
+            .filter(|window| self.unmanaged_x11_visible(window.id, 0))
+            .filter_map(|window| {
+                let root = window.root.clone()?;
+                let geometry = layout_rect(window.geometry);
+                let outputs = self.desktop.output_names_intersecting(geometry);
+                let preferred = self.desktop.preferred_output_intersecting(geometry);
+                Some(SurfaceOutputAssignment::new(root, outputs, preferred))
+            })
+            .collect()
+    }
+
+    fn unmanaged_scene_surface(&self, window: &UnmanagedX11) -> Option<SceneSurface> {
+        let root = window.root.clone()?;
+        let output_name = self
+            .desktop
+            .preferred_output_intersecting(layout_rect(window.geometry))?;
+        Some(SceneSurface {
+            surface: root.clone(),
+            location: unmanaged_surface_location(&root, window.geometry),
+            clip: None,
+            visibility: Some(window.geometry),
+            output_name,
+            snapshot_owner: None,
+            damage_policy: SurfaceDamagePolicy::FullOnFractionalScale,
+        })
+    }
+
+    fn unmanaged_x11_visible(&self, id: X11WindowId, depth: usize) -> bool {
+        if depth >= MAX_UNMANAGED_X11_WINDOWS {
+            return false;
+        }
+        let Some(window) = self.unmanaged_x11.iter().find(|window| window.id == id) else {
+            return false;
+        };
+        if !window.mapped
+            || window.awaiting_reposition
+            || window.root.as_ref().is_none_or(|root| !root.is_alive())
+        {
+            return false;
+        }
+        let Some(parent) = window.surface.is_transient_for().map(X11WindowId::new) else {
+            return true;
+        };
+        if let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.x11_window_id() == Some(parent.raw()))
+        {
+            return self.desktop.is_visible(view.id());
+        }
+        self.unmanaged_x11_visible(parent, depth + 1)
+    }
+}
+
+pub(super) fn layout_rect(geometry: Rectangle<i32, Logical>) -> LayoutRect {
+    LayoutRect::new(
+        (geometry.loc.x, geometry.loc.y),
+        (geometry.size.w, geometry.size.h),
+    )
+}
+
+fn unmanaged_surface_location(
+    root: &WlSurface,
+    geometry: Rectangle<i32, Logical>,
+) -> Point<i32, Logical> {
+    geometry.loc - committed_surface_geometry(root).loc
+}

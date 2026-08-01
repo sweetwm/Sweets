@@ -23,6 +23,7 @@ nix = { version = "0.31.3", default-features = false, features = [
     "user",
 ] }
 rand = "0.9.2"
+rustix = { version = "1.1.4", features = ["linux_5_1", "process"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 sweets-config = { path = "crates/sweets-config" }
@@ -50,6 +51,7 @@ workspace = true
 calloop.workspace = true
 nix.workspace = true
 rand.workspace = true
+rustix.workspace = true
 smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef", default-features = false, features = [
     "backend_drm",
     "backend_egl",
@@ -63,6 +65,7 @@ smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392ce
     "renderer_multi",
     "use_system_lib",
     "wayland_frontend",
+    "xwayland",
 ] }
 sweets-config.workspace = true
 sweets-ipc.workspace = true

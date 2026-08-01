@@ -12,7 +12,10 @@ use std::{
     time::Duration,
 };
 
-use sweets_ipc::{MAX_RESPONSE_BYTES, Outcome, Request, Response, decode_response, encode_request};
+use sweets_ipc::{
+    MAX_RESPONSE_BYTES, Outcome, Request, Response, ResponseData, XWaylandRuntimeState,
+    XWaylandSnapshot, decode_response, encode_request,
+};
 
 fn main() -> ExitCode {
     match run() {
@@ -96,15 +99,76 @@ fn validate_response(response: &Response, expected_id: u64) -> Result<(), Error>
 
 fn print_human(response: Response) -> Result<(), Error> {
     match response.outcome {
-        Outcome::Success(value) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&value).map_err(Error::Serialize)?
-            );
-            Ok(())
-        }
+        Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),
+        Outcome::Success(value) => print_pretty(value),
         Outcome::Error(error) => Err(server_error(error)),
     }
+}
+
+fn print_pretty(value: ResponseData) -> Result<(), Error> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&value).map_err(Error::Serialize)?
+    );
+    Ok(())
+}
+
+fn print_xwayland(snapshot: XWaylandSnapshot) -> Result<(), Error> {
+    println!("state: {}", xwayland_state(snapshot.lifecycle));
+    println!(
+        "configured: {}",
+        enablement_label(snapshot.configured_enabled)
+    );
+    println!(
+        "effective: {}",
+        enablement_label(snapshot.effective_enabled)
+    );
+    println!("display: {}", snapshot.display.as_deref().unwrap_or("none"));
+    println!("generation: {}", snapshot.generation);
+    println!(
+        "failures: {}/{} consecutive",
+        snapshot.consecutive_failures, snapshot.failure_limit
+    );
+    match snapshot.retry_delay_ms {
+        Some(delay) => println!("retry: {delay} ms"),
+        None if snapshot.lifecycle == XWaylandRuntimeState::Unavailable => {
+            println!("retry: exhausted");
+        }
+        None => println!("retry: none"),
+    }
+    println!("stable reset: {} ms", snapshot.stable_reset_ms);
+    println!(
+        "windows: {} managed, {} pending, {} unmanaged",
+        snapshot.managed_windows, snapshot.pending_windows, snapshot.unmanaged_windows
+    );
+    println!("restart required: {}", yes_no(snapshot.restart_required));
+    println!("stale display: {}", yes_no(snapshot.stale_display));
+    if snapshot.stale_display {
+        println!(
+            "warning: existing processes may retain the previous DISPLAY; future launches use the current value"
+        );
+    }
+    Ok(())
+}
+
+fn xwayland_state(state: XWaylandRuntimeState) -> &'static str {
+    match state {
+        XWaylandRuntimeState::Disabled => "disabled",
+        XWaylandRuntimeState::Starting => "starting",
+        XWaylandRuntimeState::ReadyToStartXwm => "ready-to-start-xwm",
+        XWaylandRuntimeState::Ready => "ready",
+        XWaylandRuntimeState::Backoff => "backoff",
+        XWaylandRuntimeState::Unavailable => "unavailable",
+        XWaylandRuntimeState::Stopping => "stopping",
+    }
+}
+
+fn enablement_label(enabled: bool) -> &'static str {
+    if enabled { "enabled" } else { "disabled" }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
 }
 
 fn server_error(error: sweets_ipc::IpcError) -> Error {

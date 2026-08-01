@@ -59,10 +59,7 @@ impl XdgShellHandler for State {
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
-        let changed = match surface.parent() {
-            Some(parent) => self.shell.set_dialog_parent(surface.wl_surface(), &parent),
-            None => false,
-        };
+        let changed = self.shell.sync_toplevel_parent(surface.wl_surface());
         if changed {
             self.sync_surface_output_membership();
             self.sync_foreign_toplevel_protocol();
@@ -177,7 +174,7 @@ impl XdgShellHandler for State {
         let seat = self.seat.clone();
         match self
             .popup_manager
-            .grab_popup(root.clone(), popup, &seat, serial)
+            .grab_popup(root.clone().into(), popup, &seat, serial)
         {
             Ok(grab) => {
                 self.suspend_pointer_interactions(
@@ -224,9 +221,7 @@ impl XdgShellHandler for State {
         self.cancel_window_grab_for_surface(surface.wl_surface());
         self.dismiss_popups_for_root(surface.wl_surface());
         if let Some(surface) = self.shell.remove_toplevel(&surface) {
-            for output in &self.outputs {
-                output.output.leave(&surface);
-            }
+            self.leave_surface_outputs(&surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();
             self.repair_pointer();
@@ -238,9 +233,7 @@ impl XdgShellHandler for State {
         let was_visible = self.surface_is_visible(surface.wl_surface());
         self.layers.remove_popup(surface.wl_surface());
         if let Some(surface) = self.shell.remove_popup(&surface) {
-            for output in &self.outputs {
-                output.output.leave(&surface);
-            }
+            self.leave_surface_outputs(&surface);
             self.repair_pointer();
             self.redraw_requested |= was_visible;
         }
@@ -250,7 +243,7 @@ impl XdgShellHandler for State {
 impl XdgDialogHandler for State {
     fn dialog_hint_changed(&mut self, surface: ToplevelSurface, hint: ToplevelDialogHint) {
         if hint == ToplevelDialogHint::Modal
-            && surface.parent().is_some()
+            && self.shell.toplevel_has_parent(surface.wl_surface())
             && self.shell.set_dialog_floating(surface.wl_surface())
         {
             self.repair_pointer();

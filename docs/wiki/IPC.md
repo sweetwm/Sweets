@@ -26,16 +26,30 @@ sweetctl views
 sweetctl inputs
 sweetctl config
 sweetctl status
+sweetctl xwayland
 ```
 
-`views` includes bounded window titles and application IDs. Do not publish its
-output without reviewing it.
+`views` includes bounded window titles and application IDs. IPC protocol v2
+also reports each view as `xdg` or `x11`; X11 entries include separately
+bounded class and instance metadata. Native entries use `null` for those X11
+fields. All client metadata is untrusted. Do not publish it without review.
+
+`xwayland` reports configured and startup-effective enablement, bounded server
+lifecycle, private `DISPLAY`, generation, consecutive failures and failure
+limit, pending retry delay, stable-reset interval, restart-required and
+stale-display flags, and separate managed, pending, plus unmanaged window
+counts. `disabled` reflects startup configuration, `backoff` means an automatic
+restart is pending, and `unavailable` means the server could not start or
+reached its consecutive-failure limit. The query never exposes X11 content.
 
 Put `--json` before the command to print one compact response envelope:
 
 ```sh
 sweetctl --json outputs
 ```
+
+The current wire version is `2`. Version mismatch fails explicitly with
+`unsupported_version`; install `sweets` and `sweetctl` from the same build.
 
 ## Subscribe to changes
 

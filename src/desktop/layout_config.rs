@@ -54,7 +54,7 @@ impl DesktopState {
 mod tests {
     use super::DesktopState;
     use crate::{
-        desktop::ViewId,
+        desktop::{StackingClass, ViewId},
         layout::{LayoutBorder, LayoutGaps, LayoutRect},
     };
 
@@ -134,6 +134,15 @@ mod tests {
         assert_eq!(
             desktop.content_target(floating),
             Some(floating_outer.inset(4))
+        );
+        assert!(desktop.set_borderless(floating, true));
+        assert_eq!(desktop.content_target(floating), Some(floating_outer));
+        assert!(desktop.set_borderless(floating, false));
+        assert!(desktop.set_stacking_class(tiled, StackingClass::Above));
+        assert!(desktop.set_stacking_class(floating, StackingClass::Below));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![tiled, floating]
         );
         assert!(!desktop.set_urgent(floating));
 

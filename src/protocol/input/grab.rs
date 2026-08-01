@@ -18,6 +18,9 @@ use super::pointer_extensions::PointerSuspension;
 
 #[path = "grab_pointer.rs"]
 mod pointer;
+mod x11;
+
+pub(in crate::protocol) use x11::resize_edge_from_x11;
 
 pub(in crate::protocol) const BTN_LEFT: u32 = 0x110;
 pub(in crate::protocol) const BTN_RIGHT: u32 = 0x111;
@@ -57,7 +60,7 @@ impl State {
                 focus: target
                     .surface
                     .clone()
-                    .map(|surface| (surface, target.location)),
+                    .map(|surface| (surface.into(), target.location)),
                 button,
                 location: self.input.pointer_location,
             },
@@ -104,7 +107,8 @@ impl State {
         let valid_focus = start_data
             .focus
             .as_ref()
-            .is_some_and(|(focus, _)| focus.id().same_client_as(&surface.id()));
+            .and_then(|(focus, _)| focus.wl_surface_owned())
+            .is_some_and(|focus| focus.id().same_client_as(&surface.id()));
         if !valid_focus || !self.shell.is_focused_toplevel(surface) {
             debug!(
                 surface = ?surface.id(),

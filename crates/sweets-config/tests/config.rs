@@ -11,11 +11,30 @@ fn source() -> &'static Path {
 }
 
 #[test]
+fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigError> {
+    assert!(Config::default().xwayland().enabled());
+    let disabled = load_source(source(), br#"sweets.xwayland({ enabled = false })"#)?;
+    assert!(!disabled.xwayland().enabled());
+
+    for invalid in [
+        br#"sweets.xwayland({ enabled = "yes" })"#.as_slice(),
+        br#"sweets.xwayland({ executable = "Xwayland" })"#.as_slice(),
+        br#"sweets.xwayland({}); sweets.xwayland({})"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("invalid XWayland configuration must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
         br#"
             sweets.general({})
+            sweets.xwayland({})
             sweets.layout({})
             sweets.gaps({})
             sweets.border({})
@@ -25,6 +44,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     )?;
     assert_eq!(loaded, Config::default());
     assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
+    assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.gaps().inner(), 8);
     assert_eq!(loaded.gaps().outer(), 8);

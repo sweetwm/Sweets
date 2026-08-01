@@ -2,11 +2,7 @@ use std::time::Duration;
 
 use smithay::{
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
-    utils::Serial,
-    wayland::{
-        compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
-        shell::xdg::XdgToplevelSurfaceData,
-    },
+    wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
 use tracing::{debug, trace};
 
@@ -17,7 +13,7 @@ use super::ShellState;
 mod readiness;
 mod state;
 
-use readiness::{ResizeParticipant, content_requires_commit, pending_window_size};
+use readiness::{ConfigureParticipant, entering_requires_resend};
 pub(super) use state::ResizeTransactions;
 use state::{ActiveResizeTransaction, PresentedTarget};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -64,8 +60,17 @@ impl ShellState {
         if !has_pending_buffer_removal(surface) {
             return ResizeCommitAction::None;
         }
-        self.begin_close_presentation(surface, true)
-            .map_or(ResizeCommitAction::None, ResizeCommitAction::Block)
+        let block_commit = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .is_some_and(|view| !view.is_x11());
+        let barrier = self.begin_close_presentation(surface, block_commit);
+        if block_commit {
+            barrier.map_or(ResizeCommitAction::None, ResizeCommitAction::Block)
+        } else {
+            ResizeCommitAction::None
+        }
     }
 
     pub(super) fn handle_close_destroy(&mut self, surface: &WlSurface) {
@@ -80,7 +85,7 @@ impl ShellState {
         let view_id = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         if !self.desktop.is_visible(view_id)
             || !self
@@ -106,7 +111,7 @@ impl ShellState {
             self.begin_resize_transaction();
             let active = self.resize_transactions.active.as_mut()?;
             if let Some(client) = client {
-                active.blocked_clients.push(client);
+                active.blocked_clients.record(client);
             }
             active.barrier.clone()
         };
@@ -138,35 +143,28 @@ impl ShellState {
     }
 
     pub(crate) fn handle_resize_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
-        let Some(view_id) = self
+        let Some(view_index) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
-            .map(|view| view.id())
+            .position(|view| view.root_surface() == surface)
         else {
             return ResizeCommitAction::None;
         };
-        let Some(commit_serial) = last_acked_serial(surface) else {
+        let view_id = self.views[view_index].id();
+        let is_x11 = self.views[view_index].is_x11();
+        let Some(evidence) = self.views[view_index].pending_commit_evidence() else {
             return ResizeCommitAction::None;
         };
-        let committed_size = pending_window_size(surface).or_else(|| {
-            self.views
-                .iter()
-                .find(|view| view.id() == view_id)
-                .and_then(|view| view.committed_size())
-        });
         let generation = {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return ResizeCommitAction::None;
             };
             let Some(index) = active.waiting.iter().position(|participant| {
-                participant.view_id == view_id
-                    && participant.is_ready(commit_serial, committed_size)
+                participant.view_id == view_id && participant.is_ready(evidence)
             }) else {
                 trace!(
                     ?view_id,
-                    ?commit_serial,
-                    ?committed_size,
+                    ?evidence,
                     "resize transaction commit does not cover its target yet"
                 );
                 return ResizeCommitAction::None;
@@ -175,15 +173,22 @@ impl ShellState {
             let participant = active.waiting.remove(index);
             trace!(
                 ?view_id,
-                required = ?participant.serial,
-                committed = ?commit_serial,
+                required = ?participant.fence,
+                committed = ?evidence,
                 remaining = active.waiting.len(),
                 generation = active.generation,
                 "resize transaction participant is ready"
             );
             if !active.waiting.is_empty() {
+                if is_x11 {
+                    // Every X11 root belongs to the same Wayland client. The
+                    // growth configure covers the held and target axes, so the
+                    // new buffer can commit under the old clip without
+                    // serializing unrelated X11 roots behind a client queue.
+                    return ResizeCommitAction::None;
+                }
                 if let Some(client) = surface.client() {
-                    active.blocked_clients.push(client);
+                    active.blocked_clients.record(client);
                 }
                 return ResizeCommitAction::Block(active.barrier.clone());
             }
@@ -308,46 +313,46 @@ impl ShellState {
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
             self.finish_resize_transactions();
+            self.flush_deferred_x11_configures();
             return;
         }
 
         let mut waiting = Vec::new();
         for (view_id, target, presented, entering_presentation) in &targets {
             let size_changed = presented.1.size != target.content.size;
-            let committed_size = self
-                .views
-                .iter()
-                .find(|view| view.id() == *view_id)
-                .and_then(|view| view.committed_size());
-            let mut serial = self.sync_toplevel_configure_to(*view_id, Some(target.content));
-            if *entering_presentation
-                && content_requires_commit(
-                    size_changed,
-                    true,
-                    serial.is_some(),
-                    target.content.size,
-                    committed_size,
-                )
-                && serial.is_none()
+            let view = self.views.iter().find(|view| view.id() == *view_id);
+            let committed_size = view.and_then(|view| view.committed_size());
+            let x11_protocol_target = view
+                .filter(|view| view.is_x11())
+                .map(|_| x11_covering_target(presented.1, target.content));
+            let required_size = x11_protocol_target
+                .map(|target| target.size)
+                .unwrap_or(target.content.size);
+            let mut emission = self.sync_toplevel_configure_to_with_x11_target(
+                *view_id,
+                Some(target.content),
+                x11_protocol_target,
+            );
+            if entering_requires_resend(*entering_presentation, target.content.size, committed_size)
+                && emission.is_none()
             {
-                serial = self
+                emission = self
                     .views
                     .iter()
                     .find(|view| view.id() == *view_id)
                     .and_then(|view| view.resend_configure());
             }
-            if content_requires_commit(
-                size_changed,
-                *entering_presentation,
-                serial.is_some(),
-                target.content.size,
-                committed_size,
-            ) && let Some(serial) = serial
+            if let Some(emission) = emission
+                && emission.requires_fence(
+                    size_changed,
+                    *entering_presentation,
+                    target.content.size,
+                    committed_size,
+                )
             {
-                waiting.push(ResizeParticipant {
+                waiting.push(ConfigureParticipant {
                     view_id: *view_id,
-                    serial,
-                    target_size: target.content.size,
+                    fence: emission.fence(required_size),
                 });
             }
         }
@@ -419,6 +424,7 @@ impl ShellState {
             self.begin_resize_transaction();
         } else {
             self.finish_resize_transactions();
+            self.flush_deferred_x11_configures();
         }
     }
 
@@ -442,17 +448,14 @@ fn move_overlay_order(
         .chain(order.filter(move |id| Some(*id) != overlay))
 }
 
-fn last_acked_serial(surface: &WlSurface) -> Option<Serial> {
-    with_states(surface, |states| {
-        states
-            .data_map
-            .get::<XdgToplevelSurfaceData>()?
-            .lock()
-            .ok()?
-            .last_acked
-            .as_ref()
-            .map(|configure| configure.serial)
-    })
+fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
+    LayoutRect::new(
+        target.location,
+        (
+            held.size.0.max(target.size.0),
+            held.size.1.max(target.size.1),
+        ),
+    )
 }
 
 fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
@@ -467,8 +470,9 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::move_overlay_order;
+    use super::{move_overlay_order, x11_covering_target};
     use crate::desktop::DesktopState;
+    use crate::layout::LayoutRect;
 
     #[test]
     fn active_move_is_above_windows_from_earlier_output_groups() {
@@ -487,6 +491,21 @@ mod tests {
         assert_eq!(
             move_overlay_order(grouped_order.into_iter(), Some(dragged)).collect::<Vec<_>>(),
             vec![dragged, destination, source_sibling]
+        );
+    }
+
+    #[test]
+    fn x11_mixed_axis_resize_covers_held_and_target_presentations() {
+        let held = LayoutRect::new((100, 50), (800, 700));
+        let target = LayoutRect::new((200, 80), (1_000, 500));
+
+        assert_eq!(
+            x11_covering_target(held, target),
+            LayoutRect::new((200, 80), (1_000, 700))
+        );
+        assert_eq!(
+            x11_covering_target(target, held),
+            LayoutRect::new((100, 50), (1_000, 700))
         );
     }
 }

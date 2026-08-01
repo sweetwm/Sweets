@@ -43,6 +43,17 @@ struct DndIcon {
 }
 
 impl State {
+    pub(crate) fn cancel_x11_dnd_interaction(&mut self) {
+        let x11_focused = self
+            .pointer
+            .current_focus()
+            .and_then(|focus| focus.xwm_id())
+            .is_some();
+        if x11_focused {
+            self.cancel_dnd_grab();
+        }
+    }
+
     pub(in crate::protocol) fn start_dnd<S: Source>(
         &mut self,
         source: S,
@@ -170,7 +181,9 @@ impl DndGrabHandler for State {
         _seat: Seat<Self>,
         location: Point<f64, Logical>,
     ) {
-        let target = target.map(DndTarget::into_inner).cloned();
+        let target = target
+            .map(DndTarget::into_inner)
+            .and_then(|target| target.wl_surface_owned());
         trace!(?validated, target = ?target.as_ref().map(Resource::id), "drag-and-drop drop");
         self.finish_dnd(target.as_ref(), location, "dropped", Some(validated));
 

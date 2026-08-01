@@ -147,6 +147,10 @@ impl RuntimeState {
                     runtime_output_override: self.backend.has_runtime_monitor_override(),
                 },
             })),
+            RequestKind::Xwayland => Ok(ResponseData::Xwayland(self.xwayland.snapshot(
+                self.active_config.current().xwayland().enabled(),
+                self.compositor.x11_window_counts(),
+            ))),
             RequestKind::Subscribe(_) => Err(IpcError::new(
                 ErrorCode::InvalidRequest,
                 "subscription request could not be established",

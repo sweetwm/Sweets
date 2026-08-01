@@ -53,6 +53,29 @@ sweetctl status
 
 Do not copy a socket path from another nested or native Sweets instance.
 
+## X11 applications do not start
+
+Inspect the supervised runtime first:
+
+```sh
+sweetctl xwayland
+```
+
+`disabled` means startup configuration turned XWayland off. `backoff` includes
+the bounded retry delay and consecutive failure count. `unavailable` means the
+runtime was missing or reached the six-failure limit; native Wayland clients
+remain usable. A configuration change marked `restart required` takes effect
+at the next Sweets login.
+
+Confirm that `Xwayland -version` reports at least 24.1.0. Version 24.1.13 is the
+accepted runtime. Do not export a display copied from another compositor.
+Applications started by Sweets receive the private display automatically.
+
+After a crash, wait for `state: ready`. Sweets normally reclaims the same
+display. If `stale display: yes` appears, restart a launcher or terminal that
+was already running before using it to open another X11 application. See the
+[XWayland guide](XWayland.md) for toolkit overrides and trust limitations.
+
 ## The config does not work
 
 Validate it:

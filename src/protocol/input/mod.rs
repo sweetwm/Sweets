@@ -3,6 +3,7 @@ use crate::protocol::session::security;
 
 pub(in crate::protocol) mod dnd;
 pub(in crate::protocol) mod extensions;
+mod focus;
 mod geometry;
 pub(in crate::protocol) mod grab;
 pub(in crate::protocol) mod method;
@@ -13,3 +14,4 @@ pub(in crate::protocol) mod shortcuts;
 pub(in crate::protocol) mod synthetic;
 
 use extensions as pointer_extensions;
+pub(crate) use focus::KeyboardFocusTarget;

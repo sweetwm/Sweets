@@ -55,6 +55,10 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn seat(&self) -> &smithay::input::Seat<Self> {
+        &self.seat
+    }
+
     pub(crate) fn ipc_workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
         self.shell.workspace_snapshots()
     }
@@ -67,6 +71,7 @@ impl State {
         display: &DisplayHandle,
         config: &sweets_config::Config,
         cursor_theme: CursorThemeState,
+        xwayland_client: Option<smithay::reexports::wayland_server::Client>,
     ) -> Result<Self, KeyboardError> {
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(display, "sweets");
@@ -173,7 +178,9 @@ impl State {
             pointer,
             popup_manager: PopupManager::default(),
             popup_grab: None,
+            active_x11_keyboard_grab: None,
             dnd: dnd::DndState::default(),
+            selection_bridge: super::input::selection::SelectionBridgeState::default(),
             input_method: input_method::InputMethodState::new(display),
             virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
             virtual_pointer: virtual_pointer::VirtualPointerState::new(display),
@@ -185,6 +192,17 @@ impl State {
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
             redraw_requested: false,
+            xwayland_shell: config.xwayland().enabled().then(|| {
+                smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)
+            }),
+            _xwayland_keyboard_grab: config.xwayland().enabled().then(|| {
+                smithay::wayland::xwayland_keyboard_grab::XWaylandKeyboardGrabState::new::<Self>(
+                    display,
+                )
+            }),
+            xwayland_client,
+            x11_client_scale: 1.0,
+            xwm: None,
         })
     }
 
@@ -248,6 +266,7 @@ impl State {
     }
 
     pub(crate) fn cancel_active_grabs(&mut self) {
+        self.cancel_x11_keyboard_grab();
         self.cancel_window_grab();
         self.cancel_dnd_grab();
         if let Some(active) = self.popup_grab.as_mut() {
@@ -294,9 +313,7 @@ impl State {
                 break;
             }
             for client in clients {
-                if let Some(data) = client.get_data::<super::ConnectionData>() {
-                    data.compositor.blocker_cleared(self, &display);
-                }
+                super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
             }
         }
     }

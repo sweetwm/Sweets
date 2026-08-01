@@ -70,6 +70,7 @@ impl LayerScene {
                         visibility: None,
                         output_name: output.name(),
                         snapshot_owner: None,
+                        damage_policy: Default::default(),
                     });
                 }
             }
@@ -147,6 +148,7 @@ fn layer_popup_surfaces(
             visibility: None,
             output_name: output_name.to_owned(),
             snapshot_owner: None,
+            damage_policy: Default::default(),
         })
         .collect()
 }

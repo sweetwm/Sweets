@@ -16,14 +16,17 @@ use smithay::{
         },
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::compositor::with_states,
+    xwayland::XWaylandClientData,
 };
 
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
 mod capture;
+mod cursor_scale;
+mod damage;
 mod feedback;
 mod geometry;
 mod snapshot;
@@ -32,6 +35,8 @@ pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
+use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
+use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
 use snapshot::{CloseSnapshotCache, SnapshotRefresh};
@@ -44,6 +49,8 @@ render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Solid=SolidColorRenderElement,
@@ -200,9 +207,16 @@ impl CursorRenderer {
                         output.scale,
                         local_clip,
                     );
+                    let full_commit_damage =
+                        requires_full_commit_damage(surface.damage_policy, output.scale);
                     elements.extend(surface_elements.into_iter().filter_map(|element| {
-                        CropRenderElement::from_element(element, output.scale, local_clip)
-                            .map(SceneRenderElement::from)
+                        let element =
+                            CropRenderElement::from_element(element, output.scale, local_clip)?;
+                        Some(if full_commit_damage {
+                            FullCommitDamage::new(element).into()
+                        } else {
+                            element.into()
+                        })
                     }));
                 }
             }
@@ -258,7 +272,7 @@ impl CursorRenderer {
             CursorImageStatus::Surface(surface) if surface.alive() => {
                 let hotspot = cursor_surface_hotspot(surface);
                 let location: Point<i32, Logical> = (local - hotspot.to_f64()).to_i32_round();
-                render_elements_from_surface_tree::<
+                let elements = render_elements_from_surface_tree::<
                     GlesRenderer,
                     WaylandSurfaceRenderElement<GlesRenderer>,
                 >(
@@ -269,9 +283,27 @@ impl CursorRenderer {
                     1.0,
                     Kind::Cursor,
                 )
-                .into_iter()
-                .map(SceneRenderElement::from)
-                .collect()
+                .into_iter();
+                let client_scale = xwayland_client_scale(surface);
+                let native_size = cursor.theme.x11_target_size(client_scale);
+                if client_scale == 1.0 {
+                    elements.map(SceneRenderElement::from).collect()
+                } else {
+                    let origin = local.to_physical_precise_round(output_scale);
+                    let program = scale_shader(renderer);
+                    elements
+                        .map(|element| {
+                            let scale =
+                                scale_for_buffer(client_scale, element.buffer_size(), native_size);
+                            if scale == 1.0 {
+                                element.into()
+                            } else {
+                                ScaledXwaylandCursor::new(element, origin, scale, program.clone())
+                                    .into()
+                            }
+                        })
+                        .collect()
+                }
             }
             CursorImageStatus::Named(icon) => cursor
                 .theme
@@ -350,6 +382,18 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
             .and_then(|data| data.lock().ok().map(|attributes| attributes.hotspot))
             .unwrap_or_default()
     })
+}
+
+fn xwayland_client_scale(surface: &WlSurface) -> f64 {
+    surface
+        .client()
+        .and_then(|client| {
+            client
+                .get_data::<XWaylandClientData>()
+                .map(|data| data.compositor_state.client_scale())
+        })
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
 }
 
 pub(crate) fn output_geometry(

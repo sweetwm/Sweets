@@ -84,6 +84,10 @@ impl OutputDescriptor {
         }
     }
 
+    pub(crate) fn bounds(&self) -> LayoutRect {
+        self.bounds
+    }
+
     #[cfg(test)]
     fn test(name: &str, bounds: LayoutRect) -> Self {
         Self::new(
@@ -113,6 +117,82 @@ enum ViewPresentation {
     Fullscreen,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum StackingClass {
+    Below,
+    #[default]
+    Normal,
+    Above,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct WindowSizeHints {
+    pub(crate) minimum: Option<(i32, i32)>,
+    pub(crate) maximum: Option<(i32, i32)>,
+    pub(crate) base: Option<(i32, i32)>,
+    pub(crate) increment: Option<(i32, i32)>,
+    pub(crate) aspect: Option<((i32, i32), (i32, i32))>,
+}
+
+impl WindowSizeHints {
+    pub(crate) fn has_fixed_axis(self) -> bool {
+        self.minimum.zip(self.maximum).is_some_and(|(min, max)| {
+            (min.0 > 0 && min.0 == max.0) || (min.1 > 0 && min.1 == max.1)
+        })
+    }
+
+    pub(crate) fn constrain(self, requested: (i32, i32)) -> (i32, i32) {
+        let mut size = (requested.0.max(1), requested.1.max(1));
+        if let Some(minimum) = self.minimum {
+            size.0 = size.0.max(minimum.0.max(1));
+            size.1 = size.1.max(minimum.1.max(1));
+        }
+        if let Some(maximum) = self.maximum {
+            if maximum.0 > 0 {
+                size.0 = size.0.min(maximum.0);
+            }
+            if maximum.1 > 0 {
+                size.1 = size.1.min(maximum.1);
+            }
+        }
+        if let Some(increment) = self.increment {
+            let base = self.base.or(self.minimum).unwrap_or((0, 0));
+            size.0 = snap_increment(size.0, base.0, increment.0);
+            size.1 = snap_increment(size.1, base.1, increment.1);
+        }
+        constrain_aspect(size, self.aspect)
+    }
+}
+
+fn snap_increment(value: i32, base: i32, increment: i32) -> i32 {
+    if increment <= 0 || value <= base {
+        return value.max(1);
+    }
+    base.saturating_add((value - base) / increment * increment)
+        .max(1)
+}
+
+fn constrain_aspect(mut size: (i32, i32), aspect: Option<((i32, i32), (i32, i32))>) -> (i32, i32) {
+    let Some((minimum, maximum)) = aspect else {
+        return size;
+    };
+    if minimum.0 > 0
+        && minimum.1 > 0
+        && i64::from(size.0) * i64::from(minimum.1) < i64::from(size.1) * i64::from(minimum.0)
+    {
+        size.0 = (i64::from(size.1) * i64::from(minimum.0) / i64::from(minimum.1))
+            .clamp(1, i64::from(i32::MAX)) as i32;
+    }
+    if maximum.0 > 0
+        && maximum.1 > 0
+        && i64::from(size.0) * i64::from(maximum.1) > i64::from(size.1) * i64::from(maximum.0)
+    {
+        size.1 = (i64::from(size.0) * i64::from(maximum.1) / i64::from(maximum.0))
+            .clamp(1, i64::from(i32::MAX)) as i32;
+    }
+    size
+}
+
 struct ViewRecord {
     id: ViewId,
     workspace: WorkspaceId,
@@ -125,6 +205,10 @@ struct ViewRecord {
     floating_geometry: Option<LayoutRect>,
     stack_weight: u32,
     urgent: bool,
+    borderless: bool,
+    size_hints: WindowSizeHints,
+    stacking: StackingClass,
+    auto_focus_on_map: bool,
 }
 
 struct WorkspaceRecord {
@@ -399,6 +483,7 @@ impl DesktopState {
                 ordered.push(cover);
                 continue;
             }
+            let start = ordered.len();
             ordered.extend(
                 workspace
                     .floating_stack
@@ -415,8 +500,51 @@ impl DesktopState {
                     .copied()
                     .filter(|id| self.is_focusable(*id) && !self.is_floating(*id)),
             );
+            for id in workspace
+                .tiled_order
+                .iter()
+                .copied()
+                .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
+            {
+                if !ordered[start..].contains(&id) {
+                    // ICCCM globally-active or no-input clients may be visible without ever
+                    // entering focus history. Stacking is a presentation membership list,
+                    // so it must still contain every mapped tiled view exactly once.
+                    ordered.push(id);
+                }
+            }
+            ordered[start..].sort_by_key(|id| match self.stacking_class(*id) {
+                StackingClass::Above => 0,
+                StackingClass::Normal => 1,
+                StackingClass::Below => 2,
+            });
         }
         ordered.into_iter()
+    }
+
+    pub(crate) fn stacking_class(&self, id: ViewId) -> StackingClass {
+        self.view(id).map(|view| view.stacking).unwrap_or_default()
+    }
+
+    pub(crate) fn set_stacking_class(&mut self, id: ViewId, class: StackingClass) -> bool {
+        let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
+            return false;
+        };
+        if view.stacking == class {
+            return false;
+        }
+        view.stacking = class;
+        true
+    }
+
+    pub(crate) fn set_auto_focus_on_map(&mut self, id: ViewId, focus: bool) {
+        if let Some(view) = self.views.iter_mut().find(|view| view.id == id) {
+            view.auto_focus_on_map = focus;
+        }
+    }
+
+    pub(crate) fn auto_focus_on_map(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| view.auto_focus_on_map)
     }
 
     fn active_workspace_id(&self) -> WorkspaceId {

@@ -2,6 +2,7 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     wayland::compositor::Barrier,
+    xwayland::X11Surface,
 };
 use tracing::info;
 
@@ -25,9 +26,13 @@ mod popup;
 mod transaction;
 mod view;
 mod visual;
+mod x11;
 
 pub(crate) use grab::WindowGrabStart;
-pub(crate) use hit_test::{PointerTarget, SceneElement, SceneSolid, SceneSurface};
+pub(crate) use hit_test::{
+    PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    SurfaceOutputAssignment,
+};
 
 pub(crate) struct WindowGrabFinish {
     pub(crate) focus: Option<KeyboardFocusChange>,
@@ -38,13 +43,18 @@ use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
+pub(crate) use view::ViewKind;
+pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]
 pub(crate) struct ToplevelSnapshot {
     pub(crate) id: crate::desktop::ViewId,
     pub(crate) surface: WlSurface,
+    pub(crate) kind: ViewKind,
     pub(crate) title: Option<String>,
     pub(crate) app_id: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) instance: Option<String>,
     pub(crate) active: bool,
     pub(crate) maximized: bool,
     pub(crate) minimized: bool,
@@ -65,6 +75,10 @@ pub(crate) struct ShellState {
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
     closing_presentations: Vec<ClosingPresentation>,
+    pending_x11: Vec<x11::PendingX11View>,
+    unmanaged_x11: Vec<x11::UnmanagedX11>,
+    unmanaged_focus: Vec<x11::X11WindowId>,
+    x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
 }
 
@@ -113,11 +127,23 @@ impl ShellState {
             tiled_resize: None,
             resize_transactions: Default::default(),
             closing_presentations: Vec::new(),
+            pending_x11: Vec::new(),
+            unmanaged_x11: Vec::new(),
+            unmanaged_focus: Vec::new(),
+            x11_coordinates: Default::default(),
             border,
         }
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
+        let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
+        if coordinates != self.x11_coordinates {
+            self.x11_coordinates = coordinates;
+            self.sync_unmanaged_x11_coordinates(coordinates);
+            for view in &mut self.views {
+                view.set_x11_coordinates(coordinates);
+            }
+        }
         self.desktop.sync_outputs(outputs);
     }
 
@@ -153,17 +179,44 @@ impl ShellState {
     }
 
     pub(crate) fn focus_toplevel(&mut self, surface: &WlSurface) -> Option<KeyboardFocusChange> {
-        let id = self
+        let view = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
-            .map(View::id)?;
+            .find(|view| view.root_surface() == surface)?;
+        if view.x11_surface().is_some_and(|surface| {
+            !x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
+                .accepts_explicit_focus()
+        }) {
+            return self.deliver_keyboard_focus();
+        }
+        let id = view.id();
+        self.clear_unmanaged_x11_focus();
         if !self.desktop.focus(id) {
             return self.deliver_keyboard_focus();
         }
 
         self.sync_toplevel_configures();
         self.deliver_keyboard_focus()
+    }
+
+    pub(crate) fn focus_toplevel_automatically(
+        &mut self,
+        surface: &WlSurface,
+    ) -> Option<KeyboardFocusChange> {
+        let focusable = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .and_then(View::x11_surface)
+            .is_none_or(|surface| {
+                x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
+                    .accepts_automatic_focus()
+            });
+        if focusable {
+            self.focus_toplevel(surface)
+        } else {
+            self.deliver_keyboard_focus()
+        }
     }
 
     pub(crate) fn activate_toplevel(
@@ -173,7 +226,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, None);
@@ -207,7 +260,7 @@ impl ShellState {
         let Some(id) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .map(View::id)
         else {
             return (false, false);
@@ -230,12 +283,19 @@ impl ShellState {
         let Some(view) = self
             .views
             .iter()
-            .find(|view| view.surface() == surface && self.desktop.is_mapped(view.id()))
+            .find(|view| view.root_surface() == surface && self.desktop.is_mapped(view.id()))
         else {
             return false;
         };
         view.send_close();
         true
+    }
+
+    pub(crate) fn toplevel_kind_label(&self, surface: &WlSurface) -> Option<&'static str> {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+            .map(|view| view.kind().label())
     }
 
     pub(crate) fn workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
@@ -247,13 +307,16 @@ impl ShellState {
             .iter()
             .filter(|view| self.desktop.is_mapped(view.id()))
             .filter_map(|view| {
-                let (title, app_id) = view.metadata();
+                let metadata = view.metadata();
                 let workspace = self.desktop.workspace_for_view(view.id())?;
                 Some(ToplevelSnapshot {
                     id: view.id(),
-                    surface: view.surface().clone(),
-                    title,
-                    app_id,
+                    surface: view.root_surface().clone(),
+                    kind: view.kind(),
+                    title: metadata.title,
+                    app_id: metadata.app_id,
+                    class: metadata.class,
+                    instance: metadata.instance,
                     active: self.desktop.focused() == Some(view.id())
                         && self.desktop.is_visible(view.id()),
                     maximized: self.desktop.is_maximized(view.id()),
@@ -394,7 +457,7 @@ impl ShellState {
     pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {
         self.views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .is_some_and(|view| {
                 self.desktop.is_visible(view.id()) && self.desktop.focused() == Some(view.id())
             })
@@ -403,11 +466,12 @@ impl ShellState {
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
         self.views
             .iter()
-            .find(|view| view.surface() == surface)
+            .find(|view| view.root_surface() == surface)
             .is_some_and(|view| self.desktop.is_visible(view.id()))
             || self.popup_root_view(surface).is_some_and(|view_id| {
                 self.popup_is_mapped(surface) && self.desktop.is_visible(view_id)
             })
+            || self.unmanaged_x11_contains_surface(surface)
     }
 
     pub(crate) fn input_method_parent_geometry(
@@ -415,7 +479,7 @@ impl ShellState {
         surface: &WlSurface,
     ) -> Option<(Rectangle<i32, Logical>, String)> {
         let view = self.views.iter().find(|view| {
-            view.surface() == surface
+            view.root_surface() == surface
                 && self.desktop.is_mapped(view.id())
                 && self.desktop.is_visible(view.id())
         })?;
@@ -432,12 +496,29 @@ impl ShellState {
     }
 
     pub(crate) fn keyboard_focus_surface(&self) -> Option<WlSurface> {
-        self.desktop.focused().and_then(|focused| {
-            self.views
-                .iter()
-                .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
-                .map(|view| view.surface().clone())
+        self.unmanaged_x11_keyboard_focus().or_else(|| {
+            self.desktop.focused().and_then(|focused| {
+                self.views
+                    .iter()
+                    .find(|view| view.id() == focused && self.desktop.is_mapped(focused))
+                    .map(|view| view.root_surface().clone())
+            })
         })
+    }
+
+    pub(crate) fn keyboard_focus_target(&self) -> Option<crate::protocol::KeyboardFocusTarget> {
+        let root = self.keyboard_focus_surface()?;
+        self.x11_surface_for_root(&root)
+            .map(crate::protocol::KeyboardFocusTarget::x11)
+            .or_else(|| Some(crate::protocol::KeyboardFocusTarget::wayland(root)))
+    }
+
+    pub(crate) fn x11_surface_for_root(&self, root: &WlSurface) -> Option<X11Surface> {
+        self.views
+            .iter()
+            .find(|view| view.root_surface() == root)
+            .and_then(View::x11_surface)
+            .or_else(|| self.unmanaged_x11_surface_for_root(root))
     }
 
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
@@ -458,11 +539,11 @@ impl ShellState {
         self.delivered_focus.clone_from(&next);
         match next {
             Some(surface) => {
-                info!(surface = ?surface.id(), "focused XDG toplevel");
+                info!(surface = ?surface.id(), "focused managed toplevel");
                 Some(KeyboardFocusChange::Changed)
             }
             None => {
-                info!("cleared XDG toplevel focus");
+                info!("cleared managed toplevel focus");
                 Some(KeyboardFocusChange::Changed)
             }
         }

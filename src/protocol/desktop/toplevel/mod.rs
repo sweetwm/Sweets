@@ -217,7 +217,11 @@ impl State {
         let keyboard_focus = self.keyboard.current_focus();
         let mut snapshots = self.shell.toplevel_snapshots();
         for snapshot in &mut snapshots {
-            snapshot.active &= keyboard_focus.as_ref() == Some(&snapshot.surface);
+            snapshot.active &= keyboard_focus
+                .as_ref()
+                .and_then(|focus| focus.wl_surface_owned())
+                .as_ref()
+                == Some(&snapshot.surface);
         }
         self.foreign_toplevel.refresh(&outputs, snapshots);
     }

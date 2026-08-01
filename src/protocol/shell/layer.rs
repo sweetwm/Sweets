@@ -73,9 +73,7 @@ impl WlrLayerShellHandler for State {
         let was_visible = self.layers.surface_is_visible(surface.wl_surface());
         self.dismiss_popups_for_root(surface.wl_surface());
         if self.layers.remove_layer(&surface) {
-            for output in &self.outputs {
-                output.output.leave(surface.wl_surface());
-            }
+            self.leave_surface_outputs(surface.wl_surface());
             self.sync_layer_work_areas();
             self.reconfigure_layer_popups();
             self.repair_keyboard_focus();

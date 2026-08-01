@@ -14,6 +14,8 @@ use super::{
     process::{ProcessExit, ProcessLauncher, ProcessTag},
 };
 
+mod activation;
+
 const SESSION_TARGET: &str = "sweets-session.target";
 const HELPER_TIMEOUT: Duration = Duration::from_secs(10);
 const PORTAL_UNITS: [&str; 3] = [
@@ -32,6 +34,7 @@ pub(crate) struct SessionManager {
     managed_environment: ManagedEnvironment,
     helper_deadline: Option<Instant>,
     portal_refresh_ready: bool,
+    activation_refresh_pending: bool,
 }
 
 impl SessionManager {
@@ -39,6 +42,7 @@ impl SessionManager {
         native_backend: bool,
         display: &OsStr,
         config: &sweets_config::Config,
+        x11_display_available: bool,
     ) -> Self {
         let real_session =
             native_backend && env::var_os("SWEETS_SESSION").as_deref() == Some(OsStr::new("1"));
@@ -53,7 +57,8 @@ impl SessionManager {
             .as_ref()
             .and(capabilities.systemd_run.as_ref())
             .cloned();
-        let managed_environment = ManagedEnvironment::load(real_session, config);
+        let managed_environment =
+            ManagedEnvironment::load(real_session, config, x11_display_available);
 
         info!(
             real_session,
@@ -73,6 +78,7 @@ impl SessionManager {
             managed_environment,
             helper_deadline: None,
             portal_refresh_ready: false,
+            activation_refresh_pending: false,
         }
     }
 
@@ -131,6 +137,12 @@ impl SessionManager {
                 log_helper_result("portal service refresh", exit);
                 self.start_commands(processes);
             }
+            (StartupPhase::RefreshingActivation, ProcessTag::ActivationRefresh) => {
+                self.helper_deadline = None;
+                log_helper_result("activation environment refresh", exit);
+                self.phase = StartupPhase::Running;
+                self.start_pending_activation_refresh(processes);
+            }
             _ => {}
         }
     }
@@ -156,6 +168,10 @@ impl SessionManager {
             StartupPhase::RefreshingPortals => {
                 (ProcessTag::PortalRefresh, "portal service refresh")
             }
+            StartupPhase::RefreshingActivation => (
+                ProcessTag::ActivationRefresh,
+                "activation environment refresh",
+            ),
             StartupPhase::Pending | StartupPhase::Running | StartupPhase::Stopped => {
                 self.helper_deadline = None;
                 return None;
@@ -173,27 +189,13 @@ impl SessionManager {
             }
             StartupPhase::StartingTarget => self.start_portal_refresh(processes),
             StartupPhase::RefreshingPortals => self.start_commands(processes),
+            StartupPhase::RefreshingActivation => {
+                self.phase = StartupPhase::Running;
+                self.start_pending_activation_refresh(processes);
+            }
             StartupPhase::Pending | StartupPhase::Running | StartupPhase::Stopped => {}
         }
         self.helper_deadline
-    }
-
-    fn start_environment_cleanup(&mut self, processes: &mut ProcessLauncher) {
-        if let Some(systemctl) = &self.systemctl
-            && !self.managed_environment.stale().is_empty()
-        {
-            let mut arguments = vec![
-                OsString::from("--user"),
-                OsString::from("unset-environment"),
-            ];
-            arguments.extend(self.managed_environment.stale().iter().map(OsString::from));
-            if processes.launch_helper(systemctl, &arguments, ProcessTag::EnvironmentCleanup) {
-                self.phase = StartupPhase::CleaningEnvironment;
-                self.arm_helper_timeout();
-                return;
-            }
-        }
-        self.start_activation_sync(processes);
     }
 
     pub(crate) fn stop(&mut self, processes: &mut ProcessLauncher) {
@@ -210,23 +212,8 @@ impl SessionManager {
         }
         processes.shutdown_owned(Duration::from_millis(500), Duration::from_millis(100));
         self.helper_deadline = None;
+        self.activation_refresh_pending = false;
         self.phase = StartupPhase::Stopped;
-    }
-
-    fn start_activation_sync(&mut self, processes: &mut ProcessLauncher) {
-        if let Some(dbus_update) = &self.dbus_update {
-            let mut arguments = Vec::new();
-            if self.systemctl.is_some() {
-                arguments.push(OsString::from("--systemd"));
-            }
-            arguments.extend(processes.activation_environment());
-            if processes.launch_helper(dbus_update, &arguments, ProcessTag::ActivationSync) {
-                self.phase = StartupPhase::Syncing;
-                self.arm_helper_timeout();
-                return;
-            }
-        }
-        self.start_target(processes);
     }
 
     fn start_target(&mut self, processes: &mut ProcessLauncher) {
@@ -275,6 +262,7 @@ impl SessionManager {
             }
         }
         self.phase = StartupPhase::Running;
+        self.start_pending_activation_refresh(processes);
     }
 
     fn arm_helper_timeout(&mut self) {
@@ -290,6 +278,7 @@ enum StartupPhase {
     Syncing,
     StartingTarget,
     RefreshingPortals,
+    RefreshingActivation,
     Running,
     Stopped,
 }

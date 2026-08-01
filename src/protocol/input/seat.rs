@@ -11,7 +11,6 @@ use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::Serial,
     wayland::selection::{
-        SelectionHandler,
         data_device::{
             DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus,
         },
@@ -20,20 +19,24 @@ use smithay::{
     wayland::tablet_manager::TabletSeatHandler,
 };
 
-use super::State;
+use super::{KeyboardFocusTarget, State};
 
 impl SeatHandler for State {
-    type KeyboardFocus = WlSurface;
-    type PointerFocus = WlSurface;
-    type TouchFocus = WlSurface;
+    type KeyboardFocus = KeyboardFocusTarget;
+    type PointerFocus = KeyboardFocusTarget;
+    type TouchFocus = KeyboardFocusTarget;
 
     fn seat_state(&mut self) -> &mut SeatState<Self> {
         &mut self.seat_state
     }
 
-    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+    fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&KeyboardFocusTarget>) {
         let client = (!self.is_session_locked())
-            .then(|| focused.and_then(Resource::client))
+            .then(|| {
+                focused
+                    .and_then(KeyboardFocusTarget::wl_surface_owned)
+                    .and_then(|surface| surface.client())
+            })
             .flatten();
         set_data_device_focus(&self.display_handle, seat, client.clone());
         set_primary_focus(&self.display_handle, seat, client);
@@ -46,10 +49,6 @@ impl SeatHandler for State {
     fn led_state_changed(&mut self, _seat: &Seat<Self>, led_state: LedState) {
         self.pending_keyboard_leds = Some(led_state);
     }
-}
-
-impl SelectionHandler for State {
-    type SelectionUserData = ();
 }
 
 impl TabletSeatHandler for State {
