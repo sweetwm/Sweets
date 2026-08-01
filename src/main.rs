@@ -35,6 +35,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         cli::Command::CheckConfig(path) => return check_config(path),
+        cli::Command::Msg(arguments) => return ipc::client::run(arguments),
         cli::Command::Run => {}
     }
 

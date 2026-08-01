@@ -62,7 +62,7 @@ for 30 seconds resets the failure window. If startup never succeeds, Sweets
 continues as a native Wayland compositor without exporting `DISPLAY`.
 
 Changing this setting during reload takes effect on the next compositor start.
-Use `sweetctl xwayland` to inspect the current lifecycle, selected display,
+Use `sweets msg xwayland` to inspect the current lifecycle, selected display,
 generation, failure/retry state, separate X11 window counts, stale-display
 warning, and whether a restart is required.
 Ordinary managed X11 toplevels map through the common Sweets desktop; X11

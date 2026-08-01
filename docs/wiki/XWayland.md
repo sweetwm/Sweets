@@ -38,9 +38,9 @@ commands, keybindings, and activated desktop services.
 Run:
 
 ```sh
-sweetctl xwayland
-sweetctl --json xwayland
-sweetctl --json views
+sweets msg xwayland
+sweets msg --json xwayland
+sweets msg --json views
 ```
 
 The human status shows configured and startup-effective enablement, lifecycle,
@@ -63,7 +63,7 @@ Ordinary restart delays are 250 ms, 500 ms, 1 second, 2 seconds, and 4 seconds.
 During a native VT pause the pending restart waits without consuming another
 failure.
 
-`sweetctl views` uses IPC protocol v2. Every view has `kind: "xdg"` or
+`sweets msg views` uses IPC protocol v2. Every view has `kind: "xdg"` or
 `kind: "x11"`. X11 entries may include separately bounded `class` and
 `instance` strings; native entries report them as `null`. Titles and metadata
 come from untrusted clients and should be reviewed before publication.

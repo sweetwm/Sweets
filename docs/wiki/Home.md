@@ -12,7 +12,7 @@ Sweets is a dynamic Wayland compositor inspired by XMonad and DWM
 - Config reload without a restart
 - Configurable touchpad and mouse behavior
 - Configured Num Lock with physical keyboard LED synchronization
-- Typed local control and diagnostics with `sweetctl`
+- Typed local control and diagnostics with `sweets msg`
 - Supervised rootless XWayland compatibility for X11 applications
 
 Sweets is experimental. See [Current limitations](Current-Limitations.md) before
@@ -24,5 +24,5 @@ using it as your main desktop.
 2. Read [Basic usage](Basic-Usage.md).
 3. Copy and edit the [configuration](Configuration.md).
 4. Review the [default keybindings](Keybindings.md).
-5. Learn the [`sweetctl` control interface](IPC.md).
+5. Learn the [`sweets msg` control interface](IPC.md).
 6. If needed, configure and diagnose [XWayland](XWayland.md).

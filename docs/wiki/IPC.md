@@ -1,4 +1,4 @@
-# IPC and `sweetctl`
+# IPC and `sweets msg`
 
 Sweets provides an owner-only local control socket for diagnostics and existing
 compositor actions. It does not provide remote control, shell execution, or
@@ -6,12 +6,11 @@ force-kill commands.
 
 ## Install
 
-Build the workspace and install both binaries:
+Build the workspace and install the `sweets` binary:
 
 ```sh
 cargo build --release --locked --workspace --all-features
 sudo install -Dm755 target/release/sweets /usr/local/bin/sweets
-sudo install -Dm755 target/release/sweetctl /usr/local/bin/sweetctl
 ```
 
 ## Inspect the session
@@ -19,14 +18,14 @@ sudo install -Dm755 target/release/sweetctl /usr/local/bin/sweetctl
 Available queries are:
 
 ```sh
-sweetctl version
-sweetctl outputs
-sweetctl workspaces
-sweetctl views
-sweetctl inputs
-sweetctl config
-sweetctl status
-sweetctl xwayland
+sweets msg version
+sweets msg outputs
+sweets msg workspaces
+sweets msg views
+sweets msg inputs
+sweets msg config
+sweets msg status
+sweets msg xwayland
 ```
 
 `views` includes bounded window titles and application IDs. IPC protocol v2
@@ -45,19 +44,20 @@ reached its consecutive-failure limit. The query never exposes X11 content.
 Put `--json` before the command to print one compact response envelope:
 
 ```sh
-sweetctl --json outputs
+sweets msg --json outputs
 ```
 
 The current wire version is `2`. Version mismatch fails explicitly with
-`unsupported_version`; install `sweets` and `sweetctl` from the same build.
+`unsupported_version`; the installed `sweets` executable provides both the
+compositor and client paths, so their protocol versions always match.
 
 ## Subscribe to changes
 
 Subscriptions avoid polling complete snapshots:
 
 ```sh
-sweetctl subscribe focus workspace output config lock shutdown
-sweetctl --json subscribe all
+sweets msg subscribe focus workspace output config lock shutdown
+sweets msg --json subscribe all
 ```
 
 The filters are `focus`, `view`, `workspace`, `output`, `input`, `config`,
@@ -80,32 +80,32 @@ each changed category is emitted per event-loop turn.
 Directional actions accept `left`, `right`, `up`, or `down`:
 
 ```sh
-sweetctl focus left
-sweetctl focus-output right
-sweetctl move down
-sweetctl move-to-output right
+sweets msg focus left
+sweets msg focus-output right
+sweets msg move down
+sweets msg move-to-output right
 ```
 
 Workspace and presentation actions are:
 
 ```sh
-sweetctl workspace 2
-sweetctl move-to-workspace 4
-sweetctl toggle-floating
-sweetctl toggle-fullscreen
-sweetctl toggle-maximize
-sweetctl minimize
-sweetctl restore-minimized
-sweetctl close
+sweets msg workspace 2
+sweets msg move-to-workspace 4
+sweets msg toggle-floating
+sweets msg toggle-fullscreen
+sweets msg toggle-maximize
+sweets msg minimize
+sweets msg restore-minimized
+sweets msg close
 ```
 
 Administration actions are:
 
 ```sh
-sweetctl reload
-sweetctl output-power DP-1 off
-sweetctl output-power DP-1 on
-sweetctl quit
+sweets msg reload
+sweets msg output-power DP-1 off
+sweets msg output-power DP-1 on
+sweets msg quit
 ```
 
 Window, workspace, reload, and output-power actions are rejected while the
@@ -127,7 +127,7 @@ the peer user ID. IPC is disabled without stopping the compositor if these
 checks fail.
 
 Sweets exports the exact path as `SWEETS_SOCKET` to startup applications,
-configured commands, and the activation environment. `sweetctl` uses that
+configured commands, and the activation environment. `sweets msg` uses that
 variable first. Its fallback derives the path from `XDG_RUNTIME_DIR` and
 `WAYLAND_DISPLAY`.
 

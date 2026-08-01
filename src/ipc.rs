@@ -1,3 +1,4 @@
+pub(crate) mod client;
 mod connection;
 mod delivery;
 mod events;
