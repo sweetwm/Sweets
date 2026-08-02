@@ -44,7 +44,8 @@ restricted Wayland security context.
 
 ## Master position
 
-Each workspace keeps its own master position. It starts on the left.
+Each workspace keeps its own layout and master position. The tile layout starts
+on the left.
 `Super+I` cycles clockwise:
 
 `left → top → right → bottom → left`
@@ -56,6 +57,36 @@ Each workspace keeps its own master position. It starts on the left.
 Changing position keeps tiled order and focus. Geometry, borders, hit testing,
 popups, and input resize axes advance together through the held-presentation
 transaction, so clients never see a partially rotated layout.
+
+## Centered layout
+
+The `centered` layout places the master in a centered column and alternates
+stack windows between the right and left columns. With one window it fills the
+work area. With two windows it uses a normal two-way split because centering one
+side window would be unbalanced.
+
+Centered has two orientations. `Super+I` and `Super+Shift+I` both toggle between
+them because forward and reverse are identical for a two-state cycle:
+
+`vertical (left/right stacks) ↔ horizontal (top/bottom stacks)`
+
+The horizontal form is the exact rotated topology: the master becomes a
+centered row and stack windows alternate bottom/top. Pointer master resize grows
+the centered area symmetrically, and stack resize changes only the selected side
+column or row.
+
+`Super+W` toggles the visible workspace through the complete layout cycle:
+
+`tile → centered → tile`
+
+The cycle starts from that workspace's latest requested layout, so repeated
+presses and reversals during an active presentation transaction still land on
+the parity-correct result. Select either layout directly instead with:
+
+```lua
+sweets.bind("MOD+W", "layout", "centered")
+sweets.bind("MOD+Shift+W", "layout", "tile")
+```
 
 You can bind the same actions yourself:
 
