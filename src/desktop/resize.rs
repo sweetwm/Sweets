@@ -3,6 +3,10 @@ use super::{
 };
 use crate::layout::MasterRatio;
 
+mod orientation;
+
+use orientation::Axis;
+
 pub(super) const DEFAULT_STACK_WEIGHT: u32 = 1_000;
 const MINIMUM_STACK_WEIGHT: u32 = 100;
 
@@ -11,6 +15,8 @@ pub(crate) struct TiledResize {
     workspace: WorkspaceId,
     edges: ResizeEdge,
     start_ratio: MasterRatio,
+    split_axis: Option<Axis>,
+    invert_split_delta: bool,
     split_span: i32,
     stack: Option<StackResize>,
 }
@@ -21,6 +27,7 @@ struct StackResize {
     start_neighbor: u32,
     total_weight: u32,
     span: i32,
+    axis: Axis,
     invert_delta: bool,
 }
 
@@ -52,6 +59,7 @@ impl DesktopState {
         let workspace_id = view.workspace;
         let workspace = self.workspace(workspace_id)?;
         let start_ratio = workspace.master_ratio;
+        let master_position = workspace.master_position;
         let tiled = workspace
             .tiled_order
             .iter()
@@ -63,17 +71,25 @@ impl DesktopState {
             return None;
         }
 
-        let horizontal = requested.left || requested.right;
-        let mut edges = ResizeEdge::new(
-            horizontal && position > 0,
-            horizontal && position == 0,
-            false,
-            false,
-        );
-        let stack = self.stack_resize(&tiled, position, requested);
+        let split_axis = Axis::split(master_position);
+        let split_requested = split_axis.requested(requested);
+        let mut edges = if split_requested {
+            let edge_is_low = if position == 0 {
+                !master_position.master_low()
+            } else {
+                master_position.master_low()
+            };
+            split_axis.edge(edge_is_low)
+        } else {
+            ResizeEdge::new(false, false, false, false)
+        };
+        let stack = self.stack_resize(&tiled, position, requested, split_axis.cross());
         if let Some(stack) = &stack {
-            edges.top = requested.top && stack.invert_delta;
-            edges.bottom = requested.bottom && !stack.invert_delta;
+            let stack_edge = stack.axis.edge(stack.invert_delta);
+            edges.left |= stack_edge.left;
+            edges.right |= stack_edge.right;
+            edges.top |= stack_edge.top;
+            edges.bottom |= stack_edge.bottom;
         }
         if !edges.is_valid() && stack.is_none() {
             return None;
@@ -82,7 +98,11 @@ impl DesktopState {
         let split_span = self
             .target(tiled[0])
             .zip(self.target(tiled[1]))
-            .map(|(master, stack)| master.size.0.saturating_add(stack.size.0))
+            .map(|(master, stack)| {
+                split_axis
+                    .extent(master)
+                    .saturating_add(split_axis.extent(stack))
+            })
             .unwrap_or(1)
             .max(1);
         self.focus(id);
@@ -91,6 +111,8 @@ impl DesktopState {
             workspace: workspace_id,
             edges,
             start_ratio,
+            split_axis: split_requested.then_some(split_axis),
+            invert_split_delta: !master_position.master_low(),
             split_span,
             stack,
         })
@@ -109,12 +131,19 @@ impl DesktopState {
             return false;
         }
 
-        let next_ratio = (grab.edges.left || grab.edges.right)
-            .then(|| grab.start_ratio.resized_by(delta.0, grab.split_span));
+        let next_ratio = grab.split_axis.map(|axis| {
+            let delta = axis.delta(delta);
+            let delta = if grab.invert_split_delta {
+                delta.saturating_neg()
+            } else {
+                delta
+            };
+            grab.start_ratio.resized_by(delta, grab.split_span)
+        });
         let next_stack = grab
             .stack
             .as_ref()
-            .map(|stack| resized_stack_pair(stack, delta.1));
+            .map(|stack| resized_stack_pair(stack, stack.axis.delta(delta)));
         let Some(current_ratio) = self
             .workspace(grab.workspace)
             .map(|workspace| workspace.master_ratio)
@@ -163,13 +192,14 @@ impl DesktopState {
         tiled: &[ViewId],
         position: usize,
         edges: ResizeEdge,
+        axis: Axis,
     ) -> Option<StackResize> {
         if position == 0 {
             return None;
         }
-        let (neighbor_position, invert_delta) = if edges.top && position >= 2 {
+        let (neighbor_position, invert_delta) = if axis.low_requested(edges) && position >= 2 {
             (position - 1, true)
-        } else if edges.bottom && position + 1 < tiled.len() {
+        } else if axis.high_requested(edges) && position + 1 < tiled.len() {
             (position + 1, false)
         } else {
             return None;
@@ -186,7 +216,9 @@ impl DesktopState {
             .iter()
             .skip(1)
             .filter_map(|id| self.target(*id))
-            .fold(0_i32, |total, target| total.saturating_add(target.size.1))
+            .fold(0_i32, |total, target| {
+                total.saturating_add(axis.extent(target))
+            })
             .max(1);
         Some(StackResize {
             neighbor: neighbor.id,
@@ -194,6 +226,7 @@ impl DesktopState {
             start_neighbor: neighbor.stack_weight,
             total_weight,
             span,
+            axis,
             invert_delta,
         })
     }
@@ -231,7 +264,7 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use crate::{
-        desktop::{DesktopState, OutputDescriptor, ResizeEdge, ViewId},
+        desktop::{CycleDirection, DesktopState, OutputDescriptor, ResizeEdge, ViewId},
         layout::LayoutRect,
     };
 
@@ -273,5 +306,75 @@ mod tests {
             Some(LayoutRect::new((600, 400), (400, 200)))
         );
         assert_eq!(desktop.focused(), Some(top));
+    }
+
+    #[test]
+    fn tiled_pointer_resize_follows_a_vertical_master_split() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let right = desktop.create_view(false).unwrap_or(ViewId(0));
+        let left = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(right));
+        assert!(desktop.map_view(left));
+        assert!(desktop.map_view(master));
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+
+        let grab = desktop.begin_tiled_resize(left, ResizeEdge::new(false, true, true, false));
+        assert!(grab.is_some());
+        let Some(grab) = grab else {
+            return;
+        };
+        assert_eq!(grab.edges(), ResizeEdge::new(false, true, true, false));
+        assert!(desktop.update_tiled_resize(&grab, (100, 100)));
+
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 400)))
+        );
+        assert_eq!(
+            desktop.target(left),
+            Some(LayoutRect::new((0, 400), (600, 200)))
+        );
+        assert_eq!(
+            desktop.target(right),
+            Some(LayoutRect::new((600, 400), (400, 200)))
+        );
+    }
+
+    #[test]
+    fn tiled_pointer_resize_inverts_delta_for_a_high_side_master() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(stack));
+        assert!(desktop.map_view(master));
+        for _ in 0..3 {
+            assert!(desktop.cycle_master_position(CycleDirection::Next));
+        }
+
+        let grab = desktop.begin_tiled_resize(master, ResizeEdge::new(false, false, true, false));
+        assert!(grab.is_some());
+        let Some(grab) = grab else {
+            return;
+        };
+        assert_eq!(grab.edges(), ResizeEdge::new(false, false, true, false));
+        assert!(desktop.update_tiled_resize(&grab, (0, -100)));
+
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 200), (1000, 400)))
+        );
+        assert_eq!(
+            desktop.target(stack),
+            Some(LayoutRect::new((0, 0), (1000, 200)))
+        );
     }
 }

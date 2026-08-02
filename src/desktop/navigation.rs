@@ -126,6 +126,22 @@ impl DesktopState {
         true
     }
 
+    pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
+        let Some(workspace) = self
+            .selected_workspace_id()
+            .and_then(|id| self.workspace_mut(id))
+        else {
+            return false;
+        };
+        workspace.master_position = match direction {
+            CycleDirection::Next => workspace.master_position.clockwise(),
+            CycleDirection::Previous => workspace.master_position.counterclockwise(),
+        };
+        let workspace_id = workspace.id;
+        self.retile_workspace(workspace_id);
+        true
+    }
+
     fn tiled_order(&self) -> Vec<ViewId> {
         self.selected_workspace_id()
             .and_then(|id| self.workspace(id))
@@ -345,6 +361,32 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (500, 600)))
         );
+    }
+
+    #[test]
+    fn master_position_cycles_clockwise_and_counterclockwise_per_workspace() {
+        let (mut desktop, views) = four_view_desktop();
+        let master = views[3];
+
+        for expected in [
+            LayoutRect::new((0, 0), (1000, 300)),
+            LayoutRect::new((500, 0), (500, 600)),
+            LayoutRect::new((0, 300), (1000, 300)),
+            LayoutRect::new((0, 0), (500, 600)),
+        ] {
+            assert!(desktop.cycle_master_position(CycleDirection::Next));
+            assert_eq!(desktop.target(master), Some(expected));
+        }
+
+        for expected in [
+            LayoutRect::new((0, 300), (1000, 300)),
+            LayoutRect::new((500, 0), (500, 600)),
+            LayoutRect::new((0, 0), (1000, 300)),
+            LayoutRect::new((0, 0), (500, 600)),
+        ] {
+            assert!(desktop.cycle_master_position(CycleDirection::Previous));
+            assert_eq!(desktop.target(master), Some(expected));
+        }
     }
 
     #[test]

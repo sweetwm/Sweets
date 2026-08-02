@@ -101,6 +101,10 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::FocusCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_prev") {
         BindingAction::FocusCycle(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("cycle_master_position") {
+        BindingAction::CycleMasterPosition(CycleDirection::Next)
+    } else if name.eq_ignore_ascii_case("cycle_master_position_reverse") {
+        BindingAction::CycleMasterPosition(CycleDirection::Previous)
     } else if let Some(direction) = named_direction(name, "focus_") {
         BindingAction::FocusDirection(direction)
     } else if let Some(direction) = named_direction(name, "focus_output_") {

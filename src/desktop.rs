@@ -1,4 +1,4 @@
-use crate::layout::{self, LayoutBorder, LayoutGaps, LayoutRect, MasterRatio};
+use crate::layout::{self, LayoutBorder, LayoutGaps, LayoutRect, MasterPosition, MasterRatio};
 
 mod border;
 mod dialog;
@@ -219,6 +219,7 @@ struct WorkspaceRecord {
     focused: Option<ViewId>,
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
+    master_position: MasterPosition,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
 }
@@ -233,6 +234,7 @@ impl WorkspaceRecord {
             focused: None,
             master_ratio,
             master_ratio_overridden: false,
+            master_position: MasterPosition::default(),
             home_output: None,
             last_bounds: None,
         }
@@ -379,6 +381,7 @@ impl DesktopState {
             bounds,
             mapped_count.saturating_add(1),
             self.workspace(view.workspace)?.master_ratio,
+            self.workspace(view.workspace)?.master_position,
             self.gaps,
         )
         .into_iter()
