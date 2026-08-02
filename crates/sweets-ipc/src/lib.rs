@@ -11,9 +11,9 @@ pub use event::{
     Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, InputCapabilities,
-    InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot, Transform, ViewKind,
-    ViewSnapshot, WorkspaceSnapshot,
+    AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, FrameClockSnapshot,
+    InputCapabilities, InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot,
+    Transform, ViewKind, ViewSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -50,6 +50,7 @@ pub enum RequestKind {
     Workspaces,
     Views,
     Inputs,
+    Frames,
     Config,
     Status,
     Xwayland,
@@ -134,6 +135,7 @@ pub enum ResponseData {
     Workspaces(Vec<WorkspaceSnapshot>),
     Views(Vec<ViewSnapshot>),
     Inputs(Vec<InputSnapshot>),
+    Frames(Vec<FrameClockSnapshot>),
     Config(ConfigSnapshot),
     Status(StatusSnapshot),
     Xwayland(XWaylandSnapshot),

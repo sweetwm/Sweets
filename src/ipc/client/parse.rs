@@ -44,6 +44,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["workspaces"] => RequestKind::Workspaces,
         ["views"] => RequestKind::Views,
         ["inputs"] => RequestKind::Inputs,
+        ["frames"] => RequestKind::Frames,
         ["config"] => RequestKind::Config,
         ["status"] => RequestKind::Status,
         ["xwayland"] => RequestKind::Xwayland,
@@ -157,7 +158,7 @@ pub(super) fn help() -> &'static str {
     "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n\
      \n\
      Queries:\n\
-       version | outputs | workspaces | views | inputs | config | status | xwayland\n\
+       version | outputs | workspaces | views | inputs | frames | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
        subscribe FILTER [FILTER ...]\n\
@@ -186,6 +187,11 @@ mod tests {
             panic!("outputs command should parse");
         };
         assert!(matches!(command.request.request, RequestKind::Outputs));
+        let frames = parse([OsString::from("frames")].into_iter());
+        let Ok(frames) = frames else {
+            panic!("frames command should parse");
+        };
+        assert!(matches!(frames.request.request, RequestKind::Frames));
         assert!(help().starts_with("Usage: sweets msg "));
     }
 }

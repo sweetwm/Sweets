@@ -35,6 +35,25 @@ pub struct OutputSnapshot {
     pub gamma_supported: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameClockSnapshot {
+    pub output: OutputId,
+    pub active: bool,
+    pub refresh_interval_ns: u64,
+    pub last_submitted_ns: Option<u64>,
+    pub last_presented_ns: Option<u64>,
+    pub last_presentation_sequence: Option<u64>,
+    pub next_presentation_ns: u64,
+    pub callback_sequence: u64,
+    pub submissions: u64,
+    pub presentations: u64,
+    pub estimated_cycles: u64,
+    pub callbacks_sent: u64,
+    pub fifo_barriers_signaled: u64,
+    pub commit_timers_signaled: u64,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModeSnapshot {

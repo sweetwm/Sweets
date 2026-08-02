@@ -7,6 +7,7 @@ mod compositor;
 mod config;
 mod cursor;
 mod desktop;
+mod frame;
 mod input;
 mod ipc;
 mod layout;

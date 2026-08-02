@@ -5,7 +5,14 @@ mod native;
 mod startup;
 pub(crate) mod xwayland;
 
-use std::{collections::VecDeque, error::Error, ffi::OsString, fmt, sync::Arc, time::Instant};
+use std::{
+    collections::{HashMap, VecDeque},
+    error::Error,
+    ffi::OsString,
+    fmt,
+    sync::Arc,
+    time::Instant,
+};
 
 use calloop::{
     EventLoop, RegistrationToken,
@@ -66,6 +73,7 @@ impl Runtime {
         let loop_handle = self.event_loop.handle();
         loop_handle.remove(self.wayland_socket_token);
         self.state.ipc.shutdown(&loop_handle);
+        self.state.compositor.release_all_timing();
         self.state.compositor.shutdown_input_method();
         self.state.compositor.cancel_active_grabs();
         self.state.cancel_xdnd_pointer_bridge();
@@ -105,6 +113,8 @@ pub(crate) struct RuntimeState {
     idle_timer: Option<RegistrationToken>,
     cursor_timer: Option<RegistrationToken>,
     resize_transaction_timer: Option<RegistrationToken>,
+    frame_timers: HashMap<String, RegistrationToken>,
+    commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
     session_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
@@ -310,6 +320,14 @@ impl RuntimeState {
     }
 
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
+        let output = self
+            .backend
+            .nested_mut()
+            .map(|backend| backend.output().clone())
+            .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
+        let now = crate::frame::monotonic_now();
+        let target = self.compositor.output_frame_target(&output, now);
+        self.compositor.prepare_output_timing(&output, target);
         let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
         let secure_scene = self.compositor.is_session_locked();
@@ -317,19 +335,33 @@ impl RuntimeState {
             .backend
             .nested_mut()
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
-        let secure_presented = backend
+        let status = backend
             .render(&surfaces, &cursor, secure_scene)
             .context("rendering the nested output")?;
-        let output = backend.output().clone();
-        if secure_presented {
+        let callback_time = backend.elapsed();
+        if status.secure_presented {
             self.compositor.session_lock_output_presented(&output);
         }
-        self.compositor
-            .send_frame_callbacks(&output, backend.elapsed());
+        if status.submitted {
+            self.compositor.output_frame_submitted(&output, now);
+            self.compositor.output_frame_presented(
+                &output,
+                status.presented_at.unwrap_or(now),
+                status.presentation_sequence,
+            );
+            self.compositor.send_frame_callbacks(&output, callback_time);
+        } else {
+            self.compositor.output_frame_no_damage(&output, now);
+        }
         Ok(())
     }
 
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
+        let now = crate::frame::monotonic_now();
+        for (output, _) in self.backend.outputs() {
+            let target = self.compositor.output_frame_target(&output, now);
+            self.compositor.prepare_output_timing(&output, target);
+        }
         let surfaces = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
         let secure_scene = self.compositor.is_session_locked();
@@ -341,6 +373,7 @@ impl RuntimeState {
         let status = backend
             .render(&surfaces, &cursor, secure_scene, &fullscreen_outputs)
             .context("rendering native outputs")?;
+        let callback_time = backend.elapsed();
         if status.session_deactivated {
             self.suspend_native_session_policy();
             return Ok(status);
@@ -353,9 +386,12 @@ impl RuntimeState {
                 &frame.dmabuf_feedback.scanout,
             );
         }
-        for output in &status.callback_outputs {
-            self.compositor
-                .send_frame_callbacks(output, backend.elapsed());
+        for output in &status.queued_outputs {
+            self.compositor.output_frame_submitted(output, now);
+            self.compositor.send_frame_callbacks(output, callback_time);
+        }
+        for output in &status.no_damage_outputs {
+            self.compositor.output_frame_no_damage(output, now);
         }
         Ok(status)
     }
@@ -424,6 +460,8 @@ impl RuntimeState {
         }
         self.compositor.prune_disconnected_surfaces();
         self.compositor.cleanup_popups();
+        self.compositor
+            .release_unpresented_timing(crate::frame::monotonic_now());
         if self.compositor.take_redraw_requested() {
             if matches!(self.backend, Backend::Native(_)) {
                 let _ = self.render_native_outputs()?;
@@ -431,6 +469,8 @@ impl RuntimeState {
                 self.backend.request_redraw();
             }
         }
+        self.update_frame_timers(loop_handle);
+        self.update_commit_timing_timer(loop_handle);
         self.process_pending_captures(loop_handle)?;
         self.publish_ipc_events(loop_handle);
         self.display
@@ -654,6 +694,102 @@ impl RuntimeState {
             }
         }
         Ok(())
+    }
+
+    fn update_frame_timers(&mut self, loop_handle: &calloop::LoopHandle<'static, RuntimeState>) {
+        let active_names = self.compositor.frame_output_names();
+        let retired = self
+            .frame_timers
+            .keys()
+            .filter(|name| !active_names.contains(name))
+            .cloned()
+            .collect::<Vec<_>>();
+        for output_name in retired {
+            if let Some(token) = self.frame_timers.remove(&output_name) {
+                loop_handle.remove(token);
+            }
+        }
+
+        for update in self.compositor.take_frame_timer_updates() {
+            match update {
+                crate::protocol::FrameTimerUpdate::Cancel { output_name } => {
+                    if let Some(token) = self.frame_timers.remove(&output_name) {
+                        loop_handle.remove(token);
+                    }
+                }
+                crate::protocol::FrameTimerUpdate::Schedule {
+                    output_name,
+                    generation,
+                    delay,
+                } => {
+                    if self.frame_timers.contains_key(&output_name) {
+                        continue;
+                    }
+                    let timer_output = output_name.clone();
+                    match loop_handle.insert_source(
+                        Timer::from_duration(delay),
+                        move |_, _, state| {
+                            state.frame_timers.remove(&timer_output);
+                            let callback_time = state.backend.elapsed();
+                            state.compositor.handle_frame_timer(
+                                &timer_output,
+                                generation,
+                                callback_time,
+                            );
+                            TimeoutAction::Drop
+                        },
+                    ) {
+                        Ok(token) => {
+                            self.frame_timers.insert(output_name, token);
+                        }
+                        Err(error) => {
+                            warn!(output = output_name, %error, "could not register estimated-vblank frame timer");
+                            let callback_time = self.backend.elapsed();
+                            self.compositor.handle_frame_timer_failure(
+                                &output_name,
+                                generation,
+                                callback_time,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn update_commit_timing_timer(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) {
+        let next_deadline = self.compositor.next_commit_timing_deadline();
+        if self
+            .commit_timing_timer
+            .as_ref()
+            .is_some_and(|(_, deadline)| Some(*deadline) == next_deadline)
+        {
+            return;
+        }
+        if let Some((token, _)) = self.commit_timing_timer.take() {
+            loop_handle.remove(token);
+        }
+        let Some(deadline) = next_deadline else {
+            return;
+        };
+        let now = crate::frame::monotonic_now();
+        let delay = self.compositor.commit_timing_wakeup(deadline, now);
+        match loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
+            state.commit_timing_timer = None;
+            state
+                .compositor
+                .handle_commit_timing_wakeup(crate::frame::monotonic_now());
+            TimeoutAction::Drop
+        }) {
+            Ok(token) => self.commit_timing_timer = Some((token, deadline)),
+            Err(error) => {
+                warn!(%error, "could not register commit-timing deadline");
+                self.compositor.handle_commit_timing_wakeup(now);
+            }
+        }
     }
 }
 

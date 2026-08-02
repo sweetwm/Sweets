@@ -138,6 +138,13 @@ impl Backend {
         }
     }
 
+    pub(crate) fn elapsed(&self) -> std::time::Duration {
+        match self {
+            Self::Nested(backend) => backend.elapsed(),
+            Self::Native(backend) => backend.elapsed(),
+        }
+    }
+
     pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
         match self {
             Self::Nested(_) => Vec::new(),

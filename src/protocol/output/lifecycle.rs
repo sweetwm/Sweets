@@ -1,13 +1,10 @@
-use std::time::Duration;
-
 use smithay::{
     backend::renderer::element::{
         RenderElementStates, default_primary_scanout_output_compare, utils::select_dmabuf_feedback,
     },
     desktop::utils::{
-        send_dmabuf_feedback_surface_tree, send_frames_surface_tree,
-        surface_primary_scanout_output, update_surface_primary_scanout_output,
-        with_surfaces_surface_tree,
+        send_dmabuf_feedback_surface_tree, surface_primary_scanout_output,
+        update_surface_primary_scanout_output, with_surfaces_surface_tree,
     },
     output::Output,
     reexports::wayland_server::{DisplayHandle, backend::GlobalId},
@@ -24,6 +21,7 @@ pub(in crate::protocol) struct RegisteredOutput {
     pub(in crate::protocol) output: Output,
     global: GlobalId,
     pub(in crate::protocol) size: Size<i32, Logical>,
+    pub(in crate::protocol) frame: super::frame::OutputFrameState,
 }
 
 impl State {
@@ -66,12 +64,14 @@ impl State {
             let entry = match existing {
                 Some(mut entry) => {
                     entry.size = size;
+                    entry.frame.update_mode(&output);
                     entry
                 }
                 None => {
                     let global = output.create_global::<Self>(display);
                     info!(output = output.name(), ?size, "advertised Wayland output");
                     RegisteredOutput {
+                        frame: super::frame::OutputFrameState::new(&output),
                         output,
                         global,
                         size,
@@ -173,49 +173,6 @@ impl State {
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
-    }
-
-    pub(crate) fn send_frame_callbacks(&self, output: &Output, time: Duration) {
-        let output_name = output.name();
-        let output_geometry = self
-            .outputs
-            .iter()
-            .find(|entry| entry.output == *output)
-            .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
-        for surface in self.scene_surfaces().into_iter().filter(|surface| {
-            output_geometry
-                .is_some_and(|geometry| surface.visible_on_output(&output_name, geometry))
-        }) {
-            send_frames_surface_tree(
-                &surface.surface,
-                output,
-                time,
-                Some(Duration::ZERO),
-                |_, _| Some(output.clone()),
-            );
-        }
-
-        let cursor_on_output = self
-            .outputs
-            .iter()
-            .find(|entry| entry.output == *output)
-            .is_some_and(|entry| {
-                Rectangle::new(entry.output.current_location(), entry.size)
-                    .to_f64()
-                    .contains(self.input.pointer_location)
-            });
-        if cursor_on_output && let Some(surface) = self.cursor_surface() {
-            send_frames_surface_tree(surface, output, time, Some(Duration::ZERO), |_, _| {
-                Some(output.clone())
-            });
-        }
-        if output_geometry.is_some_and(|geometry| self.dnd_icon_on_output(geometry))
-            && let Some(surface) = self.dnd_icon_surface()
-        {
-            send_frames_surface_tree(surface, output, time, Some(Duration::ZERO), |_, _| {
-                Some(output.clone())
-            });
-        }
     }
 
     pub(crate) fn apply_output_render_state(

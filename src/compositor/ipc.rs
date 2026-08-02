@@ -136,6 +136,10 @@ impl RuntimeState {
             RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
             RequestKind::Views => self.ipc_views().map(ResponseData::Views),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
+            RequestKind::Frames => Ok(ResponseData::Frames(
+                self.compositor
+                    .frame_clock_snapshots(crate::frame::monotonic_now()),
+            )),
             RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
             RequestKind::Status => Ok(ResponseData::Status(StatusSnapshot {
                 locked: LockSnapshot {

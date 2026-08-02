@@ -360,9 +360,9 @@ impl NestedBackend {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
-    ) -> Result<bool, Error> {
+    ) -> Result<NestedRenderStatus, Error> {
         if !self.powered {
-            return Ok(false);
+            return Ok(NestedRenderStatus::default());
         }
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let result = {
@@ -388,6 +388,7 @@ impl NestedBackend {
                 .context("rendering the nested output")?
         };
 
+        let mut status = NestedRenderStatus::default();
         if let Some(damage) = result.damage {
             let mut feedback = take_presentation_feedback(
                 &self.output,
@@ -401,21 +402,34 @@ impl NestedBackend {
                 .context("submitting the nested output")?;
             self.presentation_sequence = self.presentation_sequence.wrapping_add(1);
             self.presented_secure = secure_scene;
+            let presented_at = Clock::<Monotonic>::new().now();
             feedback.presented::<_, Monotonic>(
-                Clock::<Monotonic>::new().now(),
+                presented_at,
                 Refresh::fixed(std::time::Duration::from_nanos(
                     1_000_000_000_000_u64 / REFRESH_MILLIHZ as u64,
                 )),
                 self.presentation_sequence,
                 wp_presentation_feedback::Kind::empty(),
             );
+            status.submitted = true;
+            status.presented_at = Some(presented_at.into());
+            status.presentation_sequence = Some(self.presentation_sequence);
             trace!(rectangles = damage.len(), "submitted nested output frame");
         } else {
             trace!("skipped nested output frame without damage");
         }
 
-        Ok(secure_scene && self.presented_secure)
+        status.secure_presented = secure_scene && self.presented_secure;
+        Ok(status)
     }
+}
+
+#[derive(Default)]
+pub(crate) struct NestedRenderStatus {
+    pub(crate) submitted: bool,
+    pub(crate) secure_presented: bool,
+    pub(crate) presented_at: Option<std::time::Duration>,
+    pub(crate) presentation_sequence: Option<u64>,
 }
 
 fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {

@@ -18,7 +18,8 @@ use crate::{rendering::CursorSnapshot, shell::SceneElement};
 
 #[derive(Default)]
 pub(crate) struct NativeRenderStatus {
-    pub(crate) callback_outputs: Vec<Output>,
+    pub(crate) queued_outputs: Vec<Output>,
+    pub(crate) no_damage_outputs: Vec<Output>,
     pub(crate) frame_states: Vec<NativeFrameState>,
     pub(crate) output_count: usize,
     pub(crate) queued_count: usize,
@@ -72,8 +73,10 @@ impl NativeBackend {
                     ?outcome,
                     "native output render outcome"
                 );
-                if outcome == RenderOutcome::NoDamage {
-                    status.callback_outputs.push(output.clone());
+                if outcome == RenderOutcome::Queued {
+                    status.queued_outputs.push(output.clone());
+                } else if outcome == RenderOutcome::NoDamage {
+                    status.no_damage_outputs.push(output.clone());
                 }
                 if let Some(OutputRenderState {
                     states,
