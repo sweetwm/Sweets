@@ -7,6 +7,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use sweets_session::STALE_SESSION_NAMES;
+
 static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
 
 #[test]
@@ -70,11 +72,14 @@ fn prepares_the_native_session_environment_before_exec() {
     let mut command = fixture.launcher("/usr/bin/env");
     command
         .env("SWEETS_SESSION_LOG", &override_log)
-        .env("WAYLAND_DISPLAY", "greeter-0")
-        .env("WAYLAND_SOCKET", "8")
-        .env("DISPLAY", ":99")
-        .env("SWAYSOCK", "/tmp/outer-sway.sock")
-        .env("NIRI_SOCKET", "/tmp/outer-niri.sock");
+        .env("QT_QPA_PLATFORMTHEME", "qt6ct")
+        .env("GTK_THEME", "Adwaita:dark")
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/runtime/bus")
+        .env("SSH_AUTH_SOCK", "/runtime/keyring/ssh")
+        .env("XCURSOR_THEME", "Adwaita");
+    for name in STALE_SESSION_NAMES.iter().copied() {
+        command.env(name, "stale-value");
+    }
     assert_success(&command.output());
 
     let log = fs::read_to_string(override_log)
@@ -92,16 +97,23 @@ fn prepares_the_native_session_environment_before_exec() {
             "missing {expected}"
         );
     }
-    for removed in [
-        "WAYLAND_DISPLAY=greeter-0",
-        "WAYLAND_SOCKET=8",
-        "DISPLAY=:99",
-        "SWAYSOCK=/tmp/outer-sway.sock",
-        "NIRI_SOCKET=/tmp/outer-niri.sock",
-    ] {
+    for name in STALE_SESSION_NAMES {
+        let removed = format!("{name}=stale-value");
         assert!(
             !log.lines().any(|line| line == removed),
             "retained {removed}"
+        );
+    }
+    for preserved in [
+        "QT_QPA_PLATFORMTHEME=qt6ct",
+        "GTK_THEME=Adwaita:dark",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/runtime/bus",
+        "SSH_AUTH_SOCK=/runtime/keyring/ssh",
+        "XCURSOR_THEME=Adwaita",
+    ] {
+        assert!(
+            log.lines().any(|line| line == preserved),
+            "missing preserved environment: {preserved}"
         );
     }
 }

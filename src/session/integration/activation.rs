@@ -1,17 +1,17 @@
-use std::ffi::OsString;
+use std::{collections::BTreeSet, ffi::OsString};
+
+use sweets_session::STALE_SESSION_NAMES;
 
 use super::{ProcessLauncher, ProcessTag, SessionManager, StartupPhase};
 
 impl SessionManager {
     pub(super) fn start_environment_cleanup(&mut self, processes: &mut ProcessLauncher) {
-        if let Some(systemctl) = &self.systemctl
-            && !self.managed_environment.stale().is_empty()
-        {
+        if let Some(systemctl) = &self.systemctl {
             let mut arguments = vec![
                 OsString::from("--user"),
                 OsString::from("unset-environment"),
             ];
-            arguments.extend(self.managed_environment.stale().iter().map(OsString::from));
+            arguments.extend(self.stale_environment_names());
             if processes.launch_helper(systemctl, &arguments, ProcessTag::EnvironmentCleanup) {
                 self.phase = StartupPhase::CleaningEnvironment;
                 self.arm_helper_timeout();
@@ -19,6 +19,15 @@ impl SessionManager {
             }
         }
         self.start_activation_sync(processes);
+    }
+
+    pub(super) fn stale_environment_names(&self) -> Vec<OsString> {
+        let mut names = STALE_SESSION_NAMES
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect::<BTreeSet<_>>();
+        names.extend(self.managed_environment.stale().iter().cloned());
+        names.into_iter().map(OsString::from).collect()
     }
 
     pub(crate) fn refresh_activation_environment(&mut self, processes: &mut ProcessLauncher) {

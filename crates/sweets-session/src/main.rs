@@ -7,6 +7,7 @@ use std::{
 };
 
 use rustix::fs::Mode;
+use sweets_session::STALE_SESSION_NAMES;
 
 mod environment;
 mod log_archive;
@@ -14,17 +15,6 @@ mod timestamp;
 mod xwayland;
 
 use log_archive::SessionLog;
-
-const STALE_SESSION_NAMES: [&str; 8] = [
-    "WAYLAND_DISPLAY",
-    "WAYLAND_SOCKET",
-    "DISPLAY",
-    "HYPRLAND_INSTANCE_SIGNATURE",
-    "HYPRLAND_CMD",
-    "SWAYSOCK",
-    "I3SOCK",
-    "NIRI_SOCKET",
-];
 
 const SESSION_ENVIRONMENT: [(&str, &str); 6] = [
     ("XDG_CURRENT_DESKTOP", "Sweets"),
@@ -100,7 +90,7 @@ fn launch() -> Result<(), LaunchError> {
 }
 
 fn configure_session_environment(command: &mut Command) {
-    for name in STALE_SESSION_NAMES {
+    for name in STALE_SESSION_NAMES.iter().copied() {
         command.env_remove(name);
     }
     for (name, value) in SESSION_ENVIRONMENT {

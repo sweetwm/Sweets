@@ -34,6 +34,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 sweets-config = { path = "crates/sweets-config" }
 sweets-ipc = { path = "crates/sweets-ipc" }
+sweets-session = { path = "crates/sweets-session" }
 tracing = { version = "0.1.44", features = [
     "max_level_trace",
     "release_max_level_debug",
@@ -76,6 +77,7 @@ smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392ce
 ] }
 sweets-config.workspace = true
 sweets-ipc.workspace = true
+sweets-session.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 xcursor.workspace = true

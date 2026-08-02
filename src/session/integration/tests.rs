@@ -79,6 +79,28 @@ fn stale_environment_cleanup_precedes_activation_and_target_start() {
 }
 
 #[test]
+fn stale_environment_cleanup_combines_session_and_managed_names_without_duplicates() {
+    let mut manager = manager_in_phase(StartupPhase::Pending);
+    manager.managed_environment = ManagedEnvironment::from_sets(
+        [
+            String::from("SWAYSOCK"),
+            String::from("SWEETS_TEST_REMOVED"),
+        ]
+        .into_iter()
+        .collect(),
+        BTreeSet::new(),
+    );
+
+    let names = manager.stale_environment_names();
+
+    assert!(names.contains(&OsString::from("WAYFIRE_SOCKET")));
+    assert!(names.contains(&OsString::from("GNOME_SETUP_DISPLAY")));
+    assert!(names.contains(&OsString::from("KDE_FULL_SESSION")));
+    assert!(names.contains(&OsString::from("SWEETS_TEST_REMOVED")));
+    assert_eq!(names.iter().filter(|name| *name == "SWAYSOCK").count(), 1);
+}
+
+#[test]
 fn xwayland_display_refresh_waits_for_startup_then_runs_bounded() {
     let mut processes = ProcessLauncher::new(
         OsString::from("wayland-test"),
