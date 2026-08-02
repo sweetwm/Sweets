@@ -42,12 +42,29 @@ protocol remains the control path for window actions.
 These desktop-wide lists are hidden from applications launched through a
 restricted Wayland security context.
 
+## Master position
+
+Each workspace keeps its own master position. It starts on the left.
+`Super+I` cycles clockwise:
+
+`left → top → right → bottom → left`
+
+`Super+Shift+I` cycles counterclockwise:
+
+`left → bottom → right → top → left`
+
+Changing position keeps tiled order and focus. Geometry, borders, hit testing,
+popups, and input resize axes advance together through the held-presentation
+transaction, so clients never see a partially rotated layout.
+
 You can bind the same actions yourself:
 
 ```lua
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
 sweets.bind("MOD+Shift+M", "restore_minimized")
+sweets.bind("MOD+I", "cycle_master_position")
+sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 ```
 
 ## Dialogs and attention

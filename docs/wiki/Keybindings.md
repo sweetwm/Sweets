@@ -31,6 +31,8 @@ Bindings use one key combination and one action.
 | `MOD+Shift+1..9/0` | Move the focused window to a workspace |
 | `MOD+=` or `MOD+KP_Add` | Grow the master area |
 | `MOD+-` or `MOD+KP_Subtract` | Shrink the master area |
+| `MOD+I` | Cycle the master position clockwise |
+| `MOD+Shift+I` | Cycle the master position counterclockwise |
 
 ## Add a binding
 
@@ -72,6 +74,7 @@ Defining the same key twice is an error.
 | `minimize` | None |
 | `restore_minimized` | None |
 | `focus_next`, `focus_prev` | None |
+| `cycle_master_position`, `cycle_master_position_reverse` | None |
 | `focus_left`, `focus_right`, `focus_up`, `focus_down` | None |
 | `focus_output_left`, `focus_output_right`, `focus_output_up`, `focus_output_down` | None |
 | `move_left`, `move_right`, `move_up`, `move_down` | None |

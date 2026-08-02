@@ -97,10 +97,12 @@ sweets.layout({
 })
 ```
 
-`master` sets the initial width of the master area. Use an integer from `10`
-through `90`.
+`master` sets the initial extent of the master area: width when it is on the
+left or right, and height when it is on the top or bottom. Use an integer from
+`10` through `90`.
 
-Each workspace keeps its own ratio after you resize it.
+Each workspace keeps its own ratio and master position. The master starts on
+the left.
 
 ## Gaps
 
