@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, CycleDirection, DirectCommand, Direction, ResizeDirection,
+    BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, ResizeDirection,
     lua::{Candidate, integer_value, schema_error, string_value},
 };
 
@@ -77,6 +77,12 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
     if name.eq_ignore_ascii_case("workspace_move") {
         return Ok(BindingAction::MoveToWorkspace(workspace(argument)?));
     }
+    if name.eq_ignore_ascii_case("layout") {
+        let name = string_value(argument, "layout binding argument")?;
+        let layout = LayoutKind::parse(&name)
+            .ok_or_else(|| schema_error("layout binding argument must be tile or centered"))?;
+        return Ok(BindingAction::SetLayout(layout));
+    }
     reject_argument(name, argument)?;
 
     let action = if name.eq_ignore_ascii_case("close") {
@@ -101,6 +107,8 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::FocusCycle(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("focus_prev") {
         BindingAction::FocusCycle(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("cycle_layout") {
+        BindingAction::CycleLayout
     } else if name.eq_ignore_ascii_case("cycle_master_position") {
         BindingAction::CycleMasterPosition(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_master_position_reverse") {

@@ -228,13 +228,23 @@ impl Default for GeneralConfig {
 /// Initial layout policy
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LayoutConfig {
+    default: LayoutKind,
     master_percent: u8,
 }
 
 impl LayoutConfig {
-    /// Initial width percentage of the master tile on every workspace
+    /// Layout new workspaces start in
+    pub fn default_layout(&self) -> LayoutKind {
+        self.default
+    }
+
+    /// Initial split-axis percentage of the master tile on every workspace
     pub fn master_percent(&self) -> u8 {
         self.master_percent
+    }
+
+    pub(crate) fn set_default(&mut self, default: LayoutKind) {
+        self.default = default;
     }
 
     pub(crate) fn set_master_percent(&mut self, master_percent: u8) {
@@ -244,7 +254,38 @@ impl LayoutConfig {
 
 impl Default for LayoutConfig {
     fn default() -> Self {
-        Self { master_percent: 50 }
+        Self {
+            default: LayoutKind::Tile,
+            master_percent: 50,
+        }
+    }
+}
+
+/// Tiling algorithm selected for a workspace
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum LayoutKind {
+    #[default]
+    Tile,
+    Centered,
+}
+
+impl LayoutKind {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("tile") {
+            Some(Self::Tile)
+        } else if name.eq_ignore_ascii_case("centered") {
+            Some(Self::Centered)
+        } else {
+            None
+        }
+    }
+
+    /// Next layout in Sweets' canonical cycle order.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Tile => Self::Centered,
+            Self::Centered => Self::Tile,
+        }
     }
 }
 

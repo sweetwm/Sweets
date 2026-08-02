@@ -165,7 +165,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 68);
+    assert_eq!(loaded.bindings().len(), 69);
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =
@@ -202,6 +202,11 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == counterclockwise
             && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Previous)
+    }));
+    let cycle_layout =
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_w);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == cycle_layout && binding.action() == &BindingAction::CycleLayout
     }));
     Ok(())
 }

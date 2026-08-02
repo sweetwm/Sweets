@@ -74,6 +74,8 @@ Defining the same key twice is an error.
 | `minimize` | None |
 | `restore_minimized` | None |
 | `focus_next`, `focus_prev` | None |
+| `layout` | `"tile"` or `"centered"` |
+| `cycle_layout` | None |
 | `cycle_master_position`, `cycle_master_position_reverse` | None |
 | `focus_left`, `focus_right`, `focus_up`, `focus_down` | None |
 | `focus_output_left`, `focus_output_right`, `focus_output_up`, `focus_output_down` | None |

@@ -1,15 +1,30 @@
 use super::DesktopState;
-use crate::layout::{LayoutBorder, LayoutGaps, MasterRatio};
+use crate::layout::{LayoutBorder, LayoutGaps, LayoutKind, MasterRatio};
 
 impl DesktopState {
     pub(crate) fn update_layout_config(
         &mut self,
+        layout: Option<LayoutKind>,
         master_ratio: Option<MasterRatio>,
         gaps: Option<LayoutGaps>,
         border: Option<LayoutBorder>,
     ) -> bool {
         let mut changed = false;
         let mut retile = Vec::new();
+        if let Some(layout) = layout {
+            for workspace in self
+                .workspaces
+                .iter_mut()
+                .filter(|workspace| !workspace.layout_overridden && workspace.layout != layout)
+            {
+                workspace.layout = layout;
+                if layout == LayoutKind::Centered {
+                    workspace.master_position = workspace.master_position.centered_orientation();
+                }
+                retile.push(workspace.id);
+                changed = true;
+            }
+        }
         if let Some(master_ratio) = master_ratio {
             for workspace in self.workspaces.iter_mut().filter(|workspace| {
                 !workspace.master_ratio_overridden && workspace.master_ratio != master_ratio
@@ -46,7 +61,7 @@ impl DesktopState {
 
     #[cfg(test)]
     pub(crate) fn update_default_master_ratio(&mut self, master_ratio: MasterRatio) -> bool {
-        self.update_layout_config(Some(master_ratio), None, None)
+        self.update_layout_config(None, Some(master_ratio), None, None)
     }
 }
 
@@ -63,7 +78,7 @@ mod tests {
         let mut desktop = DesktopState::default();
         let bounds = LayoutRect::new((0, 0), (1000, 800));
         desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
-        assert!(desktop.update_layout_config(None, Some(LayoutGaps::new(8, 8, true)), None));
+        assert!(desktop.update_layout_config(None, None, Some(LayoutGaps::new(8, 8, true)), None));
 
         let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
         let floating = desktop.create_view(true).unwrap_or(ViewId(0));
@@ -118,6 +133,7 @@ mod tests {
         assert!(desktop.update_layout_config(
             None,
             None,
+            None,
             Some(LayoutBorder {
                 width: 4,
                 smart: true,
@@ -165,5 +181,51 @@ mod tests {
         );
         assert!(desktop.set_fullscreen(second, None, true));
         assert_eq!(desktop.content_target(second), desktop.target(second));
+    }
+
+    #[test]
+    fn layout_reload_preserves_a_workspace_runtime_override() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 600));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        let views: [ViewId; 4] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        let master = views[3];
+
+        assert!(desktop.update_layout_config(
+            Some(crate::layout::LayoutKind::Centered),
+            None,
+            None,
+            None,
+        ));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((250, 0), (500, 600)))
+        );
+        assert!(desktop.set_layout(crate::layout::LayoutKind::Tile));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+
+        assert!(desktop.update_layout_config(
+            Some(crate::layout::LayoutKind::Tile),
+            None,
+            None,
+            None,
+        ));
+        assert!(desktop.update_layout_config(
+            Some(crate::layout::LayoutKind::Centered),
+            None,
+            None,
+            None,
+        ));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
     }
 }

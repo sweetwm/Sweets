@@ -114,11 +114,6 @@ impl ActiveConfig {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn commit_current(&mut self, config: Config) {
-        self.current = config;
-    }
-
     pub(crate) fn record_failure(&mut self, generation: u64, error: String) {
         self.completed_generation = generation;
         self.last_error = Some(error);
@@ -129,11 +124,9 @@ impl ActiveConfig {
         generation: u64,
         path: PathBuf,
         origin: ConfigOrigin,
-        config: Option<Config>,
+        config: Config,
     ) {
-        if let Some(config) = config {
-            self.current = config;
-        }
+        self.current = config;
         self.completed_generation = generation;
         self.path = path;
         self.origin = ActiveConfigOrigin::from(origin);
@@ -260,7 +253,7 @@ mod tests {
         let third = active.begin_reload();
         let ReloadDecision::Candidate {
             generation,
-            candidate,
+            candidate: accepted_candidate,
         } = active.consider(ReloadResult::success(third, candidate("#445566")))
         else {
             panic!("current valid candidate should be offered for transition");
@@ -270,10 +263,34 @@ mod tests {
             active.current().general().background().channels(),
             [6, 8, 10, 255]
         );
-        active.commit_current(candidate.into_config());
+        active.commit_reload(
+            generation,
+            PathBuf::from("valid.lua"),
+            ConfigOrigin::File,
+            accepted_candidate.into_config(),
+        );
         assert_eq!(
             active.current().general().background().channels(),
             [0x44, 0x55, 0x66, 255]
+        );
+
+        let fourth = active.begin_reload();
+        let ReloadDecision::Candidate {
+            generation,
+            candidate: reverted_candidate,
+        } = active.consider(ReloadResult::success(fourth, candidate("#06080A")))
+        else {
+            panic!("a reversal from the last accepted candidate should be offered");
+        };
+        active.commit_reload(
+            generation,
+            PathBuf::from("reverted.lua"),
+            ConfigOrigin::File,
+            reverted_candidate.into_config(),
+        );
+        assert_eq!(
+            active.current().general().background().channels(),
+            [6, 8, 10, 255]
         );
     }
 

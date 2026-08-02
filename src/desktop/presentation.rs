@@ -150,11 +150,12 @@ mod tests {
     use super::*;
     use crate::{
         desktop::OutputDescriptor,
-        layout::{LayoutBorder, LayoutGaps, MasterRatio},
+        layout::{LayoutBorder, LayoutGaps, LayoutKind, MasterRatio},
     };
 
     fn desktop_with_work_area() -> DesktopState {
         let mut desktop = DesktopState::new(
+            LayoutKind::default(),
             MasterRatio::default(),
             LayoutGaps::new(8, 8, false),
             LayoutBorder::default(),

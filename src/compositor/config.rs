@@ -90,12 +90,8 @@ impl RuntimeState {
 
         // Candidate consideration and application are synchronous on the
         // event-loop thread, so no request can advance the generation here.
-        self.active_config.commit_reload(
-            generation,
-            path.clone(),
-            origin,
-            report.changed().then_some(config),
-        );
+        self.active_config
+            .commit_reload(generation, path.clone(), origin, config);
         info!(
             generation,
             path = %path.display(),
@@ -107,6 +103,7 @@ impl RuntimeState {
             repeat_changed = report.repeat_changed,
             numlock_changed = report.numlock_changed,
             input_changed = report.input_changed,
+            default_layout_changed = report.default_layout_changed,
             master_default_changed = report.master_default_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
@@ -144,6 +141,8 @@ impl RuntimeState {
         let input_changed = candidate.input() != previous.input();
         let master_default_changed =
             candidate.layout().master_percent() != previous.layout().master_percent();
+        let default_layout_changed =
+            candidate.layout().default_layout() != previous.layout().default_layout();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -210,12 +209,14 @@ impl RuntimeState {
                 .set_clear_color(candidate.general().background().as_f32());
             self.compositor.request_redraw();
         }
-        let visible_layout_changed = (master_default_changed || gaps_changed || border_changed)
-            && self.compositor.update_layout_config(
-                master_default_changed.then(|| candidate.layout().master_percent()),
-                gaps_changed.then(|| candidate.gaps()),
-                border_changed.then(|| candidate.border()),
-            );
+        let visible_layout_changed =
+            (default_layout_changed || master_default_changed || gaps_changed || border_changed)
+                && self.compositor.update_layout_config(
+                    default_layout_changed.then(|| candidate.layout().default_layout()),
+                    master_default_changed.then(|| candidate.layout().master_percent()),
+                    gaps_changed.then(|| candidate.gaps()),
+                    border_changed.then(|| candidate.border()),
+                );
         let workspace_placement_changed = if output_positions_changed {
             self.compositor.sync_outputs_with_workspace_rules(
                 &self.display.handle(),
@@ -243,6 +244,7 @@ impl RuntimeState {
             repeat_changed,
             numlock_changed,
             input_changed,
+            default_layout_changed,
             master_default_changed,
             gaps_changed,
             border_changed,
@@ -267,6 +269,7 @@ struct ConfigApplyReport {
     repeat_changed: bool,
     numlock_changed: bool,
     input_changed: bool,
+    default_layout_changed: bool,
     master_default_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
@@ -289,6 +292,7 @@ impl ConfigApplyReport {
             || self.repeat_changed
             || self.numlock_changed
             || self.input_changed
+            || self.default_layout_changed
             || self.master_default_changed
             || self.gaps_changed
             || self.border_changed

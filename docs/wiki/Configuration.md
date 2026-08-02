@@ -93,16 +93,20 @@ mixed-DPI policy, diagnostics, crash recovery, and the X11 trust boundary.
 
 ```lua
 sweets.layout({
+    default = "tile",
     master = 50,
 })
 ```
 
+`default` selects the layout new workspaces use: `"tile"` or `"centered"`.
 `master` sets the initial extent of the master area: width when it is on the
 left or right, and height when it is on the top or bottom. Use an integer from
 `10` through `90`.
 
-Each workspace keeps its own ratio and master position. The master starts on
-the left.
+Each workspace keeps its own layout, ratio, and master orientation. A runtime
+`layout` action overrides later default-layout reloads for that workspace.
+The installed `MOD+W` binding runs `cycle_layout`, toggling the visible
+workspace through `tile → centered → tile` using the same runtime override.
 
 ## Gaps
 

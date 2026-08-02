@@ -246,7 +246,11 @@ impl DesktopState {
             .collect::<Vec<_>>();
         let targets = bounds
             .map(|bounds| {
-                layout::master_stack_weighted(
+                let arrange = match workspace.layout {
+                    sweets_config::LayoutKind::Tile => layout::master_stack_weighted,
+                    sweets_config::LayoutKind::Centered => layout::centered_weighted,
+                };
+                arrange(
                     bounds,
                     tiled.len(),
                     workspace.master_ratio,

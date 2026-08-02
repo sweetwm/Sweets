@@ -227,6 +227,13 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
 
 fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
     for_each_field(table, "layout", |key, value| match key.as_str() {
+        "default" => {
+            let text = string_value(value, "layout.default")?;
+            let layout = crate::LayoutKind::parse(&text)
+                .ok_or_else(|| schema_error("layout.default must be tile or centered"))?;
+            config.layout_mut().set_default(layout);
+            Ok(())
+        }
         "master" => {
             let master = integer_value(value, "layout.master", 10, 90)?;
             config.layout_mut().set_master_percent(master as u8);

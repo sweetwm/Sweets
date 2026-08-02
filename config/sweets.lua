@@ -33,6 +33,8 @@ sweets.xwayland({
 })
 
 sweets.layout({
+    -- New workspaces start in "tile" or "centered".
+    default = "tile",
     master = 50,
 })
 
@@ -170,6 +172,13 @@ sweets.bind("MOD+KP_Subtract", "resize_shrink")
 -- clockwise; Shift moves counterclockwise.
 sweets.bind("MOD+I", "cycle_master_position")
 sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
+
+-- Toggle the visible workspace between tile and centered.
+sweets.bind("MOD+W", "cycle_layout")
+
+-- Select a layout directly instead of cycling.
+-- sweets.bind("MOD+W", "layout", "centered")
+-- sweets.bind("MOD+Shift+W", "layout", "tile")
 
 -- Environment applies to future binding spawns and startup commands.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
