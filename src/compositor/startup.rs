@@ -1,4 +1,4 @@
-use std::{os::fd::AsFd, sync::Arc};
+use std::{collections::HashMap, os::fd::AsFd, sync::Arc};
 
 use calloop::{
     Interest, Mode, PostAction,
@@ -258,6 +258,8 @@ impl Runtime {
                 idle_timer: None,
                 cursor_timer: None,
                 resize_transaction_timer: None,
+                frame_timers: HashMap::new(),
+                commit_timing_timer: None,
                 session_timer: Some(session_timer),
                 shutdown_requested: false,
                 fatal_error: None,

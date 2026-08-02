@@ -70,6 +70,7 @@ pub(super) fn capabilities() -> Capabilities {
             "workspaces",
             "views",
             "inputs",
+            "frames",
             "config",
             "status",
             "xwayland",

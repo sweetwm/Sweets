@@ -4,3 +4,4 @@ mod commit;
 pub(in crate::protocol) mod compatibility;
 pub(in crate::protocol) mod dmabuf;
 pub(in crate::protocol) mod state;
+pub(in crate::protocol) mod timing;

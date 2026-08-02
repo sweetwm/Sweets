@@ -123,6 +123,8 @@ impl RuntimeState {
         }
         self.sync_native_outputs();
         if !activated {
+            self.compositor.set_all_output_frames_active(false);
+            self.compositor.release_all_timing();
             return;
         }
         self.backend
@@ -303,24 +305,22 @@ impl RuntimeState {
             return;
         };
 
+        let known_time = metadata.and_then(|metadata| match metadata.time {
+            DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
+            DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
+        });
+        let time = known_time.unwrap_or_else(crate::frame::monotonic_now);
         if completion.submitted {
-            let elapsed = self
-                .backend
-                .native_mut()
-                .map(|backend| backend.elapsed())
-                .unwrap_or_default();
-            self.compositor.send_frame_callbacks(&output, elapsed);
+            self.compositor.output_frame_presented(
+                &output,
+                time,
+                metadata.map(|metadata| metadata.sequence as u64),
+            );
         }
         if completion.secure {
             self.compositor.session_lock_output_presented(&output);
         }
         if let Some(mut feedback) = completion.presentation_feedback {
-            let known_time = metadata.and_then(|metadata| match metadata.time {
-                DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
-                DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
-            });
-            let time = known_time
-                .unwrap_or_else(|| smithay::utils::Clock::<Monotonic>::new().now().into());
             let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
                 Refresh::fixed(std::time::Duration::from_nanos(
                     1_000_000_000_000_u64 / mode.refresh.max(1) as u64,

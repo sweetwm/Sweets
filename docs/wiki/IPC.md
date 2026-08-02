@@ -23,6 +23,7 @@ sweets msg outputs
 sweets msg workspaces
 sweets msg views
 sweets msg inputs
+sweets msg frames
 sweets msg config
 sweets msg status
 sweets msg xwayland
@@ -32,6 +33,13 @@ sweets msg xwayland
 also reports each view as `xdg` or `x11`; X11 entries include separately
 bounded class and instance metadata. Native entries use `null` for those X11
 fields. All client metadata is untrusted. Do not publish it without review.
+
+`frames` reports the fixed-refresh clock for each output: active state,
+interval, last submission and presentation, next predicted target, presentation
+and callback sequences, and cumulative callback, FIFO, and commit-timing
+counters. Timestamps are monotonic nanoseconds for diagnostics within the
+current boot. The query takes one bounded snapshot and does not enable logging
+or a recurring timer.
 
 `xwayland` reports configured and startup-effective enablement, bounded server
 lifecycle, private `DISPLAY`, generation, consecutive failures and failure

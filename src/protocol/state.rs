@@ -15,9 +15,11 @@ use smithay::{
     },
     utils::{ClockSource, SERIAL_COUNTER},
     wayland::{
+        commit_timing::CommitTimingManagerState,
         compositor::CompositorState as SmithayCompositorState,
         cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
+        fifo::FifoManagerState,
         fractional_scale::FractionalScaleManagerState,
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::OutputManagerState,
@@ -131,6 +133,8 @@ impl State {
                 display,
                 smithay::utils::Monotonic::ID as u32,
             ),
+            _fifo: FifoManagerState::new::<Self>(display),
+            _commit_timing: CommitTimingManagerState::new::<Self>(display),
             _security_context: SecurityContextState::new::<Self, _>(
                 display,
                 security::client_is_unrestricted,
@@ -192,6 +196,8 @@ impl State {
             cursor_theme,
             outputs: Vec::new(),
             retired_output_globals: Vec::new(),
+            timing_surfaces: Vec::new(),
+            frame_diagnostics: crate::frame::FrameDiagnostics::new(),
             redraw_requested: false,
             xwayland_shell: config.xwayland().enabled().then(|| {
                 smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)

@@ -11,12 +11,14 @@ use smithay::{
         pointer::PointerHandle,
     },
     reexports::wayland_server::{
-        Client, DisplayHandle, backend::GlobalId, protocol::wl_surface::WlSurface,
+        Client, DisplayHandle, Weak, backend::GlobalId, protocol::wl_surface::WlSurface,
     },
     wayland::{
+        commit_timing::CommitTimingManagerState,
         compositor::CompositorState as SmithayCompositorState,
         cursor_shape::CursorShapeManagerState,
         dmabuf::{DmabufGlobal, DmabufState},
+        fifo::FifoManagerState,
         fractional_scale::FractionalScaleManagerState,
         keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::OutputManagerState,
@@ -63,6 +65,7 @@ mod state;
 mod surface;
 mod xwayland;
 
+pub(crate) use output::frame::FrameTimerUpdate;
 pub(crate) use session::IdleTimerUpdate;
 
 use self::{
@@ -92,6 +95,8 @@ pub(crate) struct State {
     _xdg_decoration: XdgDecorationState,
     _output_manager: OutputManagerState,
     _presentation: PresentationState,
+    _fifo: FifoManagerState,
+    _commit_timing: CommitTimingManagerState,
     _security_context: SecurityContextState,
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
@@ -144,6 +149,8 @@ pub(crate) struct State {
     cursor_theme: CursorThemeState,
     outputs: Vec<output_lifecycle::RegisteredOutput>,
     retired_output_globals: Vec<GlobalId>,
+    timing_surfaces: Vec<Weak<WlSurface>>,
+    frame_diagnostics: crate::frame::FrameDiagnostics,
     redraw_requested: bool,
     xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
     _xwayland_keyboard_grab:

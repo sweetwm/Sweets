@@ -9,7 +9,7 @@ use smithay::{
         buffer::BufferHandler,
         compositor::{
             CompositorClientState, CompositorHandler, CompositorState as SmithayCompositorState,
-            add_blocker, add_pre_commit_hook,
+            SurfaceAttributes, add_blocker, add_pre_commit_hook, with_states,
         },
         output::OutputHandler,
         shm::{ShmHandler, ShmState},
@@ -34,6 +34,7 @@ impl CompositorHandler for State {
     }
 
     fn new_surface(&mut self, surface: &WlSurface) {
+        self.track_timing_surface(surface);
         add_pre_commit_hook::<Self, _>(surface, |state, _display, surface| {
             if let crate::shell::ResizeCommitAction::Block(barrier) =
                 state.shell.handle_resize_pre_commit(surface)
@@ -99,19 +100,28 @@ impl CompositorHandler for State {
         if repair_pointer {
             self.repair_pointer();
         }
-        if lock_commit
+        let redraw = lock_commit
             || cursor_changed
             || dnd_icon_changed
             || input_method_mapping_changed
             || layer_commit.redraw
             || was_visible
-            || self.surface_is_visible(surface)
-        {
-            self.redraw_requested = true;
-        }
+            || self.surface_is_visible(surface);
+        self.redraw_requested |= redraw;
+        let callback_requests = with_states(surface, |states| {
+            states
+                .cached_state
+                .get::<SurfaceAttributes>()
+                .current()
+                .frame_callbacks
+                .len() as u64
+        });
+        self.frame_diagnostics
+            .record_commit(surface, callback_requests, redraw);
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        self.forget_timing_surface(surface);
         let was_visible = self.surface_is_visible(surface);
         self.xdg_foreign_surface_destroyed(surface);
         let input_method_popup_removed = self.remove_input_method_popup_surface(surface);

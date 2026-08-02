@@ -163,17 +163,25 @@ impl State {
 
     pub(crate) fn sync_output_power_modes(&mut self, modes: &[(String, bool)]) {
         self.output_power.sync_modes(modes);
+        let mut released_output = false;
         for (output_name, powered) in modes {
+            self.set_output_frame_active(output_name, *powered);
             self.session_lock_output_power_changed(output_name, *powered);
+            released_output |= !powered;
+        }
+        if released_output {
+            self.release_unpresented_timing(crate::frame::monotonic_now());
         }
     }
 
     pub(crate) fn output_power_applied(&mut self, output_name: &str, powered: bool) {
         self.output_power.apply(output_name, powered);
+        self.set_output_frame_active(output_name, powered);
         self.session_lock_output_power_changed(output_name, powered);
         if powered {
             self.redraw_requested = true;
         } else {
+            self.release_unpresented_timing(crate::frame::monotonic_now());
             self.cancel_dnd_grab();
         }
     }
