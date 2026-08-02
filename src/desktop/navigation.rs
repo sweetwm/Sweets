@@ -133,10 +133,36 @@ impl DesktopState {
         else {
             return false;
         };
-        workspace.master_position = match direction {
-            CycleDirection::Next => workspace.master_position.clockwise(),
-            CycleDirection::Previous => workspace.master_position.counterclockwise(),
+        workspace.master_position = match workspace.layout {
+            sweets_config::LayoutKind::Tile => match direction {
+                CycleDirection::Next => workspace.master_position.clockwise(),
+                CycleDirection::Previous => workspace.master_position.counterclockwise(),
+            },
+            sweets_config::LayoutKind::Centered => {
+                workspace.master_position.toggle_centered_orientation()
+            }
         };
+        let workspace_id = workspace.id;
+        self.retile_workspace(workspace_id);
+        true
+    }
+
+    pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
+        let Some(workspace) = self
+            .selected_workspace_id()
+            .and_then(|id| self.workspace_mut(id))
+        else {
+            return false;
+        };
+        if workspace.layout == layout {
+            workspace.layout_overridden = true;
+            return false;
+        }
+        workspace.layout = layout;
+        workspace.layout_overridden = true;
+        if layout == sweets_config::LayoutKind::Centered {
+            workspace.master_position = workspace.master_position.centered_orientation();
+        }
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
@@ -387,6 +413,29 @@ mod tests {
             assert!(desktop.cycle_master_position(CycleDirection::Previous));
             assert_eq!(desktop.target(master), Some(expected));
         }
+    }
+
+    #[test]
+    fn centered_master_position_actions_both_toggle_the_layout_axis() {
+        let (mut desktop, views) = four_view_desktop();
+        let master = views[3];
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((250, 0), (500, 600)))
+        );
+
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 150), (1000, 300)))
+        );
+        assert!(desktop.cycle_master_position(CycleDirection::Previous));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((250, 0), (500, 600)))
+        );
+        assert!(!desktop.set_layout(sweets_config::LayoutKind::Centered));
     }
 
     #[test]

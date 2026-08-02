@@ -1,4 +1,6 @@
-use crate::layout::{self, LayoutBorder, LayoutGaps, LayoutRect, MasterPosition, MasterRatio};
+use crate::layout::{
+    self, LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio,
+};
 
 mod border;
 mod dialog;
@@ -217,6 +219,8 @@ struct WorkspaceRecord {
     floating_stack: Vec<ViewId>,
     focus_history: Vec<ViewId>,
     focused: Option<ViewId>,
+    layout: LayoutKind,
+    layout_overridden: bool,
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
     master_position: MasterPosition,
@@ -225,13 +229,15 @@ struct WorkspaceRecord {
 }
 
 impl WorkspaceRecord {
-    fn new(id: WorkspaceId, master_ratio: MasterRatio) -> Self {
+    fn new(id: WorkspaceId, layout: LayoutKind, master_ratio: MasterRatio) -> Self {
         Self {
             id,
             tiled_order: Vec::new(),
             floating_stack: Vec::new(),
             focus_history: Vec::new(),
             focused: None,
+            layout,
+            layout_overridden: false,
             master_ratio,
             master_ratio_overridden: false,
             master_position: MasterPosition::default(),
@@ -281,6 +287,7 @@ pub(crate) struct DesktopState {
 impl Default for DesktopState {
     fn default() -> Self {
         Self::new(
+            LayoutKind::default(),
             MasterRatio::default(),
             LayoutGaps::default(),
             LayoutBorder::default(),
@@ -289,11 +296,16 @@ impl Default for DesktopState {
 }
 
 impl DesktopState {
-    pub(crate) fn new(master_ratio: MasterRatio, gaps: LayoutGaps, border: LayoutBorder) -> Self {
+    pub(crate) fn new(
+        layout: LayoutKind,
+        master_ratio: MasterRatio,
+        gaps: LayoutGaps,
+        border: LayoutBorder,
+    ) -> Self {
         Self {
             views: Vec::new(),
             workspaces: (1..=WORKSPACE_COUNT)
-                .map(|number| WorkspaceRecord::new(WorkspaceId(number), master_ratio))
+                .map(|number| WorkspaceRecord::new(WorkspaceId(number), layout, master_ratio))
                 .collect(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
@@ -377,11 +389,16 @@ impl DesktopState {
             .iter()
             .filter(|id| self.participates_in_tiled_layout(**id))
             .count();
-        layout::master_stack(
+        let workspace = self.workspace(view.workspace)?;
+        let arrange = match workspace.layout {
+            LayoutKind::Tile => layout::master_stack,
+            LayoutKind::Centered => layout::centered,
+        };
+        arrange(
             bounds,
             mapped_count.saturating_add(1),
-            self.workspace(view.workspace)?.master_ratio,
-            self.workspace(view.workspace)?.master_position,
+            workspace.master_ratio,
+            workspace.master_position,
             self.gaps,
         )
         .into_iter()

@@ -1,6 +1,7 @@
 use std::{collections::HashSet, sync::Arc};
 
 use crate::{
+    LayoutKind,
     binding_emergency::emergency_bindings,
     binding_key::{KeyTemplate, parse_key},
 };
@@ -139,6 +140,7 @@ pub enum BindingAction {
     RestoreMinimized,
     FocusCycle(CycleDirection),
     CycleMasterPosition(CycleDirection),
+    SetLayout(LayoutKind),
     FocusDirection(Direction),
     FocusOutput(Direction),
     MoveDirection(Direction),

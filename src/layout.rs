@@ -1,6 +1,11 @@
+mod centered;
 mod master_stack;
 
+pub(crate) use centered::{
+    arrange as centered, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
+};
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
+pub(crate) use sweets_config::LayoutKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct LayoutRect {
@@ -167,6 +172,22 @@ impl MasterPosition {
     pub(crate) fn master_low(self) -> bool {
         matches!(self, Self::Left | Self::Top)
     }
+
+    pub(crate) fn centered_orientation(self) -> Self {
+        if self.horizontal_split() {
+            Self::Left
+        } else {
+            Self::Top
+        }
+    }
+
+    pub(crate) fn toggle_centered_orientation(self) -> Self {
+        if self.horizontal_split() {
+            Self::Top
+        } else {
+            Self::Left
+        }
+    }
 }
 
 fn rounded_div(numerator: i64, denominator: i64) -> i64 {
@@ -180,7 +201,10 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{LayoutGaps, LayoutRect, MasterPosition, MasterRatio, master_stack};
+    use super::{
+        LayoutGaps, LayoutRect, MasterPosition, MasterRatio, centered, centered_weighted,
+        master_stack,
+    };
 
     #[test]
     fn new_master_owns_left_half_and_stack_partitions_the_right() {
@@ -196,6 +220,82 @@ mod tests {
         assert_eq!(tiles[1], LayoutRect::new((410, 20), (401, 201)));
         assert_eq!(tiles[2], LayoutRect::new((410, 221), (401, 200)));
         assert_eq!(tiles[3], LayoutRect::new((410, 421), (401, 200)));
+    }
+
+    #[test]
+    fn centered_master_alternates_balanced_high_and_low_side_stacks() {
+        let bounds = LayoutRect::new((0, 0), (1200, 800));
+        assert_eq!(
+            centered(
+                bounds,
+                5,
+                MasterRatio::default(),
+                MasterPosition::Left,
+                LayoutGaps::default(),
+            ),
+            vec![
+                LayoutRect::new((300, 0), (600, 800)),
+                LayoutRect::new((900, 0), (300, 400)),
+                LayoutRect::new((0, 0), (300, 400)),
+                LayoutRect::new((900, 400), (300, 400)),
+                LayoutRect::new((0, 400), (300, 400)),
+            ]
+        );
+    }
+
+    #[test]
+    fn centered_horizontal_orientation_rotates_geometry_without_reordering() {
+        let bounds = LayoutRect::new((0, 0), (1200, 800));
+        assert_eq!(
+            centered(
+                bounds,
+                5,
+                MasterRatio::default(),
+                MasterPosition::Top,
+                LayoutGaps::default(),
+            ),
+            vec![
+                LayoutRect::new((0, 200), (1200, 400)),
+                LayoutRect::new((0, 600), (600, 200)),
+                LayoutRect::new((0, 0), (600, 200)),
+                LayoutRect::new((600, 600), (600, 200)),
+                LayoutRect::new((600, 0), (600, 200)),
+            ]
+        );
+    }
+
+    #[test]
+    fn centered_two_window_case_degrades_to_a_plain_split() {
+        let bounds = LayoutRect::new((0, 0), (1000, 600));
+        assert_eq!(
+            centered(
+                bounds,
+                2,
+                MasterRatio::default(),
+                MasterPosition::Left,
+                LayoutGaps::default(),
+            ),
+            vec![
+                LayoutRect::new((0, 0), (500, 600)),
+                LayoutRect::new((500, 0), (500, 600)),
+            ]
+        );
+    }
+
+    #[test]
+    fn centered_side_columns_apply_weights_independently() {
+        let tiles = centered_weighted(
+            LayoutRect::new((0, 0), (1200, 800)),
+            5,
+            MasterRatio::default(),
+            MasterPosition::Left,
+            LayoutGaps::default(),
+            &[3, 1, 1, 3],
+        );
+        assert_eq!(tiles[1].size.1, 600);
+        assert_eq!(tiles[3].size.1, 200);
+        assert_eq!(tiles[2].size.1, 200);
+        assert_eq!(tiles[4].size.1, 600);
     }
 
     #[test]

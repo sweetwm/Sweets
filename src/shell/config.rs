@@ -3,6 +3,7 @@ use super::ShellState;
 impl ShellState {
     pub(crate) fn update_layout_config(
         &mut self,
+        layout: Option<sweets_config::LayoutKind>,
         master_percent: Option<u8>,
         gaps: Option<&sweets_config::GapsConfig>,
         border: Option<&sweets_config::BorderConfig>,
@@ -13,6 +14,7 @@ impl ShellState {
             self.border = *border;
         }
         if !self.desktop.update_layout_config(
+            layout,
             master_percent.map(crate::layout::MasterRatio::new),
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),

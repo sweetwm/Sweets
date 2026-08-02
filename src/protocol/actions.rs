@@ -32,6 +32,17 @@ impl State {
         }
     }
 
+    pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        if self.shell.set_layout(layout) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn focus_direction(&mut self, direction: Direction) {
         if self.is_session_locked() {
             return;

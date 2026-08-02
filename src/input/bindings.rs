@@ -19,6 +19,7 @@ pub(crate) enum Action {
     Close,
     FocusCycle(CycleDirection),
     CycleMasterPosition(CycleDirection),
+    SetLayout(sweets_config::LayoutKind),
     FocusDirection(Direction),
     FocusOutput(Direction),
     MoveDirection(Direction),
@@ -44,6 +45,7 @@ impl Action {
             Self::Close => "close",
             Self::FocusCycle(_) => "focus-cycle",
             Self::CycleMasterPosition(_) => "cycle-master-position",
+            Self::SetLayout(_) => "set-layout",
             Self::FocusDirection(_) => "focus-direction",
             Self::FocusOutput(_) => "focus-output",
             Self::MoveDirection(_) => "move-direction",
@@ -232,6 +234,7 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
                 ConfigCycleDirection::Previous => CycleDirection::Previous,
             })
         }
+        BindingAction::SetLayout(layout) => Action::SetLayout(*layout),
         BindingAction::FocusDirection(direction) => {
             Action::FocusDirection(runtime_direction(*direction))
         }

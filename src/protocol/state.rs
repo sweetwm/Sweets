@@ -162,6 +162,7 @@ impl State {
             pending_security_contexts: Vec::new(),
             security_context_count: 0,
             shell: ShellState::new(
+                config.layout().default_layout(),
                 crate::layout::MasterRatio::new(config.layout().master_percent()),
                 crate::layout::LayoutGaps::from_config(config.gaps()),
                 *config.border(),

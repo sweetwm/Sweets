@@ -52,13 +52,14 @@ impl State {
 
     pub(crate) fn update_layout_config(
         &mut self,
+        layout: Option<sweets_config::LayoutKind>,
         master_percent: Option<u8>,
         gaps: Option<&sweets_config::GapsConfig>,
         border: Option<&sweets_config::BorderConfig>,
     ) -> bool {
         let changed = self
             .shell
-            .update_layout_config(master_percent, gaps, border);
+            .update_layout_config(layout, master_percent, gaps, border);
         self.redraw_requested |= changed;
         changed
     }

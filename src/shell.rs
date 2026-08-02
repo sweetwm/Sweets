@@ -97,6 +97,7 @@ struct ClosingPresentation {
 impl Default for ShellState {
     fn default() -> Self {
         Self::new(
+            sweets_config::LayoutKind::default(),
             crate::layout::MasterRatio::default(),
             crate::layout::LayoutGaps::default(),
             sweets_config::BorderConfig::default(),
@@ -107,12 +108,14 @@ impl Default for ShellState {
 
 impl ShellState {
     pub(crate) fn new(
+        layout: sweets_config::LayoutKind,
         master_ratio: crate::layout::MasterRatio,
         gaps: crate::layout::LayoutGaps,
         border: sweets_config::BorderConfig,
         workspace_rules: &[sweets_config::WorkspaceRule],
     ) -> Self {
         let mut desktop = DesktopState::new(
+            layout,
             master_ratio,
             gaps,
             crate::layout::LayoutBorder::from_config(&border),
@@ -404,6 +407,16 @@ impl ShellState {
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.cycle_master_position(direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.set_layout(layout) {
             self.finish_resize_transactions();
             return false;
         }

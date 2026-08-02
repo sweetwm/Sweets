@@ -240,12 +240,35 @@ mod tests {
         sync::atomic::{AtomicU64, Ordering},
     };
 
-    use crate::{BindingAction, BindingKey, BindingModifiers, Direction, ModKey};
+    use crate::{BindingAction, BindingKey, BindingModifiers, Direction, LayoutKind, ModKey};
     use xkbcommon::xkb::keysyms as key;
 
-    use super::{load_paths, resolve_from, system_path_from_executable};
+    use super::{load_paths, load_source, resolve_from, system_path_from_executable};
 
     static TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn centered_layout_default_and_binding_are_typed() {
+        let config = load_source(
+            "centered.lua",
+            br#"
+                sweets.layout({ default = "centered", master = 60 })
+                sweets.bind("MOD+C", "layout", "centered")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("centered config should load: {error}"));
+        assert_eq!(config.layout().default_layout(), LayoutKind::Centered);
+        assert_eq!(config.layout().master_percent(), 60);
+        assert!(config.bindings().iter().any(|binding| {
+            binding.action() == &BindingAction::SetLayout(LayoutKind::Centered)
+        }));
+
+        let error = load_source(
+            "invalid-layout.lua",
+            br#"sweets.layout({ default = "diagonal" })"#,
+        );
+        assert!(error.is_err());
+    }
 
     #[test]
     fn path_resolution_prefers_xdg_and_falls_back_to_home() {

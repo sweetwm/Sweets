@@ -119,7 +119,7 @@ pub(crate) fn arrange_weighted(
     tiles
 }
 
-fn oriented_rect(
+pub(super) fn oriented_rect(
     horizontal_split: bool,
     primary: i32,
     cross: i32,
@@ -133,7 +133,7 @@ fn oriented_rect(
     }
 }
 
-fn weighted_sizes(total: i64, count: usize, weights: &[u32]) -> Vec<i32> {
+pub(super) fn weighted_sizes(total: i64, count: usize, weights: &[u32]) -> Vec<i32> {
     if count == 0 {
         return Vec::new();
     }
@@ -182,7 +182,12 @@ fn weighted_sizes(total: i64, count: usize, weights: &[u32]) -> Vec<i32> {
     sizes
 }
 
-fn effective_outer_gap(gaps: LayoutGaps, view_count: usize, width: i32, height: i32) -> i32 {
+pub(super) fn effective_outer_gap(
+    gaps: LayoutGaps,
+    view_count: usize,
+    width: i32,
+    height: i32,
+) -> i32 {
     if gaps.smart && view_count == 1 {
         return 0;
     }
@@ -190,7 +195,7 @@ fn effective_outer_gap(gaps: LayoutGaps, view_count: usize, width: i32, height: 
     gaps.outer.min(shortest.saturating_sub(1) / 2)
 }
 
-fn bounded_inner_gap(span: i32, partition_count: usize, requested: i32) -> i32 {
+pub(super) fn bounded_inner_gap(span: i32, partition_count: usize, requested: i32) -> i32 {
     if partition_count <= 1 || span <= 0 {
         return 0;
     }
