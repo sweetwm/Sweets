@@ -414,6 +414,16 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn cycle_layout(&mut self) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.cycle_layout() {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.set_layout(layout) {

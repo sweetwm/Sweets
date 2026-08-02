@@ -279,6 +279,14 @@ impl LayoutKind {
             None
         }
     }
+
+    /// Next layout in Sweets' canonical cycle order.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Tile => Self::Centered,
+            Self::Centered => Self::Tile,
+        }
+    }
 }
 
 /// Keyboard keymap and repeat settings

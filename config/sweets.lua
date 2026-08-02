@@ -173,7 +173,10 @@ sweets.bind("MOD+KP_Subtract", "resize_shrink")
 sweets.bind("MOD+I", "cycle_master_position")
 sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
--- Select a layout directly for the visible workspace.
+-- Toggle the visible workspace between tile and centered.
+sweets.bind("MOD+W", "cycle_layout")
+
+-- Select a layout directly instead of cycling.
 -- sweets.bind("MOD+W", "layout", "centered")
 -- sweets.bind("MOD+Shift+W", "layout", "tile")
 

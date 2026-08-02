@@ -32,6 +32,17 @@ impl State {
         }
     }
 
+    pub(crate) fn cycle_layout(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        if self.shell.cycle_layout() {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) {
         if self.is_session_locked() {
             return;

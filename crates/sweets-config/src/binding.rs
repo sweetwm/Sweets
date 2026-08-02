@@ -139,6 +139,7 @@ pub enum BindingAction {
     Minimize,
     RestoreMinimized,
     FocusCycle(CycleDirection),
+    CycleLayout,
     CycleMasterPosition(CycleDirection),
     SetLayout(LayoutKind),
     FocusDirection(Direction),

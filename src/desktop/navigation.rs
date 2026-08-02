@@ -168,6 +168,17 @@ impl DesktopState {
         true
     }
 
+    pub(crate) fn cycle_layout(&mut self) -> bool {
+        let Some(layout) = self
+            .selected_workspace_id()
+            .and_then(|id| self.workspace(id))
+            .map(|workspace| workspace.layout.next())
+        else {
+            return false;
+        };
+        self.set_layout(layout)
+    }
+
     fn tiled_order(&self) -> Vec<ViewId> {
         self.selected_workspace_id()
             .and_then(|id| self.workspace(id))
@@ -416,10 +427,10 @@ mod tests {
     }
 
     #[test]
-    fn centered_master_position_actions_both_toggle_the_layout_axis() {
+    fn layout_and_master_cycles_toggle_centered_topology() {
         let (mut desktop, views) = four_view_desktop();
         let master = views[3];
-        assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));
+        assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((250, 0), (500, 600)))
@@ -431,6 +442,16 @@ mod tests {
             Some(LayoutRect::new((0, 150), (1000, 300)))
         );
         assert!(desktop.cycle_master_position(CycleDirection::Previous));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((250, 0), (500, 600)))
+        );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+        assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((250, 0), (500, 600)))
