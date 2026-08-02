@@ -90,12 +90,8 @@ impl RuntimeState {
 
         // Candidate consideration and application are synchronous on the
         // event-loop thread, so no request can advance the generation here.
-        self.active_config.commit_reload(
-            generation,
-            path.clone(),
-            origin,
-            report.changed().then_some(config),
-        );
+        self.active_config
+            .commit_reload(generation, path.clone(), origin, config);
         info!(
             generation,
             path = %path.display(),
@@ -107,6 +103,7 @@ impl RuntimeState {
             repeat_changed = report.repeat_changed,
             numlock_changed = report.numlock_changed,
             input_changed = report.input_changed,
+            default_layout_changed = report.default_layout_changed,
             master_default_changed = report.master_default_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
@@ -247,6 +244,7 @@ impl RuntimeState {
             repeat_changed,
             numlock_changed,
             input_changed,
+            default_layout_changed,
             master_default_changed,
             gaps_changed,
             border_changed,
@@ -271,6 +269,7 @@ struct ConfigApplyReport {
     repeat_changed: bool,
     numlock_changed: bool,
     input_changed: bool,
+    default_layout_changed: bool,
     master_default_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
@@ -293,6 +292,7 @@ impl ConfigApplyReport {
             || self.repeat_changed
             || self.numlock_changed
             || self.input_changed
+            || self.default_layout_changed
             || self.master_default_changed
             || self.gaps_changed
             || self.border_changed
