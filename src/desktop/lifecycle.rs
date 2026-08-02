@@ -250,6 +250,7 @@ impl DesktopState {
                     bounds,
                     tiled.len(),
                     workspace.master_ratio,
+                    workspace.master_position,
                     self.gaps,
                     &stack_weights,
                 )

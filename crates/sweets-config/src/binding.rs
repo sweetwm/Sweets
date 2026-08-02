@@ -80,7 +80,7 @@ pub enum Direction {
     Down,
 }
 
-/// Focus-cycle direction
+/// Forward or reverse cycle direction
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CycleDirection {
     Next,
@@ -138,6 +138,7 @@ pub enum BindingAction {
     Minimize,
     RestoreMinimized,
     FocusCycle(CycleDirection),
+    CycleMasterPosition(CycleDirection),
     FocusDirection(Direction),
     FocusOutput(Direction),
     MoveDirection(Direction),

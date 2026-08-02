@@ -166,6 +166,11 @@ sweets.bind("MOD+Shift+0", "workspace_move", 10)
 sweets.bind("MOD+KP_Add", "resize_grow")
 sweets.bind("MOD+KP_Subtract", "resize_shrink")
 
+-- Rotate the master area around the workspace. The unshifted binding moves
+-- clockwise; Shift moves counterclockwise.
+sweets.bind("MOD+I", "cycle_master_position")
+sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
+
 -- Environment applies to future binding spawns and startup commands.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
 

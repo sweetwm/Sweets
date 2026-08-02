@@ -1,8 +1,9 @@
 use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
-    AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind, Direction,
-    InputSelector, ModKey, MonitorTransform, ResizeDirection, load_source,
+    AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
+    CycleDirection, Direction, InputSelector, ModKey, MonitorTransform, ResizeDirection,
+    load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -164,7 +165,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 66);
+    assert_eq!(loaded.bindings().len(), 68);
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =
@@ -189,6 +190,18 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == keypad_resize
             && binding.action() == &BindingAction::ResizeMaster(ResizeDirection::Grow)
+    }));
+
+    let clockwise = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_i);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == clockwise
+            && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Next)
+    }));
+    let counterclockwise =
+        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_i);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == counterclockwise
+            && binding.action() == &BindingAction::CycleMasterPosition(CycleDirection::Previous)
     }));
     Ok(())
 }

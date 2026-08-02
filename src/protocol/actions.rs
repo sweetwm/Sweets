@@ -21,6 +21,17 @@ impl State {
         self.apply_keyboard_focus(change);
     }
 
+    pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        if self.shell.cycle_master_position(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
     pub(crate) fn focus_direction(&mut self, direction: Direction) {
         if self.is_session_locked() {
             return;

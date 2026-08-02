@@ -401,6 +401,16 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.cycle_master_position(direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
     pub(crate) fn toggle_focused_floating(&mut self) -> bool {
         let Some(focused) = self.desktop.focused() else {
             return false;
