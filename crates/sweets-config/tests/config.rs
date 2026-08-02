@@ -66,6 +66,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     );
     assert_eq!(loaded.cursor().theme(), None);
     assert_eq!(loaded.cursor().size(), 24);
+    assert!(loaded.window_rules().is_empty());
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
     assert!(loaded.keyboard().numlock());
@@ -77,6 +78,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
+    assert!(loaded.window_rules().is_empty());
     assert_eq!(loaded.bindings().len(), 18);
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),

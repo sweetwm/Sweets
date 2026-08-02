@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
-    KeyBinding, ModKey, MonitorRule, WorkspaceRule, binding_emergency::emergency_bindings,
+    KeyBinding, ModKey, MonitorRule, OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule,
+    WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
 };
 
 /// Fully validated configuration owned independently of the Lua VM
@@ -21,6 +22,7 @@ pub struct Config {
     startup_commands: Arc<[DirectCommand]>,
     monitor_rules: Arc<[MonitorRule]>,
     workspace_rules: Arc<[WorkspaceRule]>,
+    window_rules: Arc<[WindowRule]>,
 }
 
 impl Config {
@@ -89,6 +91,19 @@ impl Config {
         &self.workspace_rules
     }
 
+    /// Ordered one-shot rules for future opening views.
+    pub fn window_rules(&self) -> &[WindowRule] {
+        &self.window_rules
+    }
+
+    /// Resolves opening properties for one bounded identity without side effects.
+    pub fn resolve_opening_policy(
+        &self,
+        identity: &ViewIdentity,
+    ) -> Result<OpeningPolicy, RuleResolutionError> {
+        resolve_opening_policy(&self.window_rules, identity)
+    }
+
     pub(crate) fn general_mut(&mut self) -> &mut GeneralConfig {
         &mut self.general
     }
@@ -142,6 +157,10 @@ impl Config {
         self.monitor_rules = monitor_rules;
         self.workspace_rules = workspace_rules;
     }
+
+    pub(crate) fn set_window_rules(&mut self, window_rules: Arc<[WindowRule]>) {
+        self.window_rules = window_rules;
+    }
 }
 
 impl Default for Config {
@@ -162,6 +181,7 @@ impl Default for Config {
             startup_commands: Arc::from([]),
             monitor_rules: Arc::from([]),
             workspace_rules: Arc::from([]),
+            window_rules: Arc::from([]),
         }
     }
 }

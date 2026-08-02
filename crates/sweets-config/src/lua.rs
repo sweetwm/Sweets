@@ -4,8 +4,8 @@ use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
     Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, border_lua,
-    cursor_lua, gaps_lua, limits, output::OutputBuilder, output_lua, session::SessionBuilder,
-    session_lua,
+    cursor_lua, gaps_lua, limits, output::OutputBuilder, output_lua, rule::WindowRuleBuilder,
+    rule_lua, session::SessionBuilder, session_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -25,6 +25,7 @@ pub(crate) struct Candidate {
     input_builder: crate::input::InputBuilder,
     session_builder: SessionBuilder,
     output_builder: OutputBuilder,
+    rule_builder: WindowRuleBuilder,
 }
 
 impl Candidate {
@@ -42,6 +43,10 @@ impl Candidate {
 
     pub(crate) fn input_builder_mut(&mut self) -> &mut crate::input::InputBuilder {
         &mut self.input_builder
+    }
+
+    pub(crate) fn rule_builder_mut(&mut self) -> &mut WindowRuleBuilder {
+        &mut self.rule_builder
     }
 
     fn begin_layer(&mut self) {
@@ -112,6 +117,8 @@ pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, Conf
         candidate
             .config
             .set_output_rules(monitor_rules, workspace_rules);
+        let rules = std::mem::take(&mut candidate.rule_builder);
+        candidate.config.set_window_rules(rules.finish());
         candidate.config.clone()
     };
     drop(lua);
@@ -188,6 +195,7 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
     crate::input_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    rule_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
 }

@@ -116,6 +116,29 @@ sweets.keyboard({
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
+-- Opening rules match exact initial metadata in declaration order. Later
+-- matching fields override earlier fields. This Phase 7 foundation validates
+-- and resolves rules without changing live window placement yet.
+-- sweets.rule({
+--     backend = "xdg",
+--     app_id = "org.mozilla.firefox",
+--     workspace = 2,
+-- })
+-- sweets.rule({
+--     title = "Picture-in-Picture",
+--     floating = true,
+--     focus = false,
+--     size = { 960, 540 },
+--     position = "top-right",
+--     stacking = "above",
+-- })
+-- sweets.rule({
+--     backend = "xwayland",
+--     app_id = "steam", -- X11 class, not instance
+--     monitor = "DP-1",
+-- })
+-- sweets.rule({ app_id = "mpv", fullscreen = true })
+
 -- Rust provides a small emergency map when no config is usable. This file
 -- completes the everyday workflow without duplicating those recovery bindings.
 -- See the configuration guide for the emergency keys and action definitions.
