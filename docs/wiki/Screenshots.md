@@ -50,10 +50,9 @@ window source contains the selected root surface and its subsurfaces at capture
 origin; it excludes compositor borders, wallpaper, layers, unrelated windows,
 role popups, and unrelated X11 override-redirect surfaces.
 
-Portal window selection is not yet a public compatibility claim. The installed
-`xdg-desktop-portal-wlr` must pass the Sweets browser/OBS acceptance matrix
-before this page describes it as supported. Virtual-output sharing is not
-available.
+The installed `xdg-desktop-portal-wlr` window-selection path is accepted with
+managed native and X11 sources in Zen/Firefox, Chromium/Electron, and OBS.
+Virtual-output sharing is not available.
 
 Managed X11 windows and X11 menus or tooltips appear in screenshots and monitor
 streams exactly when they appear on the selected output. X11 clients receive
