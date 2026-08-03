@@ -1,6 +1,6 @@
 # Installation
 
-Sweets currently installs from source.
+Sweets installs from source.
 
 ## Requirements
 
@@ -15,11 +15,8 @@ You need:
 - Xwayland 24.1.0 or newer for optional X11 compatibility
 - A Rust toolchain
 
-Sweets remains usable with native Wayland applications when `Xwayland` is not
-installed. Version 24.1.13 is the accepted Phase 6 runtime. The session launcher
-records the detected executable and version, warns for an older or unparseable
-runtime, or emits one warning when it is unavailable. XWayland failure never
-prevents the native session from starting.
+XWayland is optional. Native Wayland applications remain available when it is
+missing or fails to start.
 
 The default terminal shortcut opens `foot`. Install Foot or change the shortcut
 before your first login.

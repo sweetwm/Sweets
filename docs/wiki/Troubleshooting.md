@@ -61,15 +61,15 @@ Inspect the supervised runtime first:
 sweets msg xwayland
 ```
 
-`disabled` means startup configuration turned XWayland off. `backoff` includes
-the bounded retry delay and consecutive failure count. `unavailable` means the
-runtime was missing or reached the six-failure limit; native Wayland clients
-remain usable. A configuration change marked `restart required` takes effect
-at the next Sweets login.
+`disabled` means the startup configuration turned XWayland off. `backoff` means
+Sweets will retry automatically. `unavailable` means repeated startup attempts
+failed. Native Wayland applications remain usable.
 
-Confirm that `Xwayland -version` reports at least 24.1.0. Version 24.1.13 is the
-accepted runtime. Do not export a display copied from another compositor.
-Applications started by Sweets receive the private display automatically.
+A setting marked `restart required` takes effect after the next Sweets login.
+
+Confirm that `Xwayland -version` reports at least 24.1.0. Do not export a display
+copied from another compositor. Applications started by Sweets receive the
+correct display automatically.
 
 After a crash, wait for `state: ready`. Sweets normally reclaims the same
 display. If `stale display: yes` appears, restart a launcher or terminal that
@@ -110,10 +110,9 @@ sweets msg rule VIEW_ID
 sweets msg config
 ```
 
-The rule query shows whether the window is native XDG or XWayland, the exact
-case-sensitive app ID/class and initial title, its resolved policy, and the
-rule generation used. Existing windows are intentionally not re-ruled after
-a reload; close and relaunch the application before judging an edit.
+The rule query shows the window type, exact app ID or class, initial title, and
+resolved opening settings. Existing windows do not reapply opening rules after
+a reload. Close and reopen the application to test a rule change.
 
 ## Check the logs
 
@@ -197,8 +196,8 @@ systemctl --user restart \
   xdg-desktop-portal-wlr.service
 ```
 
-Then retry the application. Sweets supports monitor sources, not per-window or
-virtual-output sources.
+Then retry the application. Sweets supports monitor and managed-window sources.
+Virtual-output sources are not supported.
 
 ## Test from a TTY
 
@@ -210,4 +209,4 @@ sweets-session
 
 Press `Super+Shift+Q` to return to the TTY.
 
-Keep another recovery path available during early testing.
+Keep another recovery path available when starting Sweets from a TTY.

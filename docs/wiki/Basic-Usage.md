@@ -6,9 +6,9 @@ The newest tiled window becomes the master on the left. Other tiled windows
 share the stack on the right. Press `Super+I` to rotate the master clockwise
 through left, top, right, and bottom. Press `Super+Shift+I` to rotate it in the
 opposite direction. Inner, outer, and smart gaps are configured in
-the [Lua configuration](Configuration.md#Gaps). Window border width, smart
+the [Lua configuration](Configuration.md#gaps). Window border width, smart
 visibility, and focus or attention colors are configured under
-[Borders](Configuration.md#Borders).
+[Borders](Configuration.md#borders).
 
 ## First login
 

@@ -1,7 +1,6 @@
 # Session lock
 
-Sweets supports `ext-session-lock-v1` lock clients such as SweetLock, Veila, and
-Gtklock.
+Sweets supports lock clients such as SweetLock, Veila, and Gtklock.
 
 Install one locker and add a binding to `sweets.lua`:
 
@@ -15,10 +14,8 @@ Sweets covers every output before confirming the lock. Windows, panels,
 notifications, popups, the normal cursor, screenshots, and screen sharing stay
 hidden until a valid unlock.
 
-This boundary includes every managed or override-redirect X11 surface. While
-locked, Sweets denies X11 focus, selection, drag-and-drop, activation,
-keyboard-grab, and capture effects. Unlock restores ordinary input state
-without replaying stale X11 keys or buttons.
+This protection also covers X11 applications. They cannot receive input, share
+clipboard data, or appear in captures while the session is locked.
 
 If the locker crashes, every output stays black. Start a replacement locker
 from SSH or another VT using the same `XDG_RUNTIME_DIR` and `WAYLAND_DISPLAY`.

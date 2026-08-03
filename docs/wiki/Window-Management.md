@@ -1,94 +1,77 @@
 # Window management
 
-Sweets keeps tiled or floating placement when a window is maximized,
-fullscreen, or minimized.
+Sweets remembers whether a window was tiled or floating when it is maximized,
+fullscreen, or minimized. Managed X11 windows use the same behavior.
 
-Managed X11 windows use these same policies through Sweets' supervised
-XWayland server. X11 dialogs, menus, tooltips, urgency, focus models, normal
-size hints, and border requests are translated at the shell boundary rather
-than managed as a separate desktop. See [XWayland](XWayland.md) for runtime,
-mixed-DPI, and application guidance.
+## Maximize and fullscreen
 
-## Maximize
+The default maximize shortcut is `Super+Shift+F`.
 
-The installed Lua config binds `Super+Shift+F`.
+A maximized window fills the area left by panels. It keeps the configured outer
+gap and border. Other windows on that workspace are hidden.
 
-A maximized window fills the area left by panels while keeping the configured
-outer gap and normal border policy. Other ordinary windows on the workspace
-are hidden until maximize ends. Panels and applicable top or overlay surfaces
-remain available.
-
-Maximize is different from fullscreen. Fullscreen covers the complete monitor,
-has no border or gap, and can use direct scanout. Switching between maximize
-and fullscreen keeps one underlying normal state.
+Fullscreen covers the complete monitor. It has no gaps or border.
 
 ## Minimize and restore
 
-The installed Lua config binds `Super+M` to minimize the focused window and
-`Super+Shift+M` to restore the most recently minimized window.
+The default shortcuts are:
 
-A minimized window keeps its workspace and prior tiled, floating, maximized,
-or fullscreen state. It does not occupy a tile, render, receive input, or keep
-the session awake. Focus moves to another available window.
+- `Super+M`: minimize the focused window.
+- `Super+Shift+M`: restore the most recently minimized window.
 
-Restore returns the window to its original workspace and focuses it. Supported
-taskbars can also minimize, restore, activate, maximize, and fullscreen windows.
+A minimized window keeps its workspace and previous state. It does not occupy a
+tile, receive input, or keep the session awake.
 
-Sweets publishes both the modern ext foreign-toplevel list and the older wlr
-foreign-toplevel management protocol. Modern taskbars can observe each mapped
-window's stable identifier, title, application ID, and close lifecycle. The wlr
-protocol remains the control path for window actions.
-
-These desktop-wide lists are hidden from applications launched through a
-restricted Wayland security context.
+Restoring a window returns it to its original workspace and focuses it.
+Compatible taskbars can also minimize, restore, activate, maximize, fullscreen,
+and close windows.
 
 ## Master position
 
-Each workspace keeps its own layout and master position. The tile layout starts
-on the left.
+Each workspace keeps its own layout and master position. The `tile` layout
+starts with the master on the left.
+
 `Super+I` cycles clockwise:
 
-`left → top → right → bottom → left`
+```text
+left → top → right → bottom → left
+```
 
 `Super+Shift+I` cycles counterclockwise:
 
-`left → bottom → right → top → left`
+```text
+left → bottom → right → top → left
+```
 
-Changing position keeps tiled order and focus. Geometry, borders, hit testing,
-popups, and input resize axes advance together through the held-presentation
-transaction, so clients never see a partially rotated layout.
+Changing the master position keeps the tiled order and focus.
 
 ## Centered layout
 
-The `centered` layout places the master in a centered column and alternates
-stack windows between the right and left columns. With one window it fills the
-work area. With two windows it uses a normal two-way split because centering one
-side window would be unbalanced.
+The `centered` layout places the master in the center. Other windows alternate
+between the two sides.
 
-Centered has two orientations. `Super+I` and `Super+Shift+I` both toggle between
-them because forward and reverse are identical for a two-state cycle:
+With one window, it fills the work area. With two windows, Sweets uses an even
+two-way split.
 
-`vertical (left/right stacks) ↔ horizontal (top/bottom stacks)`
+`Super+I` and `Super+Shift+I` switch between these orientations:
 
-The horizontal form is the exact rotated topology: the master becomes a
-centered row and stack windows alternate bottom/top. Pointer master resize grows
-the centered area symmetrically, and stack resize changes only the selected side
-column or row.
+```text
+vertical columns ↔ horizontal rows
+```
 
-`Super+W` toggles the visible workspace through the complete layout cycle:
+Master resizing changes both sides evenly. Resizing a stack changes only that
+side.
 
-`tile → centered → tile`
+The installed `Super+W` binding switches between `tile` and `centered`.
 
-The cycle starts from that workspace's latest requested layout, so repeated
-presses and reversals during an active presentation transaction still land on
-the parity-correct result. Select either layout directly instead with:
+Bind a specific layout with:
 
 ```lua
 sweets.bind("MOD+W", "layout", "centered")
 sweets.bind("MOD+Shift+W", "layout", "tile")
 ```
 
-You can bind the same actions yourself:
+## Common bindings
 
 ```lua
 sweets.bind("MOD+Shift+F", "toggle_maximize")
@@ -100,12 +83,10 @@ sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
 ## Dialogs and attention
 
-Cross-client dialogs can use XDG foreign handles to establish their parent.
-Sweets places a late-parented dialog on its parent's workspace, floats it over
-the parent, and keeps existing keyboard focus unless the dialog is focused
-normally.
+Dialogs with a parent open as floating windows on the parent's workspace.
+Opening a dialog does not automatically take keyboard focus.
 
-An application system bell associated with an unfocused window marks that
-window urgent. The urgent border clears when the window receives focus. A bell
-for the focused window, an unknown surface, or no particular window does not
-move focus.
+An unfocused window can request attention. Its border uses the configured urgent
+color until the window receives focus.
+
+See [XWayland](XWayland.md) for X11-specific behavior.

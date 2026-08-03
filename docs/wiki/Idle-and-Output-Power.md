@@ -1,7 +1,6 @@
 # Idle and output power
 
-Sweets supports external idle tools through `ext-idle-notify-v1`,
-`idle-inhibit-v1`, and wlr output-power management.
+Sweets supports external idle, lock, and output-power tools.
 
 Sweets does not choose when to lock or suspend. Your idle tool and locker own
 that policy.
@@ -24,9 +23,8 @@ the lock screen, closed, or destroyed.
 
 ## Power-off versus disabled
 
-Temporary power-off preserves the monitor's logical position, workspace,
-windows, focus history, panels, and connector identity. It only stops native
-scanout.
+Temporary power-off preserves the monitor's position, workspace, windows,
+focus history, panels, and connector identity. It turns off the display signal.
 
 `sweets.monitor("DP-1", { enabled = false })` is different. It removes the
 monitor from the active desktop. An output-power client cannot turn a

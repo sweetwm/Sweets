@@ -1,21 +1,17 @@
 # Configuration
 
-Sweets uses Lua 5.4. It first loads the installed defaults from
-`PREFIX/share/sweets/sweets.lua`, then applies optional user overrides from:
+Sweets uses Lua 5.4. It loads the installed defaults from
+`PREFIX/share/sweets/sweets.lua`. It then applies optional user settings from:
 
 ```text
 ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
 ```
 
-If the user file is missing, the installed Lua defaults remain active. If both
-files are missing, or a present file is invalid at startup, Sweets reports any
-error and falls back to typed Rust defaults plus the emergency bindings.
+If the user file is missing, the installed defaults remain active. An invalid
+startup configuration reports an error and uses the built-in fallback.
 
-The installed default file defines the normal desktop shortcuts, including
-maximize, minimize, and restore. Those three shortcuts are not hardcoded into
-the emergency fallback: if no usable Lua config is available, they are absent.
-This lets a user replace their keys or actions directly in Lua without first
-undoing a Rust default.
+The installed file defines the normal desktop shortcuts. User settings can
+replace those bindings directly.
 
 ## Split configuration files
 
@@ -26,15 +22,14 @@ sweets.include("rules.lua")
 sweets.include("parts/monitors.lua")
 ```
 
-Paths resolve relative to the including file, and nested includes work the same
-way. Included declarations execute immediately in the same installed or user
-layer, so ordered rules and bindings keep their file order while sections such
-as `sweets.general` may still appear only once in that complete layer.
+Paths resolve relative to the including file. Nested includes work the same way.
+Rules and bindings keep their declaration order across included files. A section
+such as `sweets.general` may appear only once per installed or user layer.
 
 Paths must be relative and cannot contain `..`. Absolute paths, missing files,
 directories, repeated files, cycles, and symlinks whose targets leave the
-configuration root reject the candidate. Included files use the same restricted
-Lua environment and shared resource budget as the root.
+configuration root reject the config. Included files use the same Lua
+restrictions and limits as the main file.
 
 ## Validate the config
 
@@ -59,10 +54,10 @@ sweets.general({
 })
 ```
 
-| Field | Default | Allowed values |
-| --- | --- | --- |
-| `background` | `"#06080A"` | `#RRGGBB` or `#RRGGBBAA` |
-| `mod_key` | `"SUPER"` | `"SUPER"` or `"ALT"` |
+| Field | Default | Allowed values | Effect |
+| --- | --- | --- | --- |
+| `background` | `"#06080A"` | `#RRGGBB` or `#RRGGBBAA` | Sets the desktop background color |
+| `mod_key` | `"SUPER"` | `"SUPER"` or `"ALT"` | Sets the modifier represented by `MOD` |
 
 `MOD` in a keybinding uses `mod_key`.
 
@@ -74,40 +69,14 @@ sweets.xwayland({
 })
 ```
 
-`enabled` is a boolean and defaults to `true`. Sweets reserves its own rootless
-X display before startup applications run and never passes through an outer
-session's `DISPLAY`. Xwayland 24.1.0 is the supported minimum and 24.1.13 is the
-accepted runtime. If XWayland fails, Sweets removes only X11 state and keeps
-native Wayland clients, IPC, outputs, and compositor bindings running. It
-prefers the same display when restarting, uses bounded exponential backoff, and
-stops retrying after six consecutive failures. A generation that remains ready
-for 30 seconds resets the failure window. If startup never succeeds, Sweets
-continues as a native Wayland compositor without exporting `DISPLAY`.
+`enabled` is a boolean and defaults to `true`. It starts Sweets' private
+XWayland server for X11 applications. Xwayland 24.1.0 or newer is required.
 
-Changing this setting during reload takes effect on the next compositor start.
-Use `sweets msg xwayland` to inspect the current lifecycle, selected display,
-generation, failure/retry state, separate X11 window counts, stale-display
-warning, and whether a restart is required.
-Ordinary managed X11 toplevels map through the common Sweets desktop; X11
-layout changes and client-requested move/resize use the common held-presentation
-and pointer-grab policy. Managed transient dialogs float and center on a live
-parent. Override-redirect menus, tooltips, notifications, and self-positioned
-windows retain their XWM geometry and stacking above ordinary windows without
-appearing in layout, IPC view, border, or foreign-toplevel state. Clipboard and
-primary selection bridge between native Wayland and X11 applications. XDND and
-focused X11 keyboard grabs share Sweets' normal drag, focus, shortcut, lock,
-and cancellation policy; broad toolkit, game, and mixed-scale acceptance is
-still in progress. ICCCM focus models, startup/active-window focus-steal
-protection, urgency, fullscreen/maximize/minimize, persistent above/below,
-normal size/aspect/increment hints, and Motif border suppression are supported.
-Sticky and shaded EWMH states remain intentionally unsupported.
+Changing this setting during reload takes effect after the next Sweets login.
+Native Wayland applications remain available if XWayland fails.
 
-Session lock hides all X11 content and denies X11 focus, selection, drag, and
-keyboard-grab effects. Native VT pause suspends X11 input and presentation with
-the rest of the desktop; a pending XWayland restart waits for session resume.
-All clients connected to one X display share X11's trust domain and can inspect
-or inject into other X11 clients. They cannot inspect or inject into unrelated
-native Wayland clients through the X server.
+Do not set `DISPLAY` yourself. Sweets supplies the correct value to startup
+applications and keybindings.
 
 See the dedicated [XWayland guide](XWayland.md) for application overrides,
 mixed-DPI policy, diagnostics, crash recovery, and the X11 trust boundary.
@@ -122,9 +91,9 @@ sweets.layout({
 ```
 
 `default` selects the layout new workspaces use: `"tile"` or `"centered"`.
-`master` sets the initial extent of the master area: width when it is on the
-left or right, and height when it is on the top or bottom. Use an integer from
-`10` through `90`.
+`master` sets the initial master-area size. It controls width for left or right
+layouts. It controls height for top or bottom layouts. Use an integer from `10`
+through `90`.
 
 Each workspace keeps its own layout, ratio, and master orientation. A runtime
 `layout` action overrides later default-layout reloads for that workspace.
@@ -167,6 +136,14 @@ sweets.border({
 Border widths use logical pixels. Set `width = 0` to disable borders. Colors
 accept `#RRGGBB` and `#RRGGBBAA`, so optional alpha blends over the desktop.
 
+| Field | Default | Allowed values | Effect |
+| --- | --- | --- | --- |
+| `width` | `2` | Integer from `0` through `64` | Sets the border width in logical pixels |
+| `smart` | `false` | `true` or `false` | Hides the border for one tiled window |
+| `focused` | `"#C27AFF"` | `#RRGGBB` or `#RRGGBBAA` | Sets the focused border color |
+| `unfocused` | `"#333338"` | `#RRGGBB` or `#RRGGBBAA` | Sets the unfocused border color |
+| `urgent` | `"#F7768E"` | `#RRGGBB` or `#RRGGBBAA` | Sets the attention border color |
+
 Smart borders hide the border only when one tiled window is present. Floating
 windows keep their border and do not affect that count. Fullscreen windows have
 no border. An application requesting attention without permission to steal
@@ -185,6 +162,11 @@ sweets.cursor({
 use `XCURSOR_THEME` or the system default. Sweets uses the selected XCursor
 theme for application cursor-shape requests and compositor move/resize
 cursors. Client cursor surfaces still take precedence.
+
+| Field | Default | Allowed values |
+| --- | --- | --- |
+| `size` | `24` | Integer from `8` through `128` |
+| `theme` | System default | Installed XCursor theme name |
 
 Reload applies the new theme to future cursor requests without changing focus
 or pointer locks. Missing or broken theme assets keep the built-in arrow.
@@ -302,25 +284,47 @@ sweets.rule({
 })
 ```
 
-At least one matcher is required: `backend`, `app_id`, `title`, `dialog`, or
-`transient`. Backend values are `"xdg"` and `"xwayland"`. `app_id` means the
-XDG app ID for native windows and the X11 class for XWayland windows. Strings
-match exactly and case-sensitively; regex and Lua callbacks are not supported.
+At least one matcher is required.
 
-Later matching rules override only the properties they specify. Opening
-properties are `workspace` (`1` through `10`), `monitor`, `floating`, `focus`,
-`size`, `position`, `maximized`, `fullscreen`, and `stacking` (`"normal"`,
-`"above"`, or `"below"`). Size and coordinate pairs use finite positive
-values: values through `1` are work-area fractions and values above `1`
-through `16384` are logical pixels. Position also accepts `"center"`,
-`"top-left"`, `"top"`, `"top-right"`, `"left"`, `"right"`,
-`"bottom-left"`, `"bottom"`, and `"bottom-right"`.
+| Matcher | Allowed values | Meaning |
+| --- | --- | --- |
+| `backend` | `"xdg"` or `"xwayland"` | Matches the window backend |
+| `app_id` | String | Matches an XDG app ID or X11 class |
+| `title` | String | Matches the initial window title |
+| `dialog` | `true` or `false` | Matches dialog windows |
+| `transient` | `true` or `false` | Matches windows with a parent |
 
-Rules cannot select workspace and monitor together, maximize and fullscreen
-together, or combine floating-only geometry with `floating = false`. Size or
-position implies floating when no explicit floating value exists. A config may
-retain 128 rules and 32 KiB of rule text; individual strings remain limited to
-256 bytes.
+Strings match exactly and case-sensitively. Regular expressions and Lua
+callbacks are not supported.
+
+Later matching rules override only the properties they specify.
+
+| Property | Allowed values | Effect |
+| --- | --- | --- |
+| `workspace` | Integer from `1` through `10` | Opens on a workspace |
+| `monitor` | Connector name | Opens on a monitor |
+| `floating` | `true` or `false` | Selects floating or tiled placement |
+| `focus` | `true` or `false` | Controls initial focus |
+| `size` | `{ width, height }` | Sets the initial floating size |
+| `position` | Pair or named position | Sets the initial floating position |
+| `maximized` | `true` or `false` | Opens maximized |
+| `fullscreen` | `true` or `false` | Opens fullscreen |
+| `stacking` | `"normal"`, `"above"`, or `"below"` | Sets floating stacking order |
+
+Size and coordinate values through `1` are work-area fractions. Larger values
+through `16384` are logical pixels.
+
+Named positions are `"center"`, `"top-left"`, `"top"`, `"top-right"`,
+`"left"`, `"right"`, `"bottom-left"`, `"bottom"`, and `"bottom-right"`.
+
+Rules cannot combine:
+
+- `workspace` with `monitor`
+- `maximized` with `fullscreen`
+- Floating size or position with `floating = false`
+
+Size or position implies floating when `floating` is omitted. A config can
+contain 128 rules and 32 KiB of rule text. Each string is limited to 256 bytes.
 
 ## Other settings
 
@@ -330,21 +334,10 @@ retain 128 rules and 32 KiB of rule text; individual strings remain limited to
 
 ## Reload
 
-Saving, creating, replacing, deleting, or retargeting the installed, user, or
-included config reloads it automatically. Sweets waits for a 100 ms quiet
-period so an editor's save burst produces one reload, and a five-second
-symlink-aware stamp check recovers from missed filesystem events. Watch and
-load work runs outside the compositor event loop. Unrelated files in a watched
-directory are ignored.
+Sweets reloads automatically when the installed, user, or included config files
+change.
 
-When an include candidate fails, the last valid configuration remains active
-and Sweets also watches safe attempted paths from that failure. Creating or
-fixing a missing leaf triggers another automatic attempt. Only the newest
-reload generation can replace the active source watches.
-
-Press `MOD+Shift+R` or run `sweets msg reload` to request the same reload
-manually. Manual reload remains available if the filesystem watcher is
-unavailable or to retry without changing the file.
+Press `MOD+Shift+R` or run `sweets msg reload` to reload manually.
 
 A valid reload applies:
 
@@ -364,10 +357,9 @@ A valid reload applies:
 An invalid reload keeps the last valid config. Fixing and saving the file
 triggers another automatic attempt.
 
-Output changes made by `wlr-randr` are temporary runtime overrides. The next
-valid reload is authoritative: it clears the complete runtime override and
-reapplies the Lua monitor rules, even when the Lua file itself did not change.
-An invalid reload leaves the runtime override in place.
+Output changes made by `wlr-randr` last only for the current session. The next
+valid reload reapplies the Lua monitor rules. An invalid reload keeps the
+current output settings.
 
 Reload does not:
 

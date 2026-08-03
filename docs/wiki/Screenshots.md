@@ -43,18 +43,10 @@ Then log out and start a fresh Sweets session. Zen/Firefox,
 Chromium/Electron applications, and OBS can request a monitor stream through
 the system screen-sharing dialog.
 
-Sweets also exposes
-`ext_foreign_toplevel_image_capture_source_manager_v1` for direct capture of
-one managed native or X11 window through the modern image-copy protocol. A
-window source contains the selected root surface and its subsurfaces at capture
-origin; it excludes compositor borders, wallpaper, layers, unrelated windows,
-role popups, and unrelated X11 override-redirect surfaces.
+The sharing dialog can select a monitor or one managed native or X11 window.
+Window sharing excludes borders, wallpaper, panels, other windows, and popups.
 
-The installed `xdg-desktop-portal-wlr` window-selection path is accepted with
-managed native and X11 sources in Zen/Firefox, Chromium/Electron, and OBS.
 Virtual-output sharing is not available.
 
-Managed X11 windows and X11 menus or tooltips appear in screenshots and monitor
-streams exactly when they appear on the selected output. X11 clients receive
-no capture privilege from XWayland. Session lock suppresses direct and portal
-capture regardless of whether the visible application is native or X11.
+Monitor screenshots and streams include visible X11 windows, menus, and
+tooltips. Session lock blocks screenshots and screen sharing.

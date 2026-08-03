@@ -1,6 +1,6 @@
 # Sweets
 
-Sweets is a dynamic Wayland compositor inspired by XMonad and DWM
+Sweets is a dynamic Wayland compositor inspired by XMonad and DWM.
 
 ### Features
 

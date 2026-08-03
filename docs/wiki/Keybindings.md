@@ -6,10 +6,8 @@ Bindings use one key combination and one action.
 
 `MOD` is `Super` by default.
 
-Most defaults in this table come from the installed `sweets.lua`. In
-particular, maximize, minimize, and restore are Lua declarations rather than
-hardcoded emergency bindings; they are unavailable if no usable config exists
-and can be replaced directly by the user config.
+These defaults come from the installed `sweets.lua`. Your user config can
+replace them directly.
 
 | Keys | Action |
 | --- | --- |
