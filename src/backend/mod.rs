@@ -213,6 +213,13 @@ impl Backend {
         }
     }
 
+    pub(crate) fn explicit_sync_device(&self) -> Option<(u64, smithay::backend::drm::DrmDeviceFd)> {
+        match self {
+            Self::Nested(_) => None,
+            Self::Native(backend) => backend.explicit_sync_device(),
+        }
+    }
+
     pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
         match self {
             Self::Nested(backend) => backend.import_dmabuf(dmabuf),

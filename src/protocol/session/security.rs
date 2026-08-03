@@ -7,7 +7,9 @@ use smithay::{
 };
 use tracing::warn;
 
+use crate::compositor::xwayland::InternalXWaylandIdentity;
 use crate::protocol::{ConnectionData, State};
+use smithay::xwayland::XWaylandClientData;
 
 const SECURITY_CONTEXT_LIMIT: usize = 16;
 
@@ -15,6 +17,16 @@ pub(in crate::protocol) fn client_is_unrestricted(client: &Client) -> bool {
     client
         .get_data::<ConnectionData>()
         .is_some_and(|data| connection_is_unrestricted(data.restricted))
+}
+
+pub(in crate::protocol) fn client_can_use_explicit_sync(client: &Client) -> bool {
+    if client_is_unrestricted(client) {
+        return true;
+    }
+    client
+        .get_data::<XWaylandClientData>()
+        .and_then(|data| data.user_data().get::<InternalXWaylandIdentity>())
+        .is_some_and(|identity| identity.generation() > 0)
 }
 
 fn connection_is_unrestricted(restricted: bool) -> bool {

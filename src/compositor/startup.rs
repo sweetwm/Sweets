@@ -48,6 +48,23 @@ impl Runtime {
             xwayland.wayland_client(),
         )
         .context("creating compositor protocol state")?;
+        let explicit_sync_handle = event_loop.handle();
+        let explicit_sync_cancel_handle = explicit_sync_handle.clone();
+        compositor.set_explicit_sync_event_loop(
+            move |source, client, wait_id| {
+                explicit_sync_handle
+                    .insert_source(source, move |_, _, state: &mut RuntimeState| {
+                        state
+                            .compositor
+                            .explicit_sync_acquire_ready(wait_id, &client);
+                        Ok(())
+                    })
+                    .map_err(|error| error.to_string())
+            },
+            move |registration| {
+                explicit_sync_cancel_handle.remove(registration);
+            },
+        );
         let display_fd = display
             .as_fd()
             .try_clone_to_owned()
@@ -102,6 +119,11 @@ impl Runtime {
             info!("advertising DMA-BUF formats accepted by the active renderer");
         } else {
             warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
+        }
+        let explicit_sync_device = backend.explicit_sync_device();
+        compositor.sync_explicit_sync_device(explicit_sync_device);
+        if matches!(backend, Backend::Nested(_)) {
+            info!("Linux DRM timeline explicit sync is disabled for the nested backend");
         }
         compositor.update_capture_dma_configs(backend.capture_dma_configs());
         let output_snapshot = backend

@@ -297,3 +297,15 @@ pub struct BackendSnapshot {
     pub rendering_active: bool,
     pub runtime_output_override: bool,
 }
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExplicitSyncSnapshot {
+    pub supported: bool,
+    pub effective: bool,
+    pub pending_acquire_waits: u16,
+    pub acquire_wait_limit: u16,
+    pub waits_registered: u64,
+    pub waits_completed: u64,
+    pub degraded_failures: u64,
+}

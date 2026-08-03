@@ -98,6 +98,10 @@ impl NativeDrmDevice {
         self.id
     }
 
+    pub(super) fn syncobj_import_device(&self) -> DrmDeviceFd {
+        self.drm.device_fd().clone()
+    }
+
     pub(super) fn path(&self) -> &Path {
         &self.path
     }

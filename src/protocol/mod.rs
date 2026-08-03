@@ -111,6 +111,7 @@ pub(crate) struct State {
     activation: XdgActivationState,
     dmabuf: DmabufState,
     dmabuf_global: Option<DmabufGlobal>,
+    explicit_sync: surface::explicit_sync::ExplicitSyncState,
     primary_selection: PrimarySelectionState,
     wlr_data_control: WlrDataControlState,
     ext_data_control: ExtDataControlState,

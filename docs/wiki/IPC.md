@@ -53,6 +53,12 @@ counters. Timestamps are monotonic nanoseconds for diagnostics within the
 current boot. The query takes one bounded snapshot and does not enable logging
 or a recurring timer.
 
+`status` includes Linux DRM timeline explicit-synchronization support and
+effective state, the bounded pending acquire-wait count and limit, completed
+wait counters, and degraded registration failures. It never exposes timeline
+handles or file descriptors. Nested sessions report the capability as
+unsupported and ineffective.
+
 `xwayland` reports configured and startup-effective enablement, bounded server
 lifecycle, private `DISPLAY`, generation, consecutive failures and failure
 limit, pending retry delay, stable-reset interval, restart-required and
@@ -67,7 +73,7 @@ Put `--json` before the command to print one compact response envelope:
 sweets msg --json outputs
 ```
 
-The current wire version is `2`. Version mismatch fails explicitly with
+The current wire version is `3`. Version mismatch fails explicitly with
 `unsupported_version`; the installed `sweets` executable provides both the
 compositor and client paths, so their protocol versions always match.
 
