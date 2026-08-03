@@ -22,6 +22,7 @@ sweets msg version
 sweets msg outputs
 sweets msg workspaces
 sweets msg views
+sweets msg rule VIEW_ID
 sweets msg inputs
 sweets msg frames
 sweets msg config
@@ -33,6 +34,17 @@ sweets msg xwayland
 also reports each view as `xdg` or `x11`; X11 entries include separately
 bounded class and instance metadata. Native entries use `null` for those X11
 fields. All client metadata is untrusted. Do not publish it without review.
+
+`rule VIEW_ID` explains one mapped view selected from `views`. It reports the
+bounded initial rule identity, the accepted rule generation used for
+resolution, and every resolved opening-policy field. Geometry retains typed
+fraction or logical-pixel units. An unknown or no-longer-mapped ID returns
+`not_found`; the query never enables metadata events.
+
+`config` reports the active rule count and whether the last accepted reload
+changed the window-rule set or the visible desktop. Those flags are separate:
+a rules-only reload can be accepted for future windows without moving anything
+currently visible.
 
 `frames` reports the fixed-refresh clock for each output: active state,
 interval, last submission and presentation, next predicted target, presentation
