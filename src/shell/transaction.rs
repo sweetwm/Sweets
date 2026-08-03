@@ -13,7 +13,7 @@ use super::ShellState;
 mod readiness;
 mod state;
 
-use readiness::{ConfigureParticipant, entering_requires_resend};
+use readiness::{ConfigureParticipant, entering_requires_resend, paces_presented_output};
 pub(super) use state::ResizeTransactions;
 use state::{ActiveResizeTransaction, PresentedTarget};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -217,6 +217,63 @@ impl ShellState {
         self.resize_transactions.take_released_clients()
     }
 
+    pub(crate) fn resize_transaction_paces_surface_on_output(
+        &self,
+        surface: &WlSurface,
+        output_name: &str,
+    ) -> bool {
+        let Some(active) = self.resize_transactions.active.as_ref() else {
+            return false;
+        };
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+        else {
+            return false;
+        };
+        paces_presented_output(
+            active
+                .waiting
+                .iter()
+                .any(|participant| participant.view_id == view.id()),
+            view.presented_output_name(),
+            output_name,
+        )
+    }
+
+    pub(crate) fn resize_transaction_pacing_surfaces(&self, output_name: &str) -> Vec<WlSurface> {
+        let Some(active) = self.resize_transactions.active.as_ref() else {
+            return Vec::new();
+        };
+        active
+            .waiting
+            .iter()
+            .filter_map(|participant| {
+                let view = self
+                    .views
+                    .iter()
+                    .find(|view| view.id() == participant.view_id)?;
+                paces_presented_output(true, view.presented_output_name(), output_name)
+                    .then(|| view.root_surface().clone())
+            })
+            .collect()
+    }
+
+    pub(crate) fn resize_transaction_paces_output(&self, output_name: &str) -> bool {
+        let Some(active) = self.resize_transactions.active.as_ref() else {
+            return false;
+        };
+        active.waiting.iter().any(|participant| {
+            self.views
+                .iter()
+                .find(|view| view.id() == participant.view_id)
+                .is_some_and(|view| {
+                    paces_presented_output(true, view.presented_output_name(), output_name)
+                })
+        })
+    }
+
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
         let current_focus = self.desktop.focused();
         if let Some(order) = self.resize_transactions.presented_order.as_mut() {
@@ -402,11 +459,7 @@ impl ShellState {
         }
 
         if timed_out {
-            debug!(
-                generation,
-                waiting = active.waiting.len(),
-                "resize transaction timed out"
-            );
+            self.log_resize_transaction_timeout(&active);
         }
         active.barrier.signal();
         self.closing_presentations
@@ -429,6 +482,43 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
+        }
+    }
+
+    fn log_resize_transaction_timeout(&self, active: &ActiveResizeTransaction) {
+        debug!(
+            generation = active.generation,
+            waiting = active.waiting.len(),
+            "resize transaction timed out"
+        );
+        for participant in &active.waiting {
+            let view = self
+                .views
+                .iter()
+                .find(|view| view.id() == participant.view_id);
+            let target = active
+                .targets
+                .iter()
+                .find(|(view_id, _)| *view_id == participant.view_id)
+                .map(|(_, target)| target);
+            let evidence = view.and_then(|view| view.pending_commit_evidence());
+            let next_commit_ready = evidence.is_some_and(|evidence| participant.is_ready(evidence));
+            debug!(
+                generation = active.generation,
+                view = ?participant.view_id,
+                protocol = view.map(|view| view.kind().label()).unwrap_or("missing"),
+                required = ?participant.fence,
+                next_commit_evidence = ?evidence,
+                next_commit_ready,
+                committed_size = ?view.and_then(|view| view.committed_size()),
+                target_outer = ?target.map(|target| target.outer),
+                target_content = ?target.map(|target| target.content),
+                target_output = ?target.map(|target| target.output_name.as_str()),
+                presented = ?view.and_then(|view| view.presented_target()),
+                presented_output = ?view.and_then(|view| view.presented_output_name()),
+                logical_output = ?self.desktop.output_name_for_view(participant.view_id),
+                "resize transaction participant remained unready"
+            );
         }
     }
 

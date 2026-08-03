@@ -194,7 +194,10 @@ impl State {
     }
 
     pub(crate) fn output_frame_no_damage(&mut self, output: &Output, now: Duration) {
-        if !self.output_has_pending_callbacks(output) && !self.has_fifo_barrier_for_output(output) {
+        if !self.output_has_pending_callbacks(output)
+            && !self.has_fifo_barrier_for_output(output)
+            && !self.shell.resize_transaction_paces_output(&output.name())
+        {
             return;
         }
         if let Some(registered) = self

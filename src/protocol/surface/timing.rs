@@ -32,9 +32,10 @@ impl State {
     }
 
     pub(crate) fn prepare_output_timing(&mut self, output: &Output, target: Duration) {
+        let output_name = output.name();
         let result = self.signal_commit_timers(
             |surface, states| {
-                surface_primary_scanout_output(surface, states).as_ref() == Some(output)
+                self.timing_surface_matches_output(surface, states, output, &output_name)
             },
             Time::<Monotonic>::from(target),
         );
@@ -109,17 +110,19 @@ impl State {
     }
 
     pub(in crate::protocol) fn signal_output_fifo(&mut self, output: &Output) {
+        let output_name = output.name();
         let result = self.signal_fifo_barriers(|surface, states| {
-            surface_primary_scanout_output(surface, states).as_ref() == Some(output)
+            self.timing_surface_matches_output(surface, states, output, &output_name)
         });
         self.record_output_fifo_barriers(output, result.barriers);
         self.notify_timing_clients(result.clients);
     }
 
     pub(in crate::protocol) fn has_fifo_barrier_for_output(&self, output: &Output) -> bool {
+        let output_name = output.name();
         self.live_timing_surfaces().into_iter().any(|surface| {
             with_states(&surface, |states| {
-                surface_primary_scanout_output(&surface, states).as_ref() == Some(output)
+                self.timing_surface_matches_output(&surface, states, output, &output_name)
                     && states
                         .cached_state
                         .get::<FifoBarrierCachedState>()
@@ -128,6 +131,18 @@ impl State {
                         .is_some()
             })
         })
+    }
+
+    fn timing_surface_matches_output(
+        &self,
+        surface: &WlSurface,
+        states: &SurfaceData,
+        output: &Output,
+        output_name: &str,
+    ) -> bool {
+        self.shell
+            .resize_transaction_paces_surface_on_output(surface, output_name)
+            || surface_primary_scanout_output(surface, states).as_ref() == Some(output)
     }
 
     fn signal_commit_timers(
