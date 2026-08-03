@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod border;
+mod capture;
 mod config;
 mod configure;
 mod dialog;
@@ -29,6 +30,7 @@ mod view;
 mod visual;
 mod x11;
 
+pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::WindowGrabStart;
 pub(crate) use hit_test::{
     PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceDamagePolicy,

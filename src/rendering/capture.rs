@@ -35,7 +35,8 @@ pub(crate) fn capture_display_frame(
     target: &CaptureTarget,
     buffer: &CaptureBuffer,
 ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
-    let full_normal_shm = target.transform == Transform::Normal
+    let full_normal_shm = matches!(target.source, crate::capture::CaptureSource::Output)
+        && target.transform == Transform::Normal
         && target.region_location == (0, 0).into()
         && (target.buffer_size.w, target.buffer_size.h) == (source.size().w, source.size().h)
         && !target.include_cursor
@@ -106,19 +107,14 @@ pub(crate) fn render_capture(
 
     let mut tracker =
         OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform);
+    let clear_color = target.clear_color(context.clear_color);
     match buffer.dmabuf() {
         Some(mut dmabuf) => {
             let mut framebuffer = renderer
                 .bind(&mut dmabuf)
                 .context("binding capture DMA-BUF")?;
             let result = tracker
-                .render_output(
-                    renderer,
-                    &mut framebuffer,
-                    0,
-                    &elements,
-                    context.clear_color,
-                )
+                .render_output(renderer, &mut framebuffer, 0, &elements, clear_color)
                 .context("rendering capture DMA-BUF")?;
             Ok(CaptureOutcome::Captured {
                 sync: Some(result.sync),
@@ -129,25 +125,19 @@ pub(crate) fn render_capture(
             let buffer_size: Size<i32, Buffer> =
                 (target.buffer_size.w, target.buffer_size.h).into();
             let mut texture =
-                Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Xrgb8888, buffer_size)
+                Offscreen::<GlesTexture>::create_buffer(renderer, target.fourcc(), buffer_size)
                     .context("allocating capture texture")?;
             let mut framebuffer = renderer
                 .bind(&mut texture)
                 .context("binding capture texture")?;
             tracker
-                .render_output(
-                    renderer,
-                    &mut framebuffer,
-                    0,
-                    &elements,
-                    context.clear_color,
-                )
+                .render_output(renderer, &mut framebuffer, 0, &elements, clear_color)
                 .context("rendering capture texture")?;
             let mapping = renderer
                 .copy_framebuffer(
                     &framebuffer,
                     Rectangle::<i32, Buffer>::from_size(buffer_size),
-                    Fourcc::Xrgb8888,
+                    target.fourcc(),
                 )
                 .context("copying capture texture")?;
             let sync = renderer
@@ -173,7 +163,7 @@ pub(crate) fn finish_capture_readback(
         .map_texture(mapping)
         .context("mapping capture texture")?;
     buffer
-        .write_shm(target.buffer_size, pixels)
+        .write_shm(target, pixels)
         .context("writing capture SHM buffer")
 }
 

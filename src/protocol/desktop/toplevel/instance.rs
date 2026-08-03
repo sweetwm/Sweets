@@ -33,6 +33,11 @@ pub(in crate::protocol) struct ToplevelData {
     pub(in crate::protocol) wlr_instances: Vec<WlrToplevelInstance>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(in crate::protocol) struct ExtToplevelHandleData {
+    pub(in crate::protocol) view_id: crate::desktop::ViewId,
+}
+
 pub(in crate::protocol) struct WlrToplevelInstance {
     pub(in crate::protocol) handle: ZwlrForeignToplevelHandleV1,
     pub(in crate::protocol) outputs: Vec<WlOutput>,
@@ -59,7 +64,9 @@ impl ToplevelData {
         let Ok(handle) = client.create_resource::<ExtForeignToplevelHandleV1, _, State>(
             display,
             list.version(),
-            (),
+            ExtToplevelHandleData {
+                view_id: self.snapshot.id,
+            },
         ) else {
             debug!("failed to create ext foreign-toplevel handle resource");
             return;

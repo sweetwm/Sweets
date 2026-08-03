@@ -169,7 +169,10 @@ impl NativeOutput {
             }
             return Ok(outcome);
         }
-        let geometry = output_geometry(self.output.current_location(), self.logical_size);
+        let geometry = target
+            .view_logical_size()
+            .map(smithay::utils::Rectangle::from_size)
+            .unwrap_or_else(|| output_geometry(self.output.current_location(), self.logical_size));
         render_capture(
             renderer,
             CaptureRenderContext {

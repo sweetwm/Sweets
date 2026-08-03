@@ -28,24 +28,35 @@ impl RuntimeState {
         if requests.is_empty() {
             return Ok(());
         }
-        let scene = self.compositor.scene_elements();
         let cursor = self.compositor.cursor_snapshot();
         for request in requests {
             if self.capture.in_flight() == MAX_PENDING_CAPTURES {
                 self.compositor.requeue_capture(request);
                 continue;
             }
+            let Some(scene) = self.compositor.capture_scene_for_target(&request.target) else {
+                request.fail(true);
+                continue;
+            };
+            let mut capture_cursor = cursor.clone();
+            capture_cursor.location += scene.cursor_offset;
+            if let Some(icon) = capture_cursor.dnd_icon.as_mut() {
+                icon.location += scene.cursor_offset;
+            }
 
             let outcome = match request.mode {
-                CaptureMode::Immediate => {
-                    self.backend
-                        .capture(&scene, &cursor, &request.target, &request.buffer, None)
-                }
+                CaptureMode::Immediate => self.backend.capture(
+                    &scene.elements,
+                    &capture_cursor,
+                    &request.target,
+                    &request.buffer,
+                    None,
+                ),
                 CaptureMode::Damage(stream) => {
                     let tracker = self.capture.tracker(stream, &request.target);
                     self.backend.capture(
-                        &scene,
-                        &cursor,
+                        &scene.elements,
+                        &capture_cursor,
                         &request.target,
                         &request.buffer,
                         Some(tracker),
@@ -90,7 +101,6 @@ impl RuntimeState {
         }
 
         let generation = self.capture.generation();
-        let output_name = request.target.output_name.clone();
         self.capture.begin_sync();
         let mut request = Some(request);
         let mut readback = readback;
@@ -105,12 +115,7 @@ impl RuntimeState {
                         let Some(request) = request.take() else {
                             return TimeoutAction::Drop;
                         };
-                        state.finish_fenced_capture(
-                            request,
-                            readback.take(),
-                            generation,
-                            &output_name,
-                        );
+                        state.finish_fenced_capture(request, readback.take(), generation);
                         TimeoutAction::Drop
                     },
                 )
@@ -125,7 +130,7 @@ impl RuntimeState {
                     let Some(request) = request.take() else {
                         return Ok(PostAction::Remove);
                     };
-                    state.finish_fenced_capture(request, readback.take(), generation, &output_name);
+                    state.finish_fenced_capture(request, readback.take(), generation);
                     Ok(PostAction::Remove)
                 },
             )
@@ -139,12 +144,11 @@ impl RuntimeState {
         request: crate::protocol::CaptureRequest,
         readback: Option<smithay::backend::renderer::gles::GlesMapping>,
         generation: u64,
-        output_name: &str,
     ) {
         self.capture.finish_sync();
         if self.capture.generation() == generation
             && self.compositor.capture_authorized()
-            && self.compositor.has_capture_output_name(output_name)
+            && self.compositor.capture_target_available(&request.target)
         {
             self.finish_capture_request(request, readback);
         } else {

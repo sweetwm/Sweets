@@ -12,7 +12,7 @@ use smithay::reexports::{
     },
 };
 
-use super::ForeignToplevelGlobalData;
+use super::{ExtToplevelHandleData, ForeignToplevelGlobalData};
 use crate::protocol::{State, security};
 
 impl GlobalDispatch<ExtForeignToplevelListV1, ForeignToplevelGlobalData> for State {
@@ -66,13 +66,13 @@ impl Dispatch<ExtForeignToplevelListV1, ()> for State {
     }
 }
 
-impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
+impl Dispatch<ExtForeignToplevelHandleV1, ExtToplevelHandleData> for State {
     fn request(
         _state: &mut Self,
         _client: &Client,
         _resource: &ExtForeignToplevelHandleV1,
         request: ext_foreign_toplevel_handle_v1::Request,
-        _data: &(),
+        _data: &ExtToplevelHandleData,
         _display: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,
     ) {
@@ -83,7 +83,7 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
         state: &mut Self,
         _client: ClientId,
         resource: &ExtForeignToplevelHandleV1,
-        _data: &(),
+        _data: &ExtToplevelHandleData,
     ) {
         for data in &mut state.foreign_toplevel.toplevels {
             data.ext_instances.remove(resource);

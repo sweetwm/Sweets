@@ -4,8 +4,7 @@ use std::{
 };
 
 use smithay::{
-    output::{Output, WeakOutput},
-    reexports::wayland_server::protocol::wl_output::WlOutput,
+    output::WeakOutput,
     utils::{Buffer, Clock, Monotonic, Rectangle},
     wayland::{
         image_capture_source::{ImageCaptureSourceState, OutputCaptureSourceState},
@@ -20,9 +19,16 @@ use crate::capture::{
 
 mod completion;
 mod modern;
+mod state;
+mod toplevel;
 mod wlr;
 
 const MAX_CAPTURE_SESSIONS: usize = 8;
+
+pub(crate) struct CaptureScene {
+    pub(crate) elements: Vec<crate::shell::SceneElement>,
+    pub(crate) cursor_offset: smithay::utils::Point<f64, smithay::utils::Logical>,
+}
 
 pub(in crate::protocol) struct CaptureProtocolState {
     pub(in crate::protocol) _image_source: ImageCaptureSourceState,
@@ -44,6 +50,7 @@ impl CaptureProtocolState {
         display: &smithay::reexports::wayland_server::DisplayHandle,
     ) -> Self {
         wlr::create_global(display);
+        toplevel::create_global(display);
         Self {
             _image_source: ImageCaptureSourceState::new(),
             output_source: OutputCaptureSourceState::new_with_filter::<State, _>(
@@ -106,8 +113,10 @@ impl CaptureProtocolState {
             .map(|request| request.target.byte_len())
             .sum();
         self.modern_sessions.retain(|session| {
-            modern::source_output(&session.source())
+            let source = session.source();
+            modern::source_output(&source)
                 .is_some_and(|output| output_names.contains(&output.name()))
+                || modern::source_view(&source).is_some()
         });
         self.dma.retain(|name, _| output_names.contains(name));
         self.image_copy.cleanup();
@@ -162,15 +171,22 @@ pub(crate) struct CaptureRequest {
     pub(crate) target: CaptureTarget,
     pub(crate) buffer: CaptureBuffer,
     pub(crate) mode: CaptureMode,
+    source_id: Option<usize>,
     completion: Option<CaptureCompletion>,
 }
 
 impl CaptureRequest {
-    fn modern(target: CaptureTarget, buffer: CaptureBuffer, frame: Frame) -> Self {
+    fn modern(
+        target: CaptureTarget,
+        buffer: CaptureBuffer,
+        frame: Frame,
+        source_id: usize,
+    ) -> Self {
         Self {
             target,
             buffer,
             mode: CaptureMode::Immediate,
+            source_id: Some(source_id),
             completion: Some(CaptureCompletion::Modern(frame)),
         }
     }
@@ -185,6 +201,7 @@ impl CaptureRequest {
             target,
             buffer,
             mode,
+            source_id: None,
             completion: Some(CaptureCompletion::Wlr(completion)),
         }
     }
@@ -239,110 +256,3 @@ enum CaptureCompletion {
 
 #[derive(Debug)]
 struct ModernOutput(WeakOutput);
-
-impl State {
-    pub(crate) fn update_capture_dma_configs(&mut self, configs: Vec<(String, CaptureDmaConfig)>) {
-        self.capture.generation = self.capture.generation.wrapping_add(1);
-        self.capture.dma = configs.into_iter().collect();
-        for session in &self.capture.modern_sessions {
-            if let Some(constraints) = modern::constraints_for(self, &session.source()) {
-                session.update_constraints(constraints);
-            }
-        }
-    }
-
-    pub(crate) fn take_pending_captures(&mut self) -> Vec<CaptureRequest> {
-        self.capture.take_pending()
-    }
-
-    pub(crate) fn requeue_capture(&mut self, request: CaptureRequest) {
-        let _ = self.capture.queue(request);
-    }
-
-    pub(crate) fn suspend_capture(&mut self) {
-        self.capture.authorization.session_active = false;
-        self.capture.generation = self.capture.generation.wrapping_add(1);
-        self.capture.cancel();
-    }
-
-    pub(crate) fn resume_capture(&mut self) {
-        self.capture.authorization.session_active = true;
-    }
-
-    pub(crate) fn capture_authorized(&self) -> bool {
-        self.capture.authorized()
-    }
-
-    pub(in crate::protocol) fn suspend_capture_for_lock(&mut self) {
-        self.capture.authorization.lock_active = true;
-        self.capture.generation = self.capture.generation.wrapping_add(1);
-        self.capture.cancel();
-    }
-
-    pub(in crate::protocol) fn resume_capture_after_unlock(&mut self) {
-        self.capture.authorization.lock_active = false;
-    }
-
-    pub(crate) fn has_capture_output_name(&self, name: &str) -> bool {
-        self.outputs
-            .iter()
-            .any(|registered| registered.output.name() == name)
-    }
-
-    pub(in crate::protocol) fn sync_capture_outputs(&mut self) {
-        let names = self
-            .outputs
-            .iter()
-            .map(|output| output.output.name())
-            .collect::<Vec<_>>();
-        self.capture.retain_outputs(&names);
-    }
-
-    pub(crate) fn capture_output(&self, output: &WlOutput) -> Option<Output> {
-        let output = Output::from_resource(output)?;
-        self.outputs
-            .iter()
-            .any(|registered| registered.output == output)
-            .then_some(output)
-    }
-
-    fn queue_capture(&mut self, request: CaptureRequest) -> Option<CaptureRequest> {
-        let damage = matches!(request.mode, CaptureMode::Damage(_));
-        let result = self.capture.queue(request);
-        if damage && result.is_none() {
-            self.redraw_requested = true;
-        }
-        result
-    }
-
-    fn capture_dma(&self, output_name: &str) -> Option<&CaptureDmaConfig> {
-        self.capture.dma.get(output_name)
-    }
-
-    fn capture_session_available(&self) -> bool {
-        self.capture.authorized()
-            && self.capture.modern_sessions.len() + self.capture.wlr_manager_count
-                < MAX_CAPTURE_SESSIONS
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::CaptureAuthorization;
-
-    #[test]
-    fn lock_and_session_pause_reasons_compose_without_reauthorizing_capture() {
-        let mut authorization = CaptureAuthorization::default();
-        assert!(authorization.allowed());
-
-        authorization.lock_active = true;
-        assert!(!authorization.allowed());
-
-        authorization.session_active = false;
-        authorization.lock_active = false;
-        assert!(!authorization.allowed());
-
-        authorization.session_active = true;
-        assert!(authorization.allowed());
-    }
-}

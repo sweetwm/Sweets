@@ -1,32 +1,56 @@
 use std::hash::{Hash, Hasher};
 
 use smithay::{
+    backend::allocator::Fourcc,
     output::Output,
+    reexports::wayland_server::protocol::wl_shm,
     utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
+
+use crate::desktop::ViewId;
 
 use super::{CAPTURE_BYTES_PER_PIXEL, CaptureError, MAX_CAPTURE_AREA};
 
 type RegionGeometry = (Size<i32, Physical>, Point<i32, Physical>);
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum CaptureSource {
+    Output,
+    View(ViewId),
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum CaptureFormat {
+    Xrgb8888,
+    Argb8888,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CaptureTarget {
+    pub(crate) source: CaptureSource,
     pub(crate) output_name: String,
     pub(crate) buffer_size: Size<i32, Physical>,
     pub(crate) region_location: Point<i32, Physical>,
     pub(crate) scale_units: u32,
     pub(crate) transform: Transform,
     pub(crate) include_cursor: bool,
+    pub(crate) format: CaptureFormat,
+    view_logical_size: Option<Size<i32, Logical>>,
 }
 
 impl Hash for CaptureTarget {
     fn hash<H: Hasher>(&self, state: &mut H) {
+        self.source.hash(state);
         self.output_name.hash(state);
         (self.buffer_size.w, self.buffer_size.h).hash(state);
         (self.region_location.x, self.region_location.y).hash(state);
         self.scale_units.hash(state);
         self.transform.hash(state);
         self.include_cursor.hash(state);
+        self.format.hash(state);
+        self.view_logical_size
+            .map(|size| (size.w, size.h))
+            .hash(state);
     }
 }
 
@@ -52,6 +76,34 @@ impl CaptureTarget {
         Self::validated(output, buffer_size, region_location, include_cursor)
     }
 
+    pub(crate) fn view(
+        output: &Output,
+        view_id: ViewId,
+        logical_size: Size<i32, Logical>,
+    ) -> Result<Self, CaptureError> {
+        if logical_size.w <= 0 || logical_size.h <= 0 {
+            return Err(CaptureError::InvalidRegion);
+        }
+        let scale = output.current_scale().fractional_scale();
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(CaptureError::InvalidScale);
+        }
+        let buffer_size = logical_size.to_physical_precise_round(scale);
+        capture_byte_len(buffer_size)?;
+        let scale_units = scale_units(scale)?;
+        Ok(Self {
+            source: CaptureSource::View(view_id),
+            output_name: output.name(),
+            buffer_size,
+            region_location: Point::from((0, 0)),
+            scale_units,
+            transform: Transform::Normal,
+            include_cursor: false,
+            format: CaptureFormat::Argb8888,
+            view_logical_size: Some(logical_size),
+        })
+    }
+
     fn validated(
         output: &Output,
         buffer_size: Size<i32, Physical>,
@@ -60,16 +112,17 @@ impl CaptureTarget {
     ) -> Result<Self, CaptureError> {
         capture_byte_len(buffer_size)?;
         let scale = output.current_scale().fractional_scale();
-        let scale_units = (scale * 120.0).round();
-        let scale_units =
-            u32::try_from(scale_units as i64).map_err(|_| CaptureError::InvalidScale)?;
+        let scale_units = scale_units(scale)?;
         Ok(Self {
+            source: CaptureSource::Output,
             output_name: output.name(),
             buffer_size,
             region_location,
             scale_units,
             transform: output.current_transform(),
             include_cursor,
+            format: CaptureFormat::Xrgb8888,
+            view_logical_size: None,
         })
     }
 
@@ -80,6 +133,46 @@ impl CaptureTarget {
     pub(crate) fn scale(&self) -> f64 {
         f64::from(self.scale_units) / 120.0
     }
+
+    pub(crate) fn view_id(&self) -> Option<ViewId> {
+        match self.source {
+            CaptureSource::Output => None,
+            CaptureSource::View(view_id) => Some(view_id),
+        }
+    }
+
+    pub(crate) fn view_logical_size(&self) -> Option<Size<i32, Logical>> {
+        self.view_logical_size
+    }
+
+    pub(crate) fn fourcc(&self) -> Fourcc {
+        match self.format {
+            CaptureFormat::Xrgb8888 => Fourcc::Xrgb8888,
+            CaptureFormat::Argb8888 => Fourcc::Argb8888,
+        }
+    }
+
+    pub(crate) fn shm_format(&self) -> wl_shm::Format {
+        match self.format {
+            CaptureFormat::Xrgb8888 => wl_shm::Format::Xrgb8888,
+            CaptureFormat::Argb8888 => wl_shm::Format::Argb8888,
+        }
+    }
+
+    pub(crate) fn clear_color(&self, output_clear_color: [f32; 4]) -> [f32; 4] {
+        match self.source {
+            CaptureSource::Output => output_clear_color,
+            CaptureSource::View(_) => [0.0, 0.0, 0.0, 0.0],
+        }
+    }
+}
+
+fn scale_units(scale: f64) -> Result<u32, CaptureError> {
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(CaptureError::InvalidScale);
+    }
+    let units = (scale * 120.0).round();
+    u32::try_from(units as i64).map_err(|_| CaptureError::InvalidScale)
 }
 
 pub(super) fn capture_byte_len(size: Size<i32, Physical>) -> Result<u64, CaptureError> {
@@ -132,7 +225,7 @@ fn capture_region_geometry(
 mod tests {
     use smithay::utils::{Logical, Physical, Rectangle, Size, Transform};
 
-    use super::{CaptureError, capture_region_geometry};
+    use super::{CaptureError, capture_byte_len, capture_region_geometry, scale_units};
 
     #[test]
     fn capture_regions_convert_fractional_scale_and_every_transform() {
@@ -182,6 +275,16 @@ mod tests {
                 Rectangle::new((-1, 0).into(), (10, 10).into()),
             ),
             Err(CaptureError::InvalidRegion)
+        );
+    }
+
+    #[test]
+    fn view_capture_scale_and_alpha_geometry_are_bounded() {
+        assert_eq!(scale_units(1.5), Ok(180));
+        assert_eq!(scale_units(0.0), Err(CaptureError::InvalidScale));
+        assert_eq!(
+            capture_byte_len(Size::<i32, Physical>::from((2880, 1620))),
+            Ok(18_662_400)
         );
     }
 }
