@@ -43,6 +43,12 @@ Configuration reload watches the installed, user, and bounded
 `sweets.include(...)` source graph. The configured reload binding and
 `sweets msg reload` remain manual recovery paths.
 
+Native DMA-BUF clients may use Linux DRM timeline explicit synchronization
+when the selected DRM device supports nonblocking syncobj eventfd notification.
+The global is not advertised by the nested backend or on unsupported hardware.
+Acquire waits are event-loop sources rather than blocking waits; SHM and
+implicit-sync DMA-BUF clients remain supported.
+
 Clipboard history requires an external clipboard manager.
 
 Portal screen sharing currently supports whole monitors. Per-window and
