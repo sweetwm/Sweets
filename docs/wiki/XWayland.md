@@ -41,6 +41,7 @@ Run:
 sweets msg xwayland
 sweets msg --json xwayland
 sweets msg --json views
+sweets msg rule VIEW_ID
 ```
 
 The human status shows configured and startup-effective enablement, lifecycle,
@@ -67,6 +68,12 @@ failure.
 `kind: "x11"`. X11 entries may include separately bounded `class` and
 `instance` strings; native entries report them as `null`. Titles and metadata
 come from untrusted clients and should be reviewed before publication.
+
+`sweets msg rule VIEW_ID` reports the X11 class as the shared rule-facing
+`app_id`, preserves class and instance separately, and shows the immutable
+opening policy plus its accepted rule generation. X11 windows awaiting their
+first managed map use the newest complete accepted rule generation; an
+already-resolved window is not re-ruled.
 
 ## Crash recovery
 

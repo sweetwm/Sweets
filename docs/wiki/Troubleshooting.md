@@ -102,6 +102,19 @@ Common causes:
 An invalid startup config uses built-in defaults. An invalid reload keeps the
 last valid config.
 
+If an opening rule does not appear to match, inspect the actual identity:
+
+```sh
+sweets msg views
+sweets msg rule VIEW_ID
+sweets msg config
+```
+
+The rule query shows whether the window is native XDG or XWayland, the exact
+case-sensitive app ID/class and initial title, its resolved policy, and the
+rule generation used. Existing windows are intentionally not re-ruled after
+a reload; close and relaunch the application before judging an edit.
+
 ## Check the logs
 
 Each normal login creates a private session log under:
