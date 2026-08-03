@@ -75,7 +75,7 @@ impl NativeRecovery {
         if !round.pending_outputs.remove(output) || !round.pending_outputs.is_empty() {
             return None;
         }
-        let round = self.round.take().expect("the active recovery round exists");
+        let round = self.round.take()?;
         Some(RecoverySummary {
             outputs: round.output_count,
             retries: round.retries,
@@ -99,7 +99,9 @@ impl NativeRecovery {
             .pending_outputs
             .retain(|output| powered_outputs.contains(output));
         if round.pending_outputs.is_empty() {
-            let round = self.round.take().expect("the active recovery round exists");
+            let Some(round) = self.round.take() else {
+                return TimeoutDecision::Stale;
+            };
             return TimeoutDecision::Complete(RecoverySummary {
                 outputs: round.output_count,
                 retries: round.retries,

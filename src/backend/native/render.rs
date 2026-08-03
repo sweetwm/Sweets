@@ -19,11 +19,13 @@ use crate::{rendering::CursorSnapshot, shell::SceneElement};
 #[derive(Default)]
 pub(crate) struct NativeRenderStatus {
     pub(crate) queued_outputs: Vec<Output>,
+    pub(crate) queue_retry_outputs: Vec<Output>,
     pub(crate) no_damage_outputs: Vec<Output>,
     pub(crate) frame_states: Vec<NativeFrameState>,
     pub(crate) output_count: usize,
     pub(crate) queued_count: usize,
     pub(crate) deferred_count: usize,
+    pub(crate) queue_retry_count: usize,
     pub(crate) no_damage_count: usize,
     pub(crate) powered_off_count: usize,
     pub(crate) session_deactivated: bool,
@@ -36,6 +38,12 @@ pub(crate) struct NativeFrameState {
 }
 
 impl NativeBackend {
+    pub(crate) fn permit_queue_retries(&mut self) {
+        for device in self.devices.values_mut() {
+            device.permit_queue_retries();
+        }
+    }
+
     pub(crate) fn render(
         &mut self,
         surfaces: &[SceneElement],
@@ -65,6 +73,7 @@ impl NativeBackend {
                 match outcome {
                     RenderOutcome::Queued => status.queued_count += 1,
                     RenderOutcome::Deferred => status.deferred_count += 1,
+                    RenderOutcome::QueueRetry => status.queue_retry_count += 1,
                     RenderOutcome::NoDamage => status.no_damage_count += 1,
                     RenderOutcome::PoweredOff => status.powered_off_count += 1,
                 }
@@ -75,6 +84,8 @@ impl NativeBackend {
                 );
                 if outcome == RenderOutcome::Queued {
                     status.queued_outputs.push(output.clone());
+                } else if outcome == RenderOutcome::QueueRetry {
+                    status.queue_retry_outputs.push(output.clone());
                 } else if outcome == RenderOutcome::NoDamage {
                     status.no_damage_outputs.push(output.clone());
                 }

@@ -28,6 +28,38 @@ use crate::{
 };
 
 impl NativeOutput {
+    pub(in crate::backend::native) fn render_with_queue_recovery(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        surfaces: &[SceneElement],
+        cursor: &CursorSnapshot,
+        secure_scene: bool,
+        fullscreen: bool,
+    ) -> Result<OutputRenderResult, ScanoutError> {
+        if self.queue_recovery.is_waiting() {
+            self.redraw_pending = true;
+            return Ok(OutputRenderResult {
+                outcome: RenderOutcome::QueueRetry,
+                state: None,
+            });
+        }
+        match self.render(renderer, surfaces, cursor, secure_scene, fullscreen) {
+            Ok(result) => {
+                if matches!(
+                    result.outcome,
+                    RenderOutcome::Queued | RenderOutcome::NoDamage | RenderOutcome::PoweredOff
+                ) {
+                    self.confirm_queue_progress();
+                }
+                Ok(result)
+            }
+            Err(source) if source.is_transient_queue_failure() => {
+                self.recover_transient_queue_failure(source)
+            }
+            Err(source) => Err(source),
+        }
+    }
+
     pub(in crate::backend::native) fn render(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -85,12 +117,13 @@ impl NativeOutput {
             }
             PrimaryPlaneElement::Swapchain(_) => None,
         };
+        let primary_scanout = direct_primary.is_some();
         let hardware_cursor = frame.cursor_element.is_some();
         let software_cursor = !hardware_cursor
             && elements
                 .iter()
                 .any(|element| element.kind() == Kind::Cursor);
-        self.display_frame_capture = match &frame.primary_element {
+        let display_frame_capture = match &frame.primary_element {
             PrimaryPlaneElement::Swapchain(primary) if !secure_scene && !software_cursor => primary
                 .buffer()
                 .export()
@@ -101,7 +134,6 @@ impl NativeOutput {
                 }),
             _ => None,
         };
-        self.log_plane_transition(direct_primary.is_some(), hardware_cursor);
         let (damage_rectangles, damage_pixels) = diagnostic_damage(&frame, &mut self.profiler);
         let feedback = (!frame.is_empty).then(|| {
             take_presentation_feedback(&self.output, surfaces, cursor, geometry, &frame.states)
@@ -111,7 +143,7 @@ impl NativeOutput {
             dmabuf_feedback: self.dmabuf_feedback.clone(),
         };
         let (sync_waited, sync_time) = wait_for_frame_sync(&frame)?;
-        self.profiler.record(RenderProfileSample {
+        let profile_sample = RenderProfileSample {
             queued: !frame.is_empty,
             no_damage: frame.is_empty,
             direct_primary,
@@ -121,8 +153,11 @@ impl NativeOutput {
             sync_time,
             damage_rectangles,
             damage_pixels,
-        });
+        };
         if frame.is_empty {
+            self.profiler.record(profile_sample);
+            self.display_frame_capture = display_frame_capture;
+            self.log_plane_transition(primary_scanout, hardware_cursor);
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::NoDamage,
                 state: Some(state),
@@ -136,6 +171,9 @@ impl NativeOutput {
                 .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
         }
         self.page_flip.queue(secure_scene);
+        self.profiler.record(profile_sample);
+        self.display_frame_capture = display_frame_capture;
+        self.log_plane_transition(primary_scanout, hardware_cursor);
         Ok(OutputRenderResult {
             outcome: RenderOutcome::Queued,
             state: Some(state),

@@ -16,7 +16,7 @@ use smithay::{
     reexports::drm::control::{Mode, connector, crtc},
     utils::{Logical, Size},
 };
-use tracing::info;
+use tracing::{info, warn};
 
 use super::{
     error::ScanoutError,
@@ -66,6 +66,7 @@ pub(crate) struct FrameCompletion {
 pub(super) enum RenderOutcome {
     Queued,
     Deferred,
+    QueueRetry,
     NoDamage,
     PoweredOff,
 }
@@ -78,6 +79,41 @@ pub(super) struct OutputRenderState {
 pub(super) struct OutputRenderResult {
     pub(super) outcome: RenderOutcome,
     pub(super) state: Option<OutputRenderState>,
+}
+
+const QUEUE_RETRY_LIMIT: u8 = 3;
+
+#[derive(Default)]
+struct QueueRecovery {
+    consecutive_failures: u8,
+    waiting_for_timer: bool,
+}
+
+impl QueueRecovery {
+    fn is_waiting(&self) -> bool {
+        self.waiting_for_timer
+    }
+
+    fn permit_retry(&mut self) {
+        self.waiting_for_timer = false;
+    }
+
+    fn record_failure(&mut self) -> Option<u8> {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        self.waiting_for_timer = self.consecutive_failures <= QUEUE_RETRY_LIMIT;
+        self.waiting_for_timer.then_some(self.consecutive_failures)
+    }
+
+    fn confirm_progress(&mut self) -> u8 {
+        let attempts = self.consecutive_failures;
+        self.reset();
+        attempts
+    }
+
+    fn reset(&mut self) {
+        self.consecutive_failures = 0;
+        self.waiting_for_timer = false;
+    }
 }
 
 pub(super) struct NativeOutput {
@@ -96,6 +132,7 @@ pub(super) struct NativeOutput {
     clear_color: [f32; 4],
     page_flip: PendingPageFlip,
     redraw_pending: bool,
+    queue_recovery: QueueRecovery,
     resume_requires_frame_discard: bool,
     powered: bool,
     last_plane_policy_inputs: Option<PlanePolicyInputs>,
@@ -186,6 +223,7 @@ impl NativeOutput {
             clear_color,
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
+            queue_recovery: QueueRecovery::default(),
             resume_requires_frame_discard: false,
             powered: initial.powered,
             last_plane_policy_inputs: None,
@@ -286,6 +324,7 @@ impl NativeOutput {
     pub(super) fn pause(&mut self) {
         self.resume_requires_frame_discard |= self.page_flip.take_pending();
         self.redraw_pending = self.powered;
+        self.queue_recovery.reset();
         self.compositor.reset_buffer_ages();
         self.reset_plane_tracking();
     }
@@ -293,6 +332,7 @@ impl NativeOutput {
     pub(super) fn resume(&mut self) -> Result<(), ScanoutError> {
         self.page_flip.clear();
         self.redraw_pending = self.powered;
+        self.queue_recovery.reset();
         if self.resume_requires_frame_discard {
             self.compositor
                 .clear()
@@ -327,6 +367,7 @@ impl NativeOutput {
         self.powered = powered;
         self.page_flip.clear();
         self.redraw_pending = powered;
+        self.queue_recovery.reset();
         self.compositor.reset_buffer_ages();
         self.reset_plane_tracking();
         Ok(true)
@@ -338,6 +379,44 @@ impl NativeOutput {
         self.last_hardware_cursor = None;
         self.display_frame_capture = None;
         self.profiler.reset(&self.output);
+    }
+
+    fn recover_transient_queue_failure(
+        &mut self,
+        source: ScanoutError,
+    ) -> Result<OutputRenderResult, ScanoutError> {
+        self.redraw_pending = true;
+        // Smithay consumes the prepared frame before submitting it to KMS, so
+        // the clock retry must render a fresh frame instead of re-queueing.
+        let Some(attempt) = self.queue_recovery.record_failure() else {
+            return Err(source);
+        };
+        warn!(
+            output = self.name,
+            attempt,
+            retry_limit = QUEUE_RETRY_LIMIT,
+            %source,
+            "transient DRM page-flip queue failure; preserving the presented frame and retrying on the output clock"
+        );
+        Ok(OutputRenderResult {
+            outcome: RenderOutcome::QueueRetry,
+            state: None,
+        })
+    }
+
+    fn confirm_queue_progress(&mut self) {
+        let attempts = self.queue_recovery.confirm_progress();
+        if attempts == 0 {
+            return;
+        }
+        info!(
+            output = self.name,
+            attempts, "native page-flip queue recovered"
+        );
+    }
+
+    pub(super) fn permit_queue_retry(&mut self) {
+        self.queue_recovery.permit_retry();
     }
 }
 
@@ -353,4 +432,33 @@ fn create_output(candidate: &ConnectorCandidate) -> Output {
             serial_number: "Unknown".to_owned(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QUEUE_RETRY_LIMIT, QueueRecovery};
+
+    #[test]
+    fn queue_recovery_waits_for_each_retry_clock_and_is_bounded() {
+        let mut recovery = QueueRecovery::default();
+
+        for attempt in 1..=QUEUE_RETRY_LIMIT {
+            assert_eq!(recovery.record_failure(), Some(attempt));
+            assert!(recovery.is_waiting());
+            recovery.permit_retry();
+            assert!(!recovery.is_waiting());
+        }
+        assert_eq!(recovery.record_failure(), None);
+        assert!(!recovery.is_waiting());
+    }
+
+    #[test]
+    fn queue_progress_resets_the_consecutive_failure_budget() {
+        let mut recovery = QueueRecovery::default();
+        assert_eq!(recovery.record_failure(), Some(1));
+
+        assert_eq!(recovery.confirm_progress(), 1);
+        assert!(!recovery.is_waiting());
+        assert_eq!(recovery.record_failure(), Some(1));
+    }
 }

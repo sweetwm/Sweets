@@ -287,6 +287,7 @@ impl Runtime {
                 commit_timing_timer: None,
                 session_timer: Some(session_timer),
                 native_recovery: Default::default(),
+                native_queue_retry_timer: None,
                 shutdown_requested: false,
                 fatal_error: None,
             },

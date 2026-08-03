@@ -25,6 +25,29 @@ mod wlr;
 
 const MAX_CAPTURE_SESSIONS: usize = 8;
 
+#[derive(Default)]
+struct WlrStreamReferences(HashMap<u64, usize>);
+
+impl WlrStreamReferences {
+    fn retain(&mut self, stream: u64) {
+        *self.0.entry(stream).or_default() += 1;
+    }
+
+    fn release(&mut self, stream: u64) {
+        let Some(references) = self.0.get_mut(&stream) else {
+            return;
+        };
+        *references = references.saturating_sub(1);
+        if *references == 0 {
+            self.0.remove(&stream);
+        }
+    }
+
+    fn active(&self) -> Vec<u64> {
+        self.0.keys().copied().collect()
+    }
+}
+
 pub(crate) struct CaptureScene {
     pub(crate) elements: Vec<crate::shell::SceneElement>,
     pub(crate) cursor_offset: smithay::utils::Point<f64, smithay::utils::Logical>,
@@ -41,6 +64,7 @@ pub(in crate::protocol) struct CaptureProtocolState {
     authorization: CaptureAuthorization,
     pub(in crate::protocol) wlr_frame_count: usize,
     pub(in crate::protocol) wlr_manager_count: usize,
+    wlr_stream_references: WlrStreamReferences,
     pub(in crate::protocol) generation: u64,
     next_stream: u64,
 }
@@ -68,6 +92,7 @@ impl CaptureProtocolState {
             authorization: CaptureAuthorization::default(),
             wlr_frame_count: 0,
             wlr_manager_count: 0,
+            wlr_stream_references: WlrStreamReferences::default(),
             generation: 0,
             next_stream: 1,
         }
@@ -77,6 +102,18 @@ impl CaptureProtocolState {
         let stream = self.next_stream;
         self.next_stream = self.next_stream.wrapping_add(1).max(1);
         stream
+    }
+
+    fn retain_wlr_stream(&mut self, stream: u64) {
+        self.wlr_stream_references.retain(stream);
+    }
+
+    fn release_wlr_stream(&mut self, stream: u64) {
+        self.wlr_stream_references.release(stream);
+    }
+
+    fn active_wlr_streams(&self) -> Vec<u64> {
+        self.wlr_stream_references.active()
     }
 
     fn queue(&mut self, request: CaptureRequest) -> Option<CaptureRequest> {
@@ -248,3 +285,26 @@ enum CaptureCompletion {
 
 #[derive(Debug)]
 struct ModernOutput(WeakOutput);
+
+#[cfg(test)]
+mod tests {
+    use super::WlrStreamReferences;
+
+    #[test]
+    fn wlr_damage_stream_lives_until_manager_and_frames_are_gone() {
+        let mut references = WlrStreamReferences::default();
+        references.retain(7);
+        references.retain(7);
+        references.retain(9);
+        assert_eq!(references.active().len(), 2);
+
+        references.release(7);
+        assert!(references.active().contains(&7));
+        references.release(7);
+        assert!(!references.active().contains(&7));
+
+        references.release(9);
+        references.release(9);
+        assert!(references.active().is_empty());
+    }
+}
