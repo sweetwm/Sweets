@@ -18,6 +18,13 @@
 -- Saving the user file reloads it automatically. MOD+Shift+R and
 -- `sweets msg reload` remain available for a manual retry. The configuration
 -- guide documents the built-in values and emergency bindings.
+--
+-- Large user configurations may be split into files below the same config
+-- root. Includes run inline, resolve relative to the including file, and are
+-- watched for automatic reload:
+--
+--   sweets.include("rules.lua")
+--   sweets.include("parts/monitors.lua")
 
 sweets.general({
     background = "#06080A",

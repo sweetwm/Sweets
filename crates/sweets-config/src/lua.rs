@@ -3,9 +3,10 @@ use std::{cell::RefCell, path::Path, rc::Rc};
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, Rgba, binding::BindingBuilder, binding_lua, border_lua,
-    cursor_lua, gaps_lua, limits, output::OutputBuilder, output_lua, rule::WindowRuleBuilder,
-    rule_lua, session::SessionBuilder, session_lua,
+    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
+    binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, limits,
+    output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua, session::SessionBuilder,
+    session_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -73,16 +74,7 @@ pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, Conf
         return Ok(Config::default());
     };
     let last_path = sources.last().map(|(path, _)| *path).unwrap_or(first_path);
-    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
-    let lua = Lua::new_with(libraries, LuaOptions::default())
-        .map_err(|error| invalid(first_path, error))?;
-    lua.set_memory_limit(limits::MEMORY_BYTES)
-        .map_err(|error| invalid(first_path, error))?;
-    constrain_base_library(&lua).map_err(|error| invalid(first_path, error))?;
-
-    let candidate = Rc::new(RefCell::new(Candidate::default()));
-    install_api(&lua, Rc::clone(&candidate)).map_err(|error| invalid(first_path, error))?;
-    limits::install(&lua).map_err(|error| invalid(first_path, error))?;
+    let (lua, candidate) = prepare(first_path, None)?;
     for (index, (path, source)) in sources.iter().enumerate() {
         if index > 0 {
             candidate.borrow_mut().begin_layer();
@@ -93,36 +85,130 @@ pub(crate) fn evaluate_layers(sources: &[(&Path, &[u8])]) -> Result<Config, Conf
             .exec()
             .map_err(|error| invalid(path, error))?;
     }
-
-    let config = {
-        let mut candidate = candidate.borrow_mut();
-        let builder = std::mem::take(&mut candidate.binding_builder);
-        let bindings = builder
-            .finish(candidate.config.general().mod_key())
-            .map_err(|(layer, error)| {
-                let path = sources
-                    .get(layer)
-                    .map(|(path, _)| *path)
-                    .unwrap_or(last_path);
-                invalid(path, error)
-            })?;
-        candidate.config.set_bindings(bindings);
-        let input = std::mem::take(&mut candidate.input_builder);
-        candidate.config.set_input(input.finish());
-        let session = std::mem::take(&mut candidate.session_builder);
-        let (environment, startup_commands) = session.finish();
-        candidate.config.set_session(environment, startup_commands);
-        let output = std::mem::take(&mut candidate.output_builder);
-        let (monitor_rules, workspace_rules) = output.finish();
-        candidate
-            .config
-            .set_output_rules(monitor_rules, workspace_rules);
-        let rules = std::mem::take(&mut candidate.rule_builder);
-        candidate.config.set_window_rules(rules.finish());
-        candidate.config.clone()
-    };
+    let config = finish_candidate(&candidate, |layer| {
+        sources
+            .get(layer)
+            .map(|(path, _)| *path)
+            .unwrap_or(last_path)
+    })?;
     drop(lua);
     Ok(config)
+}
+
+pub(crate) struct FileEvaluation {
+    pub(crate) outcome: Result<Config, ConfigError>,
+    pub(crate) graph: ConfigSourceGraph,
+}
+
+pub(crate) fn evaluate_files(paths: &[&Path]) -> FileEvaluation {
+    let Some(first_path) = paths.first().copied() else {
+        return FileEvaluation {
+            outcome: Ok(Config::default()),
+            graph: ConfigSourceGraph::default(),
+        };
+    };
+    let sources = Rc::new(RefCell::new(SourceLoader::new()));
+    let outcome = evaluate_file_roots(paths, first_path, Rc::clone(&sources));
+    let graph = sources.borrow().graph();
+    FileEvaluation { outcome, graph }
+}
+
+fn evaluate_file_roots(
+    paths: &[&Path],
+    first_path: &Path,
+    sources: Rc<RefCell<SourceLoader>>,
+) -> Result<Config, ConfigError> {
+    let (lua, candidate) = prepare(first_path, Some(Rc::clone(&sources)))?;
+    let mut root_paths = Vec::with_capacity(paths.len());
+    for (index, path) in paths.iter().enumerate() {
+        if index > 0 {
+            candidate.borrow_mut().begin_layer();
+        }
+        let source = sources
+            .borrow_mut()
+            .enter_root(path)
+            .map_err(|error| source_error(path, error))?;
+        root_paths.push(source.canonical.clone());
+        let execution = lua
+            .load(&source.bytes)
+            .set_name(source.canonical.to_string_lossy())
+            .set_mode(ChunkMode::Text)
+            .exec();
+        if let Err(error) = execution {
+            sources.borrow_mut().mark_failure(&source.canonical);
+            sources.borrow_mut().leave();
+            let failure = sources
+                .borrow()
+                .failure_path()
+                .map(Path::to_path_buf)
+                .unwrap_or(source.canonical);
+            let kind = if sources.borrow().failure_is_source_limit() {
+                ConfigErrorKind::SourceTooLarge
+            } else {
+                ConfigErrorKind::Invalid
+            };
+            return Err(error_with_root(kind, first_path, &failure, error));
+        }
+        sources.borrow_mut().leave();
+    }
+    sources
+        .borrow()
+        .verify_unchanged()
+        .map_err(|error| source_error(first_path, error))?;
+    let fallback = root_paths
+        .last()
+        .map(std::path::PathBuf::as_path)
+        .unwrap_or(first_path);
+    let config = finish_candidate(&candidate, |layer| {
+        root_paths
+            .get(layer)
+            .map(std::path::PathBuf::as_path)
+            .unwrap_or(fallback)
+    })?;
+    drop(lua);
+    Ok(config)
+}
+
+fn prepare(
+    first_path: &Path,
+    sources: Option<Rc<RefCell<SourceLoader>>>,
+) -> Result<(Lua, Rc<RefCell<Candidate>>), ConfigError> {
+    let libraries = StdLib::TABLE | StdLib::STRING | StdLib::UTF8 | StdLib::MATH;
+    let lua = Lua::new_with(libraries, LuaOptions::default())
+        .map_err(|error| invalid(first_path, error))?;
+    lua.set_memory_limit(limits::MEMORY_BYTES)
+        .map_err(|error| invalid(first_path, error))?;
+    constrain_base_library(&lua).map_err(|error| invalid(first_path, error))?;
+    let candidate = Rc::new(RefCell::new(Candidate::default()));
+    install_api(&lua, Rc::clone(&candidate), sources)
+        .map_err(|error| invalid(first_path, error))?;
+    limits::install(&lua).map_err(|error| invalid(first_path, error))?;
+    Ok((lua, candidate))
+}
+
+fn finish_candidate<'a>(
+    candidate: &Rc<RefCell<Candidate>>,
+    layer_path: impl Fn(usize) -> &'a Path,
+) -> Result<Config, ConfigError> {
+    let mut candidate = candidate.borrow_mut();
+    let builder = std::mem::take(&mut candidate.binding_builder);
+    let bindings = builder
+        .finish(candidate.config.general().mod_key())
+        .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
+    candidate.config.set_bindings(bindings);
+    let input = std::mem::take(&mut candidate.input_builder);
+    candidate.config.set_input(input.finish());
+    let session = std::mem::take(&mut candidate.session_builder);
+    let (environment, startup_commands) = session.finish();
+    candidate.config.set_session(environment, startup_commands);
+    let output = std::mem::take(&mut candidate.output_builder);
+    let (monitor_rules, workspace_rules) = output.finish();
+    candidate
+        .config
+        .set_output_rules(monitor_rules, workspace_rules);
+    let rules = std::mem::take(&mut candidate.rule_builder);
+    candidate.config.set_window_rules(rules.finish());
+    Ok(candidate.config.clone())
 }
 
 fn constrain_base_library(lua: &Lua) -> mlua::Result<()> {
@@ -142,9 +228,14 @@ fn constrain_base_library(lua: &Lua) -> mlua::Result<()> {
     Ok(())
 }
 
-fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()> {
+fn install_api(
+    lua: &Lua,
+    candidate: Rc<RefCell<Candidate>>,
+    sources: Option<Rc<RefCell<SourceLoader>>>,
+) -> mlua::Result<()> {
     let sweets = lua.create_table()?;
 
+    install_include(lua, &sweets, sources)?;
     let general = Rc::clone(&candidate);
     sweets.set(
         "general",
@@ -198,6 +289,43 @@ fn install_api(lua: &Lua, candidate: Rc<RefCell<Candidate>>) -> mlua::Result<()>
     rule_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
+}
+
+fn install_include(
+    lua: &Lua,
+    sweets: &Table,
+    sources: Option<Rc<RefCell<SourceLoader>>>,
+) -> mlua::Result<()> {
+    let Some(sources) = sources else {
+        return sweets.set(
+            "include",
+            lua.create_function(|_, _: Value| {
+                Err::<(), _>(schema_error(
+                    "sweets.include requires a configuration loaded from a file",
+                ))
+            })?,
+        );
+    };
+    sweets.set(
+        "include",
+        lua.create_function(move |lua, value: Value| {
+            let argument = string_value(value, "include path")?;
+            let source = sources
+                .borrow_mut()
+                .enter_include(&argument)
+                .map_err(schema_error)?;
+            let result = lua
+                .load(&source.bytes)
+                .set_name(source.canonical.to_string_lossy())
+                .set_mode(ChunkMode::Text)
+                .exec();
+            if result.is_err() {
+                sources.borrow_mut().mark_failure(&source.canonical);
+            }
+            sources.borrow_mut().leave();
+            result
+        })?,
+    )
 }
 
 fn parse_xwayland(table: Table, config: &mut Config) -> mlua::Result<()> {
@@ -397,4 +525,28 @@ pub(crate) fn schema_error(message: impl Into<String>) -> LuaError {
 
 fn invalid(path: &Path, error: impl std::fmt::Display) -> ConfigError {
     ConfigError::new(ConfigErrorKind::Invalid, Some(path.to_path_buf()), error)
+}
+
+fn error_with_root(
+    kind: ConfigErrorKind,
+    root: &Path,
+    path: &Path,
+    error: impl std::fmt::Display,
+) -> ConfigError {
+    ConfigError::new(
+        kind,
+        Some(path.to_path_buf()),
+        format!("root {}: {error}", root.display()),
+    )
+}
+
+fn source_error(path: &Path, error: impl std::fmt::Display) -> ConfigError {
+    let detail = error.to_string();
+    let kind = if detail.contains("byte per-file limit") || detail.contains("byte aggregate limit")
+    {
+        ConfigErrorKind::SourceTooLarge
+    } else {
+        ConfigErrorKind::Invalid
+    };
+    ConfigError::new(kind, Some(path.to_path_buf()), detail)
 }

@@ -13,6 +13,25 @@ If the file is missing, Sweets uses built-in defaults.
 If the file is invalid at startup, Sweets reports the error and uses the
 defaults.
 
+## Split configuration files
+
+Use `sweets.include` to split a large configuration:
+
+```lua
+sweets.include("rules.lua")
+sweets.include("parts/monitors.lua")
+```
+
+Paths resolve relative to the including file, and nested includes work the same
+way. Included declarations execute immediately in the same installed or user
+layer, so ordered rules and bindings keep their file order while sections such
+as `sweets.general` may still appear only once in that complete layer.
+
+Paths must be relative and cannot contain `..`. Absolute paths, missing files,
+directories, repeated files, cycles, and symlinks whose targets leave the
+configuration root reject the candidate. Included files use the same restricted
+Lua environment and shared resource budget as the root.
+
 ## Validate the config
 
 Validate the normal config path:
@@ -307,11 +326,17 @@ retain 128 rules and 32 KiB of rule text; individual strings remain limited to
 
 ## Reload
 
-Saving, creating, replacing, or deleting the installed or user config reloads
-it automatically. Sweets waits for a 100 ms quiet period so an editor's save
-burst produces one reload, and a five-second symlink-aware stamp check recovers
-from missed filesystem events. Watch and load work runs outside the compositor
-event loop. Unrelated files in the config directory are ignored.
+Saving, creating, replacing, deleting, or retargeting the installed, user, or
+included config reloads it automatically. Sweets waits for a 100 ms quiet
+period so an editor's save burst produces one reload, and a five-second
+symlink-aware stamp check recovers from missed filesystem events. Watch and
+load work runs outside the compositor event loop. Unrelated files in a watched
+directory are ignored.
+
+When an include candidate fails, the last valid configuration remains active
+and Sweets also watches safe attempted paths from that failure. Creating or
+fixing a missing leaf triggers another automatic attempt. Only the newest
+reload generation can replace the active source watches.
 
 Press `MOD+Shift+R` or run `sweets msg reload` to request the same reload
 manually. Manual reload remains available if the filesystem watcher is
@@ -369,6 +394,9 @@ Common limits:
 | Item | Limit |
 | --- | --- |
 | Config file | 256 KiB |
+| All config source bytes | 512 KiB |
+| Root and included files | 32 |
+| Include nesting | 16 levels |
 | Lua memory | 16 MiB |
 | Fields in one section | 32 |
 | String or field name | 256 bytes |

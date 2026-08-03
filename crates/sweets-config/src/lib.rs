@@ -11,6 +11,7 @@ mod cursor_lua;
 mod error;
 mod gaps;
 mod gaps_lua;
+mod include;
 mod input;
 mod input_lua;
 mod limits;
@@ -23,6 +24,7 @@ mod rule;
 mod rule_lua;
 mod session;
 mod session_lua;
+mod source;
 
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
@@ -37,8 +39,8 @@ pub use input::{
     ResolvedInputConfig,
 };
 pub use loader::{
-    ConfigLoad, ConfigOrigin, load_explicit, load_source, load_user, resolve_user_path,
-    resolve_watch_paths,
+    ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt, load_source,
+    load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
 };
 pub use model::{
     Config, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind, Rgba, XWaylandConfig,
@@ -53,3 +55,7 @@ pub use rule::{
     WINDOW_RULE_LIMIT, WindowAnchor, WindowRule, WindowStacking, resolve_opening_policy,
 };
 pub use session::EnvironmentVariable;
+pub use source::{
+    CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT,
+    ConfigSource, ConfigSourceGraph,
+};

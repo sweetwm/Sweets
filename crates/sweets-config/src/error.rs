@@ -68,10 +68,21 @@ impl fmt::Display for ConfigError {
 impl Error for ConfigError {}
 
 fn sanitize_detail(detail: &str) -> String {
-    let root = detail
-        .split_once("stack traceback:")
-        .map_or(detail, |(root, _)| root);
-    let collapsed = root.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (root, location) =
+        detail
+            .split_once("stack traceback:")
+            .map_or((detail, None), |(root, trace)| {
+                let location = trace
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| line.contains("[string") && line.contains("]:"));
+                (root, location)
+            });
+    let mut collapsed = root.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some(location) = location {
+        collapsed.push_str(" at ");
+        collapsed.push_str(&location.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
     let mut result = collapsed.chars().take(MAX_DETAIL_CHARS).collect::<String>();
     if collapsed.chars().count() > MAX_DETAIL_CHARS {
         result.push('…');

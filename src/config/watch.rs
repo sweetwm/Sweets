@@ -4,7 +4,11 @@ use std::{
     io,
     os::fd::{AsFd, OwnedFd},
     path::PathBuf,
-    sync::mpsc::{self, TrySendError},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, TrySendError},
+    },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -14,7 +18,7 @@ use nix::{
     errno::Errno,
     fcntl::OFlag,
     poll::{PollFd, PollFlags, PollTimeout, poll},
-    unistd::{pipe2, write},
+    unistd::{pipe2, read, write},
 };
 use tracing::{debug, info, warn};
 
@@ -31,45 +35,102 @@ pub(crate) enum ConfigWatchEvent {
 }
 
 pub(crate) struct ConfigWatcher {
-    stop: Option<OwnedFd>,
+    wake: Option<OwnedFd>,
+    stopped: Arc<AtomicBool>,
+    targets: Arc<Mutex<WatchTargets>>,
+    revision: Arc<AtomicU64>,
     thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Clone, Eq, PartialEq)]
+struct WatchTargets {
+    paths: Vec<PathBuf>,
+    retry_paths: Vec<PathBuf>,
 }
 
 impl ConfigWatcher {
     pub(crate) fn disabled() -> Self {
         Self {
-            stop: None,
+            wake: None,
+            stopped: Arc::new(AtomicBool::new(true)),
+            targets: Arc::new(Mutex::new(WatchTargets {
+                paths: Vec::new(),
+                retry_paths: Vec::new(),
+            })),
+            revision: Arc::new(AtomicU64::new(0)),
             thread: None,
         }
     }
 
     pub(crate) fn start(
         paths: &[PathBuf],
+        retry_paths: &[PathBuf],
     ) -> io::Result<(Self, channel::Channel<ConfigWatchEvent>)> {
         let (stop_read, stop_write) = pipe2(OFlag::O_CLOEXEC | OFlag::O_NONBLOCK)?;
         let (events, event_rx) = channel::sync_channel(EVENT_CAPACITY);
         let (ready, ready_rx) = mpsc::sync_channel(0);
-        let paths = paths.to_vec();
+        let targets = Arc::new(Mutex::new(WatchTargets {
+            paths: paths.to_vec(),
+            retry_paths: retry_paths.to_vec(),
+        }));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let revision = Arc::new(AtomicU64::new(0));
+        let worker_targets = Arc::clone(&targets);
+        let worker_stopped = Arc::clone(&stopped);
+        let worker_revision = Arc::clone(&revision);
         let thread = thread::Builder::new()
             .name("sweets-config-watch".to_owned())
-            .spawn(move || watch_loop(paths, stop_read, events, ready))?;
+            .spawn(move || {
+                watch_loop(
+                    worker_targets,
+                    worker_stopped,
+                    worker_revision,
+                    stop_read,
+                    events,
+                    ready,
+                );
+            })?;
         ready_rx.recv().map_err(|_| {
             io::Error::other("config watcher stopped before initialization completed")
         })?;
         Ok((
             Self {
-                stop: Some(stop_write),
+                wake: Some(stop_write),
+                stopped,
+                targets,
+                revision,
                 thread: Some(thread),
             },
             event_rx,
         ))
     }
+
+    pub(crate) fn replace_paths(&self, paths: Vec<PathBuf>, retry_paths: Vec<PathBuf>) {
+        if self.wake.is_none() {
+            return;
+        }
+        let next = WatchTargets { paths, retry_paths };
+        let mut targets = self
+            .targets
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if *targets == next {
+            return;
+        }
+        *targets = next;
+        drop(targets);
+        self.revision.fetch_add(1, Ordering::Release);
+        if let Some(wake) = &self.wake {
+            let _ = write(wake, &[1]);
+        }
+    }
 }
 
 impl Drop for ConfigWatcher {
     fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = write(&stop, &[1]);
+        self.stopped.store(true, Ordering::Release);
+        if let Some(wake) = self.wake.take() {
+            let _ = write(&wake, &[1]);
         }
         if self
             .thread
@@ -82,27 +143,55 @@ impl Drop for ConfigWatcher {
 }
 
 fn watch_loop(
-    paths: Vec<PathBuf>,
-    stop: OwnedFd,
+    shared_targets: Arc<Mutex<WatchTargets>>,
+    stopped: Arc<AtomicBool>,
+    revision: Arc<AtomicU64>,
+    wake: OwnedFd,
     events: channel::SyncSender<ConfigWatchEvent>,
     ready: mpsc::SyncSender<()>,
 ) {
-    let mut stamps = FileStamps::read(&paths);
-    let mut watcher = create_watch_set(&paths, true);
+    let mut targets = shared_targets
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
+    let mut active_revision = revision.load(Ordering::Acquire);
+    let mut stamps = FileStamps::read(&targets.paths);
+    let mut watcher = create_watch_set(&targets.paths, true);
     let mut debounce_deadline = None;
     let mut poll_deadline = Instant::now() + FALLBACK_POLL;
     let _ = ready.send(());
 
     info!(
-        paths = paths.len(),
+        paths = targets.paths.len(),
         "watching Lua configuration for hot reload"
     );
+    retry_if_source_appeared(&targets, &events);
     loop {
         let timeout = next_timeout(debounce_deadline, poll_deadline);
-        let (stop_ready, watch_ready, watch_fault, poll_failed) =
-            poll_sources(&stop, watcher.as_ref(), timeout);
-        if stop_ready {
-            return;
+        let (wake_ready, watch_ready, watch_fault, poll_failed) =
+            poll_sources(&wake, watcher.as_ref(), timeout);
+        if wake_ready {
+            drain_wake(&wake);
+            if stopped.load(Ordering::Acquire) {
+                return;
+            }
+            let next_revision = revision.load(Ordering::Acquire);
+            if next_revision != active_revision {
+                active_revision = next_revision;
+                targets = shared_targets
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .clone();
+                stamps = FileStamps::read(&targets.paths);
+                watcher = create_watch_set(&targets.paths, true);
+                debounce_deadline = None;
+                poll_deadline = Instant::now() + FALLBACK_POLL;
+                info!(
+                    paths = targets.paths.len(),
+                    "updated Lua configuration source watches"
+                );
+                retry_if_source_appeared(&targets, &events);
+            }
         }
         if poll_failed {
             thread::sleep(Duration::from_millis(100));
@@ -117,24 +206,24 @@ fn watch_loop(
             if relevant {
                 debounce_deadline = Some(now + DEBOUNCE);
                 poll_deadline = now + FALLBACK_POLL;
-                watcher = create_watch_set(&paths, true);
+                watcher = create_watch_set(&targets.paths, true);
             }
         }
 
         if debounce_deadline.is_some_and(|deadline| now >= deadline) {
             debounce_deadline = None;
-            stamps = FileStamps::read(&paths);
+            stamps = FileStamps::read(&targets.paths);
             send_event(&events, ConfigWatchEvent::Filesystem);
         }
 
         if now >= poll_deadline {
-            let fresh = FileStamps::read(&paths);
+            let fresh = FileStamps::read(&targets.paths);
             if fresh != stamps {
                 stamps = fresh;
-                watcher = create_watch_set(&paths, true);
+                watcher = create_watch_set(&targets.paths, true);
                 send_event(&events, ConfigWatchEvent::PollFallback);
             } else if watcher.is_none() {
-                watcher = create_watch_set(&paths, false);
+                watcher = create_watch_set(&targets.paths, false);
             }
             poll_deadline = now + FALLBACK_POLL;
         }
@@ -160,11 +249,11 @@ fn create_watch_set(paths: &[PathBuf], warn_on_error: bool) -> Option<WatchSet> 
 }
 
 fn poll_sources(
-    stop: &OwnedFd,
+    wake: &OwnedFd,
     watcher: Option<&WatchSet>,
     timeout: Duration,
 ) -> (bool, bool, bool, bool) {
-    let mut descriptors = vec![PollFd::new(stop.as_fd(), PollFlags::POLLIN)];
+    let mut descriptors = vec![PollFd::new(wake.as_fd(), PollFlags::POLLIN)];
     if let Some(watcher) = watcher {
         descriptors.push(PollFd::new(
             watcher.as_fd(),
@@ -181,7 +270,7 @@ fn poll_sources(
             true
         }
     };
-    let stop_ready = descriptors
+    let wake_ready = descriptors
         .first()
         .and_then(PollFd::revents)
         .is_some_and(|flags| !flags.is_empty());
@@ -190,7 +279,21 @@ fn poll_sources(
     let watch_fault = watch_flags.is_some_and(|flags| {
         flags.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL)
     });
-    (stop_ready, watch_ready, watch_fault, failed)
+    (wake_ready, watch_ready, watch_fault, failed)
+}
+
+fn drain_wake(wake: &OwnedFd) {
+    let mut buffer = [0_u8; 64];
+    loop {
+        match read(wake, &mut buffer) {
+            Ok(0) | Err(Errno::EAGAIN) => return,
+            Ok(_) => {}
+            Err(error) => {
+                debug!(%error, "could not drain config watcher wake pipe");
+                return;
+            }
+        }
+    }
 }
 
 fn next_timeout(debounce_deadline: Option<Instant>, poll_deadline: Instant) -> Duration {
@@ -205,6 +308,19 @@ fn send_event(events: &channel::SyncSender<ConfigWatchEvent>, event: ConfigWatch
         Ok(()) => debug!(?event, "queued automatic config reload"),
         Err(TrySendError::Full(_)) => debug!(?event, "coalesced automatic config reload"),
         Err(TrySendError::Disconnected(_)) => {}
+    }
+}
+
+fn retry_if_source_appeared(
+    targets: &WatchTargets,
+    events: &channel::SyncSender<ConfigWatchEvent>,
+) {
+    if targets
+        .retry_paths
+        .iter()
+        .any(|path| std::fs::symlink_metadata(path).is_ok())
+    {
+        send_event(events, ConfigWatchEvent::Filesystem);
     }
 }
 
@@ -226,7 +342,7 @@ mod tests {
         fs::create_dir(&directory)?;
         let path = directory.join("sweets.lua");
         fs::write(&path, "initial")?;
-        let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&path))?;
+        let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&path), &[])?;
 
         fs::write(&path, "first")?;
         fs::write(&path, "second")?;
@@ -244,6 +360,38 @@ mod tests {
         assert_eq!(event, ConfigWatchEvent::Filesystem);
         thread::sleep(DEBOUNCE + DEBOUNCE);
         assert!(matches!(events.try_recv(), Err(mpsc::TryRecvError::Empty)));
+
+        drop(watcher);
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn replacement_graph_retries_a_leaf_created_before_install() -> Result<(), Box<dyn Error>> {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("sweets-hot-reload-graph-{}-{nanos}", process::id()));
+        fs::create_dir(&directory)?;
+        let root = directory.join("sweets.lua");
+        let leaf = directory.join("rules.lua");
+        fs::write(&root, "sweets.include(\"rules.lua\")")?;
+        let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&root), &[])?;
+
+        fs::write(&leaf, "sweets.rule({ app_id = \"foot\", workspace = 2 })")?;
+        watcher.replace_paths(vec![root, leaf.clone()], vec![leaf]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let event = loop {
+            match events.try_recv() {
+                Ok(event) => break event,
+                Err(mpsc::TryRecvError::Empty) if std::time::Instant::now() < deadline => {
+                    thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
+        assert_eq!(event, ConfigWatchEvent::Filesystem);
 
         drop(watcher);
         fs::remove_dir_all(directory)?;

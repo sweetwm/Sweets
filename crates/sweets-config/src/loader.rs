@@ -1,13 +1,12 @@
 use std::{
-    env,
-    fs::File,
-    io::{self, Read},
+    env, fs, io,
     path::{Path, PathBuf},
 };
 
-use crate::{Config, ConfigError, ConfigErrorKind, lua};
-
-const MAX_SOURCE_BYTES: u64 = 256 * 1024;
+use crate::{
+    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, include::MAX_SOURCE_BYTES, lua,
+    source::push_unique,
+};
 
 /// Whether standard resolution used a file or the built-in defaults.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +24,7 @@ pub struct ConfigLoad {
     config: Config,
     origin: ConfigOrigin,
     watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
 }
 
 impl ConfigLoad {
@@ -48,9 +48,39 @@ impl ConfigLoad {
         &self.watch_paths
     }
 
+    /// Successful root/include source graph in declaration order.
+    pub fn source_graph(&self) -> &ConfigSourceGraph {
+        &self.source_graph
+    }
+
     /// Consumes the load result and returns its owned configuration.
     pub fn into_config(self) -> Config {
         self.config
+    }
+}
+
+/// Standard load result plus the safe source paths observed on failure.
+#[derive(Debug)]
+pub struct ConfigLoadAttempt {
+    outcome: Result<ConfigLoad, ConfigError>,
+    watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
+}
+
+impl ConfigLoadAttempt {
+    /// Root paths and safe attempted include paths that can change this result.
+    pub fn watch_paths(&self) -> &[PathBuf] {
+        &self.watch_paths
+    }
+
+    /// Bounded successful or failed source graph.
+    pub fn source_graph(&self) -> &ConfigSourceGraph {
+        &self.source_graph
+    }
+
+    /// Consumes the attempt and returns the ordinary load result.
+    pub fn into_result(self) -> Result<ConfigLoad, ConfigError> {
+        self.outcome
     }
 }
 
@@ -73,21 +103,39 @@ pub fn resolve_watch_paths() -> Result<Vec<PathBuf>, ConfigError> {
 ///
 /// If neither file exists, the authoritative built-in defaults are returned.
 pub fn load_user() -> Result<ConfigLoad, ConfigError> {
+    load_user_attempt()?.into_result()
+}
+
+/// Loads the standard layers while retaining safe attempted include paths.
+pub fn load_user_attempt() -> Result<ConfigLoadAttempt, ConfigError> {
     let user_path = resolve_user_path()?;
-    load_paths(user_path, resolve_system_path())
+    Ok(load_paths_attempt(user_path, resolve_system_path()))
 }
 
 /// Loads an explicitly named file. Missing files are errors.
 pub fn load_explicit(path: impl AsRef<Path>) -> Result<Config, ConfigError> {
-    let path = path.as_ref();
-    let source = read_source(path).map_err(|error| {
-        if error.kind() == io::ErrorKind::FileTooLarge {
-            source_too_large(path)
-        } else {
-            ConfigError::new(ConfigErrorKind::Read, Some(path.to_path_buf()), error)
-        }
-    })?;
-    load_source(path, &source)
+    load_explicit_attempt(path)?
+        .into_result()
+        .map(ConfigLoad::into_config)
+}
+
+/// Loads one named root while retaining its successful or failed source graph.
+pub fn load_explicit_attempt(path: impl AsRef<Path>) -> Result<ConfigLoadAttempt, ConfigError> {
+    let path = absolute_path(path.as_ref())?;
+    let evaluation = lua::evaluate_files(&[&path]);
+    let mut watch_paths = vec![path.clone()];
+    for source in evaluation.graph.watch_paths() {
+        push_unique(&mut watch_paths, source);
+    }
+    let graph = evaluation.graph;
+    let outcome = evaluation
+        .outcome
+        .map(|config| file_load(path, config, watch_paths.clone(), graph.clone()));
+    Ok(ConfigLoadAttempt {
+        outcome,
+        watch_paths,
+        source_graph: graph,
+    })
 }
 
 /// Evaluates source bytes under the complete sandbox and returns owned types.
@@ -109,31 +157,72 @@ fn system_path_from_executable(executable: &Path) -> Option<PathBuf> {
     Some(prefix.join("share").join("sweets").join("sweets.lua"))
 }
 
+#[cfg(test)]
 fn load_paths(user_path: PathBuf, system_path: Option<PathBuf>) -> Result<ConfigLoad, ConfigError> {
-    let watch_paths = watch_paths(&user_path, system_path.as_deref());
-    let system = match system_path {
-        Some(path) => read_optional_source(&path)?.map(|source| (path, source)),
-        None => None,
-    };
-    let user_source = read_optional_source(&user_path)?;
+    load_paths_attempt(user_path, system_path).into_result()
+}
 
-    match (system, user_source) {
-        (Some((system_path, system_source)), Some(user_source)) => {
-            let config = lua::evaluate_layers(&[
-                (&system_path, &system_source),
-                (&user_path, &user_source),
-            ])?;
-            Ok(file_load(user_path, config, watch_paths))
+fn load_paths_attempt(user_path: PathBuf, system_path: Option<PathBuf>) -> ConfigLoadAttempt {
+    let base_watch_paths = watch_paths(&user_path, system_path.as_deref());
+    let system = system_path
+        .as_deref()
+        .map(source_exists)
+        .transpose()
+        .map(|exists| exists.unwrap_or(false));
+    let user = source_exists(&user_path);
+    let roots = match (system, user) {
+        (Ok(system), Ok(user)) => {
+            let mut roots = Vec::new();
+            if system && let Some(path) = system_path.as_ref() {
+                roots.push(path.as_path());
+            }
+            if user {
+                roots.push(user_path.as_path());
+            }
+            roots
         }
-        (None, Some(user_source)) => {
-            let config = load_source(&user_path, &user_source)?;
-            Ok(file_load(user_path, config, watch_paths))
+        (Err(error), _) | (_, Err(error)) => {
+            return failed_attempt(base_watch_paths, ConfigSourceGraph::default(), error);
         }
-        (Some((system_path, system_source)), None) => {
-            let config = load_source(&system_path, &system_source)?;
-            Ok(file_load(system_path, config, watch_paths))
+    };
+    if roots.is_empty() {
+        let load = missing_load(
+            user_path,
+            base_watch_paths.clone(),
+            ConfigSourceGraph::default(),
+        );
+        return ConfigLoadAttempt {
+            outcome: Ok(load),
+            watch_paths: base_watch_paths,
+            source_graph: ConfigSourceGraph::default(),
+        };
+    }
+
+    let active_path = roots
+        .last()
+        .map(|path| (*path).to_path_buf())
+        .unwrap_or_else(|| user_path.clone());
+    let evaluation = lua::evaluate_files(&roots);
+    let mut attempted_watch_paths = base_watch_paths;
+    for path in evaluation.graph.watch_paths() {
+        push_unique(&mut attempted_watch_paths, path);
+    }
+    let graph = evaluation.graph;
+    match evaluation.outcome {
+        Ok(config) => {
+            let load = file_load(
+                active_path,
+                config,
+                attempted_watch_paths.clone(),
+                graph.clone(),
+            );
+            ConfigLoadAttempt {
+                outcome: Ok(load),
+                watch_paths: attempted_watch_paths,
+                source_graph: graph,
+            }
         }
-        (None, None) => Ok(missing_load(user_path, watch_paths)),
+        Err(error) => failed_attempt(attempted_watch_paths, graph, error),
     }
 }
 
@@ -145,11 +234,10 @@ fn watch_paths(user_path: &Path, system_path: Option<&Path>) -> Vec<PathBuf> {
     paths
 }
 
-fn read_optional_source(path: &Path) -> Result<Option<Vec<u8>>, ConfigError> {
-    match read_source(path) {
-        Ok(source) => Ok(Some(source)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => Err(source_too_large(path)),
+fn source_exists(path: &Path) -> Result<bool, ConfigError> {
+    match fs::metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(ConfigError::new(
             ConfigErrorKind::Read,
             Some(path.to_path_buf()),
@@ -158,22 +246,54 @@ fn read_optional_source(path: &Path) -> Result<Option<Vec<u8>>, ConfigError> {
     }
 }
 
-fn file_load(path: PathBuf, config: Config, watch_paths: Vec<PathBuf>) -> ConfigLoad {
+fn file_load(
+    path: PathBuf,
+    config: Config,
+    watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
+) -> ConfigLoad {
     ConfigLoad {
         path,
         config,
         origin: ConfigOrigin::File,
         watch_paths,
+        source_graph,
     }
 }
 
-fn missing_load(path: PathBuf, watch_paths: Vec<PathBuf>) -> ConfigLoad {
+fn missing_load(
+    path: PathBuf,
+    watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
+) -> ConfigLoad {
     ConfigLoad {
         path,
         config: Config::default(),
         origin: ConfigOrigin::MissingDefaults,
         watch_paths,
+        source_graph,
     }
+}
+
+fn failed_attempt(
+    watch_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
+    error: ConfigError,
+) -> ConfigLoadAttempt {
+    ConfigLoadAttempt {
+        outcome: Err(error),
+        watch_paths,
+        source_graph,
+    }
+}
+
+fn absolute_path(path: &Path) -> Result<PathBuf, ConfigError> {
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    env::current_dir()
+        .map(|directory| directory.join(path))
+        .map_err(|error| ConfigError::new(ConfigErrorKind::Path, Some(path.to_path_buf()), error))
 }
 
 fn resolve_from(
@@ -203,25 +323,6 @@ fn resolve_from(
         ));
     }
     Ok(base.join("sweets").join("sweets.lua"))
-}
-
-fn read_source(path: &Path) -> io::Result<Vec<u8>> {
-    let file = File::open(path)?;
-    if file.metadata()?.len() > MAX_SOURCE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            "source exceeds 256 KiB",
-        ));
-    }
-    let mut source = Vec::new();
-    file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut source)?;
-    if source.len() as u64 > MAX_SOURCE_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::FileTooLarge,
-            "source exceeds 256 KiB",
-        ));
-    }
-    Ok(source)
 }
 
 fn source_too_large(path: &Path) -> ConfigError {
@@ -434,6 +535,39 @@ mod tests {
             panic!("duplicate installed binding unexpectedly passed");
         };
         assert_eq!(error.path(), Some(directory.join("system.lua").as_path()));
+
+        std::fs::remove_dir_all(&directory)
+            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
+    }
+
+    #[test]
+    fn included_singletons_follow_installed_and_user_layer_boundaries() {
+        let directory = test_directory();
+        let user_path = directory.join("user.lua");
+        let system_path = directory.join("system.lua");
+        std::fs::write(&system_path, "sweets.include(\"system-general.lua\")")
+            .unwrap_or_else(|error| panic!("failed to write system root: {error}"));
+        std::fs::write(
+            directory.join("system-general.lua"),
+            "sweets.general({ background = \"#111111\", mod_key = \"SUPER\" })",
+        )
+        .unwrap_or_else(|error| panic!("failed to write system include: {error}"));
+        std::fs::write(&user_path, "sweets.include(\"user-general.lua\")")
+            .unwrap_or_else(|error| panic!("failed to write user root: {error}"));
+        std::fs::write(
+            directory.join("user-general.lua"),
+            "sweets.general({ background = \"#222222\", mod_key = \"ALT\" })",
+        )
+        .unwrap_or_else(|error| panic!("failed to write user include: {error}"));
+
+        let loaded = load_paths(user_path, Some(system_path))
+            .unwrap_or_else(|error| panic!("layered includes should load: {error}"));
+        assert_eq!(
+            loaded.config().general().background().channels(),
+            [0x22, 0x22, 0x22, 255]
+        );
+        assert_eq!(loaded.config().general().mod_key(), ModKey::Alt);
+        assert_eq!(loaded.source_graph().sources().len(), 4);
 
         std::fs::remove_dir_all(&directory)
             .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));

@@ -39,8 +39,9 @@ The following features are not available yet:
 Sweets supports XDG decoration negotiation and draws configurable window
 borders, but it does not draw compositor titlebars or titlebar buttons.
 
-Config reload is explicit rather than file-watched. Use the configured reload
-binding after editing `sweets.lua`.
+Configuration reload watches the installed, user, and bounded
+`sweets.include(...)` source graph. The configured reload binding and
+`sweets msg reload` remain manual recovery paths.
 
 Clipboard history requires an external clipboard manager.
 

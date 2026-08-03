@@ -35,9 +35,16 @@ impl RuntimeState {
                 debug!(generation, latest, "discarded stale config reload result");
                 self.config_reloader.request(latest);
             }
-            ReloadDecision::Failed { generation, error } => {
+            ReloadDecision::Failed {
+                generation,
+                error,
+                watch_paths,
+                retry_paths,
+            } => {
                 self.active_config
-                    .record_failure(generation, error.to_string());
+                    .record_failure(generation, error.to_string(), watch_paths);
+                self.config_watcher
+                    .replace_paths(self.active_config.watch_paths(), retry_paths);
                 warn!(
                     generation,
                     %error,
@@ -72,12 +79,14 @@ impl RuntimeState {
     ) {
         let path = candidate.path().to_path_buf();
         let origin = candidate.origin();
-        let config = candidate.into_config();
-        let report = match self.apply_config_candidate(generation, &config) {
+        let report = match self.apply_config_candidate(generation, candidate.config()) {
             Ok(report) => report,
             Err(error) => {
+                let watch_paths = candidate.watch_paths().to_vec();
                 self.active_config
-                    .record_failure(generation, error.to_string());
+                    .record_failure(generation, error.to_string(), watch_paths);
+                self.config_watcher
+                    .replace_paths(self.active_config.watch_paths(), Vec::new());
                 warn!(
                     generation,
                     path = %path.display(),
@@ -92,12 +101,12 @@ impl RuntimeState {
         // event-loop thread, so no request can advance the generation here.
         self.active_config.commit_reload(
             generation,
-            path.clone(),
-            origin,
-            config,
+            candidate,
             report.window_rules_changed,
             report.visible_desktop_changed(),
         );
+        self.config_watcher
+            .replace_paths(self.active_config.watch_paths(), Vec::new());
         info!(
             generation,
             path = %path.display(),

@@ -185,7 +185,10 @@ impl Runtime {
             })
             .map_err(calloop::Error::from)
             .context("registering config reload results")?;
-        let config_watcher = match ConfigWatcher::start(startup.watch_paths()) {
+        let config_watcher = match ConfigWatcher::start(
+            startup.watch_paths(),
+            startup.retry_paths(),
+        ) {
             Ok((watcher, events)) => {
                 event_loop
                     .handle()
@@ -250,7 +253,7 @@ impl Runtime {
                 xwm_pressed_buttons: Vec::new(),
                 xwm_buttons_blocked: false,
                 active_config: ActiveConfig::from_startup(startup),
-                _config_watcher: config_watcher,
+                config_watcher,
                 config_reloader,
                 pending_config_result: None,
                 pending_actions: Default::default(),
