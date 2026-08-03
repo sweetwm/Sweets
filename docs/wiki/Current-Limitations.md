@@ -7,7 +7,7 @@ Sweets does not support:
 
 - Touchscreen input
 - Tablet tool or pad input
-- Layouts other than `tile` and `centered`
+- Layouts other than `tile`, `centered`, and `columns`
 - Animations or visual effects
 - Adaptive sync, HDR, or tearing configuration
 - Virtual-output capture

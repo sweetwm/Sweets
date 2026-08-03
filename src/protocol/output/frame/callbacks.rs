@@ -40,15 +40,23 @@ impl State {
             return;
         };
         let output_name = output.name();
+        let transaction_surfaces = self.shell.resize_transaction_pacing_surfaces(&output_name);
         let mut sent = 0_u64;
         for surface in self
             .scene_surfaces()
             .into_iter()
             .filter(|surface| surface.visible_on_output(&output_name, output_geometry))
         {
-            let callbacks = send_paced_surface_tree(&surface.surface, output, time, sequence);
+            let callbacks =
+                send_paced_surface_tree(&surface.surface, output, time, sequence, false);
             self.frame_diagnostics
                 .record_callbacks(&surface.surface, callbacks);
+            sent = sent.saturating_add(callbacks);
+        }
+
+        for surface in &transaction_surfaces {
+            let callbacks = send_paced_surface_tree(surface, output, time, sequence, true);
+            self.frame_diagnostics.record_callbacks(surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
 
@@ -57,14 +65,14 @@ impl State {
             .contains(self.input.pointer_location)
             && let Some(surface) = self.cursor_surface().cloned()
         {
-            let callbacks = send_paced_surface_tree(&surface, output, time, sequence);
+            let callbacks = send_paced_surface_tree(&surface, output, time, sequence, false);
             self.frame_diagnostics.record_callbacks(&surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
         if self.dnd_icon_on_output(output_geometry)
             && let Some(surface) = self.dnd_icon_surface().cloned()
         {
-            let callbacks = send_paced_surface_tree(&surface, output, time, sequence);
+            let callbacks = send_paced_surface_tree(&surface, output, time, sequence, false);
             self.frame_diagnostics.record_callbacks(&surface, callbacks);
             sent = sent.saturating_add(callbacks);
         }
@@ -74,6 +82,11 @@ impl State {
             .find(|registered| registered.output == *output)
         {
             registered.frame.callbacks_sent = registered.frame.callbacks_sent.saturating_add(sent);
+            if !transaction_surfaces.is_empty() {
+                registered
+                    .frame
+                    .schedule_no_damage(&output_name, crate::frame::monotonic_now());
+            }
         }
     }
 
@@ -110,6 +123,7 @@ fn send_paced_surface_tree(
     output: &Output,
     time: Duration,
     sequence: u64,
+    transaction_participant: bool,
 ) -> u64 {
     let mut sent = 0_u64;
     send_frames_surface_tree(
@@ -117,7 +131,16 @@ fn send_paced_surface_tree(
         output,
         time,
         Some(FRAME_CALLBACK_OVERDUE),
-        |surface, states| paced_primary_output(surface, states, output, sequence, &mut sent),
+        |surface, states| {
+            paced_primary_output(
+                surface,
+                states,
+                output,
+                sequence,
+                transaction_participant,
+                &mut sent,
+            )
+        },
     );
     sent
 }
@@ -127,12 +150,12 @@ fn paced_primary_output(
     states: &SurfaceData,
     output: &Output,
     sequence: u64,
+    transaction_participant: bool,
     sent: &mut u64,
 ) -> Option<Output> {
-    if surface_primary_scanout_output(surface, states)
-        .as_ref()
-        .is_some_and(|primary| primary != output)
-    {
+    let primary_matches =
+        surface_primary_scanout_output(surface, states).map(|primary| primary == *output);
+    if !frame_output_is_eligible(transaction_participant, primary_matches) {
         return None;
     }
 
@@ -161,6 +184,10 @@ fn paced_primary_output(
     Some(output.clone())
 }
 
+fn frame_output_is_eligible(transaction_participant: bool, primary_matches: Option<bool>) -> bool {
+    transaction_participant || primary_matches != Some(false)
+}
+
 fn surface_tree_has_callbacks(root: &WlSurface) -> bool {
     let pending = Cell::new(false);
     with_surface_tree_downward(
@@ -181,4 +208,18 @@ fn surface_tree_has_callbacks(root: &WlSurface) -> bool {
         |_, _, &()| !pending.get(),
     );
     pending.get()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_output_is_eligible;
+
+    #[test]
+    fn held_transaction_output_overrides_stale_primary_attribution() {
+        assert!(frame_output_is_eligible(true, Some(false)));
+        assert!(frame_output_is_eligible(true, Some(true)));
+        assert!(!frame_output_is_eligible(false, Some(false)));
+        assert!(frame_output_is_eligible(false, Some(true)));
+        assert!(frame_output_is_eligible(false, None));
+    }
 }

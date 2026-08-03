@@ -239,25 +239,39 @@ impl DesktopState {
         let bounds = workspace.last_bounds;
         let fullscreen_target = self.fullscreen_target(workspace_id);
         let maximized_target = self.maximized_target(workspace_id);
-        let stack_weights = tiled
+        let weights = tiled
             .iter()
-            .skip(1)
             .filter_map(|id| self.view(*id).map(|view| view.stack_weight))
             .collect::<Vec<_>>();
         let targets = bounds
             .map(|bounds| {
-                let arrange = match workspace.layout {
-                    sweets_config::LayoutKind::Tile => layout::master_stack_weighted,
-                    sweets_config::LayoutKind::Centered => layout::centered_weighted,
-                };
-                arrange(
-                    bounds,
-                    tiled.len(),
-                    workspace.master_ratio,
-                    workspace.master_position,
-                    self.gaps,
-                    &stack_weights,
-                )
+                let stack_weights = weights.get(1..).unwrap_or_default();
+                match workspace.layout {
+                    sweets_config::LayoutKind::Tile => layout::master_stack_weighted(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                        stack_weights,
+                    ),
+                    sweets_config::LayoutKind::Centered => layout::centered_weighted(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                        stack_weights,
+                    ),
+                    sweets_config::LayoutKind::Columns => layout::columns_weighted(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                        &weights,
+                    ),
+                }
             })
             .unwrap_or_default();
         let assignments = tiled.into_iter().zip(targets).collect::<Vec<_>>();

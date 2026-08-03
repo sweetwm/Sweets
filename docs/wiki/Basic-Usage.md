@@ -1,6 +1,6 @@
 # Basic usage
 
-Sweets uses a master-and-stack layout.
+Sweets starts with its master-and-stack `tile` layout.
 
 The newest tiled window becomes the master on the left. Other tiled windows
 share the stack on the right. Press `Super+I` to rotate the master clockwise
@@ -19,7 +19,8 @@ visibility, and focus or attention colors are configured under
 5. Press `Super+F` to toggle fullscreen.
 6. Press `Super+Shift+F` to toggle maximize.
 7. Press `Super+M` and `Super+Shift+M` to minimize and restore.
-8. Press `Super+Shift+Q` to exit Sweets.
+8. Press `Super+W` to cycle through tile, centered, and columns layouts.
+9. Press `Super+Shift+Q` to exit Sweets.
 
 ## Window actions
 
@@ -31,6 +32,7 @@ visibility, and focus or attention colors are configured under
 | Move a tiled window | `Super+Shift+H/J/K/L` or `Super+Shift+Arrow` |
 | Grow or shrink the master area | `Super+=` / `Super+-` |
 | Cycle the master clockwise / counterclockwise | `Super+I` / `Super+Shift+I` |
+| Cycle tile / centered / columns | `Super+W` |
 | Toggle floating | `Super+Space` |
 | Toggle fullscreen | `Super+F` |
 | Toggle maximize | `Super+Shift+F` |

@@ -366,7 +366,7 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
         "default" => {
             let text = string_value(value, "layout.default")?;
             let layout = crate::LayoutKind::parse(&text)
-                .ok_or_else(|| schema_error("layout.default must be tile or centered"))?;
+                .ok_or_else(|| schema_error("layout.default must be tile, centered, or columns"))?;
             config.layout_mut().set_default(layout);
             Ok(())
         }

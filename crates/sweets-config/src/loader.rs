@@ -349,7 +349,7 @@ mod tests {
     static TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
 
     #[test]
-    fn centered_layout_default_and_binding_are_typed() {
+    fn layouts_defaults_and_bindings_are_typed() {
         let config = load_source(
             "centered.lua",
             br#"
@@ -363,6 +363,21 @@ mod tests {
         assert!(config.bindings().iter().any(|binding| {
             binding.action() == &BindingAction::SetLayout(LayoutKind::Centered)
         }));
+
+        let columns = load_source(
+            "columns.lua",
+            br#"
+                sweets.layout({ default = "columns" })
+                sweets.bind("MOD+C", "layout", "columns")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("columns config should load: {error}"));
+        assert_eq!(columns.layout().default_layout(), LayoutKind::Columns);
+        assert!(
+            columns.bindings().iter().any(|binding| {
+                binding.action() == &BindingAction::SetLayout(LayoutKind::Columns)
+            })
+        );
 
         let error = load_source(
             "invalid-layout.lua",

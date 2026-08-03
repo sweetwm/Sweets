@@ -62,13 +62,25 @@ vertical columns ↔ horizontal rows
 Master resizing changes both sides evenly. Resizing a stack changes only that
 side.
 
-The installed `Super+W` binding switches between `tile` and `centered`.
+## Columns layout
+
+The `columns` layout gives every tiled window one full-height column. Dragging
+a shared divider changes the two adjacent column widths. These proportions are
+remembered when switching layouts.
+
+`Super+I` and `Super+Shift+I` rotate through four orientations. Left and right
+produce vertical columns in forward and reverse order; top and bottom produce
+horizontal rows in forward and reverse order. Tiled order and focus do not
+change.
+
+The installed `Super+W` binding cycles through `tile`, `centered`, and
+`columns`.
 
 Bind a specific layout with:
 
 ```lua
 sweets.bind("MOD+W", "layout", "centered")
-sweets.bind("MOD+Shift+W", "layout", "tile")
+sweets.bind("MOD+Shift+W", "layout", "columns")
 ```
 
 ## Common bindings

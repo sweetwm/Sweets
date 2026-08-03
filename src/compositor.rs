@@ -725,8 +725,8 @@ impl RuntimeState {
                     generation,
                     delay,
                 } => {
-                    if self.frame_timers.contains_key(&output_name) {
-                        continue;
+                    if let Some(token) = self.frame_timers.remove(&output_name) {
+                        loop_handle.remove(token);
                     }
                     let timer_output = output_name.clone();
                     match loop_handle.insert_source(

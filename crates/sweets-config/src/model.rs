@@ -287,6 +287,7 @@ pub enum LayoutKind {
     #[default]
     Tile,
     Centered,
+    Columns,
 }
 
 impl LayoutKind {
@@ -295,6 +296,8 @@ impl LayoutKind {
             Some(Self::Tile)
         } else if name.eq_ignore_ascii_case("centered") {
             Some(Self::Centered)
+        } else if name.eq_ignore_ascii_case("columns") {
+            Some(Self::Columns)
         } else {
             None
         }
@@ -304,7 +307,8 @@ impl LayoutKind {
     pub fn next(self) -> Self {
         match self {
             Self::Tile => Self::Centered,
-            Self::Centered => Self::Tile,
+            Self::Centered => Self::Columns,
+            Self::Columns => Self::Tile,
         }
     }
 }
