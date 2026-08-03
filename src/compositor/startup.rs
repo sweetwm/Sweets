@@ -286,6 +286,7 @@ impl Runtime {
                 frame_timers: HashMap::new(),
                 commit_timing_timer: None,
                 session_timer: Some(session_timer),
+                native_recovery: Default::default(),
                 shutdown_requested: false,
                 fatal_error: None,
             },

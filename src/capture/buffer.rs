@@ -27,7 +27,7 @@ impl CaptureBuffer {
         if let Ok(buffer) = get_dmabuf(&resource.clone()) {
             let dma = dma.ok_or(CaptureError::UnsupportedBuffer)?;
             let expected = (target.buffer_size.w, target.buffer_size.h).into();
-            if buffer.size() != expected || !dma.accepts(buffer.format()) {
+            if buffer.size() != expected || !dma.accepts(target.fourcc(), buffer.format()) {
                 return Err(CaptureError::InvalidBuffer);
             }
             return Ok(Self::Dmabuf {
@@ -37,7 +37,7 @@ impl CaptureBuffer {
         }
 
         with_buffer_contents(&resource, |_, length, data| {
-            validate_shm_layout(target.buffer_size, length, data)
+            validate_shm_layout(target.buffer_size, target.shm_format(), length, data)
         })
         .map_err(|_| CaptureError::UnsupportedBuffer)??;
         Ok(Self::Shm(resource))
@@ -53,14 +53,15 @@ impl CaptureBuffer {
     #[allow(unsafe_code)]
     pub(crate) fn write_shm(
         &self,
-        size: Size<i32, Physical>,
+        target: &CaptureTarget,
         pixels: &[u8],
     ) -> Result<(), CaptureError> {
         let Self::Shm(resource) = self else {
             return Ok(());
         };
+        let size = target.buffer_size;
         with_buffer_contents_mut(resource, |pointer, length, data| {
-            validate_shm_layout(size, length, data)?;
+            validate_shm_layout(size, target.shm_format(), length, data)?;
             let row_bytes = row_bytes(size)?;
             let height = usize::try_from(size.h).map_err(|_| CaptureError::InvalidBuffer)?;
             let source_len = row_bytes
@@ -115,10 +116,11 @@ impl Drop for CaptureBuffer {
 
 fn validate_shm_layout(
     size: Size<i32, Physical>,
+    format: wl_shm::Format,
     length: usize,
     data: BufferData,
 ) -> Result<(), CaptureError> {
-    if data.format != wl_shm::Format::Xrgb8888 || data.width != size.w || data.height != size.h {
+    if data.format != format || data.width != size.w || data.height != size.h {
         return Err(CaptureError::InvalidBuffer);
     }
     let row_bytes = row_bytes(size)?;
@@ -162,6 +164,7 @@ mod tests {
         assert_eq!(
             validate_shm_layout(
                 size,
+                smithay::reexports::wayland_server::protocol::wl_shm::Format::Xrgb8888,
                 33_177_600,
                 smithay::wayland::shm::BufferData {
                     offset: 0,

@@ -96,6 +96,7 @@ pub(super) struct NativeOutput {
     clear_color: [f32; 4],
     page_flip: PendingPageFlip,
     redraw_pending: bool,
+    resume_requires_frame_discard: bool,
     powered: bool,
     last_plane_policy_inputs: Option<PlanePolicyInputs>,
     last_primary_scanout: Option<bool>,
@@ -185,6 +186,7 @@ impl NativeOutput {
             clear_color,
             page_flip: PendingPageFlip::default(),
             redraw_pending: false,
+            resume_requires_frame_discard: false,
             powered: initial.powered,
             last_plane_policy_inputs: None,
             last_primary_scanout: None,
@@ -282,7 +284,7 @@ impl NativeOutput {
     }
 
     pub(super) fn pause(&mut self) {
-        self.page_flip.clear();
+        self.resume_requires_frame_discard |= self.page_flip.take_pending();
         self.redraw_pending = self.powered;
         self.compositor.reset_buffer_ages();
         self.reset_plane_tracking();
@@ -291,13 +293,24 @@ impl NativeOutput {
     pub(super) fn resume(&mut self) -> Result<(), ScanoutError> {
         self.page_flip.clear();
         self.redraw_pending = self.powered;
+        if self.resume_requires_frame_discard {
+            self.compositor
+                .clear()
+                .map_err(ScanoutError::DiscardInterruptedFrame)?;
+        }
         self.compositor.reset_state().map_err(ScanoutError::Reset)?;
         self.compositor.reset_buffers();
         self.reset_plane_tracking();
         if !self.powered {
             self.compositor.clear().map_err(ScanoutError::Power)?;
         }
+        self.resume_requires_frame_discard = false;
         Ok(())
+    }
+
+    pub(super) fn retry_session_recovery(&mut self) -> Result<(), ScanoutError> {
+        self.resume_requires_frame_discard = true;
+        self.resume()
     }
 
     pub(super) fn set_powered(

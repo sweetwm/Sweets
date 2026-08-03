@@ -1,0 +1,193 @@
+use smithay::{output::Output, reexports::wayland_server::protocol::wl_output::WlOutput};
+
+use super::{
+    CaptureDmaConfig, CaptureMode, CaptureRequest, CaptureScene, CaptureTarget,
+    MAX_CAPTURE_SESSIONS, modern,
+};
+use crate::protocol::State;
+
+impl State {
+    pub(crate) fn update_capture_dma_configs(&mut self, configs: Vec<(String, CaptureDmaConfig)>) {
+        self.capture.generation = self.capture.generation.wrapping_add(1);
+        self.capture.dma = configs.into_iter().collect();
+        for session in &self.capture.modern_sessions {
+            if let Some(constraints) = modern::constraints_for(self, &session.source()) {
+                session.update_constraints(constraints);
+            }
+        }
+    }
+
+    pub(crate) fn sync_view_capture_constraints(&mut self) {
+        if self.capture.modern_sessions.is_empty() {
+            return;
+        }
+        let sessions = std::mem::take(&mut self.capture.modern_sessions);
+        let mut retained = Vec::with_capacity(sessions.len());
+        for session in sessions {
+            let source = session.source();
+            let Some(_view_id) = modern::source_view(&source) else {
+                retained.push(session);
+                continue;
+            };
+            let Some(constraints) = modern::constraints_for(self, &source) else {
+                continue;
+            };
+            let constraints_changed = session
+                .current_constraints()
+                .is_none_or(|current| !modern::constraints_match(&current, &constraints));
+            if constraints_changed {
+                session.update_constraints(constraints);
+            }
+            retained.push(session);
+        }
+        self.capture.modern_sessions = retained;
+        self.capture.image_copy.cleanup();
+    }
+
+    pub(crate) fn take_pending_captures(&mut self) -> Vec<CaptureRequest> {
+        self.capture.take_pending()
+    }
+
+    pub(crate) fn requeue_capture(&mut self, request: CaptureRequest) {
+        let _ = self.capture.queue(request);
+    }
+
+    pub(crate) fn suspend_capture(&mut self) {
+        self.capture.authorization.session_active = false;
+        self.capture.generation = self.capture.generation.wrapping_add(1);
+        self.capture.cancel();
+    }
+
+    pub(crate) fn resume_capture(&mut self) {
+        self.capture.authorization.session_active = true;
+    }
+
+    pub(crate) fn capture_authorized(&self) -> bool {
+        self.capture.authorized()
+    }
+
+    pub(in crate::protocol) fn suspend_capture_for_lock(&mut self) {
+        self.capture.authorization.lock_active = true;
+        self.capture.generation = self.capture.generation.wrapping_add(1);
+        self.capture.cancel();
+    }
+
+    pub(in crate::protocol) fn resume_capture_after_unlock(&mut self) {
+        self.capture.authorization.lock_active = false;
+    }
+
+    pub(crate) fn has_capture_output_name(&self, name: &str) -> bool {
+        self.outputs
+            .iter()
+            .any(|registered| registered.output.name() == name)
+    }
+
+    pub(crate) fn capture_scene_for_target(
+        &mut self,
+        target: &CaptureTarget,
+    ) -> Option<CaptureScene> {
+        let Some(view_id) = target.view_id() else {
+            return Some(CaptureScene {
+                elements: self.scene_elements(),
+                cursor_offset: (0.0, 0.0).into(),
+            });
+        };
+        let scene = self.shell.view_capture_scene(view_id)?;
+        let mut current = self.capture_target_for_view_scene(&scene)?;
+        current.include_cursor = target.include_cursor;
+        (current == *target).then_some(CaptureScene {
+            elements: scene.elements,
+            cursor_offset: scene.cursor_offset,
+        })
+    }
+
+    pub(crate) fn capture_target_available(&self, target: &CaptureTarget) -> bool {
+        let Some(view_id) = target.view_id() else {
+            return self.has_capture_output_name(&target.output_name);
+        };
+        self.shell
+            .view_capture_scene(view_id)
+            .and_then(|scene| {
+                let mut current = self.capture_target_for_view_scene(&scene)?;
+                current.include_cursor = target.include_cursor;
+                Some(current)
+            })
+            .is_some_and(|current| current == *target)
+    }
+
+    pub(in crate::protocol) fn sync_capture_outputs(&mut self) {
+        let names = self
+            .outputs
+            .iter()
+            .map(|output| output.output.name())
+            .collect::<Vec<_>>();
+        self.capture.retain_outputs(&names);
+    }
+
+    pub(crate) fn capture_output(&self, output: &WlOutput) -> Option<Output> {
+        let output = Output::from_resource(output)?;
+        self.outputs
+            .iter()
+            .any(|registered| registered.output == output)
+            .then_some(output)
+    }
+
+    pub(super) fn queue_capture(&mut self, request: CaptureRequest) -> Option<CaptureRequest> {
+        let damage = matches!(request.mode, CaptureMode::Damage(_));
+        let result = self.capture.queue(request);
+        if damage && result.is_none() {
+            self.redraw_requested = true;
+        }
+        result
+    }
+
+    pub(super) fn capture_dma(&self, output_name: &str) -> Option<&CaptureDmaConfig> {
+        self.capture.dma.get(output_name)
+    }
+
+    pub(super) fn capture_target_for_view(
+        &self,
+        view_id: crate::desktop::ViewId,
+    ) -> Option<CaptureTarget> {
+        let scene = self.shell.view_capture_scene(view_id)?;
+        self.capture_target_for_view_scene(&scene)
+    }
+
+    fn capture_target_for_view_scene(
+        &self,
+        scene: &crate::shell::ViewCaptureScene,
+    ) -> Option<CaptureTarget> {
+        let output = self
+            .outputs
+            .iter()
+            .find(|registered| registered.output.name() == scene.output_name)?;
+        CaptureTarget::view(&output.output, scene.view_id, scene.logical_size).ok()
+    }
+
+    pub(super) fn capture_session_available(&self) -> bool {
+        self.capture.authorized()
+            && self.capture.modern_sessions.len() + self.capture.wlr_manager_count
+                < MAX_CAPTURE_SESSIONS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::CaptureAuthorization;
+
+    #[test]
+    fn lock_and_session_pause_reasons_compose_without_reauthorizing_capture() {
+        let mut authorization = CaptureAuthorization::default();
+        assert!(authorization.allowed());
+
+        authorization.lock_active = true;
+        assert!(!authorization.allowed());
+
+        authorization.session_active = false;
+        authorization.lock_active = false;
+        assert!(!authorization.allowed());
+
+        authorization.session_active = true;
+        assert!(authorization.allowed());
+    }
+}

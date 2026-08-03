@@ -21,6 +21,7 @@ use tracing::info;
 
 use super::State;
 use crate::shell::ToplevelSnapshot;
+pub(in crate::protocol) use instance::ExtToplevelHandleData;
 use instance::ToplevelData;
 
 const EXT_VERSION: u32 = 1;
@@ -115,6 +116,17 @@ impl ForeignToplevelManagerState {
                 instance.outputs.push(wl_output.clone());
             }
         }
+    }
+
+    pub(in crate::protocol) fn view_for_ext_handle(
+        &self,
+        handle: &smithay::reexports::wayland_protocols::ext::foreign_toplevel_list::v1::server::ext_foreign_toplevel_handle_v1::ExtForeignToplevelHandleV1,
+    ) -> Option<crate::desktop::ViewId> {
+        self.toplevels.iter().find_map(|data| {
+            data.ext_instances
+                .contains(handle)
+                .then_some(data.snapshot.id)
+        })
     }
 
     fn refresh_toplevel(&mut self, index: usize, snapshot: ToplevelSnapshot, outputs: &[Output]) {
@@ -224,6 +236,7 @@ impl State {
                 == Some(&snapshot.surface);
         }
         self.foreign_toplevel.refresh(&outputs, snapshots);
+        self.sync_view_capture_constraints();
     }
 
     fn activate_from_foreign_toplevel(&mut self, surface: &WlSurface) {

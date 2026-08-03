@@ -10,7 +10,7 @@ use smithay::backend::{
 };
 
 pub(crate) use buffer::CaptureBuffer;
-pub(crate) use target::CaptureTarget;
+pub(crate) use target::{CaptureSource, CaptureTarget};
 
 pub(crate) const CAPTURE_BYTES_PER_PIXEL: u32 = 4;
 pub(crate) const MAX_CAPTURE_AREA: u64 = 33_554_432;
@@ -87,20 +87,31 @@ pub(crate) struct CaptureDmaConfig {
 
 impl CaptureDmaConfig {
     pub(crate) fn xrgb_formats(&self) -> Vec<(Fourcc, Vec<smithay::backend::allocator::Modifier>)> {
+        self.formats_for(Fourcc::Xrgb8888)
+    }
+
+    pub(crate) fn argb_formats(&self) -> Vec<(Fourcc, Vec<smithay::backend::allocator::Modifier>)> {
+        self.formats_for(Fourcc::Argb8888)
+    }
+
+    fn formats_for(
+        &self,
+        code: Fourcc,
+    ) -> Vec<(Fourcc, Vec<smithay::backend::allocator::Modifier>)> {
         let modifiers = self
             .formats
             .iter()
-            .filter(|format| format.code == Fourcc::Xrgb8888)
+            .filter(|format| format.code == code)
             .map(|format| format.modifier)
             .collect::<Vec<_>>();
         (!modifiers.is_empty())
-            .then_some((Fourcc::Xrgb8888, modifiers))
+            .then_some((code, modifiers))
             .into_iter()
             .collect()
     }
 
-    fn accepts(&self, format: smithay::backend::allocator::Format) -> bool {
-        format.code == Fourcc::Xrgb8888 && self.formats.contains(&format)
+    fn accepts(&self, expected: Fourcc, format: smithay::backend::allocator::Format) -> bool {
+        format.code == expected && self.formats.contains(&format)
     }
 }
 

@@ -308,7 +308,10 @@ impl NestedBackend {
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
-        let geometry = output_geometry(self.output.current_location(), self.logical_size);
+        let geometry = target
+            .view_logical_size()
+            .map(smithay::utils::Rectangle::from_size)
+            .unwrap_or_else(|| output_geometry(self.output.current_location(), self.logical_size));
         render_capture(
             self.graphics.renderer(),
             CaptureRenderContext {

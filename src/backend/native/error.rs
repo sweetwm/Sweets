@@ -20,6 +20,7 @@ pub(crate) enum ScanoutError {
     Sync(BoxedError),
     Queue(BoxedError),
     FrameSubmitted(BoxedError),
+    DiscardInterruptedFrame(DrmError),
     Reset(DrmError),
     Power(DrmError),
 }
@@ -44,6 +45,9 @@ impl fmt::Display for ScanoutError {
             Self::Sync(_) => "waiting for GPU rendering",
             Self::Queue(_) => "queueing the output frame",
             Self::FrameSubmitted(_) => "completing the page flip",
+            Self::DiscardInterruptedFrame(_) => {
+                "discarding an interrupted frame after session resume"
+            }
             Self::Reset(_) => "resetting the DRM compositor after session resume",
             Self::Power(_) => "changing output power state",
         };
@@ -67,7 +71,10 @@ impl Error for ScanoutError {
 impl ScanoutError {
     fn source_error(&self) -> &(dyn Error + 'static) {
         match self {
-            Self::CreateSurface(error) | Self::Reset(error) | Self::Power(error) => error,
+            Self::CreateSurface(error)
+            | Self::DiscardInterruptedFrame(error)
+            | Self::Reset(error)
+            | Self::Power(error) => error,
             Self::Gbm(error)
             | Self::Egl(error)
             | Self::Renderer(error)

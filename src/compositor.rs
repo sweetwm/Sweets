@@ -2,6 +2,7 @@ mod capture;
 mod config;
 mod ipc;
 mod native;
+mod native_recovery;
 mod startup;
 pub(crate) mod xwayland;
 
@@ -116,6 +117,7 @@ pub(crate) struct RuntimeState {
     frame_timers: HashMap<String, RegistrationToken>,
     commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
     session_timer: Option<RegistrationToken>,
+    native_recovery: native_recovery::NativeRecovery,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }

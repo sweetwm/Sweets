@@ -1,7 +1,7 @@
 use smithay::{
     delegate_image_capture_source, delegate_image_copy_capture, delegate_output_capture_source,
     output::Output,
-    reexports::wayland_server::protocol::{wl_pointer::WlPointer, wl_shm},
+    reexports::wayland_server::protocol::wl_pointer::WlPointer,
     utils::{Buffer, Size},
     wayland::{
         image_capture_source::{
@@ -18,25 +18,43 @@ use smithay::{
 use super::{CaptureBuffer, CaptureRequest, CaptureTarget, ModernOutput};
 use crate::protocol::State;
 
+#[derive(Debug)]
+pub(in crate::protocol) struct ModernView(pub(in crate::protocol) crate::desktop::ViewId);
+
 pub(in crate::protocol) fn source_output(source: &ImageCaptureSource) -> Option<Output> {
     source.user_data().get::<ModernOutput>()?.0.upgrade()
+}
+
+pub(in crate::protocol) fn source_view(
+    source: &ImageCaptureSource,
+) -> Option<crate::desktop::ViewId> {
+    Some(source.user_data().get::<ModernView>()?.0)
+}
+
+fn target_for(state: &State, source: &ImageCaptureSource) -> Option<CaptureTarget> {
+    if let Some(output) = source_output(source) {
+        if !state
+            .outputs
+            .iter()
+            .any(|registered| registered.output == output)
+        {
+            return None;
+        }
+        return CaptureTarget::full(&output, false).ok();
+    }
+    state.capture_target_for_view(source_view(source)?)
 }
 
 pub(in crate::protocol) fn constraints_for(
     state: &State,
     source: &ImageCaptureSource,
 ) -> Option<BufferConstraints> {
-    let output = source_output(source)?;
-    if !state
-        .outputs
-        .iter()
-        .any(|registered| registered.output == output)
-    {
-        return None;
-    }
-    let target = CaptureTarget::full(&output, false).ok()?;
+    let target = target_for(state, source)?;
     let dma = state.capture_dma(&target.output_name).and_then(|config| {
-        let formats = config.xrgb_formats();
+        let formats = match target.source {
+            crate::capture::CaptureSource::Output => config.xrgb_formats(),
+            crate::capture::CaptureSource::View(_) => config.argb_formats(),
+        };
         (!formats.is_empty()).then_some(DmabufConstraints {
             node: config.node,
             formats,
@@ -44,12 +62,34 @@ pub(in crate::protocol) fn constraints_for(
     });
     Some(BufferConstraints {
         size: Size::<i32, Buffer>::from((target.buffer_size.w, target.buffer_size.h)),
-        shm: vec![wl_shm::Format::Xrgb8888],
+        shm: vec![target.shm_format()],
         dma,
     })
 }
 
-impl ImageCaptureSourceHandler for State {}
+pub(in crate::protocol) fn constraints_match(
+    current: &BufferConstraints,
+    next: &BufferConstraints,
+) -> bool {
+    current.size == next.size
+        && current.shm == next.shm
+        && match (&current.dma, &next.dma) {
+            (None, None) => true,
+            (Some(current), Some(next)) => {
+                current.node == next.node && current.formats == next.formats
+            }
+            _ => false,
+        }
+}
+
+impl ImageCaptureSourceHandler for State {
+    fn source_destroyed(&mut self, _source: ImageCaptureSource) {
+        // The source resource is a creation-time descriptor. A capture session
+        // owns Smithay's cloned source and remains valid after clients destroy
+        // that descriptor. Output/view invalidation and session destruction
+        // retain their separate cleanup paths.
+    }
+}
 
 impl OutputCaptureSourceHandler for State {
     fn output_capture_source_state(&mut self) -> &mut OutputCaptureSourceState {
@@ -88,22 +128,12 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn frame(&mut self, session: &SessionRef, frame: Frame) {
-        let Some(output) = source_output(&session.source()) else {
+        let source = session.source();
+        let Some(mut target) = target_for(self, &source) else {
             frame.fail(CaptureFailureReason::Stopped);
             return;
         };
-        if !self
-            .outputs
-            .iter()
-            .any(|registered| registered.output == output)
-        {
-            frame.fail(CaptureFailureReason::Stopped);
-            return;
-        }
-        let Ok(target) = CaptureTarget::full(&output, session.draw_cursor()) else {
-            frame.fail(CaptureFailureReason::Unknown);
-            return;
-        };
+        target.include_cursor = session.draw_cursor();
         let resource = frame.buffer();
         let buffer = match CaptureBuffer::from_resource(
             resource,

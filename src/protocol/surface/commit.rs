@@ -72,6 +72,7 @@ impl CompositorHandler for State {
             self.reconfigure_layer_popups();
         }
         let transition = self.shell.handle_commit(surface);
+        self.sync_view_capture_constraints();
         let membership_changed = input_method_mapping_changed
             || layer_commit.membership_changed
             || !matches!(transition, SurfaceTransition::None);
