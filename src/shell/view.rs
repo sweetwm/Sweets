@@ -9,7 +9,7 @@ use smithay::{
 
 use crate::{desktop::ViewId, layout::LayoutRect, shell::hit_test::SceneBorder};
 
-use super::visual::ViewVisual;
+use super::{OpeningDecision, visual::ViewVisual};
 
 mod backend;
 mod fence;
@@ -35,6 +35,7 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
+    opening: Option<OpeningDecision>,
     visual: ViewVisual,
 }
 
@@ -48,6 +49,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            opening: None,
             visual: ViewVisual::new(),
         }
     }
@@ -57,6 +59,7 @@ impl View {
         surface: X11Surface,
         root_surface: WlSurface,
         coordinates: super::x11::X11CoordinateSpace,
+        opening: OpeningDecision,
     ) -> Self {
         Self {
             id,
@@ -65,6 +68,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            opening: Some(opening),
             visual: ViewVisual::new(),
         }
     }
@@ -103,6 +107,24 @@ impl View {
 
     pub(super) fn parent_surface(&self) -> Option<WlSurface> {
         self.backend.parent_surface()
+    }
+
+    pub(super) fn opening_identity(&self) -> Option<sweets_config::ViewIdentity> {
+        self.backend.opening_identity()
+    }
+
+    pub(super) fn opening_size_hints(&self) -> crate::desktop::WindowSizeHints {
+        self.backend.opening_size_hints()
+    }
+
+    pub(super) fn opening_decision(&self) -> Option<&OpeningDecision> {
+        self.opening.as_ref()
+    }
+
+    pub(super) fn set_opening_decision(&mut self, opening: OpeningDecision) {
+        if self.opening.is_none() {
+            self.opening = Some(opening);
+        }
     }
 
     pub(super) fn state_label(&self, mapped: bool) -> &'static str {

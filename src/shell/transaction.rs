@@ -286,8 +286,6 @@ impl ShellState {
             .iter()
             .filter_map(|view| {
                 let id = view.id();
-                let presented = view.presented_target()?;
-                let presented_output = view.presented_output_name()?;
                 let target = PresentedTarget {
                     outer: self.desktop.target(id)?,
                     content: self.desktop.content_target(id)?,
@@ -297,6 +295,12 @@ impl ShellState {
                 // its current client buffer may no longer cover the saved slot.
                 let entering_presentation =
                     presented_order.is_some_and(|order| !order.contains(&id));
+                let presented = view
+                    .presented_target()
+                    .or_else(|| entering_presentation.then_some((target.outer, target.content)))?;
+                let presented_output = view
+                    .presented_output_name()
+                    .unwrap_or(target.output_name.as_str());
                 (presented != (target.outer, target.content)
                     || presented_output != target.output_name
                     || entering_presentation)

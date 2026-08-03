@@ -8,6 +8,7 @@ use smithay::{
     utils::{Logical, Rectangle, Serial, Size},
     wayland::{
         compositor::with_states,
+        shell::xdg::{SurfaceCachedState, dialog::ToplevelDialogHint},
         shell::xdg::{ToplevelSurface, XdgToplevelSurfaceData},
     },
 };
@@ -123,6 +124,40 @@ impl XdgView {
                     class: None,
                     instance: None,
                 })
+        })
+    }
+
+    pub(super) fn opening_identity(&self) -> sweets_config::ViewIdentity {
+        with_states(self.surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<XdgToplevelSurfaceData>()
+                .and_then(|attributes| attributes.lock().ok())
+                .map(|attributes| {
+                    let transient = attributes.parent.is_some();
+                    let dialog = transient && attributes.dialog_hint != ToplevelDialogHint::Unknown;
+                    sweets_config::ViewIdentity::xdg(
+                        attributes.app_id.clone(),
+                        attributes.title.clone(),
+                        dialog,
+                        transient,
+                    )
+                })
+                .unwrap_or_else(|| sweets_config::ViewIdentity::xdg(None, None, false, false))
+        })
+    }
+
+    pub(super) fn opening_size_hints(&self) -> crate::desktop::WindowSizeHints {
+        with_states(self.surface.wl_surface(), |states| {
+            let mut cached = states.cached_state.get::<SurfaceCachedState>();
+            let current = cached.current();
+            crate::desktop::WindowSizeHints {
+                minimum: (current.min_size.w > 0 || current.min_size.h > 0)
+                    .then_some((current.min_size.w, current.min_size.h)),
+                maximum: (current.max_size.w > 0 || current.max_size.h > 0)
+                    .then_some((current.max_size.w, current.max_size.h)),
+                ..Default::default()
+            }
         })
     }
 

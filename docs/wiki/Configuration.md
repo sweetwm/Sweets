@@ -252,6 +252,53 @@ reloading restores its device default instead of retaining a stale Sweets
 value. Unsupported settings are skipped for that device and do not invalidate
 the config. Nested input devices keep their host defaults.
 
+## Opening-window rules
+
+Rules match exact initial window metadata in declaration order:
+
+```lua
+sweets.rule({
+    backend = "xdg",
+    app_id = "org.mozilla.firefox",
+    workspace = 2,
+})
+
+sweets.rule({
+    title = "Picture-in-Picture",
+    floating = true,
+    focus = false,
+    size = { 960, 540 },
+    position = "top-right",
+    stacking = "above",
+})
+
+sweets.rule({
+    backend = "xwayland",
+    app_id = "steam",
+    monitor = "DP-1",
+})
+```
+
+At least one matcher is required: `backend`, `app_id`, `title`, `dialog`, or
+`transient`. Backend values are `"xdg"` and `"xwayland"`. `app_id` means the
+XDG app ID for native windows and the X11 class for XWayland windows. Strings
+match exactly and case-sensitively; regex and Lua callbacks are not supported.
+
+Later matching rules override only the properties they specify. Opening
+properties are `workspace` (`1` through `10`), `monitor`, `floating`, `focus`,
+`size`, `position`, `maximized`, `fullscreen`, and `stacking` (`"normal"`,
+`"above"`, or `"below"`). Size and coordinate pairs use finite positive
+values: values through `1` are work-area fractions and values above `1`
+through `16384` are logical pixels. Position also accepts `"center"`,
+`"top-left"`, `"top"`, `"top-right"`, `"left"`, `"right"`,
+`"bottom-left"`, `"bottom"`, and `"bottom-right"`.
+
+Rules cannot select workspace and monitor together, maximize and fullscreen
+together, or combine floating-only geometry with `floating = false`. Size or
+position implies floating when no explicit floating value exists. A config may
+retain 128 rules and 32 KiB of rule text; individual strings remain limited to
+256 bytes.
+
 ## Other settings
 
 - [Keybindings](Keybindings.md)
@@ -329,3 +376,4 @@ Common limits:
 | Startup commands | 64 |
 | Monitor rules | 32 |
 | Input selector rules | 64 |
+| Opening-window rules | 128 rules, 32 KiB retained text |

@@ -2,7 +2,7 @@ use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
     Action, Direction, EventFilter, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind,
-    Subscription, WorkspaceId,
+    Subscription, ViewId, WorkspaceId,
 };
 
 use super::Error;
@@ -43,6 +43,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["outputs"] => RequestKind::Outputs,
         ["workspaces"] => RequestKind::Workspaces,
         ["views"] => RequestKind::Views,
+        ["rule", view] => RequestKind::Rule(parse_view(view)?),
         ["inputs"] => RequestKind::Inputs,
         ["frames"] => RequestKind::Frames,
         ["config"] => RequestKind::Config,
@@ -140,6 +141,16 @@ fn parse_workspace(value: &str) -> Result<WorkspaceId, Error> {
     Ok(WorkspaceId(number))
 }
 
+fn parse_view(value: &str) -> Result<ViewId, Error> {
+    let number = value
+        .parse::<u64>()
+        .map_err(|_| usage("view ID must be a positive integer"))?;
+    if number == 0 {
+        return Err(usage("view ID must be a positive integer"));
+    }
+    Ok(ViewId(number))
+}
+
 fn bounded(value: &str, name: &str) -> Result<String, Error> {
     if value.is_empty() || value.len() > sweets_ipc::MAX_STRING_BYTES {
         return Err(usage(&format!(
@@ -158,7 +169,8 @@ pub(super) fn help() -> &'static str {
     "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n\
      \n\
      Queries:\n\
-       version | outputs | workspaces | views | inputs | frames | config | status | xwayland\n\
+       version | outputs | workspaces | views | rule VIEW_ID\n\
+       inputs | frames | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
        subscribe FILTER [FILTER ...]\n\
@@ -192,6 +204,14 @@ mod tests {
             panic!("frames command should parse");
         };
         assert!(matches!(frames.request.request, RequestKind::Frames));
+        let rule = parse([OsString::from("rule"), OsString::from("42")].into_iter());
+        let Ok(rule) = rule else {
+            panic!("rule command should parse");
+        };
+        assert!(matches!(
+            rule.request.request,
+            RequestKind::Rule(sweets_ipc::ViewId(42))
+        ));
         assert!(help().starts_with("Usage: sweets msg "));
     }
 }

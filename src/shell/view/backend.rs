@@ -141,6 +141,20 @@ impl ViewBackend {
         }
     }
 
+    pub(super) fn opening_identity(&self) -> Option<sweets_config::ViewIdentity> {
+        match self {
+            Self::Xdg(view) => Some(view.opening_identity()),
+            Self::X11(_) => None,
+        }
+    }
+
+    pub(super) fn opening_size_hints(&self) -> crate::desktop::WindowSizeHints {
+        match self {
+            Self::Xdg(view) => view.opening_size_hints(),
+            Self::X11(_) => crate::desktop::WindowSizeHints::default(),
+        }
+    }
+
     pub(super) fn set_server_side_decoration(&self, configure: bool) {
         match self {
             Self::Xdg(view) => view.set_server_side_decoration(configure),

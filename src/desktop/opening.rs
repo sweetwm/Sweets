@@ -1,0 +1,436 @@
+use super::{DesktopState, StackingClass, ViewId, ViewLifecycle, ViewMode, WorkspaceId, floating};
+use crate::layout::LayoutRect;
+use sweets_config::{
+    OpeningPolicy, RuleLength, RulePosition, RuleSize, WindowAnchor, WindowStacking,
+};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct OpeningPlacementReport {
+    pub(crate) monitor_missing: bool,
+    pub(crate) geometry_deferred: bool,
+}
+
+impl DesktopState {
+    pub(crate) fn apply_opening_policy(
+        &mut self,
+        id: ViewId,
+        policy: &OpeningPolicy,
+        allow_workspace_reassignment: bool,
+    ) -> OpeningPlacementReport {
+        let mut report = OpeningPlacementReport::default();
+        if !self
+            .view(id)
+            .is_some_and(|view| view.lifecycle == ViewLifecycle::Unmapped)
+        {
+            return report;
+        }
+
+        let target_workspace = allow_workspace_reassignment
+            .then(|| {
+                policy
+                    .workspace()
+                    .and_then(WorkspaceId::from_number)
+                    .or_else(|| {
+                        let monitor = policy.monitor()?;
+                        let workspace = self.workspace_for_output_name(monitor);
+                        report.monitor_missing = workspace.is_none();
+                        workspace
+                    })
+            })
+            .flatten();
+        if let Some(workspace) = target_workspace {
+            self.set_unmapped_workspace(id, workspace);
+        }
+
+        if let Some(floating) = policy.floating() {
+            self.set_unmapped_floating(id, floating);
+        }
+        if policy.size().is_some() || policy.position().is_some() {
+            report.geometry_deferred =
+                !self.set_opening_floating_geometry(id, policy.size(), policy.position());
+        }
+        if policy.focus() == Some(false) {
+            self.set_auto_focus_on_map(id, false);
+        }
+        if let Some(stacking) = policy.stacking() {
+            self.set_stacking_class(id, stacking_class(stacking));
+        }
+        if let Some(maximized) = policy.maximized() {
+            self.set_maximized(id, maximized);
+        }
+        if let Some(fullscreen) = policy.fullscreen() {
+            self.set_fullscreen(id, None, fullscreen);
+        }
+        report
+    }
+
+    fn workspace_for_output_name(&self, name: &str) -> Option<WorkspaceId> {
+        self.outputs
+            .iter()
+            .find(|output| output.name == name)
+            .and_then(|output| output.workspace)
+    }
+
+    fn set_unmapped_workspace(&mut self, id: ViewId, workspace: WorkspaceId) -> bool {
+        let Some(view) = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Unmapped)
+        else {
+            return false;
+        };
+        if view.workspace == workspace {
+            return false;
+        }
+        view.workspace = workspace;
+        if view.mode == ViewMode::Floating {
+            view.floating_geometry = None;
+        }
+        true
+    }
+
+    fn set_unmapped_floating(&mut self, id: ViewId, floating: bool) -> bool {
+        let bounds = self.bounds_for_view(id);
+        let Some(view) = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Unmapped)
+        else {
+            return false;
+        };
+        let mode = if floating {
+            ViewMode::Floating
+        } else {
+            ViewMode::Tiled
+        };
+        if view.mode == mode {
+            return false;
+        }
+        view.mode = mode;
+        view.floating_geometry = floating
+            .then(|| bounds.map(floating::initial_geometry))
+            .flatten();
+        true
+    }
+
+    fn set_opening_floating_geometry(
+        &mut self,
+        id: ViewId,
+        size: Option<RuleSize>,
+        position: Option<RulePosition>,
+    ) -> bool {
+        let Some(bounds) = self.bounds_for_view(id) else {
+            return false;
+        };
+        if let Some(size) = size {
+            self.set_initial_floating_size(
+                id,
+                (
+                    resolve_length(size.width(), bounds.size.0),
+                    resolve_length(size.height(), bounds.size.1),
+                ),
+            );
+        }
+        let geometry = self
+            .view(id)
+            .and_then(|view| view.floating_geometry)
+            .unwrap_or_else(|| floating::initial_geometry(bounds));
+        let geometry = position
+            .map(|position| position_geometry(bounds, geometry.size, position))
+            .unwrap_or(geometry);
+        let geometry = clamp_contained(geometry, bounds);
+        let Some(view) = self
+            .views
+            .iter_mut()
+            .find(|view| view.id == id && view.lifecycle == ViewLifecycle::Unmapped)
+        else {
+            return false;
+        };
+        view.mode = ViewMode::Floating;
+        view.floating_geometry = Some(geometry);
+        true
+    }
+}
+
+fn resolve_length(value: RuleLength, extent: i32) -> i32 {
+    let value = if value.is_fraction() {
+        value.value() * f64::from(extent.max(1))
+    } else {
+        value.value()
+    };
+    value.floor().clamp(1.0, f64::from(i32::MAX)) as i32
+}
+
+fn position_geometry(bounds: LayoutRect, size: (i32, i32), position: RulePosition) -> LayoutRect {
+    let location = match position {
+        RulePosition::Anchor(anchor) => anchor_location(bounds, size, anchor),
+        RulePosition::Coordinates(x, y) => (
+            bounds
+                .location
+                .0
+                .saturating_add(resolve_length(x, bounds.size.0)),
+            bounds
+                .location
+                .1
+                .saturating_add(resolve_length(y, bounds.size.1)),
+        ),
+    };
+    LayoutRect::new(location, size)
+}
+
+fn anchor_location(bounds: LayoutRect, size: (i32, i32), anchor: WindowAnchor) -> (i32, i32) {
+    let left = bounds.location.0;
+    let center_x = left.saturating_add((bounds.size.0 - size.0) / 2);
+    let right = left.saturating_add(bounds.size.0 - size.0);
+    let top = bounds.location.1;
+    let center_y = top.saturating_add((bounds.size.1 - size.1) / 2);
+    let bottom = top.saturating_add(bounds.size.1 - size.1);
+    match anchor {
+        WindowAnchor::Center => (center_x, center_y),
+        WindowAnchor::TopLeft => (left, top),
+        WindowAnchor::Top => (center_x, top),
+        WindowAnchor::TopRight => (right, top),
+        WindowAnchor::Left => (left, center_y),
+        WindowAnchor::Right => (right, center_y),
+        WindowAnchor::BottomLeft => (left, bottom),
+        WindowAnchor::Bottom => (center_x, bottom),
+        WindowAnchor::BottomRight => (right, bottom),
+    }
+}
+
+fn clamp_contained(geometry: LayoutRect, bounds: LayoutRect) -> LayoutRect {
+    let bounds_size = (bounds.size.0.max(1), bounds.size.1.max(1));
+    let size = (
+        geometry.size.0.max(1).min(bounds_size.0),
+        geometry.size.1.max(1).min(bounds_size.1),
+    );
+    let maximum = (
+        bounds.location.0.saturating_add(bounds_size.0 - size.0),
+        bounds.location.1.saturating_add(bounds_size.1 - size.1),
+    );
+    LayoutRect::new(
+        (
+            geometry.location.0.clamp(bounds.location.0, maximum.0),
+            geometry.location.1.clamp(bounds.location.1, maximum.1),
+        ),
+        size,
+    )
+}
+
+fn stacking_class(stacking: WindowStacking) -> StackingClass {
+    match stacking {
+        WindowStacking::Normal => StackingClass::Normal,
+        WindowStacking::Above => StackingClass::Above,
+        WindowStacking::Below => StackingClass::Below,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop::{OutputDescriptor, WindowSizeHints};
+    use std::path::Path;
+    use sweets_config::{ViewIdentity, load_source};
+
+    fn policy(source: &str, identity: &ViewIdentity) -> OpeningPolicy {
+        let config = load_source(Path::new("/test/opening.lua"), source.as_bytes())
+            .unwrap_or_else(|error| panic!("test configuration should load: {error}"));
+        config
+            .resolve_opening_policy(identity)
+            .unwrap_or_else(|error| panic!("test policy should resolve: {error}"))
+    }
+
+    fn desktop() -> DesktopState {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (1_000, 800))),
+            OutputDescriptor::test("right", LayoutRect::new((1_000, 0), (1_200, 900))),
+        ]);
+        desktop.set_output_work_areas(&[
+            ("left".to_owned(), LayoutRect::new((0, 40), (1_000, 760))),
+            (
+                "right".to_owned(),
+                LayoutRect::new((1_000, 30), (1_200, 870)),
+            ),
+        ]);
+        desktop
+    }
+
+    #[test]
+    fn monitor_size_position_focus_and_stacking_apply_before_map() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let policy = policy(
+            r#"
+                sweets.rule({
+                    app_id = "app",
+                    monitor = "right",
+                    focus = false,
+                    size = { 0.5, 500 },
+                    position = "bottom-right",
+                    stacking = "above",
+                })
+            "#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        let id = desktop.create_view(false).unwrap_or(ViewId(0));
+
+        assert_eq!(
+            desktop.apply_opening_policy(id, &policy, true),
+            OpeningPlacementReport::default()
+        );
+        assert!(desktop.is_floating(id));
+        assert_eq!(
+            desktop.workspace_for_view(id).map(WorkspaceId::number),
+            Some(2)
+        );
+        assert_eq!(
+            desktop.initial_target(id),
+            Some(LayoutRect::new((1_596, 396), (604, 504)))
+        );
+        assert!(!desktop.auto_focus_on_map(id));
+        assert_eq!(desktop.stacking_class(id), StackingClass::Above);
+    }
+
+    #[test]
+    fn geometry_respects_hints_and_every_anchor() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let mut desktop = desktop();
+        for (anchor, expected) in [
+            ("center", (348, 318)),
+            ("top-left", (0, 40)),
+            ("top", (348, 40)),
+            ("top-right", (696, 40)),
+            ("left", (0, 318)),
+            ("right", (696, 318)),
+            ("bottom-left", (0, 596)),
+            ("bottom", (348, 596)),
+            ("bottom-right", (696, 596)),
+        ] {
+            let policy = policy(
+                &format!(
+                    r#"sweets.rule({{
+                        app_id = "app",
+                        size = {{ 280, 180 }},
+                        position = "{anchor}",
+                    }})"#
+                ),
+                &identity,
+            );
+            let id = desktop.create_view(false).unwrap_or(ViewId(0));
+            desktop.set_size_hints(
+                id,
+                WindowSizeHints {
+                    minimum: Some((300, 200)),
+                    ..Default::default()
+                },
+            );
+            desktop.apply_opening_policy(id, &policy, true);
+            assert_eq!(
+                desktop.initial_target(id).map(|geometry| geometry.location),
+                Some(expected),
+                "{anchor}"
+            );
+            desktop.remove_view(id);
+        }
+    }
+
+    #[test]
+    fn missing_monitor_falls_back_and_explicit_tiling_overrides_dialog_default() {
+        let identity = ViewIdentity::xdg(Some("dialog".to_owned()), None, true, true);
+        let policy = policy(
+            r#"
+                sweets.rule({
+                    app_id = "dialog",
+                    monitor = "missing",
+                    floating = false,
+                    maximized = true,
+                })
+            "#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        let id = desktop.create_view(true).unwrap_or(ViewId(0));
+
+        let report = desktop.apply_opening_policy(id, &policy, true);
+        assert!(report.monitor_missing);
+        assert!(!desktop.is_floating(id));
+        assert!(desktop.is_maximized(id));
+        assert_eq!(
+            desktop.workspace_for_view(id).map(WorkspaceId::number),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn workspace_pixel_coordinates_clamp_and_fullscreen_uses_output_bounds() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let floating = policy(
+            r#"
+                sweets.rule({
+                    app_id = "app",
+                    workspace = 2,
+                    size = { 300, 200 },
+                    position = { 2000, 2000 },
+                    stacking = "below",
+                })
+            "#,
+            &identity,
+        );
+        let mut desktop = desktop();
+        let floating_id = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.apply_opening_policy(floating_id, &floating, true);
+        assert_eq!(
+            desktop.initial_target(floating_id),
+            Some(LayoutRect::new((1_896, 696), (304, 204)))
+        );
+        assert_eq!(desktop.stacking_class(floating_id), StackingClass::Below);
+
+        let fullscreen = policy(
+            r#"
+                sweets.rule({
+                    app_id = "app",
+                    workspace = 2,
+                    fullscreen = true,
+                    focus = false,
+                })
+            "#,
+            &identity,
+        );
+        let fullscreen_id = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.apply_opening_policy(fullscreen_id, &fullscreen, true);
+        assert!(desktop.is_fullscreen(fullscreen_id));
+        assert_eq!(
+            desktop.initial_target(fullscreen_id),
+            Some(LayoutRect::new((1_000, 0), (1_200, 900)))
+        );
+        assert!(!desktop.auto_focus_on_map(fullscreen_id));
+    }
+
+    #[test]
+    fn focus_false_suppresses_map_without_focus_true_forcing_protocol_policy() {
+        let identity = ViewIdentity::xdg(Some("quiet".to_owned()), None, false, false);
+        let mut desktop = desktop();
+        let existing = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.map_view(existing);
+        assert_eq!(desktop.focused(), Some(existing));
+
+        let quiet = policy(
+            r#"sweets.rule({ app_id = "quiet", focus = false })"#,
+            &identity,
+        );
+        let quiet_id = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.apply_opening_policy(quiet_id, &quiet, true);
+        desktop.map_view_with_focus(quiet_id, desktop.auto_focus_on_map(quiet_id));
+        assert_eq!(desktop.focused(), Some(existing));
+
+        let eager = policy(
+            r#"sweets.rule({ app_id = "quiet", focus = true })"#,
+            &identity,
+        );
+        let eager_id = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.set_auto_focus_on_map(eager_id, false);
+        desktop.apply_opening_policy(eager_id, &eager, true);
+        assert!(!desktop.auto_focus_on_map(eager_id));
+    }
+}

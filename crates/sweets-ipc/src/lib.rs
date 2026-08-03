@@ -12,8 +12,11 @@ pub use event::{
 };
 pub use snapshot::{
     AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, FrameClockSnapshot,
-    InputCapabilities, InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OutputSnapshot,
-    Transform, ViewKind, ViewSnapshot, WorkspaceSnapshot,
+    InputCapabilities, InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot,
+    OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
+    RuleSizeSnapshot, RuleSnapshot, RuleStacking, Transform, ViewKind, ViewSnapshot,
+    WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -49,6 +52,7 @@ pub enum RequestKind {
     Outputs,
     Workspaces,
     Views,
+    Rule(ViewId),
     Inputs,
     Frames,
     Config,
@@ -134,6 +138,7 @@ pub enum ResponseData {
     Outputs(Vec<OutputSnapshot>),
     Workspaces(Vec<WorkspaceSnapshot>),
     Views(Vec<ViewSnapshot>),
+    Rule(Box<RuleSnapshot>),
     Inputs(Vec<InputSnapshot>),
     Frames(Vec<FrameClockSnapshot>),
     Config(ConfigSnapshot),

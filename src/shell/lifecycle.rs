@@ -57,6 +57,15 @@ impl ShellState {
         };
 
         let id = self.views[index].id();
+        if self.views[index].opening_decision().is_none()
+            && let Some(identity) = self.views[index].opening_identity()
+        {
+            self.desktop
+                .set_size_hints(id, self.views[index].opening_size_hints());
+            let (mut decision, error) = self.opening_rules.resolve(identity);
+            self.apply_opening_decision(id, &mut decision, error);
+            self.views[index].set_opening_decision(decision);
+        }
         let was_mapped = self.desktop.is_mapped(id);
         let initial_target = self.desktop.initial_content_target(id);
         let active = self.desktop.focused() == Some(id);

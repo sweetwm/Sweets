@@ -73,7 +73,7 @@ impl RuntimeState {
         let path = candidate.path().to_path_buf();
         let origin = candidate.origin();
         let config = candidate.into_config();
-        let report = match self.apply_config_candidate(&config) {
+        let report = match self.apply_config_candidate(generation, &config) {
             Ok(report) => report,
             Err(error) => {
                 self.active_config
@@ -90,13 +90,21 @@ impl RuntimeState {
 
         // Candidate consideration and application are synchronous on the
         // event-loop thread, so no request can advance the generation here.
-        self.active_config
-            .commit_reload(generation, path.clone(), origin, config);
+        self.active_config.commit_reload(
+            generation,
+            path.clone(),
+            origin,
+            config,
+            report.window_rules_changed,
+            report.visible_desktop_changed(),
+        );
         info!(
             generation,
             path = %path.display(),
             ?origin,
             changed = report.changed(),
+            window_rules_changed = report.window_rules_changed,
+            visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
             background_changed = report.background_changed,
             keymap_changed = report.keymap_changed,
@@ -122,6 +130,7 @@ impl RuntimeState {
 
     fn apply_config_candidate(
         &mut self,
+        generation: u64,
         candidate: &sweets_config::Config,
     ) -> Result<ConfigApplyReport, ConfigApplyError> {
         let previous = self.active_config.current().clone();
@@ -149,6 +158,7 @@ impl RuntimeState {
         let monitor_rules_changed =
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
+        let window_rules_changed = candidate.window_rules() != previous.window_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
         let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
@@ -236,6 +246,10 @@ impl RuntimeState {
         } else {
             false
         };
+        if window_rules_changed {
+            self.compositor
+                .replace_opening_rules(generation, candidate.window_rules());
+        }
 
         Ok(ConfigApplyReport {
             bindings_changed,
@@ -254,6 +268,7 @@ impl RuntimeState {
             output_positions_changed,
             workspace_rules_changed,
             workspace_placement_changed,
+            window_rules_changed,
             environment_changed,
             startup_changed,
             xwayland_restart_required,
@@ -279,6 +294,7 @@ struct ConfigApplyReport {
     output_positions_changed: bool,
     workspace_rules_changed: bool,
     workspace_placement_changed: bool,
+    window_rules_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
@@ -299,9 +315,18 @@ impl ConfigApplyReport {
             || self.cursor_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed
+            || self.window_rules_changed
             || self.environment_changed
             || self.startup_changed
             || self.xwayland_restart_required
+    }
+
+    fn visible_desktop_changed(&self) -> bool {
+        self.background_changed
+            || self.visible_layout_changed
+            || self.output_positions_changed
+            || self.workspace_placement_changed
+            || self.cursor_changed
     }
 }
 
