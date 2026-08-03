@@ -11,10 +11,10 @@ pub use event::{
     Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot, FrameClockSnapshot,
-    InputCapabilities, InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot,
-    OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
+    AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
+    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
+    LockSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend,
+    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleSnapshot, RuleStacking, Transform, ViewKind, ViewSnapshot,
     WorkspaceSnapshot,
 };
@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 2;
+pub const PROTOCOL_VERSION: u16 = 3;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -153,6 +153,7 @@ pub enum ResponseData {
 pub struct StatusSnapshot {
     pub locked: LockSnapshot,
     pub backend: BackendSnapshot,
+    pub explicit_sync: ExplicitSyncSnapshot,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

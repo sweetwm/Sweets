@@ -259,6 +259,9 @@ impl RuntimeState {
         self.capture.invalidate();
         self.compositor
             .update_capture_dma_configs(self.backend.capture_dma_configs());
+        let explicit_sync_device = self.backend.explicit_sync_device();
+        self.compositor
+            .sync_explicit_sync_device(explicit_sync_device);
         self.sync_output_administration();
         if let Some(feedback) = self
             .backend

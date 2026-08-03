@@ -156,6 +156,7 @@ impl State {
             activation: XdgActivationState::new::<Self>(display),
             dmabuf: DmabufState::new(),
             dmabuf_global: None,
+            explicit_sync: super::surface::explicit_sync::ExplicitSyncState::new(),
             primary_selection,
             wlr_data_control,
             ext_data_control,
