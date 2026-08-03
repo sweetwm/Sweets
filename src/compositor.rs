@@ -118,6 +118,7 @@ pub(crate) struct RuntimeState {
     commit_timing_timer: Option<(RegistrationToken, std::time::Duration)>,
     session_timer: Option<RegistrationToken>,
     native_recovery: native_recovery::NativeRecovery,
+    native_queue_retry_timer: Option<RegistrationToken>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
@@ -466,7 +467,7 @@ impl RuntimeState {
             .release_unpresented_timing(crate::frame::monotonic_now());
         if self.compositor.take_redraw_requested() {
             if matches!(self.backend, Backend::Native(_)) {
-                let _ = self.render_native_outputs()?;
+                let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
             } else {
                 self.backend.request_redraw();
             }

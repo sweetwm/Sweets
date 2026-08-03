@@ -148,7 +148,7 @@ impl RuntimeState {
             "retrying stalled native session recovery with fresh DRM state"
         );
         if !self.reset_native_recovery_outputs(&outputs)
-            || !self.queue_native_recovery_retry(&outputs)
+            || !self.queue_native_recovery_retry(&outputs, loop_handle)
         {
             return;
         }
@@ -188,8 +188,12 @@ impl RuntimeState {
         false
     }
 
-    fn queue_native_recovery_retry(&mut self, outputs: &[String]) -> bool {
-        let status = match self.render_native_outputs() {
+    fn queue_native_recovery_retry(
+        &mut self,
+        outputs: &[String],
+        loop_handle: &LoopHandle<'static, RuntimeState>,
+    ) -> bool {
+        let status = match self.render_native_outputs_with_queue_recovery(loop_handle) {
             Ok(status) => status,
             Err(error) => {
                 error!(%error, "native redraw during session recovery retry failed");
@@ -207,12 +211,21 @@ impl RuntimeState {
             .iter()
             .map(|output| output.name())
             .collect::<BTreeSet<_>>();
-        if outputs.iter().all(|output| queued.contains(output)) {
+        let retrying = status
+            .queue_retry_outputs
+            .iter()
+            .map(|output| output.name())
+            .collect::<BTreeSet<_>>();
+        if outputs
+            .iter()
+            .all(|output| queued.contains(output) || retrying.contains(output))
+        {
             return true;
         }
         error!(
             requested = ?outputs,
             queued = ?queued,
+            retrying = ?retrying,
             "native recovery retry did not queue every stalled output"
         );
         self.fail_native_recovery("native recovery retry did not queue every stalled output");

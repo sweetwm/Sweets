@@ -106,13 +106,45 @@ impl ScanoutError {
         }
         false
     }
+
+    pub(super) fn is_transient_queue_failure(&self) -> bool {
+        if !matches!(self, Self::Queue(_)) {
+            return false;
+        }
+        let mut source = Some(self.source_error());
+        while let Some(error) = source {
+            if error
+                .downcast_ref::<io::Error>()
+                .is_some_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+            {
+                return true;
+            }
+            source = error.source();
+        }
+        false
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::ScanoutError;
     use smithay::backend::drm::DrmError;
-    use std::io;
+    use std::{error::Error, fmt, io};
+
+    #[derive(Debug)]
+    struct WrappedIo(io::Error);
+
+    impl fmt::Display for WrappedIo {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.0.fmt(formatter)
+        }
+    }
+
+    impl Error for WrappedIo {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            Some(&self.0)
+        }
+    }
 
     #[test]
     fn classifies_revoked_drm_access_as_a_session_transition() {
@@ -124,6 +156,21 @@ mod tests {
         assert!(revoked.is_session_access_loss());
         assert!(paused.is_session_access_loss());
         assert!(!unrelated.is_session_access_loss());
+    }
+
+    #[test]
+    fn classifies_only_would_block_queue_failures_as_transient() {
+        let would_block = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from(
+            io::ErrorKind::WouldBlock,
+        ))));
+        let interrupted =
+            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::Interrupted)));
+        let render_would_block =
+            ScanoutError::Render(Box::new(io::Error::from(io::ErrorKind::WouldBlock)));
+
+        assert!(would_block.is_transient_queue_failure());
+        assert!(!interrupted.is_transient_queue_failure());
+        assert!(!render_would_block.is_transient_queue_failure());
     }
 }
 

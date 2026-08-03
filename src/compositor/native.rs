@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use calloop::{EventLoop, LoopHandle, RegistrationToken};
+use calloop::{
+    EventLoop, LoopHandle, RegistrationToken,
+    timer::{TimeoutAction, Timer},
+};
 use smithay::backend::{
     drm::{DrmEvent, DrmEventMetadata, DrmEventTime},
     input::InputEvent,
@@ -98,6 +101,7 @@ impl RuntimeState {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
+            self.cancel_native_queue_retry(loop_handle);
             self.cancel_native_recovery(loop_handle);
             self.compositor.fail_all_gamma_controls();
             self.backend.restore_all_gamma();
@@ -160,7 +164,7 @@ impl RuntimeState {
             .filter_map(|(name, powered)| powered.then_some(name))
             .collect();
         let recovery_generation = self.begin_native_recovery(recovery_outputs, loop_handle);
-        let status = match self.render_native_outputs() {
+        let status = match self.render_native_outputs_with_queue_recovery(loop_handle) {
             Ok(status) => status,
             Err(error) => {
                 error!(%error, "native redraw after session resume failed");
@@ -173,13 +177,17 @@ impl RuntimeState {
             return;
         }
         if status.no_damage_count != 0
-            || status.queued_count + status.deferred_count + status.powered_off_count
+            || status.queued_count
+                + status.deferred_count
+                + status.queue_retry_count
+                + status.powered_off_count
                 != status.output_count
         {
             error!(
                 outputs = status.output_count,
                 queued = status.queued_count,
                 deferred = status.deferred_count,
+                queue_retries = status.queue_retry_count,
                 no_damage = status.no_damage_count,
                 powered_off = status.powered_off_count,
                 "native session resume did not schedule every output"
@@ -193,6 +201,7 @@ impl RuntimeState {
             outputs = status.output_count,
             queued = status.queued_count,
             deferred = status.deferred_count,
+            queue_retries = status.queue_retry_count,
             powered_off = status.powered_off_count,
             "scheduled native recovery frames after session resume"
         );
@@ -318,6 +327,7 @@ impl RuntimeState {
             .native_mut()
             .is_some_and(|backend| !backend.rendering_active())
         {
+            self.cancel_native_queue_retry(loop_handle);
             self.cancel_native_recovery(loop_handle);
             self.suspend_native_session_policy();
         }
@@ -356,10 +366,78 @@ impl RuntimeState {
             feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
         }
         if completion.redraw_pending
-            && let Err(error) = self.render_native_outputs()
+            && let Err(error) = self.render_native_outputs_with_queue_recovery(loop_handle)
         {
             error!(%error, "native redraw after page flip failed");
             self.fatal_error = Some(error);
+        }
+    }
+
+    pub(super) fn render_native_outputs_with_queue_recovery(
+        &mut self,
+        loop_handle: &LoopHandle<'static, RuntimeState>,
+    ) -> Result<crate::backend::NativeRenderStatus, RuntimeError> {
+        let status = self.render_native_outputs()?;
+        self.update_native_queue_retry(&status, loop_handle)?;
+        Ok(status)
+    }
+
+    fn update_native_queue_retry(
+        &mut self,
+        status: &crate::backend::NativeRenderStatus,
+        loop_handle: &LoopHandle<'static, RuntimeState>,
+    ) -> Result<(), RuntimeError> {
+        if status.session_deactivated || status.queue_retry_outputs.is_empty() {
+            self.cancel_native_queue_retry(loop_handle);
+            return Ok(());
+        }
+        if self.native_queue_retry_timer.is_some() {
+            return Ok(());
+        }
+        let delay = status
+            .queue_retry_outputs
+            .iter()
+            .filter_map(|output| output.current_mode())
+            .map(|mode| crate::frame::refresh_interval(mode.refresh))
+            .max()
+            .unwrap_or_else(|| std::time::Duration::from_micros(16_667));
+        let outputs = status
+            .queue_retry_outputs
+            .iter()
+            .map(|output| output.name())
+            .collect::<Vec<_>>();
+        let timer_loop_handle = loop_handle.clone();
+        let token = loop_handle
+            .insert_source(Timer::from_duration(delay), move |_, _, state| {
+                state.native_queue_retry_timer = None;
+                if !state.backend.rendering_active() {
+                    return TimeoutAction::Drop;
+                }
+                if let Some(backend) = state.backend.native_mut() {
+                    backend.permit_queue_retries();
+                }
+                if let Err(error) =
+                    state.render_native_outputs_with_queue_recovery(&timer_loop_handle)
+                {
+                    error!(%error, "native redraw during page-flip queue recovery failed");
+                    state.fatal_error = Some(error);
+                }
+                TimeoutAction::Drop
+            })
+            .map_err(calloop::Error::from)
+            .context("registering native page-flip queue retry")?;
+        self.native_queue_retry_timer = Some(token);
+        trace!(
+            ?outputs,
+            delay_us = delay.as_micros(),
+            "scheduled native page-flip queue retry"
+        );
+        Ok(())
+    }
+
+    fn cancel_native_queue_retry(&mut self, loop_handle: &LoopHandle<'static, RuntimeState>) {
+        if let Some(token) = self.native_queue_retry_timer.take() {
+            loop_handle.remove(token);
         }
     }
 }

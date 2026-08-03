@@ -125,7 +125,7 @@ impl NativeDrmDevice {
         let mut outcomes = Vec::with_capacity(self.outputs.len());
         for output in &mut self.outputs {
             let outcome = output
-                .render(
+                .render_with_queue_recovery(
                     renderer,
                     surfaces,
                     cursor,
@@ -192,6 +192,12 @@ impl NativeDrmDevice {
         self.clear_color = clear_color;
         for output in &mut self.outputs {
             output.set_clear_color(clear_color);
+        }
+    }
+
+    pub(super) fn permit_queue_retries(&mut self) {
+        for output in &mut self.outputs {
+            output.permit_queue_retry();
         }
     }
 
