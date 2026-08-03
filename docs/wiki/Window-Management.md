@@ -11,7 +11,7 @@ mixed-DPI, and application guidance.
 
 ## Maximize
 
-Press `Super+Shift+F`.
+The installed Lua config binds `Super+Shift+F`.
 
 A maximized window fills the area left by panels while keeping the configured
 outer gap and normal border policy. Other ordinary windows on the workspace
@@ -24,8 +24,8 @@ and fullscreen keeps one underlying normal state.
 
 ## Minimize and restore
 
-Press `Super+M` to minimize the focused window. Press `Super+Shift+M` to restore
-the most recently minimized window.
+The installed Lua config binds `Super+M` to minimize the focused window and
+`Super+Shift+M` to restore the most recently minimized window.
 
 A minimized window keeps its workspace and prior tiled, floating, maximized,
 or fullscreen state. It does not occupy a tile, render, receive input, or keep
