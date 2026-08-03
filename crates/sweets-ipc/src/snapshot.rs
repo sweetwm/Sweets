@@ -111,6 +111,112 @@ pub enum ViewKind {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct RuleSnapshot {
+    pub view: ViewId,
+    pub generation: u64,
+    pub identity: RuleIdentitySnapshot,
+    pub policy: OpeningPolicySnapshot,
+    pub diagnostics: Vec<RuleDiagnostic>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleIdentitySnapshot {
+    pub backend: RuleBackend,
+    pub app_id: Option<String>,
+    pub title: Option<String>,
+    pub class: Option<String>,
+    pub instance: Option<String>,
+    pub dialog: bool,
+    pub transient: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleBackend {
+    Xdg,
+    Xwayland,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OpeningPolicySnapshot {
+    pub workspace: Option<WorkspaceId>,
+    pub monitor: Option<OutputId>,
+    pub floating: Option<bool>,
+    pub focus: Option<bool>,
+    pub size: Option<RuleSizeSnapshot>,
+    pub position: Option<RulePositionSnapshot>,
+    pub maximized: Option<bool>,
+    pub fullscreen: Option<bool>,
+    pub stacking: Option<RuleStacking>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleSizeSnapshot {
+    pub width: RuleLengthSnapshot,
+    pub height: RuleLengthSnapshot,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleLengthSnapshot {
+    pub value: f64,
+    pub unit: RuleLengthUnit,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleLengthUnit {
+    Fraction,
+    LogicalPixels,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RulePositionSnapshot {
+    Anchor(RuleAnchor),
+    Coordinates {
+        x: RuleLengthSnapshot,
+        y: RuleLengthSnapshot,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleAnchor {
+    Center,
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleStacking {
+    Normal,
+    Above,
+    Below,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleDiagnostic {
+    WorkspaceMonitorConflict,
+    TiledGeometryConflict,
+    MaximizedFullscreenConflict,
+    MonitorUnavailable,
+    GeometryDeferred,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct InputSnapshot {
     pub id: InputId,
     pub name: String,
@@ -165,6 +271,9 @@ pub struct ConfigSnapshot {
     pub generation: u64,
     pub reload_pending: bool,
     pub last_error: Option<String>,
+    pub rule_count: u16,
+    pub window_rules_changed: bool,
+    pub visible_desktop_changed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

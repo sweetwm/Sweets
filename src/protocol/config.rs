@@ -50,6 +50,14 @@ impl State {
         self.input.replace_bindings(config);
     }
 
+    pub(crate) fn replace_opening_rules(
+        &mut self,
+        generation: u64,
+        rules: &[sweets_config::WindowRule],
+    ) {
+        self.shell.replace_opening_rules(generation, rules);
+    }
+
     pub(crate) fn update_layout_config(
         &mut self,
         layout: Option<sweets_config::LayoutKind>,

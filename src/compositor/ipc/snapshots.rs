@@ -1,7 +1,10 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
-    Capabilities, IpcError, ModeSnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, Transform,
-    ViewId, ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
+    Capabilities, ErrorCode, IpcError, ModeSnapshot, OpeningPolicySnapshot, OutputId,
+    OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
+    RuleSizeSnapshot, RuleSnapshot, RuleStacking, Transform, ViewId, ViewKind, ViewSnapshot,
+    WorkspaceId, WorkspaceSnapshot,
 };
 
 use super::{RuntimeState, bounded, bounded_count};
@@ -53,6 +56,52 @@ impl RuntimeState {
             .collect())
     }
 
+    pub(super) fn ipc_rule(&self, view: ViewId) -> Result<RuleSnapshot, IpcError> {
+        let snapshot = self
+            .compositor
+            .ipc_rule_snapshot(view.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))?;
+        let identity = snapshot.identity;
+        let mut diagnostics = Vec::with_capacity(3);
+        if let Some(error) = snapshot.resolution_error {
+            diagnostics.push(match error {
+                sweets_config::RuleResolutionError::WorkspaceMonitorConflict => {
+                    RuleDiagnostic::WorkspaceMonitorConflict
+                }
+                sweets_config::RuleResolutionError::TiledGeometryConflict => {
+                    RuleDiagnostic::TiledGeometryConflict
+                }
+                sweets_config::RuleResolutionError::MaximizedFullscreenConflict => {
+                    RuleDiagnostic::MaximizedFullscreenConflict
+                }
+            });
+        }
+        if snapshot.monitor_missing {
+            diagnostics.push(RuleDiagnostic::MonitorUnavailable);
+        }
+        if snapshot.geometry_deferred {
+            diagnostics.push(RuleDiagnostic::GeometryDeferred);
+        }
+        Ok(RuleSnapshot {
+            view: ViewId(snapshot.id.number()),
+            generation: snapshot.generation,
+            identity: RuleIdentitySnapshot {
+                backend: match identity.backend() {
+                    sweets_config::ViewBackend::Xdg => RuleBackend::Xdg,
+                    sweets_config::ViewBackend::XWayland => RuleBackend::Xwayland,
+                },
+                app_id: identity.app_id().map(bounded),
+                title: identity.title().map(bounded),
+                class: identity.class().map(bounded),
+                instance: identity.instance().map(bounded),
+                dialog: identity.is_dialog(),
+                transient: identity.is_transient(),
+            },
+            policy: opening_policy_snapshot(&snapshot.policy),
+            diagnostics,
+        })
+    }
+
     pub(super) fn ipc_inputs(&self) -> Result<Vec<sweets_ipc::InputSnapshot>, IpcError> {
         let snapshots = self.backend.input_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_INPUTS, "inputs")?;
@@ -69,6 +118,7 @@ pub(super) fn capabilities() -> Capabilities {
             "outputs",
             "workspaces",
             "views",
+            "rule",
             "inputs",
             "frames",
             "config",
@@ -106,6 +156,58 @@ pub(super) fn capabilities() -> Capabilities {
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
         max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+    }
+}
+
+fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPolicySnapshot {
+    OpeningPolicySnapshot {
+        workspace: policy.workspace().map(WorkspaceId),
+        monitor: policy.monitor().map(|name| OutputId(bounded(name))),
+        floating: policy.floating(),
+        focus: policy.focus(),
+        size: policy.size().map(|size| RuleSizeSnapshot {
+            width: rule_length_snapshot(size.width()),
+            height: rule_length_snapshot(size.height()),
+        }),
+        position: policy.position().map(rule_position_snapshot),
+        maximized: policy.maximized(),
+        fullscreen: policy.fullscreen(),
+        stacking: policy.stacking().map(|stacking| match stacking {
+            sweets_config::WindowStacking::Normal => RuleStacking::Normal,
+            sweets_config::WindowStacking::Above => RuleStacking::Above,
+            sweets_config::WindowStacking::Below => RuleStacking::Below,
+        }),
+    }
+}
+
+fn rule_length_snapshot(length: sweets_config::RuleLength) -> RuleLengthSnapshot {
+    RuleLengthSnapshot {
+        value: length.value(),
+        unit: if length.is_fraction() {
+            RuleLengthUnit::Fraction
+        } else {
+            RuleLengthUnit::LogicalPixels
+        },
+    }
+}
+
+fn rule_position_snapshot(position: sweets_config::RulePosition) -> RulePositionSnapshot {
+    match position {
+        sweets_config::RulePosition::Anchor(anchor) => RulePositionSnapshot::Anchor(match anchor {
+            sweets_config::WindowAnchor::Center => RuleAnchor::Center,
+            sweets_config::WindowAnchor::TopLeft => RuleAnchor::TopLeft,
+            sweets_config::WindowAnchor::Top => RuleAnchor::Top,
+            sweets_config::WindowAnchor::TopRight => RuleAnchor::TopRight,
+            sweets_config::WindowAnchor::Left => RuleAnchor::Left,
+            sweets_config::WindowAnchor::Right => RuleAnchor::Right,
+            sweets_config::WindowAnchor::BottomLeft => RuleAnchor::BottomLeft,
+            sweets_config::WindowAnchor::Bottom => RuleAnchor::Bottom,
+            sweets_config::WindowAnchor::BottomRight => RuleAnchor::BottomRight,
+        }),
+        sweets_config::RulePosition::Coordinates(x, y) => RulePositionSnapshot::Coordinates {
+            x: rule_length_snapshot(x),
+            y: rule_length_snapshot(y),
+        },
     }
 }
 

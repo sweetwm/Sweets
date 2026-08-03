@@ -57,6 +57,8 @@ pub(crate) struct ActiveConfig {
     path: PathBuf,
     origin: ActiveConfigOrigin,
     last_error: Option<String>,
+    window_rules_changed: bool,
+    visible_desktop_changed: bool,
 }
 
 impl ActiveConfig {
@@ -69,6 +71,8 @@ impl ActiveConfig {
             path: sweets_config::resolve_user_path().unwrap_or_default(),
             origin: ActiveConfigOrigin::MissingDefaults,
             last_error: None,
+            window_rules_changed: false,
+            visible_desktop_changed: false,
         }
     }
 
@@ -80,6 +84,8 @@ impl ActiveConfig {
             path: startup.path.clone(),
             origin: startup.origin,
             last_error: startup.error.clone(),
+            window_rules_changed: false,
+            visible_desktop_changed: false,
         }
     }
 
@@ -125,12 +131,16 @@ impl ActiveConfig {
         path: PathBuf,
         origin: ConfigOrigin,
         config: Config,
+        window_rules_changed: bool,
+        visible_desktop_changed: bool,
     ) {
         self.current = config;
         self.completed_generation = generation;
         self.path = path;
         self.origin = ActiveConfigOrigin::from(origin);
         self.last_error = None;
+        self.window_rules_changed = window_rules_changed;
+        self.visible_desktop_changed = visible_desktop_changed;
     }
 
     pub(crate) fn ipc_snapshot(&self) -> sweets_ipc::ConfigSnapshot {
@@ -140,6 +150,9 @@ impl ActiveConfig {
             generation: self.completed_generation,
             reload_pending: self.latest_requested != self.completed_generation,
             last_error: self.last_error.as_deref().map(bounded),
+            rule_count: self.current.window_rules().len() as u16,
+            window_rules_changed: self.window_rules_changed,
+            visible_desktop_changed: self.visible_desktop_changed,
         }
     }
 }
@@ -268,6 +281,8 @@ mod tests {
             PathBuf::from("valid.lua"),
             ConfigOrigin::File,
             accepted_candidate.into_config(),
+            false,
+            false,
         );
         assert_eq!(
             active.current().general().background().channels(),
@@ -287,6 +302,8 @@ mod tests {
             PathBuf::from("reverted.lua"),
             ConfigOrigin::File,
             reverted_candidate.into_config(),
+            false,
+            false,
         );
         assert_eq!(
             active.current().general().background().channels(),

@@ -118,8 +118,9 @@ sweets.keyboard({
 
 -- Opening rules match exact initial metadata in declaration order. Later
 -- matching fields override earlier fields. Sweets resolves one immutable
--- decision before the first configure/map; later title changes do not rerule
--- an existing window. Rule edits currently take effect after restarting Sweets.
+-- decision before the first configure/map; later title changes and rule reloads
+-- do not rerule an existing window. A valid reload applies to windows opened
+-- afterward. Use `sweets msg views` and `sweets msg rule VIEW_ID` to inspect it.
 -- sweets.rule({
 --     backend = "xdg",
 --     app_id = "org.mozilla.firefox",

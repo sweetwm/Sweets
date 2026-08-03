@@ -135,6 +135,7 @@ impl RuntimeState {
             RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
             RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
             RequestKind::Views => self.ipc_views().map(ResponseData::Views),
+            RequestKind::Rule(view) => self.ipc_rule(view).map(Box::new).map(ResponseData::Rule),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Frames => Ok(ResponseData::Frames(
                 self.compositor

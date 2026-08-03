@@ -62,8 +62,8 @@ impl ShellState {
         {
             self.desktop
                 .set_size_hints(id, self.views[index].opening_size_hints());
-            let (decision, error) = super::OpeningDecision::resolve(&self.opening_rules, identity);
-            self.apply_opening_decision(id, &decision, error);
+            let (mut decision, error) = self.opening_rules.resolve(identity);
+            self.apply_opening_decision(id, &mut decision, error);
             self.views[index].set_opening_decision(decision);
         }
         let was_mapped = self.desktop.is_mapped(id);

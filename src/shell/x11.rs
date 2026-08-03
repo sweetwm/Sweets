@@ -147,8 +147,8 @@ impl ShellState {
                 metadata.window_type == Some(smithay::xwayland::xwm::WmWindowType::Dialog),
                 surface.is_transient_for().is_some(),
             );
-            let (decision, error) = super::OpeningDecision::resolve(&self.opening_rules, identity);
-            self.apply_opening_decision(id, &decision, error);
+            let (mut decision, error) = self.opening_rules.resolve(identity);
+            self.apply_opening_decision(id, &mut decision, error);
             self.pending_x11[index].opening = Some(decision);
         }
         let target = self.desktop.initial_content_target(id);

@@ -4,7 +4,6 @@ use smithay::{
     wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
-use std::sync::Arc;
 use tracing::info;
 
 use crate::{
@@ -41,7 +40,8 @@ pub(crate) struct WindowGrabFinish {
     pub(crate) topology_changed: bool,
 }
 pub(crate) use layer::LayerScene;
-use opening::OpeningDecision;
+pub(crate) use opening::OpeningRuleSnapshot;
+use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -83,7 +83,7 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
-    opening_rules: Arc<[sweets_config::WindowRule]>,
+    opening_rules: OpeningRuleSet,
 }
 
 struct FloatingResize {
@@ -141,7 +141,7 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
-            opening_rules: opening_rules.into(),
+            opening_rules: OpeningRuleSet::new(0, opening_rules),
         }
     }
 

@@ -69,6 +69,10 @@ impl State {
         self.shell.toplevel_snapshots()
     }
 
+    pub(crate) fn ipc_rule_snapshot(&self, view: u64) -> Option<crate::shell::OpeningRuleSnapshot> {
+        self.shell.opening_rule_snapshot(view)
+    }
+
     pub(crate) fn new(
         display: &DisplayHandle,
         config: &sweets_config::Config,

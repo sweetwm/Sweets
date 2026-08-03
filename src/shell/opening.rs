@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use sweets_config::{
     OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule, resolve_opening_policy,
 };
@@ -5,15 +6,53 @@ use tracing::{debug, warn};
 
 use super::ShellState;
 
+#[derive(Clone, Debug)]
+pub(crate) struct OpeningRuleSnapshot {
+    pub(crate) id: crate::desktop::ViewId,
+    pub(crate) generation: u64,
+    pub(crate) identity: ViewIdentity,
+    pub(crate) policy: OpeningPolicy,
+    pub(crate) resolution_error: Option<RuleResolutionError>,
+    pub(crate) monitor_missing: bool,
+    pub(crate) geometry_deferred: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct OpeningRuleSet {
+    generation: u64,
+    rules: Arc<[WindowRule]>,
+}
+
+impl OpeningRuleSet {
+    pub(super) fn new(generation: u64, rules: &[WindowRule]) -> Self {
+        Self {
+            generation,
+            rules: rules.into(),
+        }
+    }
+
+    pub(super) fn resolve(
+        &self,
+        identity: ViewIdentity,
+    ) -> (OpeningDecision, Option<RuleResolutionError>) {
+        OpeningDecision::resolve(self.generation, &self.rules, identity)
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct OpeningDecision {
+    generation: u64,
     identity: ViewIdentity,
     policy: OpeningPolicy,
     allow_transient_reassignment: bool,
+    resolution_error: Option<RuleResolutionError>,
+    monitor_missing: bool,
+    geometry_deferred: bool,
 }
 
 impl OpeningDecision {
     pub(super) fn resolve(
+        generation: u64,
         rules: &[WindowRule],
         identity: ViewIdentity,
     ) -> (Self, Option<RuleResolutionError>) {
@@ -30,21 +69,33 @@ impl OpeningDecision {
         match resolve_opening_policy(rules, &identity) {
             Ok(policy) => (
                 Self {
+                    generation,
                     identity,
                     policy,
                     allow_transient_reassignment,
+                    resolution_error: None,
+                    monitor_missing: false,
+                    geometry_deferred: false,
                 },
                 None,
             ),
             Err(error) => (
                 Self {
+                    generation,
                     identity,
                     policy: OpeningPolicy::default(),
                     allow_transient_reassignment,
+                    resolution_error: Some(error),
+                    monitor_missing: false,
+                    geometry_deferred: false,
                 },
                 Some(error),
             ),
         }
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
     }
 
     pub(super) fn identity(&self) -> &ViewIdentity {
@@ -55,20 +106,53 @@ impl OpeningDecision {
         &self.policy
     }
 
+    pub(super) fn resolution_error(&self) -> Option<RuleResolutionError> {
+        self.resolution_error
+    }
+
+    pub(super) fn monitor_missing(&self) -> bool {
+        self.monitor_missing
+    }
+
+    pub(super) fn geometry_deferred(&self) -> bool {
+        self.geometry_deferred
+    }
+
     fn allows_workspace_reassignment(&self) -> bool {
         !self.identity.is_transient() || self.allow_transient_reassignment
     }
 }
 
 impl ShellState {
+    pub(crate) fn replace_opening_rules(&mut self, generation: u64, rules: &[WindowRule]) {
+        self.opening_rules = OpeningRuleSet::new(generation, rules);
+    }
+
+    pub(crate) fn opening_rule_snapshot(&self, number: u64) -> Option<OpeningRuleSnapshot> {
+        let view = self
+            .views
+            .iter()
+            .find(|view| view.id().number() == number && self.desktop.is_mapped(view.id()))?;
+        let decision = view.opening_decision()?;
+        Some(OpeningRuleSnapshot {
+            id: view.id(),
+            generation: decision.generation(),
+            identity: decision.identity().clone(),
+            policy: decision.policy().clone(),
+            resolution_error: decision.resolution_error(),
+            monitor_missing: decision.monitor_missing(),
+            geometry_deferred: decision.geometry_deferred(),
+        })
+    }
+
     pub(super) fn apply_opening_decision(
         &mut self,
         view: crate::desktop::ViewId,
-        decision: &OpeningDecision,
+        decision: &mut OpeningDecision,
         error: Option<RuleResolutionError>,
     ) {
-        let identity = decision.identity();
         if let Some(error) = error {
+            let identity = decision.identity();
             warn!(
                 ?view,
                 backend = identity.backend().as_str(),
@@ -82,6 +166,8 @@ impl ShellState {
             decision.policy(),
             decision.allows_workspace_reassignment(),
         );
+        decision.monitor_missing = report.monitor_missing;
+        decision.geometry_deferred = report.geometry_deferred;
         if report.monitor_missing {
             warn!(
                 ?view,
@@ -95,11 +181,12 @@ impl ShellState {
                 "opening-rule geometry could not resolve without an output work area"
             );
         }
+        let identity = decision.identity();
         debug!(
             ?view,
+            rule_generation = decision.generation(),
             backend = identity.backend().as_str(),
             app_id = identity.app_id(),
-            title = identity.title(),
             dialog = identity.is_dialog(),
             transient = identity.is_transient(),
             policy = ?decision.policy(),
@@ -124,7 +211,8 @@ mod tests {
             br#"sweets.rule({ app_id = "dialog", workspace = 2 })"#,
         )
         .unwrap_or_else(|error| panic!("generic rule should load: {error}"));
-        let (generic, error) = OpeningDecision::resolve(generic.window_rules(), identity.clone());
+        let (generic, error) =
+            OpeningDecision::resolve(0, generic.window_rules(), identity.clone());
         assert!(error.is_none());
         assert!(!generic.allows_workspace_reassignment());
 
@@ -133,8 +221,35 @@ mod tests {
             br#"sweets.rule({ transient = true, workspace = 2 })"#,
         )
         .unwrap_or_else(|error| panic!("explicit transient rule should load: {error}"));
-        let (explicit, error) = OpeningDecision::resolve(explicit.window_rules(), identity);
+        let (explicit, error) = OpeningDecision::resolve(0, explicit.window_rules(), identity);
         assert!(error.is_none());
         assert!(explicit.allows_workspace_reassignment());
+    }
+
+    #[test]
+    fn rule_set_replacement_changes_only_later_decisions() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let first = load_source(
+            Path::new("/test/first.lua"),
+            br#"sweets.rule({ app_id = "app", workspace = 2 })"#,
+        )
+        .unwrap_or_else(|error| panic!("first rule should load: {error}"));
+        let second = load_source(
+            Path::new("/test/second.lua"),
+            br#"sweets.rule({ app_id = "app", workspace = 3 })"#,
+        )
+        .unwrap_or_else(|error| panic!("second rule should load: {error}"));
+
+        let first_set = super::OpeningRuleSet::new(4, first.window_rules());
+        let (retained, error) = first_set.resolve(identity.clone());
+        assert!(error.is_none());
+        let second_set = super::OpeningRuleSet::new(7, second.window_rules());
+        let (latest, error) = second_set.resolve(identity);
+        assert!(error.is_none());
+
+        assert_eq!(retained.generation(), 4);
+        assert_eq!(retained.policy().workspace(), Some(2));
+        assert_eq!(latest.generation(), 7);
+        assert_eq!(latest.policy().workspace(), Some(3));
     }
 }
