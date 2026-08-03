@@ -3,6 +3,7 @@ use super::{
 };
 use crate::layout::{self, MasterRatio};
 
+mod columns;
 mod orientation;
 
 use orientation::Axis;
@@ -76,7 +77,10 @@ impl DesktopState {
 
         let split_axis = Axis::split(master_position);
         let centered = layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= 3;
-        let split = if centered {
+        let columns = layout_kind == sweets_config::LayoutKind::Columns;
+        let split = if columns {
+            None
+        } else if centered {
             centered_split(position, requested, split_axis)
         } else if split_axis.requested(requested) {
             let edge_is_low = if position == 0 {
@@ -91,7 +95,15 @@ impl DesktopState {
         let mut edges = split
             .map(|(edge_is_low, _)| split_axis.edge(edge_is_low))
             .unwrap_or_else(|| ResizeEdge::new(false, false, false, false));
-        let stack = if centered {
+        let stack = if columns {
+            self.columns_resize(
+                &tiled,
+                position,
+                requested,
+                split_axis,
+                master_position.master_low(),
+            )
+        } else if centered {
             self.centered_stack_resize(&tiled, position, requested, split_axis.cross())
         } else {
             self.stack_resize(&tiled, position, requested, split_axis.cross())
@@ -461,6 +473,48 @@ mod tests {
             desktop.target(stack),
             Some(LayoutRect::new((0, 0), (1000, 200)))
         );
+    }
+
+    #[test]
+    fn columns_pointer_resize_follows_rotated_and_reversed_neighbors() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (900, 600)),
+        )]);
+        let third = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(third));
+        assert!(desktop.map_view(second));
+        assert!(desktop.map_view(first));
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Columns));
+
+        let horizontal =
+            desktop.begin_tiled_resize(first, ResizeEdge::new(false, true, false, false));
+        let Some(horizontal) = horizontal else {
+            panic!("columns divider should start a resize");
+        };
+        assert!(desktop.update_tiled_resize(&horizontal, (100, 0)));
+        assert_eq!(desktop.target(first).map(|target| target.size.0), Some(400));
+        assert_eq!(
+            desktop.target(second).map(|target| target.size.0),
+            Some(200)
+        );
+        assert_eq!(desktop.target(third).map(|target| target.size.0), Some(300));
+
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        let vertical =
+            desktop.begin_tiled_resize(first, ResizeEdge::new(false, false, true, false));
+        let Some(vertical) = vertical else {
+            panic!("reversed columns divider should start a resize");
+        };
+        assert!(desktop.update_tiled_resize(&vertical, (0, -100)));
+        assert_eq!(desktop.target(first).map(|target| target.size.1), Some(367));
+        assert_eq!(desktop.target(second).map(|target| target.size.1), Some(33));
+        assert_eq!(desktop.target(third).map(|target| target.size.1), Some(200));
     }
 
     #[test]

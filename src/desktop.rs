@@ -394,6 +394,7 @@ impl DesktopState {
         let arrange = match workspace.layout {
             LayoutKind::Tile => layout::master_stack,
             LayoutKind::Centered => layout::centered,
+            LayoutKind::Columns => layout::columns,
         };
         arrange(
             bounds,

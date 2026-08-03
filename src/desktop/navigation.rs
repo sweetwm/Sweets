@@ -113,6 +113,9 @@ impl DesktopState {
         else {
             return false;
         };
+        if workspace.layout == sweets_config::LayoutKind::Columns {
+            return false;
+        }
         if !workspace
             .master_ratio
             .adjust(focused_master == grow_focused)
@@ -134,7 +137,8 @@ impl DesktopState {
             return false;
         };
         workspace.master_position = match workspace.layout {
-            sweets_config::LayoutKind::Tile => match direction {
+            sweets_config::LayoutKind::Tile | sweets_config::LayoutKind::Columns => match direction
+            {
                 CycleDirection::Next => workspace.master_position.clockwise(),
                 CycleDirection::Previous => workspace.master_position.counterclockwise(),
             },
@@ -427,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn layout_and_master_cycles_toggle_centered_topology() {
+    fn layout_and_master_cycles_cover_centered_and_columns_topologies() {
         let (mut desktop, views) = four_view_desktop();
         let master = views[3];
         assert!(desktop.cycle_layout());
@@ -449,12 +453,22 @@ mod tests {
         assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
-            Some(LayoutRect::new((0, 0), (500, 600)))
+            Some(LayoutRect::new((0, 0), (250, 600)))
+        );
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 150)))
         );
         assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
-            Some(LayoutRect::new((250, 0), (500, 600)))
+            Some(LayoutRect::new((0, 0), (1000, 300)))
+        );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 150), (1000, 300)))
         );
         assert!(!desktop.set_layout(sweets_config::LayoutKind::Centered));
     }
