@@ -23,6 +23,8 @@ impl RuntimeState {
             .map(|(output, _)| output.name())
             .collect::<Vec<_>>();
         self.capture.retain_outputs(&output_names);
+        self.capture
+            .retain_streams(&self.compositor.active_capture_damage_streams());
 
         let requests = self.compositor.take_pending_captures();
         if requests.is_empty() {

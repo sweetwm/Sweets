@@ -48,6 +48,10 @@ impl State {
         self.capture.take_pending()
     }
 
+    pub(crate) fn active_capture_damage_streams(&self) -> Vec<u64> {
+        self.capture.active_wlr_streams()
+    }
+
     pub(crate) fn requeue_capture(&mut self, request: CaptureRequest) {
         let _ = self.capture.queue(request);
     }

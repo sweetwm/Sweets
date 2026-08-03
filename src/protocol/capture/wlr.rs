@@ -64,10 +64,11 @@ impl GlobalDispatch<ZwlrScreencopyManagerV1, WlrGlobalData> for State {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let counted = state.capture_session_available();
+        let stream = state.capture.next_stream();
         if counted {
             state.capture.wlr_manager_count += 1;
+            state.capture.retain_wlr_stream(stream);
         }
-        let stream = state.capture.next_stream();
         data_init.init(resource, WlrManagerData { stream, counted });
     }
 
@@ -136,6 +137,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, WlrManagerData> for State {
             return;
         }
         state.capture.wlr_frame_count += 1;
+        state.capture.retain_wlr_stream(data.stream);
         let frame = data_init.init(
             frame,
             WlrFrameData {
@@ -176,6 +178,7 @@ impl Dispatch<ZwlrScreencopyManagerV1, WlrManagerData> for State {
     ) {
         if data.counted {
             state.capture.wlr_manager_count = state.capture.wlr_manager_count.saturating_sub(1);
+            state.capture.release_wlr_stream(data.stream);
         }
     }
 }
@@ -249,6 +252,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, WlrFrameData> for State {
         state.capture.remove_wlr_frame(frame);
         if data.counted {
             state.capture.wlr_frame_count = state.capture.wlr_frame_count.saturating_sub(1);
+            state.capture.release_wlr_stream(data.stream);
         }
     }
 }

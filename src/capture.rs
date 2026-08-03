@@ -34,7 +34,7 @@ pub(crate) enum CaptureOutcome {
 
 #[derive(Default)]
 pub(crate) struct CaptureEngine {
-    trackers: HashMap<(u64, CaptureTarget), OutputDamageTracker>,
+    trackers: HashMap<u64, (CaptureTarget, OutputDamageTracker)>,
     generation: u64,
     in_flight: usize,
 }
@@ -45,16 +45,28 @@ impl CaptureEngine {
         stream: u64,
         target: &CaptureTarget,
     ) -> &mut OutputDamageTracker {
-        self.trackers
-            .entry((stream, target.clone()))
-            .or_insert_with(|| {
-                OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform)
-            })
+        let tracked = self.trackers.entry(stream).or_insert_with(|| {
+            (
+                target.clone(),
+                OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform),
+            )
+        });
+        if tracked.0 != *target {
+            *tracked = (
+                target.clone(),
+                OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform),
+            );
+        }
+        &mut tracked.1
     }
 
     pub(crate) fn retain_outputs(&mut self, names: &[String]) {
         self.trackers
-            .retain(|(_, target), _| names.contains(&target.output_name));
+            .retain(|_, (target, _)| names.contains(&target.output_name));
+    }
+
+    pub(crate) fn retain_streams(&mut self, streams: &[u64]) {
+        self.trackers.retain(|stream, _| streams.contains(stream));
     }
 
     pub(crate) fn invalidate(&mut self) {
@@ -154,7 +166,15 @@ impl Error for CaptureError {}
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_PENDING_CAPTURE_BYTES, MAX_PENDING_CAPTURES, capture_queue_fits};
+    use smithay::{
+        output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+        utils::Transform,
+    };
+
+    use super::{
+        CaptureEngine, CaptureTarget, MAX_PENDING_CAPTURE_BYTES, MAX_PENDING_CAPTURES,
+        capture_queue_fits,
+    };
 
     #[test]
     fn capture_queue_bounds_count_bytes_and_overflow() {
@@ -171,5 +191,52 @@ mod tests {
             4,
         ));
         assert!(!capture_queue_fits(0, u64::MAX, 1));
+    }
+
+    #[test]
+    fn damage_trackers_follow_live_streams_and_replace_changed_targets() {
+        let output = Output::new(
+            "capture-test".to_owned(),
+            PhysicalProperties {
+                size: (600, 340).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Sweets".to_owned(),
+                model: "Test".to_owned(),
+                serial_number: "Test".to_owned(),
+            },
+        );
+        let mode = Mode {
+            size: (1920, 1080).into(),
+            refresh: 60_000,
+        };
+        output.change_current_state(
+            Some(mode),
+            Some(Transform::Normal),
+            Some(Scale::Fractional(1.0)),
+            Some((0, 0).into()),
+        );
+        let first = CaptureTarget::full(&output, false).expect("test output has a mode");
+        let second = CaptureTarget::region(
+            &output,
+            smithay::utils::Rectangle::new((10, 10).into(), (100, 100).into()),
+            false,
+        )
+        .expect("test region is valid");
+
+        let mut engine = CaptureEngine::default();
+        let _ = engine.tracker(1, &first);
+        let _ = engine.tracker(2, &first);
+        assert_eq!(engine.trackers.len(), 2);
+
+        let _ = engine.tracker(1, &second);
+        assert_eq!(engine.trackers.len(), 2);
+        assert_eq!(
+            engine.trackers.get(&1).map(|tracked| &tracked.0),
+            Some(&second)
+        );
+
+        engine.retain_streams(&[2]);
+        assert_eq!(engine.trackers.len(), 1);
+        assert!(engine.trackers.contains_key(&2));
     }
 }
