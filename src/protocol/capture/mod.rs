@@ -171,22 +171,15 @@ pub(crate) struct CaptureRequest {
     pub(crate) target: CaptureTarget,
     pub(crate) buffer: CaptureBuffer,
     pub(crate) mode: CaptureMode,
-    source_id: Option<usize>,
     completion: Option<CaptureCompletion>,
 }
 
 impl CaptureRequest {
-    fn modern(
-        target: CaptureTarget,
-        buffer: CaptureBuffer,
-        frame: Frame,
-        source_id: usize,
-    ) -> Self {
+    fn modern(target: CaptureTarget, buffer: CaptureBuffer, frame: Frame) -> Self {
         Self {
             target,
             buffer,
             mode: CaptureMode::Immediate,
-            source_id: Some(source_id),
             completion: Some(CaptureCompletion::Modern(frame)),
         }
     }
@@ -201,7 +194,6 @@ impl CaptureRequest {
             target,
             buffer,
             mode,
-            source_id: None,
             completion: Some(CaptureCompletion::Wlr(completion)),
         }
     }

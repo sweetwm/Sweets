@@ -83,21 +83,11 @@ pub(in crate::protocol) fn constraints_match(
 }
 
 impl ImageCaptureSourceHandler for State {
-    fn source_destroyed(&mut self, source: ImageCaptureSource) {
-        let source_id = source.id();
-        self.capture
-            .modern_sessions
-            .retain(|session| session.source().id() != source_id);
-        self.capture
-            .pending
-            .retain(|request| request.source_id != Some(source_id));
-        self.capture.pending_bytes = self
-            .capture
-            .pending
-            .iter()
-            .map(|request| request.target.byte_len())
-            .sum();
-        self.capture.image_copy.cleanup();
+    fn source_destroyed(&mut self, _source: ImageCaptureSource) {
+        // The source resource is a creation-time descriptor. A capture session
+        // owns Smithay's cloned source and remains valid after clients destroy
+        // that descriptor. Output/view invalidation and session destruction
+        // retain their separate cleanup paths.
     }
 }
 
@@ -156,7 +146,7 @@ impl ImageCopyCaptureHandler for State {
                 return;
             }
         };
-        let request = CaptureRequest::modern(target, buffer, frame, source.id());
+        let request = CaptureRequest::modern(target, buffer, frame);
         if let Some(request) = self.queue_capture(request) {
             request.fail(false);
         }
