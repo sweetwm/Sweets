@@ -9,6 +9,7 @@ mod fullscreen;
 mod layout_config;
 mod lifecycle;
 mod navigation;
+mod opening;
 mod output;
 mod placement;
 mod presentation;

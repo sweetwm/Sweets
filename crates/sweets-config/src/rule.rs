@@ -73,7 +73,8 @@ impl RuleMatcher {
         self.transient
     }
 
-    fn matches(&self, identity: &ViewIdentity) -> bool {
+    /// Whether this exact bounded matcher accepts an opening identity.
+    pub fn matches(&self, identity: &ViewIdentity) -> bool {
         self.backend
             .is_none_or(|backend| backend == identity.backend())
             && self
@@ -152,7 +153,8 @@ impl WindowRuleBuilder {
     }
 }
 
-pub(crate) fn resolve_opening_policy(
+/// Resolves one immutable opening decision from ordered validated rules.
+pub fn resolve_opening_policy(
     rules: &[WindowRule],
     identity: &ViewIdentity,
 ) -> Result<OpeningPolicy, RuleResolutionError> {

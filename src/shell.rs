@@ -4,6 +4,7 @@ use smithay::{
     wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
+use std::sync::Arc;
 use tracing::info;
 
 use crate::{
@@ -22,6 +23,7 @@ mod grab;
 mod hit_test;
 mod layer;
 mod lifecycle;
+mod opening;
 mod popup;
 mod transaction;
 mod view;
@@ -39,6 +41,7 @@ pub(crate) struct WindowGrabFinish {
     pub(crate) topology_changed: bool,
 }
 pub(crate) use layer::LayerScene;
+use opening::OpeningDecision;
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -80,6 +83,7 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
+    opening_rules: Arc<[sweets_config::WindowRule]>,
 }
 
 struct FloatingResize {
@@ -102,6 +106,7 @@ impl Default for ShellState {
             crate::layout::LayoutGaps::default(),
             sweets_config::BorderConfig::default(),
             &[],
+            &[],
         )
     }
 }
@@ -113,6 +118,7 @@ impl ShellState {
         gaps: crate::layout::LayoutGaps,
         border: sweets_config::BorderConfig,
         workspace_rules: &[sweets_config::WorkspaceRule],
+        opening_rules: &[sweets_config::WindowRule],
     ) -> Self {
         let mut desktop = DesktopState::new(
             layout,
@@ -135,6 +141,7 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            opening_rules: opening_rules.into(),
         }
     }
 
@@ -206,15 +213,17 @@ impl ShellState {
         &mut self,
         surface: &WlSurface,
     ) -> Option<KeyboardFocusChange> {
-        let focusable = self
+        let candidate = self
             .views
             .iter()
-            .find(|view| view.root_surface() == surface)
-            .and_then(View::x11_surface)
-            .is_none_or(|surface| {
-                x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
-                    .accepts_automatic_focus()
-            });
+            .find(|view| view.root_surface() == surface);
+        let focusable = candidate.is_some_and(|view| {
+            self.desktop.auto_focus_on_map(view.id())
+                && view.x11_surface().is_none_or(|surface| {
+                    x11::X11FocusIntent::from_icccm(surface.input_model(), surface.window_type())
+                        .accepts_automatic_focus()
+                })
+        });
         if focusable {
             self.focus_toplevel(surface)
         } else {

@@ -32,6 +32,7 @@ pub(super) struct PendingX11View {
     association_started: Option<Instant>,
     association_attempts: u8,
     properties: X11Properties,
+    opening: Option<super::OpeningDecision>,
 }
 
 impl ShellState {
@@ -65,6 +66,7 @@ impl ShellState {
             association_started: None,
             association_attempts: 0,
             properties,
+            opening: None,
         });
     }
 
@@ -119,23 +121,36 @@ impl ShellState {
             focus_intent = ?properties.focus_intent,
             "resolved X11 map policy"
         );
-        self.desktop.set_borderless(id, properties.borderless);
-        self.desktop.set_size_hints(id, properties.size_hints);
-        self.desktop.set_stacking_class(id, properties.stacking);
-        self.desktop
-            .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
-        self.apply_x11_dialog_policy(id, &surface);
-        if properties.floating {
+        if self.pending_x11[index].opening.is_none() {
+            self.desktop.set_borderless(id, properties.borderless);
+            self.desktop.set_size_hints(id, properties.size_hints);
+            self.desktop.set_stacking_class(id, properties.stacking);
             self.desktop
-                .set_initial_floating_size(id, properties.initial_size);
+                .set_auto_focus_on_map(id, properties.focus_intent.accepts_automatic_focus());
+            self.apply_x11_dialog_policy(id, &surface);
+            if properties.floating {
+                self.desktop
+                    .set_initial_floating_size(id, properties.initial_size);
+            }
+            if properties.fullscreen {
+                self.desktop.set_fullscreen(id, None, true);
+            } else if properties.maximized {
+                self.desktop.set_maximized(id, true);
+            }
+            self.desktop.set_minimized(id, properties.minimized);
+            self.desktop.set_urgent_state(id, properties.urgent);
+            let metadata = properties::X11Metadata::capture(&surface);
+            let identity = sweets_config::ViewIdentity::xwayland(
+                metadata.class,
+                metadata.instance,
+                metadata.title,
+                metadata.window_type == Some(smithay::xwayland::xwm::WmWindowType::Dialog),
+                surface.is_transient_for().is_some(),
+            );
+            let (decision, error) = super::OpeningDecision::resolve(&self.opening_rules, identity);
+            self.apply_opening_decision(id, &decision, error);
+            self.pending_x11[index].opening = Some(decision);
         }
-        if properties.fullscreen {
-            self.desktop.set_fullscreen(id, None, true);
-        } else if properties.maximized {
-            self.desktop.set_maximized(id, true);
-        }
-        self.desktop.set_minimized(id, properties.minimized);
-        self.desktop.set_urgent_state(id, properties.urgent);
         let target = self.desktop.initial_content_target(id);
         if let Some(target) = target {
             let rectangle =

@@ -171,6 +171,7 @@ impl State {
                 crate::layout::LayoutGaps::from_config(config.gaps()),
                 *config.border(),
                 config.workspace_rules(),
+                config.window_rules(),
             ),
             layers: LayerScene::default(),
             disconnect_pending: Arc::new(AtomicBool::new(false)),

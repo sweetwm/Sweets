@@ -117,8 +117,9 @@ sweets.keyboard({
 -- sweets.workspace(4, { monitor = "DP-1" })
 
 -- Opening rules match exact initial metadata in declaration order. Later
--- matching fields override earlier fields. This Phase 7 foundation validates
--- and resolves rules without changing live window placement yet.
+-- matching fields override earlier fields. Sweets resolves one immutable
+-- decision before the first configure/map; later title changes do not rerule
+-- an existing window. Rule edits currently take effect after restarting Sweets.
 -- sweets.rule({
 --     backend = "xdg",
 --     app_id = "org.mozilla.firefox",
