@@ -19,6 +19,12 @@ impl PendingPageFlip {
         self.secure = false;
     }
 
+    pub(super) fn take_pending(&mut self) -> bool {
+        let pending = self.pending;
+        self.clear();
+        pending
+    }
+
     pub(super) fn complete(&mut self, submitted: bool) -> bool {
         let secure = submitted && self.pending && self.secure;
         self.clear();
@@ -52,5 +58,15 @@ mod tests {
         flip.queue(true);
         flip.clear();
         assert!(!flip.complete(true));
+    }
+
+    #[test]
+    fn session_pause_remembers_and_clears_an_interrupted_flip() {
+        let mut flip = PendingPageFlip::default();
+        flip.queue(false);
+
+        assert!(flip.take_pending());
+        assert!(!flip.is_pending());
+        assert!(!flip.take_pending());
     }
 }

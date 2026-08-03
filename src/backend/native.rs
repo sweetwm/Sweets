@@ -297,6 +297,21 @@ impl NativeBackend {
             .collect()
     }
 
+    pub(crate) fn retry_session_recovery_outputs(
+        &mut self,
+        output_names: &[String],
+    ) -> Result<Vec<String>, NativeBackendError> {
+        if !self.rendering_active() {
+            return Ok(Vec::new());
+        }
+        let mut recovered = Vec::new();
+        for device in self.devices.values_mut() {
+            recovered.extend(device.retry_session_recovery_outputs(output_names)?);
+        }
+        recovered.sort();
+        Ok(recovered)
+    }
+
     pub(crate) fn elapsed(&self) -> Duration {
         self.started_at.elapsed()
     }

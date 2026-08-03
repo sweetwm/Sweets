@@ -279,6 +279,27 @@ impl NativeDrmDevice {
         }
         Ok(())
     }
+
+    pub(super) fn retry_session_recovery_outputs(
+        &mut self,
+        output_names: &[String],
+    ) -> Result<Vec<String>, NativeBackendError> {
+        let mut recovered = Vec::new();
+        for output in &mut self.outputs {
+            if !output.is_powered() || !output_names.iter().any(|name| name == output.name()) {
+                continue;
+            }
+            let name = output.name().to_owned();
+            output
+                .retry_session_recovery()
+                .map_err(|source| NativeBackendError::ResumeOutput {
+                    output: name.clone(),
+                    source,
+                })?;
+            recovered.push(name);
+        }
+        Ok(recovered)
+    }
 }
 
 fn identity_gamma(size: usize) -> Vec<u16> {

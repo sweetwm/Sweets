@@ -98,6 +98,7 @@ impl RuntimeState {
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
+            self.cancel_native_recovery(loop_handle);
             self.compositor.fail_all_gamma_controls();
             self.backend.restore_all_gamma();
             self.suspend_native_session_policy();
@@ -144,14 +145,21 @@ impl RuntimeState {
         self.compositor.resume_native_input_method();
         self.compositor.resume_native_pointer_interactions();
         self.capture.invalidate();
-        self.render_native_resume_outputs();
+        self.render_native_resume_outputs(loop_handle);
     }
 
-    fn render_native_resume_outputs(&mut self) {
+    fn render_native_resume_outputs(&mut self, loop_handle: &LoopHandle<'static, RuntimeState>) {
         // Output synchronization requests a normal deferred redraw. Consume it
         // here because reset_state requires the first post-resume render to
         // queue a real frame before the VT can be considered recovered.
         let _ = self.compositor.take_redraw_requested();
+        let recovery_outputs = self
+            .backend
+            .output_power_states()
+            .into_iter()
+            .filter_map(|(name, powered)| powered.then_some(name))
+            .collect();
+        let recovery_generation = self.begin_native_recovery(recovery_outputs, loop_handle);
         let status = match self.render_native_outputs() {
             Ok(status) => status,
             Err(error) => {
@@ -160,6 +168,10 @@ impl RuntimeState {
                 return;
             }
         };
+        if status.session_deactivated {
+            self.cancel_native_recovery(loop_handle);
+            return;
+        }
         if status.no_damage_count != 0
             || status.queued_count + status.deferred_count + status.powered_off_count
                 != status.output_count
@@ -184,6 +196,9 @@ impl RuntimeState {
             powered_off = status.powered_off_count,
             "scheduled native recovery frames after session resume"
         );
+        if let Some(generation) = recovery_generation {
+            self.arm_native_recovery(generation, loop_handle);
+        }
     }
 
     fn handle_native_udev_event(
@@ -277,6 +292,7 @@ impl RuntimeState {
         device_id: u64,
         event: &DrmEvent,
         metadata: Option<&DrmEventMetadata>,
+        loop_handle: &LoopHandle<'static, RuntimeState>,
     ) {
         let DrmEvent::VBlank(crtc) = event else {
             return;
@@ -302,6 +318,7 @@ impl RuntimeState {
             .native_mut()
             .is_some_and(|backend| !backend.rendering_active())
         {
+            self.cancel_native_recovery(loop_handle);
             self.suspend_native_session_policy();
         }
         let Some((output, completion)) = completion else {
@@ -319,6 +336,7 @@ impl RuntimeState {
                 time,
                 metadata.map(|metadata| metadata.sequence as u64),
             );
+            self.confirm_native_recovery_presentation(&output.name(), loop_handle);
         }
         if completion.secure {
             self.compositor.session_lock_output_presented(&output);
@@ -352,10 +370,11 @@ fn install_drm_source(
 ) -> Result<RegistrationToken, RuntimeError> {
     let device_id = source.device_id;
     let path = source.path;
+    let drm_loop_handle = loop_handle.clone();
     loop_handle
         .insert_source(source.notifier, move |event, metadata, state| {
             log_drm_event(&path, &event, metadata.as_ref());
-            state.handle_native_drm_event(device_id, &event, metadata.as_ref());
+            state.handle_native_drm_event(device_id, &event, metadata.as_ref(), &drm_loop_handle);
         })
         .map_err(calloop::Error::from)
         .context("registering a DRM device source")
