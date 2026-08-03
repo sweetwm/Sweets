@@ -51,7 +51,9 @@ implicit-sync DMA-BUF clients remain supported.
 
 Clipboard history requires an external clipboard manager.
 
-Portal screen sharing currently supports whole monitors. Per-window and
-virtual-output sources are not available.
+Sweets exposes the standard direct per-window capture source for managed native
+and X11 windows. Portal screen sharing is still claimed only for whole monitors
+until the installed portal/browser/OBS window-selection matrix passes.
+Virtual-output sources are not available.
 
 Keep another recovery path available when testing Sweets as a login session.
