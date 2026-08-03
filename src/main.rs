@@ -88,7 +88,20 @@ fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
 }
 
 fn startup_config() -> config::StartupConfig {
-    match sweets_config::load_user() {
+    let attempt = match sweets_config::load_user_attempt() {
+        Ok(attempt) => attempt,
+        Err(error) => {
+            tracing::error!(%error, "configuration rejected; using safe defaults");
+            return config::StartupConfig::fallback(
+                error,
+                sweets_config::resolve_watch_paths().unwrap_or_default(),
+                Vec::new(),
+            );
+        }
+    };
+    let watch_paths = attempt.watch_paths().to_vec();
+    let retry_paths = attempt.source_graph().retry_paths();
+    match attempt.into_result() {
         Ok(loaded) if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults => {
             tracing::debug!(
                 path = %loaded.path().display(),
@@ -105,7 +118,7 @@ fn startup_config() -> config::StartupConfig {
         }
         Err(error) => {
             tracing::error!(%error, "configuration rejected; using safe defaults");
-            config::StartupConfig::fallback(error)
+            config::StartupConfig::fallback(error, watch_paths, retry_paths)
         }
     }
 }

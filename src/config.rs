@@ -14,6 +14,7 @@ pub(crate) struct StartupConfig {
     origin: ActiveConfigOrigin,
     error: Option<String>,
     watch_paths: Vec<PathBuf>,
+    retry_paths: Vec<PathBuf>,
 }
 
 impl StartupConfig {
@@ -21,23 +22,30 @@ impl StartupConfig {
         let path = load.path().to_path_buf();
         let origin = ActiveConfigOrigin::from(load.origin());
         let watch_paths = load.watch_paths().to_vec();
+        let retry_paths = load.source_graph().retry_paths();
         Self {
             config: load.into_config(),
             path,
             origin,
             error: None,
             watch_paths,
+            retry_paths,
         }
     }
 
-    pub(crate) fn fallback(error: ConfigError) -> Self {
+    pub(crate) fn fallback(
+        error: ConfigError,
+        watch_paths: Vec<PathBuf>,
+        retry_paths: Vec<PathBuf>,
+    ) -> Self {
         let path = sweets_config::resolve_user_path().unwrap_or_default();
         Self {
             config: Config::default(),
             path,
             origin: ActiveConfigOrigin::ErrorDefaults,
             error: Some(error.to_string()),
-            watch_paths: sweets_config::resolve_watch_paths().unwrap_or_default(),
+            watch_paths,
+            retry_paths,
         }
     }
 
@@ -47,6 +55,10 @@ impl StartupConfig {
 
     pub(crate) fn watch_paths(&self) -> &[PathBuf] {
         &self.watch_paths
+    }
+
+    pub(crate) fn retry_paths(&self) -> &[PathBuf] {
+        &self.retry_paths
     }
 }
 
@@ -59,6 +71,8 @@ pub(crate) struct ActiveConfig {
     last_error: Option<String>,
     window_rules_changed: bool,
     visible_desktop_changed: bool,
+    active_watch_paths: Vec<PathBuf>,
+    failed_watch_paths: Vec<PathBuf>,
 }
 
 impl ActiveConfig {
@@ -73,6 +87,8 @@ impl ActiveConfig {
             last_error: None,
             window_rules_changed: false,
             visible_desktop_changed: false,
+            active_watch_paths: sweets_config::resolve_watch_paths().unwrap_or_default(),
+            failed_watch_paths: Vec::new(),
         }
     }
 
@@ -86,6 +102,8 @@ impl ActiveConfig {
             last_error: startup.error.clone(),
             window_rules_changed: false,
             visible_desktop_changed: false,
+            active_watch_paths: startup.watch_paths.clone(),
+            failed_watch_paths: Vec::new(),
         }
     }
 
@@ -116,31 +134,49 @@ impl ActiveConfig {
             Err(error) => ReloadDecision::Failed {
                 generation: result.generation,
                 error,
+                watch_paths: result.watch_paths,
+                retry_paths: result.retry_paths,
             },
         }
     }
 
-    pub(crate) fn record_failure(&mut self, generation: u64, error: String) {
+    pub(crate) fn record_failure(
+        &mut self,
+        generation: u64,
+        error: String,
+        watch_paths: Vec<PathBuf>,
+    ) {
         self.completed_generation = generation;
         self.last_error = Some(error);
+        self.failed_watch_paths = watch_paths;
     }
 
     pub(crate) fn commit_reload(
         &mut self,
         generation: u64,
-        path: PathBuf,
-        origin: ConfigOrigin,
-        config: Config,
+        candidate: ReloadCandidate,
         window_rules_changed: bool,
         visible_desktop_changed: bool,
     ) {
-        self.current = config;
+        self.current = candidate.config;
         self.completed_generation = generation;
-        self.path = path;
-        self.origin = ActiveConfigOrigin::from(origin);
+        self.path = candidate.path;
+        self.origin = ActiveConfigOrigin::from(candidate.origin);
         self.last_error = None;
         self.window_rules_changed = window_rules_changed;
         self.visible_desktop_changed = visible_desktop_changed;
+        self.active_watch_paths = candidate.watch_paths;
+        self.failed_watch_paths.clear();
+    }
+
+    pub(crate) fn watch_paths(&self) -> Vec<PathBuf> {
+        let mut paths = self.active_watch_paths.clone();
+        for path in &self.failed_watch_paths {
+            if !paths.contains(path) {
+                paths.push(path.clone());
+            }
+        }
+        paths
     }
 
     pub(crate) fn ipc_snapshot(&self) -> sweets_ipc::ConfigSnapshot {
@@ -198,6 +234,8 @@ pub(crate) enum ReloadDecision {
     Failed {
         generation: u64,
         error: ConfigError,
+        watch_paths: Vec<PathBuf>,
+        retry_paths: Vec<PathBuf>,
     },
     Candidate {
         generation: u64,
@@ -209,6 +247,7 @@ pub(crate) struct ReloadCandidate {
     path: PathBuf,
     origin: ConfigOrigin,
     config: Config,
+    watch_paths: Vec<PathBuf>,
 }
 
 impl ReloadCandidate {
@@ -220,8 +259,12 @@ impl ReloadCandidate {
         self.origin
     }
 
-    pub(crate) fn into_config(self) -> Config {
-        self.config
+    pub(crate) fn config(&self) -> &Config {
+        &self.config
+    }
+
+    pub(crate) fn watch_paths(&self) -> &[PathBuf] {
+        &self.watch_paths
     }
 }
 
@@ -255,7 +298,12 @@ mod tests {
         };
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
         assert!(matches!(
-            active.consider(ReloadResult::failure(second, error)),
+            active.consider(ReloadResult::failure(
+                second,
+                error,
+                Vec::new(),
+                Vec::new(),
+            )),
             ReloadDecision::Failed { generation, .. } if generation == second
         ));
         assert_eq!(
@@ -276,14 +324,7 @@ mod tests {
             active.current().general().background().channels(),
             [6, 8, 10, 255]
         );
-        active.commit_reload(
-            generation,
-            PathBuf::from("valid.lua"),
-            ConfigOrigin::File,
-            accepted_candidate.into_config(),
-            false,
-            false,
-        );
+        active.commit_reload(generation, *accepted_candidate, false, false);
         assert_eq!(
             active.current().general().background().channels(),
             [0x44, 0x55, 0x66, 255]
@@ -297,18 +338,51 @@ mod tests {
         else {
             panic!("a reversal from the last accepted candidate should be offered");
         };
-        active.commit_reload(
-            generation,
-            PathBuf::from("reverted.lua"),
-            ConfigOrigin::File,
-            reverted_candidate.into_config(),
-            false,
-            false,
-        );
+        active.commit_reload(generation, *reverted_candidate, false, false);
         assert_eq!(
             active.current().general().background().channels(),
             [6, 8, 10, 255]
         );
+    }
+
+    #[test]
+    fn failed_source_paths_extend_the_last_valid_watch_graph() {
+        let mut active = ActiveConfig::new(sweets_config::Config::default());
+        let accepted = active.begin_reload();
+        let ReloadDecision::Candidate {
+            generation,
+            candidate,
+        } = active.consider(ReloadResult::success(accepted, candidate("#112233")))
+        else {
+            panic!("valid candidate should be offered");
+        };
+        active.commit_reload(generation, *candidate, false, false);
+
+        let failed = active.begin_reload();
+        let Err(error) = sweets_config::load_source(Path::new("leaf.lua"), b"sweets.general({")
+        else {
+            panic!("invalid source unexpectedly passed");
+        };
+        let missing = PathBuf::from("missing-rules.lua");
+        let ReloadDecision::Failed {
+            generation,
+            error,
+            watch_paths,
+            retry_paths: _,
+        } = active.consider(ReloadResult::failure(
+            failed,
+            error,
+            vec![missing.clone()],
+            vec![missing.clone()],
+        ))
+        else {
+            panic!("current invalid candidate should fail");
+        };
+        active.record_failure(generation, error.to_string(), watch_paths);
+
+        let watched = active.watch_paths();
+        assert!(watched.contains(&PathBuf::from("candidate.lua")));
+        assert!(watched.contains(&missing));
     }
 
     fn candidate(background: &str) -> ReloadCandidate {
@@ -319,6 +393,7 @@ mod tests {
             path: PathBuf::from("candidate.lua"),
             origin: ConfigOrigin::File,
             config,
+            watch_paths: vec![PathBuf::from("candidate.lua")],
         }
     }
 }
