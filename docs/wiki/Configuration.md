@@ -1,17 +1,21 @@
 # Configuration
 
-Sweets uses Lua 5.4.
-
-The config file is:
+Sweets uses Lua 5.4. It first loads the installed defaults from
+`PREFIX/share/sweets/sweets.lua`, then applies optional user overrides from:
 
 ```text
 ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
 ```
 
-If the file is missing, Sweets uses built-in defaults.
+If the user file is missing, the installed Lua defaults remain active. If both
+files are missing, or a present file is invalid at startup, Sweets reports any
+error and falls back to typed Rust defaults plus the emergency bindings.
 
-If the file is invalid at startup, Sweets reports the error and uses the
-defaults.
+The installed default file defines the normal desktop shortcuts, including
+maximize, minimize, and restore. Those three shortcuts are not hardcoded into
+the emergency fallback: if no usable Lua config is available, they are absent.
+This lets a user replace their keys or actions directly in Lua without first
+undoing a Rust default.
 
 ## Split configuration files
 

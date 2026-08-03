@@ -79,7 +79,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
     assert!(loaded.window_rules().is_empty());
-    assert_eq!(loaded.bindings().len(), 18);
+    assert_eq!(loaded.bindings().len(), 15);
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
@@ -109,18 +109,27 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         binding.key() == fullscreen_key && binding.action() == &BindingAction::ToggleFullscreen
     }));
     let maximize_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);
-    assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == maximize_key && binding.action() == &BindingAction::ToggleMaximize
-    }));
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .all(|binding| binding.key() != maximize_key)
+    );
     let minimize_key =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_m);
-    assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == minimize_key && binding.action() == &BindingAction::Minimize
-    }));
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .all(|binding| binding.key() != minimize_key)
+    );
     let restore_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_m);
-    assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == restore_key && binding.action() == &BindingAction::RestoreMinimized
-    }));
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .all(|binding| binding.key() != restore_key)
+    );
     let shortcut_escape_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Escape,
@@ -209,6 +218,19 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_w);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == cycle_layout && binding.action() == &BindingAction::CycleLayout
+    }));
+
+    let maximize = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == maximize && binding.action() == &BindingAction::ToggleMaximize
+    }));
+    let minimize = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_m);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == minimize && binding.action() == &BindingAction::Minimize
+    }));
+    let restore = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_m);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == restore && binding.action() == &BindingAction::RestoreMinimized
     }));
     Ok(())
 }
