@@ -1,5 +1,6 @@
 mod centered;
 mod columns;
+mod deck;
 mod grid;
 mod master_stack;
 mod monocle;
@@ -8,6 +9,7 @@ pub(crate) use centered::{
     arrange as centered, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
 };
 pub(crate) use columns::{arrange as columns, arrange_weighted as columns_weighted};
+pub(crate) use deck::arrange as deck;
 pub(crate) use grid::{
     arrange as grid, arrange_weighted as grid_weighted, dimensions as grid_dimensions,
 };
@@ -211,7 +213,7 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 mod tests {
     use super::{
         LayoutGaps, LayoutRect, MasterPosition, MasterRatio, centered, centered_weighted, columns,
-        columns_weighted, grid, grid_weighted, master_stack, monocle,
+        columns_weighted, deck, grid, grid_weighted, master_stack, monocle,
     };
 
     #[test]
@@ -447,6 +449,46 @@ mod tests {
             ),
             vec![bounds; 3]
         );
+    }
+
+    #[test]
+    fn deck_shares_one_stack_slot_in_all_four_master_orientations() {
+        let bounds = LayoutRect::new((0, 0), (1000, 600));
+        let cases = [
+            (
+                MasterPosition::Left,
+                LayoutRect::new((0, 0), (500, 600)),
+                LayoutRect::new((500, 0), (500, 600)),
+            ),
+            (
+                MasterPosition::Top,
+                LayoutRect::new((0, 0), (1000, 300)),
+                LayoutRect::new((0, 300), (1000, 300)),
+            ),
+            (
+                MasterPosition::Right,
+                LayoutRect::new((500, 0), (500, 600)),
+                LayoutRect::new((0, 0), (500, 600)),
+            ),
+            (
+                MasterPosition::Bottom,
+                LayoutRect::new((0, 300), (1000, 300)),
+                LayoutRect::new((0, 0), (1000, 300)),
+            ),
+        ];
+
+        for (position, master, stack) in cases {
+            assert_eq!(
+                deck(
+                    bounds,
+                    4,
+                    MasterRatio::default(),
+                    position,
+                    LayoutGaps::default(),
+                ),
+                vec![master, stack, stack, stack],
+            );
+        }
     }
 
     #[test]

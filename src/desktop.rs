@@ -400,6 +400,7 @@ impl DesktopState {
             LayoutKind::Centered => layout::centered,
             LayoutKind::Grid => layout::grid,
             LayoutKind::Columns => layout::columns,
+            LayoutKind::Deck => layout::deck,
         };
         arrange(
             bounds,
@@ -433,10 +434,20 @@ impl DesktopState {
                     .cover_for_workspace(view.workspace)
                     .is_none_or(|cover| cover == id)
                 && (view.mode != ViewMode::Tiled
-                    || self
+                    || view.presentation != ViewPresentation::Normal
+                    || match self
                         .workspace(view.workspace)
-                        .is_none_or(|workspace| workspace.layout != LayoutKind::Monocle)
-                    || self.monocle_tiled_top(view.workspace) == Some(id))
+                        .map(|workspace| workspace.layout)
+                    {
+                        Some(LayoutKind::Monocle) => {
+                            self.monocle_tiled_top(view.workspace) == Some(id)
+                        }
+                        Some(LayoutKind::Deck) => {
+                            let (master, stack) = self.deck_tiled_slots(view.workspace);
+                            master == Some(id) || stack == Some(id)
+                        }
+                        _ => true,
+                    })
         })
     }
 
@@ -531,6 +542,22 @@ impl DesktopState {
             );
             if workspace.layout == LayoutKind::Monocle {
                 ordered.extend(self.monocle_tiled_top(workspace.id));
+            } else if workspace.layout == LayoutKind::Deck {
+                let (master, stack) = self.deck_tiled_slots(workspace.id);
+                let visible = [master, stack];
+                ordered.extend(
+                    workspace
+                        .focus_history
+                        .iter()
+                        .rev()
+                        .copied()
+                        .filter(|id| visible.contains(&Some(*id))),
+                );
+                for id in visible.into_iter().flatten() {
+                    if !ordered[start..].contains(&id) {
+                        ordered.push(id);
+                    }
+                }
             } else {
                 ordered.extend(
                     workspace
@@ -652,12 +679,35 @@ impl DesktopState {
             .rev()
             .chain(workspace.tiled_order.iter())
             .copied()
-            .find(|id| {
-                self.participates_in_tiled_layout(*id)
-                    && self.view(*id).is_some_and(|view| {
-                        view.mode == ViewMode::Tiled
-                            && view.presentation == ViewPresentation::Normal
-                    })
+            .find(|id| self.is_normal_tiled_participant(*id))
+    }
+
+    fn deck_tiled_slots(&self, workspace_id: WorkspaceId) -> (Option<ViewId>, Option<ViewId>) {
+        let Some(workspace) = self.workspace(workspace_id) else {
+            return (None, None);
+        };
+        if workspace.layout != LayoutKind::Deck {
+            return (None, None);
+        }
+        let master = workspace
+            .tiled_order
+            .iter()
+            .copied()
+            .find(|id| self.is_normal_tiled_participant(*id));
+        let stack = workspace
+            .focus_history
+            .iter()
+            .rev()
+            .chain(workspace.tiled_order.iter())
+            .copied()
+            .find(|id| Some(*id) != master && self.is_normal_tiled_participant(*id));
+        (master, stack)
+    }
+
+    fn is_normal_tiled_participant(&self, id: ViewId) -> bool {
+        self.participates_in_tiled_layout(id)
+            && self.view(id).is_some_and(|view| {
+                view.mode == ViewMode::Tiled && view.presentation == ViewPresentation::Normal
             })
     }
 

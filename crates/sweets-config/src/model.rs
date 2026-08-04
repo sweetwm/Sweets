@@ -290,6 +290,7 @@ pub enum LayoutKind {
     Centered,
     Grid,
     Columns,
+    Deck,
 }
 
 impl LayoutKind {
@@ -304,6 +305,8 @@ impl LayoutKind {
             Some(Self::Grid)
         } else if name.eq_ignore_ascii_case("columns") {
             Some(Self::Columns)
+        } else if name.eq_ignore_ascii_case("deck") {
+            Some(Self::Deck)
         } else {
             None
         }
@@ -316,7 +319,8 @@ impl LayoutKind {
             Self::Monocle => Self::Centered,
             Self::Centered => Self::Grid,
             Self::Grid => Self::Columns,
-            Self::Columns => Self::Tile,
+            Self::Columns => Self::Deck,
+            Self::Deck => Self::Tile,
         }
     }
 }
