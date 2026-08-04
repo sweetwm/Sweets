@@ -19,6 +19,7 @@ impl State {
         self.layers.clear_on_demand_focus();
         let change = self.shell.cycle_focus(direction);
         self.apply_keyboard_focus(change);
+        self.repair_pointer();
     }
 
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) {

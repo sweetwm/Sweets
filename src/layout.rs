@@ -2,6 +2,7 @@ mod centered;
 mod columns;
 mod grid;
 mod master_stack;
+mod monocle;
 
 pub(crate) use centered::{
     arrange as centered, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
@@ -11,6 +12,7 @@ pub(crate) use grid::{
     arrange as grid, arrange_weighted as grid_weighted, dimensions as grid_dimensions,
 };
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
+pub(crate) use monocle::arrange as monocle;
 pub(crate) use sweets_config::LayoutKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,7 +211,7 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 mod tests {
     use super::{
         LayoutGaps, LayoutRect, MasterPosition, MasterRatio, centered, centered_weighted, columns,
-        columns_weighted, grid, grid_weighted, master_stack,
+        columns_weighted, grid, grid_weighted, master_stack, monocle,
     };
 
     #[test]
@@ -419,6 +421,32 @@ mod tests {
         assert_eq!(expanded[0].size.1, 200);
         assert_eq!(expanded[3].size.1, 600);
         assert_eq!(expanded[6].size.1, 200);
+    }
+
+    #[test]
+    fn monocle_assigns_one_smart_gapped_slot_to_every_tiled_view() {
+        let bounds = LayoutRect::new((10, 20), (1000, 700));
+        let target = LayoutRect::new((18, 28), (984, 684));
+        assert_eq!(
+            monocle(
+                bounds,
+                3,
+                MasterRatio::new(90),
+                MasterPosition::Bottom,
+                LayoutGaps::new(32, 8, false),
+            ),
+            vec![target; 3]
+        );
+        assert_eq!(
+            monocle(
+                bounds,
+                3,
+                MasterRatio::default(),
+                MasterPosition::Left,
+                LayoutGaps::new(32, 8, true),
+            ),
+            vec![bounds; 3]
+        );
     }
 
     #[test]

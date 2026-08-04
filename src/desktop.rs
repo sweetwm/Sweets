@@ -396,6 +396,7 @@ impl DesktopState {
         let workspace = self.workspace(view.workspace)?;
         let arrange = match workspace.layout {
             LayoutKind::Tile => layout::master_stack,
+            LayoutKind::Monocle => layout::monocle,
             LayoutKind::Centered => layout::centered,
             LayoutKind::Grid => layout::grid,
             LayoutKind::Columns => layout::columns,
@@ -431,6 +432,11 @@ impl DesktopState {
                 && self
                     .cover_for_workspace(view.workspace)
                     .is_none_or(|cover| cover == id)
+                && (view.mode != ViewMode::Tiled
+                    || self
+                        .workspace(view.workspace)
+                        .is_none_or(|workspace| workspace.layout != LayoutKind::Monocle)
+                    || self.monocle_tiled_top(view.workspace) == Some(id))
         })
     }
 
@@ -441,6 +447,11 @@ impl DesktopState {
 
     pub(crate) fn workspace_for_view(&self, id: ViewId) -> Option<WorkspaceId> {
         self.view(id).map(|view| view.workspace)
+    }
+
+    pub(crate) fn layout_for_view(&self, id: ViewId) -> Option<LayoutKind> {
+        self.workspace(self.view(id)?.workspace)
+            .map(|workspace| workspace.layout)
     }
 
     pub(crate) fn output_name_for_view(&self, id: ViewId) -> Option<&str> {
@@ -518,25 +529,29 @@ impl DesktopState {
                     .copied()
                     .filter(|id| self.is_focusable(*id)),
             );
-            ordered.extend(
-                workspace
-                    .focus_history
+            if workspace.layout == LayoutKind::Monocle {
+                ordered.extend(self.monocle_tiled_top(workspace.id));
+            } else {
+                ordered.extend(
+                    workspace
+                        .focus_history
+                        .iter()
+                        .rev()
+                        .copied()
+                        .filter(|id| self.is_focusable(*id) && !self.is_floating(*id)),
+                );
+                for id in workspace
+                    .tiled_order
                     .iter()
-                    .rev()
                     .copied()
-                    .filter(|id| self.is_focusable(*id) && !self.is_floating(*id)),
-            );
-            for id in workspace
-                .tiled_order
-                .iter()
-                .copied()
-                .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
-            {
-                if !ordered[start..].contains(&id) {
-                    // ICCCM globally-active or no-input clients may be visible without ever
-                    // entering focus history. Stacking is a presentation membership list,
-                    // so it must still contain every mapped tiled view exactly once.
-                    ordered.push(id);
+                    .filter(|id| self.is_focusable(*id) && !self.is_floating(*id))
+                {
+                    if !ordered[start..].contains(&id) {
+                        // ICCCM globally-active or no-input clients may be visible without ever
+                        // entering focus history. Stacking is a presentation membership list,
+                        // so it must still contain every mapped tiled view exactly once.
+                        ordered.push(id);
+                    }
                 }
             }
             ordered[start..].sort_by_key(|id| match self.stacking_class(*id) {
@@ -624,6 +639,26 @@ impl DesktopState {
 
     fn participates_in_layout(&self, id: ViewId) -> bool {
         self.is_focusable(id) && self.view(id).is_some_and(|view| !view.closing)
+    }
+
+    fn monocle_tiled_top(&self, workspace_id: WorkspaceId) -> Option<ViewId> {
+        let workspace = self.workspace(workspace_id)?;
+        if workspace.layout != LayoutKind::Monocle {
+            return None;
+        }
+        workspace
+            .focus_history
+            .iter()
+            .rev()
+            .chain(workspace.tiled_order.iter())
+            .copied()
+            .find(|id| {
+                self.participates_in_tiled_layout(*id)
+                    && self.view(*id).is_some_and(|view| {
+                        view.mode == ViewMode::Tiled
+                            && view.presentation == ViewPresentation::Normal
+                    })
+            })
     }
 
     fn output_id_for_workspace(&self, id: WorkspaceId) -> Option<OutputId> {

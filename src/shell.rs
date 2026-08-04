@@ -202,12 +202,24 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         let id = view.id();
+        let monocle = self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle);
+        if monocle {
+            self.capture_resize_presentation();
+        }
         self.clear_unmanaged_x11_focus();
         if !self.desktop.focus(id) {
+            if monocle {
+                self.finish_resize_transactions();
+            }
             return self.deliver_keyboard_focus();
         }
 
-        self.sync_toplevel_configures();
+        if monocle {
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+        } else {
+            self.sync_toplevel_configures();
+        }
         self.deliver_keyboard_focus()
     }
 
@@ -249,17 +261,18 @@ impl ShellState {
             return (false, None);
         };
         let was_minimized = self.desktop.is_minimized(id);
-        if was_minimized {
+        let monocle = self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle);
+        if was_minimized || monocle {
             self.capture_resize_presentation();
         }
         let restored = self.desktop.set_minimized(id, false);
         let switched = self.desktop.switch_workspace(workspace);
         let focused = self.desktop.focus(id);
-        if restored {
+        if restored || (monocle && focused) {
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
         } else {
-            if was_minimized {
+            if was_minimized || monocle {
                 self.finish_resize_transactions();
             }
             if switched || focused {
@@ -349,16 +362,40 @@ impl ShellState {
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
+        let monocle = self.desktop.focused().is_some_and(|id| {
+            self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle)
+        });
+        if monocle {
+            self.capture_resize_presentation();
+        }
         if self.desktop.cycle_focus(direction) {
-            self.sync_toplevel_configures();
+            if monocle {
+                self.stage_resize_transaction();
+                self.sync_toplevel_configures();
+            } else {
+                self.sync_toplevel_configures();
+            }
+        } else if monocle {
+            self.finish_resize_transactions();
         }
         self.deliver_keyboard_focus()
     }
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
         let geometry = self.committed_tiled_geometry();
+        let monocle = self.desktop.focused().is_some_and(|id| {
+            self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle)
+        });
+        if monocle {
+            self.capture_resize_presentation();
+        }
         if self.desktop.focus_direction(direction, &geometry) {
+            if monocle {
+                self.stage_resize_transaction();
+            }
             self.sync_toplevel_configures();
+        } else if monocle {
+            self.finish_resize_transactions();
         }
         self.deliver_keyboard_focus()
     }
