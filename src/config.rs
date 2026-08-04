@@ -277,7 +277,7 @@ mod tests {
     use super::{ActiveConfig, ReloadCandidate, ReloadDecision, ReloadResult, StartupConfig};
 
     #[test]
-    fn rejected_configuration_keeps_cross_monitor_focus_enabled() {
+    fn rejected_configuration_keeps_cross_monitor_policies_enabled() {
         let error = sweets_config::load_source(
             Path::new("invalid.lua"),
             b"sweets.general({ focus_cross_monitor = 1 })",
@@ -286,6 +286,7 @@ mod tests {
         let startup = StartupConfig::fallback(error, Vec::new(), Vec::new());
 
         assert!(startup.config().general().focus_cross_monitor());
+        assert!(startup.config().general().move_cross_monitor());
     }
 
     #[test]

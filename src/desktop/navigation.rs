@@ -60,15 +60,19 @@ impl DesktopState {
         &mut self,
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
+        move_cross_monitor: bool,
     ) -> bool {
         let Some(current) = self.focused() else {
             return false;
         };
-        if self.is_covering(current) {
+        if self.is_covering(current)
+            || self.is_floating(current)
+            || geometry_for(geometry, current).is_none()
+        {
             return false;
         }
         let Some(neighbor) = self.directional_neighbor(current, direction, geometry) else {
-            return false;
+            return move_cross_monitor && self.move_tiled_focused_across_output(direction);
         };
         let Some(workspace_id) = self.workspace_for_view(current) else {
             return false;
@@ -386,7 +390,7 @@ mod tests {
         assert!(desktop.focus_direction(Direction::Up, &geometry, true));
         assert_eq!(desktop.focused(), Some(third));
 
-        assert!(desktop.move_focused(Direction::Left, &geometry));
+        assert!(desktop.move_focused(Direction::Left, &geometry, true));
         assert_eq!(desktop.focused(), Some(third));
         assert_eq!(
             desktop.target(third),
