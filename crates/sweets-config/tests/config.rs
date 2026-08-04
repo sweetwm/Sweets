@@ -45,6 +45,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     )?;
     assert_eq!(loaded, Config::default());
     assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
+    assert_eq!(loaded.general().workspace_count(), 10);
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.gaps().inner(), 8);
@@ -177,6 +178,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .collect::<HashSet<_>>();
 
     assert_eq!(loaded.bindings().len(), 69);
+    assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =
@@ -248,6 +250,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.general({
                 background = "#123456CC",
                 mod_key = "ALT",
+                workspace_count = 5,
             })
             sweets.layout({ master = master })
             sweets.gaps({
@@ -316,6 +319,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         [0x12, 0x34, 0x56, 0xcc]
     );
     assert_eq!(loaded.general().mod_key(), ModKey::Alt);
+    assert_eq!(loaded.general().workspace_count(), 5);
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.gaps().inner(), 12);
     assert_eq!(loaded.gaps().outer(), 20);
@@ -414,6 +418,9 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
 fn schema_rejects_unknown_invalid_and_duplicate_values() {
     let cases: &[&[u8]] = &[
         br#"sweets.general({ typo = true })"#,
+        br#"sweets.general({ workspace_count = 0 })"#,
+        br#"sweets.general({ workspace_count = 11 })"#,
+        br#"sweets.general({ workspace_count = 5.5 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
         br#"sweets.gaps({ inner = -1 })"#,

@@ -38,7 +38,9 @@ impl DesktopState {
                     })
             })
             .flatten();
-        if let Some(workspace) = target_workspace {
+        if let Some(workspace) =
+            target_workspace.filter(|workspace| self.workspace_enabled(*workspace))
+        {
             self.set_unmapped_workspace(id, workspace);
         }
 

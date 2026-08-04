@@ -6,6 +6,12 @@ use crate::{
     WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
 };
 
+/// Maximum numbered workspace supported by Sweets actions and protocols.
+pub const WORKSPACE_COUNT_MAX: u8 = 10;
+
+/// Usable workspace count when configuration does not override it.
+pub const DEFAULT_WORKSPACE_COUNT: u8 = WORKSPACE_COUNT_MAX;
+
 /// Fully validated configuration owned independently of the Lua VM
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
@@ -214,6 +220,7 @@ impl Default for XWaylandConfig {
 pub struct GeneralConfig {
     background: Rgba,
     mod_key: ModKey,
+    workspace_count: u8,
 }
 
 impl GeneralConfig {
@@ -227,12 +234,21 @@ impl GeneralConfig {
         self.mod_key
     }
 
+    /// Number of usable numbered workspaces
+    pub fn workspace_count(&self) -> u8 {
+        self.workspace_count
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
 
     pub(crate) fn set_mod_key(&mut self, mod_key: ModKey) {
         self.mod_key = mod_key;
+    }
+
+    pub(crate) fn set_workspace_count(&mut self, workspace_count: u8) {
+        self.workspace_count = workspace_count;
     }
 }
 
@@ -241,6 +257,7 @@ impl Default for GeneralConfig {
         Self {
             background: Rgba::new(6, 8, 10, 255),
             mod_key: ModKey::Super,
+            workspace_count: DEFAULT_WORKSPACE_COUNT,
         }
     }
 }
