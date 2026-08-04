@@ -333,6 +333,7 @@ impl WorkspaceMode {
 pub struct LayoutConfig {
     default: LayoutKind,
     master_percent: u8,
+    master_position: MasterPosition,
     new_window: NewWindowPlacement,
     cycle: Vec<LayoutKind>,
 }
@@ -346,6 +347,11 @@ impl LayoutConfig {
     /// Initial split-axis percentage of the master tile on every workspace
     pub fn master_percent(&self) -> u8 {
         self.master_percent
+    }
+
+    /// Initial side or axis of the master area on every workspace
+    pub fn master_position(&self) -> MasterPosition {
+        self.master_position
     }
 
     /// Where a newly mapped tiled window joins its workspace
@@ -366,6 +372,10 @@ impl LayoutConfig {
         self.master_percent = master_percent;
     }
 
+    pub(crate) fn set_master_position(&mut self, master_position: MasterPosition) {
+        self.master_position = master_position;
+    }
+
     pub(crate) fn set_new_window(&mut self, placement: NewWindowPlacement) {
         self.new_window = placement;
     }
@@ -380,8 +390,35 @@ impl Default for LayoutConfig {
         Self {
             default: LayoutKind::Tile,
             master_percent: 50,
+            master_position: MasterPosition::default(),
             new_window: NewWindowPlacement::default(),
             cycle: LayoutKind::ALL.to_vec(),
+        }
+    }
+}
+
+/// Initial side or axis occupied by a workspace's master area
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum MasterPosition {
+    #[default]
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl MasterPosition {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("left") {
+            Some(Self::Left)
+        } else if name.eq_ignore_ascii_case("right") {
+            Some(Self::Right)
+        } else if name.eq_ignore_ascii_case("top") {
+            Some(Self::Top)
+        } else if name.eq_ignore_ascii_case("bottom") {
+            Some(Self::Bottom)
+        } else {
+            None
         }
     }
 }
