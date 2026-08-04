@@ -641,7 +641,7 @@ impl DesktopState {
         self.workspaces.iter().find(|workspace| workspace.id == id)
     }
 
-    fn workspace_enabled(&self, id: WorkspaceId) -> bool {
+    pub(crate) fn workspace_enabled(&self, id: WorkspaceId) -> bool {
         id.number() <= self.workspace_count
     }
 

@@ -332,6 +332,8 @@ mod tests {
         );
         assert!(!desktop.switch_workspace(workspace(4)));
         assert!(!desktop.move_focused_to_workspace(workspace(4)));
+        assert!(desktop.workspace_enabled(workspace(3)));
+        assert!(!desktop.workspace_enabled(workspace(4)));
 
         assert!(desktop.replace_workspace_count(5));
         assert_eq!(desktop.workspace_snapshots().len(), 5);

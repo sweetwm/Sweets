@@ -332,6 +332,10 @@ impl ShellState {
         self.desktop.workspace_snapshots()
     }
 
+    pub(crate) fn workspace_enabled(&self, workspace: WorkspaceId) -> bool {
+        self.desktop.workspace_enabled(workspace)
+    }
+
     pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
         self.views
             .iter()

@@ -256,7 +256,7 @@ impl State {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) {
-        if self.is_session_locked() {
+        if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
@@ -272,7 +272,7 @@ impl State {
     }
 
     pub(crate) fn move_focused_to_workspace(&mut self, workspace: WorkspaceId) {
-        if self.is_session_locked() {
+        if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
             return;
         }
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
