@@ -400,6 +400,12 @@ mod tests {
         assert!(desktop.map_view(left_stack));
         let mover = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(mover));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(
+            desktop.target(mover),
+            Some(LayoutRect::new((200, 150), (400, 300)))
+        );
+        assert!(desktop.toggle_focused_floating((400, 300)));
         assert!(desktop.focus_output(Direction::Right));
         let right = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(right));
@@ -426,6 +432,11 @@ mod tests {
             desktop
                 .target(mover)
                 .is_some_and(|target| target.location.0 == 800)
+        );
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(
+            desktop.target(mover),
+            Some(LayoutRect::new((1_000, 150), (400, 300)))
         );
     }
 

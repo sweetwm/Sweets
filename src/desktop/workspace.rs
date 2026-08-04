@@ -216,13 +216,11 @@ impl DesktopState {
             .or_else(|| self.bounds_for_workspace(target));
         self.remove_from_workspace(source, view_id);
         self.views[index].workspace = target;
-        if mode == ViewMode::Floating
-            && let (Some(geometry), Some(source_bounds), Some(target_bounds)) = (
-                self.views[index].floating_geometry,
-                source_bounds,
-                target_bounds,
-            )
-        {
+        if let (Some(geometry), Some(source_bounds), Some(target_bounds)) = (
+            self.views[index].floating_geometry,
+            source_bounds,
+            target_bounds,
+        ) {
             let geometry = match floating_migration {
                 FloatingMigration::Translate => LayoutRect::new(
                     (
