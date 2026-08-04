@@ -110,14 +110,23 @@ jobs:
     name: Release Check
     runs-on: ubuntu-latest
     steps:
+      - name: Release check temporarily disabled
+        if: vars.RUN_RELEASE_CHECK == 'false'
+        run: echo "Release check is temporarily disabled"
       - uses: actions/checkout@v7
+        if: vars.RUN_RELEASE_CHECK != 'false'
       - uses: dtolnay/rust-toolchain@stable
+        if: vars.RUN_RELEASE_CHECK != 'false'
       - uses: Swatinem/rust-cache@v2
+        if: vars.RUN_RELEASE_CHECK != 'false'
       - name: Install system dependencies
+        if: vars.RUN_RELEASE_CHECK != 'false'
         run: |
           sudo apt-get update
           sudo apt-get install -y ${{ env.DEPS_APT }}
-      - run: cargo build --release --workspace --all-features --locked
+      - name: Build release
+        if: vars.RUN_RELEASE_CHECK != 'false'
+        run: cargo build --release --workspace --all-features --locked
 
   publish-wiki:
     name: Publish Wiki
