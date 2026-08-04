@@ -286,6 +286,7 @@ impl Default for LayoutConfig {
 pub enum LayoutKind {
     #[default]
     Tile,
+    Monocle,
     Centered,
     Grid,
     Columns,
@@ -295,6 +296,8 @@ impl LayoutKind {
     pub(crate) fn parse(name: &str) -> Option<Self> {
         if name.eq_ignore_ascii_case("tile") {
             Some(Self::Tile)
+        } else if name.eq_ignore_ascii_case("monocle") {
+            Some(Self::Monocle)
         } else if name.eq_ignore_ascii_case("centered") {
             Some(Self::Centered)
         } else if name.eq_ignore_ascii_case("grid") {
@@ -309,7 +312,8 @@ impl LayoutKind {
     /// Next layout in Sweets' canonical cycle order.
     pub fn next(self) -> Self {
         match self {
-            Self::Tile => Self::Centered,
+            Self::Tile => Self::Monocle,
+            Self::Monocle => Self::Centered,
             Self::Centered => Self::Grid,
             Self::Grid => Self::Columns,
             Self::Columns => Self::Tile,

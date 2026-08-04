@@ -24,6 +24,12 @@ impl DesktopState {
         let Some(view) = self.view(id) else {
             return false;
         };
+        if maximized
+            && view.mode == super::ViewMode::Tiled
+            && self.layout_for_view(id) == Some(crate::layout::LayoutKind::Monocle)
+        {
+            return false;
+        }
         if !maximized && view.presentation != ViewPresentation::Maximized {
             return false;
         }
@@ -212,6 +218,46 @@ mod tests {
         assert!(desktop.set_maximized(floating, false));
         assert_eq!(desktop.target(floating), floating_target);
         assert!(desktop.is_floating(floating));
+    }
+
+    #[test]
+    fn monocle_reveals_the_recent_tiled_view_keeps_floats_and_rejects_tiled_maximize() {
+        let mut desktop = desktop_with_work_area();
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+        assert!(desktop.map_view(floating));
+        assert!(desktop.set_layout(LayoutKind::Monocle));
+
+        let monocle_target = LayoutRect::new((8, 48), (984, 744));
+        assert_eq!(desktop.target(first), Some(monocle_target));
+        assert_eq!(desktop.target(second), Some(monocle_target));
+        assert!(!desktop.is_visible(first));
+        assert!(desktop.is_visible(second));
+        assert!(desktop.is_visible(floating));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![floating, second]
+        );
+
+        assert!(desktop.focus(first));
+        assert!(desktop.is_visible(first));
+        assert!(!desktop.is_visible(second));
+        assert!(desktop.is_visible(floating));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![floating, first]
+        );
+        assert!(!desktop.set_maximized(first, true));
+        assert!(!desktop.resize_master(super::super::ResizeDirection::Grow));
+        assert!(!desktop.cycle_master_position(super::super::CycleDirection::Next));
+
+        assert!(desktop.focus(floating));
+        assert!(desktop.is_visible(first));
+        assert!(desktop.is_visible(floating));
+        assert!(desktop.set_maximized(floating, true));
     }
 
     #[test]

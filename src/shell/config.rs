@@ -8,39 +8,35 @@ impl ShellState {
         gaps: Option<&sweets_config::GapsConfig>,
         border: Option<&sweets_config::BorderConfig>,
     ) -> bool {
-        let visible_targets = self.visible_targets();
+        let visible_targets = self
+            .views
+            .iter()
+            .filter(|view| self.desktop.is_visible(view.id()))
+            .map(|view| (view.id(), self.desktop.target(view.id())))
+            .collect::<Vec<_>>();
+        let visible_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
         let border_changed = border.is_some_and(|border| self.border != *border);
         if let Some(border) = border {
             self.border = *border;
         }
+        self.capture_resize_presentation();
         if !self.desktop.update_layout_config(
             layout,
             master_percent.map(crate::layout::MasterRatio::new),
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),
         ) {
+            self.finish_resize_transactions();
             return border_changed;
         }
-        self.finish_layout_update(visible_targets) || border_changed
-    }
-
-    fn visible_targets(&self) -> Vec<(crate::desktop::ViewId, Option<crate::layout::LayoutRect>)> {
-        self.views
-            .iter()
-            .filter(|view| self.desktop.is_visible(view.id()))
-            .map(|view| (view.id(), self.desktop.target(view.id())))
-            .collect()
-    }
-
-    fn finish_layout_update(
-        &mut self,
-        visible_targets: Vec<(crate::desktop::ViewId, Option<crate::layout::LayoutRect>)>,
-    ) -> bool {
+        let visible_layout_changed = visible_targets
+            .into_iter()
+            .any(|(view, previous)| self.desktop.target(view) != previous)
+            || self.desktop.stacking_top_to_bottom().ne(visible_order);
+        self.stage_resize_transaction();
         if self.sync_toplevel_configures() {
             self.reconfigure_popups_for_output();
         }
-        visible_targets
-            .into_iter()
-            .any(|(view, previous)| self.desktop.target(view) != previous)
+        visible_layout_changed || border_changed
     }
 }

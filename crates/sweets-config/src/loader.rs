@@ -394,6 +394,21 @@ mod tests {
                 .any(|binding| { binding.action() == &BindingAction::SetLayout(LayoutKind::Grid) })
         );
 
+        let monocle = load_source(
+            "monocle.lua",
+            br#"
+                sweets.layout({ default = "monocle" })
+                sweets.bind("MOD+M", "layout", "monocle")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("monocle config should load: {error}"));
+        assert_eq!(monocle.layout().default_layout(), LayoutKind::Monocle);
+        assert!(
+            monocle.bindings().iter().any(|binding| {
+                binding.action() == &BindingAction::SetLayout(LayoutKind::Monocle)
+            })
+        );
+
         let error = load_source(
             "invalid-layout.lua",
             br#"sweets.layout({ default = "diagonal" })"#,

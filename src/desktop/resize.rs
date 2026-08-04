@@ -82,6 +82,9 @@ impl DesktopState {
         let start_ratio = workspace.master_ratio;
         let master_position = workspace.master_position;
         let layout_kind = workspace.layout;
+        if layout_kind == sweets_config::LayoutKind::Monocle {
+            return None;
+        }
         let workspace_bounds = workspace.last_bounds;
         let tiled = workspace
             .tiled_order

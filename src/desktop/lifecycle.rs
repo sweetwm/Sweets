@@ -261,6 +261,13 @@ impl DesktopState {
                         self.gaps,
                         stack_weights,
                     ),
+                    sweets_config::LayoutKind::Monocle => layout::monocle(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                    ),
                     sweets_config::LayoutKind::Centered => layout::centered_weighted(
                         bounds,
                         tiled.len(),

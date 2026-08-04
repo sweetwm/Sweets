@@ -115,7 +115,9 @@ impl DesktopState {
         };
         if matches!(
             workspace.layout,
-            sweets_config::LayoutKind::Columns | sweets_config::LayoutKind::Grid
+            sweets_config::LayoutKind::Monocle
+                | sweets_config::LayoutKind::Columns
+                | sweets_config::LayoutKind::Grid
         ) {
             return false;
         }
@@ -139,7 +141,10 @@ impl DesktopState {
         else {
             return false;
         };
-        if workspace.layout == sweets_config::LayoutKind::Grid {
+        if matches!(
+            workspace.layout,
+            sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Grid
+        ) {
             return false;
         }
         workspace.master_position = match workspace.layout {
@@ -150,6 +155,9 @@ impl DesktopState {
             },
             sweets_config::LayoutKind::Centered => {
                 workspace.master_position.toggle_centered_orientation()
+            }
+            sweets_config::LayoutKind::Monocle => {
+                unreachable!("monocle returned before rotation")
             }
             sweets_config::LayoutKind::Grid => unreachable!("grid returned before rotation"),
         };
@@ -438,9 +446,15 @@ mod tests {
     }
 
     #[test]
-    fn layout_and_master_cycles_cover_centered_grid_and_columns_topologies() {
+    fn layout_and_master_cycles_cover_monocle_centered_grid_and_columns_topologies() {
         let (mut desktop, views) = four_view_desktop();
         let master = views[3];
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 600)))
+        );
+        assert!(!desktop.cycle_master_position(CycleDirection::Next));
         assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
@@ -482,6 +496,12 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 600)))
+        );
+        assert!(!desktop.cycle_master_position(CycleDirection::Previous));
         assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
