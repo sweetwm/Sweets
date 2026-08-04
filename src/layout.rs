@@ -1,6 +1,7 @@
 mod centered;
 mod columns;
 mod deck;
+mod dwindle;
 mod grid;
 mod master_stack;
 mod monocle;
@@ -10,6 +11,10 @@ pub(crate) use centered::{
 };
 pub(crate) use columns::{arrange as columns, arrange_weighted as columns_weighted};
 pub(crate) use deck::arrange as deck;
+pub(crate) use dwindle::{
+    arrange as dwindle, arrange_weighted as dwindle_weighted, split_side as dwindle_split_side,
+    split_span as dwindle_split_span,
+};
 pub(crate) use grid::{
     arrange as grid, arrange_weighted as grid_weighted, dimensions as grid_dimensions,
 };
@@ -213,7 +218,8 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 mod tests {
     use super::{
         LayoutGaps, LayoutRect, MasterPosition, MasterRatio, centered, centered_weighted, columns,
-        columns_weighted, deck, grid, grid_weighted, master_stack, monocle,
+        columns_weighted, deck, dwindle, dwindle_weighted, grid, grid_weighted, master_stack,
+        monocle,
     };
 
     #[test]
@@ -492,6 +498,79 @@ mod tests {
     }
 
     #[test]
+    fn dwindle_rotates_the_complete_recursive_topology() {
+        let bounds = LayoutRect::new((0, 0), (1000, 600));
+        let cases = [
+            (
+                MasterPosition::Left,
+                vec![
+                    LayoutRect::new((0, 0), (500, 600)),
+                    LayoutRect::new((500, 0), (500, 300)),
+                    LayoutRect::new((500, 300), (250, 300)),
+                    LayoutRect::new((750, 300), (250, 300)),
+                ],
+            ),
+            (
+                MasterPosition::Top,
+                vec![
+                    LayoutRect::new((0, 0), (1000, 300)),
+                    LayoutRect::new((500, 300), (500, 300)),
+                    LayoutRect::new((0, 300), (500, 150)),
+                    LayoutRect::new((0, 450), (500, 150)),
+                ],
+            ),
+            (
+                MasterPosition::Right,
+                vec![
+                    LayoutRect::new((500, 0), (500, 600)),
+                    LayoutRect::new((0, 300), (500, 300)),
+                    LayoutRect::new((250, 0), (250, 300)),
+                    LayoutRect::new((0, 0), (250, 300)),
+                ],
+            ),
+            (
+                MasterPosition::Bottom,
+                vec![
+                    LayoutRect::new((0, 300), (1000, 300)),
+                    LayoutRect::new((0, 0), (500, 300)),
+                    LayoutRect::new((500, 150), (500, 150)),
+                    LayoutRect::new((500, 0), (500, 150)),
+                ],
+            ),
+        ];
+
+        for (position, expected) in cases {
+            assert_eq!(
+                dwindle(
+                    bounds,
+                    4,
+                    MasterRatio::default(),
+                    position,
+                    LayoutGaps::default(),
+                ),
+                expected,
+            );
+        }
+
+        assert_eq!(
+            dwindle_weighted(
+                bounds,
+                4,
+                MasterRatio::default(),
+                MasterPosition::Left,
+                LayoutGaps::default(),
+                &[MasterRatio::new(60), MasterRatio::new(40)],
+            ),
+            vec![
+                LayoutRect::new((0, 0), (500, 600)),
+                LayoutRect::new((500, 0), (500, 360)),
+                LayoutRect::new((500, 360), (200, 240)),
+                LayoutRect::new((700, 360), (300, 240)),
+            ]
+        );
+    }
+
+    #[test]
     fn constrained_partitions_stay_bounded_and_non_overlapping() {
         for bounds in [
             LayoutRect::new((0, 0), (1, 1)),
@@ -524,6 +603,29 @@ mod tests {
                             .iter()
                             .all(|other| !overlaps(*tile, *other))
                     );
+                }
+                for position in [
+                    MasterPosition::Left,
+                    MasterPosition::Top,
+                    MasterPosition::Right,
+                    MasterPosition::Bottom,
+                ] {
+                    let tiles = dwindle(
+                        bounds,
+                        count,
+                        MasterRatio::default(),
+                        position,
+                        LayoutGaps::new(8, 8, false),
+                    );
+                    assert_eq!(tiles.len(), count);
+                    assert!(tiles.iter().all(|tile| within(*tile, bounds)));
+                    for (index, tile) in tiles.iter().enumerate() {
+                        assert!(
+                            tiles[index + 1..]
+                                .iter()
+                                .all(|other| !overlaps(*tile, *other))
+                        );
+                    }
                 }
             }
         }

@@ -4,6 +4,7 @@ use super::{
 use crate::layout::{self, MasterRatio};
 
 mod columns;
+mod dwindle;
 mod grid;
 mod orientation;
 
@@ -23,6 +24,7 @@ pub(crate) struct TiledResize {
     split_span: i32,
     stack: Option<StackResize>,
     grid_row: Option<GridRowResize>,
+    dwindle: Vec<DwindleSplitResize>,
 }
 
 #[derive(Clone, Copy)]
@@ -49,6 +51,14 @@ struct GridRowResize {
     start_neighbor: u32,
     total_weight: u32,
     span: i32,
+    invert_delta: bool,
+}
+
+struct DwindleSplitResize {
+    split: usize,
+    start_ratio: MasterRatio,
+    span: i32,
+    axis: Axis,
     invert_delta: bool,
 }
 
@@ -102,7 +112,13 @@ impl DesktopState {
         let columns = layout_kind == sweets_config::LayoutKind::Columns;
         let grid = layout_kind == sweets_config::LayoutKind::Grid;
         let deck = layout_kind == sweets_config::LayoutKind::Deck;
-        let split = if columns || grid {
+        let dwindle_layout = layout_kind == sweets_config::LayoutKind::Dwindle;
+        let (dwindle, dwindle_edges) = if dwindle_layout {
+            self.dwindle_resize(workspace_id, position, tiled.len(), requested)
+        } else {
+            (Vec::new(), ResizeEdge::new(false, false, false, false))
+        };
+        let split = if columns || grid || dwindle_layout {
             None
         } else if centered {
             centered_split(position, requested, split_axis)
@@ -119,6 +135,10 @@ impl DesktopState {
         let mut edges = split
             .map(|(edge_is_low, _)| split_axis.edge(edge_is_low))
             .unwrap_or_else(|| ResizeEdge::new(false, false, false, false));
+        edges.left |= dwindle_edges.left;
+        edges.right |= dwindle_edges.right;
+        edges.top |= dwindle_edges.top;
+        edges.bottom |= dwindle_edges.bottom;
         let (stack, grid_row) = if grid {
             self.grid_resize(&tiled, position, requested)
         } else if columns {
@@ -132,7 +152,7 @@ impl DesktopState {
                 ),
                 None,
             )
-        } else if deck {
+        } else if deck || dwindle_layout {
             (None, None)
         } else if centered {
             (
@@ -159,7 +179,7 @@ impl DesktopState {
             edges.top |= row_edge.top;
             edges.bottom |= row_edge.bottom;
         }
-        if !edges.is_valid() && stack.is_none() && grid_row.is_none() {
+        if !edges.is_valid() && stack.is_none() && grid_row.is_none() && dwindle.is_empty() {
             return None;
         }
 
@@ -194,6 +214,7 @@ impl DesktopState {
             split_span,
             stack,
             grid_row,
+            dwindle,
         })
     }
 
@@ -233,6 +254,19 @@ impl DesktopState {
                 row.invert_delta,
             )
         });
+        let next_dwindle = grab
+            .dwindle
+            .iter()
+            .map(|split| {
+                let delta = split.axis.delta(delta);
+                let delta = if split.invert_delta {
+                    delta.saturating_neg()
+                } else {
+                    delta
+                };
+                (split.split, split.start_ratio.resized_by(delta, split.span))
+            })
+            .collect::<Vec<_>>();
         let Some(current_ratio) = self
             .workspace(grab.workspace)
             .map(|workspace| workspace.master_ratio)
@@ -267,7 +301,10 @@ impl DesktopState {
                 })
             })
         });
-        if !ratio_changed && !stack_changed && !grid_row_changed {
+        let dwindle_changed = next_dwindle
+            .iter()
+            .any(|(split, ratio)| self.dwindle_ratio(grab.workspace, *split) != Some(*ratio));
+        if !ratio_changed && !stack_changed && !grid_row_changed && !dwindle_changed {
             return false;
         }
 
@@ -304,6 +341,21 @@ impl DesktopState {
                 .resize(required, DEFAULT_STACK_WEIGHT);
             workspace.grid_row_weights[row.row] = self_weight;
             workspace.grid_row_weights[row.neighbor_row] = neighbor_weight;
+        }
+        if dwindle_changed && let Some(workspace) = self.workspace_mut(grab.workspace) {
+            for (split, ratio) in next_dwindle {
+                if split == 0 {
+                    workspace.master_ratio = ratio;
+                    workspace.master_ratio_overridden = true;
+                } else {
+                    if workspace.dwindle_ratios.len() < split {
+                        workspace
+                            .dwindle_ratios
+                            .resize(split, MasterRatio::default());
+                    }
+                    workspace.dwindle_ratios[split - 1] = ratio;
+                }
+            }
         }
         self.retile_workspace(grab.workspace);
         true
@@ -634,6 +686,120 @@ mod tests {
             Some(LayoutRect::new((0, 0), (1000, 420)))
         );
         assert_eq!(desktop.target(hidden_stack), desktop.target(visible_stack));
+    }
+
+    #[test]
+    fn dwindle_pointer_resize_tracks_recursive_dividers_after_rotation() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let views: [ViewId; 4] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        let master = views[3];
+        let second = views[2];
+        let third = views[1];
+        let last = views[0];
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
+
+        let corner = desktop.begin_tiled_resize(third, ResizeEdge::new(true, false, true, false));
+        let Some(corner) = corner else {
+            panic!("dwindle corner should control both ancestor dividers");
+        };
+        assert_eq!(corner.edges(), ResizeEdge::new(true, false, true, false));
+        assert!(desktop.update_tiled_resize(&corner, (100, 60)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (600, 600)))
+        );
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((600, 0), (400, 360)))
+        );
+        assert_eq!(
+            desktop.target(third),
+            Some(LayoutRect::new((600, 360), (200, 240)))
+        );
+        assert_eq!(
+            desktop.target(last),
+            Some(LayoutRect::new((800, 360), (200, 240)))
+        );
+
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        let high_side =
+            desktop.begin_tiled_resize(second, ResizeEdge::new(true, false, false, false));
+        let Some(high_side) = high_side else {
+            panic!("right-side dwindle divider should start a resize");
+        };
+        assert!(desktop.update_tiled_resize(&high_side, (-100, 0)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 360)))
+        );
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((300, 360), (700, 240)))
+        );
+        assert_eq!(
+            desktop.target(third),
+            Some(LayoutRect::new((0, 360), (300, 120)))
+        );
+        assert_eq!(
+            desktop.target(last),
+            Some(LayoutRect::new((0, 480), (300, 120)))
+        );
+
+        let retained = views.map(|view| desktop.target(view));
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Tile));
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
+        assert_eq!(views.map(|view| desktop.target(view)), retained);
+    }
+
+    #[test]
+    fn dwindle_top_right_corner_resizes_both_recursive_axes() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let views: [ViewId; 5] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
+
+        let third = views[2];
+        let corner = desktop.begin_tiled_resize(third, ResizeEdge::new(false, true, true, false));
+        let Some(corner) = corner else {
+            panic!("dwindle top-right corner should control both recursive axes");
+        };
+        assert_eq!(corner.edges(), ResizeEdge::new(false, true, true, false));
+        assert!(desktop.update_tiled_resize(&corner, (100, 60)));
+        assert_eq!(
+            desktop.target(views[4]),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+        assert_eq!(
+            desktop.target(views[3]),
+            Some(LayoutRect::new((500, 0), (500, 360)))
+        );
+        assert_eq!(
+            desktop.target(third),
+            Some(LayoutRect::new((500, 360), (350, 240)))
+        );
+        assert_eq!(
+            desktop.target(views[1]),
+            Some(LayoutRect::new((850, 360), (150, 120)))
+        );
+        assert_eq!(
+            desktop.target(views[0]),
+            Some(LayoutRect::new((850, 480), (150, 120)))
+        );
     }
 
     #[test]

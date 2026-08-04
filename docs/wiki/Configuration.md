@@ -91,11 +91,11 @@ sweets.layout({
 ```
 
 `default` selects the layout new workspaces use: `"tile"`, `"monocle"`,
-`"centered"`, `"grid"`, `"columns"`, or `"deck"`.
+`"centered"`, `"grid"`, `"columns"`, `"deck"`, or `"dwindle"`.
 `master` sets the initial master-area size. It controls the master/stack split
-for tile and deck and the centered master band. Left/right positions use it as
-width; top/bottom positions use it as height. Monocle, grid, and columns do not
-use the master ratio.
+for tile and deck, the centered master band, and dwindle's outermost split.
+Left/right positions use it as width; top/bottom positions use it as height.
+Monocle, grid, and columns do not use the master ratio.
 Monocle gives every tiled client the complete usable area and presents only the
 most recently focused tiled client; floating windows remain visible. Use a
 `master` integer from `10` through `90`.
@@ -105,12 +105,18 @@ tiled window to one shared stack slot. Only the most recently focused stack
 window is presented. Both master-position actions rotate deck through left,
 top, right, and bottom.
 
+Dwindle recursively divides the remaining work area, alternating between two
+split directions. The master ratio controls its outermost split; deeper splits
+start evenly and retain independent runtime resize ratios. Both master-position
+actions rotate the complete recursive pattern through left, top, right, and
+bottom.
+
 Each workspace keeps its own layout, ratio, and master orientation. A runtime
 `layout` action overrides later default-layout reloads for that workspace.
 The installed `MOD+W` binding runs `cycle_layout`, advancing the visible
 workspace through
-`tile → monocle → centered → grid → columns → deck → tile` using the same
-runtime override.
+`tile → monocle → centered → grid → columns → deck → dwindle → tile` using the
+same runtime override.
 
 ## Gaps
 

@@ -3,7 +3,7 @@ use crate::{
     layout::{LayoutRect, MasterPosition},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Axis {
     Horizontal,
     Vertical,

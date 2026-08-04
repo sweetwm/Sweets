@@ -105,12 +105,18 @@ impl DesktopState {
         let Some(focused) = self.focused() else {
             return false;
         };
+        let Some(workspace_id) = self.selected_workspace_id() else {
+            return false;
+        };
+        if self
+            .workspace(workspace_id)
+            .is_some_and(|workspace| workspace.layout == sweets_config::LayoutKind::Dwindle)
+        {
+            return self.resize_dwindle_focused(workspace_id, focused, &tiled, direction);
+        }
         let focused_master = tiled.first() == Some(&focused);
         let grow_focused = direction == ResizeDirection::Grow;
-        let Some(workspace) = self
-            .selected_workspace_id()
-            .and_then(|id| self.workspace_mut(id))
-        else {
+        let Some(workspace) = self.workspace_mut(workspace_id) else {
             return false;
         };
         if matches!(
@@ -129,7 +135,6 @@ impl DesktopState {
         }
         workspace.master_ratio_overridden = true;
 
-        let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
     }
@@ -150,7 +155,8 @@ impl DesktopState {
         workspace.master_position = match workspace.layout {
             sweets_config::LayoutKind::Tile
             | sweets_config::LayoutKind::Columns
-            | sweets_config::LayoutKind::Deck => match direction {
+            | sweets_config::LayoutKind::Deck
+            | sweets_config::LayoutKind::Dwindle => match direction {
                 CycleDirection::Next => workspace.master_position.clockwise(),
                 CycleDirection::Previous => workspace.master_position.counterclockwise(),
             },
@@ -514,6 +520,29 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
+        assert_eq!(
+            desktop.target(views[2]),
+            Some(LayoutRect::new((500, 300), (500, 300)))
+        );
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((500, 0), (500, 600)))
+        );
+        assert_eq!(
+            desktop.target(views[2]),
+            Some(LayoutRect::new((0, 300), (500, 300)))
+        );
+        assert!(desktop.cycle_master_position(CycleDirection::Previous));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 300)))
+        );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 300)))
+        );
         assert!(desktop.cycle_layout());
         assert_eq!(
             desktop.target(master),
@@ -526,6 +555,36 @@ mod tests {
             Some(LayoutRect::new((0, 150), (1000, 300)))
         );
         assert!(!desktop.set_layout(sweets_config::LayoutKind::Centered));
+    }
+
+    #[test]
+    fn dwindle_keyboard_resize_changes_the_focused_recursive_split() {
+        let (mut desktop, views) = four_view_desktop();
+        let master = views[3];
+        let remainder = views[2];
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
+
+        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (550, 600)))
+        );
+        assert!(desktop.focus(remainder));
+        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (550, 600)))
+        );
+        assert_eq!(
+            desktop.target(remainder),
+            Some(LayoutRect::new((550, 0), (450, 330)))
+        );
+        assert!(desktop.focus(views[0]));
+        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert_eq!(
+            desktop.target(views[0]),
+            Some(LayoutRect::new((752, 330), (248, 270)))
+        );
     }
 
     #[test]

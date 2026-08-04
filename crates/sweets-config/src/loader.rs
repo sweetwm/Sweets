@@ -424,6 +424,21 @@ mod tests {
                 .any(|binding| { binding.action() == &BindingAction::SetLayout(LayoutKind::Deck) })
         );
 
+        let dwindle = load_source(
+            "dwindle.lua",
+            br#"
+                sweets.layout({ default = "dwindle" })
+                sweets.bind("MOD+Shift+D", "layout", "dwindle")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("dwindle config should load: {error}"));
+        assert_eq!(dwindle.layout().default_layout(), LayoutKind::Dwindle);
+        assert!(
+            dwindle.bindings().iter().any(|binding| {
+                binding.action() == &BindingAction::SetLayout(LayoutKind::Dwindle)
+            })
+        );
+
         let error = load_source(
             "invalid-layout.lua",
             br#"sweets.layout({ default = "diagonal" })"#,

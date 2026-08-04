@@ -291,6 +291,7 @@ pub enum LayoutKind {
     Grid,
     Columns,
     Deck,
+    Dwindle,
 }
 
 impl LayoutKind {
@@ -307,6 +308,8 @@ impl LayoutKind {
             Some(Self::Columns)
         } else if name.eq_ignore_ascii_case("deck") {
             Some(Self::Deck)
+        } else if name.eq_ignore_ascii_case("dwindle") {
+            Some(Self::Dwindle)
         } else {
             None
         }
@@ -320,7 +323,8 @@ impl LayoutKind {
             Self::Centered => Self::Grid,
             Self::Grid => Self::Columns,
             Self::Columns => Self::Deck,
-            Self::Deck => Self::Tile,
+            Self::Deck => Self::Dwindle,
+            Self::Dwindle => Self::Tile,
         }
     }
 }
