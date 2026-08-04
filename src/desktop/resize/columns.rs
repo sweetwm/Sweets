@@ -1,4 +1,4 @@
-use super::{Axis, StackResize};
+use super::{Axis, StackResize, ViewWeight};
 use crate::desktop::{DesktopState, ResizeEdge, ViewId};
 
 impl DesktopState {
@@ -53,6 +53,7 @@ impl DesktopState {
             span,
             axis,
             invert_delta,
+            weight: ViewWeight::Stack,
         })
     }
 }

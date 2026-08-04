@@ -4,6 +4,7 @@ use super::{
 use crate::layout::{self, MasterRatio};
 
 mod columns;
+mod grid;
 mod orientation;
 
 use orientation::Axis;
@@ -21,6 +22,13 @@ pub(crate) struct TiledResize {
     split_gain: i32,
     split_span: i32,
     stack: Option<StackResize>,
+    grid_row: Option<GridRowResize>,
+}
+
+#[derive(Clone, Copy)]
+enum ViewWeight {
+    Stack,
+    Grid,
 }
 
 struct StackResize {
@@ -30,6 +38,17 @@ struct StackResize {
     total_weight: u32,
     span: i32,
     axis: Axis,
+    invert_delta: bool,
+    weight: ViewWeight,
+}
+
+struct GridRowResize {
+    row: usize,
+    neighbor_row: usize,
+    start_self: u32,
+    start_neighbor: u32,
+    total_weight: u32,
+    span: i32,
     invert_delta: bool,
 }
 
@@ -78,7 +97,8 @@ impl DesktopState {
         let split_axis = Axis::split(master_position);
         let centered = layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= 3;
         let columns = layout_kind == sweets_config::LayoutKind::Columns;
-        let split = if columns {
+        let grid = layout_kind == sweets_config::LayoutKind::Grid;
+        let split = if columns || grid {
             None
         } else if centered {
             centered_split(position, requested, split_axis)
@@ -95,18 +115,29 @@ impl DesktopState {
         let mut edges = split
             .map(|(edge_is_low, _)| split_axis.edge(edge_is_low))
             .unwrap_or_else(|| ResizeEdge::new(false, false, false, false));
-        let stack = if columns {
-            self.columns_resize(
-                &tiled,
-                position,
-                requested,
-                split_axis,
-                master_position.master_low(),
+        let (stack, grid_row) = if grid {
+            self.grid_resize(&tiled, position, requested)
+        } else if columns {
+            (
+                self.columns_resize(
+                    &tiled,
+                    position,
+                    requested,
+                    split_axis,
+                    master_position.master_low(),
+                ),
+                None,
             )
         } else if centered {
-            self.centered_stack_resize(&tiled, position, requested, split_axis.cross())
+            (
+                self.centered_stack_resize(&tiled, position, requested, split_axis.cross()),
+                None,
+            )
         } else {
-            self.stack_resize(&tiled, position, requested, split_axis.cross())
+            (
+                self.stack_resize(&tiled, position, requested, split_axis.cross()),
+                None,
+            )
         };
         if let Some(stack) = &stack {
             let stack_edge = stack.axis.edge(stack.invert_delta);
@@ -115,11 +146,20 @@ impl DesktopState {
             edges.top |= stack_edge.top;
             edges.bottom |= stack_edge.bottom;
         }
-        if !edges.is_valid() && stack.is_none() {
+        if let Some(row) = &grid_row {
+            let row_edge = Axis::Vertical.edge(row.invert_delta);
+            edges.left |= row_edge.left;
+            edges.right |= row_edge.right;
+            edges.top |= row_edge.top;
+            edges.bottom |= row_edge.bottom;
+        }
+        if !edges.is_valid() && stack.is_none() && grid_row.is_none() {
             return None;
         }
 
-        let split_span = if centered {
+        let split_span = if split.is_none() {
+            1
+        } else if centered {
             workspace_bounds
                 .map(|bounds| {
                     layout::centered_resize_span(bounds, tiled.len(), master_position, self.gaps)
@@ -147,6 +187,7 @@ impl DesktopState {
             split_gain: if centered { 2 } else { 1 },
             split_span,
             stack,
+            grid_row,
         })
     }
 
@@ -176,6 +217,16 @@ impl DesktopState {
             .stack
             .as_ref()
             .map(|stack| resized_stack_pair(stack, stack.axis.delta(delta)));
+        let next_grid_row = grab.grid_row.as_ref().map(|row| {
+            resized_weight_pair(
+                row.start_self,
+                row.start_neighbor,
+                row.total_weight,
+                row.span,
+                delta.1,
+                row.invert_delta,
+            )
+        });
         let Some(current_ratio) = self
             .workspace(grab.workspace)
             .map(|workspace| workspace.master_ratio)
@@ -183,18 +234,34 @@ impl DesktopState {
             return false;
         };
         let ratio_changed = next_ratio.is_some_and(|ratio| ratio != current_ratio);
-        let stack_changed = next_stack.is_some_and(|weights| {
-            self.view(grab.view_id)
-                .zip(
-                    grab.stack
-                        .as_ref()
-                        .and_then(|stack| self.view(stack.neighbor)),
-                )
-                .is_some_and(|(view, neighbor)| {
-                    (view.stack_weight, neighbor.stack_weight) != weights
+        let stack_changed = next_stack
+            .zip(grab.stack.as_ref())
+            .is_some_and(|(weights, stack)| {
+                self.view(grab.view_id)
+                    .zip(self.view(stack.neighbor))
+                    .is_some_and(|(view, neighbor)| {
+                        let current = match stack.weight {
+                            ViewWeight::Stack => (view.stack_weight, neighbor.stack_weight),
+                            ViewWeight::Grid => (view.grid_weight, neighbor.grid_weight),
+                        };
+                        current != weights
+                    })
+            });
+        let grid_row_changed = next_grid_row.is_some_and(|weights| {
+            grab.grid_row.as_ref().is_some_and(|row| {
+                self.workspace(grab.workspace).is_some_and(|workspace| {
+                    let current = |index: usize| {
+                        workspace
+                            .grid_row_weights
+                            .get(index)
+                            .copied()
+                            .unwrap_or(DEFAULT_STACK_WEIGHT)
+                    };
+                    (current(row.row), current(row.neighbor_row)) != weights
                 })
+            })
         });
-        if !ratio_changed && !stack_changed {
+        if !ratio_changed && !stack_changed && !grid_row_changed {
             return false;
         }
 
@@ -209,11 +276,28 @@ impl DesktopState {
         {
             for view in &mut self.views {
                 if view.id == grab.view_id {
-                    view.stack_weight = self_weight;
+                    match stack.weight {
+                        ViewWeight::Stack => view.stack_weight = self_weight,
+                        ViewWeight::Grid => view.grid_weight = self_weight,
+                    }
                 } else if view.id == stack.neighbor {
-                    view.stack_weight = neighbor_weight;
+                    match stack.weight {
+                        ViewWeight::Stack => view.stack_weight = neighbor_weight,
+                        ViewWeight::Grid => view.grid_weight = neighbor_weight,
+                    }
                 }
             }
+        }
+        if let Some((self_weight, neighbor_weight)) = next_grid_row
+            && let Some(row) = &grab.grid_row
+            && let Some(workspace) = self.workspace_mut(grab.workspace)
+        {
+            let required = row.row.max(row.neighbor_row).saturating_add(1);
+            workspace
+                .grid_row_weights
+                .resize(required, DEFAULT_STACK_WEIGHT);
+            workspace.grid_row_weights[row.row] = self_weight;
+            workspace.grid_row_weights[row.neighbor_row] = neighbor_weight;
         }
         self.retile_workspace(grab.workspace);
         true
@@ -260,6 +344,7 @@ impl DesktopState {
             span,
             axis,
             invert_delta,
+            weight: ViewWeight::Stack,
         })
     }
 
@@ -309,6 +394,7 @@ impl DesktopState {
             span,
             axis,
             invert_delta,
+            weight: ViewWeight::Stack,
         })
     }
 }
@@ -330,19 +416,37 @@ fn centered_split(position: usize, edges: ResizeEdge, axis: Axis) -> Option<(boo
 }
 
 fn resized_stack_pair(stack: &StackResize, delta: i32) -> (u32, u32) {
-    let delta = if stack.invert_delta {
+    resized_weight_pair(
+        stack.start_self,
+        stack.start_neighbor,
+        stack.total_weight,
+        stack.span,
+        delta,
+        stack.invert_delta,
+    )
+}
+
+fn resized_weight_pair(
+    start_self: u32,
+    start_neighbor: u32,
+    total_weight: u32,
+    span: i32,
+    delta: i32,
+    invert_delta: bool,
+) -> (u32, u32) {
+    let delta = if invert_delta {
         delta.saturating_neg()
     } else {
         delta
     };
     let weight_delta = rounded_div(
-        i64::from(delta).saturating_mul(i64::from(stack.total_weight)),
-        i64::from(stack.span),
+        i64::from(delta).saturating_mul(i64::from(total_weight)),
+        i64::from(span),
     );
-    let pair = stack.start_self.saturating_add(stack.start_neighbor);
+    let pair = start_self.saturating_add(start_neighbor);
     let minimum = MINIMUM_STACK_WEIGHT.min(pair / 2);
     let maximum = pair.saturating_sub(minimum);
-    let self_weight = i64::from(stack.start_self)
+    let self_weight = i64::from(start_self)
         .saturating_add(weight_delta)
         .clamp(i64::from(minimum), i64::from(maximum));
     let self_weight = u32::try_from(self_weight).unwrap_or(maximum);
@@ -515,6 +619,49 @@ mod tests {
         assert_eq!(desktop.target(first).map(|target| target.size.1), Some(367));
         assert_eq!(desktop.target(second).map(|target| target.size.1), Some(33));
         assert_eq!(desktop.target(third).map(|target| target.size.1), Some(200));
+    }
+
+    #[test]
+    fn grid_corner_resize_changes_only_its_row_columns_and_adjacent_rows() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1200, 800)),
+        )]);
+        let views: [ViewId; 5] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        let top_left = views[4];
+        let top_middle = views[3];
+        let top_right = views[2];
+        let bottom_left = views[1];
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Grid));
+
+        let grab = desktop.begin_tiled_resize(top_left, ResizeEdge::new(false, true, false, true));
+        let Some(grab) = grab else {
+            panic!("grid corner should start a two-axis resize");
+        };
+        assert_eq!(grab.edges(), ResizeEdge::new(false, true, false, true));
+        assert!(desktop.update_tiled_resize(&grab, (100, 100)));
+
+        assert_eq!(
+            desktop.target(top_left),
+            Some(LayoutRect::new((0, 0), (500, 500)))
+        );
+        assert_eq!(
+            desktop.target(top_middle),
+            Some(LayoutRect::new((500, 0), (300, 500)))
+        );
+        assert_eq!(
+            desktop.target(top_right),
+            Some(LayoutRect::new((800, 0), (400, 500)))
+        );
+        assert_eq!(
+            desktop.target(bottom_left),
+            Some(LayoutRect::new((0, 500), (600, 300)))
+        );
     }
 
     #[test]

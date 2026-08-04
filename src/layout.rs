@@ -1,11 +1,15 @@
 mod centered;
 mod columns;
+mod grid;
 mod master_stack;
 
 pub(crate) use centered::{
     arrange as centered, arrange_weighted as centered_weighted, resize_span as centered_resize_span,
 };
 pub(crate) use columns::{arrange as columns, arrange_weighted as columns_weighted};
+pub(crate) use grid::{
+    arrange as grid, arrange_weighted as grid_weighted, dimensions as grid_dimensions,
+};
 pub(crate) use master_stack::{arrange as master_stack, arrange_weighted as master_stack_weighted};
 pub(crate) use sweets_config::LayoutKind;
 
@@ -205,7 +209,7 @@ fn rounded_div(numerator: i64, denominator: i64) -> i64 {
 mod tests {
     use super::{
         LayoutGaps, LayoutRect, MasterPosition, MasterRatio, centered, centered_weighted, columns,
-        columns_weighted, master_stack,
+        columns_weighted, grid, grid_weighted, master_stack,
     };
 
     #[test]
@@ -362,6 +366,59 @@ mod tests {
             ),
             vec![bounds]
         );
+    }
+
+    #[test]
+    fn grid_stretches_the_short_last_row_and_preserves_exact_boundaries() {
+        let bounds = LayoutRect::new((10, 20), (1001, 701));
+        let gaps = LayoutGaps::new(10, 10, false);
+        assert_eq!(
+            grid(
+                bounds,
+                5,
+                MasterRatio::new(90),
+                MasterPosition::Bottom,
+                gaps,
+            ),
+            vec![
+                LayoutRect::new((20, 30), (321, 336)),
+                LayoutRect::new((351, 30), (320, 336)),
+                LayoutRect::new((681, 30), (320, 336)),
+                LayoutRect::new((20, 376), (486, 335)),
+                LayoutRect::new((516, 376), (485, 335)),
+            ]
+        );
+    }
+
+    #[test]
+    fn grid_applies_column_weights_per_row_and_row_weights_across_the_grid() {
+        let tiles = grid_weighted(
+            LayoutRect::new((0, 0), (1200, 800)),
+            5,
+            MasterRatio::default(),
+            MasterPosition::Left,
+            LayoutGaps::default(),
+            &[1, 2, 1, 3, 1],
+            &[1, 3],
+        );
+        assert_eq!(tiles[0], LayoutRect::new((0, 0), (300, 200)));
+        assert_eq!(tiles[1], LayoutRect::new((300, 0), (600, 200)));
+        assert_eq!(tiles[2], LayoutRect::new((900, 0), (300, 200)));
+        assert_eq!(tiles[3], LayoutRect::new((0, 200), (900, 600)));
+        assert_eq!(tiles[4], LayoutRect::new((900, 200), (300, 600)));
+
+        let expanded = grid_weighted(
+            LayoutRect::new((0, 0), (900, 1000)),
+            7,
+            MasterRatio::default(),
+            MasterPosition::Left,
+            LayoutGaps::default(),
+            &[],
+            &[1_000, 3_000],
+        );
+        assert_eq!(expanded[0].size.1, 200);
+        assert_eq!(expanded[3].size.1, 600);
+        assert_eq!(expanded[6].size.1, 200);
     }
 
     #[test]

@@ -113,7 +113,10 @@ impl DesktopState {
         else {
             return false;
         };
-        if workspace.layout == sweets_config::LayoutKind::Columns {
+        if matches!(
+            workspace.layout,
+            sweets_config::LayoutKind::Columns | sweets_config::LayoutKind::Grid
+        ) {
             return false;
         }
         if !workspace
@@ -136,6 +139,9 @@ impl DesktopState {
         else {
             return false;
         };
+        if workspace.layout == sweets_config::LayoutKind::Grid {
+            return false;
+        }
         workspace.master_position = match workspace.layout {
             sweets_config::LayoutKind::Tile | sweets_config::LayoutKind::Columns => match direction
             {
@@ -145,6 +151,7 @@ impl DesktopState {
             sweets_config::LayoutKind::Centered => {
                 workspace.master_position.toggle_centered_orientation()
             }
+            sweets_config::LayoutKind::Grid => unreachable!("grid returned before rotation"),
         };
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
@@ -431,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn layout_and_master_cycles_cover_centered_and_columns_topologies() {
+    fn layout_and_master_cycles_cover_centered_grid_and_columns_topologies() {
         let (mut desktop, views) = four_view_desktop();
         let master = views[3];
         assert!(desktop.cycle_layout());
@@ -449,6 +456,16 @@ mod tests {
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((250, 0), (500, 600)))
+        );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (500, 300)))
+        );
+        assert!(!desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (500, 300)))
         );
         assert!(desktop.cycle_layout());
         assert_eq!(

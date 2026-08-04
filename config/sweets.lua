@@ -40,7 +40,7 @@ sweets.xwayland({
 })
 
 sweets.layout({
-    -- New workspaces start in "tile", "centered", or "columns".
+    -- New workspaces start in "tile", "centered", "grid", or "columns".
     default = "tile",
     master = 50,
 })
@@ -197,15 +197,17 @@ sweets.bind("MOD+KP_Add", "resize_grow")
 sweets.bind("MOD+KP_Subtract", "resize_shrink")
 
 -- Rotate the active layout around the workspace. The unshifted binding moves
--- clockwise; Shift moves counterclockwise. Centered toggles between two axes.
+-- clockwise; Shift moves counterclockwise. Centered toggles between two axes;
+-- grid has no master orientation, so these actions are no-ops there.
 sweets.bind("MOD+I", "cycle_master_position")
 sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
--- Cycle the visible workspace through tile, centered, and columns.
+-- Cycle the visible workspace through tile, centered, grid, and columns.
 sweets.bind("MOD+W", "cycle_layout")
 
 -- Select a layout directly instead of cycling.
 -- sweets.bind("MOD+W", "layout", "centered")
+-- sweets.bind("MOD+G", "layout", "grid")
 -- sweets.bind("MOD+Shift+W", "layout", "columns")
 
 -- Environment applies to future binding spawns and startup commands.

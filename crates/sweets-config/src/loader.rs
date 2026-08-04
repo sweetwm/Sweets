@@ -379,6 +379,21 @@ mod tests {
             })
         );
 
+        let grid = load_source(
+            "grid.lua",
+            br#"
+                sweets.layout({ default = "grid" })
+                sweets.bind("MOD+G", "layout", "grid")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("grid config should load: {error}"));
+        assert_eq!(grid.layout().default_layout(), LayoutKind::Grid);
+        assert!(
+            grid.bindings()
+                .iter()
+                .any(|binding| { binding.action() == &BindingAction::SetLayout(LayoutKind::Grid) })
+        );
+
         let error = load_source(
             "invalid-layout.lua",
             br#"sweets.layout({ default = "diagonal" })"#,
