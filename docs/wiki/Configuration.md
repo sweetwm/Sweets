@@ -90,18 +90,18 @@ sweets.layout({
 })
 ```
 
-`default` selects the layout new workspaces use: `"tile"`, `"centered"`, or
-`"columns"`.
+`default` selects the layout new workspaces use: `"tile"`, `"centered"`,
+`"grid"`, or `"columns"`.
 `master` sets the initial master-area size. It controls width for left or right
 tile and centered layouts. It controls height for top or bottom tile and
-centered layouts. The columns layout divides the complete work area evenly and
-does not use the master ratio. Use an integer from `10` through `90`.
+centered layouts. Grid and columns divide the complete work area and do not use
+the master ratio. Use an integer from `10` through `90`.
 
 Each workspace keeps its own layout, ratio, and master orientation. A runtime
 `layout` action overrides later default-layout reloads for that workspace.
 The installed `MOD+W` binding runs `cycle_layout`, advancing the visible
-workspace through `tile → centered → columns → tile` using the same runtime
-override.
+workspace through `tile → centered → grid → columns → tile` using the same
+runtime override.
 
 ## Gaps
 
