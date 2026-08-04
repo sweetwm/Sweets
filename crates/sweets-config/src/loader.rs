@@ -500,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_configuration_uses_ten_workspace_fallback() {
+    fn missing_configuration_uses_safe_workspace_fallbacks() {
         let directory = test_directory();
         let loaded = load_paths(
             directory.join("missing-user.lua"),
@@ -514,6 +514,7 @@ mod tests {
             crate::WorkspaceMode::Shared
         );
         assert_eq!(loaded.config().general().workspace_count(), 10);
+        assert!(!loaded.config().general().workspace_move_follow());
 
         std::fs::remove_dir_all(&directory)
             .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));

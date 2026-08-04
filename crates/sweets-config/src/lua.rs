@@ -375,6 +375,11 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_workspace_count(count as u8);
             Ok(())
         }
+        "workspace_move_follow" => {
+            let follow = boolean_value(value, "general.workspace_move_follow")?;
+            config.general_mut().set_workspace_move_follow(follow);
+            Ok(())
+        }
         _ => Err(unknown_field("general", &key)),
     })
 }

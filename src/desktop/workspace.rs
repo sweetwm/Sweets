@@ -83,7 +83,7 @@ impl DesktopState {
             })
     }
 
-    pub(crate) fn move_focused_to_workspace(&mut self, target: WorkspaceId) -> bool {
+    pub(crate) fn move_focused_to_workspace(&mut self, target: WorkspaceId, follow: bool) -> bool {
         let preferred_output = self
             .focused()
             .and_then(|view| self.workspace_for_view(view))
@@ -95,7 +95,13 @@ impl DesktopState {
         let Some(target) = self.resolve_workspace_request(target, preferred_output) else {
             return false;
         };
-        self.move_focused_between_workspaces(target, None)
+        if !self.move_focused_between_workspaces(target, None) {
+            return false;
+        }
+        if follow {
+            self.switch_workspace(target);
+        }
+        true
     }
 
     pub(in crate::desktop) fn resolve_workspace_request(
@@ -368,7 +374,7 @@ mod tests {
         assert!(desktop.switch_workspace(workspace(2)));
         let moved = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(moved));
-        assert!(desktop.move_focused_to_workspace(workspace(4)));
+        assert!(desktop.move_focused_to_workspace(workspace(4), false));
         assert!(desktop.switch_workspace(workspace(3)));
         assert!(desktop.switch_workspace(workspace(4)));
         assert_eq!(desktop.selected_output_name(), Some("middle"));
@@ -385,7 +391,7 @@ mod tests {
         assert!(desktop.toggle_focused_floating((400, 300)));
         let floating_geometry = desktop.target(moved);
 
-        assert!(desktop.move_focused_to_workspace(workspace(2)));
+        assert!(desktop.move_focused_to_workspace(workspace(2), false));
         assert_eq!(desktop.focused(), Some(survivor));
         assert!(desktop.is_visible(moved));
         assert!(desktop.is_floating(moved));
@@ -404,12 +410,30 @@ mod tests {
         assert!(desktop.is_visible(moved));
         assert!(desktop.is_floating(moved));
 
-        assert!(desktop.move_focused_to_workspace(workspace(3)));
+        assert!(desktop.move_focused_to_workspace(workspace(3), false));
         assert_eq!(desktop.focused(), None);
         assert!(!desktop.is_visible(moved));
         assert!(desktop.switch_workspace(workspace(3)));
         assert_eq!(desktop.focused(), Some(moved));
         assert!(desktop.is_floating(moved));
+    }
+
+    #[test]
+    fn moving_a_view_can_follow_it_to_visible_and_hidden_workspaces() {
+        let mut desktop = two_output_desktop();
+        let moved = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(moved));
+
+        assert!(desktop.move_focused_to_workspace(workspace(2), true));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+        assert_eq!(desktop.focused(), Some(moved));
+        assert!(desktop.is_visible(moved));
+
+        assert!(desktop.move_focused_to_workspace(workspace(3), true));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+        assert_eq!(desktop.workspace_number_for_view(moved), Some(3));
+        assert_eq!(desktop.focused(), Some(moved));
+        assert!(desktop.is_visible(moved));
     }
 
     #[test]
@@ -423,7 +447,7 @@ mod tests {
         assert!(desktop.focus_output(Direction::Left));
         let incoming = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(incoming));
-        assert!(desktop.move_focused_to_workspace(workspace(2)));
+        assert!(desktop.move_focused_to_workspace(workspace(2), false));
 
         assert!(!desktop.is_maximized(cover));
         assert_eq!(
@@ -490,7 +514,7 @@ mod tests {
             vec![1, 2, 3]
         );
         assert!(!desktop.switch_workspace(workspace(4)));
-        assert!(!desktop.move_focused_to_workspace(workspace(4)));
+        assert!(!desktop.move_focused_to_workspace(workspace(4), false));
         assert!(desktop.workspace_enabled(workspace(3)));
         assert!(!desktop.workspace_enabled(workspace(4)));
 
@@ -553,7 +577,7 @@ mod tests {
 
         let view = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(view));
-        assert!(desktop.move_focused_to_workspace(workspace(2)));
+        assert!(desktop.move_focused_to_workspace(workspace(2), false));
         assert_eq!(desktop.output_name_for_view(view), Some("right"));
         assert!(desktop.switch_workspace(workspace(2)));
         assert_eq!(desktop.selected_output_name(), Some("right"));

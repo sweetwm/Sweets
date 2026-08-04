@@ -53,6 +53,9 @@ sweets.general({
     -- Number of usable workspaces, from 1 through 10. Workspace actions above
     -- this count are ignored; shorten the binding loop below to match.
     workspace_count = 10,
+    -- Follow a window to its new workspace after a workspace_move action.
+    -- false keeps focus on the current workspace.
+    workspace_move_follow = false,
 })
 
 sweets.layout({
@@ -201,7 +204,8 @@ for _, binding in ipairs({
     sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction)
 end
 
--- Switch workspaces, or add Shift to move the focused window without following.
+-- Switch workspaces, or add Shift to move the focused window. Whether the move
+-- follows the window is controlled by general.workspace_move_follow.
 for number = 1, 9 do
     sweets.bind("MOD+" .. number, "workspace", number)
     sweets.bind("MOD+Shift+" .. number, "workspace_move", number)

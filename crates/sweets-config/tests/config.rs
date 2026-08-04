@@ -47,6 +47,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
     assert_eq!(loaded.general().workspace_mode(), WorkspaceMode::Shared);
     assert_eq!(loaded.general().workspace_count(), 10);
+    assert!(!loaded.general().workspace_move_follow());
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.gaps().inner(), 8);
@@ -253,6 +254,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 mod_key = "ALT",
                 workspace_mode = "per_monitor",
                 workspace_count = 5,
+                workspace_move_follow = true,
             })
             sweets.layout({ master = master })
             sweets.gaps({
@@ -323,6 +325,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.general().mod_key(), ModKey::Alt);
     assert_eq!(loaded.general().workspace_mode(), WorkspaceMode::PerMonitor);
     assert_eq!(loaded.general().workspace_count(), 5);
+    assert!(loaded.general().workspace_move_follow());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.gaps().inner(), 12);
     assert_eq!(loaded.gaps().outer(), 20);
@@ -426,6 +429,7 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_count = 0 })"#,
         br#"sweets.general({ workspace_count = 11 })"#,
         br#"sweets.general({ workspace_count = 5.5 })"#,
+        br#"sweets.general({ workspace_move_follow = 1 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
         br#"sweets.gaps({ inner = -1 })"#,
