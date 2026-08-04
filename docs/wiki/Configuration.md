@@ -55,6 +55,7 @@ sweets.general({
     workspace_count = 10,
     workspace_move_follow = false,
     focus_cross_monitor = true,
+    move_cross_monitor = true,
 })
 ```
 
@@ -66,6 +67,7 @@ sweets.general({
 | `workspace_count` | `10` | Integer from `1` through `10` | Sets the number of usable workspaces |
 | `workspace_move_follow` | `false` | Boolean | Selects the target workspace after moving the focused window there |
 | `focus_cross_monitor` | `true` | Boolean | Continues directional focus onto an adjacent monitor when no local window exists in that direction |
+| `move_cross_monitor` | `true` | Boolean | Carries a tiled window onto an adjacent monitor when no local move target exists in that direction |
 
 `MOD` in a keybinding uses `mod_key`.
 
@@ -88,9 +90,15 @@ The setting applies to both `workspace_move` bindings and the IPC
 direction. Set it to `false` to keep directional focus on the current monitor.
 Reloads apply to subsequent focus actions.
 
+`move_cross_monitor = true` lets `move_left`, `move_right`, `move_up`, and
+`move_down` carry a tiled window onto an adjacent monitor at a local edge. The
+window enters that monitor's visible workspace and remains focused. Set it to
+`false` to keep directional moves local. Explicit `move_output_*` actions are
+unaffected. Reloads apply to subsequent moves.
+
 If no configuration file exists or startup falls back to built-in defaults,
 `workspace_mode` is `"shared"`, ten workspaces remain usable, and
-`workspace_move_follow` is `false`. `focus_cross_monitor` remains enabled.
+`workspace_move_follow` is `false`. Both cross-monitor policies remain enabled.
 
 ## XWayland startup
 
