@@ -31,11 +31,16 @@ impl DesktopState {
         else {
             return false;
         };
-        let target = self
+        let retains_home = self.workspace_retains_home(workspace);
+        let remembered_home = self
             .workspace(workspace)
             .and_then(|workspace| workspace.home_output)
-            .filter(|home| self.outputs.iter().any(|output| output.id == *home))
-            .unwrap_or(current);
+            .filter(|home| self.outputs.iter().any(|output| output.id == *home));
+        let target = if retains_home {
+            remembered_home.unwrap_or(current)
+        } else {
+            current
+        };
         let displaced = self
             .outputs
             .iter()
@@ -52,10 +57,11 @@ impl DesktopState {
         output.workspace = Some(workspace);
         self.selected_output = Some(target);
         if let Some(bounds) = bounds {
-            let set_home = self
-                .workspace(workspace)
-                .is_some_and(|workspace| workspace.home_output.is_none());
-            self.relocate_workspace(workspace, bounds, set_home.then_some(target));
+            let update_home = !retains_home
+                || self
+                    .workspace(workspace)
+                    .is_some_and(|workspace| workspace.home_output.is_none());
+            self.relocate_workspace(workspace, bounds, update_home.then_some(target));
         }
         if let Some(displaced) = displaced {
             self.retile_workspace(displaced);
@@ -64,6 +70,17 @@ impl DesktopState {
         self.repair_workspace_focus(workspace);
         self.remember_output_assignments_from_active();
         true
+    }
+
+    fn workspace_retains_home(&self, workspace: WorkspaceId) -> bool {
+        self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor
+            || self
+                .workspace_pins
+                .iter()
+                .any(|pin| pin.workspace.number() == workspace.number())
+            || self.workspace(workspace).is_some_and(|workspace| {
+                !workspace.tiled_order.is_empty() || !workspace.floating_stack.is_empty()
+            })
     }
 
     pub(crate) fn move_focused_to_workspace(&mut self, target: WorkspaceId) -> bool {
@@ -172,11 +189,25 @@ impl DesktopState {
             return false;
         };
         let mode = self.views[index].mode;
+        let target_retains_home = self.workspace_retains_home(target);
+        let source_output = self
+            .output_id_for_workspace(source)
+            .or_else(|| source.output())
+            .or(self.selected_output);
+        let target_output = follow_output
+            .or_else(|| self.output_id_for_workspace(target))
+            .or_else(|| (!target_retains_home).then_some(source_output).flatten());
         self.exit_cover(target);
         self.views[index].presentation = super::ViewPresentation::Normal;
         let source_bounds = self.bounds_for_workspace(source);
-        let target_bounds = self.bounds_for_workspace(target);
-        let target_output = follow_output.or_else(|| self.output_id_for_workspace(target));
+        let target_bounds = target_output
+            .and_then(|target| {
+                self.outputs
+                    .iter()
+                    .find(|output| output.id == target)
+                    .map(|output| output.work_area)
+            })
+            .or_else(|| self.bounds_for_workspace(target));
         self.remove_from_workspace(source, view_id);
         self.views[index].workspace = target;
         if mode == ViewMode::Floating
@@ -217,8 +248,11 @@ impl DesktopState {
                 .retain(|focused| *focused != view_id);
             workspace.focus_history.push(view_id);
             workspace.focused = Some(view_id);
-            if workspace.home_output.is_none() {
+            if !target_retains_home || workspace.home_output.is_none() {
                 workspace.home_output = target_output;
+            }
+            if !target_retains_home {
+                workspace.last_bounds = target_bounds;
             }
         }
         if let Some(output) = follow_output {
@@ -251,6 +285,16 @@ mod tests {
         desktop.sync_outputs(vec![
             OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
             OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
+        ]);
+        desktop
+    }
+
+    fn three_output_desktop() -> DesktopState {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
+            OutputDescriptor::test("middle", LayoutRect::new((800, 0), (900, 650))),
+            OutputDescriptor::test("right", LayoutRect::new((1700, 0), (1000, 700))),
         ]);
         desktop
     }
@@ -289,6 +333,46 @@ mod tests {
         assert!(desktop.switch_workspace(workspace(2)));
         assert_eq!(desktop.output_name_for_view(first), Some("left"));
         assert_eq!(desktop.focused(), None);
+    }
+
+    #[test]
+    fn empty_shared_workspace_follows_selected_output_but_populated_workspace_keeps_home() {
+        let mut desktop = three_output_desktop();
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.focus_output(Direction::Right));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert_eq!(desktop.selected_output_name(), Some("middle"));
+
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(desktop.selected_output_name(), Some("middle"));
+
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(desktop.selected_output_name(), Some("middle"));
+        assert_eq!(desktop.output_name_for_view(view), Some("middle"));
+
+        assert!(desktop.remove_view(view));
+        assert!(desktop.switch_workspace(workspace(2)));
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert!(desktop.switch_workspace(workspace(2)));
+        let moved = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(moved));
+        assert!(desktop.move_focused_to_workspace(workspace(4)));
+        assert!(desktop.switch_workspace(workspace(3)));
+        assert!(desktop.switch_workspace(workspace(4)));
+        assert_eq!(desktop.selected_output_name(), Some("middle"));
+        assert_eq!(desktop.output_name_for_view(moved), Some("middle"));
     }
 
     #[test]
