@@ -7,6 +7,10 @@ impl State {
         self.shell.replace_new_window(placement);
     }
 
+    pub(crate) fn replace_layout_cycle(&mut self, cycle: &[sweets_config::LayoutKind]) {
+        self.shell.replace_layout_cycle(cycle);
+    }
+
     pub(crate) fn apply_keyboard_config(
         &mut self,
         config: &sweets_config::KeyboardConfig,

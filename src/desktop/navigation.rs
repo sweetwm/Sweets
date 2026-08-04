@@ -200,13 +200,23 @@ impl DesktopState {
     }
 
     pub(crate) fn cycle_layout(&mut self) -> bool {
-        let Some(layout) = self
+        let Some(current) = self
             .selected_workspace_id()
             .and_then(|id| self.workspace(id))
-            .map(|workspace| workspace.layout.next())
+            .map(|workspace| workspace.layout)
         else {
             return false;
         };
+        let Some(first) = self.layout_cycle.first().copied() else {
+            return false;
+        };
+        let layout = self
+            .layout_cycle
+            .iter()
+            .position(|layout| *layout == current)
+            .and_then(|index| self.layout_cycle.get((index + 1) % self.layout_cycle.len()))
+            .copied()
+            .unwrap_or(first);
         self.set_layout(layout)
     }
 
@@ -560,6 +570,37 @@ mod tests {
             Some(LayoutRect::new((0, 150), (1000, 300)))
         );
         assert!(!desktop.set_layout(sweets_config::LayoutKind::Centered));
+    }
+
+    #[test]
+    fn configured_layout_cycle_controls_subsequent_actions() {
+        let (mut desktop, _) = four_view_desktop();
+        assert!(desktop.replace_layout_cycle(&[
+            sweets_config::LayoutKind::Deck,
+            sweets_config::LayoutKind::Tile,
+        ]));
+
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Grid));
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop
+                .selected_workspace_id()
+                .and_then(|id| desktop.workspace(id))
+                .map(|ws| ws.layout),
+            Some(sweets_config::LayoutKind::Deck)
+        );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop
+                .selected_workspace_id()
+                .and_then(|id| desktop.workspace(id))
+                .map(|ws| ws.layout),
+            Some(sweets_config::LayoutKind::Tile)
+        );
+
+        assert!(desktop.replace_layout_cycle(&[sweets_config::LayoutKind::Centered]));
+        assert!(desktop.cycle_layout());
+        assert!(!desktop.cycle_layout());
     }
 
     #[test]

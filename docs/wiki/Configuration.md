@@ -127,6 +127,7 @@ sweets.layout({
     default = "tile",
     master = 50,
     new_window = "master",
+    cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
 })
 ```
 
@@ -146,6 +147,13 @@ after the existing tiled windows. The default is `"master"`, including when no
 configuration can be loaded. Reload changes only windows mapped afterward;
 already mapped windows keep their order. Floating windows are unaffected.
 
+`cycle` controls the order used by `cycle_layout`. It must be a non-empty list
+of unique layout names. You can omit layouts or reorder them. If `cycle` is
+omitted, Sweets uses the complete registry order shown above. A reload changes
+subsequent cycle actions without changing the current layout immediately. If
+the current layout is not in the new list, the next action selects its first
+entry.
+
 Deck keeps the first tiled window in the master slot and assigns every other
 tiled window to one shared stack slot. Only the most recently focused stack
 window is presented. Both master-position actions rotate deck through left,
@@ -160,9 +168,7 @@ bottom.
 Each workspace keeps its own layout, ratio, and master orientation. A runtime
 `layout` action overrides later default-layout reloads for that workspace.
 The installed `MOD+W` binding runs `cycle_layout`, advancing the visible
-workspace through
-`tile → monocle → centered → grid → columns → deck → dwindle → tile` using the
-same runtime override.
+workspace through the configured cycle using the same runtime override.
 
 ## Gaps
 

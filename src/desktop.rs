@@ -305,6 +305,7 @@ pub(crate) struct DesktopState {
     default_layout: LayoutKind,
     default_master_ratio: MasterRatio,
     new_window: sweets_config::NewWindowPlacement,
+    layout_cycle: Vec<LayoutKind>,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
@@ -354,6 +355,7 @@ impl DesktopState {
             default_layout: layout,
             default_master_ratio: master_ratio,
             new_window: sweets_config::NewWindowPlacement::default(),
+            layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
@@ -376,6 +378,14 @@ impl DesktopState {
             return false;
         }
         self.new_window = placement;
+        true
+    }
+
+    pub(crate) fn replace_layout_cycle(&mut self, cycle: &[LayoutKind]) -> bool {
+        if cycle.is_empty() || self.layout_cycle == cycle {
+            return false;
+        }
+        self.layout_cycle = cycle.to_vec();
         true
     }
 

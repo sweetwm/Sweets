@@ -72,6 +72,9 @@ sweets.layout({
     -- "master" makes a new tiled window the master; "stack" keeps the
     -- existing master and appends the new window to the stack.
     new_window = "master",
+    -- Ordered layouts visited by cycle_layout. Omit this field to use the same
+    -- complete registry order shown here. Entries must be unique.
+    cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
 })
 
 -- Gaps use logical pixels. Smart gaps remove the outer margin when exactly one

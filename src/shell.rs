@@ -120,6 +120,7 @@ impl ShellState {
             config.general().workspace_mode(),
         );
         desktop.replace_new_window(config.layout().new_window());
+        desktop.replace_layout_cycle(config.layout().cycle());
         desktop.replace_workspace_count(config.general().workspace_count());
         desktop.set_workspace_rules(config.workspace_rules());
         Self {
