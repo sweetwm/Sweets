@@ -411,6 +411,14 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_master_percent(master as u8);
             Ok(())
         }
+        "master_position" => {
+            let text = string_value(value, "layout.master_position")?;
+            let position = crate::MasterPosition::parse(&text).ok_or_else(|| {
+                schema_error("layout.master_position must be left, right, top, or bottom")
+            })?;
+            config.layout_mut().set_master_position(position);
+            Ok(())
+        }
         "new_window" => {
             let text = string_value(value, "layout.new_window")?;
             let placement = crate::NewWindowPlacement::parse(&text)

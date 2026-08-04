@@ -290,6 +290,7 @@ impl DesktopState {
                     id,
                     self.default_layout,
                     self.default_master_ratio,
+                    self.default_master_position,
                 );
                 workspace.home_output = Some(output.id);
                 workspace.last_bounds = Some(output.work_area);

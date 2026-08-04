@@ -126,6 +126,7 @@ mixed-DPI policy, diagnostics, crash recovery, and the X11 trust boundary.
 sweets.layout({
     default = "tile",
     master = 50,
+    master_position = "left",
     new_window = "master",
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
 })
@@ -140,6 +141,13 @@ Monocle, grid, and columns do not use the master ratio.
 Monocle gives every tiled client the complete usable area and presents only the
 most recently focused tiled client; floating windows remain visible. Use a
 `master` integer from `10` through `90`.
+
+`master_position` sets the initial master side for each workspace and accepts
+`"left"`, `"right"`, `"top"`, or `"bottom"`. Tile, columns, deck, and dwindle
+use all four sides. Centered uses left/right for its vertical master-column axis
+and top/bottom for its horizontal master-row axis. Grid and monocle ignore the
+position while active. Switching through centered preserves the exact side for
+the next four-way layout. The built-in default is `"left"`.
 
 `new_window` controls where a new tiled window opens. `"master"` makes it the
 first tiled window. `"stack"` keeps the existing master and adds the new window
@@ -165,8 +173,10 @@ start evenly and retain independent runtime resize ratios. Both master-position
 actions rotate the complete recursive pattern through left, top, right, and
 bottom.
 
-Each workspace keeps its own layout, ratio, and master orientation. A runtime
-`layout` action overrides later default-layout reloads for that workspace.
+Each workspace keeps its own layout, ratio, and master orientation. Runtime
+layout, resize, and master-position changes override the corresponding later
+default reloads for that workspace. Reloading `master_position` updates only
+workspaces whose orientation has not been changed at runtime.
 The installed `MOD+W` binding runs `cycle_layout`, advancing the visible
 workspace through the configured cycle using the same runtime override.
 
