@@ -43,8 +43,8 @@ pub use loader::{
     load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
 };
 pub use model::{
-    Config, DEFAULT_WORKSPACE_COUNT, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind, Rgba,
-    WORKSPACE_COUNT_MAX, WorkspaceMode, XWaylandConfig,
+    Config, DEFAULT_WORKSPACE_COUNT, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind,
+    NewWindowPlacement, Rgba, WORKSPACE_COUNT_MAX, WorkspaceMode, XWaylandConfig,
 };
 pub use output::{
     FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale, MonitorTransform,

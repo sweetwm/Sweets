@@ -122,6 +122,7 @@ impl RuntimeState {
             input_changed = report.input_changed,
             default_layout_changed = report.default_layout_changed,
             master_default_changed = report.master_default_changed,
+            new_window_changed = report.new_window_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
             cursor_changed = report.cursor_changed,
@@ -166,6 +167,7 @@ impl RuntimeState {
             candidate.layout().master_percent() != previous.layout().master_percent();
         let default_layout_changed =
             candidate.layout().default_layout() != previous.layout().default_layout();
+        let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -263,6 +265,10 @@ impl RuntimeState {
             self.compositor
                 .replace_move_cross_monitor(candidate.general().move_cross_monitor());
         }
+        if new_window_changed {
+            self.compositor
+                .replace_new_window(candidate.layout().new_window());
+        }
         let visible_layout_changed =
             (default_layout_changed || master_default_changed || gaps_changed || border_changed)
                 && self.compositor.update_layout_config(
@@ -304,6 +310,7 @@ impl RuntimeState {
             input_changed,
             default_layout_changed,
             master_default_changed,
+            new_window_changed,
             gaps_changed,
             border_changed,
             cursor_changed,
@@ -335,6 +342,7 @@ struct ConfigApplyReport {
     input_changed: bool,
     default_layout_changed: bool,
     master_default_changed: bool,
+    new_window_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
     cursor_changed: bool,
@@ -364,6 +372,7 @@ impl ConfigApplyReport {
             || self.input_changed
             || self.default_layout_changed
             || self.master_default_changed
+            || self.new_window_changed
             || self.gaps_changed
             || self.border_changed
             || self.cursor_changed

@@ -126,6 +126,7 @@ mixed-DPI policy, diagnostics, crash recovery, and the X11 trust boundary.
 sweets.layout({
     default = "tile",
     master = 50,
+    new_window = "master",
 })
 ```
 
@@ -138,6 +139,12 @@ Monocle, grid, and columns do not use the master ratio.
 Monocle gives every tiled client the complete usable area and presents only the
 most recently focused tiled client; floating windows remain visible. Use a
 `master` integer from `10` through `90`.
+
+`new_window` controls where a new tiled window opens. `"master"` makes it the
+first tiled window. `"stack"` keeps the existing master and adds the new window
+after the existing tiled windows. The default is `"master"`, including when no
+configuration can be loaded. Reload changes only windows mapped afterward;
+already mapped windows keep their order. Floating windows are unaffected.
 
 Deck keeps the first tiled window in the master slot and assigns every other
 tiled window to one shared stack slot. Only the most recently focused stack

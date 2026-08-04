@@ -333,6 +333,7 @@ impl WorkspaceMode {
 pub struct LayoutConfig {
     default: LayoutKind,
     master_percent: u8,
+    new_window: NewWindowPlacement,
 }
 
 impl LayoutConfig {
@@ -346,12 +347,21 @@ impl LayoutConfig {
         self.master_percent
     }
 
+    /// Where a newly mapped tiled window joins its workspace
+    pub fn new_window(&self) -> NewWindowPlacement {
+        self.new_window
+    }
+
     pub(crate) fn set_default(&mut self, default: LayoutKind) {
         self.default = default;
     }
 
     pub(crate) fn set_master_percent(&mut self, master_percent: u8) {
         self.master_percent = master_percent;
+    }
+
+    pub(crate) fn set_new_window(&mut self, placement: NewWindowPlacement) {
+        self.new_window = placement;
     }
 }
 
@@ -360,6 +370,29 @@ impl Default for LayoutConfig {
         Self {
             default: LayoutKind::Tile,
             master_percent: 50,
+            new_window: NewWindowPlacement::default(),
+        }
+    }
+}
+
+/// Placement of newly mapped tiled windows in workspace order
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NewWindowPlacement {
+    /// Insert at the front so the new window becomes master
+    #[default]
+    Master,
+    /// Append after existing tiled windows so the master remains unchanged
+    Stack,
+}
+
+impl NewWindowPlacement {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("master") {
+            Some(Self::Master)
+        } else if name.eq_ignore_ascii_case("stack") {
+            Some(Self::Stack)
+        } else {
+            None
         }
     }
 }

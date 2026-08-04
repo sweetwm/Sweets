@@ -69,6 +69,9 @@ sweets.layout({
     -- "columns", "deck", or "dwindle".
     default = "tile",
     master = 50,
+    -- "master" makes a new tiled window the master; "stack" keeps the
+    -- existing master and appends the new window to the stack.
+    new_window = "master",
 })
 
 -- Gaps use logical pixels. Smart gaps remove the outer margin when exactly one

@@ -341,7 +341,10 @@ mod tests {
         sync::atomic::{AtomicU64, Ordering},
     };
 
-    use crate::{BindingAction, BindingKey, BindingModifiers, Direction, LayoutKind, ModKey};
+    use crate::{
+        BindingAction, BindingKey, BindingModifiers, Direction, LayoutKind, ModKey,
+        NewWindowPlacement,
+    };
     use xkbcommon::xkb::keysyms as key;
 
     use super::{ConfigOrigin, load_paths, load_source, resolve_from, system_path_from_executable};
@@ -517,6 +520,10 @@ mod tests {
         assert!(!loaded.config().general().workspace_move_follow());
         assert!(loaded.config().general().focus_cross_monitor());
         assert!(loaded.config().general().move_cross_monitor());
+        assert_eq!(
+            loaded.config().layout().new_window(),
+            NewWindowPlacement::Master
+        );
 
         std::fs::remove_dir_all(&directory)
             .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));

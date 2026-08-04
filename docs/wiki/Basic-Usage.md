@@ -2,8 +2,9 @@
 
 Sweets starts with its master-and-stack `tile` layout.
 
-The newest tiled window becomes the master on the left. Other tiled windows
-share the stack on the right. Press `Super+I` to rotate the master clockwise
+By default, the newest tiled window becomes the master on the left. Set
+`layout.new_window` to `"stack"` to keep the existing master instead. Other
+tiled windows share the stack on the right. Press `Super+I` to rotate the master clockwise
 through left, top, right, and bottom. Press `Super+Shift+I` to rotate it in the
 opposite direction. Inner, outer, and smart gaps are configured in
 the [Lua configuration](Configuration.md#gaps). Window border width, smart
