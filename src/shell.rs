@@ -115,6 +115,7 @@ impl ShellState {
         let mut desktop = DesktopState::new(
             config.layout().default_layout(),
             crate::layout::MasterRatio::new(config.layout().master_percent()),
+            crate::layout::MasterPosition::from(config.layout().master_position()),
             crate::layout::LayoutGaps::from_config(config.gaps()),
             crate::layout::LayoutBorder::from_config(&border),
             config.general().workspace_mode(),

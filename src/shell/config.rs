@@ -51,6 +51,7 @@ impl ShellState {
         &mut self,
         layout: Option<sweets_config::LayoutKind>,
         master_percent: Option<u8>,
+        master_position: Option<sweets_config::MasterPosition>,
         gaps: Option<&sweets_config::GapsConfig>,
         border: Option<&sweets_config::BorderConfig>,
     ) -> bool {
@@ -69,6 +70,7 @@ impl ShellState {
         if !self.desktop.update_layout_config(
             layout,
             master_percent.map(crate::layout::MasterRatio::new),
+            master_position.map(crate::layout::MasterPosition::from),
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),
         ) {

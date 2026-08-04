@@ -173,6 +173,7 @@ impl DesktopState {
             }
             sweets_config::LayoutKind::Grid => unreachable!("grid returned before rotation"),
         };
+        workspace.master_position_overridden = true;
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
@@ -191,9 +192,6 @@ impl DesktopState {
         }
         workspace.layout = layout;
         workspace.layout_overridden = true;
-        if layout == sweets_config::LayoutKind::Centered {
-            workspace.master_position = workspace.master_position.centered_orientation();
-        }
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
@@ -465,6 +463,26 @@ mod tests {
             assert!(desktop.cycle_master_position(CycleDirection::Previous));
             assert_eq!(desktop.target(master), Some(expected));
         }
+    }
+
+    #[test]
+    fn centered_layout_does_not_erase_a_four_way_master_position() {
+        let (mut desktop, views) = four_view_desktop();
+        let master = views[3];
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            Some(crate::layout::MasterPosition::Right),
+            None,
+            None,
+        ));
+
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((500, 0), (500, 600)))
+        );
     }
 
     #[test]

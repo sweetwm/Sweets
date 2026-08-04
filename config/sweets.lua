@@ -65,10 +65,14 @@ sweets.general({
 })
 
 sweets.layout({
+    master = 50,
     -- New workspaces start in "tile", "monocle", "centered", "grid",
     -- "columns", "deck", or "dwindle".
     default = "tile",
-    master = 50,
+    -- Side occupied by the master area. Tile, columns, deck, and dwindle use
+    -- all four values; centered uses left/right as the vertical axis and
+    -- top/bottom as the horizontal axis. Grid and monocle ignore it.
+    master_position = "left", -- left | right | top | bottom
     -- "master" makes a new tiled window the master; "stack" keeps the
     -- existing master and appends the new window to the stack.
     new_window = "master",

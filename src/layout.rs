@@ -161,6 +161,17 @@ pub(crate) enum MasterPosition {
     Bottom,
 }
 
+impl From<sweets_config::MasterPosition> for MasterPosition {
+    fn from(position: sweets_config::MasterPosition) -> Self {
+        match position {
+            sweets_config::MasterPosition::Left => Self::Left,
+            sweets_config::MasterPosition::Right => Self::Right,
+            sweets_config::MasterPosition::Top => Self::Top,
+            sweets_config::MasterPosition::Bottom => Self::Bottom,
+        }
+    }
+}
+
 impl MasterPosition {
     pub(crate) fn clockwise(self) -> Self {
         match self {
