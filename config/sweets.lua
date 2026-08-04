@@ -56,6 +56,9 @@ sweets.general({
     -- Follow a window to its new workspace after a workspace_move action.
     -- false keeps focus on the current workspace.
     workspace_move_follow = false,
+    -- Let directional focus continue onto an adjacent monitor when the current
+    -- monitor has no window in that direction.
+    focus_cross_monitor = true,
 })
 
 sweets.layout({

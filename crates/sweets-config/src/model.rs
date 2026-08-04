@@ -223,6 +223,7 @@ pub struct GeneralConfig {
     workspace_mode: WorkspaceMode,
     workspace_count: u8,
     workspace_move_follow: bool,
+    focus_cross_monitor: bool,
 }
 
 impl GeneralConfig {
@@ -251,6 +252,11 @@ impl GeneralConfig {
         self.workspace_move_follow
     }
 
+    /// Whether directional focus may continue onto an adjacent monitor
+    pub fn focus_cross_monitor(&self) -> bool {
+        self.focus_cross_monitor
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -270,6 +276,10 @@ impl GeneralConfig {
     pub(crate) fn set_workspace_move_follow(&mut self, follow: bool) {
         self.workspace_move_follow = follow;
     }
+
+    pub(crate) fn set_focus_cross_monitor(&mut self, enabled: bool) {
+        self.focus_cross_monitor = enabled;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -280,6 +290,7 @@ impl Default for GeneralConfig {
             workspace_mode: WorkspaceMode::default(),
             workspace_count: DEFAULT_WORKSPACE_COUNT,
             workspace_move_follow: false,
+            focus_cross_monitor: true,
         }
     }
 }

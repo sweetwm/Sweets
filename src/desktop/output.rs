@@ -346,7 +346,9 @@ mod tests {
             .into_iter()
             .filter_map(|id| desktop.target(id).map(|rect| (id, rect)))
             .collect::<Vec<_>>();
-        assert!(desktop.focus_direction(Direction::Right, &geometry));
+        assert!(!desktop.focus_direction(Direction::Right, &geometry, false));
+        assert_eq!(desktop.focused(), Some(left));
+        assert!(desktop.focus_direction(Direction::Right, &geometry, true));
         assert_eq!(desktop.focused(), Some(right));
 
         assert!(desktop.move_focused_to_output(Direction::Left));
