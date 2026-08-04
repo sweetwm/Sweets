@@ -87,7 +87,8 @@ sweets.workspace(1, { monitor = "eDP-1" })
 sweets.workspace(4, { monitor = "DP-1" })
 ```
 
-Workspace numbers are `1` through `10`.
+Workspace numbers are `1` through the configured `workspace_count` (10 by
+default, with a maximum of 10).
 
 If a pinned monitor disconnects:
 
