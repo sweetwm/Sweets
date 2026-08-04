@@ -51,6 +51,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Master);
+    assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.gaps().inner(), 8);
     assert_eq!(loaded.gaps().outer(), 8);
     assert!(!loaded.gaps().smart());
@@ -182,6 +183,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
 
     assert_eq!(loaded.bindings().len(), 69);
     assert_eq!(loaded.general().workspace_count(), 10);
+    assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =
@@ -257,7 +259,11 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 workspace_count = 5,
                 workspace_move_follow = true,
             })
-            sweets.layout({ master = master, new_window = "stack" })
+            sweets.layout({
+                master = master,
+                new_window = "stack",
+                cycle = { "deck", "tile", "centered" },
+            })
             sweets.gaps({
                 inner = 12,
                 outer = 20,
@@ -329,6 +335,14 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.general().workspace_move_follow());
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
+    assert_eq!(
+        loaded.layout().cycle(),
+        [
+            sweets_config::LayoutKind::Deck,
+            sweets_config::LayoutKind::Tile,
+            sweets_config::LayoutKind::Centered,
+        ]
+    );
     assert_eq!(loaded.gaps().inner(), 12);
     assert_eq!(loaded.gaps().outer(), 20);
     assert!(loaded.gaps().smart());
@@ -436,6 +450,13 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout({ master = 91 })"#,
         br#"sweets.layout({ new_window = true })"#,
         br#"sweets.layout({ new_window = "top" })"#,
+        br#"sweets.layout({ cycle = "tile" })"#,
+        br#"sweets.layout({ cycle = {} })"#,
+        br#"sweets.layout({ cycle = { "tile", "tile" } })"#,
+        br#"sweets.layout({ cycle = { "tile", "diagonal" } })"#,
+        br#"sweets.layout({ cycle = { "tile", true } })"#,
+        br#"sweets.layout({ cycle = { [2] = "tile" } })"#,
+        br#"sweets.layout({ cycle = { tile = "tile" } })"#,
         br#"sweets.gaps({ inner = -1 })"#,
         br#"sweets.gaps({ outer = 4097 })"#,
         br#"sweets.gaps({ smart = 1 })"#,

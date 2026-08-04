@@ -5,6 +5,10 @@ impl ShellState {
         self.desktop.replace_new_window(placement);
     }
 
+    pub(crate) fn replace_layout_cycle(&mut self, cycle: &[sweets_config::LayoutKind]) {
+        self.desktop.replace_layout_cycle(cycle);
+    }
+
     pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {
         self.workspace_move_follow = follow;
     }

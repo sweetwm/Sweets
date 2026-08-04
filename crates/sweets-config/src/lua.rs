@@ -418,8 +418,60 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_new_window(placement);
             Ok(())
         }
+        "cycle" => {
+            let cycle = layout_cycle_value(value)?;
+            config.layout_mut().set_cycle(cycle);
+            Ok(())
+        }
         _ => Err(unknown_field("layout", &key)),
     })
+}
+
+fn layout_cycle_value(value: Value) -> mlua::Result<Vec<crate::LayoutKind>> {
+    let Value::Table(table) = value else {
+        return Err(schema_error(format!(
+            "layout.cycle must be an array of layout names, got {}",
+            value.type_name()
+        )));
+    };
+    let mut entries = [None; crate::LayoutKind::ALL.len()];
+    let mut count = 0usize;
+    table.for_each::<Value, Value>(|key, value| {
+        let Value::Integer(index) = key else {
+            return Err(schema_error(
+                "layout.cycle must be an array of layout names",
+            ));
+        };
+        let index = usize::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_sub(1))
+            .filter(|index| *index < entries.len())
+            .ok_or_else(|| {
+                schema_error(format!(
+                    "layout.cycle may contain at most {} layouts",
+                    entries.len()
+                ))
+            })?;
+        let name = string_value(value, "layout.cycle entry")?;
+        let layout = crate::LayoutKind::parse(&name)
+            .ok_or_else(|| schema_error(format!("unknown layout `{name}` in layout.cycle")))?;
+        if entries.contains(&Some(layout)) {
+            return Err(schema_error(format!(
+                "duplicate layout `{name}` in layout.cycle"
+            )));
+        }
+        entries[index] = Some(layout);
+        count += 1;
+        Ok(())
+    })?;
+    if count == 0 {
+        return Err(schema_error("layout.cycle must list at least one layout"));
+    }
+    entries
+        .into_iter()
+        .take(count)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| schema_error("layout.cycle must be a contiguous array starting at 1"))
 }
 
 fn parse_keyboard(table: Table, config: &mut Config) -> mlua::Result<()> {

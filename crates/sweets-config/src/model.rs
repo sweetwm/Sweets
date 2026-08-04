@@ -334,6 +334,7 @@ pub struct LayoutConfig {
     default: LayoutKind,
     master_percent: u8,
     new_window: NewWindowPlacement,
+    cycle: Vec<LayoutKind>,
 }
 
 impl LayoutConfig {
@@ -352,6 +353,11 @@ impl LayoutConfig {
         self.new_window
     }
 
+    /// Ordered layouts visited by the `cycle_layout` action
+    pub fn cycle(&self) -> &[LayoutKind] {
+        &self.cycle
+    }
+
     pub(crate) fn set_default(&mut self, default: LayoutKind) {
         self.default = default;
     }
@@ -363,6 +369,10 @@ impl LayoutConfig {
     pub(crate) fn set_new_window(&mut self, placement: NewWindowPlacement) {
         self.new_window = placement;
     }
+
+    pub(crate) fn set_cycle(&mut self, cycle: Vec<LayoutKind>) {
+        self.cycle = cycle;
+    }
 }
 
 impl Default for LayoutConfig {
@@ -371,6 +381,7 @@ impl Default for LayoutConfig {
             default: LayoutKind::Tile,
             master_percent: 50,
             new_window: NewWindowPlacement::default(),
+            cycle: LayoutKind::ALL.to_vec(),
         }
     }
 }
@@ -411,6 +422,17 @@ pub enum LayoutKind {
 }
 
 impl LayoutKind {
+    /// Every layout in Sweets' canonical registry order.
+    pub const ALL: [Self; 7] = [
+        Self::Tile,
+        Self::Monocle,
+        Self::Centered,
+        Self::Grid,
+        Self::Columns,
+        Self::Deck,
+        Self::Dwindle,
+    ];
+
     pub(crate) fn parse(name: &str) -> Option<Self> {
         if name.eq_ignore_ascii_case("tile") {
             Some(Self::Tile)
@@ -433,15 +455,12 @@ impl LayoutKind {
 
     /// Next layout in Sweets' canonical cycle order.
     pub fn next(self) -> Self {
-        match self {
-            Self::Tile => Self::Monocle,
-            Self::Monocle => Self::Centered,
-            Self::Centered => Self::Grid,
-            Self::Grid => Self::Columns,
-            Self::Columns => Self::Deck,
-            Self::Deck => Self::Dwindle,
-            Self::Dwindle => Self::Tile,
-        }
+        Self::ALL
+            .iter()
+            .position(|layout| *layout == self)
+            .and_then(|index| Self::ALL.get((index + 1) % Self::ALL.len()))
+            .copied()
+            .unwrap_or(Self::Tile)
     }
 }
 

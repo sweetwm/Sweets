@@ -291,6 +291,10 @@ mod tests {
             startup.config().layout().new_window(),
             sweets_config::NewWindowPlacement::Master
         );
+        assert_eq!(
+            startup.config().layout().cycle(),
+            &sweets_config::LayoutKind::ALL
+        );
     }
 
     #[test]
