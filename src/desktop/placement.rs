@@ -211,6 +211,35 @@ mod tests {
     }
 
     #[test]
+    fn deck_drag_repopulates_both_tiled_slots() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let oldest = desktop.create_view(false).unwrap_or(ViewId(0));
+        let stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(oldest));
+        assert!(desktop.map_view(stack));
+        assert!(desktop.map_view(master));
+        assert!(desktop.set_layout(crate::layout::LayoutKind::Deck));
+
+        let Some(grab) = desktop.begin_tiled_move(master) else {
+            panic!("deck master should start a tiled move");
+        };
+        assert_eq!(desktop.move_overlay(), Some(master));
+        assert!(desktop.is_visible(stack));
+        assert!(desktop.is_visible(oldest));
+        assert_ne!(desktop.target(stack), desktop.target(oldest));
+
+        desktop.cancel_tiled_move(&grab);
+        assert!(desktop.is_visible(master));
+        assert!(desktop.is_visible(stack));
+        assert!(!desktop.is_visible(oldest));
+    }
+
+    #[test]
     fn tiled_drag_rehomes_into_the_workspace_under_the_drop() {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![

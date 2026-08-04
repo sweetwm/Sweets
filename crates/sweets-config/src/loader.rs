@@ -409,6 +409,21 @@ mod tests {
             })
         );
 
+        let deck = load_source(
+            "deck.lua",
+            br#"
+                sweets.layout({ default = "deck" })
+                sweets.bind("MOD+D", "layout", "deck")
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("deck config should load: {error}"));
+        assert_eq!(deck.layout().default_layout(), LayoutKind::Deck);
+        assert!(
+            deck.bindings()
+                .iter()
+                .any(|binding| { binding.action() == &BindingAction::SetLayout(LayoutKind::Deck) })
+        );
+
         let error = load_source(
             "invalid-layout.lua",
             br#"sweets.layout({ default = "diagonal" })"#,

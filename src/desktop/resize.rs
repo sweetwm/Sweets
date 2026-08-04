@@ -101,6 +101,7 @@ impl DesktopState {
         let centered = layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= 3;
         let columns = layout_kind == sweets_config::LayoutKind::Columns;
         let grid = layout_kind == sweets_config::LayoutKind::Grid;
+        let deck = layout_kind == sweets_config::LayoutKind::Deck;
         let split = if columns || grid {
             None
         } else if centered {
@@ -131,6 +132,8 @@ impl DesktopState {
                 ),
                 None,
             )
+        } else if deck {
+            (None, None)
         } else if centered {
             (
                 self.centered_stack_resize(&tiled, position, requested, split_axis.cross()),
@@ -580,6 +583,57 @@ mod tests {
             desktop.target(stack),
             Some(LayoutRect::new((0, 0), (1000, 200)))
         );
+    }
+
+    #[test]
+    fn deck_pointer_resize_moves_only_the_master_divider() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let hidden_stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        let visible_stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(hidden_stack));
+        assert!(desktop.map_view(visible_stack));
+        assert!(desktop.map_view(master));
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Deck));
+
+        assert!(
+            desktop
+                .begin_tiled_resize(visible_stack, ResizeEdge::new(false, false, false, true),)
+                .is_none()
+        );
+        let grab = desktop.begin_tiled_resize(master, ResizeEdge::new(false, true, false, false));
+        let Some(grab) = grab else {
+            panic!("deck master divider should start a resize");
+        };
+        assert_eq!(grab.edges(), ResizeEdge::new(false, true, false, false));
+        assert!(desktop.update_tiled_resize(&grab, (100, 0)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (600, 600)))
+        );
+        assert_eq!(
+            desktop.target(visible_stack),
+            Some(LayoutRect::new((600, 0), (400, 600)))
+        );
+        assert_eq!(desktop.target(hidden_stack), desktop.target(visible_stack));
+
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        let vertical =
+            desktop.begin_tiled_resize(master, ResizeEdge::new(false, false, false, true));
+        let Some(vertical) = vertical else {
+            panic!("top deck master divider should start a vertical resize");
+        };
+        assert_eq!(vertical.edges(), ResizeEdge::new(false, false, false, true));
+        assert!(desktop.update_tiled_resize(&vertical, (0, 60)));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 420)))
+        );
+        assert_eq!(desktop.target(hidden_stack), desktop.target(visible_stack));
     }
 
     #[test]

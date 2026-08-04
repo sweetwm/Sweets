@@ -40,8 +40,8 @@ sweets.xwayland({
 })
 
 sweets.layout({
-    -- New workspaces start in "tile", "monocle", "centered", "grid", or
-    -- "columns".
+    -- New workspaces start in "tile", "monocle", "centered", "grid",
+    -- "columns", or "deck".
     default = "tile",
     master = 50,
 })
@@ -203,7 +203,7 @@ sweets.bind("MOD+KP_Subtract", "resize_shrink")
 sweets.bind("MOD+I", "cycle_master_position")
 sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
--- Cycle the visible workspace through tile, monocle, centered, grid, and columns.
+-- Cycle through tile, monocle, centered, grid, columns, and deck.
 sweets.bind("MOD+W", "cycle_layout")
 
 -- Select a layout directly instead of cycling.
@@ -211,6 +211,7 @@ sweets.bind("MOD+W", "cycle_layout")
 -- sweets.bind("MOD+W", "layout", "centered")
 -- sweets.bind("MOD+G", "layout", "grid")
 -- sweets.bind("MOD+Shift+W", "layout", "columns")
+-- sweets.bind("MOD+Ctrl+D", "layout", "deck")
 
 -- Environment applies to future binding spawns and startup commands.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")

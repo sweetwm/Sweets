@@ -293,6 +293,13 @@ impl DesktopState {
                         self.gaps,
                         &weights,
                     ),
+                    sweets_config::LayoutKind::Deck => layout::deck(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                    ),
                 }
             })
             .unwrap_or_default();

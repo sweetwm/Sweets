@@ -261,6 +261,55 @@ mod tests {
     }
 
     #[test]
+    fn deck_keeps_the_master_and_recent_stack_view_visible_below_floats() {
+        let mut desktop = desktop_with_work_area();
+        let oldest = desktop.create_view(false).unwrap_or(ViewId(0));
+        let recent_stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(oldest));
+        assert!(desktop.map_view(recent_stack));
+        assert!(desktop.map_view(master));
+        assert!(desktop.map_view(floating));
+        assert!(desktop.set_layout(LayoutKind::Deck));
+
+        assert_ne!(desktop.target(master), desktop.target(recent_stack));
+        assert_eq!(desktop.target(oldest), desktop.target(recent_stack));
+        assert!(desktop.is_visible(master));
+        assert!(desktop.is_visible(recent_stack));
+        assert!(!desktop.is_visible(oldest));
+        assert!(desktop.is_visible(floating));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![floating, master, recent_stack]
+        );
+
+        assert!(desktop.focus(oldest));
+        assert!(desktop.is_visible(master));
+        assert!(desktop.is_visible(oldest));
+        assert!(!desktop.is_visible(recent_stack));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![floating, oldest, master]
+        );
+
+        assert!(desktop.focus(master));
+        assert!(desktop.is_visible(oldest));
+        let geometry = [master, oldest, recent_stack]
+            .into_iter()
+            .filter_map(|view| desktop.target(view).map(|target| (view, target)))
+            .collect::<Vec<_>>();
+        assert!(desktop.focus_direction(super::super::Direction::Right, &geometry));
+        assert_eq!(desktop.focused(), Some(oldest));
+        assert!(desktop.set_maximized(master, true));
+        assert!(desktop.is_visible(master));
+        assert_eq!(
+            desktop.stacking_top_to_bottom().collect::<Vec<_>>(),
+            vec![master]
+        );
+    }
+
+    #[test]
     fn minimized_views_leave_live_policy_but_keep_order_and_presentation() {
         let mut desktop = desktop_with_work_area();
         let oldest = desktop.create_view(false).unwrap_or(ViewId(0));

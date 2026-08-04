@@ -148,8 +148,9 @@ impl DesktopState {
             return false;
         }
         workspace.master_position = match workspace.layout {
-            sweets_config::LayoutKind::Tile | sweets_config::LayoutKind::Columns => match direction
-            {
+            sweets_config::LayoutKind::Tile
+            | sweets_config::LayoutKind::Columns
+            | sweets_config::LayoutKind::Deck => match direction {
                 CycleDirection::Next => workspace.master_position.clockwise(),
                 CycleDirection::Previous => workspace.master_position.counterclockwise(),
             },
@@ -446,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn layout_and_master_cycles_cover_monocle_centered_grid_and_columns_topologies() {
+    fn layout_and_master_cycles_cover_every_topology() {
         let (mut desktop, views) = four_view_desktop();
         let master = views[3];
         assert!(desktop.cycle_layout());
@@ -490,6 +491,23 @@ mod tests {
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 150)))
+        );
+        assert!(desktop.cycle_layout());
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 300)))
+        );
+        assert_eq!(desktop.target(views[0]), desktop.target(views[1]));
+        assert_eq!(desktop.target(views[1]), desktop.target(views[2]));
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((500, 0), (500, 600)))
+        );
+        assert!(desktop.cycle_master_position(CycleDirection::Previous));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 0), (1000, 300)))
         );
         assert!(desktop.cycle_layout());
         assert_eq!(

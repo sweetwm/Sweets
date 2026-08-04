@@ -202,19 +202,19 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         let id = view.id();
-        let monocle = self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle);
-        if monocle {
+        let shared_slot = focus_changes_presentation(self.desktop.layout_for_view(id));
+        if shared_slot {
             self.capture_resize_presentation();
         }
         self.clear_unmanaged_x11_focus();
         if !self.desktop.focus(id) {
-            if monocle {
+            if shared_slot {
                 self.finish_resize_transactions();
             }
             return self.deliver_keyboard_focus();
         }
 
-        if monocle {
+        if shared_slot {
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
         } else {
@@ -261,18 +261,18 @@ impl ShellState {
             return (false, None);
         };
         let was_minimized = self.desktop.is_minimized(id);
-        let monocle = self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle);
-        if was_minimized || monocle {
+        let shared_slot = focus_changes_presentation(self.desktop.layout_for_view(id));
+        if was_minimized || shared_slot {
             self.capture_resize_presentation();
         }
         let restored = self.desktop.set_minimized(id, false);
         let switched = self.desktop.switch_workspace(workspace);
         let focused = self.desktop.focus(id);
-        if restored || (monocle && focused) {
+        if restored || (shared_slot && focused) {
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
         } else {
-            if was_minimized || monocle {
+            if was_minimized || shared_slot {
                 self.finish_resize_transactions();
             }
             if switched || focused {
@@ -362,20 +362,21 @@ impl ShellState {
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {
-        let monocle = self.desktop.focused().is_some_and(|id| {
-            self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle)
-        });
-        if monocle {
+        let shared_slot = self
+            .desktop
+            .focused()
+            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        if shared_slot {
             self.capture_resize_presentation();
         }
         if self.desktop.cycle_focus(direction) {
-            if monocle {
+            if shared_slot {
                 self.stage_resize_transaction();
                 self.sync_toplevel_configures();
             } else {
                 self.sync_toplevel_configures();
             }
-        } else if monocle {
+        } else if shared_slot {
             self.finish_resize_transactions();
         }
         self.deliver_keyboard_focus()
@@ -383,18 +384,19 @@ impl ShellState {
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
         let geometry = self.committed_tiled_geometry();
-        let monocle = self.desktop.focused().is_some_and(|id| {
-            self.desktop.layout_for_view(id) == Some(sweets_config::LayoutKind::Monocle)
-        });
-        if monocle {
+        let shared_slot = self
+            .desktop
+            .focused()
+            .is_some_and(|id| focus_changes_presentation(self.desktop.layout_for_view(id)));
+        if shared_slot {
             self.capture_resize_presentation();
         }
         if self.desktop.focus_direction(direction, &geometry) {
-            if monocle {
+            if shared_slot {
                 self.stage_resize_transaction();
             }
             self.sync_toplevel_configures();
-        } else if monocle {
+        } else if shared_slot {
             self.finish_resize_transactions();
         }
         self.deliver_keyboard_focus()
@@ -641,6 +643,13 @@ impl ShellState {
             })
             .collect()
     }
+}
+
+fn focus_changes_presentation(layout: Option<sweets_config::LayoutKind>) -> bool {
+    matches!(
+        layout,
+        Some(sweets_config::LayoutKind::Monocle | sweets_config::LayoutKind::Deck)
+    )
 }
 
 pub(crate) enum SurfaceTransition {
