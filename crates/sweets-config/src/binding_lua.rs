@@ -80,7 +80,7 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
     if name.eq_ignore_ascii_case("layout") {
         let name = string_value(argument, "layout binding argument")?;
         let layout = LayoutKind::parse(&name).ok_or_else(|| {
-            schema_error("layout binding argument must be tile, centered, or columns")
+            schema_error("layout binding argument must be tile, centered, grid, or columns")
         })?;
         return Ok(BindingAction::SetLayout(layout));
     }

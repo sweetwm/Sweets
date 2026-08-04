@@ -207,6 +207,7 @@ struct ViewRecord {
     target: Option<LayoutRect>,
     floating_geometry: Option<LayoutRect>,
     stack_weight: u32,
+    grid_weight: u32,
     urgent: bool,
     borderless: bool,
     size_hints: WindowSizeHints,
@@ -225,6 +226,7 @@ struct WorkspaceRecord {
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
     master_position: MasterPosition,
+    grid_row_weights: Vec<u32>,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
 }
@@ -242,6 +244,7 @@ impl WorkspaceRecord {
             master_ratio,
             master_ratio_overridden: false,
             master_position: MasterPosition::default(),
+            grid_row_weights: Vec::new(),
             home_output: None,
             last_bounds: None,
         }
@@ -394,6 +397,7 @@ impl DesktopState {
         let arrange = match workspace.layout {
             LayoutKind::Tile => layout::master_stack,
             LayoutKind::Centered => layout::centered,
+            LayoutKind::Grid => layout::grid,
             LayoutKind::Columns => layout::columns,
         };
         arrange(

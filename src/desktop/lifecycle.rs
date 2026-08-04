@@ -39,6 +39,7 @@ impl DesktopState {
             target: None,
             floating_geometry,
             stack_weight: super::resize::DEFAULT_STACK_WEIGHT,
+            grid_weight: super::resize::DEFAULT_STACK_WEIGHT,
             urgent: false,
             borderless: false,
             size_hints: super::WindowSizeHints::default(),
@@ -243,6 +244,11 @@ impl DesktopState {
             .iter()
             .filter_map(|id| self.view(*id).map(|view| view.stack_weight))
             .collect::<Vec<_>>();
+        let grid_weights = tiled
+            .iter()
+            .filter_map(|id| self.view(*id).map(|view| view.grid_weight))
+            .collect::<Vec<_>>();
+        let grid_row_weights = workspace.grid_row_weights.clone();
         let targets = bounds
             .map(|bounds| {
                 let stack_weights = weights.get(1..).unwrap_or_default();
@@ -262,6 +268,15 @@ impl DesktopState {
                         workspace.master_position,
                         self.gaps,
                         stack_weights,
+                    ),
+                    sweets_config::LayoutKind::Grid => layout::grid_weighted(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                        &grid_weights,
+                        &grid_row_weights,
                     ),
                     sweets_config::LayoutKind::Columns => layout::columns_weighted(
                         bounds,
