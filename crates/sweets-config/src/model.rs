@@ -222,6 +222,7 @@ pub struct GeneralConfig {
     mod_key: ModKey,
     workspace_mode: WorkspaceMode,
     workspace_count: u8,
+    workspace_move_follow: bool,
 }
 
 impl GeneralConfig {
@@ -245,6 +246,11 @@ impl GeneralConfig {
         self.workspace_count
     }
 
+    /// Whether moving a window to a workspace also selects that workspace
+    pub fn workspace_move_follow(&self) -> bool {
+        self.workspace_move_follow
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -260,6 +266,10 @@ impl GeneralConfig {
     pub(crate) fn set_workspace_count(&mut self, workspace_count: u8) {
         self.workspace_count = workspace_count;
     }
+
+    pub(crate) fn set_workspace_move_follow(&mut self, follow: bool) {
+        self.workspace_move_follow = follow;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -269,6 +279,7 @@ impl Default for GeneralConfig {
             mod_key: ModKey::Super,
             workspace_mode: WorkspaceMode::default(),
             workspace_count: DEFAULT_WORKSPACE_COUNT,
+            workspace_move_follow: false,
         }
     }
 }

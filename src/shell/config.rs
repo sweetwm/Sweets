@@ -1,6 +1,10 @@
 use super::ShellState;
 
 impl ShellState {
+    pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {
+        self.workspace_move_follow = follow;
+    }
+
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.replace_workspace_mode(mode) {

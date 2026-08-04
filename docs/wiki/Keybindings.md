@@ -85,7 +85,7 @@ Defining the same key twice is an error.
 | `move_left`, `move_right`, `move_up`, `move_down` | None |
 | `move_output_left`, `move_output_right`, `move_output_up`, `move_output_down` | None |
 | `workspace` | Workspace number `1` through `10`; values above `workspace_count` are ignored |
-| `workspace_move` | Workspace number `1` through `10`; values above `workspace_count` are ignored |
+| `workspace_move` | Workspace number `1` through `10`; values above `workspace_count` are ignored; follows when `workspace_move_follow` is enabled |
 | `resize_grow`, `resize_shrink` | None |
 
 ## Commands do not use a shell

@@ -53,6 +53,7 @@ sweets.general({
     mod_key = "SUPER",
     workspace_mode = "shared",
     workspace_count = 10,
+    workspace_move_follow = false,
 })
 ```
 
@@ -62,6 +63,7 @@ sweets.general({
 | `mod_key` | `"SUPER"` | `"SUPER"` or `"ALT"` | Sets the modifier represented by `MOD` |
 | `workspace_mode` | `"shared"` | `"shared"` or `"per_monitor"` | Selects one global workspace set or an independent set on every monitor |
 | `workspace_count` | `10` | Integer from `1` through `10` | Sets the number of usable workspaces |
+| `workspace_move_follow` | `false` | Boolean | Selects the target workspace after moving the focused window there |
 
 `MOD` in a keybinding uses `mod_key`.
 
@@ -74,8 +76,14 @@ either mode.
 
 Workspace bindings and IPC actions above `workspace_count` are ignored. If a
 reload lowers the count, windows on disabled workspaces move to the last usable
-workspace. If no configuration file exists or startup falls back to built-in
-defaults, `workspace_mode` is `"shared"` and ten workspaces remain usable.
+workspace. `workspace_move_follow = false` leaves focus on the current workspace;
+`true` follows the moved window and keeps it focused on the target workspace.
+The setting applies to both `workspace_move` bindings and the IPC
+`move-to-workspace` action, and reloads take effect for subsequent moves.
+
+If no configuration file exists or startup falls back to built-in defaults,
+`workspace_mode` is `"shared"`, ten workspaces remain usable, and
+`workspace_move_follow` is `false`.
 
 ## XWayland startup
 

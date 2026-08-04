@@ -287,6 +287,10 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {
+        self.shell.replace_workspace_move_follow(follow);
+    }
+
     pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
         if self.is_session_locked() {
             return;

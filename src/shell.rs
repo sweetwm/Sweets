@@ -85,6 +85,7 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
+    workspace_move_follow: bool,
     opening_rules: OpeningRuleSet,
 }
 
@@ -132,6 +133,7 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            workspace_move_follow: config.general().workspace_move_follow(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
         }
     }
@@ -518,7 +520,10 @@ impl ShellState {
         workspace: WorkspaceId,
     ) -> Option<KeyboardFocusChange> {
         self.capture_resize_presentation();
-        if !self.desktop.move_focused_to_workspace(workspace) {
+        if !self
+            .desktop
+            .move_focused_to_workspace(workspace, self.workspace_move_follow)
+        {
             self.finish_resize_transactions();
             return self.deliver_keyboard_focus();
         }
