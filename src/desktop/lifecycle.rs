@@ -249,6 +249,7 @@ impl DesktopState {
             .filter_map(|id| self.view(*id).map(|view| view.grid_weight))
             .collect::<Vec<_>>();
         let grid_row_weights = workspace.grid_row_weights.clone();
+        let dwindle_ratios = workspace.dwindle_ratios.clone();
         let targets = bounds
             .map(|bounds| {
                 let stack_weights = weights.get(1..).unwrap_or_default();
@@ -299,6 +300,14 @@ impl DesktopState {
                         workspace.master_ratio,
                         workspace.master_position,
                         self.gaps,
+                    ),
+                    sweets_config::LayoutKind::Dwindle => layout::dwindle_weighted(
+                        bounds,
+                        tiled.len(),
+                        workspace.master_ratio,
+                        workspace.master_position,
+                        self.gaps,
+                        &dwindle_ratios,
                     ),
                 }
             })

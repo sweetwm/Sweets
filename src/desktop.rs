@@ -226,6 +226,7 @@ struct WorkspaceRecord {
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
     master_position: MasterPosition,
+    dwindle_ratios: Vec<MasterRatio>,
     grid_row_weights: Vec<u32>,
     home_output: Option<OutputId>,
     last_bounds: Option<LayoutRect>,
@@ -244,6 +245,7 @@ impl WorkspaceRecord {
             master_ratio,
             master_ratio_overridden: false,
             master_position: MasterPosition::default(),
+            dwindle_ratios: Vec::new(),
             grid_row_weights: Vec::new(),
             home_output: None,
             last_bounds: None,
@@ -401,6 +403,7 @@ impl DesktopState {
             LayoutKind::Grid => layout::grid,
             LayoutKind::Columns => layout::columns,
             LayoutKind::Deck => layout::deck,
+            LayoutKind::Dwindle => layout::dwindle,
         };
         arrange(
             bounds,
