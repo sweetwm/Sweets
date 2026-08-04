@@ -82,10 +82,16 @@ impl State {
         if self.is_session_locked() {
             return;
         }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
         if self.shell.move_focused(direction) {
+            self.sync_workspace_protocol();
+            self.sync_surface_output_membership();
             self.repair_pointer();
             self.redraw_requested = true;
         }
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
     }
 
     pub(crate) fn resize_master(&mut self, direction: ResizeDirection) {
@@ -293,6 +299,10 @@ impl State {
 
     pub(crate) fn replace_focus_cross_monitor(&mut self, enabled: bool) {
         self.shell.replace_focus_cross_monitor(enabled);
+    }
+
+    pub(crate) fn replace_move_cross_monitor(&mut self, enabled: bool) {
+        self.shell.replace_move_cross_monitor(enabled);
     }
 
     pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {

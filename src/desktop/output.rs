@@ -1,5 +1,6 @@
 #[cfg(test)]
 use super::OutputDescriptor;
+use super::workspace::FloatingMigration;
 use super::{DesktopState, Direction, OutputId, ViewId, ViewLifecycle, WorkspaceId};
 use crate::layout::LayoutRect;
 
@@ -84,6 +85,34 @@ impl DesktopState {
             return false;
         };
         self.move_focused_between_workspaces(workspace, Some(output_id))
+    }
+
+    pub(super) fn move_tiled_focused_across_output(&mut self, direction: Direction) -> bool {
+        let Some(view_id) = self.focused().filter(|id| !self.is_floating(*id)) else {
+            return false;
+        };
+        let Some(output_id) = self.adjacent_output(direction) else {
+            return false;
+        };
+        let Some(workspace) = self
+            .outputs
+            .iter()
+            .find(|output| output.id == output_id)
+            .and_then(|output| output.workspace)
+        else {
+            return false;
+        };
+        let target_index = match direction {
+            Direction::Right | Direction::Down => 0,
+            Direction::Left | Direction::Up => usize::MAX,
+        };
+        self.move_view_between_workspaces_at(
+            view_id,
+            workspace,
+            Some(output_id),
+            Some(target_index),
+            FloatingMigration::Translate,
+        )
     }
 
     pub(super) fn focus_across_output(
@@ -361,6 +390,54 @@ mod tests {
                 && geometry.location.1 >= 0
                 && geometry.location.1 < 600
         }));
+    }
+
+    #[test]
+    fn directional_move_uses_local_neighbor_then_cross_monitor_policy() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![output("left", 0), output("right", 800)]);
+        let left_stack = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(left_stack));
+        let mover = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(mover));
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(
+            desktop.target(mover),
+            Some(LayoutRect::new((200, 150), (400, 300)))
+        );
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert!(desktop.focus_output(Direction::Right));
+        let right = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(right));
+        assert!(desktop.focus(mover));
+
+        let geometry = [left_stack, mover, right]
+            .into_iter()
+            .filter_map(|id| desktop.target(id).map(|rect| (id, rect)))
+            .collect::<Vec<_>>();
+        assert!(desktop.move_focused(Direction::Right, &geometry, true));
+        assert_eq!(desktop.output_name_for_view(mover), Some("left"));
+
+        let geometry = [left_stack, mover, right]
+            .into_iter()
+            .filter_map(|id| desktop.target(id).map(|rect| (id, rect)))
+            .collect::<Vec<_>>();
+        assert!(!desktop.move_focused(Direction::Right, &geometry, false));
+        assert_eq!(desktop.output_name_for_view(mover), Some("left"));
+        assert!(desktop.move_focused(Direction::Right, &geometry, true));
+        assert_eq!(desktop.output_name_for_view(mover), Some("right"));
+        assert_eq!(desktop.focused(), Some(mover));
+        assert_eq!(desktop.selected_output_name(), Some("right"));
+        assert!(
+            desktop
+                .target(mover)
+                .is_some_and(|target| target.location.0 == 800)
+        );
+        assert!(desktop.toggle_focused_floating((400, 300)));
+        assert_eq!(
+            desktop.target(mover),
+            Some(LayoutRect::new((1_000, 150), (400, 300)))
+        );
     }
 
     #[test]

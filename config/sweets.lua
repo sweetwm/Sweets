@@ -59,6 +59,9 @@ sweets.general({
     -- Let directional focus continue onto an adjacent monitor when the current
     -- monitor has no window in that direction.
     focus_cross_monitor = true,
+    -- Let directional movement carry a window onto an adjacent monitor when it
+    -- reaches the edge of the current monitor.
+    move_cross_monitor = true,
 })
 
 sweets.layout({

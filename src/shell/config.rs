@@ -9,6 +9,10 @@ impl ShellState {
         self.focus_cross_monitor = enabled;
     }
 
+    pub(crate) fn replace_move_cross_monitor(&mut self, enabled: bool) {
+        self.move_cross_monitor = enabled;
+    }
+
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.replace_workspace_mode(mode) {

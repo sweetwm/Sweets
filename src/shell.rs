@@ -87,6 +87,7 @@ pub(crate) struct ShellState {
     border: sweets_config::BorderConfig,
     workspace_move_follow: bool,
     focus_cross_monitor: bool,
+    move_cross_monitor: bool,
     opening_rules: OpeningRuleSet,
 }
 
@@ -136,6 +137,7 @@ impl ShellState {
             border,
             workspace_move_follow: config.general().workspace_move_follow(),
             focus_cross_monitor: config.general().focus_cross_monitor(),
+            move_cross_monitor: config.general().move_cross_monitor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
         }
     }
@@ -436,7 +438,10 @@ impl ShellState {
     pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
         let geometry = self.committed_tiled_geometry();
         self.capture_resize_presentation();
-        if !self.desktop.move_focused(direction, &geometry) {
+        if !self
+            .desktop
+            .move_focused(direction, &geometry, self.move_cross_monitor)
+        {
             self.finish_resize_transactions();
             return false;
         }

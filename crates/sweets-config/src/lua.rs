@@ -385,6 +385,11 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_focus_cross_monitor(enabled);
             Ok(())
         }
+        "move_cross_monitor" => {
+            let enabled = boolean_value(value, "general.move_cross_monitor")?;
+            config.general_mut().set_move_cross_monitor(enabled);
+            Ok(())
+        }
         _ => Err(unknown_field("general", &key)),
     })
 }
