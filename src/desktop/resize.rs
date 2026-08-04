@@ -348,9 +348,11 @@ impl DesktopState {
                     workspace.master_ratio = ratio;
                     workspace.master_ratio_overridden = true;
                 } else {
-                    workspace
-                        .dwindle_ratios
-                        .resize(split, MasterRatio::default());
+                    if workspace.dwindle_ratios.len() < split {
+                        workspace
+                            .dwindle_ratios
+                            .resize(split, MasterRatio::default());
+                    }
                     workspace.dwindle_ratios[split - 1] = ratio;
                 }
             }
@@ -755,6 +757,49 @@ mod tests {
         assert!(desktop.set_layout(sweets_config::LayoutKind::Tile));
         assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
         assert_eq!(views.map(|view| desktop.target(view)), retained);
+    }
+
+    #[test]
+    fn dwindle_top_right_corner_resizes_both_recursive_axes() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let views: [ViewId; 5] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
+
+        let third = views[2];
+        let corner = desktop.begin_tiled_resize(third, ResizeEdge::new(false, true, true, false));
+        let Some(corner) = corner else {
+            panic!("dwindle top-right corner should control both recursive axes");
+        };
+        assert_eq!(corner.edges(), ResizeEdge::new(false, true, true, false));
+        assert!(desktop.update_tiled_resize(&corner, (100, 60)));
+        assert_eq!(
+            desktop.target(views[4]),
+            Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+        assert_eq!(
+            desktop.target(views[3]),
+            Some(LayoutRect::new((500, 0), (500, 360)))
+        );
+        assert_eq!(
+            desktop.target(third),
+            Some(LayoutRect::new((500, 360), (350, 240)))
+        );
+        assert_eq!(
+            desktop.target(views[1]),
+            Some(LayoutRect::new((850, 360), (150, 120)))
+        );
+        assert_eq!(
+            desktop.target(views[0]),
+            Some(LayoutRect::new((850, 480), (150, 120)))
+        );
     }
 
     #[test]

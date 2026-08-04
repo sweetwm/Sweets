@@ -38,9 +38,11 @@ impl DesktopState {
             workspace.master_ratio = ratio;
             workspace.master_ratio_overridden = true;
         } else {
-            workspace
-                .dwindle_ratios
-                .resize(split, MasterRatio::default());
+            if workspace.dwindle_ratios.len() < split {
+                workspace
+                    .dwindle_ratios
+                    .resize(split, MasterRatio::default());
+            }
             workspace.dwindle_ratios[split - 1] = ratio;
         }
         self.retile_workspace(workspace_id);
