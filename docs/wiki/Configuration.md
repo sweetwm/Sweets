@@ -91,19 +91,26 @@ sweets.layout({
 ```
 
 `default` selects the layout new workspaces use: `"tile"`, `"monocle"`,
-`"centered"`, `"grid"`, or `"columns"`.
-`master` sets the initial master-area size. It controls width for left or right
-tile and centered layouts. It controls height for top or bottom tile and
-centered layouts. Monocle, grid, and columns do not use the master ratio.
+`"centered"`, `"grid"`, `"columns"`, or `"deck"`.
+`master` sets the initial master-area size. It controls the master/stack split
+for tile and deck and the centered master band. Left/right positions use it as
+width; top/bottom positions use it as height. Monocle, grid, and columns do not
+use the master ratio.
 Monocle gives every tiled client the complete usable area and presents only the
 most recently focused tiled client; floating windows remain visible. Use a
 `master` integer from `10` through `90`.
 
+Deck keeps the first tiled window in the master slot and assigns every other
+tiled window to one shared stack slot. Only the most recently focused stack
+window is presented. Both master-position actions rotate deck through left,
+top, right, and bottom.
+
 Each workspace keeps its own layout, ratio, and master orientation. A runtime
 `layout` action overrides later default-layout reloads for that workspace.
 The installed `MOD+W` binding runs `cycle_layout`, advancing the visible
-workspace through `tile → monocle → centered → grid → columns → tile` using the
-same runtime override.
+workspace through
+`tile → monocle → centered → grid → columns → deck → tile` using the same
+runtime override.
 
 ## Gaps
 

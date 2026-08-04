@@ -91,8 +91,19 @@ produce vertical columns in forward and reverse order; top and bottom produce
 horizontal rows in forward and reverse order. Tiled order and focus do not
 change.
 
+## Deck layout
+
+The `deck` layout keeps the first tiled window in a master slot. Every other
+tiled window shares one deck slot, where only the most recently focused member
+is shown. `Super+J` and `Super+K` cycle through the deck members, and floating
+windows remain visible above both tiled slots.
+
+Master resizing moves only the divider between the master and deck slots.
+`Super+I` and `Super+Shift+I` rotate the master through left, top, right, and
+bottom while preserving tiled order and focus.
+
 The installed `Super+W` binding cycles through `tile`, `monocle`, `centered`,
-`grid`, and `columns`.
+`grid`, `columns`, and `deck`.
 
 Bind a specific layout with:
 
@@ -101,6 +112,7 @@ sweets.bind("MOD+Ctrl+W", "layout", "monocle")
 sweets.bind("MOD+W", "layout", "centered")
 sweets.bind("MOD+G", "layout", "grid")
 sweets.bind("MOD+Shift+W", "layout", "columns")
+sweets.bind("MOD+Ctrl+D", "layout", "deck")
 ```
 
 ## Common bindings
