@@ -1,11 +1,12 @@
 use super::DesktopState;
-use crate::layout::{LayoutBorder, LayoutGaps, LayoutKind, MasterRatio};
+use crate::layout::{LayoutBorder, LayoutGaps, LayoutKind, MasterPosition, MasterRatio};
 
 impl DesktopState {
     pub(crate) fn update_layout_config(
         &mut self,
         layout: Option<LayoutKind>,
         master_ratio: Option<MasterRatio>,
+        master_position: Option<MasterPosition>,
         gaps: Option<LayoutGaps>,
         border: Option<LayoutBorder>,
     ) -> bool {
@@ -36,6 +37,28 @@ impl DesktopState {
                 changed = true;
             }
         }
+        if let Some(master_position) = master_position {
+            self.default_master_position = master_position;
+            for workspace in self
+                .workspaces
+                .iter_mut()
+                .filter(|workspace| !workspace.master_position_overridden)
+            {
+                let position = if workspace.layout == LayoutKind::Centered {
+                    master_position.centered_orientation()
+                } else {
+                    master_position
+                };
+                if workspace.master_position == position {
+                    continue;
+                }
+                workspace.master_position = position;
+                if !matches!(workspace.layout, LayoutKind::Monocle | LayoutKind::Grid) {
+                    retile.push(workspace.id);
+                }
+                changed = true;
+            }
+        }
 
         if let Some(gaps) = gaps
             && self.gaps != gaps
@@ -63,7 +86,7 @@ impl DesktopState {
 
     #[cfg(test)]
     pub(crate) fn update_default_master_ratio(&mut self, master_ratio: MasterRatio) -> bool {
-        self.update_layout_config(None, Some(master_ratio), None, None)
+        self.update_layout_config(None, Some(master_ratio), None, None, None)
     }
 }
 
@@ -72,7 +95,7 @@ mod tests {
     use super::DesktopState;
     use crate::{
         desktop::{StackingClass, ViewId},
-        layout::{LayoutBorder, LayoutGaps, LayoutRect},
+        layout::{LayoutBorder, LayoutGaps, LayoutRect, MasterPosition},
     };
 
     #[test]
@@ -80,7 +103,13 @@ mod tests {
         let mut desktop = DesktopState::default();
         let bounds = LayoutRect::new((0, 0), (1000, 800));
         desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
-        assert!(desktop.update_layout_config(None, None, Some(LayoutGaps::new(8, 8, true)), None));
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            None,
+            Some(LayoutGaps::new(8, 8, true)),
+            None,
+        ));
 
         let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
         let floating = desktop.create_view(true).unwrap_or(ViewId(0));
@@ -133,6 +162,7 @@ mod tests {
         let bounds = LayoutRect::new((0, 0), (1000, 800));
         desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
         assert!(desktop.update_layout_config(
+            None,
             None,
             None,
             None,
@@ -202,6 +232,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         ));
         assert_eq!(
             desktop.target(master),
@@ -218,9 +249,11 @@ mod tests {
             None,
             None,
             None,
+            None,
         ));
         assert!(desktop.update_layout_config(
             Some(crate::layout::LayoutKind::Centered),
+            None,
             None,
             None,
             None,
@@ -228,6 +261,47 @@ mod tests {
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (500, 600)))
+        );
+    }
+
+    #[test]
+    fn master_position_reload_updates_defaults_but_preserves_runtime_overrides() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 600));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        let views: [ViewId; 2] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in views {
+            assert!(desktop.map_view(view));
+        }
+        let master = views[1];
+
+        assert!(desktop.update_layout_config(None, None, Some(MasterPosition::Right), None, None,));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((500, 0), (500, 600)))
+        );
+
+        assert!(desktop.cycle_master_position(super::super::CycleDirection::Next));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 300), (1000, 300)))
+        );
+        assert!(desktop.update_layout_config(None, None, Some(MasterPosition::Top), None, None,));
+        assert_eq!(
+            desktop.target(master),
+            Some(LayoutRect::new((0, 300), (1000, 300)))
+        );
+
+        assert!(desktop.switch_workspace(super::super::WorkspaceId::shared(2)));
+        let other: [ViewId; 2] =
+            std::array::from_fn(|_| desktop.create_view(false).unwrap_or(ViewId(0)));
+        for view in other {
+            assert!(desktop.map_view(view));
+        }
+        assert_eq!(
+            desktop.target(other[1]),
+            Some(LayoutRect::new((0, 0), (1000, 300)))
         );
     }
 }

@@ -2,8 +2,8 @@ use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
-    CycleDirection, Direction, InputSelector, ModKey, MonitorTransform, NewWindowPlacement,
-    ResizeDirection, WorkspaceMode, load_source,
+    CycleDirection, Direction, InputSelector, MasterPosition, ModKey, MonitorTransform,
+    NewWindowPlacement, ResizeDirection, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -50,6 +50,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.general().workspace_move_follow());
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.layout().master_position(), MasterPosition::Left);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Master);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.gaps().inner(), 8);
@@ -261,6 +262,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             })
             sweets.layout({
                 master = master,
+                master_position = "right",
                 new_window = "stack",
                 cycle = { "deck", "tile", "centered" },
             })
@@ -334,6 +336,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.general().workspace_count(), 5);
     assert!(loaded.general().workspace_move_follow());
     assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.layout().master_position(), MasterPosition::Right);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
     assert_eq!(
         loaded.layout().cycle(),
@@ -448,6 +451,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_move_follow = 1 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
+        br#"sweets.layout({ master_position = true })"#,
+        br#"sweets.layout({ master_position = "center" })"#,
         br#"sweets.layout({ new_window = true })"#,
         br#"sweets.layout({ new_window = "top" })"#,
         br#"sweets.layout({ cycle = "tile" })"#,

@@ -122,6 +122,7 @@ impl RuntimeState {
             input_changed = report.input_changed,
             default_layout_changed = report.default_layout_changed,
             master_default_changed = report.master_default_changed,
+            master_position_default_changed = report.master_position_default_changed,
             new_window_changed = report.new_window_changed,
             layout_cycle_changed = report.layout_cycle_changed,
             gaps_changed = report.gaps_changed,
@@ -166,6 +167,8 @@ impl RuntimeState {
         let input_changed = candidate.input() != previous.input();
         let master_default_changed =
             candidate.layout().master_percent() != previous.layout().master_percent();
+        let master_position_default_changed =
+            candidate.layout().master_position() != previous.layout().master_position();
         let default_layout_changed =
             candidate.layout().default_layout() != previous.layout().default_layout();
         let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
@@ -275,14 +278,18 @@ impl RuntimeState {
             self.compositor
                 .replace_layout_cycle(candidate.layout().cycle());
         }
-        let visible_layout_changed =
-            (default_layout_changed || master_default_changed || gaps_changed || border_changed)
-                && self.compositor.update_layout_config(
-                    default_layout_changed.then(|| candidate.layout().default_layout()),
-                    master_default_changed.then(|| candidate.layout().master_percent()),
-                    gaps_changed.then(|| candidate.gaps()),
-                    border_changed.then(|| candidate.border()),
-                );
+        let visible_layout_changed = (default_layout_changed
+            || master_default_changed
+            || master_position_default_changed
+            || gaps_changed
+            || border_changed)
+            && self.compositor.update_layout_config(
+                default_layout_changed.then(|| candidate.layout().default_layout()),
+                master_default_changed.then(|| candidate.layout().master_percent()),
+                master_position_default_changed.then(|| candidate.layout().master_position()),
+                gaps_changed.then(|| candidate.gaps()),
+                border_changed.then(|| candidate.border()),
+            );
         let workspace_placement_changed = if output_positions_changed {
             self.compositor.sync_outputs_with_workspace_rules(
                 &self.display.handle(),
@@ -316,6 +323,7 @@ impl RuntimeState {
             input_changed,
             default_layout_changed,
             master_default_changed,
+            master_position_default_changed,
             new_window_changed,
             layout_cycle_changed,
             gaps_changed,
@@ -349,6 +357,7 @@ struct ConfigApplyReport {
     input_changed: bool,
     default_layout_changed: bool,
     master_default_changed: bool,
+    master_position_default_changed: bool,
     new_window_changed: bool,
     layout_cycle_changed: bool,
     gaps_changed: bool,
@@ -380,6 +389,7 @@ impl ConfigApplyReport {
             || self.input_changed
             || self.default_layout_changed
             || self.master_default_changed
+            || self.master_position_default_changed
             || self.new_window_changed
             || self.layout_cycle_changed
             || self.gaps_changed

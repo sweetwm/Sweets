@@ -248,6 +248,7 @@ struct WorkspaceRecord {
     master_ratio: MasterRatio,
     master_ratio_overridden: bool,
     master_position: MasterPosition,
+    master_position_overridden: bool,
     dwindle_ratios: Vec<MasterRatio>,
     grid_row_weights: Vec<u32>,
     home_output: Option<OutputId>,
@@ -255,7 +256,12 @@ struct WorkspaceRecord {
 }
 
 impl WorkspaceRecord {
-    fn new(id: WorkspaceId, layout: LayoutKind, master_ratio: MasterRatio) -> Self {
+    fn new(
+        id: WorkspaceId,
+        layout: LayoutKind,
+        master_ratio: MasterRatio,
+        master_position: MasterPosition,
+    ) -> Self {
         Self {
             id,
             tiled_order: Vec::new(),
@@ -266,7 +272,8 @@ impl WorkspaceRecord {
             layout_overridden: false,
             master_ratio,
             master_ratio_overridden: false,
-            master_position: MasterPosition::default(),
+            master_position,
+            master_position_overridden: false,
             dwindle_ratios: Vec::new(),
             grid_row_weights: Vec::new(),
             home_output: None,
@@ -304,6 +311,7 @@ pub(crate) struct DesktopState {
     workspace_mode: sweets_config::WorkspaceMode,
     default_layout: LayoutKind,
     default_master_ratio: MasterRatio,
+    default_master_position: MasterPosition,
     new_window: sweets_config::NewWindowPlacement,
     layout_cycle: Vec<LayoutKind>,
     outputs: Vec<OutputRecord>,
@@ -324,6 +332,7 @@ impl Default for DesktopState {
         Self::new(
             LayoutKind::default(),
             MasterRatio::default(),
+            MasterPosition::default(),
             LayoutGaps::default(),
             LayoutBorder::default(),
             sweets_config::WorkspaceMode::default(),
@@ -335,6 +344,7 @@ impl DesktopState {
     pub(crate) fn new(
         layout: LayoutKind,
         master_ratio: MasterRatio,
+        master_position: MasterPosition,
         gaps: LayoutGaps,
         border: LayoutBorder,
         workspace_mode: sweets_config::WorkspaceMode,
@@ -344,7 +354,12 @@ impl DesktopState {
             workspaces: if workspace_mode == sweets_config::WorkspaceMode::Shared {
                 (1..=WORKSPACE_COUNT)
                     .map(|number| {
-                        WorkspaceRecord::new(WorkspaceId::shared(number), layout, master_ratio)
+                        WorkspaceRecord::new(
+                            WorkspaceId::shared(number),
+                            layout,
+                            master_ratio,
+                            master_position,
+                        )
                     })
                     .collect()
             } else {
@@ -354,6 +369,7 @@ impl DesktopState {
             workspace_mode,
             default_layout: layout,
             default_master_ratio: master_ratio,
+            default_master_position: master_position,
             new_window: sweets_config::NewWindowPlacement::default(),
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),

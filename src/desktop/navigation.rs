@@ -173,6 +173,7 @@ impl DesktopState {
             }
             sweets_config::LayoutKind::Grid => unreachable!("grid returned before rotation"),
         };
+        workspace.master_position_overridden = true;
         let workspace_id = workspace.id;
         self.retile_workspace(workspace_id);
         true
