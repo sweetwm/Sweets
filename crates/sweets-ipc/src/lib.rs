@@ -33,8 +33,8 @@ pub const MAX_SUBSCRIBER_QUEUE_BYTES: usize = 64 * 1024;
 pub const MAX_STRING_BYTES: usize = 512;
 pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
-pub const MAX_WORKSPACES: usize = 32;
 pub const MAX_VIEWS: usize = 256;
+pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_VIEWS;
 pub const MAX_INPUTS: usize = 64;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

@@ -102,36 +102,22 @@ struct ClosingPresentation {
 
 impl Default for ShellState {
     fn default() -> Self {
-        Self::new(
-            sweets_config::LayoutKind::default(),
-            crate::layout::MasterRatio::default(),
-            crate::layout::LayoutGaps::default(),
-            sweets_config::BorderConfig::default(),
-            sweets_config::DEFAULT_WORKSPACE_COUNT,
-            &[],
-            &[],
-        )
+        Self::new(&sweets_config::Config::default())
     }
 }
 
 impl ShellState {
-    pub(crate) fn new(
-        layout: sweets_config::LayoutKind,
-        master_ratio: crate::layout::MasterRatio,
-        gaps: crate::layout::LayoutGaps,
-        border: sweets_config::BorderConfig,
-        workspace_count: u8,
-        workspace_rules: &[sweets_config::WorkspaceRule],
-        opening_rules: &[sweets_config::WindowRule],
-    ) -> Self {
+    pub(crate) fn new(config: &sweets_config::Config) -> Self {
+        let border = *config.border();
         let mut desktop = DesktopState::new(
-            layout,
-            master_ratio,
-            gaps,
+            config.layout().default_layout(),
+            crate::layout::MasterRatio::new(config.layout().master_percent()),
+            crate::layout::LayoutGaps::from_config(config.gaps()),
             crate::layout::LayoutBorder::from_config(&border),
+            config.general().workspace_mode(),
         );
-        desktop.replace_workspace_count(workspace_count);
-        desktop.set_workspace_rules(workspace_rules);
+        desktop.replace_workspace_count(config.general().workspace_count());
+        desktop.set_workspace_rules(config.workspace_rules());
         Self {
             desktop,
             views: Vec::new(),
@@ -146,7 +132,7 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
-            opening_rules: OpeningRuleSet::new(0, opening_rules),
+            opening_rules: OpeningRuleSet::new(0, config.window_rules()),
         }
     }
 

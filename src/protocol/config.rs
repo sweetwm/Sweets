@@ -74,6 +74,22 @@ impl State {
         true
     }
 
+    pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
+        if !self.shell.replace_workspace_mode(mode) {
+            return false;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.sync_workspace_protocol();
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_keyboard_focus();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested = true;
+        true
+    }
+
     pub(crate) fn update_layout_config(
         &mut self,
         layout: Option<sweets_config::LayoutKind>,

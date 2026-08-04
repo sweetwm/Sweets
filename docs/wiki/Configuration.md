@@ -51,6 +51,7 @@ sweets --check-config /path/to/sweets.lua
 sweets.general({
     background = "#06080A",
     mod_key = "SUPER",
+    workspace_mode = "shared",
     workspace_count = 10,
 })
 ```
@@ -59,14 +60,22 @@ sweets.general({
 | --- | --- | --- | --- |
 | `background` | `"#06080A"` | `#RRGGBB` or `#RRGGBBAA` | Sets the desktop background color |
 | `mod_key` | `"SUPER"` | `"SUPER"` or `"ALT"` | Sets the modifier represented by `MOD` |
+| `workspace_mode` | `"shared"` | `"shared"` or `"per_monitor"` | Selects one global workspace set or an independent set on every monitor |
 | `workspace_count` | `10` | Integer from `1` through `10` | Sets the number of usable workspaces |
 
 `MOD` in a keybinding uses `mod_key`.
 
+In `"shared"` mode, selecting a workspace already visible on another monitor
+focuses that monitor. A hidden workspace returns to its remembered or pinned
+monitor; an empty workspace opens on the current monitor. In `"per_monitor"`
+mode, the same number selects the current monitor's independent workspace,
+dwm-style. A workspace pin redirects that number to its configured monitor in
+either mode.
+
 Workspace bindings and IPC actions above `workspace_count` are ignored. If a
 reload lowers the count, windows on disabled workspaces move to the last usable
 workspace. If no configuration file exists or startup falls back to built-in
-defaults, ten workspaces remain usable.
+defaults, `workspace_mode` is `"shared"` and ten workspaces remain usable.
 
 ## XWayland startup
 

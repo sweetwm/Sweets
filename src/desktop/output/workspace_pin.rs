@@ -6,6 +6,28 @@ use crate::desktop::{DesktopState, OutputId, OutputRecord, WorkspaceId, Workspac
 impl DesktopState {
     pub(super) fn fill_unassigned_outputs(&self, outputs: &mut [OutputRecord]) {
         let connected_pins = self.connected_pin_owners(outputs);
+        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+            for output in outputs
+                .iter_mut()
+                .filter(|output| output.workspace.is_none())
+            {
+                output.workspace = connected_pins
+                    .iter()
+                    .filter(|(_, owner)| *owner == output.id)
+                    .map(|(workspace, _)| *workspace)
+                    .min_by_key(|workspace| workspace.number())
+                    .or_else(|| {
+                        (1..=self.workspace_count)
+                            .find(|number| {
+                                connected_pins.iter().all(|(workspace, owner)| {
+                                    workspace.number() != *number || *owner == output.id
+                                })
+                            })
+                            .map(|number| WorkspaceId::for_output(number, output.id))
+                    });
+            }
+            return;
+        }
         let mut assigned = outputs
             .iter()
             .filter_map(|output| output.workspace)
@@ -62,6 +84,10 @@ impl DesktopState {
         outputs: &mut [OutputRecord],
         selected_workspace: Option<WorkspaceId>,
     ) {
+        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+            self.reconcile_per_monitor_pins(outputs, selected_workspace);
+            return;
+        }
         let connected = self.connected_pin_owners(outputs);
         for (workspace, output) in &connected {
             if let Some(record) = self.workspace_mut(*workspace) {
@@ -137,9 +163,63 @@ impl DesktopState {
                 outputs
                     .iter()
                     .find(|output| output.name == pin.monitor)
-                    .map(|output| (pin.workspace, output.id))
+                    .map(|output| {
+                        let workspace =
+                            if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+                                WorkspaceId::for_output(pin.workspace.number(), output.id)
+                            } else {
+                                pin.workspace
+                            };
+                        (workspace, output.id)
+                    })
             })
             .collect()
+    }
+
+    fn reconcile_per_monitor_pins(
+        &mut self,
+        outputs: &mut [OutputRecord],
+        selected_workspace: Option<WorkspaceId>,
+    ) {
+        let connected = self.connected_pin_owners(outputs);
+        for (target, _) in &connected {
+            let sources = self
+                .workspaces
+                .iter()
+                .filter(|workspace| {
+                    workspace.id.number() == target.number() && workspace.id != *target
+                })
+                .map(|workspace| workspace.id)
+                .collect::<Vec<_>>();
+            for source in sources {
+                self.evacuate_workspace(source, *target);
+            }
+        }
+        for output in outputs.iter_mut() {
+            if output.workspace.is_some_and(|workspace| {
+                connected.iter().any(|(pinned, owner)| {
+                    pinned.number() == workspace.number() && *owner != output.id
+                })
+            }) {
+                output.workspace = None;
+            }
+        }
+
+        for output in outputs.iter_mut() {
+            let mut owned = connected
+                .iter()
+                .filter(|(_, owner)| *owner == output.id)
+                .map(|(workspace, _)| *workspace)
+                .collect::<Vec<_>>();
+            owned.sort_by_key(|workspace| workspace.number());
+            let winner = selected_workspace
+                .filter(|selected| owned.contains(selected))
+                .or_else(|| output.workspace.filter(|current| owned.contains(current)))
+                .or_else(|| owned.first().copied());
+            if let Some(winner) = winner {
+                output.workspace = Some(winner);
+            }
+        }
     }
 }
 
@@ -164,6 +244,6 @@ fn workspace_allowed_on_output(
 ) -> bool {
     connected_pins
         .iter()
-        .find(|(candidate, _)| *candidate == workspace)
+        .find(|(candidate, _)| candidate.number() == workspace.number())
         .is_none_or(|(_, owner)| *owner == output)
 }

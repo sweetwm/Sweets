@@ -357,6 +357,14 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_mod_key(mod_key);
             Ok(())
         }
+        "workspace_mode" => {
+            let text = string_value(value, "general.workspace_mode")?;
+            let mode = crate::WorkspaceMode::parse(&text).ok_or_else(|| {
+                schema_error("general.workspace_mode must be shared or per_monitor")
+            })?;
+            config.general_mut().set_workspace_mode(mode);
+            Ok(())
+        }
         "workspace_count" => {
             let count = integer_value(
                 value,

@@ -165,6 +165,7 @@ mod tests {
             MasterRatio::default(),
             LayoutGaps::new(8, 8, false),
             LayoutBorder::default(),
+            sweets_config::WorkspaceMode::default(),
         );
         desktop.sync_outputs(vec![OutputDescriptor::test(
             "main",

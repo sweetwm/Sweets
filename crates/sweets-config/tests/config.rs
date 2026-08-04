@@ -3,7 +3,7 @@ use std::{collections::HashSet, path::Path};
 use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
     CycleDirection, Direction, InputSelector, ModKey, MonitorTransform, ResizeDirection,
-    load_source,
+    WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -45,6 +45,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     )?;
     assert_eq!(loaded, Config::default());
     assert_eq!(loaded.general().background().channels(), [6, 8, 10, 255]);
+    assert_eq!(loaded.general().workspace_mode(), WorkspaceMode::Shared);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
@@ -250,6 +251,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.general({
                 background = "#123456CC",
                 mod_key = "ALT",
+                workspace_mode = "per_monitor",
                 workspace_count = 5,
             })
             sweets.layout({ master = master })
@@ -319,6 +321,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         [0x12, 0x34, 0x56, 0xcc]
     );
     assert_eq!(loaded.general().mod_key(), ModKey::Alt);
+    assert_eq!(loaded.general().workspace_mode(), WorkspaceMode::PerMonitor);
     assert_eq!(loaded.general().workspace_count(), 5);
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.gaps().inner(), 12);
@@ -418,6 +421,8 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
 fn schema_rejects_unknown_invalid_and_duplicate_values() {
     let cases: &[&[u8]] = &[
         br#"sweets.general({ typo = true })"#,
+        br#"sweets.general({ workspace_mode = "per-output" })"#,
+        br#"sweets.general({ workspace_mode = true })"#,
         br#"sweets.general({ workspace_count = 0 })"#,
         br#"sweets.general({ workspace_count = 11 })"#,
         br#"sweets.general({ workspace_count = 5.5 })"#,

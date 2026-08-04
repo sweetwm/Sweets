@@ -49,7 +49,9 @@ restore, and taskbar behavior.
 
 ## Workspaces
 
-Sweets has ten persistent workspaces.
+Sweets has ten persistent workspaces by default. `workspace_mode = "shared"`
+uses one set across all monitors; `workspace_mode = "per_monitor"` gives each
+monitor its own numbered set.
 
 | Action | Default input |
 | --- | --- |

@@ -25,13 +25,16 @@ pub(crate) use placement::TiledMove;
 pub(crate) use resize::TiledResize;
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
-const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId(1);
+const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) struct ViewId(u64);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(crate) struct WorkspaceId(u8);
+pub(crate) struct WorkspaceId {
+    number: u8,
+    output: Option<OutputId>,
+}
 
 impl ViewId {
     pub(crate) fn number(self) -> u64 {
@@ -43,11 +46,29 @@ impl WorkspaceId {
     pub(crate) fn from_number(number: u8) -> Option<Self> {
         (1..=WORKSPACE_COUNT)
             .contains(&number)
-            .then_some(Self(number))
+            .then_some(Self::shared(number))
     }
 
     pub(crate) fn number(self) -> u8 {
-        self.0
+        self.number
+    }
+
+    const fn shared(number: u8) -> Self {
+        Self {
+            number,
+            output: None,
+        }
+    }
+
+    const fn for_output(number: u8, output: OutputId) -> Self {
+        Self {
+            number,
+            output: Some(output),
+        }
+    }
+
+    fn output(self) -> Option<OutputId> {
+        self.output
     }
 }
 
@@ -74,6 +95,7 @@ pub(crate) struct OutputDescriptor {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct WorkspaceSnapshot {
     pub(crate) id: WorkspaceId,
+    pub(crate) protocol_id: String,
     pub(crate) output_name: Option<String>,
     pub(crate) active: bool,
 }
@@ -265,6 +287,7 @@ struct OutputRecord {
 struct OutputMemory {
     id: OutputId,
     identity: OutputIdentity,
+    name: String,
     workspace: Option<WorkspaceId>,
 }
 
@@ -278,6 +301,9 @@ pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
     workspace_count: u8,
+    workspace_mode: sweets_config::WorkspaceMode,
+    default_layout: LayoutKind,
+    default_master_ratio: MasterRatio,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
@@ -298,6 +324,7 @@ impl Default for DesktopState {
             MasterRatio::default(),
             LayoutGaps::default(),
             LayoutBorder::default(),
+            sweets_config::WorkspaceMode::default(),
         )
     }
 }
@@ -308,13 +335,23 @@ impl DesktopState {
         master_ratio: MasterRatio,
         gaps: LayoutGaps,
         border: LayoutBorder,
+        workspace_mode: sweets_config::WorkspaceMode,
     ) -> Self {
         Self {
             views: Vec::new(),
-            workspaces: (1..=WORKSPACE_COUNT)
-                .map(|number| WorkspaceRecord::new(WorkspaceId(number), layout, master_ratio))
-                .collect(),
+            workspaces: if workspace_mode == sweets_config::WorkspaceMode::Shared {
+                (1..=WORKSPACE_COUNT)
+                    .map(|number| {
+                        WorkspaceRecord::new(WorkspaceId::shared(number), layout, master_ratio)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
             workspace_count: WORKSPACE_COUNT,
+            workspace_mode,
+            default_layout: layout,
+            default_master_ratio: master_ratio,
             outputs: Vec::new(),
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
@@ -484,6 +521,10 @@ impl DesktopState {
             .filter(|workspace| self.workspace_enabled(workspace.id))
             .map(|workspace| WorkspaceSnapshot {
                 id: workspace.id,
+                protocol_id: workspace.id.output().map_or_else(
+                    || workspace.id.number().to_string(),
+                    |output| format!("{}@{}", workspace.id.number(), output.0),
+                ),
                 output_name: self.workspace_group_output_name(workspace.id),
                 active: self
                     .outputs
@@ -495,6 +536,13 @@ impl DesktopState {
 
     pub(crate) fn workspace_group_output_name(&self, id: WorkspaceId) -> Option<String> {
         let workspace = self.workspace(id)?;
+        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+            return id
+                .output()
+                .or(workspace.home_output)
+                .and_then(|home| self.outputs.iter().find(|output| output.id == home))
+                .map(|output| output.name.clone());
+        }
         self.outputs
             .iter()
             .find(|output| output.workspace == Some(id))

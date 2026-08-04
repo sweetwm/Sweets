@@ -220,6 +220,7 @@ impl Default for XWaylandConfig {
 pub struct GeneralConfig {
     background: Rgba,
     mod_key: ModKey,
+    workspace_mode: WorkspaceMode,
     workspace_count: u8,
 }
 
@@ -232,6 +233,11 @@ impl GeneralConfig {
     /// Modifier substituted for `MOD` in key specifications
     pub fn mod_key(&self) -> ModKey {
         self.mod_key
+    }
+
+    /// How numbered workspaces are shared between monitors
+    pub fn workspace_mode(&self) -> WorkspaceMode {
+        self.workspace_mode
     }
 
     /// Number of usable numbered workspaces
@@ -247,6 +253,10 @@ impl GeneralConfig {
         self.mod_key = mod_key;
     }
 
+    pub(crate) fn set_workspace_mode(&mut self, workspace_mode: WorkspaceMode) {
+        self.workspace_mode = workspace_mode;
+    }
+
     pub(crate) fn set_workspace_count(&mut self, workspace_count: u8) {
         self.workspace_count = workspace_count;
     }
@@ -257,7 +267,30 @@ impl Default for GeneralConfig {
         Self {
             background: Rgba::new(6, 8, 10, 255),
             mod_key: ModKey::Super,
+            workspace_mode: WorkspaceMode::default(),
             workspace_count: DEFAULT_WORKSPACE_COUNT,
+        }
+    }
+}
+
+/// Relationship between numbered workspaces and monitors
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WorkspaceMode {
+    /// One global set of numbered workspaces shared by every monitor
+    #[default]
+    Shared,
+    /// Every monitor has an independent set of numbered workspaces
+    PerMonitor,
+}
+
+impl WorkspaceMode {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("shared") {
+            Some(Self::Shared)
+        } else if name.eq_ignore_ascii_case("per_monitor") {
+            Some(Self::PerMonitor)
+        } else {
+            None
         }
     }
 }

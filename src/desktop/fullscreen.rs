@@ -156,9 +156,10 @@ mod tests {
         assert_eq!(desktop.target(view), Some(right));
         assert_eq!(desktop.selected_output_name(), Some("left"));
 
-        let workspace_two = WorkspaceId::from_number(2).unwrap_or(WorkspaceId(1));
+        let workspace_two = WorkspaceId::from_number(2).unwrap_or(super::super::DEFAULT_WORKSPACE);
         assert!(desktop.switch_workspace(workspace_two));
-        let workspace_three = WorkspaceId::from_number(3).unwrap_or(WorkspaceId(1));
+        let workspace_three =
+            WorkspaceId::from_number(3).unwrap_or(super::super::DEFAULT_WORKSPACE);
         assert!(desktop.switch_workspace(workspace_three));
         assert!(desktop.is_fullscreen(view));
         assert!(!desktop.is_visible(view));
@@ -168,7 +169,7 @@ mod tests {
         assert!(desktop.is_visible(view));
         assert_eq!(desktop.target(view), Some(right));
 
-        let workspace_one = WorkspaceId::from_number(1).unwrap_or(WorkspaceId(1));
+        let workspace_one = WorkspaceId::from_number(1).unwrap_or(super::super::DEFAULT_WORKSPACE);
         assert!(desktop.switch_workspace(workspace_one));
         desktop.sync_outputs(vec![OutputDescriptor::test("left", left)]);
         assert!(!desktop.is_fullscreen(view));
