@@ -102,8 +102,26 @@ Master resizing moves only the divider between the master and deck slots.
 `Super+I` and `Super+Shift+I` rotate the master through left, top, right, and
 bottom while preserving tiled order and focus.
 
+## Dwindle layout
+
+The `dwindle` layout recursively takes a portion of the remaining work area for
+each tiled window, alternating between two split directions. Every tiled window
+remains visible, and the last window fills the final remainder.
+
+`Super+I` and `Super+Shift+I` rotate the complete pattern through left, top,
+right, and bottom without changing tiled order or focus. The orientations begin
+with these repeating direction pairs:
+
+```text
+left: left → top       top: top → right
+right: right → bottom  bottom: bottom → left
+```
+
+Grow and shrink adjust the focused window's nearest recursive divider. Pointer
+edge and corner resizing can move the corresponding divider on each axis.
+
 The installed `Super+W` binding cycles through `tile`, `monocle`, `centered`,
-`grid`, `columns`, and `deck`.
+`grid`, `columns`, `deck`, and `dwindle`.
 
 Bind a specific layout with:
 
@@ -113,6 +131,7 @@ sweets.bind("MOD+W", "layout", "centered")
 sweets.bind("MOD+G", "layout", "grid")
 sweets.bind("MOD+Shift+W", "layout", "columns")
 sweets.bind("MOD+Ctrl+D", "layout", "deck")
+sweets.bind("MOD+Ctrl+Shift+D", "layout", "dwindle")
 ```
 
 ## Common bindings
