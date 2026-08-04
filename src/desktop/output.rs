@@ -6,6 +6,7 @@ use crate::layout::LayoutRect;
 mod lifecycle;
 mod placement;
 mod work_area;
+mod workspace_mode;
 mod workspace_pin;
 
 pub(crate) use placement::{

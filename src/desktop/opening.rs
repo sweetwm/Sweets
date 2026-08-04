@@ -27,14 +27,27 @@ impl DesktopState {
 
         let target_workspace = allow_workspace_reassignment
             .then(|| {
+                let monitor_output = policy.monitor().and_then(|monitor| {
+                    let output = self
+                        .outputs
+                        .iter()
+                        .find(|output| output.name == monitor)
+                        .map(|output| output.id);
+                    report.monitor_missing = output.is_none();
+                    output
+                });
                 policy
                     .workspace()
                     .and_then(WorkspaceId::from_number)
+                    .and_then(|workspace| {
+                        self.resolve_workspace_request(
+                            workspace,
+                            monitor_output.or(self.selected_output),
+                        )
+                    })
                     .or_else(|| {
                         let monitor = policy.monitor()?;
-                        let workspace = self.workspace_for_output_name(monitor);
-                        report.monitor_missing = workspace.is_none();
-                        workspace
+                        self.workspace_for_output_name(monitor)
                     })
             })
             .flatten();

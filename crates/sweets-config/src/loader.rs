@@ -509,6 +509,10 @@ mod tests {
         .unwrap_or_else(|error| panic!("missing configuration should use defaults: {error}"));
 
         assert_eq!(loaded.origin(), ConfigOrigin::MissingDefaults);
+        assert_eq!(
+            loaded.config().general().workspace_mode(),
+            crate::WorkspaceMode::Shared
+        );
         assert_eq!(loaded.config().general().workspace_count(), 10);
 
         std::fs::remove_dir_all(&directory)

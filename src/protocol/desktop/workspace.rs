@@ -311,7 +311,7 @@ impl WorkspaceData {
         };
         manager.workspace(&workspace);
         let number = self.snapshot.id.number();
-        workspace.id(number.to_string());
+        workspace.id(self.snapshot.protocol_id.clone());
         workspace.name(number.to_string());
         workspace.coordinates(
             [0_u32, u32::from(number.saturating_sub(1))]

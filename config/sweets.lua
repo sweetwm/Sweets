@@ -47,6 +47,9 @@ sweets.general({
     background = colors.background,
     -- MOD in every binding below resolves to this modifier.
     mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
+    -- "shared" uses one global numbered set. "per_monitor" gives every
+    -- monitor its own dwm-style numbered set. Missing config defaults to shared.
+    workspace_mode = "shared",
     -- Number of usable workspaces, from 1 through 10. Workspace actions above
     -- this count are ignored; shorten the binding loop below to match.
     workspace_count = 10,

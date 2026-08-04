@@ -15,11 +15,14 @@ impl DesktopState {
         if self.workspace_count == count {
             return false;
         }
+        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+            return self.replace_per_monitor_workspace_count(count);
+        }
 
         let previous_selected = self.selected_workspace_id();
         let selected_was_disabled =
             previous_selected.is_some_and(|workspace| workspace.number() > count);
-        let target = WorkspaceId(count);
+        let target = WorkspaceId::shared(count);
 
         if count < self.workspace_count {
             let disabled = self
@@ -148,6 +151,7 @@ impl DesktopState {
             .into_iter()
             .map(|descriptor| self.output_record(descriptor, &previous))
             .collect::<Vec<_>>();
+        self.ensure_per_monitor_workspaces(&outputs);
         self.restore_reconnected_assignments(&mut outputs, &previous);
 
         let selected_exists = self
@@ -239,7 +243,9 @@ impl DesktopState {
         let id = previous_output
             .map(|output| output.id)
             .or_else(|| memory.map(|memory| memory.id))
-            .unwrap_or_else(|| self.allocate_output_id(descriptor.identity.clone()));
+            .unwrap_or_else(|| {
+                self.allocate_output_id(descriptor.identity.clone(), descriptor.name.clone())
+            });
         OutputRecord {
             id,
             identity: descriptor.identity,
@@ -249,6 +255,46 @@ impl DesktopState {
                 .map(|output| translated_work_area(output, descriptor.bounds))
                 .unwrap_or(descriptor.bounds),
             workspace: previous_output.and_then(|output| output.workspace),
+        }
+    }
+
+    pub(super) fn ensure_per_monitor_workspaces(&mut self, outputs: &[OutputRecord]) {
+        if self.workspace_mode != sweets_config::WorkspaceMode::PerMonitor {
+            return;
+        }
+        if let Some(fallback) = self
+            .selected_output
+            .filter(|selected| outputs.iter().any(|output| output.id == *selected))
+            .or_else(|| outputs.first().map(|output| output.id))
+        {
+            let unscoped = self
+                .workspaces
+                .iter()
+                .filter(|workspace| workspace.id.output().is_none())
+                .map(|workspace| workspace.id)
+                .collect::<Vec<_>>();
+            for workspace in unscoped {
+                self.rename_workspace(
+                    workspace,
+                    WorkspaceId::for_output(workspace.number(), fallback),
+                );
+            }
+        }
+        for output in outputs {
+            for number in 1..=sweets_config::WORKSPACE_COUNT_MAX {
+                let id = WorkspaceId::for_output(number, output.id);
+                if self.workspace(id).is_some() {
+                    continue;
+                }
+                let mut workspace = super::super::WorkspaceRecord::new(
+                    id,
+                    self.default_layout,
+                    self.default_master_ratio,
+                );
+                workspace.home_output = Some(output.id);
+                workspace.last_bounds = Some(output.work_area);
+                self.workspaces.push(workspace);
+            }
         }
     }
 
@@ -298,7 +344,7 @@ impl DesktopState {
         Some(outputs[target].id)
     }
 
-    fn restore_selected_workspace(
+    pub(super) fn restore_selected_workspace(
         &mut self,
         outputs: &[OutputRecord],
         selected_workspace: Option<WorkspaceId>,
@@ -318,7 +364,7 @@ impl DesktopState {
         }
     }
 
-    fn finish_output_transition(&mut self, outputs: Vec<OutputRecord>) {
+    pub(super) fn finish_output_transition(&mut self, outputs: Vec<OutputRecord>) {
         for output in &outputs {
             if let Some(workspace) = output.workspace {
                 let set_home = self
@@ -328,6 +374,20 @@ impl DesktopState {
             }
         }
         self.outputs = outputs;
+        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+            let connected = self
+                .outputs
+                .iter()
+                .map(|output| output.id)
+                .collect::<Vec<_>>();
+            self.workspaces.retain(|workspace| {
+                workspace
+                    .id
+                    .output()
+                    .is_none_or(|output| connected.contains(&output))
+                    || self.views.iter().any(|view| view.workspace == workspace.id)
+            });
+        }
         let hidden_covers = self
             .workspaces
             .iter()
@@ -386,6 +446,11 @@ impl DesktopState {
         output: OutputId,
         workspace: Option<WorkspaceId>,
     ) -> bool {
+        if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+            return workspace.is_none_or(|workspace| {
+                self.workspace_enabled(workspace) && workspace.output() == Some(output)
+            });
+        }
         workspace.is_none_or(|workspace| {
             self.workspace_enabled(workspace)
                 && self
@@ -410,12 +475,17 @@ impl DesktopState {
             .map(|output| output.bounds)
     }
 
-    fn allocate_output_id(&mut self, identity: crate::desktop::OutputIdentity) -> OutputId {
+    fn allocate_output_id(
+        &mut self,
+        identity: crate::desktop::OutputIdentity,
+        name: String,
+    ) -> OutputId {
         let id = OutputId(self.next_output_id);
         self.next_output_id = self.next_output_id.saturating_add(1);
         self.output_memory.push(OutputMemory {
             id,
             identity,
+            name,
             workspace: None,
         });
         id

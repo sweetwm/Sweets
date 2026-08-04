@@ -1,0 +1,301 @@
+use crate::desktop::{
+    DesktopState, ViewId, ViewMode, ViewPresentation, WorkspaceId, WorkspaceRecord, floating,
+};
+
+impl DesktopState {
+    pub(super) fn replace_per_monitor_workspace_count(&mut self, count: u8) -> bool {
+        let previous_selected = self.selected_workspace_id();
+        if count < self.workspace_count {
+            let disabled = self
+                .workspaces
+                .iter()
+                .filter(|workspace| workspace.id.number() > count)
+                .map(|workspace| workspace.id)
+                .collect::<Vec<_>>();
+            for source in disabled {
+                let Some(output) = source.output() else {
+                    continue;
+                };
+                self.evacuate_workspace(source, WorkspaceId::for_output(count, output));
+            }
+        }
+        self.workspace_count = count;
+
+        let selected_workspace = previous_selected.map(|workspace| {
+            if workspace.number() > count {
+                workspace
+                    .output()
+                    .map(|output| WorkspaceId::for_output(count, output))
+                    .unwrap_or(workspace)
+            } else {
+                workspace
+            }
+        });
+        let mut outputs = std::mem::take(&mut self.outputs);
+        for output in &mut outputs {
+            if output
+                .workspace
+                .is_some_and(|workspace| workspace.number() > count)
+            {
+                output.workspace = Some(WorkspaceId::for_output(count, output.id));
+            }
+        }
+        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        self.fill_unassigned_outputs(&mut outputs);
+        self.restore_selected_workspace(&outputs, selected_workspace);
+        self.finish_output_transition(outputs);
+        true
+    }
+
+    pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
+        if self.workspace_mode == mode {
+            return false;
+        }
+        match mode {
+            sweets_config::WorkspaceMode::Shared => self.convert_to_shared_workspaces(),
+            sweets_config::WorkspaceMode::PerMonitor => self.convert_to_per_monitor_workspaces(),
+        }
+        self.workspace_mode = mode;
+
+        let selected_workspace = self.selected_workspace_id();
+        let mut outputs = std::mem::take(&mut self.outputs);
+        self.ensure_per_monitor_workspaces(&outputs);
+        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        self.fill_unassigned_outputs(&mut outputs);
+        self.restore_selected_workspace(&outputs, selected_workspace);
+        self.finish_output_transition(outputs);
+        true
+    }
+
+    fn convert_to_per_monitor_workspaces(&mut self) {
+        let fallback = self
+            .selected_output
+            .or_else(|| self.outputs.first().map(|output| output.id));
+        let shared = self
+            .workspaces
+            .iter()
+            .filter(|workspace| workspace.id.output().is_none())
+            .map(|workspace| workspace.id)
+            .collect::<Vec<_>>();
+        for old in shared {
+            let owner = self
+                .outputs
+                .iter()
+                .find(|output| output.workspace == Some(old))
+                .map(|output| output.id)
+                .or_else(|| {
+                    self.workspace(old)
+                        .and_then(|workspace| workspace.home_output)
+                        .filter(|home| self.outputs.iter().any(|output| output.id == *home))
+                })
+                .or(fallback);
+            let Some(owner) = owner else {
+                continue;
+            };
+            self.rename_workspace(old, WorkspaceId::for_output(old.number(), owner));
+        }
+    }
+
+    fn convert_to_shared_workspaces(&mut self) {
+        for number in 1..=sweets_config::WORKSPACE_COUNT_MAX {
+            let candidates = self
+                .workspaces
+                .iter()
+                .filter(|workspace| workspace.id.number() == number)
+                .map(|workspace| workspace.id)
+                .collect::<Vec<_>>();
+            if candidates.is_empty() {
+                self.workspaces.push(WorkspaceRecord::new(
+                    WorkspaceId::shared(number),
+                    self.default_layout,
+                    self.default_master_ratio,
+                ));
+                continue;
+            }
+            let Some(fallback_primary) = candidates.first().copied() else {
+                continue;
+            };
+            let primary = self
+                .selected_output
+                .and_then(|selected| {
+                    self.outputs
+                        .iter()
+                        .find(|output| output.id == selected)
+                        .and_then(|output| output.workspace)
+                })
+                .filter(|workspace| workspace.number() == number)
+                .or_else(|| {
+                    self.outputs
+                        .iter()
+                        .filter_map(|output| output.workspace)
+                        .find(|workspace| workspace.number() == number)
+                })
+                .unwrap_or(fallback_primary);
+            let shared = WorkspaceId::shared(number);
+            self.rename_workspace(primary, shared);
+            for source in candidates
+                .into_iter()
+                .filter(|candidate| *candidate != primary)
+            {
+                self.merge_workspace(source, shared);
+            }
+        }
+
+        let selected_workspace = self.selected_output.and_then(|selected| {
+            self.outputs
+                .iter()
+                .find(|output| output.id == selected)
+                .and_then(|output| output.workspace)
+        });
+        let mut seen = selected_workspace.into_iter().collect::<Vec<_>>();
+        for output in &mut self.outputs {
+            if Some(output.id) == self.selected_output {
+                continue;
+            }
+            if output
+                .workspace
+                .is_some_and(|workspace| seen.contains(&workspace))
+            {
+                output.workspace = None;
+            } else if let Some(workspace) = output.workspace {
+                seen.push(workspace);
+            }
+        }
+    }
+
+    pub(super) fn rename_workspace(&mut self, old: WorkspaceId, new: WorkspaceId) {
+        if old == new {
+            return;
+        }
+        if let Some(workspace) = self.workspace_mut(old) {
+            workspace.id = new;
+            workspace.home_output = new.output().or(workspace.home_output);
+        }
+        self.replace_workspace_references(old, new);
+    }
+
+    fn merge_workspace(&mut self, source: WorkspaceId, target: WorkspaceId) {
+        if source == target {
+            return;
+        }
+        let Some(index) = self
+            .workspaces
+            .iter()
+            .position(|workspace| workspace.id == source)
+        else {
+            return;
+        };
+        let source = self.workspaces.remove(index);
+        let migrated = source
+            .tiled_order
+            .iter()
+            .chain(&source.floating_stack)
+            .copied()
+            .collect::<Vec<_>>();
+        self.prepare_migrated_views(source.last_bounds, target, &migrated);
+        if let Some(target_record) = self.workspace_mut(target) {
+            append_unique(&mut target_record.tiled_order, source.tiled_order);
+            append_unique(&mut target_record.floating_stack, source.floating_stack);
+            append_unique(&mut target_record.focus_history, source.focus_history);
+            if target_record.focused.is_none() {
+                target_record.focused = source.focused;
+            }
+        }
+        self.replace_workspace_references(source.id, target);
+    }
+
+    pub(super) fn evacuate_workspace(&mut self, source: WorkspaceId, target: WorkspaceId) {
+        if source == target {
+            return;
+        }
+        let Some(source_index) = self
+            .workspaces
+            .iter()
+            .position(|workspace| workspace.id == source)
+        else {
+            return;
+        };
+        let tiled = std::mem::take(&mut self.workspaces[source_index].tiled_order);
+        let floating = std::mem::take(&mut self.workspaces[source_index].floating_stack);
+        let history = std::mem::take(&mut self.workspaces[source_index].focus_history);
+        let focused = self.workspaces[source_index].focused.take();
+        let source_bounds = self.workspaces[source_index].last_bounds;
+        let migrated = tiled.iter().chain(&floating).copied().collect::<Vec<_>>();
+        self.prepare_migrated_views(source_bounds, target, &migrated);
+        if let Some(target_record) = self.workspace_mut(target) {
+            append_unique(&mut target_record.tiled_order, tiled);
+            append_unique(&mut target_record.floating_stack, floating);
+            append_unique(&mut target_record.focus_history, history);
+            if target_record.focused.is_none() {
+                target_record.focused = focused;
+            }
+        }
+        self.replace_workspace_references(source, target);
+    }
+
+    fn prepare_migrated_views(
+        &mut self,
+        source_bounds: Option<crate::layout::LayoutRect>,
+        target: WorkspaceId,
+        migrated: &[ViewId],
+    ) {
+        let target_bounds = self
+            .workspace(target)
+            .and_then(|workspace| workspace.last_bounds);
+        for view in self
+            .views
+            .iter_mut()
+            .filter(|view| migrated.contains(&view.id))
+        {
+            view.presentation = ViewPresentation::Normal;
+            if view.mode != ViewMode::Floating {
+                continue;
+            }
+            let (Some(source_bounds), Some(target_bounds), Some(geometry)) =
+                (source_bounds, target_bounds, view.floating_geometry)
+            else {
+                continue;
+            };
+            let translated = crate::layout::LayoutRect::new(
+                (
+                    target_bounds.location.0.saturating_add(
+                        geometry.location.0.saturating_sub(source_bounds.location.0),
+                    ),
+                    target_bounds.location.1.saturating_add(
+                        geometry.location.1.saturating_sub(source_bounds.location.1),
+                    ),
+                ),
+                geometry.size,
+            );
+            view.floating_geometry = Some(floating::clamp_recoverable(translated, target_bounds));
+        }
+    }
+
+    fn replace_workspace_references(&mut self, old: WorkspaceId, new: WorkspaceId) {
+        for view in self.views.iter_mut().filter(|view| view.workspace == old) {
+            view.workspace = new;
+        }
+        for output in self
+            .outputs
+            .iter_mut()
+            .filter(|output| output.workspace == Some(old))
+        {
+            output.workspace = Some(new);
+        }
+        for memory in self
+            .output_memory
+            .iter_mut()
+            .filter(|memory| memory.workspace == Some(old))
+        {
+            memory.workspace = Some(new);
+        }
+    }
+}
+
+fn append_unique(target: &mut Vec<ViewId>, source: Vec<ViewId>) {
+    for view in source {
+        if !target.contains(&view) {
+            target.push(view);
+        }
+    }
+}

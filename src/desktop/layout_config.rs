@@ -12,6 +12,7 @@ impl DesktopState {
         let mut changed = false;
         let mut retile = Vec::new();
         if let Some(layout) = layout {
+            self.default_layout = layout;
             for workspace in self
                 .workspaces
                 .iter_mut()
@@ -26,6 +27,7 @@ impl DesktopState {
             }
         }
         if let Some(master_ratio) = master_ratio {
+            self.default_master_ratio = master_ratio;
             for workspace in self.workspaces.iter_mut().filter(|workspace| {
                 !workspace.master_ratio_overridden && workspace.master_ratio != master_ratio
             }) {
