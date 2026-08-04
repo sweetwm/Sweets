@@ -304,6 +304,7 @@ pub(crate) struct DesktopState {
     workspace_mode: sweets_config::WorkspaceMode,
     default_layout: LayoutKind,
     default_master_ratio: MasterRatio,
+    new_window: sweets_config::NewWindowPlacement,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
@@ -352,6 +353,7 @@ impl DesktopState {
             workspace_mode,
             default_layout: layout,
             default_master_ratio: master_ratio,
+            new_window: sweets_config::NewWindowPlacement::default(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
@@ -364,6 +366,17 @@ impl DesktopState {
             next_view_id: 1,
             next_output_id: 1,
         }
+    }
+
+    pub(crate) fn replace_new_window(
+        &mut self,
+        placement: sweets_config::NewWindowPlacement,
+    ) -> bool {
+        if self.new_window == placement {
+            return false;
+        }
+        self.new_window = placement;
+        true
     }
 
     pub(crate) fn set_workspace_rules(&mut self, rules: &[sweets_config::WorkspaceRule]) {
@@ -444,15 +457,17 @@ impl DesktopState {
             LayoutKind::Deck => layout::deck,
             LayoutKind::Dwindle => layout::dwindle,
         };
-        arrange(
+        let targets = arrange(
             bounds,
             mapped_count.saturating_add(1),
             workspace.master_ratio,
             workspace.master_position,
             self.gaps,
-        )
-        .into_iter()
-        .next()
+        );
+        match self.new_window {
+            sweets_config::NewWindowPlacement::Master => targets.into_iter().next(),
+            sweets_config::NewWindowPlacement::Stack => targets.into_iter().last(),
+        }
     }
 
     pub(crate) fn focused(&self) -> Option<ViewId> {

@@ -2,8 +2,8 @@ use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
-    CycleDirection, Direction, InputSelector, ModKey, MonitorTransform, ResizeDirection,
-    WorkspaceMode, load_source,
+    CycleDirection, Direction, InputSelector, ModKey, MonitorTransform, NewWindowPlacement,
+    ResizeDirection, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -50,6 +50,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.general().workspace_move_follow());
     assert!(loaded.xwayland().enabled());
     assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Master);
     assert_eq!(loaded.gaps().inner(), 8);
     assert_eq!(loaded.gaps().outer(), 8);
     assert!(!loaded.gaps().smart());
@@ -256,7 +257,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 workspace_count = 5,
                 workspace_move_follow = true,
             })
-            sweets.layout({ master = master })
+            sweets.layout({ master = master, new_window = "stack" })
             sweets.gaps({
                 inner = 12,
                 outer = 20,
@@ -327,6 +328,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.general().workspace_count(), 5);
     assert!(loaded.general().workspace_move_follow());
     assert_eq!(loaded.layout().master_percent(), 50);
+    assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
     assert_eq!(loaded.gaps().inner(), 12);
     assert_eq!(loaded.gaps().outer(), 20);
     assert!(loaded.gaps().smart());
@@ -432,6 +434,8 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.general({ workspace_move_follow = 1 })"#,
         br#"sweets.layout({ master = "50" })"#,
         br#"sweets.layout({ master = 91 })"#,
+        br#"sweets.layout({ new_window = true })"#,
+        br#"sweets.layout({ new_window = "top" })"#,
         br#"sweets.gaps({ inner = -1 })"#,
         br#"sweets.gaps({ outer = 4097 })"#,
         br#"sweets.gaps({ smart = 1 })"#,

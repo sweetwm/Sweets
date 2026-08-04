@@ -1,6 +1,10 @@
 use super::ShellState;
 
 impl ShellState {
+    pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
+        self.desktop.replace_new_window(placement);
+    }
+
     pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {
         self.workspace_move_follow = follow;
     }

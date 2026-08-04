@@ -3,6 +3,10 @@ use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
 use super::{State, pointer_extensions::PointerSuspension};
 
 impl State {
+    pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
+        self.shell.replace_new_window(placement);
+    }
+
     pub(crate) fn apply_keyboard_config(
         &mut self,
         config: &sweets_config::KeyboardConfig,

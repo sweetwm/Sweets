@@ -89,9 +89,15 @@ impl DesktopState {
             self.normalize_other_covers(workspace, id);
         }
 
+        let new_window = self.new_window;
         if let Some(record) = self.workspace_mut(workspace) {
             match mode {
-                ViewMode::Tiled => record.tiled_order.insert(0, id),
+                ViewMode::Tiled => match new_window {
+                    sweets_config::NewWindowPlacement::Master => {
+                        record.tiled_order.insert(0, id);
+                    }
+                    sweets_config::NewWindowPlacement::Stack => record.tiled_order.push(id),
+                },
                 ViewMode::Floating => record.floating_stack.push(id),
             }
         }
@@ -415,6 +421,34 @@ mod tests {
             Some(LayoutRect::new((0, 0), (800, 600)))
         );
         assert_eq!(desktop.focused(), Some(first));
+    }
+
+    #[test]
+    fn stack_placement_keeps_the_existing_master() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        assert!(desktop.replace_new_window(sweets_config::NewWindowPlacement::Stack));
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+
+        assert!(desktop.map_view(first));
+        assert_eq!(
+            desktop.initial_target(second),
+            Some(LayoutRect::new((400, 0), (400, 600)))
+        );
+        assert!(desktop.map_view(second));
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((0, 0), (400, 600)))
+        );
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((400, 0), (400, 600)))
+        );
+        assert_eq!(desktop.focused(), Some(second));
     }
 
     #[test]
