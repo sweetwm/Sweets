@@ -45,6 +45,17 @@ left → bottom → right → top → left
 
 Changing the master position keeps the tiled order and focus.
 
+## Monocle layout
+
+The `monocle` layout gives every tiled window the complete usable work area and
+shows only the most recently focused tiled window. `Super+J` and `Super+K`
+cycle through the hidden tiled stack. Floating windows remain visible above the
+monocle window.
+
+Monocle does not use the master ratio or master position, and maximizing an
+already-full tiled monocle window is a no-op. Fullscreen remains available
+because it also covers panels and other reserved output areas.
+
 ## Centered layout
 
 The `centered` layout places the master in the center. Other windows alternate
@@ -62,6 +73,13 @@ vertical columns ↔ horizontal rows
 Master resizing changes both sides evenly. Resizing a stack changes only that
 side.
 
+## Grid layout
+
+The `grid` layout packs tiled windows row by row into
+`ceil(sqrt(window count))` columns. A short final row stretches across the full
+width. Vertical divider weights are independent per row, while horizontal
+divider weights resize adjacent rows.
+
 ## Columns layout
 
 The `columns` layout gives every tiled window one full-height column. Dragging
@@ -73,13 +91,15 @@ produce vertical columns in forward and reverse order; top and bottom produce
 horizontal rows in forward and reverse order. Tiled order and focus do not
 change.
 
-The installed `Super+W` binding cycles through `tile`, `centered`, and
-`columns`.
+The installed `Super+W` binding cycles through `tile`, `monocle`, `centered`,
+`grid`, and `columns`.
 
 Bind a specific layout with:
 
 ```lua
+sweets.bind("MOD+Ctrl+W", "layout", "monocle")
 sweets.bind("MOD+W", "layout", "centered")
+sweets.bind("MOD+G", "layout", "grid")
 sweets.bind("MOD+Shift+W", "layout", "columns")
 ```
 
