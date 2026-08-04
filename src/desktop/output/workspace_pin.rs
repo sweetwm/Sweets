@@ -17,23 +17,38 @@ impl DesktopState {
             output.workspace = self
                 .workspaces
                 .iter()
+                .filter(|workspace| self.workspace_enabled(workspace.id))
                 .find(|workspace| {
                     workspace.home_output == Some(output.id)
                         && !assigned.contains(&workspace.id)
                         && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
                 })
                 .or_else(|| {
-                    self.workspaces.iter().find(|workspace| {
-                        workspace.home_output.is_none()
-                            && !assigned.contains(&workspace.id)
-                            && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
-                    })
+                    self.workspaces
+                        .iter()
+                        .filter(|workspace| self.workspace_enabled(workspace.id))
+                        .find(|workspace| {
+                            workspace.home_output.is_none()
+                                && !assigned.contains(&workspace.id)
+                                && workspace_allowed_on_output(
+                                    workspace.id,
+                                    output.id,
+                                    &connected_pins,
+                                )
+                        })
                 })
                 .or_else(|| {
-                    self.workspaces.iter().find(|workspace| {
-                        !assigned.contains(&workspace.id)
-                            && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
-                    })
+                    self.workspaces
+                        .iter()
+                        .filter(|workspace| self.workspace_enabled(workspace.id))
+                        .find(|workspace| {
+                            !assigned.contains(&workspace.id)
+                                && workspace_allowed_on_output(
+                                    workspace.id,
+                                    output.id,
+                                    &connected_pins,
+                                )
+                        })
                 })
                 .map(|workspace| workspace.id);
             if let Some(workspace) = output.workspace {
@@ -117,6 +132,7 @@ impl DesktopState {
     fn connected_pin_owners(&self, outputs: &[OutputRecord]) -> Vec<(WorkspaceId, OutputId)> {
         self.workspace_pins
             .iter()
+            .filter(|pin| self.workspace_enabled(pin.workspace))
             .filter_map(|pin| {
                 outputs
                     .iter()

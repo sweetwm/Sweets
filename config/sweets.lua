@@ -25,18 +25,31 @@
 --
 --   sweets.include("rules.lua")
 --   sweets.include("parts/monitors.lua")
+--
 
-sweets.general({
-    background = "#06080A",
-    -- MOD in every binding below resolves to this modifier.
-    mod_key = "SUPER",
-})
+-- Color palette, colors are #RRGGBB[AA]
+local colors = {
+    magenta = "#C27AFF",
+    gray = "#333338",
+    red = "#F7768E",
+    background = "#12121c",
+    dim = "#000000A6",
+}
 
 -- Start Sweets' private rootless XWayland compatibility server. This requires
 -- Xwayland 24.1.0 or newer; 24.1.13 is the accepted release. A missing or
 -- failed server never prevents native Wayland applications from running.
 sweets.xwayland({
     enabled = true,
+})
+
+sweets.general({
+    background = colors.background,
+    -- MOD in every binding below resolves to this modifier.
+    mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
+    -- Number of usable workspaces, from 1 through 10. Workspace actions above
+    -- this count are ignored; shorten the binding loop below to match.
+    workspace_count = 10,
 })
 
 sweets.layout({
@@ -57,11 +70,11 @@ sweets.gaps({
 -- Borders wrap the client content in logical pixels. Smart borders hide only
 -- for a sole tiled window; floating windows retain their border.
 sweets.border({
-    width = 2,
+    width = 4,
     smart = false,
-    focused = "#C27AFF",
-    unfocused = "#333338",
-    urgent = "#F7768E",
+    focused = colors.magenta,
+    unfocused = colors.gray,
+    urgent = colors.red,
 })
 
 -- Named cursor-shape requests and compositor move/resize grabs use this

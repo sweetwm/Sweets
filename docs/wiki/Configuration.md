@@ -51,6 +51,7 @@ sweets --check-config /path/to/sweets.lua
 sweets.general({
     background = "#06080A",
     mod_key = "SUPER",
+    workspace_count = 10,
 })
 ```
 
@@ -58,8 +59,14 @@ sweets.general({
 | --- | --- | --- | --- |
 | `background` | `"#06080A"` | `#RRGGBB` or `#RRGGBBAA` | Sets the desktop background color |
 | `mod_key` | `"SUPER"` | `"SUPER"` or `"ALT"` | Sets the modifier represented by `MOD` |
+| `workspace_count` | `10` | Integer from `1` through `10` | Sets the number of usable workspaces |
 
 `MOD` in a keybinding uses `mod_key`.
+
+Workspace bindings and IPC actions above `workspace_count` are ignored. If a
+reload lowers the count, windows on disabled workspaces move to the last usable
+workspace. If no configuration file exists or startup falls back to built-in
+defaults, ten workspaces remain usable.
 
 ## XWayland startup
 

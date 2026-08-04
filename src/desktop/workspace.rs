@@ -11,6 +11,9 @@ pub(super) enum FloatingMigration {
 
 impl DesktopState {
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> bool {
+        if !self.workspace_enabled(workspace) {
+            return false;
+        }
         let previous_output = self.selected_output;
         if let Some(output) = self.output_id_for_workspace(workspace) {
             self.selected_output = Some(output);
@@ -97,6 +100,9 @@ impl DesktopState {
         tiled_index: Option<usize>,
         floating_migration: FloatingMigration,
     ) -> bool {
+        if !self.workspace_enabled(target) {
+            return false;
+        }
         let Some(source) = self.workspace_for_view(view_id) else {
             return false;
         };
@@ -305,5 +311,32 @@ mod tests {
             third.and_then(|snapshot| snapshot.output_name),
             Some("right".to_owned())
         );
+    }
+
+    #[test]
+    fn workspace_count_limits_actions_and_evacuates_disabled_workspaces() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.switch_workspace(workspace(5)));
+        let view = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+
+        assert!(desktop.replace_workspace_count(3));
+        assert_eq!(desktop.workspace_number_for_view(view), Some(3));
+        assert_eq!(
+            desktop
+                .workspace_snapshots()
+                .iter()
+                .map(|snapshot| snapshot.id.number())
+                .collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+        assert!(!desktop.switch_workspace(workspace(4)));
+        assert!(!desktop.move_focused_to_workspace(workspace(4)));
+        assert!(desktop.workspace_enabled(workspace(3)));
+        assert!(!desktop.workspace_enabled(workspace(4)));
+
+        assert!(desktop.replace_workspace_count(5));
+        assert_eq!(desktop.workspace_snapshots().len(), 5);
+        assert!(desktop.switch_workspace(workspace(5)));
     }
 }

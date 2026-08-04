@@ -357,6 +357,16 @@ fn parse_general(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.general_mut().set_mod_key(mod_key);
             Ok(())
         }
+        "workspace_count" => {
+            let count = integer_value(
+                value,
+                "general.workspace_count",
+                1,
+                i32::from(crate::WORKSPACE_COUNT_MAX),
+            )?;
+            config.general_mut().set_workspace_count(count as u8);
+            Ok(())
+        }
         _ => Err(unknown_field("general", &key)),
     })
 }

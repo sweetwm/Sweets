@@ -1,6 +1,6 @@
 use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
 
-use super::State;
+use super::{State, pointer_extensions::PointerSuspension};
 
 impl State {
     pub(crate) fn apply_keyboard_config(
@@ -56,6 +56,22 @@ impl State {
         rules: &[sweets_config::WindowRule],
     ) {
         self.shell.replace_opening_rules(generation, rules);
+    }
+
+    pub(crate) fn replace_workspace_count(&mut self, count: u8) -> bool {
+        if !self.shell.replace_workspace_count(count) {
+            return false;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.sync_workspace_protocol();
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_keyboard_focus();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested = true;
+        true
     }
 
     pub(crate) fn update_layout_config(

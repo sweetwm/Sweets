@@ -24,7 +24,7 @@ pub(crate) use output::{
 pub(crate) use placement::TiledMove;
 pub(crate) use resize::TiledResize;
 
-const WORKSPACE_COUNT: u8 = 10;
+const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId(1);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -277,6 +277,7 @@ struct WorkspacePin {
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
+    workspace_count: u8,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
     workspace_pins: Vec<WorkspacePin>,
@@ -313,6 +314,7 @@ impl DesktopState {
             workspaces: (1..=WORKSPACE_COUNT)
                 .map(|number| WorkspaceRecord::new(WorkspaceId(number), layout, master_ratio))
                 .collect(),
+            workspace_count: WORKSPACE_COUNT,
             outputs: Vec::new(),
             output_memory: Vec::new(),
             workspace_pins: Vec::new(),
@@ -479,6 +481,7 @@ impl DesktopState {
     pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
         self.workspaces
             .iter()
+            .filter(|workspace| self.workspace_enabled(workspace.id))
             .map(|workspace| WorkspaceSnapshot {
                 id: workspace.id,
                 output_name: self.workspace_group_output_name(workspace.id),
@@ -636,6 +639,10 @@ impl DesktopState {
 
     fn workspace(&self, id: WorkspaceId) -> Option<&WorkspaceRecord> {
         self.workspaces.iter().find(|workspace| workspace.id == id)
+    }
+
+    pub(crate) fn workspace_enabled(&self, id: WorkspaceId) -> bool {
+        id.number() <= self.workspace_count
     }
 
     fn workspace_mut(&mut self, id: WorkspaceId) -> Option<&mut WorkspaceRecord> {

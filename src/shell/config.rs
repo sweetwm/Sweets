@@ -1,6 +1,19 @@
 use super::ShellState;
 
 impl ShellState {
+    pub(crate) fn replace_workspace_count(&mut self, count: u8) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.replace_workspace_count(count) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        if self.sync_toplevel_configures() {
+            self.reconfigure_popups_for_output();
+        }
+        true
+    }
+
     pub(crate) fn update_layout_config(
         &mut self,
         layout: Option<sweets_config::LayoutKind>,

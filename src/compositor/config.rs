@@ -125,6 +125,7 @@ impl RuntimeState {
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
             cursor_changed = report.cursor_changed,
+            workspace_count_changed = report.workspace_count_changed,
             visible_layout_changed = report.visible_layout_changed,
             monitor_rules_changed = report.monitor_rules_changed,
             output_positions_changed = report.output_positions_changed,
@@ -164,6 +165,8 @@ impl RuntimeState {
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let cursor_changed = candidate.cursor() != previous.cursor();
+        let workspace_count_changed =
+            candidate.general().workspace_count() != previous.general().workspace_count();
         let monitor_rules_changed =
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
@@ -228,6 +231,10 @@ impl RuntimeState {
                 .set_clear_color(candidate.general().background().as_f32());
             self.compositor.request_redraw();
         }
+        if workspace_count_changed {
+            self.compositor
+                .replace_workspace_count(candidate.general().workspace_count());
+        }
         let visible_layout_changed =
             (default_layout_changed || master_default_changed || gaps_changed || border_changed)
                 && self.compositor.update_layout_config(
@@ -272,6 +279,7 @@ impl RuntimeState {
             gaps_changed,
             border_changed,
             cursor_changed,
+            workspace_count_changed,
             visible_layout_changed,
             monitor_rules_changed,
             output_positions_changed,
@@ -298,6 +306,7 @@ struct ConfigApplyReport {
     gaps_changed: bool,
     border_changed: bool,
     cursor_changed: bool,
+    workspace_count_changed: bool,
     visible_layout_changed: bool,
     monitor_rules_changed: bool,
     output_positions_changed: bool,
@@ -322,6 +331,7 @@ impl ConfigApplyReport {
             || self.gaps_changed
             || self.border_changed
             || self.cursor_changed
+            || self.workspace_count_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed
@@ -335,6 +345,7 @@ impl ConfigApplyReport {
             || self.visible_layout_changed
             || self.output_positions_changed
             || self.workspace_placement_changed
+            || self.workspace_count_changed
             || self.cursor_changed
     }
 }

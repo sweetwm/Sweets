@@ -1,7 +1,7 @@
 #[path = "workspace_dispatch.rs"]
 mod dispatch;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, mem};
 
 use smithay::{
     output::Output,
@@ -57,6 +57,7 @@ impl WorkspaceManagerState {
         snapshots: Vec<WorkspaceSnapshot>,
     ) {
         let mut changed = self.remove_missing_groups(outputs);
+        changed |= self.remove_missing_workspaces(&snapshots);
 
         for snapshot in snapshots {
             changed |= self.refresh_workspace(snapshot);
@@ -75,6 +76,30 @@ impl WorkspaceManagerState {
                 manager.done();
             }
         }
+    }
+
+    fn remove_missing_workspaces(&mut self, snapshots: &[WorkspaceSnapshot]) -> bool {
+        let mut changed = false;
+        let mut retained = Vec::with_capacity(self.workspaces.len());
+        for workspace in mem::take(&mut self.workspaces) {
+            if snapshots
+                .iter()
+                .any(|snapshot| snapshot.id == workspace.snapshot.id)
+            {
+                retained.push(workspace);
+                continue;
+            }
+            self.send_membership(&workspace, false);
+            for instance in &workspace.instances {
+                instance.removed();
+            }
+            for actions in self.managers.values_mut() {
+                actions.retain(|workspace_id| *workspace_id != workspace.snapshot.id);
+            }
+            changed = true;
+        }
+        self.workspaces = retained;
+        changed
     }
 
     pub(in crate::protocol) fn output_bound(&mut self, output: &Output, wl_output: &WlOutput) {

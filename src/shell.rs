@@ -107,6 +107,7 @@ impl Default for ShellState {
             crate::layout::MasterRatio::default(),
             crate::layout::LayoutGaps::default(),
             sweets_config::BorderConfig::default(),
+            sweets_config::DEFAULT_WORKSPACE_COUNT,
             &[],
             &[],
         )
@@ -119,6 +120,7 @@ impl ShellState {
         master_ratio: crate::layout::MasterRatio,
         gaps: crate::layout::LayoutGaps,
         border: sweets_config::BorderConfig,
+        workspace_count: u8,
         workspace_rules: &[sweets_config::WorkspaceRule],
         opening_rules: &[sweets_config::WindowRule],
     ) -> Self {
@@ -128,6 +130,7 @@ impl ShellState {
             gaps,
             crate::layout::LayoutBorder::from_config(&border),
         );
+        desktop.replace_workspace_count(workspace_count);
         desktop.set_workspace_rules(workspace_rules);
         Self {
             desktop,
@@ -327,6 +330,10 @@ impl ShellState {
 
     pub(crate) fn workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
         self.desktop.workspace_snapshots()
+    }
+
+    pub(crate) fn workspace_enabled(&self, workspace: WorkspaceId) -> bool {
+        self.desktop.workspace_enabled(workspace)
     }
 
     pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {

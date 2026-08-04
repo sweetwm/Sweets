@@ -10,6 +10,134 @@ use crate::{
 use super::work_area::translated_work_area;
 
 impl DesktopState {
+    pub(crate) fn replace_workspace_count(&mut self, count: u8) -> bool {
+        debug_assert!((1..=sweets_config::WORKSPACE_COUNT_MAX).contains(&count));
+        if self.workspace_count == count {
+            return false;
+        }
+
+        let previous_selected = self.selected_workspace_id();
+        let selected_was_disabled =
+            previous_selected.is_some_and(|workspace| workspace.number() > count);
+        let target = WorkspaceId(count);
+
+        if count < self.workspace_count {
+            let disabled = self
+                .workspaces
+                .iter()
+                .filter(|workspace| workspace.id.number() > count)
+                .map(|workspace| workspace.id)
+                .collect::<Vec<_>>();
+            let mut tiled = Vec::new();
+            let mut floating_order = Vec::new();
+            let mut focus_history = Vec::new();
+            let mut migrated_focus = None;
+
+            for workspace_id in &disabled {
+                if let Some(workspace) = self.workspace_mut(*workspace_id) {
+                    tiled.append(&mut workspace.tiled_order);
+                    floating_order.append(&mut workspace.floating_stack);
+                    focus_history.append(&mut workspace.focus_history);
+                    if previous_selected == Some(*workspace_id) || migrated_focus.is_none() {
+                        migrated_focus = workspace.focused.take();
+                    } else {
+                        workspace.focused = None;
+                    }
+                }
+            }
+
+            let target_bounds = self
+                .workspace(target)
+                .and_then(|workspace| workspace.last_bounds)
+                .or_else(|| {
+                    self.outputs
+                        .iter()
+                        .find(|output| output.workspace == Some(target))
+                        .map(|output| output.work_area)
+                });
+            for view in self
+                .views
+                .iter_mut()
+                .filter(|view| view.workspace.number() > count)
+            {
+                view.workspace = target;
+                if matches!(
+                    view.presentation,
+                    super::super::ViewPresentation::Maximized
+                        | super::super::ViewPresentation::Fullscreen
+                ) {
+                    view.presentation = super::super::ViewPresentation::Normal;
+                }
+                if view.mode == ViewMode::Floating
+                    && let (Some(bounds), Some(geometry)) = (target_bounds, view.floating_geometry)
+                {
+                    view.floating_geometry = Some(floating::clamp_recoverable(geometry, bounds));
+                }
+            }
+
+            if let Some(workspace) = self.workspace_mut(target) {
+                workspace.tiled_order.extend(tiled);
+                workspace.floating_stack.extend(floating_order);
+                workspace.focus_history.extend(focus_history);
+                if selected_was_disabled {
+                    workspace.focused = migrated_focus.or(workspace.focused);
+                }
+            }
+        }
+
+        self.workspace_count = count;
+        for memory in &mut self.output_memory {
+            if memory
+                .workspace
+                .is_some_and(|workspace| workspace.number() > count)
+            {
+                memory.workspace = None;
+            }
+        }
+
+        let fallback_output = self
+            .selected_output
+            .filter(|_| selected_was_disabled)
+            .or_else(|| {
+                self.outputs
+                    .iter()
+                    .find(|output| {
+                        output
+                            .workspace
+                            .is_some_and(|workspace| workspace.number() > count)
+                    })
+                    .map(|output| output.id)
+            });
+        let mut outputs = std::mem::take(&mut self.outputs);
+        for output in &mut outputs {
+            if output
+                .workspace
+                .is_some_and(|workspace| workspace.number() > count)
+            {
+                output.workspace = None;
+            }
+        }
+        if !outputs
+            .iter()
+            .any(|output| output.workspace == Some(target))
+            && let Some(output) = fallback_output
+            && let Some(record) = outputs.iter_mut().find(|record| record.id == output)
+        {
+            record.workspace = Some(target);
+        }
+
+        let selected_workspace = if selected_was_disabled {
+            Some(target)
+        } else {
+            previous_selected.filter(|workspace| self.workspace_enabled(*workspace))
+        };
+        self.reconcile_workspace_pins(&mut outputs, selected_workspace);
+        self.fill_unassigned_outputs(&mut outputs);
+        self.restore_selected_workspace(&outputs, selected_workspace);
+        self.finish_output_transition(outputs);
+        true
+    }
+
     pub(crate) fn sync_outputs(&mut self, active: Vec<OutputDescriptor>) {
         let previous = std::mem::take(&mut self.outputs);
         self.remember_output_assignments(&previous);
@@ -138,7 +266,8 @@ impl DesktopState {
                 .output_memory
                 .iter()
                 .find(|memory| memory.id == output.id)
-                .and_then(|memory| memory.workspace);
+                .and_then(|memory| memory.workspace)
+                .filter(|workspace| self.workspace_enabled(*workspace));
             let Some(remembered) = remembered else {
                 continue;
             };
@@ -258,8 +387,10 @@ impl DesktopState {
         workspace: Option<WorkspaceId>,
     ) -> bool {
         workspace.is_none_or(|workspace| {
-            self.workspace(workspace)
-                .is_none_or(|workspace| workspace.home_output == Some(output))
+            self.workspace_enabled(workspace)
+                && self
+                    .workspace(workspace)
+                    .is_none_or(|workspace| workspace.home_output == Some(output))
         })
     }
 

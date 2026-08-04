@@ -344,7 +344,7 @@ mod tests {
     use crate::{BindingAction, BindingKey, BindingModifiers, Direction, LayoutKind, ModKey};
     use xkbcommon::xkb::keysyms as key;
 
-    use super::{load_paths, load_source, resolve_from, system_path_from_executable};
+    use super::{ConfigOrigin, load_paths, load_source, resolve_from, system_path_from_executable};
 
     static TEST_DIRECTORY_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -494,6 +494,22 @@ mod tests {
             loaded.config().general().background().channels(),
             [0x12, 0x34, 0x56, 255]
         );
+
+        std::fs::remove_dir_all(&directory)
+            .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
+    }
+
+    #[test]
+    fn missing_configuration_uses_ten_workspace_fallback() {
+        let directory = test_directory();
+        let loaded = load_paths(
+            directory.join("missing-user.lua"),
+            Some(directory.join("missing-system.lua")),
+        )
+        .unwrap_or_else(|error| panic!("missing configuration should use defaults: {error}"));
+
+        assert_eq!(loaded.origin(), ConfigOrigin::MissingDefaults);
+        assert_eq!(loaded.config().general().workspace_count(), 10);
 
         std::fs::remove_dir_all(&directory)
             .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));

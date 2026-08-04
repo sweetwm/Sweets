@@ -175,6 +175,7 @@ impl State {
                 crate::layout::MasterRatio::new(config.layout().master_percent()),
                 crate::layout::LayoutGaps::from_config(config.gaps()),
                 *config.border(),
+                config.general().workspace_count(),
                 config.workspace_rules(),
                 config.window_rules(),
             ),
