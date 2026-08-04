@@ -21,6 +21,11 @@ connects only to a compositor owned by the same user.
 Window titles, application IDs, and X11 metadata come from applications. Review
 that text before publishing command output.
 
+In `workspace_mode = "per_monitor"`, `workspaces` contains one entry for each
+number on each monitor. Equal numeric IDs are independent; use the `output`
+field to identify the instance. Shared mode continues to report one entry per
+number.
+
 Use `--json` for a compact machine-readable response:
 
 ```sh

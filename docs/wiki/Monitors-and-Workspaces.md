@@ -1,8 +1,11 @@
 # Monitors and workspaces
 
-Sweets has ten persistent workspaces.
+Sweets has ten persistent workspaces by default. Their relationship to monitors
+is selected by `general.workspace_mode`.
 
-Each active monitor shows a different workspace.
+With the default `"shared"` mode, each active monitor shows a different member
+of one global workspace set. With `"per_monitor"`, every monitor has its own
+independent workspaces 1 through 10, dwm-style.
 
 ## Monitor configuration
 
@@ -96,7 +99,10 @@ If a pinned monitor disconnects:
 - The pin is kept.
 - The workspace returns when the monitor reconnects.
 
-A workspace is never shown on two monitors at the same time.
+In shared mode, one logical workspace is never shown on two monitors at the
+same time. In per-monitor mode, equal numbers on different monitors are
+independent workspaces. A pin makes that number belong to its configured
+monitor in either mode.
 
 ## Default shortcuts
 
