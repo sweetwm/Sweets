@@ -274,7 +274,19 @@ mod tests {
 
     use sweets_config::{ConfigErrorKind, ConfigOrigin};
 
-    use super::{ActiveConfig, ReloadCandidate, ReloadDecision, ReloadResult};
+    use super::{ActiveConfig, ReloadCandidate, ReloadDecision, ReloadResult, StartupConfig};
+
+    #[test]
+    fn rejected_configuration_keeps_cross_monitor_focus_enabled() {
+        let error = sweets_config::load_source(
+            Path::new("invalid.lua"),
+            b"sweets.general({ focus_cross_monitor = 1 })",
+        )
+        .expect_err("invalid configuration should be rejected");
+        let startup = StartupConfig::fallback(error, Vec::new(), Vec::new());
+
+        assert!(startup.config().general().focus_cross_monitor());
+    }
 
     #[test]
     fn stale_invalid_and_uncommitted_results_keep_last_valid_config() {

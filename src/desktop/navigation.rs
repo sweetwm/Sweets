@@ -37,6 +37,7 @@ impl DesktopState {
         &mut self,
         direction: Direction,
         geometry: &[(ViewId, LayoutRect)],
+        focus_cross_monitor: bool,
     ) -> bool {
         let Some(current) = self.focused() else {
             return self
@@ -44,13 +45,13 @@ impl DesktopState {
                 .first()
                 .copied()
                 .is_some_and(|id| self.focus(id))
-                || self.focus_across_output(direction, geometry);
+                || (focus_cross_monitor && self.focus_across_output(direction, geometry));
         };
         if self.is_covering(current) {
-            return self.focus_across_output(direction, geometry);
+            return focus_cross_monitor && self.focus_across_output(direction, geometry);
         }
         let Some(next) = self.directional_neighbor(current, direction, geometry) else {
-            return self.focus_across_output(direction, geometry);
+            return focus_cross_monitor && self.focus_across_output(direction, geometry);
         };
         self.focus(next)
     }
@@ -380,9 +381,9 @@ mod tests {
         assert!(desktop.focus(second));
         assert!(desktop.focus(master));
         let geometry = target_geometry(&desktop, views);
-        assert!(desktop.focus_direction(Direction::Right, &geometry));
+        assert!(desktop.focus_direction(Direction::Right, &geometry, true));
         assert_eq!(desktop.focused(), Some(second));
-        assert!(desktop.focus_direction(Direction::Up, &geometry));
+        assert!(desktop.focus_direction(Direction::Up, &geometry, true));
         assert_eq!(desktop.focused(), Some(third));
 
         assert!(desktop.move_focused(Direction::Left, &geometry));

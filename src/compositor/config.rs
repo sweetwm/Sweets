@@ -128,6 +128,7 @@ impl RuntimeState {
             workspace_mode_changed = report.workspace_mode_changed,
             workspace_count_changed = report.workspace_count_changed,
             workspace_move_follow_changed = report.workspace_move_follow_changed,
+            focus_cross_monitor_changed = report.focus_cross_monitor_changed,
             visible_layout_changed = report.visible_layout_changed,
             monitor_rules_changed = report.monitor_rules_changed,
             output_positions_changed = report.output_positions_changed,
@@ -173,6 +174,8 @@ impl RuntimeState {
             candidate.general().workspace_mode() != previous.general().workspace_mode();
         let workspace_move_follow_changed = candidate.general().workspace_move_follow()
             != previous.general().workspace_move_follow();
+        let focus_cross_monitor_changed =
+            candidate.general().focus_cross_monitor() != previous.general().focus_cross_monitor();
         let monitor_rules_changed =
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
@@ -249,6 +252,10 @@ impl RuntimeState {
             self.compositor
                 .replace_workspace_move_follow(candidate.general().workspace_move_follow());
         }
+        if focus_cross_monitor_changed {
+            self.compositor
+                .replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
+        }
         let visible_layout_changed =
             (default_layout_changed || master_default_changed || gaps_changed || border_changed)
                 && self.compositor.update_layout_config(
@@ -296,6 +303,7 @@ impl RuntimeState {
             workspace_mode_changed,
             workspace_count_changed,
             workspace_move_follow_changed,
+            focus_cross_monitor_changed,
             visible_layout_changed,
             monitor_rules_changed,
             output_positions_changed,
@@ -325,6 +333,7 @@ struct ConfigApplyReport {
     workspace_mode_changed: bool,
     workspace_count_changed: bool,
     workspace_move_follow_changed: bool,
+    focus_cross_monitor_changed: bool,
     visible_layout_changed: bool,
     monitor_rules_changed: bool,
     output_positions_changed: bool,
@@ -352,6 +361,7 @@ impl ConfigApplyReport {
             || self.workspace_mode_changed
             || self.workspace_count_changed
             || self.workspace_move_follow_changed
+            || self.focus_cross_monitor_changed
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed

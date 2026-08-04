@@ -300,7 +300,7 @@ mod tests {
             .into_iter()
             .filter_map(|view| desktop.target(view).map(|target| (view, target)))
             .collect::<Vec<_>>();
-        assert!(desktop.focus_direction(super::super::Direction::Right, &geometry));
+        assert!(desktop.focus_direction(super::super::Direction::Right, &geometry, true));
         assert_eq!(desktop.focused(), Some(oldest));
         assert!(desktop.set_maximized(master, true));
         assert!(desktop.is_visible(master));

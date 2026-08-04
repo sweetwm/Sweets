@@ -515,6 +515,7 @@ mod tests {
         );
         assert_eq!(loaded.config().general().workspace_count(), 10);
         assert!(!loaded.config().general().workspace_move_follow());
+        assert!(loaded.config().general().focus_cross_monitor());
 
         std::fs::remove_dir_all(&directory)
             .unwrap_or_else(|error| panic!("failed to remove test directory: {error}"));
@@ -545,7 +546,11 @@ mod tests {
         std::fs::write(
             &user_path,
             br##"
-                sweets.general({ background = "#222222", mod_key = "ALT" })
+                sweets.general({
+                    background = "#222222",
+                    mod_key = "ALT",
+                    focus_cross_monitor = false,
+                })
                 sweets.gaps({ inner = 30 })
                 sweets.bind("MOD+H", "close")
                 sweets.unbind("MOD+1")
@@ -573,6 +578,7 @@ mod tests {
             [0x22, 0x22, 0x22, 255]
         );
         assert_eq!(config.general().mod_key(), ModKey::Alt);
+        assert!(!config.general().focus_cross_monitor());
         assert_eq!(config.gaps().inner(), 30);
         assert_eq!(config.gaps().outer(), 20);
 

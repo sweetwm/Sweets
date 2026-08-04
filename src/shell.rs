@@ -86,6 +86,7 @@ pub(crate) struct ShellState {
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
     workspace_move_follow: bool,
+    focus_cross_monitor: bool,
     opening_rules: OpeningRuleSet,
 }
 
@@ -134,6 +135,7 @@ impl ShellState {
             x11_coordinates: Default::default(),
             border,
             workspace_move_follow: config.general().workspace_move_follow(),
+            focus_cross_monitor: config.general().focus_cross_monitor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
         }
     }
@@ -386,7 +388,10 @@ impl ShellState {
         if shared_slot {
             self.capture_resize_presentation();
         }
-        if self.desktop.focus_direction(direction, &geometry) {
+        if self
+            .desktop
+            .focus_direction(direction, &geometry, self.focus_cross_monitor)
+        {
             if shared_slot {
                 self.stage_resize_transaction();
             }
