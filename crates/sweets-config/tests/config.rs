@@ -30,6 +30,24 @@ fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigE
 }
 
 #[test]
+fn pointer_follow_focus_has_a_strict_safe_contract() -> Result<(), sweets_config::ConfigError> {
+    assert!(!Config::default().pointer().follow_focus());
+    let enabled = load_source(source(), br#"sweets.pointer({ follow_focus = true })"#)?;
+    assert!(enabled.pointer().follow_focus());
+
+    for invalid in [
+        br#"sweets.pointer({ follow_focus = "yes" })"#.as_slice(),
+        br#"sweets.pointer({ follow_workspace = true })"#.as_slice(),
+        br#"sweets.pointer({}); sweets.pointer({})"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("invalid pointer configuration must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
@@ -40,6 +58,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
             sweets.gaps({})
             sweets.border({})
             sweets.cursor({})
+            sweets.pointer({})
             sweets.keyboard({})
         "#,
     )?;
@@ -72,6 +91,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     );
     assert_eq!(loaded.cursor().theme(), None);
     assert_eq!(loaded.cursor().size(), 24);
+    assert!(!loaded.pointer().follow_focus());
     assert!(loaded.window_rules().is_empty());
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
@@ -185,6 +205,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.bindings().len(), 69);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
+    assert!(loaded.pointer().follow_focus());
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =

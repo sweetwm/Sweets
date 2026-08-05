@@ -18,8 +18,12 @@ impl State {
         }
         self.layers.clear_on_demand_focus();
         let change = self.shell.cycle_focus(direction);
+        let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
     }
 
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) {
@@ -61,8 +65,12 @@ impl State {
         }
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_direction(direction);
+        let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) {
@@ -72,9 +80,13 @@ impl State {
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
         let change = self.shell.focus_output(direction);
+        let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
         self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
         self.redraw_requested = true;
     }
 

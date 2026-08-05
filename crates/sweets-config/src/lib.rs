@@ -20,6 +20,8 @@ mod lua;
 mod model;
 mod output;
 mod output_lua;
+mod pointer;
+mod pointer_lua;
 mod rule;
 mod rule_lua;
 mod session;
@@ -50,6 +52,7 @@ pub use output::{
     FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale, MonitorTransform,
     RefreshRate, WorkspaceRule,
 };
+pub use pointer::PointerConfig;
 pub use rule::{
     OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleResolutionError, RuleSize,
     ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,

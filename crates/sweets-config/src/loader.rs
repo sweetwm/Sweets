@@ -520,6 +520,7 @@ mod tests {
         assert!(!loaded.config().general().workspace_move_follow());
         assert!(loaded.config().general().focus_cross_monitor());
         assert!(loaded.config().general().move_cross_monitor());
+        assert!(!loaded.config().pointer().follow_focus());
         assert_eq!(
             loaded.config().layout().new_window(),
             NewWindowPlacement::Master

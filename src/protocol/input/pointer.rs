@@ -25,6 +25,12 @@ struct PointerFocusUpdate {
     target_root_changed: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum PointerRelocation {
+    Physical,
+    FocusFollow,
+}
+
 pub(crate) struct XdndPointerSnapshot {
     pub(crate) location: Point<f64, Logical>,
     pub(crate) focus: Option<(super::KeyboardFocusTarget, Point<f64, Logical>)>,
@@ -268,11 +274,41 @@ impl State {
         location: Point<f64, Logical>,
         time: u32,
     ) -> bool {
+        self.relocate_pointer(location, time, PointerRelocation::Physical)
+    }
+
+    pub(in crate::protocol) fn follow_focused_toplevel(&mut self) {
+        if !self.input.pointer_follows_focus() || self.pointer().is_grabbed() {
+            return;
+        }
+        let Some(location) = self.shell.focused_toplevel_center() else {
+            return;
+        };
+        self.relocate_pointer(
+            location,
+            self.input.pointer_time(),
+            PointerRelocation::FocusFollow,
+        );
+    }
+
+    fn relocate_pointer(
+        &mut self,
+        location: Point<f64, Logical>,
+        time: u32,
+        relocation: PointerRelocation,
+    ) -> bool {
         let Some(location) = clamp_to_outputs(location, self.output_geometries().into_iter())
         else {
             return false;
         };
-        if location == self.input.pointer_location || self.pointer_constraint_blocks(location, time)
+        if location == self.input.pointer_location {
+            if matches!(relocation, PointerRelocation::FocusFollow) {
+                self.update_pointer_focus_inner(time, false);
+            }
+            return false;
+        }
+        if matches!(relocation, PointerRelocation::Physical)
+            && self.pointer_constraint_blocks(location, time)
         {
             return false;
         }
@@ -281,7 +317,8 @@ impl State {
         self.input.pointer_location = location;
         if self.is_session_locked() {
             self.update_keyboard_focus();
-        } else if !self.pointer().is_grabbed() {
+        } else if matches!(relocation, PointerRelocation::Physical) && !self.pointer().is_grabbed()
+        {
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
             if output_changed {
@@ -289,7 +326,7 @@ impl State {
             }
         }
         let focus = self.update_pointer_focus_inner(time, true);
-        if focus.target_root_changed {
+        if focus.target_root_changed && matches!(relocation, PointerRelocation::Physical) {
             self.focus_toplevel_on_pointer_entry(focus.target.as_ref());
         }
         self.finish_window_grab_pointer_repair(time);
@@ -301,6 +338,7 @@ impl State {
             old_y = previous.y,
             x = location.x,
             y = location.y,
+            ?relocation,
             "pointer moved"
         );
         true

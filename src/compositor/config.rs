@@ -128,6 +128,7 @@ impl RuntimeState {
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
             cursor_changed = report.cursor_changed,
+            pointer_changed = report.pointer_changed,
             workspace_mode_changed = report.workspace_mode_changed,
             workspace_count_changed = report.workspace_count_changed,
             workspace_move_follow_changed = report.workspace_move_follow_changed,
@@ -176,6 +177,7 @@ impl RuntimeState {
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let cursor_changed = candidate.cursor() != previous.cursor();
+        let pointer_changed = candidate.pointer() != previous.pointer();
         let workspace_count_changed =
             candidate.general().workspace_count() != previous.general().workspace_count();
         let workspace_mode_changed =
@@ -244,6 +246,9 @@ impl RuntimeState {
         if cursor_changed {
             self.compositor.replace_cursor_config(candidate.cursor());
             self.processes.replace_cursor(candidate.cursor());
+        }
+        if pointer_changed {
+            self.compositor.replace_pointer_config(candidate.pointer());
         }
         if background_changed {
             self.backend
@@ -329,6 +334,7 @@ impl RuntimeState {
             gaps_changed,
             border_changed,
             cursor_changed,
+            pointer_changed,
             workspace_mode_changed,
             workspace_count_changed,
             workspace_move_follow_changed,
@@ -363,6 +369,7 @@ struct ConfigApplyReport {
     gaps_changed: bool,
     border_changed: bool,
     cursor_changed: bool,
+    pointer_changed: bool,
     workspace_mode_changed: bool,
     workspace_count_changed: bool,
     workspace_move_follow_changed: bool,
@@ -395,6 +402,7 @@ impl ConfigApplyReport {
             || self.gaps_changed
             || self.border_changed
             || self.cursor_changed
+            || self.pointer_changed
             || self.workspace_mode_changed
             || self.workspace_count_changed
             || self.workspace_move_follow_changed
