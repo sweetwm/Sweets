@@ -108,12 +108,13 @@ sweets.cursor({
 
 -- Keep the pointer aligned with explicit focus and workspace changes, plus newly
 -- focused managed windows. Remembered positions scale with the window when it
--- moves or resizes. Every built-in follow switch defaults to false.
+-- moves or resizes. Every master follow switch defaults to false.
 sweets.pointer({
     follow_focus = true,
     follow_focus_restore = true, -- restore the last pointer spot (false = center)
     follow_workspace = true, -- follow explicit workspace switches
     follow_new_window = true, -- follow newly focused managed windows
+    follow_new_window_dialogs = false, -- keep pointer position for dialogs
 })
 
 sweets.keyboard({

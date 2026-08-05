@@ -9,12 +9,25 @@ pub enum FollowFocusBehavior {
 }
 
 /// Pointer-following policy for focus, workspace, and window lifecycle changes.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PointerConfig {
     follow_focus: bool,
     follow_focus_behavior: FollowFocusBehavior,
     follow_workspace: bool,
     follow_new_window: bool,
+    follow_new_window_dialogs: bool,
+}
+
+impl Default for PointerConfig {
+    fn default() -> Self {
+        Self {
+            follow_focus: false,
+            follow_focus_behavior: FollowFocusBehavior::Center,
+            follow_workspace: false,
+            follow_new_window: false,
+            follow_new_window_dialogs: true,
+        }
+    }
 }
 
 impl PointerConfig {
@@ -38,6 +51,11 @@ impl PointerConfig {
         self.follow_new_window
     }
 
+    /// Whether new-window following also applies to managed dialogs and transients.
+    pub fn follow_new_window_dialogs(self) -> bool {
+        self.follow_new_window_dialogs
+    }
+
     pub(crate) fn set_follow_focus(&mut self, follow: bool) {
         self.follow_focus = follow;
     }
@@ -56,5 +74,9 @@ impl PointerConfig {
 
     pub(crate) fn set_follow_new_window(&mut self, follow: bool) {
         self.follow_new_window = follow;
+    }
+
+    pub(crate) fn set_follow_new_window_dialogs(&mut self, follow: bool) {
+        self.follow_new_window_dialogs = follow;
     }
 }

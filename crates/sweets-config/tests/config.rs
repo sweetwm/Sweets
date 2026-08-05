@@ -34,17 +34,19 @@ fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::C
     assert!(!Config::default().pointer().follow_focus());
     assert!(!Config::default().pointer().follow_workspace());
     assert!(!Config::default().pointer().follow_new_window());
+    assert!(Config::default().pointer().follow_new_window_dialogs());
     assert_eq!(
         Config::default().pointer().follow_focus_behavior(),
         FollowFocusBehavior::Center
     );
     let enabled = load_source(
         source(),
-        br#"sweets.pointer({ follow_focus = true, follow_focus_restore = true, follow_workspace = true, follow_new_window = true })"#,
+        br#"sweets.pointer({ follow_focus = true, follow_focus_restore = true, follow_workspace = true, follow_new_window = true, follow_new_window_dialogs = false })"#,
     )?;
     assert!(enabled.pointer().follow_focus());
     assert!(enabled.pointer().follow_workspace());
     assert!(enabled.pointer().follow_new_window());
+    assert!(!enabled.pointer().follow_new_window_dialogs());
     assert_eq!(
         enabled.pointer().follow_focus_behavior(),
         FollowFocusBehavior::Remember
@@ -63,6 +65,7 @@ fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::C
         br#"sweets.pointer({ follow_focus_restore = "yes" })"#.as_slice(),
         br#"sweets.pointer({ follow_workspace = "yes" })"#.as_slice(),
         br#"sweets.pointer({ follow_new_window = "yes" })"#.as_slice(),
+        br#"sweets.pointer({ follow_new_window_dialogs = "yes" })"#.as_slice(),
         br#"sweets.pointer({ follow_focus_behavior = "remember" })"#.as_slice(),
         br#"sweets.pointer({}); sweets.pointer({})"#.as_slice(),
     ] {
@@ -238,6 +241,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert!(loaded.pointer().follow_focus());
     assert!(loaded.pointer().follow_workspace());
     assert!(loaded.pointer().follow_new_window());
+    assert!(!loaded.pointer().follow_new_window_dialogs());
     assert_eq!(
         loaded.pointer().follow_focus_behavior(),
         FollowFocusBehavior::Remember

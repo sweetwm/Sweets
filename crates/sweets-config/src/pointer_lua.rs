@@ -44,6 +44,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.pointer_mut().set_follow_new_window(follow);
             Ok(())
         }
+        "follow_new_window_dialogs" => {
+            let follow = boolean_value(value, "pointer.follow_new_window_dialogs")?;
+            config.pointer_mut().set_follow_new_window_dialogs(follow);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown pointer field `{key}`"))),
     })
 }

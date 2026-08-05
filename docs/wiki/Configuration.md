@@ -261,6 +261,7 @@ sweets.pointer({
     follow_focus_restore = true,
     follow_workspace = true,
     follow_new_window = true,
+    follow_new_window_dialogs = false,
 })
 ```
 
@@ -270,8 +271,10 @@ sweets.pointer({
 | `follow_focus_restore` | `false` | Boolean | Restores the window's last pointer position instead of using its center |
 | `follow_workspace` | `false` | Boolean | Moves the pointer to the destination of an explicit workspace change |
 | `follow_new_window` | `false` | Boolean | Moves the pointer to a newly opened window after it receives focus |
+| `follow_new_window_dialogs` | `true` | Boolean | Includes managed dialogs and transient windows in new-window following |
 
-The installed default config enables all four settings. Focus following
+The installed default config enables the first four settings and disables
+dialog following. Focus following
 applies to `focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
 `focus_previous`, and `focus_output_*` actions. An action with no new focus
 does not move the pointer. Sweets also leaves the pointer alone during an active
@@ -294,12 +297,16 @@ When `follow_new_window` is `true`, Sweets centers the pointer on a newly opened
 managed window after it receives keyboard focus and is ready to display. It
 applies only to the window's first map. Menus, tooltips, context menus,
 layer-shell surfaces, and unmanaged XWayland windows are excluded. Managed
-dialogs are included when they receive focus. A window rule with
-`focus = false` also prevents following.
+dialogs are included when they receive focus unless
+`follow_new_window_dialogs = false`. Disabling dialog following leaves the
+dialog's normal keyboard focus unchanged and only suppresses the pointer move.
+An ordinary window made floating by a window rule is not treated as a dialog.
+A window rule with `focus = false` also prevents following.
 
 Reloading these settings affects later focus, workspace, and window-opening
 decisions. It does not move the pointer immediately. If no valid config can be
-loaded, all follow switches use the built-in `false` fallback.
+loaded, the master follow switches use the built-in `false` fallback; the
+dialog modifier is inert while `follow_new_window` is disabled.
 
 ## Keyboard
 
