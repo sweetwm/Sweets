@@ -191,6 +191,7 @@ impl State {
             pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
             window_grab_cancelled: false,
+            pending_new_window_follow: None,
             input: InputState::new(config),
             cursor_theme,
             outputs: Vec::new(),
@@ -322,6 +323,7 @@ impl State {
                 super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
             }
         }
+        self.finish_pending_new_window_follow();
     }
 
     pub(crate) fn keyboard(&self) -> KeyboardHandle<Self> {

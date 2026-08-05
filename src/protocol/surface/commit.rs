@@ -76,15 +76,17 @@ impl CompositorHandler for State {
         let membership_changed = input_method_mapping_changed
             || layer_commit.membership_changed
             || !matches!(transition, SurfaceTransition::None);
+        let mut mapped_toplevel = None;
         let repair_pointer = match transition {
             SurfaceTransition::None => {
                 layer_commit.membership_changed || input_method_mapping_changed
             }
-            SurfaceTransition::Mapped(surface) => {
+            SurfaceTransition::Mapped(mapped) => {
                 if !self.is_session_locked() {
-                    let change = self.shell.focus_toplevel_automatically(&surface);
+                    let change = self.shell.focus_toplevel_automatically(&mapped.surface);
                     self.apply_keyboard_focus(change);
                 }
+                mapped_toplevel = Some(mapped);
                 true
             }
             SurfaceTransition::Unmapped(surface) => {
@@ -95,6 +97,9 @@ impl CompositorHandler for State {
             SurfaceTransition::PopupMapped | SurfaceTransition::PopupUnmapped => true,
         };
         self.repair_keyboard_focus();
+        if let Some(mapped) = mapped_toplevel.as_ref() {
+            self.consider_follow_new_window(mapped);
+        }
         if membership_changed {
             self.sync_surface_output_membership();
             self.sync_foreign_toplevel_protocol();

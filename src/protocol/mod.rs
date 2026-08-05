@@ -146,6 +146,7 @@ pub(crate) struct State {
     pointer_extensions: pointer_extensions::PointerExtensionState,
     window_grab_ended: bool,
     window_grab_cancelled: bool,
+    pending_new_window_follow: Option<PendingNewWindowFollow>,
     input: InputState,
     cursor_theme: CursorThemeState,
     outputs: Vec<output_lifecycle::RegisteredOutput>,
@@ -164,6 +165,10 @@ pub(crate) struct State {
 struct ActivePopupGrab {
     root: WlSurface,
     grab: PopupGrab<State>,
+}
+
+struct PendingNewWindowFollow {
+    surface: WlSurface,
 }
 
 delegate_compositor!(State);

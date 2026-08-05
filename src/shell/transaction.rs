@@ -21,6 +21,10 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl ShellState {
+    pub(crate) fn presentation_transaction_is_active(&self) -> bool {
+        self.resize_transactions.is_active()
+    }
+
     pub(super) fn capture_resize_presentation(&mut self) {
         if self.resize_transactions.is_active() {
             return;

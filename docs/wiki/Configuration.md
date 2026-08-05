@@ -260,6 +260,7 @@ sweets.pointer({
     follow_focus = true,
     follow_focus_restore = true,
     follow_workspace = true,
+    follow_new_window = true,
 })
 ```
 
@@ -268,8 +269,9 @@ sweets.pointer({
 | `follow_focus` | `false` | Boolean | Moves the pointer to the newly focused window after an explicit focus action |
 | `follow_focus_restore` | `false` | Boolean | Restores the window's last pointer position instead of using its center |
 | `follow_workspace` | `false` | Boolean | Moves the pointer to the destination of an explicit workspace change |
+| `follow_new_window` | `false` | Boolean | Moves the pointer to a newly opened window after it receives focus |
 
-The installed default config enables all three settings. Focus following
+The installed default config enables all four settings. Focus following
 applies to `focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
 `focus_previous`, and `focus_output_*` actions. An action with no new focus
 does not move the pointer. Sweets also leaves the pointer alone during an active
@@ -288,9 +290,16 @@ also follows when `workspace_move_follow` selects its destination. Failed,
 same-workspace, pointer-driven, and automatic repair actions do not move the
 pointer.
 
-Reloading these settings affects later focus and workspace actions. It does not
-move the pointer immediately. If no valid config can be loaded, both follow
-settings use the built-in `false` fallback.
+When `follow_new_window` is `true`, Sweets centers the pointer on a newly opened
+managed window after it receives keyboard focus and is ready to display. It
+applies only to the window's first map. Menus, tooltips, context menus,
+layer-shell surfaces, and unmanaged XWayland windows are excluded. Managed
+dialogs are included when they receive focus. A window rule with
+`focus = false` also prevents following.
+
+Reloading these settings affects later focus, workspace, and window-opening
+decisions. It does not move the pointer immediately. If no valid config can be
+loaded, all follow switches use the built-in `false` fallback.
 
 ## Keyboard
 

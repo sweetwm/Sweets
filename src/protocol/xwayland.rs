@@ -368,13 +368,18 @@ impl State {
         } else {
             SurfaceTransition::None
         };
-        if let SurfaceTransition::Mapped(surface) = transition {
+        let mut mapped_toplevel = None;
+        if let SurfaceTransition::Mapped(mapped) = transition {
             if !self.is_session_locked() && !self.input_method_is_suspended() {
-                let change = self.shell.focus_toplevel_automatically(&surface);
+                let change = self.shell.focus_toplevel_automatically(&mapped.surface);
                 self.apply_keyboard_focus(change);
             }
+            mapped_toplevel = Some(mapped);
         }
         self.repair_keyboard_focus();
+        if let Some(mapped) = mapped_toplevel.as_ref() {
+            self.consider_follow_new_window(mapped);
+        }
         self.sync_surface_output_membership();
         self.sync_foreign_toplevel_protocol();
         self.repair_pointer();
