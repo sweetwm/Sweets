@@ -112,6 +112,7 @@ sweets.cursor({
 sweets.pointer({
     follow_focus = true,
     follow_focus_restore = true, -- restore the last pointer spot (false = center)
+    follow_workspace = true, -- follow explicit workspace switches
 })
 
 sweets.keyboard({
