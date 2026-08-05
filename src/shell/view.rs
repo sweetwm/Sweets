@@ -35,6 +35,7 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
+    pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     opening: Option<OpeningDecision>,
     visual: ViewVisual,
 }
@@ -49,6 +50,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            pointer_position: None,
             opening: None,
             visual: ViewVisual::new(),
         }
@@ -68,6 +70,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            pointer_position: None,
             opening: Some(opening),
             visual: ViewVisual::new(),
         }

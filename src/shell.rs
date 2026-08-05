@@ -1,6 +1,6 @@
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Rectangle},
     wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
@@ -24,6 +24,7 @@ mod hit_test;
 mod layer;
 mod lifecycle;
 mod opening;
+mod pointer;
 mod popup;
 mod transaction;
 mod view;
@@ -587,21 +588,6 @@ impl ShellState {
 
     pub(crate) fn selected_output_name(&self) -> Option<&str> {
         self.desktop.selected_output_name()
-    }
-
-    pub(crate) fn focused_toplevel_center(&self) -> Option<Point<f64, Logical>> {
-        let focused = self.desktop.focused()?;
-        if !self.desktop.is_visible(focused) {
-            return None;
-        }
-        let (outer, _) = self.presented_target(focused)?;
-        (outer.size.0 > 0 && outer.size.1 > 0).then(|| {
-            (
-                f64::from(outer.location.0) + f64::from(outer.size.0) / 2.0,
-                f64::from(outer.location.1) + f64::from(outer.size.1) / 2.0,
-            )
-                .into()
-        })
     }
 
     pub(crate) fn keyboard_focus_surface(&self) -> Option<WlSurface> {

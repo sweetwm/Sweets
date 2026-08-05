@@ -51,7 +51,13 @@ impl State {
         if !self.accept_virtual_input() {
             return;
         }
-        self.pointer_motion_relative(delta, delta, time, u64::from(time) * 1_000);
+        self.pointer_motion_relative(
+            delta,
+            delta,
+            time,
+            u64::from(time) * 1_000,
+            InputOrigin::VirtualPointer,
+        );
     }
 
     fn virtual_pointer_motion_absolute(
@@ -66,7 +72,7 @@ impl State {
         let Some(location) = self.virtual_pointer_absolute_location(output_name, normalized) else {
             return;
         };
-        self.pointer_motion_absolute(location, time);
+        self.pointer_motion_absolute(location, time, InputOrigin::VirtualPointer);
     }
 
     fn virtual_pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {

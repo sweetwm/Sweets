@@ -35,7 +35,7 @@ pub(crate) enum InputOrigin {
 
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
-    pointer_follow_focus: bool,
+    pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
     pointer_time: u32,
@@ -52,7 +52,7 @@ impl InputState {
     pub(crate) fn new(config: &sweets_config::Config) -> Self {
         Self {
             shortcuts: ShortcutState::new(config),
-            pointer_follow_focus: config.pointer().follow_focus(),
+            pointer_config: config.pointer(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
             pointer_time: 0,
@@ -112,12 +112,12 @@ impl InputState {
         self.shortcuts.replace_bindings(config);
     }
 
-    pub(crate) fn pointer_follows_focus(&self) -> bool {
-        self.pointer_follow_focus
+    pub(crate) fn pointer_config(&self) -> sweets_config::PointerConfig {
+        self.pointer_config
     }
 
     pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) {
-        self.pointer_follow_focus = config.follow_focus();
+        self.pointer_config = config;
     }
 
     pub(crate) fn clear_suppressed_keys(&mut self) {
@@ -188,6 +188,7 @@ fn handle_event_with_transform<I: InputBackend>(
                 event.delta_unaccel(),
                 event.time_msec(),
                 event.time(),
+                InputOrigin::Physical,
             );
             None
         }
@@ -203,7 +204,7 @@ fn handle_event_with_transform<I: InputBackend>(
                 } else {
                     event.position_transformed(size) + origin.to_f64()
                 };
-                state.pointer_motion_absolute(location, event.time_msec());
+                state.pointer_motion_absolute(location, event.time_msec(), InputOrigin::Physical);
             }
             None
         }
