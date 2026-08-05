@@ -15,6 +15,7 @@ pub(crate) enum ToplevelMapKind {
 pub(crate) struct MappedToplevel {
     pub(crate) surface: WlSurface,
     pub(crate) kind: ToplevelMapKind,
+    pub(crate) dialog_like: bool,
 }
 
 impl ShellState {
@@ -88,6 +89,11 @@ impl ShellState {
 
         match (was_mapped, mapped) {
             (false, true) => {
+                let dialog_like = self.views[index]
+                    .opening_decision()
+                    .is_some_and(|decision| {
+                        decision.identity().is_dialog() || decision.identity().is_transient()
+                    });
                 let kind = self.views[index].record_map();
                 self.capture_resize_presentation();
                 let focus_new = self.desktop.auto_focus_on_map(id);
@@ -107,6 +113,7 @@ impl ShellState {
                 SurfaceTransition::Mapped(MappedToplevel {
                     surface: surface.clone(),
                     kind,
+                    dialog_like,
                 })
             }
             (true, false) => {

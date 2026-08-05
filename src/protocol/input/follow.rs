@@ -6,8 +6,10 @@ use super::{State, pointer::PointerRelocation};
 
 impl State {
     pub(in crate::protocol) fn consider_follow_new_window(&mut self, mapped: &MappedToplevel) {
+        let config = self.input.pointer_config();
         if mapped.kind != ToplevelMapKind::Initial
-            || !self.input.pointer_config().follow_new_window()
+            || !config.follow_new_window()
+            || (mapped.dialog_like && !config.follow_new_window_dialogs())
             || !self.toplevel_has_keyboard_focus(&mapped.surface)
         {
             return;
