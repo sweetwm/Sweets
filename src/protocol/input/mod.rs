@@ -4,6 +4,7 @@ use crate::protocol::session::security;
 pub(in crate::protocol) mod dnd;
 pub(in crate::protocol) mod extensions;
 mod focus;
+mod follow;
 mod geometry;
 pub(in crate::protocol) mod grab;
 pub(in crate::protocol) mod method;

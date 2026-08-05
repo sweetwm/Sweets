@@ -84,6 +84,21 @@ impl ShellState {
         self.toplevel_pointer_location(focused, outer, behavior)
     }
 
+    pub(crate) fn focused_new_toplevel_pointer_location(&self) -> Option<Point<f64, Logical>> {
+        let focused = self.desktop.focused()?;
+        if !self.desktop.is_visible(focused) {
+            return None;
+        }
+        let (outer, content) = self.presented_target(focused)?;
+        let rendered = self
+            .views
+            .iter()
+            .find(|view| view.id() == focused)
+            .and_then(|view| view.committed_outer_rect(outer, content))
+            .unwrap_or(outer);
+        NormalizedPointerPosition { x: 0.5, y: 0.5 }.restore(rendered)
+    }
+
     pub(crate) fn workspace_pointer_location(
         &self,
         behavior: sweets_config::FollowFocusBehavior,

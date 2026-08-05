@@ -36,6 +36,7 @@ pub(super) struct View {
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
+    mapped_once: bool,
     opening: Option<OpeningDecision>,
     visual: ViewVisual,
 }
@@ -51,6 +52,7 @@ impl View {
             presented_target: None,
             presented_output_name: None,
             pointer_position: None,
+            mapped_once: false,
             opening: None,
             visual: ViewVisual::new(),
         }
@@ -71,6 +73,7 @@ impl View {
             presented_target: None,
             presented_output_name: None,
             pointer_position: None,
+            mapped_once: false,
             opening: Some(opening),
             visual: ViewVisual::new(),
         }
@@ -132,6 +135,15 @@ impl View {
 
     pub(super) fn state_label(&self, mapped: bool) -> &'static str {
         if mapped { "mapped" } else { "unmapped" }
+    }
+
+    pub(super) fn record_map(&mut self) -> super::ToplevelMapKind {
+        if self.mapped_once {
+            super::ToplevelMapKind::Remap
+        } else {
+            self.mapped_once = true;
+            super::ToplevelMapKind::Initial
+        }
     }
 
     pub(super) fn commit(

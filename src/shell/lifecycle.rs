@@ -6,6 +6,17 @@ use tracing::{debug, error, info, trace};
 
 use super::{ShellState, SurfaceTransition, View};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ToplevelMapKind {
+    Initial,
+    Remap,
+}
+
+pub(crate) struct MappedToplevel {
+    pub(crate) surface: WlSurface,
+    pub(crate) kind: ToplevelMapKind,
+}
+
 impl ShellState {
     pub(crate) fn add_toplevel(&mut self, surface: ToplevelSurface) {
         let parent = View::xdg_parent_surface(&surface);
@@ -77,6 +88,7 @@ impl ShellState {
 
         match (was_mapped, mapped) {
             (false, true) => {
+                let kind = self.views[index].record_map();
                 self.capture_resize_presentation();
                 let focus_new = self.desktop.auto_focus_on_map(id);
                 self.desktop.map_view_with_focus(id, focus_new);
@@ -92,7 +104,10 @@ impl ShellState {
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
                 info!(?id, surface = ?surface.id(), "mapped managed toplevel");
-                SurfaceTransition::Mapped(surface.clone())
+                SurfaceTransition::Mapped(MappedToplevel {
+                    surface: surface.clone(),
+                    kind,
+                })
             }
             (true, false) => {
                 self.cancel_floating_resize(id);

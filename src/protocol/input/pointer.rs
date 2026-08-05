@@ -26,16 +26,20 @@ struct PointerFocusUpdate {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum PointerRelocation {
+pub(in crate::protocol::input) enum PointerRelocation {
     Input(crate::input::InputOrigin),
     Constraint,
     FocusFollow,
     WorkspaceFollow,
+    NewWindowFollow,
 }
 
 impl PointerRelocation {
     fn is_automatic_follow(self) -> bool {
-        matches!(self, Self::FocusFollow | Self::WorkspaceFollow)
+        matches!(
+            self,
+            Self::FocusFollow | Self::WorkspaceFollow | Self::NewWindowFollow
+        )
     }
 }
 
@@ -327,7 +331,7 @@ impl State {
         );
     }
 
-    fn relocate_pointer(
+    pub(in crate::protocol::input) fn relocate_pointer(
         &mut self,
         location: Point<f64, Logical>,
         time: u32,

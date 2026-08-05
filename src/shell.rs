@@ -47,7 +47,9 @@ pub(crate) struct WorkspaceActionOutcome {
     pub(crate) focus: Option<KeyboardFocusChange>,
     pub(crate) switched: bool,
 }
+
 pub(crate) use layer::LayerScene;
+pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
@@ -678,7 +680,7 @@ fn focus_changes_presentation(layout: Option<sweets_config::LayoutKind>) -> bool
 
 pub(crate) enum SurfaceTransition {
     None,
-    Mapped(WlSurface),
+    Mapped(MappedToplevel),
     Unmapped(WlSurface),
     PopupMapped,
     PopupUnmapped,

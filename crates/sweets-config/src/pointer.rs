@@ -8,12 +8,13 @@ pub enum FollowFocusBehavior {
     Remember,
 }
 
-/// Pointer behavior driven by explicit compositor actions.
+/// Pointer-following policy for focus, workspace, and window lifecycle changes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PointerConfig {
     follow_focus: bool,
     follow_focus_behavior: FollowFocusBehavior,
     follow_workspace: bool,
+    follow_new_window: bool,
 }
 
 impl PointerConfig {
@@ -32,6 +33,11 @@ impl PointerConfig {
         self.follow_workspace
     }
 
+    /// Whether newly focused managed toplevels receive the pointer after their first map.
+    pub fn follow_new_window(self) -> bool {
+        self.follow_new_window
+    }
+
     pub(crate) fn set_follow_focus(&mut self, follow: bool) {
         self.follow_focus = follow;
     }
@@ -46,5 +52,9 @@ impl PointerConfig {
 
     pub(crate) fn set_follow_workspace(&mut self, follow: bool) {
         self.follow_workspace = follow;
+    }
+
+    pub(crate) fn set_follow_new_window(&mut self, follow: bool) {
+        self.follow_new_window = follow;
     }
 }
