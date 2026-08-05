@@ -38,18 +38,26 @@ fn pointer_follow_focus_has_a_strict_safe_contract() -> Result<(), sweets_config
     );
     let enabled = load_source(
         source(),
-        br#"sweets.pointer({ follow_focus = true, follow_focus_behavior = "remember" })"#,
+        br#"sweets.pointer({ follow_focus = true, follow_focus_restore = true })"#,
     )?;
     assert!(enabled.pointer().follow_focus());
     assert_eq!(
         enabled.pointer().follow_focus_behavior(),
         FollowFocusBehavior::Remember
     );
+    let centered = load_source(
+        source(),
+        br#"sweets.pointer({ follow_focus = true, follow_focus_restore = false })"#,
+    )?;
+    assert_eq!(
+        centered.pointer().follow_focus_behavior(),
+        FollowFocusBehavior::Center
+    );
 
     for invalid in [
         br#"sweets.pointer({ follow_focus = "yes" })"#.as_slice(),
-        br#"sweets.pointer({ follow_focus_behavior = true })"#.as_slice(),
-        br#"sweets.pointer({ follow_focus_behavior = "previous" })"#.as_slice(),
+        br#"sweets.pointer({ follow_focus_restore = "yes" })"#.as_slice(),
+        br#"sweets.pointer({ follow_focus_behavior = "remember" })"#.as_slice(),
         br#"sweets.pointer({ follow_workspace = true })"#.as_slice(),
         br#"sweets.pointer({}); sweets.pointer({})"#.as_slice(),
     ] {
