@@ -52,7 +52,7 @@ pub use output::{
     FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale, MonitorTransform,
     RefreshRate, WorkspaceRule,
 };
-pub use pointer::PointerConfig;
+pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use rule::{
     OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleResolutionError, RuleSize,
     ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_GEOMETRY_MAX,

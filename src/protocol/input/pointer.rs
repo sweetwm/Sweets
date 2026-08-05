@@ -27,7 +27,8 @@ struct PointerFocusUpdate {
 
 #[derive(Clone, Copy, Debug)]
 enum PointerRelocation {
-    Physical,
+    Input(crate::input::InputOrigin),
+    Constraint,
     FocusFollow,
 }
 
@@ -99,6 +100,7 @@ impl State {
         delta_unaccel: Point<f64, Logical>,
         time: u32,
         utime: u64,
+        origin: crate::input::InputOrigin,
     ) {
         self.input.record_pointer_time(time);
         self.refresh_pointer_constraint(time);
@@ -121,14 +123,19 @@ impl State {
                 utime,
             },
         );
-        if !self.move_pointer(location, time) {
+        if !self.relocate_pointer(location, time, PointerRelocation::Input(origin)) {
             pointer.frame(self);
         }
     }
 
-    pub(crate) fn pointer_motion_absolute(&mut self, location: Point<f64, Logical>, time: u32) {
+    pub(crate) fn pointer_motion_absolute(
+        &mut self,
+        location: Point<f64, Logical>,
+        time: u32,
+        origin: crate::input::InputOrigin,
+    ) {
         self.input.record_pointer_time(time);
-        self.move_pointer(location, time);
+        self.relocate_pointer(location, time, PointerRelocation::Input(origin));
     }
 
     pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
@@ -274,14 +281,18 @@ impl State {
         location: Point<f64, Logical>,
         time: u32,
     ) -> bool {
-        self.relocate_pointer(location, time, PointerRelocation::Physical)
+        self.relocate_pointer(location, time, PointerRelocation::Constraint)
     }
 
     pub(in crate::protocol) fn follow_focused_toplevel(&mut self) {
-        if !self.input.pointer_follows_focus() || self.pointer().is_grabbed() {
+        let config = self.input.pointer_config();
+        if !config.follow_focus() || self.pointer().is_grabbed() {
             return;
         }
-        let Some(location) = self.shell.focused_toplevel_center() else {
+        let Some(location) = self
+            .shell
+            .focused_toplevel_pointer_location(config.follow_focus_behavior())
+        else {
             return;
         };
         self.relocate_pointer(
@@ -307,17 +318,23 @@ impl State {
             }
             return false;
         }
-        if matches!(relocation, PointerRelocation::Physical)
+        if !matches!(relocation, PointerRelocation::FocusFollow)
             && self.pointer_constraint_blocks(location, time)
         {
             return false;
         }
 
+        let remember_position = matches!(
+            relocation,
+            PointerRelocation::Input(crate::input::InputOrigin::Physical)
+        ) && !self.is_session_locked()
+            && !self.pointer().is_grabbed();
         let previous = self.input.pointer_location;
         self.input.pointer_location = location;
         if self.is_session_locked() {
             self.update_keyboard_focus();
-        } else if matches!(relocation, PointerRelocation::Physical) && !self.pointer().is_grabbed()
+        } else if !matches!(relocation, PointerRelocation::FocusFollow)
+            && !self.pointer().is_grabbed()
         {
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
@@ -326,8 +343,12 @@ impl State {
             }
         }
         let focus = self.update_pointer_focus_inner(time, true);
-        if focus.target_root_changed && matches!(relocation, PointerRelocation::Physical) {
+        if focus.target_root_changed && !matches!(relocation, PointerRelocation::FocusFollow) {
             self.focus_toplevel_on_pointer_entry(focus.target.as_ref());
+        }
+        if remember_position && let Some(target) = focus.target.as_ref() {
+            self.shell
+                .remember_toplevel_pointer_position(&target.focus_surface, location);
         }
         self.finish_window_grab_pointer_repair(time);
         self.sync_cursor_surface_state();

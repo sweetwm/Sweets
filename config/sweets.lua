@@ -107,10 +107,11 @@ sweets.cursor({
 })
 
 -- Keep the pointer aligned with focus driven by focus_left/right/up/down,
--- focus_next/previous, and focus_output_* actions. The built-in fallback is
--- false when no valid configuration can be loaded.
+-- focus_next/previous, and focus_output_* actions. Remembered positions scale
+-- with the window when it moves or resizes. The built-in fallback is false.
 sweets.pointer({
     follow_focus = true,
+    follow_focus_behavior = "remember", -- "center" or "remember"
 })
 
 sweets.keyboard({

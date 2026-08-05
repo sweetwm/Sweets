@@ -2,8 +2,8 @@ use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
-    CycleDirection, Direction, InputSelector, MasterPosition, ModKey, MonitorTransform,
-    NewWindowPlacement, ResizeDirection, WorkspaceMode, load_source,
+    CycleDirection, Direction, FollowFocusBehavior, InputSelector, MasterPosition, ModKey,
+    MonitorTransform, NewWindowPlacement, ResizeDirection, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -32,11 +32,24 @@ fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigE
 #[test]
 fn pointer_follow_focus_has_a_strict_safe_contract() -> Result<(), sweets_config::ConfigError> {
     assert!(!Config::default().pointer().follow_focus());
-    let enabled = load_source(source(), br#"sweets.pointer({ follow_focus = true })"#)?;
+    assert_eq!(
+        Config::default().pointer().follow_focus_behavior(),
+        FollowFocusBehavior::Center
+    );
+    let enabled = load_source(
+        source(),
+        br#"sweets.pointer({ follow_focus = true, follow_focus_behavior = "remember" })"#,
+    )?;
     assert!(enabled.pointer().follow_focus());
+    assert_eq!(
+        enabled.pointer().follow_focus_behavior(),
+        FollowFocusBehavior::Remember
+    );
 
     for invalid in [
         br#"sweets.pointer({ follow_focus = "yes" })"#.as_slice(),
+        br#"sweets.pointer({ follow_focus_behavior = true })"#.as_slice(),
+        br#"sweets.pointer({ follow_focus_behavior = "previous" })"#.as_slice(),
         br#"sweets.pointer({ follow_workspace = true })"#.as_slice(),
         br#"sweets.pointer({}); sweets.pointer({})"#.as_slice(),
     ] {
@@ -92,6 +105,10 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert_eq!(loaded.cursor().theme(), None);
     assert_eq!(loaded.cursor().size(), 24);
     assert!(!loaded.pointer().follow_focus());
+    assert_eq!(
+        loaded.pointer().follow_focus_behavior(),
+        FollowFocusBehavior::Center
+    );
     assert!(loaded.window_rules().is_empty());
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
@@ -206,6 +223,10 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert!(loaded.pointer().follow_focus());
+    assert_eq!(
+        loaded.pointer().follow_focus_behavior(),
+        FollowFocusBehavior::Remember
+    );
     assert_eq!(unique.len(), loaded.bindings().len());
 
     let workspace_ten =
