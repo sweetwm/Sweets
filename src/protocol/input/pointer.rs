@@ -30,6 +30,13 @@ enum PointerRelocation {
     Input(crate::input::InputOrigin),
     Constraint,
     FocusFollow,
+    WorkspaceFollow,
+}
+
+impl PointerRelocation {
+    fn is_automatic_follow(self) -> bool {
+        matches!(self, Self::FocusFollow | Self::WorkspaceFollow)
+    }
 }
 
 pub(crate) struct XdndPointerSnapshot {
@@ -302,6 +309,24 @@ impl State {
         );
     }
 
+    pub(in crate::protocol) fn follow_workspace(&mut self) {
+        let config = self.input.pointer_config();
+        if !config.follow_workspace() || self.is_session_locked() || self.pointer().is_grabbed() {
+            return;
+        }
+        let Some(location) = self
+            .shell
+            .workspace_pointer_location(config.follow_focus_behavior())
+        else {
+            return;
+        };
+        self.relocate_pointer(
+            location,
+            self.input.pointer_time(),
+            PointerRelocation::WorkspaceFollow,
+        );
+    }
+
     fn relocate_pointer(
         &mut self,
         location: Point<f64, Logical>,
@@ -313,14 +338,12 @@ impl State {
             return false;
         };
         if location == self.input.pointer_location {
-            if matches!(relocation, PointerRelocation::FocusFollow) {
+            if relocation.is_automatic_follow() {
                 self.update_pointer_focus_inner(time, false);
             }
             return false;
         }
-        if !matches!(relocation, PointerRelocation::FocusFollow)
-            && self.pointer_constraint_blocks(location, time)
-        {
+        if !relocation.is_automatic_follow() && self.pointer_constraint_blocks(location, time) {
             return false;
         }
 
@@ -333,9 +356,7 @@ impl State {
         self.input.pointer_location = location;
         if self.is_session_locked() {
             self.update_keyboard_focus();
-        } else if !matches!(relocation, PointerRelocation::FocusFollow)
-            && !self.pointer().is_grabbed()
-        {
+        } else if !relocation.is_automatic_follow() && !self.pointer().is_grabbed() {
             let (change, output_changed) = self.shell.focus_output_at((location.x, location.y));
             self.apply_keyboard_focus(change);
             if output_changed {
@@ -343,7 +364,7 @@ impl State {
             }
         }
         let focus = self.update_pointer_focus_inner(time, true);
-        if focus.target_root_changed && !matches!(relocation, PointerRelocation::FocusFollow) {
+        if focus.target_root_changed && !relocation.is_automatic_follow() {
             self.focus_toplevel_on_pointer_entry(focus.target.as_ref());
         }
         if remember_position && let Some(target) = focus.target.as_ref() {

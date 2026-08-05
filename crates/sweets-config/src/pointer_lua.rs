@@ -34,6 +34,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             config.pointer_mut().set_follow_focus_restore(restore);
             Ok(())
         }
+        "follow_workspace" => {
+            let follow = boolean_value(value, "pointer.follow_workspace")?;
+            config.pointer_mut().set_follow_workspace(follow);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown pointer field `{key}`"))),
     })
 }

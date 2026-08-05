@@ -81,15 +81,39 @@ impl ShellState {
             return None;
         }
         let (outer, _) = self.presented_target(focused)?;
+        self.toplevel_pointer_location(focused, outer, behavior)
+    }
+
+    pub(crate) fn workspace_pointer_location(
+        &self,
+        behavior: sweets_config::FollowFocusBehavior,
+    ) -> Option<Point<f64, Logical>> {
+        if let Some(focused) = self
+            .desktop
+            .focused()
+            .filter(|id| self.desktop.is_visible(*id))
+            && let Some(outer) = self.desktop.target(focused)
+        {
+            return self.toplevel_pointer_location(focused, outer, behavior);
+        }
+        NormalizedPointerPosition { x: 0.5, y: 0.5 }.restore(self.desktop.selected_output_bounds()?)
+    }
+
+    fn toplevel_pointer_location(
+        &self,
+        view_id: crate::desktop::ViewId,
+        outer: LayoutRect,
+        behavior: sweets_config::FollowFocusBehavior,
+    ) -> Option<Point<f64, Logical>> {
         if behavior == sweets_config::FollowFocusBehavior::Remember
-            && let Some(position) = self
+            && let Some(location) = self
                 .views
                 .iter()
-                .find(|view| view.id() == focused)
+                .find(|view| view.id() == view_id)
                 .and_then(|view| view.pointer_position)
                 .and_then(|position| position.restore(outer))
         {
-            return Some(position);
+            return Some(location);
         }
         NormalizedPointerPosition { x: 0.5, y: 0.5 }.restore(outer)
     }

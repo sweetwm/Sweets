@@ -42,6 +42,11 @@ pub(crate) struct WindowGrabFinish {
     pub(crate) focus: Option<KeyboardFocusChange>,
     pub(crate) topology_changed: bool,
 }
+
+pub(crate) struct WorkspaceActionOutcome {
+    pub(crate) focus: Option<KeyboardFocusChange>,
+    pub(crate) switched: bool,
+}
 pub(crate) use layer::LayerScene;
 pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
@@ -517,36 +522,43 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn switch_workspace(
-        &mut self,
-        workspace: WorkspaceId,
-    ) -> Option<KeyboardFocusChange> {
-        if self.desktop.switch_workspace(workspace) {
+    pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
+        let switched = self.desktop.switch_workspace(workspace);
+        if switched {
             self.sync_toplevel_configures();
             self.reconfigure_popups_for_output();
             info!(workspace = workspace.number(), "switched workspace");
         }
-        self.deliver_keyboard_focus()
+        WorkspaceActionOutcome {
+            focus: self.deliver_keyboard_focus(),
+            switched,
+        }
     }
 
     pub(crate) fn move_focused_to_workspace(
         &mut self,
         workspace: WorkspaceId,
-    ) -> Option<KeyboardFocusChange> {
+    ) -> WorkspaceActionOutcome {
         self.capture_resize_presentation();
         if !self
             .desktop
             .move_focused_to_workspace(workspace, self.workspace_move_follow)
         {
             self.finish_resize_transactions();
-            return self.deliver_keyboard_focus();
+            return WorkspaceActionOutcome {
+                focus: self.deliver_keyboard_focus(),
+                switched: false,
+            };
         }
         self.stage_resize_transaction();
         info!(
             workspace = workspace.number(),
             "moved focused XDG toplevel to workspace"
         );
-        self.deliver_keyboard_focus()
+        WorkspaceActionOutcome {
+            focus: self.deliver_keyboard_focus(),
+            switched: self.workspace_move_follow,
+        }
     }
 
     pub(crate) fn is_focused_toplevel(&self, surface: &WlSurface) -> bool {

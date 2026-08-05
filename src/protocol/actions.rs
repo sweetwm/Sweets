@@ -280,12 +280,15 @@ impl State {
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let change = self.shell.switch_workspace(workspace);
-        self.apply_keyboard_focus(change);
+        let outcome = self.shell.switch_workspace(workspace);
+        self.apply_keyboard_focus(outcome.focus);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        if outcome.switched {
+            self.follow_workspace();
+        }
         self.redraw_requested = true;
     }
 
@@ -296,12 +299,15 @@ impl State {
         self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
         self.cancel_window_grab();
         self.layers.clear_on_demand_focus();
-        let change = self.shell.move_focused_to_workspace(workspace);
-        self.apply_keyboard_focus(change);
+        let outcome = self.shell.move_focused_to_workspace(workspace);
+        self.apply_keyboard_focus(outcome.focus);
         self.sync_workspace_protocol();
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        if outcome.switched {
+            self.follow_workspace();
+        }
         self.redraw_requested = true;
     }
 

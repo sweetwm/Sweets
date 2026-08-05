@@ -325,6 +325,7 @@ mod tests {
         let first = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(first));
         assert_eq!(desktop.workspace_number_for_view(first), Some(1));
+        assert!(!desktop.switch_workspace(workspace(1)));
 
         assert!(desktop.switch_workspace(workspace(3)));
         assert_eq!(desktop.focused(), None);

@@ -8,11 +8,12 @@ pub enum FollowFocusBehavior {
     Remember,
 }
 
-/// Pointer behavior driven by compositor focus actions.
+/// Pointer behavior driven by explicit compositor actions.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PointerConfig {
     follow_focus: bool,
     follow_focus_behavior: FollowFocusBehavior,
+    follow_workspace: bool,
 }
 
 impl PointerConfig {
@@ -26,6 +27,11 @@ impl PointerConfig {
         self.follow_focus_behavior
     }
 
+    /// Whether successful explicit workspace changes move the pointer to the destination.
+    pub fn follow_workspace(self) -> bool {
+        self.follow_workspace
+    }
+
     pub(crate) fn set_follow_focus(&mut self, follow: bool) {
         self.follow_focus = follow;
     }
@@ -36,5 +42,9 @@ impl PointerConfig {
         } else {
             FollowFocusBehavior::Center
         };
+    }
+
+    pub(crate) fn set_follow_workspace(&mut self, follow: bool) {
+        self.follow_workspace = follow;
     }
 }

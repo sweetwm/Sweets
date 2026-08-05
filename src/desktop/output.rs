@@ -53,6 +53,14 @@ impl DesktopState {
             .is_some_and(|output| contains_rect(output.bounds, geometry))
     }
 
+    pub(crate) fn selected_output_bounds(&self) -> Option<LayoutRect> {
+        let selected = self.selected_output?;
+        self.outputs
+            .iter()
+            .find(|output| output.id == selected)
+            .map(|output| output.bounds)
+    }
+
     pub(crate) fn select_output_at(&mut self, point: (f64, f64)) -> bool {
         let Some(output) = self
             .outputs

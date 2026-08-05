@@ -253,12 +253,13 @@ or pointer locks. Missing or broken theme assets keep the built-in arrow.
 Sweets also passes the cursor size and an explicitly configured theme to newly
 started applications.
 
-## Pointer focus following
+## Pointer following
 
 ```lua
 sweets.pointer({
     follow_focus = true,
     follow_focus_restore = true,
+    follow_workspace = true,
 })
 ```
 
@@ -266,9 +267,10 @@ sweets.pointer({
 | --- | --- | --- | --- |
 | `follow_focus` | `false` | Boolean | Moves the pointer to the newly focused window after an explicit focus action |
 | `follow_focus_restore` | `false` | Boolean | Restores the window's last pointer position instead of using its center |
+| `follow_workspace` | `false` | Boolean | Moves the pointer to the destination of an explicit workspace change |
 
-The installed default config enables both settings. Focus following applies to
-`focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
+The installed default config enables all three settings. Focus following
+applies to `focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
 `focus_previous`, and `focus_output_*` actions. An action with no new focus
 does not move the pointer. Sweets also leaves the pointer alone during an active
 pointer grab.
@@ -279,9 +281,16 @@ position when that window moves or resizes. A window with no remembered
 position uses its center. Programmatic and virtual pointer moves do not replace
 the remembered position.
 
-Reloading this setting affects later focus actions and does not move the pointer
-immediately. If no valid config can be loaded, the built-in fallback is
-`false`.
+When `follow_workspace` is `true`, an explicit workspace switch moves the
+pointer to the focused window on that workspace. It uses the restoration policy
+above. An empty workspace uses the destination output's center. Moving a window
+also follows when `workspace_move_follow` selects its destination. Failed,
+same-workspace, pointer-driven, and automatic repair actions do not move the
+pointer.
+
+Reloading these settings affects later focus and workspace actions. It does not
+move the pointer immediately. If no valid config can be loaded, both follow
+settings use the built-in `false` fallback.
 
 ## Keyboard
 
