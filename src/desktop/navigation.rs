@@ -197,7 +197,7 @@ impl DesktopState {
         true
     }
 
-    pub(crate) fn cycle_layout(&mut self) -> bool {
+    pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         let Some(current) = self
             .selected_workspace_id()
             .and_then(|id| self.workspace(id))
@@ -205,16 +205,26 @@ impl DesktopState {
         else {
             return false;
         };
-        let Some(first) = self.layout_cycle.first().copied() else {
+        let fallback = match direction {
+            CycleDirection::Next => self.layout_cycle.first(),
+            CycleDirection::Previous => self.layout_cycle.last(),
+        };
+        let Some(fallback) = fallback.copied() else {
             return false;
         };
         let layout = self
             .layout_cycle
             .iter()
             .position(|layout| *layout == current)
-            .and_then(|index| self.layout_cycle.get((index + 1) % self.layout_cycle.len()))
+            .and_then(|index| match direction {
+                CycleDirection::Next => {
+                    self.layout_cycle.get((index + 1) % self.layout_cycle.len())
+                }
+                CycleDirection::Previous if index == 0 => self.layout_cycle.last(),
+                CycleDirection::Previous => self.layout_cycle.get(index - 1),
+            })
             .copied()
-            .unwrap_or(first);
+            .unwrap_or(fallback);
         self.set_layout(layout)
     }
 
@@ -489,13 +499,13 @@ mod tests {
     fn layout_and_master_cycles_cover_every_topology() {
         let (mut desktop, views) = four_view_desktop();
         let master = views[3];
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 600)))
         );
         assert!(!desktop.cycle_master_position(CycleDirection::Next));
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((250, 0), (500, 600)))
@@ -511,7 +521,7 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((250, 0), (500, 600)))
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (500, 300)))
@@ -521,7 +531,7 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (500, 300)))
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (250, 600)))
@@ -531,7 +541,7 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 150)))
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
@@ -548,7 +558,7 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
@@ -571,18 +581,18 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 300)))
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (1000, 600)))
         );
         assert!(!desktop.cycle_master_position(CycleDirection::Previous));
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 150), (1000, 300)))
@@ -599,7 +609,15 @@ mod tests {
         ]));
 
         assert!(desktop.set_layout(sweets_config::LayoutKind::Grid));
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Previous));
+        assert_eq!(
+            desktop
+                .selected_workspace_id()
+                .and_then(|id| desktop.workspace(id))
+                .map(|ws| ws.layout),
+            Some(sweets_config::LayoutKind::Tile)
+        );
+        assert!(desktop.cycle_layout(CycleDirection::Previous));
         assert_eq!(
             desktop
                 .selected_workspace_id()
@@ -607,7 +625,7 @@ mod tests {
                 .map(|ws| ws.layout),
             Some(sweets_config::LayoutKind::Deck)
         );
-        assert!(desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Next));
         assert_eq!(
             desktop
                 .selected_workspace_id()
@@ -617,8 +635,9 @@ mod tests {
         );
 
         assert!(desktop.replace_layout_cycle(&[sweets_config::LayoutKind::Centered]));
-        assert!(desktop.cycle_layout());
-        assert!(!desktop.cycle_layout());
+        assert!(desktop.cycle_layout(CycleDirection::Previous));
+        assert!(!desktop.cycle_layout(CycleDirection::Previous));
+        assert!(!desktop.cycle_layout(CycleDirection::Next));
     }
 
     #[test]

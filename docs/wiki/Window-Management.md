@@ -121,7 +121,7 @@ Grow and shrink adjust the focused window's nearest recursive divider. Pointer
 edge and corner resizing can move the corresponding divider on each axis.
 
 The installed `Super+W` binding cycles through `tile`, `monocle`, `centered`,
-`grid`, `columns`, `deck`, and `dwindle`.
+`grid`, `columns`, `deck`, and `dwindle`. Add Shift to cycle backward.
 
 Bind a specific layout with:
 
@@ -129,7 +129,7 @@ Bind a specific layout with:
 sweets.bind("MOD+Ctrl+W", "layout", "monocle")
 sweets.bind("MOD+W", "layout", "centered")
 sweets.bind("MOD+G", "layout", "grid")
-sweets.bind("MOD+Shift+W", "layout", "columns")
+sweets.bind("MOD+C", "layout", "columns")
 sweets.bind("MOD+Ctrl+D", "layout", "deck")
 sweets.bind("MOD+Ctrl+Shift+D", "layout", "dwindle")
 ```

@@ -37,12 +37,12 @@ impl State {
         }
     }
 
-    pub(crate) fn cycle_layout(&mut self) {
+    pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) {
         if self.is_session_locked() {
             return;
         }
         self.cancel_window_grab();
-        if self.shell.cycle_layout() {
+        if self.shell.cycle_layout(direction) {
             self.repair_pointer();
             self.redraw_requested = true;
         }
