@@ -58,6 +58,10 @@ impl State {
         self.input.replace_bindings(config);
     }
 
+    pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) {
+        self.input.replace_pointer_config(config);
+    }
+
     pub(crate) fn replace_opening_rules(
         &mut self,
         generation: u64,

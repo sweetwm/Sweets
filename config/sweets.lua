@@ -106,6 +106,13 @@ sweets.cursor({
     -- theme = "Adwaita",
 })
 
+-- Keep the pointer aligned with focus driven by focus_left/right/up/down,
+-- focus_next/previous, and focus_output_* actions. The built-in fallback is
+-- false when no valid configuration can be loaded.
+sweets.pointer({
+    follow_focus = true,
+})
+
 sweets.keyboard({
     -- Empty XKB names inherit the XKB/environment defaults.
     rules = "",

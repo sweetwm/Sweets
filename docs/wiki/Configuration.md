@@ -253,6 +253,28 @@ or pointer locks. Missing or broken theme assets keep the built-in arrow.
 Sweets also passes the cursor size and an explicitly configured theme to newly
 started applications.
 
+## Pointer focus following
+
+```lua
+sweets.pointer({
+    follow_focus = true,
+})
+```
+
+| Field | Built-in default | Allowed values | Effect |
+| --- | --- | --- | --- |
+| `follow_focus` | `false` | Boolean | Centers the pointer on the newly focused window after an explicit focus action |
+
+The installed default config enables `follow_focus`. It applies to
+`focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
+`focus_previous`, and `focus_output_*` actions. An action with no new focus
+does not move the pointer. Sweets also leaves the pointer alone during an active
+pointer grab.
+
+Reloading this setting affects later focus actions and does not move the pointer
+immediately. If no valid config can be loaded, the built-in fallback is
+`false`.
+
 ## Keyboard
 
 ```lua

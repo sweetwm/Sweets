@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
-    KeyBinding, ModKey, MonitorRule, OpeningPolicy, RuleResolutionError, ViewIdentity, WindowRule,
-    WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
+    KeyBinding, ModKey, MonitorRule, OpeningPolicy, PointerConfig, RuleResolutionError,
+    ViewIdentity, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
+    rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -21,6 +22,7 @@ pub struct Config {
     gaps: GapsConfig,
     border: BorderConfig,
     cursor: CursorConfig,
+    pointer: PointerConfig,
     keyboard: KeyboardConfig,
     input: InputConfig,
     bindings: Vec<KeyBinding>,
@@ -60,6 +62,11 @@ impl Config {
     /// Compositor-owned cursor theme and logical size
     pub fn cursor(&self) -> &CursorConfig {
         &self.cursor
+    }
+
+    /// Pointer behavior for explicit compositor focus actions
+    pub fn pointer(&self) -> PointerConfig {
+        self.pointer
     }
 
     /// Keyboard map and repeat settings used when creating the seat
@@ -134,6 +141,10 @@ impl Config {
         &mut self.cursor
     }
 
+    pub(crate) fn pointer_mut(&mut self) -> &mut PointerConfig {
+        &mut self.pointer
+    }
+
     pub(crate) fn keyboard_mut(&mut self) -> &mut KeyboardConfig {
         &mut self.keyboard
     }
@@ -180,6 +191,7 @@ impl Default for Config {
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
             cursor: CursorConfig::default(),
+            pointer: PointerConfig::default(),
             keyboard: KeyboardConfig::default(),
             input: InputConfig::default(),
             bindings,

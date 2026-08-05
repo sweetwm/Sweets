@@ -35,6 +35,7 @@ pub(crate) enum InputOrigin {
 
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
+    pointer_follow_focus: bool,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     pressed_pointer_buttons: Vec<u32>,
     pointer_time: u32,
@@ -51,6 +52,7 @@ impl InputState {
     pub(crate) fn new(config: &sweets_config::Config) -> Self {
         Self {
             shortcuts: ShortcutState::new(config),
+            pointer_follow_focus: config.pointer().follow_focus(),
             recent_serials: VecDeque::with_capacity(RECENT_INPUT_SERIAL_LIMIT),
             pressed_pointer_buttons: Vec::new(),
             pointer_time: 0,
@@ -108,6 +110,14 @@ impl InputState {
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {
         self.shortcuts.replace_bindings(config);
+    }
+
+    pub(crate) fn pointer_follows_focus(&self) -> bool {
+        self.pointer_follow_focus
+    }
+
+    pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) {
+        self.pointer_follow_focus = config.follow_focus();
     }
 
     pub(crate) fn clear_suppressed_keys(&mut self) {
