@@ -111,7 +111,7 @@ sweets.cursor({
 -- with the window when it moves or resizes. The built-in fallback is false.
 sweets.pointer({
     follow_focus = true,
-    follow_focus_behavior = "remember", -- "center" or "remember"
+    follow_focus_restore = true, -- restore the last pointer spot (false = center)
 })
 
 sweets.keyboard({

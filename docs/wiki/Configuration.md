@@ -258,25 +258,26 @@ started applications.
 ```lua
 sweets.pointer({
     follow_focus = true,
-    follow_focus_behavior = "remember",
+    follow_focus_restore = true,
 })
 ```
 
 | Field | Built-in default | Allowed values | Effect |
 | --- | --- | --- | --- |
 | `follow_focus` | `false` | Boolean | Moves the pointer to the newly focused window after an explicit focus action |
-| `follow_focus_behavior` | `"center"` | `"center"`, `"remember"` | Chooses where the pointer lands when focus following is enabled |
+| `follow_focus_restore` | `false` | Boolean | Restores the window's last pointer position instead of using its center |
 
-The installed default config enables `follow_focus`. It applies to
+The installed default config enables both settings. Focus following applies to
 `focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
 `focus_previous`, and `focus_output_*` actions. An action with no new focus
 does not move the pointer. Sweets also leaves the pointer alone during an active
 pointer grab.
 
-`"remember"` restores the last physical pointer position recorded within each
-window. It keeps the same relative position when that window moves or resizes.
-A window with no remembered position uses its center. Programmatic and virtual
-pointer moves do not replace the remembered position.
+When `follow_focus_restore` is `true`, Sweets restores the last physical
+pointer position recorded within each window. It keeps the same relative
+position when that window moves or resizes. A window with no remembered
+position uses its center. Programmatic and virtual pointer moves do not replace
+the remembered position.
 
 Reloading this setting affects later focus actions and does not move the pointer
 immediately. If no valid config can be loaded, the built-in fallback is

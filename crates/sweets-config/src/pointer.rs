@@ -8,16 +8,6 @@ pub enum FollowFocusBehavior {
     Remember,
 }
 
-impl FollowFocusBehavior {
-    pub(crate) fn parse(name: &str) -> Option<Self> {
-        match name {
-            "center" => Some(Self::Center),
-            "remember" => Some(Self::Remember),
-            _ => None,
-        }
-    }
-}
-
 /// Pointer behavior driven by compositor focus actions.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PointerConfig {
@@ -26,7 +16,7 @@ pub struct PointerConfig {
 }
 
 impl PointerConfig {
-    /// Whether successful explicit focus actions center the pointer on the focused window.
+    /// Whether successful explicit focus actions move the pointer onto the focused window.
     pub fn follow_focus(self) -> bool {
         self.follow_focus
     }
@@ -40,7 +30,11 @@ impl PointerConfig {
         self.follow_focus = follow;
     }
 
-    pub(crate) fn set_follow_focus_behavior(&mut self, behavior: FollowFocusBehavior) {
-        self.follow_focus_behavior = behavior;
+    pub(crate) fn set_follow_focus_restore(&mut self, restore: bool) {
+        self.follow_focus_behavior = if restore {
+            FollowFocusBehavior::Remember
+        } else {
+            FollowFocusBehavior::Center
+        };
     }
 }
