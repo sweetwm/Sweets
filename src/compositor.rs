@@ -254,8 +254,8 @@ impl RuntimeState {
                 input::Action::FocusCycle(direction) => {
                     self.compositor.cycle_focus(direction);
                 }
-                input::Action::CycleLayout => {
-                    self.compositor.cycle_layout();
+                input::Action::CycleLayout(direction) => {
+                    self.compositor.cycle_layout(direction);
                 }
                 input::Action::CycleMasterPosition(direction) => {
                     self.compositor.cycle_master_position(direction);

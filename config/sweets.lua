@@ -76,8 +76,9 @@ sweets.layout({
     -- "master" makes a new tiled window the master; "stack" keeps the
     -- existing master and appends the new window to the stack.
     new_window = "master",
-    -- Ordered layouts visited by cycle_layout. Omit this field to use the same
-    -- complete registry order shown here. Entries must be unique.
+    -- Ordered layouts visited by the forward and reverse cycle actions. Omit
+    -- this field to use the complete registry order shown here. Entries must
+    -- be unique.
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
 })
 
@@ -251,13 +252,15 @@ sweets.bind("MOD+I", "cycle_master_position")
 sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
 -- Cycle through tile, monocle, centered, grid, columns, deck, and dwindle.
+-- Shift walks the configured order backward.
 sweets.bind("MOD+W", "cycle_layout")
+sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 
 -- Select a layout directly instead of cycling.
 -- sweets.bind("MOD+Ctrl+W", "layout", "monocle")
 -- sweets.bind("MOD+W", "layout", "centered")
 -- sweets.bind("MOD+G", "layout", "grid")
--- sweets.bind("MOD+Shift+W", "layout", "columns")
+-- sweets.bind("MOD+C", "layout", "columns")
 -- sweets.bind("MOD+Ctrl+D", "layout", "deck")
 -- sweets.bind("MOD+Ctrl+Shift+D", "layout", "dwindle")
 

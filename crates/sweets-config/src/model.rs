@@ -371,7 +371,7 @@ impl LayoutConfig {
         self.new_window
     }
 
-    /// Ordered layouts visited by the `cycle_layout` action
+    /// Ordered layouts visited by the layout-cycle actions
     pub fn cycle(&self) -> &[LayoutKind] {
         &self.cycle
     }

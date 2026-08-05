@@ -235,7 +235,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 69);
+    assert_eq!(loaded.bindings().len(), 70);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert!(loaded.pointer().follow_focus());
@@ -286,7 +286,14 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     let cycle_layout =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_w);
     assert!(loaded.bindings().iter().any(|binding| {
-        binding.key() == cycle_layout && binding.action() == &BindingAction::CycleLayout
+        binding.key() == cycle_layout
+            && binding.action() == &BindingAction::CycleLayout(CycleDirection::Next)
+    }));
+    let cycle_layout_reverse =
+        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_w);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == cycle_layout_reverse
+            && binding.action() == &BindingAction::CycleLayout(CycleDirection::Previous)
     }));
 
     let maximize = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);

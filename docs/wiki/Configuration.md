@@ -155,12 +155,12 @@ after the existing tiled windows. The default is `"master"`, including when no
 configuration can be loaded. Reload changes only windows mapped afterward;
 already mapped windows keep their order. Floating windows are unaffected.
 
-`cycle` controls the order used by `cycle_layout`. It must be a non-empty list
-of unique layout names. You can omit layouts or reorder them. If `cycle` is
-omitted, Sweets uses the complete registry order shown above. A reload changes
-subsequent cycle actions without changing the current layout immediately. If
-the current layout is not in the new list, the next action selects its first
-entry.
+`cycle` controls the order used by `cycle_layout` and `cycle_layout_reverse`.
+It must be a non-empty list of unique layout names. You can omit layouts or
+reorder them. If `cycle` is omitted, Sweets uses the complete registry order
+shown above. A reload changes subsequent cycle actions without changing the
+current layout immediately. If the current layout is absent, forward cycling
+selects the first entry and reverse cycling selects the last.
 
 Deck keeps the first tiled window in the master slot and assigns every other
 tiled window to one shared stack slot. Only the most recently focused stack
@@ -177,8 +177,8 @@ Each workspace keeps its own layout, ratio, and master orientation. Runtime
 layout, resize, and master-position changes override the corresponding later
 default reloads for that workspace. Reloading `master_position` updates only
 workspaces whose orientation has not been changed at runtime.
-The installed `MOD+W` binding runs `cycle_layout`, advancing the visible
-workspace through the configured cycle using the same runtime override.
+The installed `MOD+W` and `MOD+Shift+W` bindings move forward and backward
+through the configured cycle. Both use the same per-workspace runtime override.
 
 ## Gaps
 

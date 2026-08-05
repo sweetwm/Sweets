@@ -480,9 +480,9 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn cycle_layout(&mut self) -> bool {
+    pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
-        if !self.desktop.cycle_layout() {
+        if !self.desktop.cycle_layout(direction) {
             self.finish_resize_transactions();
             return false;
         }
