@@ -692,8 +692,10 @@ fn invalid_binding_candidates_fail_as_a_unit() {
         br#"sweets.general({ mod_key = "CTRL" })"#,
         br#"sweets.bind("Hyper+q", "close")"#,
         br#"sweets.bind("MOD+NotARealKeysym", "close")"#,
-        br#"sweets.bind("MOD+b f", "close")"#,
         br#"sweets.bind("MOD+q", "close"); sweets.bind("SUPER+q", "quit")"#,
+        br#"sweets.bind("MOD+b", "close"); sweets.bind("MOD+b f", "quit")"#,
+        br#"sweets.bind("MOD+b f", "close"); sweets.bind("MOD+b", "quit")"#,
+        br#"sweets.bind("MOD+a b c d e f g h i", "close")"#,
         br#"sweets.bind("MOD+q", "spawn", "foot")"#,
         br#"sweets.bind("MOD+q", "spawn", {})"#,
         br#"sweets.bind("MOD+q", "workspace")"#,
@@ -709,6 +711,59 @@ fn invalid_binding_candidates_fail_as_a_unit() {
         };
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
     }
+}
+
+#[test]
+fn key_sequences_are_typed_bounded_and_prefix_free() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind("MOD+b f", "spawn", { "firefox" })
+            sweets.bind("MOD+b c", "spawn", { "chromium" })
+            sweets.bind("Ctrl+x Ctrl+s", "reload")
+        "#,
+    )?;
+    let firefox = loaded
+        .bindings()
+        .iter()
+        .find(|binding| {
+            matches!(
+                binding.action(),
+                BindingAction::Spawn(command) if command.program() == "firefox"
+            )
+        })
+        .expect("firefox sequence should be present");
+    assert_eq!(firefox.sequence().len(), 2);
+    assert_eq!(
+        firefox.sequence(),
+        [
+            BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_b,),
+            BindingKey::new(
+                BindingModifiers::new(false, false, false, false),
+                key::KEY_f,
+            ),
+        ]
+    );
+
+    let chromium = loaded
+        .bindings()
+        .iter()
+        .find(|binding| {
+            matches!(
+                binding.action(),
+                BindingAction::Spawn(command) if command.program() == "chromium"
+            )
+        })
+        .expect("chromium sequence should be present");
+    assert_eq!(chromium.sequence()[0], firefox.sequence()[0]);
+    assert_eq!(
+        chromium.sequence()[1],
+        BindingKey::new(
+            BindingModifiers::new(false, false, false, false),
+            key::KEY_c,
+        )
+    );
+    Ok(())
 }
 
 #[test]

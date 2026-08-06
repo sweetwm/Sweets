@@ -280,7 +280,10 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 -- sweets.exec_once({ "waybar" })
 
 -- Examples:
--- sweets.bind("MOD+B", "spawn", { "firefox" })
+-- Key sequences wait one second after each accepted step. Release MOD+B before
+-- pressing the unmodified final key in these browser chords.
+-- sweets.bind("MOD+B f", "spawn", { "firefox" })
+-- sweets.bind("MOD+B c", "spawn", { "chromium" })
 -- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })
 -- sweets.bind("MOD+D", "spawn", { "fuzzel" })
 -- Emergency bindings may be replaced with sweets.bind or removed with

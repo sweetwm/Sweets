@@ -480,6 +480,9 @@ contain 128 rules and 32 KiB of rule text. Each string is limited to 256 bytes.
 
 ## Other settings
 
+- Binding specifications may contain one combination or a whitespace-separated
+  sequence of up to eight combinations. See the timeout, cancellation,
+  ambiguity, and shortcut-inhibition rules in [Keybindings](Keybindings.md).
 - [Keybindings](Keybindings.md)
 - [Monitors and workspaces](Monitors-and-Workspaces.md)
 - [Startup applications and environment](Startup-Applications.md)

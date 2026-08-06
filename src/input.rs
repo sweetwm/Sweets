@@ -124,6 +124,10 @@ impl InputState {
         self.shortcuts.clear_suppressed_keys();
     }
 
+    pub(crate) fn cancel_pending_shortcut_sequence(&mut self) {
+        self.shortcuts.cancel_pending_sequence();
+    }
+
     fn filter_shortcut(
         &mut self,
         keycode: Keycode,
