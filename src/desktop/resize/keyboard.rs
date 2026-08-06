@@ -30,6 +30,7 @@ impl DesktopState {
             return false;
         };
         let split_axis = ResizeAxis::split(master_position);
+        let follows_single_axis = axis == split_axis || axis == ResizeAxis::Horizontal;
         let changed = match layout {
             sweets_config::LayoutKind::Tile => {
                 // Keep the familiar unshifted resize useful after rotating a
@@ -57,17 +58,17 @@ impl DesktopState {
                 self.resize_grid_cell(&tiled, position, axis, direction)
             }
             sweets_config::LayoutKind::Columns => {
-                (axis == split_axis)
+                follows_single_axis
                     && self.resize_column(
                         &tiled,
                         position,
-                        axis,
+                        split_axis,
                         master_position.master_low(),
                         direction,
                     )
             }
             sweets_config::LayoutKind::Deck => {
-                (axis == split_axis)
+                follows_single_axis
                     && self.resize_master_ratio(workspace_id, position == 0, direction)
             }
             sweets_config::LayoutKind::Monocle => false,

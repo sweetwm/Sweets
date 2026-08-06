@@ -204,9 +204,9 @@ bottom.
 Keyboard resize follows physical screen axes. `resize_grow` and
 `resize_shrink` are normally horizontal. Their `_vertical` variants are
 strictly vertical. Grow enlarges the focused tiled window against an adjacent
-window. In Tile with exactly two tiled windows, the unshifted actions follow
-the sole master split after a Top or Bottom rotation. Otherwise, an action with
-no boundary on its axis does nothing.
+window. In Tile with exactly two tiled windows, Deck, and Columns, the
+unshifted actions follow the layout's single owned axis after a Top or Bottom
+rotation. Otherwise, an action with no boundary on its axis does nothing.
 
 Each workspace keeps its own layout, ratio, and master orientation. Runtime
 layout, resize, and master-position changes override the corresponding later

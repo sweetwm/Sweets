@@ -137,6 +137,77 @@ fn one_axis_and_shared_slot_layouts_reject_unowned_boundaries() {
     assert!(!desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
 }
 
+#[test]
+fn columns_unshifted_resize_follows_its_running_axis_through_rotation() {
+    let (mut desktop, views) = desktop_with_views(3);
+    let Some(focused) = views.last().copied() else {
+        return;
+    };
+    assert!(desktop.set_layout(sweets_config::LayoutKind::Columns));
+    assert!(!desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+
+    for running_axis in [
+        ResizeAxis::Horizontal,
+        ResizeAxis::Vertical,
+        ResizeAxis::Horizontal,
+        ResizeAxis::Vertical,
+    ] {
+        let before = target_size(&desktop, focused).unwrap_or((0, 0));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+        let after = target_size(&desktop, focused).unwrap_or((0, 0));
+        assert_axis_grew(before, after, running_axis);
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+        assert_eq!(target_size(&desktop, focused), Some(before));
+
+        if running_axis == ResizeAxis::Vertical {
+            assert!(desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+            let after = target_size(&desktop, focused).unwrap_or((0, 0));
+            assert_axis_grew(before, after, ResizeAxis::Vertical);
+            assert!(desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Shrink));
+            assert_eq!(target_size(&desktop, focused), Some(before));
+        }
+
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+    }
+}
+
+#[test]
+fn deck_unshifted_resize_follows_its_only_boundary_through_rotation() {
+    let (mut desktop, views) = desktop_with_views(3);
+    let Some(master) = views.last().copied() else {
+        return;
+    };
+    let Some(stack) = views.first().copied() else {
+        return;
+    };
+    assert!(desktop.set_layout(sweets_config::LayoutKind::Deck));
+    assert!(!desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+
+    for split_axis in [
+        ResizeAxis::Horizontal,
+        ResizeAxis::Vertical,
+        ResizeAxis::Horizontal,
+        ResizeAxis::Vertical,
+    ] {
+        let before = target_size(&desktop, master).unwrap_or((0, 0));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+        let after = target_size(&desktop, master).unwrap_or((0, 0));
+        assert_axis_grew(before, after, split_axis);
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+        assert_eq!(target_size(&desktop, master), Some(before));
+        assert!(desktop.cycle_master_position(CycleDirection::Next));
+    }
+
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    assert!(desktop.focus(stack));
+    let before = target_size(&desktop, stack).unwrap_or((0, 0));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    let after = target_size(&desktop, stack).unwrap_or((0, 0));
+    assert_axis_grew(before, after, ResizeAxis::Vertical);
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+    assert_eq!(target_size(&desktop, stack), Some(before));
+}
+
 fn desktop_with_views(count: usize) -> (DesktopState, Vec<ViewId>) {
     let mut desktop = DesktopState::default();
     desktop.sync_outputs(vec![OutputDescriptor::test(
@@ -154,4 +225,17 @@ fn desktop_with_views(count: usize) -> (DesktopState, Vec<ViewId>) {
 
 fn target_size(desktop: &DesktopState, view: ViewId) -> Option<(i32, i32)> {
     desktop.target(view).map(|target| target.size)
+}
+
+fn assert_axis_grew(before: (i32, i32), after: (i32, i32), axis: ResizeAxis) {
+    match axis {
+        ResizeAxis::Horizontal => {
+            assert!(after.0 > before.0);
+            assert_eq!(after.1, before.1);
+        }
+        ResizeAxis::Vertical => {
+            assert_eq!(after.0, before.0);
+            assert!(after.1 > before.1);
+        }
+    }
 }

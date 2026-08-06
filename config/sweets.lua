@@ -248,8 +248,9 @@ sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
 -- Resize the focused tiled window along the physical horizontal or vertical
--- axis. In a two-window tile, unshifted resize follows the sole split after
--- rotation. The unshifted equal/minus pairs are part of the emergency map.
+-- axis. In two-window tile, deck, and columns, unshifted resize follows the
+-- layout's single axis after rotation. The unshifted equal/minus pairs are part
+-- of the emergency map.
 sweets.bind("MOD+Shift+equal", "resize_grow_vertical")
 sweets.bind("MOD+Shift+minus", "resize_shrink_vertical")
 sweets.bind("MOD+KP_Add", "resize_grow")
