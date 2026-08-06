@@ -299,6 +299,7 @@ sweets.pointer({
     follow_workspace = true,
     follow_new_window = true,
     follow_new_window_dialogs = false,
+    hide_when_following = false,
 })
 ```
 
@@ -309,9 +310,11 @@ sweets.pointer({
 | `follow_workspace` | `false` | Boolean | Moves the pointer to the destination of an explicit workspace change |
 | `follow_new_window` | `false` | Boolean | Moves the pointer to a newly opened window after it receives focus |
 | `follow_new_window_dialogs` | `true` | Boolean | Includes managed dialogs and transient windows in new-window following |
+| `hide_when_following` | `false` | Boolean | Hides the cursor after automatic following until physical pointer input |
 
-The installed default config enables the first four settings and disables
-dialog following. Focus following
+The installed default config enables focus, workspace, and new-window following
+with position restoration. It disables dialog following and cursor hiding.
+Focus following
 applies to `focus_left`, `focus_right`, `focus_up`, `focus_down`, `focus_next`,
 `focus_previous`, and `focus_output_*` actions. An action with no new focus
 does not move the pointer. Sweets also leaves the pointer alone during an active
@@ -340,10 +343,16 @@ dialog's normal keyboard focus unchanged and only suppresses the pointer move.
 An ordinary window made floating by a window rule is not treated as a dialog.
 A window rule with `focus = false` also prevents following.
 
+When `hide_when_following` is `true`, a successful automatic follow hides the
+cursor. Physical pointer motion, a button, or scrolling reveals it. Virtual
+pointer input and application cursor-shape changes do not reveal it. Reloading
+the option to `false` reveals a cursor hidden by this setting immediately.
+
 Reloading these settings affects later focus, workspace, and window-opening
 decisions. It does not move the pointer immediately. If no valid config can be
-loaded, the master follow switches use the built-in `false` fallback; the
-dialog modifier is inert while `follow_new_window` is disabled.
+loaded, the master follow switches and `hide_when_following` use the built-in
+`false` fallback. The dialog modifier is inert while `follow_new_window` is
+disabled.
 
 ## Keyboard
 

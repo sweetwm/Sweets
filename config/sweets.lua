@@ -122,6 +122,7 @@ sweets.pointer({
     follow_workspace = true, -- follow explicit workspace switches
     follow_new_window = true, -- follow newly focused managed windows
     follow_new_window_dialogs = false, -- keep pointer position for dialogs
+    hide_when_following = false, -- keep the cursor visible after following
 })
 
 sweets.keyboard({

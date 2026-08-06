@@ -79,14 +79,14 @@ impl State {
         if !self.accept_virtual_input() {
             return;
         }
-        self.pointer_button(button, state, time);
+        self.pointer_button(button, state, time, InputOrigin::VirtualPointer);
     }
 
     fn virtual_pointer_axis(&mut self, frame: AxisFrame) {
         if !self.accept_virtual_input() {
             return;
         }
-        self.pointer_axis(frame);
+        self.pointer_axis(frame, InputOrigin::VirtualPointer);
     }
 
     fn accept_virtual_input(&mut self) -> bool {

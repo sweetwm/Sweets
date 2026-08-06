@@ -22,9 +22,11 @@ use tracing::{info, trace};
 use crate::protocol::State;
 
 mod bindings;
+mod cursor_visibility;
 
 pub(crate) use bindings::Action;
 use bindings::ShortcutState;
+use cursor_visibility::CursorVisibility;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum InputOrigin {
@@ -43,6 +45,7 @@ pub(crate) struct InputState {
     pub(crate) pointer_focus: Option<(ObjectId, Point<f64, Logical>)>,
     pub(crate) pointer_target_root: Option<ObjectId>,
     pub(crate) cursor_image: CursorImageStatus,
+    cursor_visibility: CursorVisibility,
 }
 
 const RECENT_INPUT_SERIAL_LIMIT: usize = 32;
@@ -60,6 +63,7 @@ impl InputState {
             pointer_focus: None,
             pointer_target_root: None,
             cursor_image: CursorImageStatus::default_named(),
+            cursor_visibility: CursorVisibility::Visible,
         }
     }
 
@@ -116,8 +120,36 @@ impl InputState {
         self.pointer_config
     }
 
-    pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) {
+    pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) -> bool {
         self.pointer_config = config;
+        let visibility = self
+            .cursor_visibility
+            .after_policy_change(config.hide_when_following());
+        self.replace_cursor_visibility(visibility)
+    }
+
+    pub(crate) fn cursor_hidden_after_follow(&self) -> bool {
+        self.cursor_visibility.is_hidden_after_follow()
+    }
+
+    pub(crate) fn apply_follow_cursor_visibility(&mut self) -> bool {
+        let visibility = self
+            .cursor_visibility
+            .after_follow(self.pointer_config.hide_when_following());
+        self.replace_cursor_visibility(visibility)
+    }
+
+    pub(crate) fn reveal_cursor_after_pointer_activity(&mut self, origin: InputOrigin) -> bool {
+        let visibility = self.cursor_visibility.after_pointer_activity(origin);
+        self.replace_cursor_visibility(visibility)
+    }
+
+    fn replace_cursor_visibility(&mut self, visibility: CursorVisibility) -> bool {
+        if self.cursor_visibility == visibility {
+            return false;
+        }
+        self.cursor_visibility = visibility;
+        true
     }
 
     pub(crate) fn clear_suppressed_keys(&mut self) {
@@ -213,11 +245,16 @@ fn handle_event_with_transform<I: InputBackend>(
             None
         }
         InputEvent::PointerButton { event } => {
-            state.pointer_button(event.button_code(), event.state(), event.time_msec());
+            state.pointer_button(
+                event.button_code(),
+                event.state(),
+                event.time_msec(),
+                InputOrigin::Physical,
+            );
             None
         }
         InputEvent::PointerAxis { event } => {
-            state.pointer_axis(axis_frame::<I>(&event));
+            state.pointer_axis(axis_frame::<I>(&event), InputOrigin::Physical);
             None
         }
         InputEvent::GestureSwipeBegin { event } => {

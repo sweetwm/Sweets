@@ -522,6 +522,7 @@ mod tests {
         assert!(loaded.config().general().move_cross_monitor());
         assert!(loaded.config().general().drag_center_cursor());
         assert!(!loaded.config().pointer().follow_focus());
+        assert!(!loaded.config().pointer().hide_when_following());
         assert_eq!(
             loaded.config().layout().new_window(),
             NewWindowPlacement::Master

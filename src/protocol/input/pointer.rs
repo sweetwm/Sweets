@@ -55,7 +55,7 @@ impl State {
     pub(crate) fn cursor_snapshot(&self) -> CursorSnapshot {
         CursorSnapshot {
             location: self.input.pointer_location,
-            image: if self.is_session_locked() {
+            image: if self.is_session_locked() || self.input.cursor_hidden_after_follow() {
                 CursorImageStatus::Hidden
             } else {
                 self.input.cursor_image.clone()
@@ -68,6 +68,9 @@ impl State {
     }
 
     pub(crate) fn cursor_surface(&self) -> Option<&WlSurface> {
+        if self.input.cursor_hidden_after_follow() {
+            return None;
+        }
         match &self.input.cursor_image {
             CursorImageStatus::Surface(surface) if surface.is_alive() => Some(surface),
             _ => None,
@@ -114,6 +117,7 @@ impl State {
         origin: crate::input::InputOrigin,
     ) {
         self.input.record_pointer_time(time);
+        self.reveal_cursor_after_pointer_activity(origin);
         self.refresh_pointer_constraint(time);
         let location = self.input.pointer_location + delta;
         let pointer = self.pointer();
@@ -146,11 +150,19 @@ impl State {
         origin: crate::input::InputOrigin,
     ) {
         self.input.record_pointer_time(time);
+        self.reveal_cursor_after_pointer_activity(origin);
         self.relocate_pointer(location, time, PointerRelocation::Input(origin));
     }
 
-    pub(crate) fn pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+    pub(crate) fn pointer_button(
+        &mut self,
+        button: u32,
+        state: ButtonState,
+        time: u32,
+        origin: crate::input::InputOrigin,
+    ) {
         self.input.record_pointer_time(time);
+        self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
         let target = self.update_pointer_focus(time);
         let serial = SERIAL_COUNTER.next_serial();
@@ -207,8 +219,9 @@ impl State {
         trace!(button, ?state, "pointer button");
     }
 
-    pub(crate) fn pointer_axis(&mut self, frame: AxisFrame) {
+    pub(crate) fn pointer_axis(&mut self, frame: AxisFrame, origin: crate::input::InputOrigin) {
         self.input.record_pointer_time(frame.time);
+        self.reveal_cursor_after_pointer_activity(origin);
         self.update_pointer_focus_inner(frame.time, false);
         let pointer = self.pointer();
         pointer.axis(self, frame);
@@ -344,6 +357,7 @@ impl State {
         if location == self.input.pointer_location {
             if relocation.is_automatic_follow() {
                 self.update_pointer_focus_inner(time, false);
+                self.apply_follow_cursor_visibility();
             }
             return false;
         }
@@ -378,6 +392,9 @@ impl State {
         self.finish_window_grab_pointer_repair(time);
         self.sync_cursor_surface_state();
         self.sync_dnd_icon_state();
+        if relocation.is_automatic_follow() {
+            self.apply_follow_cursor_visibility();
+        }
         self.redraw_requested = true;
         trace!(
             old_x = previous.x,
@@ -540,7 +557,7 @@ impl State {
     }
 
     fn active_named_cursor(&self) -> Option<(smithay::input::pointer::CursorIcon, i32)> {
-        if self.is_session_locked() {
+        if self.is_session_locked() || self.input.cursor_hidden_after_follow() {
             return None;
         }
         let CursorImageStatus::Named(icon) = self.input.cursor_image else {
