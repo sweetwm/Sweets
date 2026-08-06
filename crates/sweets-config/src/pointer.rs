@@ -16,6 +16,7 @@ pub struct PointerConfig {
     follow_workspace: bool,
     follow_new_window: bool,
     follow_new_window_dialogs: bool,
+    hide_when_following: bool,
 }
 
 impl Default for PointerConfig {
@@ -26,6 +27,7 @@ impl Default for PointerConfig {
             follow_workspace: false,
             follow_new_window: false,
             follow_new_window_dialogs: true,
+            hide_when_following: false,
         }
     }
 }
@@ -56,6 +58,11 @@ impl PointerConfig {
         self.follow_new_window_dialogs
     }
 
+    /// Whether automatic pointer following hides the cursor until physical pointer input.
+    pub fn hide_when_following(self) -> bool {
+        self.hide_when_following
+    }
+
     pub(crate) fn set_follow_focus(&mut self, follow: bool) {
         self.follow_focus = follow;
     }
@@ -78,5 +85,9 @@ impl PointerConfig {
 
     pub(crate) fn set_follow_new_window_dialogs(&mut self, follow: bool) {
         self.follow_new_window_dialogs = follow;
+    }
+
+    pub(crate) fn set_hide_when_following(&mut self, hide: bool) {
+        self.hide_when_following = hide;
     }
 }

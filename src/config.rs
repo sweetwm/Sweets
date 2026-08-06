@@ -289,6 +289,7 @@ mod tests {
         assert!(startup.config().general().move_cross_monitor());
         assert!(startup.config().general().drag_center_cursor());
         assert!(!startup.config().pointer().follow_focus());
+        assert!(!startup.config().pointer().hide_when_following());
         assert_eq!(
             startup.config().layout().new_window(),
             sweets_config::NewWindowPlacement::Master

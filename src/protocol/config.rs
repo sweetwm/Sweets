@@ -67,7 +67,8 @@ impl State {
     }
 
     pub(crate) fn replace_pointer_config(&mut self, config: sweets_config::PointerConfig) {
-        self.input.replace_pointer_config(config);
+        let cursor_visibility_changed = self.input.replace_pointer_config(config);
+        self.finish_cursor_visibility_change(cursor_visibility_changed);
     }
 
     pub(crate) fn replace_opening_rules(
