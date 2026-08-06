@@ -10,11 +10,13 @@ use smithay::{
 use sweets_config::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection as ConfigCycleDirection,
     Direction as ConfigDirection, LayoutResetScope as ConfigLayoutResetScope,
-    ResizeDirection as ConfigResizeDirection,
+    ResizeAxis as ConfigResizeAxis, ResizeDirection as ConfigResizeDirection,
 };
 use tracing::error;
 
-use crate::desktop::{CycleDirection, Direction, LayoutResetScope, ResizeDirection, WorkspaceId};
+use crate::desktop::{
+    CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection, WorkspaceId,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
@@ -33,7 +35,7 @@ pub(crate) enum Action {
     MoveToWorkspace(WorkspaceId),
     Quit,
     ReloadConfig,
-    ResizeMaster(ResizeDirection),
+    ResizeFocused(ResizeAxis, ResizeDirection),
     SwitchWorkspace(WorkspaceId),
     ToggleFloating,
     ToggleFullscreen,
@@ -61,7 +63,7 @@ impl Action {
             Self::MoveToWorkspace(_) => "move-to-workspace",
             Self::Quit => "quit",
             Self::ReloadConfig => "reload-config",
-            Self::ResizeMaster(_) => "resize-master",
+            Self::ResizeFocused(_, _) => "resize-focused",
             Self::SwitchWorkspace(_) => "switch-workspace",
             Self::ToggleFloating => "toggle-floating",
             Self::ToggleFullscreen => "toggle-fullscreen",
@@ -348,10 +350,16 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::MoveToWorkspace(number) => {
             Action::MoveToWorkspace(WorkspaceId::from_number(*number)?)
         }
-        BindingAction::ResizeMaster(direction) => Action::ResizeMaster(match direction {
-            ConfigResizeDirection::Grow => ResizeDirection::Grow,
-            ConfigResizeDirection::Shrink => ResizeDirection::Shrink,
-        }),
+        BindingAction::ResizeFocused { axis, direction } => Action::ResizeFocused(
+            match axis {
+                ConfigResizeAxis::Horizontal => ResizeAxis::Horizontal,
+                ConfigResizeAxis::Vertical => ResizeAxis::Vertical,
+            },
+            match direction {
+                ConfigResizeDirection::Grow => ResizeDirection::Grow,
+                ConfigResizeDirection::Shrink => ResizeDirection::Shrink,
+            },
+        ),
     };
     Some(action)
 }

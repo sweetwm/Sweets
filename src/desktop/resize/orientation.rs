@@ -3,13 +3,9 @@ use crate::{
     layout::{LayoutRect, MasterPosition},
 };
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum Axis {
-    Horizontal,
-    Vertical,
-}
+use super::ResizeAxis;
 
-impl Axis {
+impl ResizeAxis {
     pub(super) fn split(master_position: MasterPosition) -> Self {
         if master_position.horizontal_split() {
             Self::Horizontal

@@ -1,4 +1,4 @@
-use super::{Axis, DEFAULT_STACK_WEIGHT, GridRowResize, StackResize, ViewWeight};
+use super::{DEFAULT_STACK_WEIGHT, GridRowResize, ResizeAxis, StackResize, ViewWeight};
 use crate::desktop::{DesktopState, ResizeEdge, ViewId};
 use crate::layout::grid_dimensions;
 
@@ -64,7 +64,7 @@ impl DesktopState {
             start_neighbor: neighbor.grid_weight,
             total_weight,
             span,
-            axis: Axis::Horizontal,
+            axis: ResizeAxis::Horizontal,
             invert_delta,
             weight: ViewWeight::Grid,
         })

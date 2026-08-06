@@ -15,12 +15,6 @@ pub(crate) enum Direction {
     Down,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ResizeDirection {
-    Grow,
-    Shrink,
-}
-
 impl DesktopState {
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> bool {
         if self.focused().is_some_and(|id| self.is_covering(id)) {
@@ -95,51 +89,6 @@ impl DesktopState {
             return false;
         };
         workspace.tiled_order.swap(current_index, neighbor_index);
-        self.retile_workspace(workspace_id);
-        true
-    }
-
-    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
-        if self.focused().is_some_and(|id| self.is_covering(id)) {
-            return false;
-        }
-        let tiled = self.tiled_order();
-        if tiled.len() < 2 {
-            return false;
-        }
-        let Some(focused) = self.focused() else {
-            return false;
-        };
-        let Some(workspace_id) = self.selected_workspace_id() else {
-            return false;
-        };
-        if self
-            .workspace(workspace_id)
-            .is_some_and(|workspace| workspace.layout == sweets_config::LayoutKind::Dwindle)
-        {
-            return self.resize_dwindle_focused(workspace_id, focused, &tiled, direction);
-        }
-        let focused_master = tiled.first() == Some(&focused);
-        let grow_focused = direction == ResizeDirection::Grow;
-        let Some(workspace) = self.workspace_mut(workspace_id) else {
-            return false;
-        };
-        if matches!(
-            workspace.layout,
-            sweets_config::LayoutKind::Monocle
-                | sweets_config::LayoutKind::Columns
-                | sweets_config::LayoutKind::Grid
-        ) {
-            return false;
-        }
-        if !workspace
-            .master_ratio
-            .adjust(focused_master == grow_focused)
-        {
-            return false;
-        }
-        workspace.master_ratio_overridden = true;
-
         self.retile_workspace(workspace_id);
         true
     }
@@ -228,7 +177,7 @@ impl DesktopState {
         self.set_layout(layout)
     }
 
-    fn tiled_order(&self) -> Vec<ViewId> {
+    pub(super) fn tiled_order(&self) -> Vec<ViewId> {
         self.selected_workspace_id()
             .and_then(|id| self.workspace(id))
             .map(|workspace| {
@@ -384,9 +333,9 @@ fn center(rect: LayoutRect) -> (i64, i64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{CycleDirection, Direction, ResizeDirection};
+    use super::{CycleDirection, Direction};
     use crate::{
-        desktop::{DesktopState, ViewId},
+        desktop::{DesktopState, ResizeAxis, ResizeDirection, ViewId},
         layout::LayoutRect,
     };
 
@@ -435,14 +384,14 @@ mod tests {
         assert_eq!(desktop.focused(), Some(oldest));
 
         assert!(desktop.focus(master));
-        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (550, 600)))
         );
 
         assert!(desktop.focus(oldest));
-        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (500, 600)))
@@ -647,13 +596,13 @@ mod tests {
         let remainder = views[2];
         assert!(desktop.set_layout(sweets_config::LayoutKind::Dwindle));
 
-        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (550, 600)))
         );
         assert!(desktop.focus(remainder));
-        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert!(desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (550, 600)))
@@ -663,7 +612,7 @@ mod tests {
             Some(LayoutRect::new((550, 0), (450, 330)))
         );
         assert!(desktop.focus(views[0]));
-        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
         assert_eq!(
             desktop.target(views[0]),
             Some(LayoutRect::new((752, 330), (248, 270)))
@@ -681,7 +630,7 @@ mod tests {
             Some(LayoutRect::new((0, 0), (600, 600)))
         );
 
-        assert!(desktop.resize_master(ResizeDirection::Grow));
+        assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 0), (650, 600)))

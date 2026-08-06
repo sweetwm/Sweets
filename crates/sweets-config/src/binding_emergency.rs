@@ -2,7 +2,7 @@ use xkbcommon::xkb::keysyms as key;
 
 use crate::binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
-    KeyBinding, ModKey, ResizeDirection, SHIFT,
+    KeyBinding, ModKey, ResizeAxis, ResizeDirection, SHIFT,
 };
 
 pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
@@ -64,13 +64,37 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
         &mut bindings,
         base,
         key::KEY_equal,
-        BindingAction::ResizeMaster(ResizeDirection::Grow),
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Grow,
+        },
     );
     push(
         &mut bindings,
         base,
         key::KEY_minus,
-        BindingAction::ResizeMaster(ResizeDirection::Shrink),
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Shrink,
+        },
+    );
+    push(
+        &mut bindings,
+        base | SHIFT,
+        key::KEY_equal,
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Vertical,
+            direction: ResizeDirection::Grow,
+        },
+    );
+    push(
+        &mut bindings,
+        base | SHIFT,
+        key::KEY_minus,
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Vertical,
+            direction: ResizeDirection::Shrink,
+        },
     );
     bindings
 }

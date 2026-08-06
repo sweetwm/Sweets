@@ -247,9 +247,14 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
--- Keypad aliases for the emergency MOD+equal/minus master resize bindings.
+-- Resize the focused tiled window along the physical horizontal or vertical
+-- axis. The unshifted equal/minus pairs are part of the emergency map.
+sweets.bind("MOD+Shift+equal", "resize_grow_vertical")
+sweets.bind("MOD+Shift+minus", "resize_shrink_vertical")
 sweets.bind("MOD+KP_Add", "resize_grow")
 sweets.bind("MOD+KP_Subtract", "resize_shrink")
+sweets.bind("MOD+Shift+KP_Add", "resize_grow_vertical")
+sweets.bind("MOD+Shift+KP_Subtract", "resize_shrink_vertical")
 
 -- Rotate the active layout around the workspace. The unshifted binding moves
 -- clockwise; Shift moves counterclockwise. Centered toggles between two axes;

@@ -201,6 +201,11 @@ start evenly and retain independent runtime resize ratios. Both master-position
 actions rotate the complete recursive pattern through left, top, right, and
 bottom.
 
+Keyboard resize follows physical screen axes. `resize_grow` and
+`resize_shrink` are horizontal. Their `_vertical` variants are vertical. Grow
+enlarges the focused tiled window against an adjacent window. An action with no
+boundary on that axis does nothing.
+
 Each workspace keeps its own layout, ratio, and master orientation. Runtime
 layout, resize, and master-position changes override the corresponding later
 default reloads for that workspace. Reloading `master_position` updates only

@@ -1,6 +1,6 @@
-use super::{Axis, DwindleSplitResize};
+use super::{DwindleSplitResize, ResizeAxis, ResizeDirection};
 use crate::{
-    desktop::{DesktopState, ResizeDirection, ResizeEdge, ViewId, WorkspaceId},
+    desktop::{DesktopState, ResizeEdge, ViewId, WorkspaceId},
     layout::{self, MasterPosition, MasterRatio},
 };
 
@@ -10,6 +10,7 @@ impl DesktopState {
         workspace_id: WorkspaceId,
         focused: ViewId,
         tiled: &[ViewId],
+        axis: ResizeAxis,
         direction: ResizeDirection,
     ) -> bool {
         let Some(position) = tiled.iter().position(|view| *view == focused) else {
@@ -19,10 +20,25 @@ impl DesktopState {
         if split_count == 0 {
             return false;
         }
-        let (split, focused_is_near) = if position < split_count {
-            (position, true)
-        } else {
-            (split_count - 1, false)
+        let Some(master_position) = self
+            .workspace(workspace_id)
+            .map(|workspace| workspace.master_position)
+        else {
+            return false;
+        };
+        let own_split = (position < split_count)
+            .then_some(position)
+            .filter(|split| {
+                ResizeAxis::split(layout::dwindle_split_side(master_position, *split)) == axis
+            });
+        let target = own_split.map(|split| (split, true)).or_else(|| {
+            (0..position).rev().find_map(|split| {
+                (ResizeAxis::split(layout::dwindle_split_side(master_position, split)) == axis)
+                    .then_some((split, false))
+            })
+        });
+        let Some((split, focused_is_near)) = target else {
+            return false;
         };
         let Some(mut ratio) = self.dwindle_ratio(workspace_id, split) else {
             return false;
@@ -45,7 +61,6 @@ impl DesktopState {
             }
             workspace.dwindle_ratios[split - 1] = ratio;
         }
-        self.retile_workspace(workspace_id);
         true
     }
 
@@ -65,10 +80,10 @@ impl DesktopState {
         let mut splits = Vec::with_capacity(2);
         let mut edges = ResizeEdge::new(false, false, false, false);
         for (selected, axis, edge_low) in [
-            (requested.left, Axis::Horizontal, true),
-            (requested.right, Axis::Horizontal, false),
-            (requested.top, Axis::Vertical, true),
-            (requested.bottom, Axis::Vertical, false),
+            (requested.left, ResizeAxis::Horizontal, true),
+            (requested.right, ResizeAxis::Horizontal, false),
+            (requested.top, ResizeAxis::Vertical, true),
+            (requested.bottom, ResizeAxis::Vertical, false),
         ] {
             if !selected {
                 continue;
@@ -143,7 +158,7 @@ fn split_for_edge(
     position: usize,
     view_count: usize,
     master_position: MasterPosition,
-    axis: Axis,
+    axis: ResizeAxis,
     edge_low: bool,
 ) -> Option<usize> {
     let split_count = view_count.saturating_sub(1);
@@ -152,13 +167,13 @@ fn split_for_edge(
     }
     if position < split_count {
         let side = layout::dwindle_split_side(master_position, position);
-        if Axis::split(side) == axis && edge_low != side.master_low() {
+        if ResizeAxis::split(side) == axis && edge_low != side.master_low() {
             return Some(position);
         }
     }
     (0..position).rev().find(|split| {
         let side = layout::dwindle_split_side(master_position, *split);
-        Axis::split(side) == axis && edge_low == side.master_low()
+        ResizeAxis::split(side) == axis && edge_low == side.master_low()
     })
 }
 

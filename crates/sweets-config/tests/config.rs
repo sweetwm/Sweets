@@ -3,8 +3,8 @@ use std::{collections::HashSet, path::Path};
 use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
     CycleDirection, Direction, FollowFocusBehavior, InputSelector, LayoutResetScope,
-    MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeDirection, WorkspaceMode,
-    load_source,
+    MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection,
+    WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -140,7 +140,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
     assert!(loaded.window_rules().is_empty());
-    assert_eq!(loaded.bindings().len(), 15);
+    assert_eq!(loaded.bindings().len(), 17);
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
@@ -211,7 +211,11 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     );
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == resize_key
-            && binding.action() == &BindingAction::ResizeMaster(ResizeDirection::Grow)
+            && binding.action()
+                == &BindingAction::ResizeFocused {
+                    axis: ResizeAxis::Horizontal,
+                    direction: ResizeDirection::Grow,
+                }
     }));
     assert!(loaded.bindings().iter().all(|binding| {
         !matches!(
@@ -237,7 +241,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 72);
+    assert_eq!(loaded.bindings().len(), 76);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
@@ -272,7 +276,35 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     );
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == keypad_resize
-            && binding.action() == &BindingAction::ResizeMaster(ResizeDirection::Grow)
+            && binding.action()
+                == &BindingAction::ResizeFocused {
+                    axis: ResizeAxis::Horizontal,
+                    direction: ResizeDirection::Grow,
+                }
+    }));
+    let vertical_resize = BindingKey::new(
+        BindingModifiers::new(false, true, false, true),
+        key::KEY_equal,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == vertical_resize
+            && binding.action()
+                == &BindingAction::ResizeFocused {
+                    axis: ResizeAxis::Vertical,
+                    direction: ResizeDirection::Grow,
+                }
+    }));
+    let vertical_keypad_resize = BindingKey::new(
+        BindingModifiers::new(false, true, false, true),
+        key::KEY_KP_Add,
+    );
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == vertical_keypad_resize
+            && binding.action()
+                == &BindingAction::ResizeFocused {
+                    axis: ResizeAxis::Vertical,
+                    direction: ResizeDirection::Grow,
+                }
     }));
 
     let clockwise = BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_i);

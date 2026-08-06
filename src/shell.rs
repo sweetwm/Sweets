@@ -8,7 +8,7 @@ use tracing::info;
 
 use crate::{
     desktop::{
-        CycleDirection, DesktopState, Direction, LayoutResetScope, OutputDescriptor,
+        CycleDirection, DesktopState, Direction, LayoutResetScope, OutputDescriptor, ResizeAxis,
         ResizeDirection, WorkspaceId,
     },
     layout::LayoutRect,
@@ -465,9 +465,12 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) -> bool {
+    pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) -> bool {
+        if self.tiled_resize.is_some() || self.floating_resize.is_some() {
+            return false;
+        }
         self.capture_resize_presentation();
-        if !self.desktop.resize_master(direction) {
+        if !self.desktop.resize_focused(axis, direction) {
             self.finish_resize_transactions();
             return false;
         }

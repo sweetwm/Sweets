@@ -1,4 +1,6 @@
-use crate::desktop::{CycleDirection, Direction, LayoutResetScope, ResizeDirection, WorkspaceId};
+use crate::desktop::{
+    CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection, WorkspaceId,
+};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::State;
@@ -117,11 +119,11 @@ impl State {
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
     }
 
-    pub(crate) fn resize_master(&mut self, direction: ResizeDirection) {
+    pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) {
         if self.is_session_locked() {
             return;
         }
-        if self.shell.resize_master(direction) {
+        if self.shell.resize_focused(axis, direction) {
             self.repair_pointer();
             self.redraw_requested = true;
         }
