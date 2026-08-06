@@ -287,6 +287,7 @@ mod tests {
 
         assert!(startup.config().general().focus_cross_monitor());
         assert!(startup.config().general().move_cross_monitor());
+        assert!(startup.config().general().drag_center_cursor());
         assert!(!startup.config().pointer().follow_focus());
         assert_eq!(
             startup.config().layout().new_window(),

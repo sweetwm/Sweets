@@ -10,7 +10,7 @@ use tracing::debug;
 
 use crate::{
     desktop::{GrabKind, ResizeEdge},
-    shell::{PointerTarget, WindowGrabStart},
+    shell::{PointerTarget, WindowGrabSource, WindowGrabStart},
 };
 
 use super::State;
@@ -51,7 +51,14 @@ impl State {
         };
         let change = self.shell.focus_toplevel(&target.focus_surface);
         self.apply_keyboard_focus(change);
-        let Some(start) = self.shell.begin_window_grab(&target.focus_surface, kind) else {
+        let pointer = self.input.pointer_location;
+        let source = WindowGrabSource::Compositor {
+            pointer: (pointer.x, pointer.y),
+        };
+        let Some(start) = self
+            .shell
+            .begin_window_grab(&target.focus_surface, kind, source)
+        else {
             return false;
         };
         let kind = start.grab_kind(kind);
@@ -117,7 +124,10 @@ impl State {
             );
             return;
         }
-        let Some(target) = self.shell.begin_window_grab(surface, requested) else {
+        let Some(target) =
+            self.shell
+                .begin_window_grab(surface, requested, WindowGrabSource::Client)
+        else {
             return;
         };
         let requested = target.grab_kind(requested);

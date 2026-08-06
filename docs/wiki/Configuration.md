@@ -56,6 +56,7 @@ sweets.general({
     workspace_move_follow = false,
     focus_cross_monitor = true,
     move_cross_monitor = true,
+    drag_center_cursor = true,
 })
 ```
 
@@ -68,6 +69,7 @@ sweets.general({
 | `workspace_move_follow` | `false` | Boolean | Selects the target workspace after moving the focused window there |
 | `focus_cross_monitor` | `true` | Boolean | Continues directional focus onto an adjacent monitor when no local window exists in that direction |
 | `move_cross_monitor` | `true` | Boolean | Carries a tiled window onto an adjacent monitor when no local move target exists in that direction |
+| `drag_center_cursor` | `true` | Boolean | Centers a tiled window under the cursor when `MOD`+left-drag starts |
 
 `MOD` in a keybinding uses `mod_key`.
 
@@ -96,9 +98,15 @@ window enters that monitor's visible workspace and remains focused. Set it to
 `false` to keep directional moves local. Explicit `move_output_*` actions are
 unaffected. Reloads apply to subsequent moves.
 
+`drag_center_cursor = true` centers a tiled window under the pointer when a
+`MOD`+left-drag starts. Set it to `false` to preserve the original grab point.
+Floating windows and client-requested moves always preserve their grab point.
+Reloads apply to later grabs without moving an active drag.
+
 If no configuration file exists or startup falls back to built-in defaults,
 `workspace_mode` is `"shared"`, ten workspaces remain usable, and
 `workspace_move_follow` is `false`. Both cross-monitor policies remain enabled.
+Tiled `MOD`+left-drags also start centered under the cursor.
 
 ## XWayland startup
 

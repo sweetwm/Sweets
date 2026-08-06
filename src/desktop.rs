@@ -21,7 +21,7 @@ pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
 pub(crate) use output::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
-pub(crate) use placement::TiledMove;
+pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use resize::TiledResize;
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;

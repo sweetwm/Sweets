@@ -21,6 +21,10 @@ impl ShellState {
         self.move_cross_monitor = enabled;
     }
 
+    pub(crate) fn replace_drag_center_cursor(&mut self, enabled: bool) {
+        self.drag_center_cursor = enabled;
+    }
+
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.replace_workspace_mode(mode) {

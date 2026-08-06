@@ -62,6 +62,9 @@ sweets.general({
     -- Let directional movement carry a window onto an adjacent monitor when it
     -- reaches the edge of the current monitor.
     move_cross_monitor = true,
+    -- Center a tiled window under the cursor when MOD+left-drag starts.
+    -- Floating windows and client-requested moves preserve their grab point.
+    drag_center_cursor = true,
 })
 
 sweets.layout({

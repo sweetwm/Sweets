@@ -1,7 +1,7 @@
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::{
-    desktop::{GrabKind, TiledMove, TiledResize, ViewId},
+    desktop::{GrabKind, TiledMove, TiledMoveAnchor, TiledResize, ViewId},
     layout::LayoutRect,
 };
 
@@ -11,6 +11,12 @@ pub(crate) enum WindowGrabStart {
     Floating { view_id: ViewId, origin: LayoutRect },
     Tiled(TiledMove),
     TiledResize(TiledResize),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum WindowGrabSource {
+    Compositor { pointer: (f64, f64) },
+    Client,
 }
 
 impl WindowGrabStart {
@@ -51,6 +57,7 @@ impl ShellState {
         &mut self,
         surface: &WlSurface,
         kind: GrabKind,
+        source: WindowGrabSource,
     ) -> Option<WindowGrabStart> {
         let id = self
             .views
@@ -61,7 +68,15 @@ impl ShellState {
             let grab = match kind {
                 GrabKind::Move => {
                     self.capture_resize_presentation();
-                    let Some(grab) = self.desktop.begin_tiled_move(id) else {
+                    let anchor = match source {
+                        WindowGrabSource::Compositor { pointer } if self.drag_center_cursor => {
+                            TiledMoveAnchor::CenterAt(pointer)
+                        }
+                        WindowGrabSource::Compositor { .. } | WindowGrabSource::Client => {
+                            TiledMoveAnchor::Preserve
+                        }
+                    };
+                    let Some(grab) = self.desktop.begin_tiled_move(id, anchor) else {
                         self.finish_resize_transactions();
                         return None;
                     };

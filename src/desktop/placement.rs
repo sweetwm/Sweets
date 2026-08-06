@@ -14,8 +14,14 @@ pub(super) struct TiledMoveVisual {
 pub(crate) struct TiledMove {
     view_id: ViewId,
     workspace: WorkspaceId,
-    origin: LayoutRect,
+    visual_origin: LayoutRect,
     slots: Vec<(ViewId, LayoutRect)>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TiledMoveAnchor {
+    Preserve,
+    CenterAt((f64, f64)),
 }
 
 pub(crate) struct TiledMoveFinish {
@@ -49,7 +55,11 @@ impl DesktopState {
         true
     }
 
-    pub(crate) fn begin_tiled_move(&mut self, id: ViewId) -> Option<TiledMove> {
+    pub(crate) fn begin_tiled_move(
+        &mut self,
+        id: ViewId,
+        anchor: TiledMoveAnchor,
+    ) -> Option<TiledMove> {
         if self.tiled_move_visual.is_some() || self.move_overlay().is_some() {
             return None;
         }
@@ -64,6 +74,10 @@ impl DesktopState {
 
         let workspace = view.workspace;
         let origin = view.target?;
+        let visual_origin = match anchor {
+            TiledMoveAnchor::Preserve => origin,
+            TiledMoveAnchor::CenterAt(point) => centered_target(origin, point),
+        };
         let slots = self
             .workspace(workspace)?
             .tiled_order
@@ -78,12 +92,12 @@ impl DesktopState {
         let grab = TiledMove {
             view_id: id,
             workspace,
-            origin,
+            visual_origin,
             slots,
         };
         self.tiled_move_visual = Some(TiledMoveVisual {
             view_id: id,
-            target: origin,
+            target: visual_origin,
         });
         if !self.begin_move_overlay(id) {
             self.tiled_move_visual = None;
@@ -109,10 +123,10 @@ impl DesktopState {
         };
         let target = LayoutRect::new(
             (
-                grab.origin.location.0.saturating_add(delta.0),
-                grab.origin.location.1.saturating_add(delta.1),
+                grab.visual_origin.location.0.saturating_add(delta.0),
+                grab.visual_origin.location.1.saturating_add(delta.1),
             ),
-            grab.origin.size,
+            grab.visual_origin.size,
         );
         let Some(visual) = self
             .tiled_move_visual
@@ -156,131 +170,17 @@ impl DesktopState {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::{
-        desktop::{DesktopState, Direction, OutputDescriptor, ViewId},
-        layout::LayoutRect,
-    };
-
-    #[test]
-    fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
-        let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![OutputDescriptor::test(
-            "test",
-            LayoutRect::new((0, 0), (1000, 600)),
-        )]);
-        let right = desktop.create_view(false).unwrap_or(ViewId(0));
-        let left = desktop.create_view(false).unwrap_or(ViewId(0));
-        assert!(desktop.map_view(right));
-        assert!(desktop.map_view(left));
-
-        let grab = desktop.begin_tiled_move(left);
-        assert!(grab.is_some());
-        let Some(grab) = grab else {
-            return;
-        };
-        assert_eq!(
-            desktop.target(right),
-            Some(LayoutRect::new((0, 0), (1000, 600)))
-        );
-        assert_eq!(
-            desktop.target(left),
-            Some(LayoutRect::new((0, 0), (500, 600)))
-        );
-        assert!(desktop.update_tiled_move(&grab, (500, 0)));
-        assert!(!desktop.is_floating(left));
-        assert_eq!(
-            desktop.target(left),
-            Some(LayoutRect::new((500, 0), (500, 600)))
-        );
-
-        let finish = desktop.finish_tiled_move(&grab, (750.0, 300.0));
-        assert!(finish.is_some());
-        assert!(!finish.is_some_and(|finish| finish.workspace_changed));
-        assert!(!desktop.is_floating(left));
-        assert_eq!(
-            desktop.target(right),
-            Some(LayoutRect::new((0, 0), (500, 600)))
-        );
-        assert_eq!(
-            desktop.target(left),
-            Some(LayoutRect::new((500, 0), (500, 600)))
-        );
-        assert_eq!(desktop.focused(), Some(left));
-    }
-
-    #[test]
-    fn deck_drag_repopulates_both_tiled_slots() {
-        let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![OutputDescriptor::test(
-            "test",
-            LayoutRect::new((0, 0), (1000, 600)),
-        )]);
-        let oldest = desktop.create_view(false).unwrap_or(ViewId(0));
-        let stack = desktop.create_view(false).unwrap_or(ViewId(0));
-        let master = desktop.create_view(false).unwrap_or(ViewId(0));
-        assert!(desktop.map_view(oldest));
-        assert!(desktop.map_view(stack));
-        assert!(desktop.map_view(master));
-        assert!(desktop.set_layout(crate::layout::LayoutKind::Deck));
-
-        let Some(grab) = desktop.begin_tiled_move(master) else {
-            panic!("deck master should start a tiled move");
-        };
-        assert_eq!(desktop.move_overlay(), Some(master));
-        assert!(desktop.is_visible(stack));
-        assert!(desktop.is_visible(oldest));
-        assert_ne!(desktop.target(stack), desktop.target(oldest));
-
-        desktop.cancel_tiled_move(&grab);
-        assert!(desktop.is_visible(master));
-        assert!(desktop.is_visible(stack));
-        assert!(!desktop.is_visible(oldest));
-    }
-
-    #[test]
-    fn tiled_drag_rehomes_into_the_workspace_under_the_drop() {
-        let mut desktop = DesktopState::default();
-        desktop.sync_outputs(vec![
-            OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
-            OutputDescriptor::test("right", LayoutRect::new((800, 0), (1000, 700))),
-        ]);
-        let survivor = desktop.create_view(false).unwrap_or(ViewId(0));
-        let dragged = desktop.create_view(false).unwrap_or(ViewId(0));
-        assert!(desktop.map_view(survivor));
-        assert!(desktop.map_view(dragged));
-
-        assert!(desktop.focus_output(Direction::Right));
-        let destination = desktop.create_view(false).unwrap_or(ViewId(0));
-        assert!(desktop.map_view(destination));
-        assert!(desktop.focus_output(Direction::Left));
-        desktop.focus(dragged);
-
-        let grab = desktop.begin_tiled_move(dragged);
-        assert!(grab.is_some());
-        let Some(grab) = grab else {
-            return;
-        };
-        assert!(desktop.update_tiled_move(&grab, (900, 0)));
-        let finish = desktop.finish_tiled_move(&grab, (1_000.0, 300.0));
-
-        assert!(finish.is_some_and(|finish| finish.workspace_changed));
-        assert_eq!(desktop.output_name_for_view(dragged), Some("right"));
-        assert_eq!(desktop.selected_output_name(), Some("right"));
-        assert!(!desktop.is_floating(dragged));
-        assert_eq!(
-            desktop.target(survivor),
-            Some(LayoutRect::new((0, 0), (800, 600)))
-        );
-        assert_eq!(
-            desktop.target(dragged),
-            Some(LayoutRect::new((800, 0), (500, 700)))
-        );
-        assert_eq!(
-            desktop.target(destination),
-            Some(LayoutRect::new((1_300, 0), (500, 700)))
-        );
-        assert_eq!(desktop.focused(), Some(dragged));
-    }
+fn centered_target(target: LayoutRect, point: (f64, f64)) -> LayoutRect {
+    let centered_axis =
+        |coordinate: f64, length: i32| (coordinate - f64::from(length) / 2.0).round() as i32;
+    LayoutRect::new(
+        (
+            centered_axis(point.0, target.size.0),
+            centered_axis(point.1, target.size.1),
+        ),
+        target.size,
+    )
 }
+
+#[cfg(test)]
+mod tests;

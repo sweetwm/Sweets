@@ -323,6 +323,10 @@ impl State {
         self.shell.replace_move_cross_monitor(enabled);
     }
 
+    pub(crate) fn replace_drag_center_cursor(&mut self, enabled: bool) {
+        self.shell.replace_drag_center_cursor(enabled);
+    }
+
     pub(crate) fn move_focused_to_output(&mut self, direction: Direction) {
         if self.is_session_locked() {
             return;
