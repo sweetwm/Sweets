@@ -8,7 +8,10 @@ use tracing::debug;
 use crate::desktop::{GrabKind, ResizeEdge};
 
 use super::{BTN_LEFT, BTN_RIGHT, WindowGrab, cursor_for_grab};
-use crate::protocol::{State, pointer_extensions::PointerSuspension};
+use crate::{
+    protocol::{State, pointer_extensions::PointerSuspension},
+    shell::WindowGrabSource,
+};
 
 const BTN_MIDDLE: u32 = 0x112;
 const BTN_SIDE: u32 = 0x113;
@@ -87,7 +90,10 @@ impl State {
             return;
         }
 
-        let Some(target) = self.shell.begin_window_grab(surface, requested) else {
+        let Some(target) =
+            self.shell
+                .begin_window_grab(surface, requested, WindowGrabSource::Client)
+        else {
             return;
         };
         let requested = target.grab_kind(requested);

@@ -32,7 +32,7 @@ mod visual;
 mod x11;
 
 pub(crate) use capture::ViewCaptureScene;
-pub(crate) use grab::WindowGrabStart;
+pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceDamagePolicy,
     SurfaceOutputAssignment,
@@ -96,6 +96,7 @@ pub(crate) struct ShellState {
     workspace_move_follow: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
+    drag_center_cursor: bool,
     opening_rules: OpeningRuleSet,
 }
 
@@ -149,6 +150,7 @@ impl ShellState {
             workspace_move_follow: config.general().workspace_move_follow(),
             focus_cross_monitor: config.general().focus_cross_monitor(),
             move_cross_monitor: config.general().move_cross_monitor(),
+            drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
         }
     }

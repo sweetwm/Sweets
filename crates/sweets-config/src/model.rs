@@ -237,6 +237,7 @@ pub struct GeneralConfig {
     workspace_move_follow: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
+    drag_center_cursor: bool,
 }
 
 impl GeneralConfig {
@@ -275,6 +276,11 @@ impl GeneralConfig {
         self.move_cross_monitor
     }
 
+    /// Whether a compositor-initiated tiled move starts centered under the pointer
+    pub fn drag_center_cursor(&self) -> bool {
+        self.drag_center_cursor
+    }
+
     pub(crate) fn set_background(&mut self, background: Rgba) {
         self.background = background;
     }
@@ -302,6 +308,10 @@ impl GeneralConfig {
     pub(crate) fn set_move_cross_monitor(&mut self, enabled: bool) {
         self.move_cross_monitor = enabled;
     }
+
+    pub(crate) fn set_drag_center_cursor(&mut self, enabled: bool) {
+        self.drag_center_cursor = enabled;
+    }
 }
 
 impl Default for GeneralConfig {
@@ -314,6 +324,7 @@ impl Default for GeneralConfig {
             workspace_move_follow: false,
             focus_cross_monitor: true,
             move_cross_monitor: true,
+            drag_center_cursor: true,
         }
     }
 }
