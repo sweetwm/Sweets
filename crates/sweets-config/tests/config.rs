@@ -240,6 +240,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.bindings().len(), 72);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
+    assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
     assert!(loaded.pointer().follow_focus());
     assert!(loaded.pointer().follow_workspace());
     assert!(loaded.pointer().follow_new_window());
@@ -347,6 +348,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 master = master,
                 master_position = "right",
                 new_window = "stack",
+                reorder_ratio = 0.6,
                 cycle = { "deck", "tile", "centered" },
             })
             sweets.gaps({
@@ -422,6 +424,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert_eq!(loaded.layout().master_percent(), 50);
     assert_eq!(loaded.layout().master_position(), MasterPosition::Right);
     assert_eq!(loaded.layout().new_window(), NewWindowPlacement::Stack);
+    assert_eq!(loaded.layout().reorder_ratio().value(), 0.6);
     assert_eq!(
         loaded.layout().cycle(),
         [
@@ -540,6 +543,10 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout({ master_position = "center" })"#,
         br#"sweets.layout({ new_window = true })"#,
         br#"sweets.layout({ new_window = "top" })"#,
+        br#"sweets.layout({ reorder_ratio = "soon" })"#,
+        br#"sweets.layout({ reorder_ratio = 0.09 })"#,
+        br#"sweets.layout({ reorder_ratio = 0.91 })"#,
+        br#"sweets.layout({ reorder_ratio = 0 / 0 })"#,
         br#"sweets.layout({ cycle = "tile" })"#,
         br#"sweets.layout({ cycle = {} })"#,
         br#"sweets.layout({ cycle = { "tile", "tile" } })"#,
@@ -630,6 +637,17 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         assert!(error.to_string().len() < 1_024);
         assert!(!error.to_string().contains("stack traceback"));
     }
+}
+
+#[test]
+fn reorder_ratio_accepts_inclusive_bounds_and_has_a_compatible_default()
+-> Result<(), sweets_config::ConfigError> {
+    assert_eq!(Config::default().layout().reorder_ratio().value(), 0.3);
+    let minimum = load_source(source(), br#"sweets.layout({ reorder_ratio = 0.1 })"#)?;
+    let maximum = load_source(source(), br#"sweets.layout({ reorder_ratio = 0.9 })"#)?;
+    assert_eq!(minimum.layout().reorder_ratio().value(), 0.1);
+    assert_eq!(maximum.layout().reorder_ratio().value(), 0.9);
+    Ok(())
 }
 
 #[test]

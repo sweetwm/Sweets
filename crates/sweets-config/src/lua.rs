@@ -434,6 +434,14 @@ fn parse_layout(table: Table, config: &mut Config) -> mlua::Result<()> {
             config.layout_mut().set_new_window(placement);
             Ok(())
         }
+        "reorder_ratio" => {
+            let ratio = number_value(value, "layout.reorder_ratio")?;
+            let ratio = crate::ReorderRatio::new(ratio).ok_or_else(|| {
+                schema_error("layout.reorder_ratio must be finite and between 0.1 and 0.9")
+            })?;
+            config.layout_mut().set_reorder_ratio(ratio);
+            Ok(())
+        }
         "cycle" => {
             let cycle = layout_cycle_value(value)?;
             config.layout_mut().set_cycle(cycle);
@@ -615,6 +623,17 @@ pub(crate) fn boolean_value(value: Value, field: &str) -> mlua::Result<bool> {
         )));
     };
     Ok(value)
+}
+
+pub(crate) fn number_value(value: Value, field: &str) -> mlua::Result<f64> {
+    match value {
+        Value::Integer(value) => Ok(value as f64),
+        Value::Number(value) => Ok(value),
+        value => Err(schema_error(format!(
+            "{field} must be a number, got {}",
+            value.type_name()
+        ))),
+    }
 }
 
 fn reject_duplicate(seen: bool, section: &str) -> mlua::Result<()> {

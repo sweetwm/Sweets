@@ -136,6 +136,7 @@ sweets.layout({
     master = 50,
     master_position = "left",
     new_window = "master",
+    reorder_ratio = 0.3,
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
 })
 ```
@@ -162,6 +163,18 @@ first tiled window. `"stack"` keeps the existing master and adds the new window
 after the existing tiled windows. The default is `"master"`, including when no
 configuration can be loaded. Reload changes only windows mapped afterward;
 already mapped windows keep their order. Floating windows are unaffected.
+
+`reorder_ratio` sets how far the dragged tile's leading edge must cross a
+neighboring tile before the drop moves past it. It accepts numbers from `0.1`
+through `0.9` and defaults to `0.3`; these values mean literal 10% through 90%
+penetration into the neighbor. The threshold works in both directions and
+across tile, centered, grid, columns, and dwindle layouts. Sweets uses
+perpendicular overlap to select the intended neighbor and retains the last
+entered one across a gap until another is entered. Monocle keeps its tiled
+order; deck permits movement between master and stack while preserving order
+among its overlapping stack members. Cross-workspace drops continue to place
+directly in the destination. Reload affects later drags, while an active drag
+keeps the value it started with.
 
 `cycle` controls the order used by `cycle_layout` and `cycle_layout_reverse`.
 It must be a non-empty list of unique layout names. You can omit layouts or

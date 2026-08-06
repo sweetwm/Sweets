@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     AccelProfile, AccelSpeed, InputRule, InputSelector, InputSettings,
-    lua::{Candidate, boolean_value, for_each_field, schema_error, string_value},
+    lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
 };
 
 pub(crate) fn install(
@@ -121,15 +121,4 @@ fn parse_settings(table: Table) -> mlua::Result<InputSettings> {
 fn set_bool(value: Value, field: &str, set: impl FnOnce(bool)) -> mlua::Result<()> {
     set(boolean_value(value, field)?);
     Ok(())
-}
-
-fn number_value(value: Value, field: &str) -> mlua::Result<f64> {
-    match value {
-        Value::Integer(value) => Ok(value as f64),
-        Value::Number(value) => Ok(value),
-        value => Err(schema_error(format!(
-            "{field} must be a number, got {}",
-            value.type_name()
-        ))),
-    }
 }

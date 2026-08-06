@@ -46,7 +46,8 @@ pub use loader::{
 };
 pub use model::{
     Config, DEFAULT_WORKSPACE_COUNT, GeneralConfig, KeyboardConfig, LayoutConfig, LayoutKind,
-    MasterPosition, NewWindowPlacement, Rgba, WORKSPACE_COUNT_MAX, WorkspaceMode, XWaylandConfig,
+    MasterPosition, NewWindowPlacement, ReorderRatio, Rgba, WORKSPACE_COUNT_MAX, WorkspaceMode,
+    XWaylandConfig,
 };
 pub use output::{
     FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale, MonitorTransform,

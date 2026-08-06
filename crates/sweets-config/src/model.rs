@@ -358,6 +358,7 @@ pub struct LayoutConfig {
     master_percent: u8,
     master_position: MasterPosition,
     new_window: NewWindowPlacement,
+    reorder_ratio: ReorderRatio,
     cycle: Vec<LayoutKind>,
 }
 
@@ -382,6 +383,11 @@ impl LayoutConfig {
         self.new_window
     }
 
+    /// Fraction of a neighboring tile crossed before a drag reorders past it
+    pub fn reorder_ratio(&self) -> ReorderRatio {
+        self.reorder_ratio
+    }
+
     /// Ordered layouts visited by the layout-cycle actions
     pub fn cycle(&self) -> &[LayoutKind] {
         &self.cycle
@@ -403,6 +409,10 @@ impl LayoutConfig {
         self.new_window = placement;
     }
 
+    pub(crate) fn set_reorder_ratio(&mut self, ratio: ReorderRatio) {
+        self.reorder_ratio = ratio;
+    }
+
     pub(crate) fn set_cycle(&mut self, cycle: Vec<LayoutKind>) {
         self.cycle = cycle;
     }
@@ -415,8 +425,39 @@ impl Default for LayoutConfig {
             master_percent: 50,
             master_position: MasterPosition::default(),
             new_window: NewWindowPlacement::default(),
+            reorder_ratio: ReorderRatio::default(),
             cycle: LayoutKind::ALL.to_vec(),
         }
+    }
+}
+
+/// Validated fraction of a neighboring tile required for drag reordering
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReorderRatio(f64);
+
+impl ReorderRatio {
+    /// Smallest accepted drag-reorder threshold
+    pub const MIN: f64 = 0.1;
+    /// Largest accepted drag-reorder threshold
+    pub const MAX: f64 = 0.9;
+
+    /// Validates a finite drag-reorder threshold
+    pub fn new(value: f64) -> Option<Self> {
+        (value.is_finite() && (Self::MIN..=Self::MAX).contains(&value)).then_some(Self(value))
+    }
+
+    /// Returns the validated fraction
+    pub fn value(self) -> f64 {
+        self.0
+    }
+}
+
+// ReorderRatio can contain only finite values, so its equality is reflexive.
+impl Eq for ReorderRatio {}
+
+impl Default for ReorderRatio {
+    fn default() -> Self {
+        Self(0.3)
     }
 }
 

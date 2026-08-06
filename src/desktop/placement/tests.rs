@@ -51,6 +51,253 @@ fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
 }
 
 #[test]
+fn reorder_ratio_measures_leading_edge_penetration() {
+    for (ratio, penetration) in [(0.1, 50), (0.5, 250), (0.9, 450)] {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 600)),
+        )]);
+        let right = desktop.create_view(false).unwrap_or(ViewId(0));
+        let left = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(right));
+        assert!(desktop.map_view(left));
+        let Some(ratio) = sweets_config::ReorderRatio::new(ratio) else {
+            panic!("test ratio must be valid");
+        };
+        let _changed = desktop.replace_reorder_ratio(ratio);
+
+        let Some(grab) = desktop.begin_tiled_move(left, TiledMoveAnchor::Preserve) else {
+            panic!("master should start a tiled move");
+        };
+        assert!(desktop.update_tiled_move(&grab, (penetration - 1, 0)));
+        let center = 250_i32.saturating_add(penetration - 1);
+        assert!(
+            desktop
+                .finish_tiled_move(&grab, (f64::from(center), 300.0))
+                .is_some()
+        );
+        assert_eq!(
+            desktop.target(left),
+            Some(LayoutRect::new((0, 0), (500, 600))),
+            "ratio {} must not reorder before {penetration}px penetration",
+            ratio.value(),
+        );
+
+        let Some(grab) = desktop.begin_tiled_move(left, TiledMoveAnchor::Preserve) else {
+            panic!("master should start a second tiled move");
+        };
+        assert!(desktop.update_tiled_move(&grab, (penetration, 0)));
+        let center = 250_i32.saturating_add(penetration);
+        assert!(
+            desktop
+                .finish_tiled_move(&grab, (f64::from(center), 300.0))
+                .is_some()
+        );
+        assert_eq!(
+            desktop.target(left),
+            Some(LayoutRect::new((500, 0), (500, 600))),
+            "ratio {} must reorder at {penetration}px penetration",
+            ratio.value(),
+        );
+    }
+}
+
+#[test]
+fn reorder_ratio_is_sampled_at_grab_start() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let right = desktop.create_view(false).unwrap_or(ViewId(0));
+    let left = desktop.create_view(false).unwrap_or(ViewId(0));
+    assert!(desktop.map_view(right));
+    assert!(desktop.map_view(left));
+    let Some(resistant) = sweets_config::ReorderRatio::new(0.9) else {
+        panic!("0.9 must be a valid reorder ratio");
+    };
+    let Some(eager) = sweets_config::ReorderRatio::new(0.1) else {
+        panic!("0.1 must be a valid reorder ratio");
+    };
+    assert!(desktop.replace_reorder_ratio(resistant));
+
+    let Some(grab) = desktop.begin_tiled_move(left, TiledMoveAnchor::Preserve) else {
+        panic!("master should start a tiled move");
+    };
+    assert!(desktop.replace_reorder_ratio(eager));
+    assert!(desktop.update_tiled_move(&grab, (50, 0)));
+    assert!(desktop.finish_tiled_move(&grab, (300.0, 300.0)).is_some());
+    assert_eq!(
+        desktop.target(left),
+        Some(LayoutRect::new((0, 0), (500, 600)))
+    );
+
+    let Some(grab) = desktop.begin_tiled_move(left, TiledMoveAnchor::Preserve) else {
+        panic!("master should start a second tiled move");
+    };
+    assert!(desktop.update_tiled_move(&grab, (50, 0)));
+    assert!(desktop.finish_tiled_move(&grab, (300.0, 300.0)).is_some());
+    assert_eq!(
+        desktop.target(left),
+        Some(LayoutRect::new((500, 0), (500, 600)))
+    );
+    assert_eq!(
+        desktop.target(right),
+        Some(LayoutRect::new((0, 0), (500, 600)))
+    );
+
+    let Some(grab) = desktop.begin_tiled_move(left, TiledMoveAnchor::Preserve) else {
+        panic!("stack should start a reverse tiled move");
+    };
+    assert!(desktop.update_tiled_move(&grab, (-50, 0)));
+    assert!(desktop.finish_tiled_move(&grab, (700.0, 300.0)).is_some());
+    assert_eq!(
+        desktop.target(left),
+        Some(LayoutRect::new((0, 0), (500, 600)))
+    );
+    assert_eq!(
+        desktop.target(right),
+        Some(LayoutRect::new((500, 0), (500, 600)))
+    );
+}
+
+#[test]
+fn generic_drop_zones_reorder_every_spatial_layout() {
+    for layout in [
+        crate::layout::LayoutKind::Tile,
+        crate::layout::LayoutKind::Centered,
+        crate::layout::LayoutKind::Grid,
+        crate::layout::LayoutKind::Columns,
+        crate::layout::LayoutKind::Dwindle,
+    ] {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1200, 900)),
+        )]);
+        let oldest = desktop.create_view(false).unwrap_or(ViewId(0));
+        let middle = desktop.create_view(false).unwrap_or(ViewId(0));
+        let master = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(oldest));
+        assert!(desktop.map_view(middle));
+        assert!(desktop.map_view(master));
+        assert_eq!(
+            desktop.set_layout(layout),
+            layout != crate::layout::LayoutKind::Tile
+        );
+
+        let Some(grab) = desktop.begin_tiled_move(master, TiledMoveAnchor::Preserve) else {
+            panic!("{layout:?} master should start a tiled move");
+        };
+        let Some(origin) = grab
+            .slots
+            .iter()
+            .find_map(|(id, slot)| (*id == master).then_some(*slot))
+        else {
+            panic!("drag snapshot must include the master");
+        };
+        let Some(target) = grab
+            .slots
+            .iter()
+            .find_map(|(id, slot)| (*id == oldest).then_some(*slot))
+        else {
+            panic!("drag snapshot must include the oldest tile");
+        };
+        let origin_center = center(origin);
+        let target_center = center(target);
+        assert!(desktop.update_tiled_move(
+            &grab,
+            (
+                target_center.0.saturating_sub(origin_center.0),
+                target_center.1.saturating_sub(origin_center.1),
+            ),
+        ));
+        assert!(
+            desktop
+                .finish_tiled_move(
+                    &grab,
+                    (f64::from(target_center.0), f64::from(target_center.1)),
+                )
+                .is_some()
+        );
+        let order = &desktop
+            .workspace(grab.workspace)
+            .expect("drag workspace must remain present")
+            .tiled_order;
+        assert_eq!(order, &[middle, oldest, master], "{layout:?}");
+    }
+}
+
+#[test]
+fn overlapping_layouts_use_explicit_drop_policy() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let oldest = desktop.create_view(false).unwrap_or(ViewId(0));
+    let stack = desktop.create_view(false).unwrap_or(ViewId(0));
+    let master = desktop.create_view(false).unwrap_or(ViewId(0));
+    assert!(desktop.map_view(oldest));
+    assert!(desktop.map_view(stack));
+    assert!(desktop.map_view(master));
+    assert!(desktop.set_layout(crate::layout::LayoutKind::Deck));
+
+    let Some(grab) = desktop.begin_tiled_move(master, TiledMoveAnchor::Preserve) else {
+        panic!("deck master should start a tiled move");
+    };
+    let target = grab
+        .slots
+        .iter()
+        .find_map(|(id, slot)| (*id == stack).then_some(*slot))
+        .expect("deck snapshot must include its stack slot");
+    let target_center = center(target);
+    let origin_center = center(grab.visual_origin);
+    assert!(desktop.update_tiled_move(
+        &grab,
+        (
+            target_center.0.saturating_sub(origin_center.0),
+            target_center.1.saturating_sub(origin_center.1),
+        ),
+    ));
+    assert!(
+        desktop
+            .finish_tiled_move(
+                &grab,
+                (f64::from(target_center.0), f64::from(target_center.1)),
+            )
+            .is_some()
+    );
+    assert_eq!(
+        desktop
+            .workspace(grab.workspace)
+            .expect("deck workspace must remain present")
+            .tiled_order,
+        [stack, master, oldest]
+    );
+
+    assert!(desktop.set_layout(crate::layout::LayoutKind::Monocle));
+    let before = desktop
+        .workspace(grab.workspace)
+        .expect("monocle workspace must remain present")
+        .tiled_order
+        .clone();
+    let Some(grab) = desktop.begin_tiled_move(oldest, TiledMoveAnchor::Preserve) else {
+        panic!("focused monocle tile should start a tiled move");
+    };
+    assert!(desktop.update_tiled_move(&grab, (200, 100)));
+    assert!(desktop.finish_tiled_move(&grab, (700.0, 400.0)).is_some());
+    assert_eq!(
+        desktop
+            .workspace(grab.workspace)
+            .expect("monocle workspace must remain present")
+            .tiled_order,
+        before
+    );
+}
+
+#[test]
 fn deck_drag_repopulates_both_tiled_slots() {
     let mut desktop = DesktopState::default();
     desktop.sync_outputs(vec![OutputDescriptor::test(
@@ -79,6 +326,13 @@ fn deck_drag_repopulates_both_tiled_slots() {
     assert!(desktop.is_visible(master));
     assert!(desktop.is_visible(stack));
     assert!(!desktop.is_visible(oldest));
+}
+
+fn center(rect: LayoutRect) -> (i32, i32) {
+    (
+        rect.location.0.saturating_add(rect.size.0 / 2),
+        rect.location.1.saturating_add(rect.size.1 / 2),
+    )
 }
 
 #[test]

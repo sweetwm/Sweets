@@ -315,6 +315,7 @@ pub(crate) struct DesktopState {
     default_master_ratio: MasterRatio,
     default_master_position: MasterPosition,
     new_window: sweets_config::NewWindowPlacement,
+    reorder_ratio: sweets_config::ReorderRatio,
     layout_cycle: Vec<LayoutKind>,
     outputs: Vec<OutputRecord>,
     output_memory: Vec<OutputMemory>,
@@ -373,6 +374,7 @@ impl DesktopState {
             default_master_ratio: master_ratio,
             default_master_position: master_position,
             new_window: sweets_config::NewWindowPlacement::default(),
+            reorder_ratio: sweets_config::ReorderRatio::default(),
             layout_cycle: LayoutKind::ALL.to_vec(),
             outputs: Vec::new(),
             output_memory: Vec::new(),
@@ -396,6 +398,14 @@ impl DesktopState {
             return false;
         }
         self.new_window = placement;
+        true
+    }
+
+    pub(crate) fn replace_reorder_ratio(&mut self, ratio: sweets_config::ReorderRatio) -> bool {
+        if self.reorder_ratio == ratio {
+            return false;
+        }
+        self.reorder_ratio = ratio;
         true
     }
 
