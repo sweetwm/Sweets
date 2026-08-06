@@ -1,4 +1,4 @@
-use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
+use crate::desktop::{CycleDirection, Direction, LayoutResetScope, ResizeDirection, WorkspaceId};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use super::State;
@@ -43,6 +43,17 @@ impl State {
         }
         self.cancel_window_grab();
         if self.shell.cycle_layout(direction) {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+    }
+
+    pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.cancel_window_grab();
+        if self.shell.reset_layout(scope) {
             self.repair_pointer();
             self.redraw_requested = true;
         }

@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, ResizeDirection,
+    BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
+    ResizeDirection,
     lua::{Candidate, integer_value, schema_error, string_value},
 };
 
@@ -114,6 +115,10 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::CycleLayout(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_layout_reverse") {
         BindingAction::CycleLayout(CycleDirection::Previous)
+    } else if name.eq_ignore_ascii_case("reset_layout") {
+        BindingAction::ResetLayout(LayoutResetScope::Current)
+    } else if name.eq_ignore_ascii_case("reset_all_layouts") {
+        BindingAction::ResetLayout(LayoutResetScope::All)
     } else if name.eq_ignore_ascii_case("cycle_master_position") {
         BindingAction::CycleMasterPosition(CycleDirection::Next)
     } else if name.eq_ignore_ascii_case("cycle_master_position_reverse") {

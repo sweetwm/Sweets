@@ -259,6 +259,11 @@ sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 sweets.bind("MOD+W", "cycle_layout")
 sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 
+-- Restore the active layout's configured proportions and orientation without
+-- changing window order. Shift resets every enabled workspace instead.
+sweets.bind("MOD+U", "reset_layout")
+sweets.bind("MOD+Shift+U", "reset_all_layouts")
+
 -- Select a layout directly instead of cycling.
 -- sweets.bind("MOD+Ctrl+W", "layout", "monocle")
 -- sweets.bind("MOD+W", "layout", "centered")

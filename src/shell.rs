@@ -8,7 +8,8 @@ use tracing::info;
 
 use crate::{
     desktop::{
-        CycleDirection, DesktopState, Direction, OutputDescriptor, ResizeDirection, WorkspaceId,
+        CycleDirection, DesktopState, Direction, LayoutResetScope, OutputDescriptor,
+        ResizeDirection, WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -485,6 +486,16 @@ impl ShellState {
     pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.cycle_layout(direction) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
+    pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) -> bool {
+        self.capture_resize_presentation();
+        if !self.desktop.reset_layout(scope) {
             self.finish_resize_transactions();
             return false;
         }

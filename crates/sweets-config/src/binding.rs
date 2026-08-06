@@ -95,6 +95,13 @@ pub enum ResizeDirection {
     Shrink,
 }
 
+/// Workspace set affected by a layout reset action
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LayoutResetScope {
+    Current,
+    All,
+}
+
 /// Validated direct process argv. No shell interpretation is performed
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DirectCommand {
@@ -140,6 +147,7 @@ pub enum BindingAction {
     RestoreMinimized,
     FocusCycle(CycleDirection),
     CycleLayout(CycleDirection),
+    ResetLayout(LayoutResetScope),
     CycleMasterPosition(CycleDirection),
     SetLayout(LayoutKind),
     FocusDirection(Direction),

@@ -6,11 +6,12 @@ use smithay::{
 };
 use sweets_config::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection as ConfigCycleDirection,
-    Direction as ConfigDirection, ResizeDirection as ConfigResizeDirection,
+    Direction as ConfigDirection, LayoutResetScope as ConfigLayoutResetScope,
+    ResizeDirection as ConfigResizeDirection,
 };
 use tracing::error;
 
-use crate::desktop::{CycleDirection, Direction, ResizeDirection, WorkspaceId};
+use crate::desktop::{CycleDirection, Direction, LayoutResetScope, ResizeDirection, WorkspaceId};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Action {
@@ -19,6 +20,7 @@ pub(crate) enum Action {
     Close,
     FocusCycle(CycleDirection),
     CycleLayout(CycleDirection),
+    ResetLayout(LayoutResetScope),
     CycleMasterPosition(CycleDirection),
     SetLayout(sweets_config::LayoutKind),
     FocusDirection(Direction),
@@ -46,6 +48,7 @@ impl Action {
             Self::Close => "close",
             Self::FocusCycle(_) => "focus-cycle",
             Self::CycleLayout(_) => "cycle-layout",
+            Self::ResetLayout(_) => "reset-layout",
             Self::CycleMasterPosition(_) => "cycle-master-position",
             Self::SetLayout(_) => "set-layout",
             Self::FocusDirection(_) => "focus-direction",
@@ -233,6 +236,10 @@ fn runtime_action(action: &BindingAction) -> Option<Action> {
         BindingAction::CycleLayout(direction) => Action::CycleLayout(match direction {
             ConfigCycleDirection::Next => CycleDirection::Next,
             ConfigCycleDirection::Previous => CycleDirection::Previous,
+        }),
+        BindingAction::ResetLayout(scope) => Action::ResetLayout(match scope {
+            ConfigLayoutResetScope::Current => LayoutResetScope::Current,
+            ConfigLayoutResetScope::All => LayoutResetScope::All,
         }),
         BindingAction::CycleMasterPosition(direction) => {
             Action::CycleMasterPosition(match direction {

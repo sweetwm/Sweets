@@ -170,6 +170,13 @@ shown above. A reload changes subsequent cycle actions without changing the
 current layout immediately. If the current layout is absent, forward cycling
 selects the first entry and reverse cycling selects the last.
 
+`reset_layout` restores the visible workspace's active layout to the current
+configured ratio, position, and even resize weights that layout uses.
+`reset_all_layouts` applies the same reset to every enabled workspace, including
+hidden and empty workspaces. Both actions preserve the active layout, window
+order, focus, floating geometry, and workspace assignments. Monocle is a no-op.
+The installed bindings are `MOD+U` and `MOD+Shift+U`.
+
 Deck keeps the first tiled window in the master slot and assigns every other
 tiled window to one shared stack slot. Only the most recently focused stack
 window is presented. Both master-position actions rotate deck through left,
@@ -185,6 +192,8 @@ Each workspace keeps its own layout, ratio, and master orientation. Runtime
 layout, resize, and master-position changes override the corresponding later
 default reloads for that workspace. Reloading `master_position` updates only
 workspaces whose orientation has not been changed at runtime.
+Resetting a ratio or position clears that runtime override. Later reloads can
+therefore update the restored setting again.
 The installed `MOD+W` and `MOD+Shift+W` bindings move forward and backward
 through the configured cycle. Both use the same per-workspace runtime override.
 

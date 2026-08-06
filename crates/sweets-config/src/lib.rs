@@ -30,7 +30,7 @@ mod source;
 
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
-    KeyBinding, ModKey, ResizeDirection,
+    KeyBinding, LayoutResetScope, ModKey, ResizeDirection,
 };
 pub use border::BorderConfig;
 pub use cursor::CursorConfig;
