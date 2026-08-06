@@ -10,6 +10,7 @@ connects only to a compositor owned by the same user.
 | `sweets msg version` | Sweets and IPC versions |
 | `sweets msg outputs` | Connected outputs and their settings |
 | `sweets msg workspaces` | Workspace assignments and active workspaces |
+| `sweets msg special-workspace` | Private special-workspace visibility, host output, and window IDs |
 | `sweets msg views` | Managed windows and their IDs |
 | `sweets msg rule VIEW_ID` | The opening rule result for one window |
 | `sweets msg inputs` | Input devices and effective settings |
@@ -25,6 +26,10 @@ In `workspace_mode = "per_monitor"`, `workspaces` contains one entry for each
 number on each monitor. Equal numeric IDs are independent; use the `output`
 field to identify the instance. Shared mode continues to report one entry per
 number.
+
+The special workspace is deliberately separate from numbered workspaces. A
+view reports its workspace as either a numbered location or `special`; query
+`special-workspace` for its visibility and host monitor.
 
 Use `--json` for a compact machine-readable response:
 
@@ -68,6 +73,8 @@ sweets msg move down
 sweets msg move-to-output right
 sweets msg workspace 2
 sweets msg move-to-workspace 4
+sweets msg special-toggle
+sweets msg special-move
 sweets msg toggle-floating
 sweets msg toggle-fullscreen
 sweets msg toggle-maximize

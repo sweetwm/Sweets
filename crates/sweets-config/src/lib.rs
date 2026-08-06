@@ -27,6 +27,8 @@ mod rule_lua;
 mod session;
 mod session_lua;
 mod source;
+mod special;
+mod special_lua;
 
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
@@ -64,3 +66,4 @@ pub use source::{
     CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT,
     ConfigSource, ConfigSourceGraph,
 };
+pub use special::SpecialConfig;

@@ -29,7 +29,9 @@ impl ShellState {
                 .and_then(|view| self.desktop.workspace_for_view(view.id()))
         });
         let id = match parent_workspace {
-            Some(workspace) => self.desktop.create_view_on_workspace(floating, workspace),
+            Some(workspace) => self
+                .desktop
+                .create_view_on_workspace_ref(floating, workspace),
             None => self.desktop.create_view(floating),
         };
         let Some(id) = id else {

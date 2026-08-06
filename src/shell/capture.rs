@@ -47,6 +47,7 @@ impl ShellState {
             } else {
                 SurfaceDamagePolicy::Tracked
             },
+            special: false,
         };
         Some(ViewCaptureScene {
             view_id,

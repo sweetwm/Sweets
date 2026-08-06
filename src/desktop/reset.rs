@@ -1,4 +1,4 @@
-use super::{DesktopState, WorkspaceId};
+use super::{DesktopState, WorkspaceRef};
 use crate::layout::LayoutKind;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,13 +24,20 @@ struct ResetPolicy {
 
 impl DesktopState {
     pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) -> bool {
-        let workspaces: Vec<WorkspaceId> = match scope {
+        let workspaces: Vec<WorkspaceRef> = match scope {
             LayoutResetScope::Current => self.selected_workspace_id().into_iter().collect(),
             LayoutResetScope::All => self
                 .workspaces
                 .iter()
-                .filter(|workspace| workspace.id.number() <= self.workspace_count)
+                .filter(|workspace| {
+                    workspace.id.is_special()
+                        || workspace
+                            .id
+                            .numbered()
+                            .is_some_and(|id| id.number() <= self.workspace_count)
+                })
                 .map(|workspace| workspace.id)
+                .chain(std::iter::once(WorkspaceRef::Special))
                 .collect(),
         };
         let mut changed = false;
@@ -40,7 +47,7 @@ impl DesktopState {
         changed
     }
 
-    fn reset_workspace_layout(&mut self, workspace_id: WorkspaceId) -> bool {
+    fn reset_workspace_layout(&mut self, workspace_id: WorkspaceRef) -> bool {
         let Some(layout) = self
             .workspace(workspace_id)
             .map(|workspace| workspace.layout)
@@ -280,7 +287,7 @@ mod tests {
         let enabled = desktop
             .workspaces
             .iter()
-            .filter(|workspace| workspace.id.number() == 1)
+            .filter(|workspace| workspace.id.numbered().is_some_and(|id| id.number() == 1))
             .map(|workspace| workspace.id)
             .collect::<Vec<_>>();
         assert_eq!(enabled.len(), 2);
@@ -295,7 +302,7 @@ mod tests {
         let disabled = desktop
             .workspaces
             .iter_mut()
-            .find(|workspace| workspace.id.number() == 2);
+            .find(|workspace| workspace.id.numbered().is_some_and(|id| id.number() == 2));
         let Some(disabled) = disabled else {
             panic!("disabled per-monitor workspace must exist");
         };

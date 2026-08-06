@@ -1,18 +1,29 @@
+#[cfg(test)]
+use super::WorkspaceId;
 use super::{
-    DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, ViewRecord, WorkspaceId,
+    DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, ViewRecord, WorkspaceRef,
     floating,
 };
 use crate::{layout, layout::LayoutRect};
 
 impl DesktopState {
     pub(crate) fn create_view(&mut self, floating: bool) -> Option<ViewId> {
-        self.create_view_on_workspace(floating, self.active_workspace_id())
+        self.create_view_on_workspace_ref(floating, self.active_workspace_id())
     }
 
+    #[cfg(test)]
     pub(crate) fn create_view_on_workspace(
         &mut self,
         floating: bool,
         workspace: WorkspaceId,
+    ) -> Option<ViewId> {
+        self.create_view_on_workspace_ref(floating, workspace.into())
+    }
+
+    pub(crate) fn create_view_on_workspace_ref(
+        &mut self,
+        floating: bool,
+        workspace: WorkspaceRef,
     ) -> Option<ViewId> {
         let next = self.next_view_id.checked_add(1)?;
         let id = ViewId(self.next_view_id);
@@ -60,6 +71,9 @@ impl DesktopState {
         self.remove_from_workspace(view.workspace, id);
         self.repair_workspace_focus(view.workspace);
         self.retile_workspace(view.workspace);
+        if view.workspace.is_special() {
+            self.hide_empty_special_workspace();
+        }
         view.lifecycle == ViewLifecycle::Mapped
     }
 
@@ -145,6 +159,9 @@ impl DesktopState {
         self.remove_from_workspace(workspace, id);
         self.repair_workspace_focus(workspace);
         self.retile_workspace(workspace);
+        if workspace.is_special() {
+            self.hide_empty_special_workspace();
+        }
         true
     }
 
@@ -173,7 +190,7 @@ impl DesktopState {
         }
     }
 
-    pub(super) fn remove_from_workspace(&mut self, workspace: WorkspaceId, id: ViewId) {
+    pub(super) fn remove_from_workspace(&mut self, workspace: WorkspaceRef, id: ViewId) {
         self.clear_tiled_move_visual(id);
         self.clear_move_overlay(id);
         if let Some(workspace) = self.workspace_mut(workspace) {
@@ -186,7 +203,7 @@ impl DesktopState {
         }
     }
 
-    pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceId) {
+    pub(super) fn repair_workspace_focus(&mut self, workspace_id: WorkspaceRef) {
         if let Some(cover) = self.cover_for_workspace(workspace_id) {
             if let Some(workspace) = self.workspace_mut(workspace_id) {
                 workspace.focused = Some(cover);
@@ -227,7 +244,7 @@ impl DesktopState {
         }
     }
 
-    pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceId) {
+    pub(super) fn retile_workspace(&mut self, workspace_id: WorkspaceRef) {
         let Some(workspace) = self.workspace(workspace_id) else {
             return;
         };

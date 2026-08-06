@@ -54,7 +54,7 @@ impl DesktopState {
         if let Some(workspace) =
             target_workspace.filter(|workspace| self.workspace_enabled(*workspace))
         {
-            self.set_unmapped_workspace(id, workspace);
+            self.set_unmapped_workspace(id, workspace.into());
         }
 
         if let Some(floating) = policy.floating() {
@@ -86,7 +86,7 @@ impl DesktopState {
             .and_then(|output| output.workspace)
     }
 
-    fn set_unmapped_workspace(&mut self, id: ViewId, workspace: WorkspaceId) -> bool {
+    fn set_unmapped_workspace(&mut self, id: ViewId, workspace: super::WorkspaceRef) -> bool {
         let Some(view) = self
             .views
             .iter_mut()
@@ -296,7 +296,10 @@ mod tests {
         );
         assert!(desktop.is_floating(id));
         assert_eq!(
-            desktop.workspace_for_view(id).map(WorkspaceId::number),
+            desktop
+                .workspace_for_view(id)
+                .and_then(|workspace| workspace.numbered())
+                .map(WorkspaceId::number),
             Some(2)
         );
         assert_eq!(
@@ -372,7 +375,10 @@ mod tests {
         assert!(!desktop.is_floating(id));
         assert!(desktop.is_maximized(id));
         assert_eq!(
-            desktop.workspace_for_view(id).map(WorkspaceId::number),
+            desktop
+                .workspace_for_view(id)
+                .and_then(|workspace| workspace.numbered())
+                .map(WorkspaceId::number),
             Some(1)
         );
     }

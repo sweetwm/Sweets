@@ -89,7 +89,7 @@ impl DesktopState {
         true
     }
 
-    fn mapped_tiled_count(&self, workspace: super::WorkspaceId, include: Option<ViewId>) -> usize {
+    fn mapped_tiled_count(&self, workspace: super::WorkspaceRef, include: Option<ViewId>) -> usize {
         self.workspace(workspace)
             .map(|workspace| {
                 workspace

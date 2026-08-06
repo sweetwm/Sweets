@@ -15,8 +15,8 @@ pub use snapshot::{
     ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
     LockSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend,
     RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleSnapshot, RuleStacking, Transform, ViewKind, ViewSnapshot,
-    WorkspaceSnapshot,
+    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewKind,
+    ViewSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 3;
+pub const PROTOCOL_VERSION: u16 = 4;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -51,6 +51,7 @@ pub enum RequestKind {
     Version,
     Outputs,
     Workspaces,
+    SpecialWorkspace,
     Views,
     Rule(ViewId),
     Inputs,
@@ -72,6 +73,8 @@ pub enum Action {
     MoveToOutput(Direction),
     SwitchWorkspace(WorkspaceId),
     MoveToWorkspace(WorkspaceId),
+    ToggleSpecialWorkspace,
+    MoveToSpecialWorkspace,
     ToggleFloating,
     ToggleFullscreen,
     ToggleMaximize,
@@ -137,6 +140,7 @@ pub enum ResponseData {
     Version(Capabilities),
     Outputs(Vec<OutputSnapshot>),
     Workspaces(Vec<WorkspaceSnapshot>),
+    SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
     Rule(Box<RuleSnapshot>),
     Inputs(Vec<InputSnapshot>),
@@ -249,6 +253,13 @@ pub struct InputId(pub String);
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct WorkspaceId(pub u8);
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceLocation {
+    Numbered(WorkspaceId),
+    Special,
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]

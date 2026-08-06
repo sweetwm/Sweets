@@ -10,6 +10,7 @@ use smithay::{
 };
 
 use super::ShellState;
+use crate::desktop::ViewId;
 
 mod output;
 pub(crate) use output::SurfaceOutputAssignment;
@@ -30,6 +31,7 @@ pub(crate) struct SceneSurface {
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) damage_policy: SurfaceDamagePolicy,
+    pub(crate) special: bool,
 }
 
 impl SceneSurface {
@@ -54,6 +56,7 @@ pub(crate) struct SceneBorder {
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
+    pub(crate) special: bool,
 }
 
 #[derive(Clone)]
@@ -68,6 +71,7 @@ pub(crate) struct SceneSnapshot {
     pub(crate) view_id: crate::desktop::ViewId,
     pub(crate) output_name: String,
     pub(crate) border_color: Color32F,
+    pub(crate) special: bool,
 }
 
 #[derive(Clone)]
@@ -100,6 +104,15 @@ impl SceneElement {
             Self::Snapshot(snapshot) => snapshot.output_name == output_name,
         }
     }
+
+    pub(crate) fn is_special(&self) -> bool {
+        match self {
+            Self::Surface(surface) => surface.special,
+            Self::Border(border) => border.special,
+            Self::Solid(_) => false,
+            Self::Snapshot(snapshot) => snapshot.special,
+        }
+    }
 }
 
 pub(crate) struct PointerTarget {
@@ -109,6 +122,19 @@ pub(crate) struct PointerTarget {
 }
 
 impl ShellState {
+    pub(crate) fn special_dim_element(&self) -> Option<SceneElement> {
+        let (output_name, bounds) = self.presented_special_output()?;
+        Some(SceneElement::Border(SceneBorder {
+            id: self.special_dim_id.clone(),
+            commit: self.special_dim_commit,
+            color: self.special_dim,
+            geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
+            output_name: output_name.to_owned(),
+            snapshot_owner: None,
+            special: false,
+        }))
+    }
+
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
         let mut scene = self.unmanaged_x11_scene_surfaces();
         scene.extend(
@@ -131,6 +157,7 @@ impl ShellState {
                             output_name: output_name.clone(),
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
+                            special: self.presented_is_special(id),
                         })
                         .collect::<Vec<_>>();
                     surfaces.push(SceneSurface {
@@ -145,6 +172,7 @@ impl ShellState {
                         } else {
                             SurfaceDamagePolicy::Tracked
                         },
+                        special: self.presented_is_special(id),
                     });
                     Some(surfaces)
                 })
@@ -176,6 +204,7 @@ impl ShellState {
                         )
                         .as_f32()
                         .into(),
+                        special: self.presented_is_special(closing.view_id),
                     })
                 })
                 .collect::<Vec<_>>(),
@@ -221,6 +250,7 @@ impl ShellState {
                             output_name: output_name.clone(),
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
+                            special: self.presented_is_special(id),
                         })
                     }),
             );
@@ -236,6 +266,7 @@ impl ShellState {
                 } else {
                     SurfaceDamagePolicy::Tracked
                 },
+                special: self.presented_is_special(id),
             }));
             let color = self.border_color(id, visually_focused).as_f32().into();
             elements.extend(
@@ -244,6 +275,7 @@ impl ShellState {
                     .into_iter()
                     .map(|mut border| {
                         border.snapshot_owner = snapshot_owner;
+                        border.special = self.presented_is_special(id);
                         border
                     })
                     .map(SceneElement::Border),
@@ -256,7 +288,25 @@ impl ShellState {
         if let Some(target) = self.unmanaged_x11_under(point) {
             return Some(target);
         }
+        self.managed_surface_under(point, |_| true)
+    }
+
+    pub(crate) fn special_surface_under(
+        &self,
+        point: Point<f64, Logical>,
+    ) -> Option<PointerTarget> {
+        self.managed_surface_under(point, |id| self.presented_is_special(id))
+    }
+
+    fn managed_surface_under(
+        &self,
+        point: Point<f64, Logical>,
+        include: impl Fn(ViewId) -> bool,
+    ) -> Option<PointerTarget> {
         for id in self.presentation_order() {
+            if !include(id) {
+                continue;
+            }
             let Some(view) = self.views.iter().find(|view| view.id() == id) else {
                 continue;
             };

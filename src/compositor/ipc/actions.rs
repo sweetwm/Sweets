@@ -2,7 +2,7 @@ use sweets_ipc::{Action, ActionResult, Direction, ErrorCode, IpcError, Workspace
 
 use crate::{
     backend::BackendOutputPowerError,
-    desktop::{Direction as DesktopDirection, WorkspaceId as DesktopWorkspaceId},
+    desktop::{Direction as DesktopDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef},
 };
 
 use super::{RuntimeState, bounded};
@@ -65,6 +65,14 @@ impl RuntimeState {
                     .move_focused_to_workspace(workspace_id(workspace)?);
                 None
             }
+            Action::ToggleSpecialWorkspace => {
+                self.compositor.toggle_special_workspace();
+                None
+            }
+            Action::MoveToSpecialWorkspace => {
+                self.compositor.move_focused_to_special_workspace();
+                None
+            }
             Action::ToggleFloating => {
                 self.compositor.toggle_focused_floating();
                 None
@@ -118,11 +126,20 @@ impl RuntimeState {
         let views = self.compositor.ipc_view_snapshots();
         ActionFingerprint {
             focused: views.iter().any(|view| view.active),
+            special: (
+                self.compositor.special_workspace_visible(),
+                self.compositor
+                    .special_workspace_output_name()
+                    .map(str::to_owned),
+            ),
             views: views
                 .into_iter()
                 .map(|view| ViewFingerprint {
                     id: view.id.number(),
-                    workspace: view.workspace.number(),
+                    workspace: match view.workspace {
+                        WorkspaceRef::Numbered(workspace) => Some(workspace.number()),
+                        WorkspaceRef::Special => None,
+                    },
                     output: view.output_name,
                     target: view.target,
                     active: view.active,
@@ -151,6 +168,7 @@ impl RuntimeState {
 #[derive(PartialEq)]
 struct ActionFingerprint {
     focused: bool,
+    special: (bool, Option<String>),
     views: Vec<ViewFingerprint>,
     workspaces: Vec<(u8, Option<String>, bool)>,
 }
@@ -158,7 +176,7 @@ struct ActionFingerprint {
 #[derive(PartialEq)]
 struct ViewFingerprint {
     id: u64,
-    workspace: u8,
+    workspace: Option<u8>,
     output: Option<String>,
     target: Option<crate::layout::LayoutRect>,
     active: bool,

@@ -221,7 +221,7 @@ impl DesktopState {
         };
         self.move_view_between_workspaces_at(
             id,
-            workspace,
+            workspace.into(),
             Some(output),
             None,
             super::workspace::FloatingMigration::Preserve,

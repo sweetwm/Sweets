@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceId};
+use super::{DesktopState, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRef};
 use crate::layout::LayoutRect;
 
 mod drop;
@@ -13,7 +13,7 @@ pub(super) struct TiledMoveVisual {
 
 pub(crate) struct TiledMove {
     view_id: ViewId,
-    workspace: WorkspaceId,
+    workspace: WorkspaceRef,
     visual_origin: LayoutRect,
     slots: Vec<(ViewId, LayoutRect)>,
     layout: crate::layout::LayoutKind,

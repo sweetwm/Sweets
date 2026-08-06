@@ -108,6 +108,8 @@ configuration layer is an error.
 | `quit` | None |
 | `reload` | None |
 | `toggle_floating` | None |
+| `special_toggle` | None; show or hide the private special workspace |
+| `special_move` | None; move the focused window into the special workspace without showing it |
 | `toggle_fullscreen` | None |
 | `toggle_maximize` | None |
 | `minimize` | None |

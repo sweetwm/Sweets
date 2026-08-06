@@ -1,6 +1,6 @@
 use super::{TiledMove, TiledMoveFinish};
 use crate::{
-    desktop::{DesktopState, ViewId, WorkspaceId, workspace::FloatingMigration},
+    desktop::{DesktopState, ViewId, WorkspaceId, WorkspaceRef, workspace::FloatingMigration},
     layout::LayoutRect,
 };
 
@@ -20,12 +20,13 @@ impl DesktopState {
         self.clear_move_overlay(grab.view_id);
         let destination = self.output_workspace_at(point);
         if let Some((output, workspace, _)) = destination
-            && workspace != grab.workspace
+            && WorkspaceRef::from(workspace) != grab.workspace
+            && !grab.workspace.is_special()
         {
             let index = self.tiled_drop_index(workspace, grab.view_id, point);
             let changed = self.move_view_between_workspaces_at(
                 grab.view_id,
-                workspace,
+                workspace.into(),
                 Some(output),
                 Some(index),
                 FloatingMigration::Translate,
@@ -94,7 +95,7 @@ impl DesktopState {
         dragged: ViewId,
         point: (f64, f64),
     ) -> usize {
-        let Some(workspace) = self.workspace(workspace) else {
+        let Some(workspace) = self.workspace(workspace.into()) else {
             return 0;
         };
         let tiled = workspace

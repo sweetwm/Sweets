@@ -266,6 +266,30 @@ windows keep their border and do not affect that count. Fullscreen windows have
 no border. An application requesting attention without permission to steal
 focus uses the urgent color until it is focused or unmapped.
 
+## Private special workspace
+
+```lua
+sweets.special({
+    dim = "#000000A6",
+})
+```
+
+`dim` accepts `#RRGGBB` or `#RRGGBBAA` and defaults to `"#000000A6"`.
+Sweets keeps one special workspace outside the numbered workspace set. It has
+its own layout, resize, floating, fullscreen, minimize, and focus history, and
+keeps that state while hidden. Reloading the color does not move or reveal any
+window.
+
+The visible overlay is modal. Special windows are above the dimmer; ordinary
+windows, panels, and the background are below it, while overlay-layer and input
+method surfaces remain usable. `focus_output_*` explicitly moves the overlay to
+an adjacent monitor. Pointer motion does not move it. Direct scanout is disabled
+on the host monitor while the overlay is visible.
+
+This is a private workflow, not a security boundary. Same-user applications and
+authorized capture clients can still observe content; use session lock when
+confidentiality is required.
+
 ## Cursor
 
 ```lua

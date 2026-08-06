@@ -136,7 +136,11 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         if let Some(workspace) = self.desktop.workspace_for_view(id) {
-            self.desktop.switch_workspace(workspace);
+            if let Some(workspace) = workspace.numbered() {
+                self.desktop.switch_workspace(workspace);
+            } else {
+                self.desktop.show_special_workspace();
+            }
         }
         self.desktop.focus(id);
         self.stage_resize_transaction();

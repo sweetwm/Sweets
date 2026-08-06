@@ -1,7 +1,7 @@
 use sweets_ipc::{
     ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
     LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, ViewEvent, ViewId,
-    WorkspaceEvent, WorkspaceId, WorkspaceSnapshot,
+    WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
 };
 
 use crate::layout::LayoutRect;
@@ -21,7 +21,7 @@ pub(crate) struct ObservedState {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ObservedView {
     pub(crate) id: ViewId,
-    pub(crate) workspace: WorkspaceId,
+    pub(crate) workspace: WorkspaceLocation,
     pub(crate) output: Option<OutputId>,
     pub(crate) floating: bool,
     pub(crate) maximized: bool,
@@ -142,7 +142,8 @@ fn config_event(config: &ConfigSnapshot) -> EventKind {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigOrigin, ConfigSnapshot, EventKind, ViewId, WorkspaceId, WorkspaceSnapshot,
+        ConfigOrigin, ConfigSnapshot, EventKind, ViewId, WorkspaceId, WorkspaceLocation,
+        WorkspaceSnapshot,
     };
 
     use super::{EventTracker, ObservedState, ObservedView};
@@ -185,7 +186,7 @@ mod tests {
             focus: Some(ViewId(1)),
             views: vec![ObservedView {
                 id: ViewId(1),
-                workspace: WorkspaceId(1),
+                workspace: WorkspaceLocation::Numbered(WorkspaceId(1)),
                 output: None,
                 floating: false,
                 maximized: false,

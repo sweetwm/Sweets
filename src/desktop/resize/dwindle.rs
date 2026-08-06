@@ -1,13 +1,13 @@
 use super::{DwindleSplitResize, ResizeAxis, ResizeDirection};
 use crate::{
-    desktop::{DesktopState, ResizeEdge, ViewId, WorkspaceId},
+    desktop::{DesktopState, ResizeEdge, ViewId, WorkspaceRef},
     layout::{self, MasterPosition, MasterRatio},
 };
 
 impl DesktopState {
     pub(crate) fn resize_dwindle_focused(
         &mut self,
-        workspace_id: WorkspaceId,
+        workspace_id: WorkspaceRef,
         focused: ViewId,
         tiled: &[ViewId],
         axis: ResizeAxis,
@@ -66,7 +66,7 @@ impl DesktopState {
 
     pub(super) fn dwindle_resize(
         &self,
-        workspace_id: WorkspaceId,
+        workspace_id: WorkspaceRef,
         position: usize,
         view_count: usize,
         requested: ResizeEdge,
@@ -136,7 +136,7 @@ impl DesktopState {
 
     pub(super) fn dwindle_ratio(
         &self,
-        workspace_id: WorkspaceId,
+        workspace_id: WorkspaceRef,
         split: usize,
     ) -> Option<MasterRatio> {
         let workspace = self.workspace(workspace_id)?;

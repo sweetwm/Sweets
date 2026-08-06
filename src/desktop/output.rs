@@ -62,6 +62,9 @@ impl DesktopState {
     }
 
     pub(crate) fn select_output_at(&mut self, point: (f64, f64)) -> bool {
+        if self.special_workspace_visible() {
+            return false;
+        }
         let Some(output) = self
             .outputs
             .iter()
@@ -77,7 +80,11 @@ impl DesktopState {
         let Some(output) = self.adjacent_output(direction) else {
             return false;
         };
-        self.select_output(output)
+        if self.special_workspace_visible() {
+            self.show_special_workspace_on(output)
+        } else {
+            self.select_output(output)
+        }
     }
 
     pub(crate) fn move_focused_to_output(&mut self, direction: Direction) -> bool {
@@ -92,7 +99,7 @@ impl DesktopState {
         else {
             return false;
         };
-        self.move_focused_between_workspaces(workspace, Some(output_id))
+        self.move_focused_between_workspaces(workspace.into(), Some(output_id))
     }
 
     pub(super) fn move_tiled_focused_across_output(&mut self, direction: Direction) -> bool {
@@ -116,7 +123,7 @@ impl DesktopState {
         };
         self.move_view_between_workspaces_at(
             view_id,
-            workspace,
+            workspace.into(),
             Some(output_id),
             Some(target_index),
             FloatingMigration::Translate,
@@ -141,11 +148,11 @@ impl DesktopState {
         let Some(workspace_id) = workspace_id else {
             return true;
         };
-        self.repair_workspace_focus(workspace_id);
+        self.repair_workspace_focus(workspace_id.into());
         let target = self.cross_output_target(workspace_id, direction, current_rect, geometry);
         if let Some(target) = target {
-            self.remember_focus(workspace_id, target);
-            self.raise_floating(workspace_id, target);
+            self.remember_focus(workspace_id.into(), target);
+            self.raise_floating(workspace_id.into(), target);
         }
         true
     }
@@ -161,7 +168,7 @@ impl DesktopState {
             .find(|candidate| candidate.id == output)
             .and_then(|output| output.workspace)
         {
-            self.repair_workspace_focus(workspace);
+            self.repair_workspace_focus(workspace.into());
         }
         true
     }
@@ -209,8 +216,8 @@ impl DesktopState {
         current: Option<LayoutRect>,
         geometry: &[(ViewId, LayoutRect)],
     ) -> Option<ViewId> {
-        let workspace = self.workspace(workspace_id)?;
-        if let Some(cover) = self.cover_for_workspace(workspace_id) {
+        let workspace = self.workspace(workspace_id.into())?;
+        if let Some(cover) = self.cover_for_workspace(workspace_id.into()) {
             return Some(cover);
         }
         let candidates = workspace

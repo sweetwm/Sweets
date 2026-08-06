@@ -1,5 +1,5 @@
 use crate::{
-    desktop::{DesktopState, OutputRecord, ViewMode, floating},
+    desktop::{DesktopState, OutputRecord, ViewMode, WorkspaceRef, floating},
     layout::LayoutRect,
 };
 
@@ -35,17 +35,21 @@ impl DesktopState {
             for view in self
                 .views
                 .iter_mut()
-                .filter(|view| view.workspace == workspace)
+                .filter(|view| view.workspace == WorkspaceRef::from(workspace))
                 .filter(|view| view.mode == ViewMode::Floating)
             {
                 if let Some(geometry) = view.floating_geometry {
                     view.floating_geometry = Some(floating::clamp_recoverable(geometry, area));
                 }
             }
-            if let Some(record) = self.workspace_mut(workspace) {
+            if let Some(record) = self.workspace_mut(workspace.into()) {
                 record.last_bounds = Some(area);
             }
-            self.retile_workspace(workspace);
+            self.retile_workspace(workspace.into());
+            if self.special_output == Some(output_id) {
+                self.special_workspace.last_bounds = Some(area);
+                self.retile_workspace(WorkspaceRef::Special);
+            }
         }
         true
     }

@@ -15,6 +15,7 @@ mod placement;
 mod presentation;
 mod reset;
 mod resize;
+mod special;
 mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
@@ -36,6 +37,12 @@ pub(crate) struct ViewId(u64);
 pub(crate) struct WorkspaceId {
     number: u8,
     output: Option<OutputId>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum WorkspaceRef {
+    Numbered(WorkspaceId),
+    Special,
 }
 
 impl ViewId {
@@ -71,6 +78,25 @@ impl WorkspaceId {
 
     fn output(self) -> Option<OutputId> {
         self.output
+    }
+}
+
+impl WorkspaceRef {
+    pub(crate) fn numbered(self) -> Option<WorkspaceId> {
+        match self {
+            Self::Numbered(workspace) => Some(workspace),
+            Self::Special => None,
+        }
+    }
+
+    pub(crate) fn is_special(self) -> bool {
+        matches!(self, Self::Special)
+    }
+}
+
+impl From<WorkspaceId> for WorkspaceRef {
+    fn from(workspace: WorkspaceId) -> Self {
+        Self::Numbered(workspace)
     }
 }
 
@@ -222,7 +248,7 @@ fn constrain_aspect(mut size: (i32, i32), aspect: Option<((i32, i32), (i32, i32)
 
 struct ViewRecord {
     id: ViewId,
-    workspace: WorkspaceId,
+    workspace: WorkspaceRef,
     lifecycle: ViewLifecycle,
     closing: bool,
     mode: ViewMode,
@@ -240,7 +266,7 @@ struct ViewRecord {
 }
 
 struct WorkspaceRecord {
-    id: WorkspaceId,
+    id: WorkspaceRef,
     tiled_order: Vec<ViewId>,
     floating_stack: Vec<ViewId>,
     focus_history: Vec<ViewId>,
@@ -259,7 +285,7 @@ struct WorkspaceRecord {
 
 impl WorkspaceRecord {
     fn new(
-        id: WorkspaceId,
+        id: WorkspaceRef,
         layout: LayoutKind,
         master_ratio: MasterRatio,
         master_position: MasterPosition,
@@ -309,6 +335,7 @@ struct WorkspacePin {
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
     workspaces: Vec<WorkspaceRecord>,
+    special_workspace: WorkspaceRecord,
     workspace_count: u8,
     workspace_mode: sweets_config::WorkspaceMode,
     default_layout: LayoutKind,
@@ -323,6 +350,7 @@ pub(crate) struct DesktopState {
     gaps: LayoutGaps,
     border: LayoutBorder,
     selected_output: Option<OutputId>,
+    special_output: Option<OutputId>,
     minimized_order: Vec<ViewId>,
     tiled_move_visual: Option<placement::TiledMoveVisual>,
     move_overlay: Option<ViewId>,
@@ -358,7 +386,7 @@ impl DesktopState {
                 (1..=WORKSPACE_COUNT)
                     .map(|number| {
                         WorkspaceRecord::new(
-                            WorkspaceId::shared(number),
+                            WorkspaceId::shared(number).into(),
                             layout,
                             master_ratio,
                             master_position,
@@ -368,6 +396,12 @@ impl DesktopState {
             } else {
                 Vec::new()
             },
+            special_workspace: WorkspaceRecord::new(
+                WorkspaceRef::Special,
+                layout,
+                master_ratio,
+                master_position,
+            ),
             workspace_count: WORKSPACE_COUNT,
             workspace_mode,
             default_layout: layout,
@@ -382,6 +416,7 @@ impl DesktopState {
             gaps,
             border,
             selected_output: None,
+            special_output: None,
             minimized_order: Vec::new(),
             tiled_move_visual: None,
             move_overlay: None,
@@ -551,7 +586,7 @@ impl DesktopState {
             .is_some_and(|view| view.mode == ViewMode::Floating)
     }
 
-    pub(crate) fn workspace_for_view(&self, id: ViewId) -> Option<WorkspaceId> {
+    pub(crate) fn workspace_for_view(&self, id: ViewId) -> Option<WorkspaceRef> {
         self.view(id).map(|view| view.workspace)
     }
 
@@ -562,6 +597,10 @@ impl DesktopState {
 
     pub(crate) fn output_name_for_view(&self, id: ViewId) -> Option<&str> {
         let workspace = self.view(id)?.workspace;
+        if workspace.is_special() {
+            return self.special_workspace_output_name();
+        }
+        let workspace = workspace.numbered()?;
         self.outputs
             .iter()
             .find(|output| output.workspace == Some(workspace))
@@ -571,24 +610,25 @@ impl DesktopState {
     pub(crate) fn workspace_snapshots(&self) -> Vec<WorkspaceSnapshot> {
         self.workspaces
             .iter()
-            .filter(|workspace| self.workspace_enabled(workspace.id))
-            .map(|workspace| WorkspaceSnapshot {
-                id: workspace.id,
-                protocol_id: workspace.id.output().map_or_else(
-                    || workspace.id.number().to_string(),
-                    |output| format!("{}@{}", workspace.id.number(), output.0),
+            .filter_map(|workspace| Some((workspace, workspace.id.numbered()?)))
+            .filter(|(_, workspace)| self.workspace_enabled(*workspace))
+            .map(|(record, workspace)| WorkspaceSnapshot {
+                id: workspace,
+                protocol_id: workspace.output().map_or_else(
+                    || workspace.number().to_string(),
+                    |output| format!("{}@{}", workspace.number(), output.0),
                 ),
-                output_name: self.workspace_group_output_name(workspace.id),
+                output_name: self.workspace_group_output_name(workspace),
                 active: self
                     .outputs
                     .iter()
-                    .any(|output| output.workspace == Some(workspace.id)),
+                    .any(|output| output.workspace == record.id.numbered()),
             })
             .collect()
     }
 
     pub(crate) fn workspace_group_output_name(&self, id: WorkspaceId) -> Option<String> {
-        let workspace = self.workspace(id)?;
+        let workspace = self.workspace(id.into())?;
         if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
             return id
                 .output()
@@ -630,8 +670,17 @@ impl DesktopState {
 
     pub(crate) fn stacking_top_to_bottom(&self) -> impl Iterator<Item = ViewId> + '_ {
         let mut ordered = Vec::new();
-        for output in &self.outputs {
-            let Some(workspace) = output.workspace.and_then(|id| self.workspace(id)) else {
+        let visible_workspaces = self
+            .special_output
+            .map(|_| WorkspaceRef::Special)
+            .into_iter()
+            .chain(
+                self.outputs
+                    .iter()
+                    .filter_map(|output| output.workspace.map(WorkspaceRef::from)),
+            );
+        for workspace_id in visible_workspaces {
+            let Some(workspace) = self.workspace(workspace_id) else {
                 continue;
             };
             if let Some(cover) = self.cover_for_workspace(workspace.id) {
@@ -722,11 +771,24 @@ impl DesktopState {
         self.view(id).is_some_and(|view| view.auto_focus_on_map)
     }
 
-    fn active_workspace_id(&self) -> WorkspaceId {
-        self.selected_workspace_id().unwrap_or(DEFAULT_WORKSPACE)
+    fn active_workspace_id(&self) -> WorkspaceRef {
+        self.selected_workspace_id()
+            .unwrap_or_else(|| DEFAULT_WORKSPACE.into())
     }
 
-    fn selected_workspace_id(&self) -> Option<WorkspaceId> {
+    fn selected_workspace_id(&self) -> Option<WorkspaceRef> {
+        if self.special_output.is_some() {
+            return Some(WorkspaceRef::Special);
+        }
+        let selected = self.selected_output?;
+        self.outputs
+            .iter()
+            .find(|output| output.id == selected)
+            .and_then(|output| output.workspace)
+            .map(WorkspaceRef::from)
+    }
+
+    fn selected_numbered_workspace_id(&self) -> Option<WorkspaceId> {
         let selected = self.selected_output?;
         self.outputs
             .iter()
@@ -738,7 +800,10 @@ impl DesktopState {
         self.views.iter().find(|view| view.id == id)
     }
 
-    fn workspace(&self, id: WorkspaceId) -> Option<&WorkspaceRecord> {
+    fn workspace(&self, id: WorkspaceRef) -> Option<&WorkspaceRecord> {
+        if id.is_special() {
+            return Some(&self.special_workspace);
+        }
         self.workspaces.iter().find(|workspace| workspace.id == id)
     }
 
@@ -746,16 +811,30 @@ impl DesktopState {
         id.number() <= self.workspace_count
     }
 
-    fn workspace_mut(&mut self, id: WorkspaceId) -> Option<&mut WorkspaceRecord> {
+    fn workspace_mut(&mut self, id: WorkspaceRef) -> Option<&mut WorkspaceRecord> {
+        if id.is_special() {
+            return Some(&mut self.special_workspace);
+        }
         self.workspaces
             .iter_mut()
             .find(|workspace| workspace.id == id)
     }
 
-    fn bounds_for_workspace(&self, id: WorkspaceId) -> Option<LayoutRect> {
+    fn bounds_for_workspace(&self, id: WorkspaceRef) -> Option<LayoutRect> {
+        if id.is_special() {
+            return self
+                .special_output
+                .and_then(|special| self.outputs.iter().find(|output| output.id == special))
+                .map(|output| output.work_area)
+                .or_else(|| {
+                    self.workspace(id)
+                        .and_then(|workspace| workspace.last_bounds)
+                });
+        }
+        let numbered = id.numbered()?;
         self.outputs
             .iter()
-            .find(|output| output.workspace == Some(id))
+            .find(|output| output.workspace == Some(numbered))
             .map(|output| output.work_area)
             .or_else(|| {
                 self.workspace(id)
@@ -763,10 +842,15 @@ impl DesktopState {
             })
     }
 
-    fn full_bounds_for_workspace(&self, id: WorkspaceId) -> Option<LayoutRect> {
+    fn full_bounds_for_workspace(&self, id: WorkspaceRef) -> Option<LayoutRect> {
+        let output = if id.is_special() {
+            self.special_output
+        } else {
+            self.output_id_for_workspace(id)
+        }?;
         self.outputs
             .iter()
-            .find(|output| output.workspace == Some(id))
+            .find(|candidate| candidate.id == output)
             .map(|output| output.bounds)
     }
 
@@ -779,7 +863,7 @@ impl DesktopState {
         self.is_focusable(id) && self.view(id).is_some_and(|view| !view.closing)
     }
 
-    fn monocle_tiled_top(&self, workspace_id: WorkspaceId) -> Option<ViewId> {
+    fn monocle_tiled_top(&self, workspace_id: WorkspaceRef) -> Option<ViewId> {
         let workspace = self.workspace(workspace_id)?;
         if workspace.layout != LayoutKind::Monocle {
             return None;
@@ -793,7 +877,7 @@ impl DesktopState {
             .find(|id| self.is_normal_tiled_participant(*id))
     }
 
-    fn deck_tiled_slots(&self, workspace_id: WorkspaceId) -> (Option<ViewId>, Option<ViewId>) {
+    fn deck_tiled_slots(&self, workspace_id: WorkspaceRef) -> (Option<ViewId>, Option<ViewId>) {
         let Some(workspace) = self.workspace(workspace_id) else {
             return (None, None);
         };
@@ -822,14 +906,18 @@ impl DesktopState {
             })
     }
 
-    fn output_id_for_workspace(&self, id: WorkspaceId) -> Option<OutputId> {
+    fn output_id_for_workspace(&self, id: WorkspaceRef) -> Option<OutputId> {
+        if id.is_special() {
+            return self.special_output;
+        }
+        let numbered = id.numbered()?;
         self.outputs
             .iter()
-            .find(|output| output.workspace == Some(id))
+            .find(|output| output.workspace == Some(numbered))
             .map(|output| output.id)
     }
 
-    fn remember_focus(&mut self, workspace: WorkspaceId, id: ViewId) {
+    fn remember_focus(&mut self, workspace: WorkspaceRef, id: ViewId) {
         if let Some(workspace) = self.workspace_mut(workspace) {
             workspace.focus_history.retain(|focused| *focused != id);
             workspace.focus_history.push(id);
@@ -840,7 +928,7 @@ impl DesktopState {
         }
     }
 
-    fn raise_floating(&mut self, workspace: WorkspaceId, id: ViewId) {
+    fn raise_floating(&mut self, workspace: WorkspaceRef, id: ViewId) {
         if !self.is_floating(id) {
             return;
         }

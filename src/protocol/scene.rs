@@ -13,6 +13,18 @@ use crate::shell::{
 use super::State;
 
 impl State {
+    pub(crate) fn special_workspace_visible(&self) -> bool {
+        self.shell.special_workspace_visible()
+    }
+
+    pub(crate) fn special_workspace_output_name(&self) -> Option<&str> {
+        self.shell.special_workspace_output_name()
+    }
+
+    pub(crate) fn special_workspace_views(&self) -> Vec<crate::desktop::ViewId> {
+        self.shell.special_workspace_views()
+    }
+
     pub(crate) fn primary_scanout_candidate_outputs(&self) -> Vec<String> {
         if self.is_session_locked() || self.dnd_icon_surface().is_some() {
             return Vec::new();
@@ -20,6 +32,7 @@ impl State {
         self.shell
             .fullscreen_output_names()
             .into_iter()
+            .filter(|output| Some(*output) != self.shell.presented_special_output_name())
             .map(str::to_owned)
             .collect()
     }
@@ -39,11 +52,17 @@ impl State {
                 .iter()
                 .any(|output| output == element.output_name())
         };
-        let shell = self.shell.scene_elements();
+        let (special, shell): (Vec<_>, Vec<_>) = self
+            .shell
+            .scene_elements()
+            .into_iter()
+            .partition(SceneElement::is_special);
         let mut elements = self.input_method_scene_elements();
         elements.extend(layer_elements(
             self.layers.scene_surfaces(&[Layer::Overlay]),
         ));
+        elements.extend(special);
+        elements.extend(self.shell.special_dim_element());
         elements.extend(
             shell
                 .iter()
@@ -78,12 +97,17 @@ impl State {
         let fullscreen_outputs = self.shell.fullscreen_output_names();
         let on_fullscreen_output =
             |surface: &SceneSurface| fullscreen_outputs.contains(&surface.output_name.as_str());
-        let shell = self.shell.scene_surfaces();
+        let (special, shell): (Vec<_>, Vec<_>) = self
+            .shell
+            .scene_surfaces()
+            .into_iter()
+            .partition(|surface| surface.special);
         let mut surfaces = self
             .input_method_scene_surface()
             .into_iter()
             .collect::<Vec<_>>();
         surfaces.extend(self.layers.scene_surfaces(&[Layer::Overlay]));
+        surfaces.extend(special);
         surfaces.extend(
             shell
                 .iter()
@@ -134,6 +158,9 @@ impl State {
             self.layers
                 .surface_under(point, &[Layer::Overlay])
                 .or_else(|| {
+                    if self.shell.special_workspace_presented() {
+                        return self.shell.special_surface_under(point);
+                    }
                     if self.shell.fullscreen_at(point) {
                         self.shell.surface_under(point)
                     } else {
@@ -196,8 +223,9 @@ impl State {
             return;
         }
         let selected_output = self.shell.selected_output_name();
-        let fullscreen = selected_output
-            .is_some_and(|selected| self.shell.fullscreen_output_names().contains(&selected));
+        let fullscreen = self.shell.special_workspace_presented()
+            || selected_output
+                .is_some_and(|selected| self.shell.fullscreen_output_names().contains(&selected));
         let focus = self
             .layers
             .keyboard_focus(selected_output, fullscreen)

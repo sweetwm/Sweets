@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, OutputId, ViewId, WorkspaceId};
+use crate::{InputId, OutputId, ViewId, WorkspaceId, WorkspaceLocation};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +85,14 @@ pub struct WorkspaceSnapshot {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct SpecialWorkspaceSnapshot {
+    pub visible: bool,
+    pub output: Option<OutputId>,
+    pub views: Vec<ViewId>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ViewSnapshot {
     pub id: ViewId,
     pub kind: ViewKind,
@@ -92,7 +100,7 @@ pub struct ViewSnapshot {
     pub app_id: Option<String>,
     pub class: Option<String>,
     pub instance: Option<String>,
-    pub workspace: WorkspaceId,
+    pub workspace: WorkspaceLocation,
     pub output: Option<OutputId>,
     pub active: bool,
     pub floating: bool,

@@ -31,6 +31,46 @@ fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigE
 }
 
 #[test]
+fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config::ConfigError> {
+    assert_eq!(
+        Config::default().special().dim().channels(),
+        [0, 0, 0, 0xa6]
+    );
+    let loaded = load_source(
+        source(),
+        br##"
+            sweets.special({ dim = "#12345678" })
+            sweets.bind("MOD+s", "special_toggle")
+            sweets.bind("MOD+Shift+s", "special_move")
+        "##,
+    )?;
+    assert_eq!(loaded.special().dim().channels(), [0x12, 0x34, 0x56, 0x78]);
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::ToggleSpecialWorkspace })
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::MoveToSpecialWorkspace })
+    );
+
+    for invalid in [
+        br##"sweets.special({ dim = "123456" })"##.as_slice(),
+        br#"sweets.special({ opacity = 50 })"#.as_slice(),
+        br#"sweets.special({}); sweets.special({})"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("invalid special workspace configuration must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::ConfigError> {
     assert!(!Config::default().pointer().follow_focus());
     assert!(!Config::default().pointer().follow_workspace());
@@ -90,6 +130,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
             sweets.layout({})
             sweets.gaps({})
             sweets.border({})
+            sweets.special({})
             sweets.cursor({})
             sweets.pointer({})
             sweets.keyboard({})
@@ -245,10 +286,23 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 76);
+    assert_eq!(loaded.bindings().len(), 78);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
+    assert_eq!(loaded.special().dim().channels(), [0, 0, 0, 0xa6]);
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::ToggleSpecialWorkspace })
+    );
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| { binding.action() == &BindingAction::MoveToSpecialWorkspace })
+    );
     assert!(loaded.pointer().follow_focus());
     assert!(loaded.pointer().follow_workspace());
     assert!(loaded.pointer().follow_new_window());

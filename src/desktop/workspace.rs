@@ -1,4 +1,4 @@
-use super::{DesktopState, OutputId, ViewMode, WorkspaceId, floating};
+use super::{DesktopState, OutputId, ViewMode, WorkspaceId, WorkspaceRef, floating};
 #[cfg(test)]
 use super::{Direction, OutputDescriptor, ViewId};
 use crate::layout::LayoutRect;
@@ -19,9 +19,9 @@ impl DesktopState {
             return false;
         };
         let previous_output = self.selected_output;
-        if let Some(output) = self.output_id_for_workspace(workspace) {
+        if let Some(output) = self.output_id_for_workspace(workspace.into()) {
             self.selected_output = Some(output);
-            self.repair_workspace_focus(workspace);
+            self.repair_workspace_focus(workspace.into());
             return previous_output != Some(output);
         }
 
@@ -33,7 +33,7 @@ impl DesktopState {
         };
         let retains_home = self.workspace_retains_home(workspace);
         let remembered_home = self
-            .workspace(workspace)
+            .workspace(workspace.into())
             .and_then(|workspace| workspace.home_output)
             .filter(|home| self.outputs.iter().any(|output| output.id == *home));
         let target = if retains_home {
@@ -59,15 +59,15 @@ impl DesktopState {
         if let Some(bounds) = bounds {
             let update_home = !retains_home
                 || self
-                    .workspace(workspace)
+                    .workspace(workspace.into())
                     .is_some_and(|workspace| workspace.home_output.is_none());
             self.relocate_workspace(workspace, bounds, update_home.then_some(target));
         }
         if let Some(displaced) = displaced {
-            self.retile_workspace(displaced);
+            self.retile_workspace(displaced.into());
         }
-        self.retile_workspace(workspace);
-        self.repair_workspace_focus(workspace);
+        self.retile_workspace(workspace.into());
+        self.repair_workspace_focus(workspace.into());
         self.remember_output_assignments_from_active();
         true
     }
@@ -78,7 +78,7 @@ impl DesktopState {
                 .workspace_pins
                 .iter()
                 .any(|pin| pin.workspace.number() == workspace.number())
-            || self.workspace(workspace).is_some_and(|workspace| {
+            || self.workspace(workspace.into()).is_some_and(|workspace| {
                 !workspace.tiled_order.is_empty() || !workspace.floating_stack.is_empty()
             })
     }
@@ -89,13 +89,13 @@ impl DesktopState {
             .and_then(|view| self.workspace_for_view(view))
             .and_then(|workspace| {
                 self.output_id_for_workspace(workspace)
-                    .or_else(|| workspace.output())
+                    .or_else(|| workspace.numbered().and_then(WorkspaceId::output))
             })
             .or(self.selected_output);
         let Some(target) = self.resolve_workspace_request(target, preferred_output) else {
             return false;
         };
-        if !self.move_focused_between_workspaces(target, None) {
+        if !self.move_focused_between_workspaces(target.into(), None) {
             return false;
         }
         if follow {
@@ -112,7 +112,9 @@ impl DesktopState {
         if self.workspace_mode == sweets_config::WorkspaceMode::Shared
             || workspace.output().is_some()
         {
-            return self.workspace(workspace).map(|record| record.id);
+            return self
+                .workspace(workspace.into())
+                .and_then(|record| record.id.numbered());
         }
         let pin = self
             .workspace_pins
@@ -141,8 +143,8 @@ impl DesktopState {
         .flatten()
         {
             let resolved = WorkspaceId::for_output(workspace.number(), output);
-            if let Some(record) = self.workspace(resolved) {
-                return Some(record.id);
+            if let Some(record) = self.workspace(resolved.into()) {
+                return record.id.numbered();
             }
         }
         None
@@ -150,7 +152,7 @@ impl DesktopState {
 
     pub(super) fn move_focused_between_workspaces(
         &mut self,
-        target: WorkspaceId,
+        target: WorkspaceRef,
         follow_output: Option<OutputId>,
     ) -> bool {
         let Some(view_id) = self.focused() else {
@@ -162,7 +164,7 @@ impl DesktopState {
     pub(super) fn move_view_between_workspaces(
         &mut self,
         view_id: super::ViewId,
-        target: WorkspaceId,
+        target: WorkspaceRef,
         follow_output: Option<OutputId>,
     ) -> bool {
         self.move_view_between_workspaces_at(
@@ -177,12 +179,15 @@ impl DesktopState {
     pub(super) fn move_view_between_workspaces_at(
         &mut self,
         view_id: super::ViewId,
-        target: WorkspaceId,
+        target: WorkspaceRef,
         follow_output: Option<OutputId>,
         tiled_index: Option<usize>,
         floating_migration: FloatingMigration,
     ) -> bool {
-        if !self.workspace_enabled(target) {
+        if target
+            .numbered()
+            .is_some_and(|workspace| !self.workspace_enabled(workspace))
+        {
             return false;
         }
         let Some(source) = self.workspace_for_view(view_id) else {
@@ -195,13 +200,16 @@ impl DesktopState {
             return false;
         };
         let mode = self.views[index].mode;
-        let target_retains_home = self.workspace_retains_home(target);
+        let target_retains_home = target
+            .numbered()
+            .is_some_and(|workspace| self.workspace_retains_home(workspace));
         let source_output = self
             .output_id_for_workspace(source)
-            .or_else(|| source.output())
+            .or_else(|| source.numbered().and_then(WorkspaceId::output))
             .or(self.selected_output);
         let target_output = follow_output
             .or_else(|| self.output_id_for_workspace(target))
+            .or_else(|| target.is_special().then_some(self.special_output).flatten())
             .or_else(|| (!target_retains_home).then_some(source_output).flatten());
         self.exit_cover(target);
         self.views[index].presentation = super::ViewPresentation::Normal;
@@ -252,10 +260,10 @@ impl DesktopState {
                 .retain(|focused| *focused != view_id);
             workspace.focus_history.push(view_id);
             workspace.focused = Some(view_id);
-            if !target_retains_home || workspace.home_output.is_none() {
+            if !target.is_special() && (!target_retains_home || workspace.home_output.is_none()) {
                 workspace.home_output = target_output;
             }
-            if !target_retains_home {
+            if target.is_special() || !target_retains_home {
                 workspace.last_bounds = target_bounds;
             }
         }
@@ -265,12 +273,17 @@ impl DesktopState {
         self.repair_workspace_focus(source);
         self.retile_workspace(source);
         self.retile_workspace(target);
+        if source.is_special() {
+            self.hide_empty_special_workspace();
+        }
         true
     }
 
     #[cfg(test)]
     fn workspace_number_for_view(&self, id: ViewId) -> Option<u8> {
-        self.workspace_for_view(id).map(WorkspaceId::number)
+        self.workspace_for_view(id)
+            .and_then(WorkspaceRef::numbered)
+            .map(WorkspaceId::number)
     }
 }
 
@@ -452,7 +465,7 @@ mod tests {
         assert!(!desktop.is_maximized(cover));
         assert_eq!(
             desktop
-                .workspace(workspace(2))
+                .workspace(workspace(2).into())
                 .and_then(|record| record.focused),
             Some(incoming)
         );

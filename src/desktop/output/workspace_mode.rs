@@ -1,16 +1,17 @@
 use crate::desktop::{
-    DesktopState, ViewId, ViewMode, ViewPresentation, WorkspaceId, WorkspaceRecord, floating,
+    DesktopState, ViewId, ViewMode, ViewPresentation, WorkspaceId, WorkspaceRecord, WorkspaceRef,
+    floating,
 };
 
 impl DesktopState {
     pub(super) fn replace_per_monitor_workspace_count(&mut self, count: u8) -> bool {
-        let previous_selected = self.selected_workspace_id();
+        let previous_selected = self.selected_numbered_workspace_id();
         if count < self.workspace_count {
             let disabled = self
                 .workspaces
                 .iter()
-                .filter(|workspace| workspace.id.number() > count)
-                .map(|workspace| workspace.id)
+                .filter_map(|workspace| workspace.id.numbered())
+                .filter(|workspace| workspace.number() > count)
                 .collect::<Vec<_>>();
             for source in disabled {
                 let Some(output) = source.output() else {
@@ -57,7 +58,7 @@ impl DesktopState {
         }
         self.workspace_mode = mode;
 
-        let selected_workspace = self.selected_workspace_id();
+        let selected_workspace = self.selected_numbered_workspace_id();
         let mut outputs = std::mem::take(&mut self.outputs);
         self.ensure_per_monitor_workspaces(&outputs);
         self.reconcile_workspace_pins(&mut outputs, selected_workspace);
@@ -74,8 +75,8 @@ impl DesktopState {
         let shared = self
             .workspaces
             .iter()
-            .filter(|workspace| workspace.id.output().is_none())
-            .map(|workspace| workspace.id)
+            .filter_map(|workspace| workspace.id.numbered())
+            .filter(|workspace| workspace.output().is_none())
             .collect::<Vec<_>>();
         for old in shared {
             let owner = self
@@ -84,7 +85,7 @@ impl DesktopState {
                 .find(|output| output.workspace == Some(old))
                 .map(|output| output.id)
                 .or_else(|| {
-                    self.workspace(old)
+                    self.workspace(old.into())
                         .and_then(|workspace| workspace.home_output)
                         .filter(|home| self.outputs.iter().any(|output| output.id == *home))
                 })
@@ -101,12 +102,12 @@ impl DesktopState {
             let candidates = self
                 .workspaces
                 .iter()
-                .filter(|workspace| workspace.id.number() == number)
-                .map(|workspace| workspace.id)
+                .filter_map(|workspace| workspace.id.numbered())
+                .filter(|workspace| workspace.number() == number)
                 .collect::<Vec<_>>();
             if candidates.is_empty() {
                 self.workspaces.push(WorkspaceRecord::new(
-                    WorkspaceId::shared(number),
+                    WorkspaceId::shared(number).into(),
                     self.default_layout,
                     self.default_master_ratio,
                     self.default_master_position,
@@ -168,8 +169,8 @@ impl DesktopState {
         if old == new {
             return;
         }
-        if let Some(workspace) = self.workspace_mut(old) {
-            workspace.id = new;
+        if let Some(workspace) = self.workspace_mut(old.into()) {
+            workspace.id = new.into();
             workspace.home_output = new.output().or(workspace.home_output);
         }
         self.replace_workspace_references(old, new);
@@ -182,7 +183,7 @@ impl DesktopState {
         let Some(index) = self
             .workspaces
             .iter()
-            .position(|workspace| workspace.id == source)
+            .position(|workspace| workspace.id == source.into())
         else {
             return;
         };
@@ -194,7 +195,7 @@ impl DesktopState {
             .copied()
             .collect::<Vec<_>>();
         self.prepare_migrated_views(source.last_bounds, target, &migrated);
-        if let Some(target_record) = self.workspace_mut(target) {
+        if let Some(target_record) = self.workspace_mut(target.into()) {
             append_unique(&mut target_record.tiled_order, source.tiled_order);
             append_unique(&mut target_record.floating_stack, source.floating_stack);
             append_unique(&mut target_record.focus_history, source.focus_history);
@@ -202,7 +203,9 @@ impl DesktopState {
                 target_record.focused = source.focused;
             }
         }
-        self.replace_workspace_references(source.id, target);
+        if let Some(source_id) = source.id.numbered() {
+            self.replace_workspace_references(source_id, target);
+        }
     }
 
     pub(super) fn evacuate_workspace(&mut self, source: WorkspaceId, target: WorkspaceId) {
@@ -212,7 +215,7 @@ impl DesktopState {
         let Some(source_index) = self
             .workspaces
             .iter()
-            .position(|workspace| workspace.id == source)
+            .position(|workspace| workspace.id == source.into())
         else {
             return;
         };
@@ -223,7 +226,7 @@ impl DesktopState {
         let source_bounds = self.workspaces[source_index].last_bounds;
         let migrated = tiled.iter().chain(&floating).copied().collect::<Vec<_>>();
         self.prepare_migrated_views(source_bounds, target, &migrated);
-        if let Some(target_record) = self.workspace_mut(target) {
+        if let Some(target_record) = self.workspace_mut(target.into()) {
             append_unique(&mut target_record.tiled_order, tiled);
             append_unique(&mut target_record.floating_stack, floating);
             append_unique(&mut target_record.focus_history, history);
@@ -241,7 +244,7 @@ impl DesktopState {
         migrated: &[ViewId],
     ) {
         let target_bounds = self
-            .workspace(target)
+            .workspace(target.into())
             .and_then(|workspace| workspace.last_bounds);
         for view in self
             .views
@@ -273,8 +276,12 @@ impl DesktopState {
     }
 
     fn replace_workspace_references(&mut self, old: WorkspaceId, new: WorkspaceId) {
-        for view in self.views.iter_mut().filter(|view| view.workspace == old) {
-            view.workspace = new;
+        for view in self
+            .views
+            .iter_mut()
+            .filter(|view| view.workspace == WorkspaceRef::from(old))
+        {
+            view.workspace = new.into();
         }
         for output in self
             .outputs
