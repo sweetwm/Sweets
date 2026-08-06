@@ -131,6 +131,7 @@ impl State {
         if !self.session_lock.begin_locking() {
             return;
         }
+        self.input.cancel_pending_shortcut_sequence();
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.cancel_active_grabs();
         self.suspend_session_lock_input_method();

@@ -155,6 +155,7 @@ impl RuntimeState {
         let previous = self.active_config.current().clone();
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         if candidate == &previous && !runtime_output_override {
+            self.compositor.cancel_pending_shortcut_sequence();
             return Ok(ConfigApplyReport::default());
         }
 
@@ -325,6 +326,7 @@ impl RuntimeState {
             self.compositor
                 .replace_opening_rules(generation, candidate.window_rules());
         }
+        self.compositor.cancel_pending_shortcut_sequence();
 
         Ok(ConfigApplyReport {
             bindings_changed,

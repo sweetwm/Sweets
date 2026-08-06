@@ -3,7 +3,7 @@ use std::{collections::HashSet, sync::Arc};
 use crate::{
     LayoutKind,
     binding_emergency::emergency_bindings,
-    binding_key::{KeyTemplate, parse_key},
+    binding_key::{KeyTemplate, parse_sequence},
 };
 
 pub(crate) const CTRL: u8 = 1;
@@ -159,21 +159,41 @@ pub enum BindingAction {
     ResizeMaster(ResizeDirection),
 }
 
-/// One canonical key and its typed action
+/// One canonical key sequence and its typed action
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyBinding {
-    key: BindingKey,
+    sequence: Arc<[BindingKey]>,
     action: BindingAction,
 }
 
 impl KeyBinding {
-    pub(crate) const fn new(key: BindingKey, action: BindingAction) -> Self {
-        Self { key, action }
+    pub(crate) fn new(key: BindingKey, action: BindingAction) -> Self {
+        Self {
+            sequence: Arc::from([key]),
+            action,
+        }
     }
 
-    /// Canonical modifier/keysym lookup key
+    fn from_sequence(sequence: Vec<BindingKey>, action: BindingAction) -> Self {
+        debug_assert!(!sequence.is_empty());
+        Self {
+            sequence: sequence.into(),
+            action,
+        }
+    }
+
+    /// First canonical modifier/keysym lookup key
+    ///
+    /// This is the complete key for a single-step binding and the prefix key
+    /// for a multi-step sequence. Use [`Self::sequence`] when matching.
     pub fn key(&self) -> BindingKey {
-        self.key
+        // Construction and parsing both enforce a non-empty sequence.
+        self.sequence[0]
+    }
+
+    /// Complete canonical sequence, containing one to eight key combinations
+    pub fn sequence(&self) -> &[BindingKey] {
+        &self.sequence
     }
 
     /// Typed action dispatched for this key
@@ -189,7 +209,7 @@ enum PendingKind {
 
 struct PendingBinding {
     spec: String,
-    key: KeyTemplate,
+    sequence: Vec<KeyTemplate>,
     kind: PendingKind,
     layer: usize,
 }
@@ -213,10 +233,10 @@ impl BindingBuilder {
         if self.pending.len() == BINDING_LIMIT {
             return Err(format!("binding count exceeds {BINDING_LIMIT}"));
         }
-        let key = parse_key(&spec)?;
+        let sequence = parse_sequence(&spec)?;
         self.pending.push(PendingBinding {
             spec,
-            key,
+            sequence,
             kind,
             layer: self.layer,
         });
@@ -236,17 +256,22 @@ impl BindingBuilder {
                 mentioned.clear();
                 layer = pending.layer;
             }
-            let key = pending.key.resolve(mod_key).map_err(|error| {
-                (
-                    pending.layer,
-                    format!(
-                        "binding declaration {} `{}`: {error}",
-                        index + 1,
-                        pending.spec
-                    ),
-                )
-            })?;
-            if !mentioned.insert(key) {
+            let sequence = pending
+                .sequence
+                .into_iter()
+                .map(|key| key.resolve(mod_key))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| {
+                    (
+                        pending.layer,
+                        format!(
+                            "binding declaration {} `{}`: {error}",
+                            index + 1,
+                            pending.spec
+                        ),
+                    )
+                })?;
+            if !mentioned.insert(sequence.clone()) {
                 return Err((
                     pending.layer,
                     format!(
@@ -257,7 +282,9 @@ impl BindingBuilder {
                 ));
             }
 
-            let existing = bindings.iter().position(|binding| binding.key == key);
+            let existing = bindings
+                .iter()
+                .position(|binding| binding.sequence() == sequence);
             match (pending.kind, existing) {
                 (PendingKind::Bind(action), Some(existing)) => {
                     // `existing` came from this vector and no mutation occurs
@@ -265,7 +292,20 @@ impl BindingBuilder {
                     bindings[existing].action = action;
                 }
                 (PendingKind::Bind(action), None) if bindings.len() < BINDING_LIMIT => {
-                    bindings.push(KeyBinding { key, action });
+                    if bindings
+                        .iter()
+                        .any(|binding| sequences_are_ambiguous(binding.sequence(), &sequence))
+                    {
+                        return Err((
+                            pending.layer,
+                            format!(
+                                "binding declaration {} `{}` is an ambiguous key-sequence prefix",
+                                index + 1,
+                                pending.spec
+                            ),
+                        ));
+                    }
+                    bindings.push(KeyBinding::from_sequence(sequence, action));
                 }
                 (PendingKind::Bind(_), None) => {
                     return Err((
@@ -287,4 +327,9 @@ impl BindingBuilder {
         }
         Ok(bindings)
     }
+}
+
+fn sequences_are_ambiguous(left: &[BindingKey], right: &[BindingKey]) -> bool {
+    left.len() < right.len() && right.starts_with(left)
+        || right.len() < left.len() && left.starts_with(right)
 }

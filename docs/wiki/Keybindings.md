@@ -42,7 +42,7 @@ replace them directly.
 ## Add a binding
 
 ```lua
-sweets.bind("MOD+B", "spawn", { "firefox", "--new-window" })
+sweets.bind("MOD+N", "spawn", { "firefox", "--new-window" })
 sweets.bind("MOD+W", "close")
 sweets.bind("MOD+2", "workspace", 2)
 ```
@@ -57,13 +57,45 @@ Supported modifiers:
 
 The last part is an XKB key name. Key names are case-insensitive.
 
+## Key sequences
+
+Separate combinations with whitespace to create an XMonad-, Emacs-, or
+Vim-style sequence:
+
+```lua
+sweets.bind("MOD+B f", "spawn", { "firefox" })
+sweets.bind("MOD+B c", "spawn", { "chromium" })
+sweets.bind("Ctrl+X Ctrl+S", "reload")
+```
+
+A sequence contains one through eight combinations. Each combination has exact
+modifiers: `MOD+B f` means press and release `MOD+B`, then press unmodified
+`f`. Continuing to hold `MOD` while pressing `f` does not match.
+
+After an accepted prefix, Sweets waits one second for the next step and
+refreshes that deadline after every accepted step. A mismatch cancels the
+sequence and consumes that press and release. A timeout cancels the sequence,
+and the next key is handled normally.
+
+One binding cannot be the prefix of another because that would make immediate
+dispatch ambiguous. For example, `MOD+B` cannot coexist with `MOD+B f`, while
+`MOD+B f` and `MOD+B c` can coexist. Reloading bindings, replacing the keymap,
+entering session lock, or switching VTs cancels a pending sequence.
+
+While a focused client inhibits shortcuts, ordinary sequences are forwarded
+to it and do not enter sequence state. A sequence ending in
+`toggle_shortcuts_inhibit` remains compositor-owned so it can serve as the
+configured escape hatch.
+
 ## Remove a binding
 
 ```lua
 sweets.unbind("MOD+Space")
+sweets.unbind("MOD+B f")
 ```
 
-Defining the same key twice is an error.
+Unbinding removes the exact sequence. Defining the same sequence twice in one
+configuration layer is an error.
 
 ## Actions
 
@@ -96,7 +128,7 @@ Defining the same key twice is an error.
 Pass the executable and each argument as separate values:
 
 ```lua
-sweets.bind("MOD+B", "spawn", { "firefox", "--new-window" })
+sweets.bind("MOD+N", "spawn", { "firefox", "--new-window" })
 ```
 
 Shell syntax is not supported. Pipes, redirects, and variable expansion do not

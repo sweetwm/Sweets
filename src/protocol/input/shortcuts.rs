@@ -34,6 +34,7 @@ impl State {
             inhibitor.inactivate();
             debug!("disabled keyboard-shortcut inhibition for the focused surface");
         } else {
+            self.input.cancel_pending_shortcut_sequence();
             inhibitor.activate();
             debug!("enabled keyboard-shortcut inhibition for the focused surface");
         }
@@ -46,6 +47,14 @@ impl KeyboardShortcutsInhibitHandler for State {
     }
 
     fn new_inhibitor(&mut self, inhibitor: KeyboardShortcutsInhibitor) {
+        if self
+            .keyboard
+            .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
+            .is_some_and(|focus| focus == *inhibitor.wl_surface())
+        {
+            self.input.cancel_pending_shortcut_sequence();
+        }
         inhibitor.activate();
         debug!("activated a keyboard-shortcut inhibitor");
     }

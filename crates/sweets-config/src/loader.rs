@@ -544,6 +544,8 @@ mod tests {
                 sweets.bind("MOD+H", "focus_left")
                 sweets.bind("MOD+1", "workspace", 1)
                 sweets.bind("MOD+2", "workspace", 2)
+                sweets.bind("MOD+B f", "spawn", { "firefox" })
+                sweets.bind("MOD+B c", "spawn", { "chromium" })
                 sweets.env("LAYER_TEST", "system")
                 sweets.exec_once({ "system-command" })
                 sweets.monitor("DP-1", { position = { 0, 0 }, enabled = true })
@@ -565,6 +567,7 @@ mod tests {
                 sweets.gaps({ inner = 30 })
                 sweets.bind("MOD+H", "close")
                 sweets.unbind("MOD+1")
+                sweets.unbind("MOD+B f")
                 sweets.env("LAYER_TEST", "user")
                 sweets.exec_once({ "user-command" })
                 sweets.monitor("DP-1", { position = { 100, 0 } })
@@ -608,6 +611,26 @@ mod tests {
         let alt_two = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_2);
         assert!(config.bindings().iter().any(|binding| {
             binding.key() == alt_two && binding.action() == &BindingAction::SwitchWorkspace(2)
+        }));
+        assert!(config.bindings().iter().any(|binding| {
+            binding.sequence()
+                == [
+                    BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_b),
+                    BindingKey::new(
+                        BindingModifiers::new(false, false, false, false),
+                        key::KEY_c,
+                    ),
+                ]
+                && matches!(
+                    binding.action(),
+                    BindingAction::Spawn(command) if command.program() == "chromium"
+                )
+        }));
+        assert!(config.bindings().iter().all(|binding| {
+            !matches!(
+                binding.action(),
+                BindingAction::Spawn(command) if command.program() == "firefox"
+            )
         }));
         assert!(config.bindings().iter().all(|binding| {
             binding.action() != &BindingAction::FocusDirection(Direction::Left)

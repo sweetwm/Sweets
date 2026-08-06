@@ -4,6 +4,7 @@ use crate::binding::{ALT, BindingKey, BindingModifiers, CTRL, ModKey, SHIFT, SUP
 
 const COMPOSITOR: u8 = 1 << 4;
 const KEY_SPEC_LIMIT_BYTES: usize = 128;
+pub(crate) const KEY_SEQUENCE_STEP_LIMIT: usize = 8;
 
 #[derive(Clone, Copy)]
 pub(crate) struct KeyTemplate {
@@ -28,16 +29,29 @@ impl KeyTemplate {
     }
 }
 
-pub(crate) fn parse_key(spec: &str) -> Result<KeyTemplate, String> {
+pub(crate) fn parse_sequence(spec: &str) -> Result<Vec<KeyTemplate>, String> {
     if spec.is_empty() || spec.len() > KEY_SPEC_LIMIT_BYTES {
         return Err(format!(
             "key specification must contain 1..={KEY_SPEC_LIMIT_BYTES} bytes"
         ));
     }
-    if spec.chars().any(char::is_whitespace) {
-        return Err("key chords and whitespace are not supported".to_owned());
-    }
 
+    let mut sequence = Vec::new();
+    for combo in spec.split_whitespace() {
+        if sequence.len() == KEY_SEQUENCE_STEP_LIMIT {
+            return Err(format!(
+                "key sequence must contain 1..={KEY_SEQUENCE_STEP_LIMIT} steps"
+            ));
+        }
+        sequence.push(parse_key(combo)?);
+    }
+    if sequence.is_empty() {
+        return Err("key sequence must contain at least one step".to_owned());
+    }
+    Ok(sequence)
+}
+
+fn parse_key(spec: &str) -> Result<KeyTemplate, String> {
     let mut parts = spec.split('+').collect::<Vec<_>>();
     let Some(key_name) = parts.pop() else {
         return Err("key specification is empty".to_owned());

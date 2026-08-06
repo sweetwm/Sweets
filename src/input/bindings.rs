@@ -1,4 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::input::{KeyState, Keycode},
@@ -86,14 +89,39 @@ impl VirtualTerminal {
 }
 
 pub(super) struct ShortcutState {
-    bindings: HashMap<BindingKey, Action>,
+    nodes: Vec<ShortcutNode>,
+    pending: Option<PendingSequence>,
     suppressed_keys: HashSet<Keycode>,
 }
+
+#[derive(Default)]
+struct ShortcutNode {
+    children: HashMap<BindingKey, usize>,
+    action: Option<Action>,
+    allows_inhibited: bool,
+}
+
+#[derive(Clone, Copy)]
+struct PendingSequence {
+    node: usize,
+    deadline: Instant,
+}
+
+struct ShortcutEvent {
+    keycode: Keycode,
+    state: KeyState,
+    modifiers: Option<BindingModifiers>,
+    keysym: Option<u32>,
+    virtual_terminal: Option<VirtualTerminal>,
+}
+
+const KEY_SEQUENCE_TIMEOUT: Duration = Duration::from_secs(1);
 
 impl ShortcutState {
     pub(super) fn new(config: &sweets_config::Config) -> Self {
         let mut state = Self {
-            bindings: HashMap::new(),
+            nodes: Vec::new(),
+            pending: None,
             suppressed_keys: HashSet::new(),
         };
         state.replace_bindings(config);
@@ -101,21 +129,47 @@ impl ShortcutState {
     }
 
     pub(super) fn replace_bindings(&mut self, config: &sweets_config::Config) {
-        self.suppressed_keys.clear();
-        self.bindings.clear();
+        self.pending = None;
+        self.nodes.clear();
+        self.nodes.push(ShortcutNode::default());
         for binding in config.bindings() {
             let Some(action) = runtime_action(binding.action()) else {
                 error!("discarding an internally invalid configured action");
                 continue;
             };
-            if self.bindings.insert(binding.key(), action).is_some() {
+            let allows_inhibited = matches!(action, Action::ToggleShortcutsInhibit);
+            let mut node = 0;
+            let mut path = vec![0];
+            for key in binding.sequence() {
+                let child = if let Some(child) = self.nodes[node].children.get(key) {
+                    *child
+                } else {
+                    let child = self.nodes.len();
+                    self.nodes.push(ShortcutNode::default());
+                    self.nodes[node].children.insert(*key, child);
+                    child
+                };
+                node = child;
+                path.push(node);
+            }
+            if self.nodes[node].action.replace(action).is_some() {
                 error!("discarding a duplicate canonical configured binding");
+            }
+            if allows_inhibited {
+                for node in path {
+                    self.nodes[node].allows_inhibited = true;
+                }
             }
         }
     }
 
     pub(super) fn clear_suppressed_keys(&mut self) {
+        self.pending = None;
         self.suppressed_keys.clear();
+    }
+
+    pub(super) fn cancel_pending_sequence(&mut self) {
+        self.pending = None;
     }
 
     pub(super) fn filter(
@@ -136,37 +190,19 @@ impl ShortcutState {
                     modifiers.logo,
                 )
             });
-        let result = self.filter_key(
-            keycode,
-            key_state,
-            active_modifiers,
-            keysym
-                .raw_latin_sym_or_raw_current_sym()
-                .map(|keysym| keysym.raw()),
-            virtual_terminal,
-        );
-        if !inhibited {
-            return result;
-        }
-        self.apply_inhibition(keycode, result)
-    }
-
-    fn apply_inhibition(
-        &mut self,
-        keycode: Keycode,
-        result: FilterResult<Option<Action>>,
-    ) -> FilterResult<Option<Action>> {
-        match result {
-            FilterResult::Intercept(Some(
-                action @ (Action::ChangeVt(_) | Action::ToggleShortcutsInhibit),
-            )) => FilterResult::Intercept(Some(action)),
-            FilterResult::Intercept(Some(_)) => {
-                self.suppressed_keys.remove(&keycode);
-                FilterResult::Forward
-            }
-            FilterResult::Intercept(None) => FilterResult::Intercept(None),
-            FilterResult::Forward => FilterResult::Forward,
-        }
+        self.filter_key(
+            ShortcutEvent {
+                keycode,
+                state: key_state,
+                modifiers: active_modifiers,
+                keysym: keysym
+                    .raw_latin_sym_or_raw_current_sym()
+                    .map(|keysym| keysym.raw()),
+                virtual_terminal,
+            },
+            inhibited,
+            Instant::now(),
+        )
     }
 
     pub(super) fn filter_locked(
@@ -175,45 +211,93 @@ impl ShortcutState {
         key_state: KeyState,
         keysym: KeysymHandle<'_>,
     ) -> FilterResult<Option<Action>> {
+        self.pending = None;
         self.filter_key(
-            keycode,
-            key_state,
-            None,
-            None,
-            VirtualTerminal::from_keysym(keysym.modified_sym().raw()),
+            ShortcutEvent {
+                keycode,
+                state: key_state,
+                modifiers: None,
+                keysym: None,
+                virtual_terminal: VirtualTerminal::from_keysym(keysym.modified_sym().raw()),
+            },
+            false,
+            Instant::now(),
         )
     }
 
     fn filter_key(
         &mut self,
-        keycode: Keycode,
-        key_state: KeyState,
-        modifiers: Option<BindingModifiers>,
-        keysym: Option<u32>,
-        virtual_terminal: Option<VirtualTerminal>,
+        event: ShortcutEvent,
+        inhibited: bool,
+        now: Instant,
     ) -> FilterResult<Option<Action>> {
-        if key_state == KeyState::Released && self.suppressed_keys.remove(&keycode) {
+        if event.state == KeyState::Released && self.suppressed_keys.remove(&event.keycode) {
             return FilterResult::Intercept(None);
         }
-        if key_state != KeyState::Pressed {
+        if event.state != KeyState::Pressed {
             return FilterResult::Forward;
         }
-        let action = if let Some(virtual_terminal) = virtual_terminal {
-            Action::ChangeVt(virtual_terminal)
-        } else {
-            let Some(key) = modifiers
-                .zip(keysym)
-                .map(|(modifiers, keysym)| BindingKey::new(modifiers, keysym))
-            else {
-                return FilterResult::Forward;
-            };
-            let Some(action) = self.bindings.get(&key).cloned() else {
-                return FilterResult::Forward;
-            };
-            action
+        if let Some(virtual_terminal) = event.virtual_terminal {
+            self.pending = None;
+            self.suppressed_keys.insert(event.keycode);
+            return FilterResult::Intercept(Some(Action::ChangeVt(virtual_terminal)));
+        }
+
+        if self.pending.is_some_and(|pending| now >= pending.deadline) {
+            self.pending = None;
+        }
+        if inhibited
+            && self
+                .pending
+                .is_some_and(|pending| !self.nodes[pending.node].allows_inhibited)
+        {
+            self.pending = None;
+        }
+
+        let starting_node = self.pending.map_or(0, |pending| pending.node);
+        let Some(key) = event
+            .modifiers
+            .zip(event.keysym)
+            .map(|(modifiers, keysym)| BindingKey::new(modifiers, keysym))
+        else {
+            return self.consume_mismatch(event.keycode, starting_node);
         };
+        let Some(child) = self.nodes[starting_node].children.get(&key).copied() else {
+            return self.consume_mismatch(event.keycode, starting_node);
+        };
+        if inhibited && !self.nodes[child].allows_inhibited {
+            return self.consume_mismatch(event.keycode, starting_node);
+        }
+
+        if let Some(action) = self.nodes[child].action.clone() {
+            self.pending = None;
+            self.suppressed_keys.insert(event.keycode);
+            return FilterResult::Intercept(Some(action));
+        }
+        if self.nodes[child].children.is_empty() {
+            error!("discarding an internally incomplete configured key sequence");
+            return self.consume_mismatch(event.keycode, starting_node);
+        }
+
+        self.pending = Some(PendingSequence {
+            node: child,
+            deadline: now + KEY_SEQUENCE_TIMEOUT,
+        });
+        self.suppressed_keys.insert(event.keycode);
+        FilterResult::Intercept(None)
+    }
+
+    fn consume_mismatch(
+        &mut self,
+        keycode: Keycode,
+        starting_node: usize,
+    ) -> FilterResult<Option<Action>> {
+        self.pending = None;
+        if starting_node == 0 {
+            return FilterResult::Forward;
+        }
         self.suppressed_keys.insert(keycode);
-        FilterResult::Intercept(Some(action))
+        FilterResult::Intercept(None)
     }
 }
 
@@ -283,50 +367,122 @@ fn runtime_direction(direction: ConfigDirection) -> Direction {
 
 #[cfg(test)]
 mod tests {
+    use std::{path::Path, time::Instant};
+
     use smithay::{
         backend::input::{KeyState, Keycode},
         input::keyboard::{FilterResult, keysyms as key},
     };
     use sweets_config::BindingModifiers;
 
-    use super::{Action, ShortcutState, VirtualTerminal};
+    use super::{Action, KEY_SEQUENCE_TIMEOUT, ShortcutEvent, ShortcutState, VirtualTerminal};
+
+    fn chord_config() -> sweets_config::Config {
+        sweets_config::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"
+                sweets.bind("MOD+b f", "spawn", { "firefox" })
+                sweets.bind("MOD+b c", "spawn", { "chromium" })
+                sweets.bind("MOD+x Escape", "toggle_shortcuts_inhibit")
+            "#,
+        )
+        .expect("test chord configuration should load")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn filter_at(
+        shortcuts: &mut ShortcutState,
+        keycode: Keycode,
+        key_state: KeyState,
+        modifiers: Option<BindingModifiers>,
+        keysym: Option<u32>,
+        virtual_terminal: Option<VirtualTerminal>,
+        inhibited: bool,
+        now: Instant,
+    ) -> FilterResult<Option<Action>> {
+        shortcuts.filter_key(
+            ShortcutEvent {
+                keycode,
+                state: key_state,
+                modifiers,
+                keysym,
+                virtual_terminal,
+            },
+            inhibited,
+            now,
+        )
+    }
 
     #[test]
     fn intercepted_press_suppresses_exactly_one_release() {
         let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
         let keycode = Keycode::new(24);
         let modifiers = Some(BindingModifiers::new(false, false, false, true));
+        let now = Instant::now();
 
         assert!(matches!(
-            shortcuts.filter_key(
+            filter_at(
+                &mut shortcuts,
                 keycode,
                 KeyState::Pressed,
                 modifiers,
                 Some(key::KEY_q),
                 None,
+                false,
+                now,
             ),
             FilterResult::Intercept(Some(Action::Close))
         ));
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            filter_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
             FilterResult::Intercept(None)
         ));
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            filter_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
             FilterResult::Forward
         ));
 
-        let _ = shortcuts.filter_key(
+        let _ = filter_at(
+            &mut shortcuts,
             keycode,
             KeyState::Pressed,
             modifiers,
             Some(key::KEY_q),
             None,
+            false,
+            now,
         );
         shortcuts.replace_bindings(&sweets_config::Config::default());
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
-            FilterResult::Forward
+            filter_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Intercept(None)
         ));
     }
 
@@ -354,18 +510,31 @@ mod tests {
         let configured_close = Some(BindingModifiers::new(false, false, false, true));
         let virtual_terminal =
             VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_3).expect("bounded test keysym");
+        let now = Instant::now();
         assert!(matches!(
-            shortcuts.filter_key(
+            filter_at(
+                &mut shortcuts,
                 keycode,
                 KeyState::Pressed,
                 configured_close,
                 Some(key::KEY_q),
                 Some(virtual_terminal),
+                false,
+                now,
             ),
             FilterResult::Intercept(Some(Action::ChangeVt(vt))) if vt.number() == 3
         ));
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            filter_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
             FilterResult::Intercept(None)
         ));
     }
@@ -374,26 +543,48 @@ mod tests {
     fn locked_filter_forwards_configured_shortcuts_but_reserves_vt_switching() {
         let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
         let keycode = Keycode::new(24);
+        let now = Instant::now();
 
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Pressed, None, None, None),
+            filter_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Pressed,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
             FilterResult::Forward
         ));
 
         let virtual_terminal =
             VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_2).expect("bounded test keysym");
         assert!(matches!(
-            shortcuts.filter_key(
+            filter_at(
+                &mut shortcuts,
                 keycode,
                 KeyState::Pressed,
                 None,
                 None,
                 Some(virtual_terminal),
+                false,
+                now,
             ),
             FilterResult::Intercept(Some(Action::ChangeVt(vt))) if vt.number() == 2
         ));
         assert!(matches!(
-            shortcuts.filter_key(keycode, KeyState::Released, None, None, None),
+            filter_at(
+                &mut shortcuts,
+                keycode,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
             FilterResult::Intercept(None)
         ));
     }
@@ -403,38 +594,311 @@ mod tests {
         let mut shortcuts = ShortcutState::new(&sweets_config::Config::default());
         let modifiers = Some(BindingModifiers::new(false, false, false, true));
         let close_key = Keycode::new(24);
-        let close = shortcuts.filter_key(
+        let now = Instant::now();
+        let close = filter_at(
+            &mut shortcuts,
             close_key,
             KeyState::Pressed,
             modifiers,
             Some(key::KEY_q),
             None,
+            true,
+            now,
         );
+        assert!(matches!(close, FilterResult::Forward));
         assert!(matches!(
-            shortcuts.apply_inhibition(close_key, close),
-            FilterResult::Forward
-        ));
-        assert!(matches!(
-            shortcuts.filter_key(close_key, KeyState::Released, None, None, None),
+            filter_at(
+                &mut shortcuts,
+                close_key,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                true,
+                now,
+            ),
             FilterResult::Forward
         ));
 
         let escape_key = Keycode::new(9);
-        let escape = shortcuts.filter_key(
+        let escape = filter_at(
+            &mut shortcuts,
             escape_key,
             KeyState::Pressed,
             modifiers,
             Some(key::KEY_Escape),
             None,
+            true,
+            now,
         );
         assert!(matches!(
-            shortcuts.apply_inhibition(escape_key, escape),
+            escape,
             FilterResult::Intercept(Some(Action::ToggleShortcutsInhibit))
         ));
-        let release = shortcuts.filter_key(escape_key, KeyState::Released, None, None, None);
+        let release = filter_at(
+            &mut shortcuts,
+            escape_key,
+            KeyState::Released,
+            None,
+            None,
+            None,
+            true,
+            now,
+        );
+        assert!(matches!(release, FilterResult::Intercept(None)));
+    }
+
+    #[test]
+    fn chord_matches_after_releasing_its_prefix_modifiers() {
+        let mut shortcuts = ShortcutState::new(&chord_config());
+        let now = Instant::now();
+        let super_only = Some(BindingModifiers::new(false, false, false, true));
+        let no_modifiers = Some(BindingModifiers::new(false, false, false, false));
+        let prefix_key = Keycode::new(48);
+        let final_key = Keycode::new(41);
+
         assert!(matches!(
-            shortcuts.apply_inhibition(escape_key, release),
+            filter_at(
+                &mut shortcuts,
+                prefix_key,
+                KeyState::Pressed,
+                super_only,
+                Some(key::KEY_b),
+                None,
+                false,
+                now,
+            ),
             FilterResult::Intercept(None)
         ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                prefix_key,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                final_key,
+                KeyState::Pressed,
+                no_modifiers,
+                Some(key::KEY_f),
+                None,
+                false,
+                now + KEY_SEQUENCE_TIMEOUT / 2,
+            ),
+            FilterResult::Intercept(Some(Action::Spawn(command)))
+                if command.program() == "firefox"
+        ));
+    }
+
+    #[test]
+    fn chord_mismatch_consumes_a_balanced_key_pair_and_cancels() {
+        let mut shortcuts = ShortcutState::new(&chord_config());
+        let now = Instant::now();
+        let super_only = Some(BindingModifiers::new(false, false, false, true));
+        let no_modifiers = Some(BindingModifiers::new(false, false, false, false));
+        let prefix_key = Keycode::new(48);
+        let mismatch_key = Keycode::new(40);
+
+        let _ = filter_at(
+            &mut shortcuts,
+            prefix_key,
+            KeyState::Pressed,
+            super_only,
+            Some(key::KEY_b),
+            None,
+            false,
+            now,
+        );
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                mismatch_key,
+                KeyState::Pressed,
+                no_modifiers,
+                Some(key::KEY_d),
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                mismatch_key,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(41),
+                KeyState::Pressed,
+                no_modifiers,
+                Some(key::KEY_f),
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn chord_timeout_forwards_the_next_unbound_key() {
+        let mut shortcuts = ShortcutState::new(&chord_config());
+        let now = Instant::now();
+        let _ = filter_at(
+            &mut shortcuts,
+            Keycode::new(48),
+            KeyState::Pressed,
+            Some(BindingModifiers::new(false, false, false, true)),
+            Some(key::KEY_b),
+            None,
+            false,
+            now,
+        );
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(41),
+                KeyState::Pressed,
+                Some(BindingModifiers::new(false, false, false, false)),
+                Some(key::KEY_f),
+                None,
+                false,
+                now + KEY_SEQUENCE_TIMEOUT,
+            ),
+            FilterResult::Forward
+        ));
+    }
+
+    #[test]
+    fn binding_replacement_cancels_prefix_but_balances_its_release() {
+        let mut shortcuts = ShortcutState::new(&chord_config());
+        let now = Instant::now();
+        let prefix_key = Keycode::new(48);
+        let _ = filter_at(
+            &mut shortcuts,
+            prefix_key,
+            KeyState::Pressed,
+            Some(BindingModifiers::new(false, false, false, true)),
+            Some(key::KEY_b),
+            None,
+            false,
+            now,
+        );
+        assert!(shortcuts.pending.is_some());
+
+        shortcuts.replace_bindings(&sweets_config::Config::default());
+        assert!(shortcuts.pending.is_none());
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                prefix_key,
+                KeyState::Released,
+                None,
+                None,
+                None,
+                false,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+    }
+
+    #[test]
+    fn inhibition_allows_only_sequences_reaching_the_escape_action() {
+        let mut shortcuts = ShortcutState::new(&chord_config());
+        let now = Instant::now();
+        let super_only = Some(BindingModifiers::new(false, false, false, true));
+        let no_modifiers = Some(BindingModifiers::new(false, false, false, false));
+
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(48),
+                KeyState::Pressed,
+                super_only,
+                Some(key::KEY_b),
+                None,
+                true,
+                now,
+            ),
+            FilterResult::Forward
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(53),
+                KeyState::Pressed,
+                super_only,
+                Some(key::KEY_x),
+                None,
+                true,
+                now,
+            ),
+            FilterResult::Intercept(None)
+        ));
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(9),
+                KeyState::Pressed,
+                no_modifiers,
+                Some(key::KEY_Escape),
+                None,
+                true,
+                now,
+            ),
+            FilterResult::Intercept(Some(Action::ToggleShortcutsInhibit))
+        ));
+    }
+
+    #[test]
+    fn vt_switching_cancels_a_pending_chord() {
+        let mut shortcuts = ShortcutState::new(&chord_config());
+        let now = Instant::now();
+        let _ = filter_at(
+            &mut shortcuts,
+            Keycode::new(48),
+            KeyState::Pressed,
+            Some(BindingModifiers::new(false, false, false, true)),
+            Some(key::KEY_b),
+            None,
+            false,
+            now,
+        );
+        let vt =
+            VirtualTerminal::from_keysym(key::KEY_XF86Switch_VT_2).expect("bounded test keysym");
+        assert!(matches!(
+            filter_at(
+                &mut shortcuts,
+                Keycode::new(68),
+                KeyState::Pressed,
+                None,
+                None,
+                Some(vt),
+                false,
+                now,
+            ),
+            FilterResult::Intercept(Some(Action::ChangeVt(_)))
+        ));
+        assert!(shortcuts.pending.is_none());
     }
 }
