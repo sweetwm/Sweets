@@ -32,8 +32,8 @@ replace them directly.
 | `MOD+1..9` | Open workspace 1 through 9 |
 | `MOD+0` | Open workspace 10 |
 | `MOD+Shift+1..9/0` | Move the focused window to a workspace |
-| `MOD+=` or `MOD+KP_Add` | Grow the focused tiled window horizontally |
-| `MOD+-` or `MOD+KP_Subtract` | Shrink the focused tiled window horizontally |
+| `MOD+=` or `MOD+KP_Add` | Grow horizontally, or follow a two-window Tile's sole split |
+| `MOD+-` or `MOD+KP_Subtract` | Shrink horizontally, or follow a two-window Tile's sole split |
 | `MOD+Shift+=` or `MOD+Shift+KP_Add` | Grow the focused tiled window vertically |
 | `MOD+Shift+-` or `MOD+Shift+KP_Subtract` | Shrink the focused tiled window vertically |
 | `MOD+I` | Cycle the master position clockwise |
@@ -127,7 +127,9 @@ configuration layer is an error.
 | `resize_grow_vertical`, `resize_shrink_vertical` | None |
 
 Resize actions use physical screen axes. Grow enlarges the focused tiled window
-against an adjacent window. An action with no boundary on its axis does nothing.
+against an adjacent window. In Tile with exactly two tiled windows, the
+unshifted actions follow the sole master split after a Top or Bottom rotation.
+Otherwise, an action with no boundary on its axis does nothing.
 
 ## Commands do not use a shell
 

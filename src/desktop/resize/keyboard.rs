@@ -32,7 +32,12 @@ impl DesktopState {
         let split_axis = ResizeAxis::split(master_position);
         let changed = match layout {
             sweets_config::LayoutKind::Tile => {
-                if axis == split_axis {
+                // Keep the familiar unshifted resize useful after rotating a
+                // two-tile workspace: with no stack boundary, the master split
+                // is the only boundary that can be resized.
+                let horizontal_single_boundary_fallback =
+                    axis == ResizeAxis::Horizontal && tiled.len() == 2;
+                if axis == split_axis || horizontal_single_boundary_fallback {
                     self.resize_master_ratio(workspace_id, position == 0, direction)
                 } else {
                     self.resize_tile_stack(&tiled, position, axis, direction)

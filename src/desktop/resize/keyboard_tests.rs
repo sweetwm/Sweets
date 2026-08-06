@@ -39,6 +39,45 @@ fn tile_keyboard_resize_follows_physical_axes_and_master_rotation() {
 }
 
 #[test]
+fn two_tile_horizontal_action_follows_the_sole_split_through_rotation() {
+    let (mut desktop, views) = desktop_with_views(2);
+    let [stack, master] = views.as_slice() else {
+        return;
+    };
+
+    assert!(desktop.focus(*stack));
+    assert!(!desktop.resize_focused(ResizeAxis::Vertical, ResizeDirection::Grow));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert_eq!(target_size(&desktop, *master), Some((450, 600)));
+    assert_eq!(target_size(&desktop, *stack), Some((550, 600)));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert_eq!(target_size(&desktop, *master), Some((1000, 270)));
+    assert_eq!(target_size(&desktop, *stack), Some((1000, 330)));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+
+    assert!(desktop.focus(*master));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert_eq!(target_size(&desktop, *master), Some((1000, 330)));
+    assert_eq!(target_size(&desktop, *stack), Some((1000, 270)));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+
+    assert!(desktop.focus(*stack));
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert_eq!(target_size(&desktop, *master), Some((450, 600)));
+    assert_eq!(target_size(&desktop, *stack), Some((550, 600)));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Shrink));
+
+    assert!(desktop.cycle_master_position(CycleDirection::Next));
+    assert!(desktop.resize_focused(ResizeAxis::Horizontal, ResizeDirection::Grow));
+    assert_eq!(target_size(&desktop, *master), Some((1000, 270)));
+    assert_eq!(target_size(&desktop, *stack), Some((1000, 330)));
+}
+
+#[test]
 fn centered_keyboard_resize_isolates_the_focused_side_stack() {
     let (mut desktop, views) = desktop_with_views(5);
     assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));
