@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
     KeyBinding, ModKey, MonitorRule, OpeningPolicy, PointerConfig, RuleResolutionError,
-    ViewIdentity, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
+    SpecialConfig, ViewIdentity, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
     rule::resolve_opening_policy,
 };
 
@@ -21,6 +21,7 @@ pub struct Config {
     layout: LayoutConfig,
     gaps: GapsConfig,
     border: BorderConfig,
+    special: SpecialConfig,
     cursor: CursorConfig,
     pointer: PointerConfig,
     keyboard: KeyboardConfig,
@@ -57,6 +58,11 @@ impl Config {
     /// Compositor-side window border policy
     pub fn border(&self) -> &BorderConfig {
         &self.border
+    }
+
+    /// Private special workspace overlay visuals.
+    pub fn special(&self) -> SpecialConfig {
+        self.special
     }
 
     /// Compositor-owned cursor theme and logical size
@@ -137,6 +143,10 @@ impl Config {
         &mut self.border
     }
 
+    pub(crate) fn special_mut(&mut self) -> &mut SpecialConfig {
+        &mut self.special
+    }
+
     pub(crate) fn cursor_mut(&mut self) -> &mut CursorConfig {
         &mut self.cursor
     }
@@ -190,6 +200,7 @@ impl Default for Config {
             layout: LayoutConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
+            special: SpecialConfig::default(),
             cursor: CursorConfig::default(),
             pointer: PointerConfig::default(),
             keyboard: KeyboardConfig::default(),

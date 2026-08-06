@@ -23,12 +23,20 @@ pub(super) struct PresentedTarget {
     pub(super) output_name: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct SpecialPresentation {
+    pub(super) output_name: String,
+    pub(super) bounds: LayoutRect,
+}
+
 pub(super) struct ActiveResizeTransaction {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
     pub(super) order: Vec<ViewId>,
     pub(super) focus: Option<ViewId>,
+    pub(super) special: Vec<ViewId>,
+    pub(super) special_overlay: Option<SpecialPresentation>,
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
     pub(super) blocked_clients: BlockedClients,
 }
@@ -68,6 +76,8 @@ pub(crate) struct ResizeTransactions {
     pub(super) deferred_configure: bool,
     pub(super) presented_order: Option<Vec<ViewId>>,
     pub(super) presented_focus: Option<Option<ViewId>>,
+    pub(super) presented_special: Option<Vec<ViewId>>,
+    pub(super) presented_special_overlay: Option<Option<SpecialPresentation>>,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
@@ -83,6 +93,8 @@ impl Default for ResizeTransactions {
             deferred_configure: false,
             presented_order: None,
             presented_focus: None,
+            presented_special: None,
+            presented_special_overlay: None,
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),

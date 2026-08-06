@@ -17,6 +17,17 @@ use crate::ipc::{ConnectionRead, IpcConnection};
 use self::snapshots::capabilities;
 use super::RuntimeState;
 
+fn ipc_workspace_location(
+    workspace: crate::desktop::WorkspaceRef,
+) -> sweets_ipc::WorkspaceLocation {
+    match workspace.numbered() {
+        Some(workspace) => {
+            sweets_ipc::WorkspaceLocation::Numbered(sweets_ipc::WorkspaceId(workspace.number()))
+        }
+        None => sweets_ipc::WorkspaceLocation::Special,
+    }
+}
+
 impl RuntimeState {
     pub(crate) fn handle_ipc_connection(
         &mut self,
@@ -135,6 +146,9 @@ impl RuntimeState {
             RequestKind::Version => Ok(ResponseData::Version(capabilities())),
             RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
             RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
+            RequestKind::SpecialWorkspace => self
+                .ipc_special_workspace()
+                .map(ResponseData::SpecialWorkspace),
             RequestKind::Views => self.ipc_views().map(ResponseData::Views),
             RequestKind::Rule(view) => self.ipc_rule(view).map(Box::new).map(ResponseData::Rule),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),

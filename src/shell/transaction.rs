@@ -15,7 +15,7 @@ mod state;
 
 use readiness::{ConfigureParticipant, entering_requires_resend, paces_presented_output};
 pub(super) use state::ResizeTransactions;
-use state::{ActiveResizeTransaction, PresentedTarget};
+use state::{ActiveResizeTransaction, PresentedTarget, SpecialPresentation};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
@@ -32,6 +32,14 @@ impl ShellState {
         self.resize_transactions.presented_order =
             Some(self.desktop.stacking_top_to_bottom().collect::<Vec<_>>());
         self.resize_transactions.presented_focus = Some(self.desktop.focused());
+        self.resize_transactions.presented_special = Some(
+            self.desktop
+                .stacking_top_to_bottom()
+                .filter(|id| self.desktop.special_workspace_contains(*id))
+                .collect(),
+        );
+        self.resize_transactions.presented_special_overlay =
+            Some(self.current_special_presentation());
         let targets = self
             .views
             .iter()
@@ -294,6 +302,7 @@ impl ShellState {
             .retain(|participant| participant.view_id != view_id);
         active.targets.retain(|(id, _)| *id != view_id);
         active.order.retain(|candidate| *candidate != view_id);
+        active.special.retain(|candidate| *candidate != view_id);
         if active.focus == Some(view_id) {
             active.focus = current_focus;
         }
@@ -335,6 +344,34 @@ impl ShellState {
 
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
         self.resize_transactions.presented_focus
+    }
+
+    pub(super) fn presented_is_special(&self, view_id: ViewId) -> bool {
+        self.resize_transactions
+            .presented_special
+            .as_ref()
+            .map_or_else(
+                || self.desktop.special_workspace_contains(view_id),
+                |special| special.contains(&view_id),
+            )
+    }
+
+    pub(super) fn presented_special_output(&self) -> Option<(&str, LayoutRect)> {
+        if let Some(presented) = &self.resize_transactions.presented_special_overlay {
+            return presented
+                .as_ref()
+                .map(|presentation| (presentation.output_name.as_str(), presentation.bounds));
+        }
+        self.desktop.special_workspace_output()
+    }
+
+    fn current_special_presentation(&self) -> Option<SpecialPresentation> {
+        self.desktop
+            .special_workspace_output()
+            .map(|(output_name, bounds)| SpecialPresentation {
+                output_name: output_name.to_owned(),
+                bounds,
+            })
     }
 
     fn begin_resize_transaction(&mut self) {
@@ -432,6 +469,12 @@ impl ShellState {
                 .collect(),
             order: self.desktop.stacking_top_to_bottom().collect(),
             focus: self.desktop.focused(),
+            special: self
+                .desktop
+                .stacking_top_to_bottom()
+                .filter(|id| self.desktop.special_workspace_contains(*id))
+                .collect(),
+            special_overlay: self.current_special_presentation(),
             waiting,
             blocked_clients: queued_blocked_clients,
         };
@@ -470,6 +513,8 @@ impl ShellState {
             .retain(|closing| closing.barrier != active.barrier);
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
+        self.resize_transactions.presented_special = Some(active.special);
+        self.resize_transactions.presented_special_overlay = Some(active.special_overlay);
         for (view_id, target) in active.targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
                 view.set_presented_target(target.outer, target.content, target.output_name);
@@ -534,6 +579,8 @@ impl ShellState {
         }
         self.resize_transactions.presented_order = None;
         self.resize_transactions.presented_focus = None;
+        self.resize_transactions.presented_special = None;
+        self.resize_transactions.presented_special_overlay = None;
     }
 }
 
@@ -568,9 +615,26 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{move_overlay_order, x11_covering_target};
+    use super::{SpecialPresentation, move_overlay_order, x11_covering_target};
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
+    use crate::shell::ShellState;
+
+    #[test]
+    fn held_special_overlay_visibility_overrides_mutated_logical_state() {
+        let mut shell = ShellState::default();
+        shell.resize_transactions.presented_special_overlay = Some(Some(SpecialPresentation {
+            output_name: "held".to_owned(),
+            bounds: LayoutRect::new((10, 20), (800, 600)),
+        }));
+        assert_eq!(
+            shell.presented_special_output(),
+            Some(("held", LayoutRect::new((10, 20), (800, 600))))
+        );
+
+        shell.resize_transactions.presented_special_overlay = Some(None);
+        assert_eq!(shell.presented_special_output(), None);
+    }
 
     #[test]
     fn active_move_is_above_windows_from_earlier_output_groups() {

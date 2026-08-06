@@ -1,4 +1,5 @@
 use smithay::{
+    backend::renderer::{Color32F, element::Id, utils::CommitCounter},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     wayland::compositor::Barrier,
@@ -75,7 +76,7 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) fullscreen: bool,
     pub(crate) floating: bool,
     pub(crate) urgent: bool,
-    pub(crate) workspace: crate::desktop::WorkspaceId,
+    pub(crate) workspace: crate::desktop::WorkspaceRef,
     pub(crate) output_name: Option<String>,
     pub(crate) target: Option<LayoutRect>,
 }
@@ -94,6 +95,9 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
+    special_dim: Color32F,
+    special_dim_id: Id,
+    special_dim_commit: CommitCounter,
     workspace_move_follow: bool,
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
@@ -149,11 +153,42 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            special_dim: config.special().dim().as_f32().into(),
+            special_dim_id: Id::new(),
+            special_dim_commit: CommitCounter::default(),
             workspace_move_follow: config.general().workspace_move_follow(),
             focus_cross_monitor: config.general().focus_cross_monitor(),
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
+        }
+    }
+
+    pub(crate) fn special_workspace_visible(&self) -> bool {
+        self.desktop.special_workspace_visible()
+    }
+
+    pub(crate) fn special_workspace_presented(&self) -> bool {
+        self.presented_special_output().is_some()
+    }
+
+    pub(crate) fn presented_special_output_name(&self) -> Option<&str> {
+        self.presented_special_output().map(|(name, _)| name)
+    }
+
+    pub(crate) fn special_workspace_output_name(&self) -> Option<&str> {
+        self.desktop.special_workspace_output_name()
+    }
+
+    pub(crate) fn special_workspace_views(&self) -> Vec<crate::desktop::ViewId> {
+        self.desktop.special_workspace_views()
+    }
+
+    pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
+        let color: Color32F = config.dim().as_f32().into();
+        if self.special_dim != color {
+            self.special_dim = color;
+            self.special_dim_commit.increment();
         }
     }
 
@@ -277,7 +312,11 @@ impl ShellState {
             self.capture_resize_presentation();
         }
         let restored = self.desktop.set_minimized(id, false);
-        let switched = self.desktop.switch_workspace(workspace);
+        let switched = if let Some(workspace) = workspace.numbered() {
+            self.desktop.switch_workspace(workspace)
+        } else {
+            self.desktop.show_special_workspace()
+        };
         let focused = self.desktop.focus(id);
         if restored || (was_hidden && switched) || (shared_slot && focused) {
             self.stage_resize_transaction();
@@ -368,7 +407,16 @@ impl ShellState {
                     urgent: self.desktop.is_urgent(view.id()),
                     workspace,
                     output_name: (!self.desktop.is_minimized(view.id()))
-                        .then(|| self.desktop.workspace_group_output_name(workspace))
+                        .then(|| {
+                            workspace.numbered().map_or_else(
+                                || {
+                                    self.desktop
+                                        .special_workspace_output_name()
+                                        .map(str::to_owned)
+                                },
+                                |workspace| self.desktop.workspace_group_output_name(workspace),
+                            )
+                        })
                         .flatten(),
                     target: self.desktop.target(view.id()),
                 })
@@ -421,8 +469,12 @@ impl ShellState {
     }
 
     pub(crate) fn focus_output(&mut self, direction: Direction) -> Option<KeyboardFocusChange> {
+        self.capture_resize_presentation();
         if self.desktop.focus_output(direction) {
+            self.stage_resize_transaction();
             self.sync_toplevel_configures();
+        } else {
+            self.finish_resize_transactions();
         }
         self.deliver_keyboard_focus()
     }
@@ -584,6 +636,44 @@ impl ShellState {
         WorkspaceActionOutcome {
             focus: self.deliver_keyboard_focus(),
             switched: self.workspace_move_follow,
+        }
+    }
+
+    pub(crate) fn toggle_special_workspace(&mut self) -> WorkspaceActionOutcome {
+        self.capture_resize_presentation();
+        let switched = self.desktop.toggle_special_workspace();
+        if switched {
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+            if !self.resize_transactions.is_active() {
+                self.reconfigure_popups_for_output();
+            }
+            info!(
+                visible = self.desktop.special_workspace_visible(),
+                "toggled special workspace"
+            );
+        } else {
+            self.finish_resize_transactions();
+        }
+        WorkspaceActionOutcome {
+            focus: self.deliver_keyboard_focus(),
+            switched,
+        }
+    }
+
+    pub(crate) fn move_focused_to_special_workspace(&mut self) -> WorkspaceActionOutcome {
+        self.capture_resize_presentation();
+        let switched = self.desktop.move_focused_to_special_workspace();
+        if switched {
+            self.stage_resize_transaction();
+            self.sync_toplevel_configures();
+            info!("moved focused toplevel to special workspace");
+        } else {
+            self.finish_resize_transactions();
+        }
+        WorkspaceActionOutcome {
+            focus: self.deliver_keyboard_focus(),
+            switched,
         }
     }
 

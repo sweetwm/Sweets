@@ -106,6 +106,12 @@ sweets.border({
     urgent = colors.red,
 })
 
+-- The private special workspace appears as a modal overlay on the selected
+-- monitor. Its windows keep their own layout and floating state while hidden.
+sweets.special({
+    dim = colors.dim,
+})
+
 -- Named cursor-shape requests and compositor move/resize grabs use this
 -- XCursor size. Omit theme to follow XCURSOR_THEME or the system default.
 sweets.cursor({
@@ -247,6 +253,11 @@ for number = 1, 9 do
 end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
+
+-- Show or hide the private special workspace, or move the focused window into
+-- it without revealing it.
+sweets.bind("MOD+S", "special_toggle")
+sweets.bind("MOD+Shift+S", "special_move")
 
 -- Resize the focused tiled window along the physical horizontal or vertical
 -- axis. In two-window tile, deck, and columns, unshifted resize follows the

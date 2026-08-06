@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewPresentation, WorkspaceId};
+use super::{DesktopState, ViewId, ViewLifecycle, ViewPresentation, WorkspaceRef};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
@@ -102,7 +102,7 @@ impl DesktopState {
         true
     }
 
-    pub(super) fn cover_for_workspace(&self, workspace: WorkspaceId) -> Option<ViewId> {
+    pub(super) fn cover_for_workspace(&self, workspace: WorkspaceRef) -> Option<ViewId> {
         self.views
             .iter()
             .filter(|view| {
@@ -124,19 +124,19 @@ impl DesktopState {
             .map(|view| view.id)
     }
 
-    pub(super) fn maximized_target(&self, workspace: WorkspaceId) -> Option<LayoutRect> {
+    pub(super) fn maximized_target(&self, workspace: WorkspaceRef) -> Option<LayoutRect> {
         self.bounds_for_workspace(workspace)
             .map(|bounds| self.gaps.maximize_bounds(bounds))
     }
 
-    pub(super) fn exit_cover(&mut self, workspace: WorkspaceId) -> bool {
+    pub(super) fn exit_cover(&mut self, workspace: WorkspaceRef) -> bool {
         let Some(id) = self.cover_for_workspace(workspace) else {
             return false;
         };
         self.set_presentation(id, ViewPresentation::Normal)
     }
 
-    pub(super) fn normalize_other_covers(&mut self, workspace: WorkspaceId, id: ViewId) {
+    pub(super) fn normalize_other_covers(&mut self, workspace: WorkspaceRef, id: ViewId) {
         for view in self.views.iter_mut().filter(|view| {
             view.workspace == workspace
                 && view.id != id

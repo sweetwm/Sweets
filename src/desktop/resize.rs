@@ -1,5 +1,5 @@
 use super::{
-    DesktopState, ResizeEdge, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceId,
+    DesktopState, ResizeEdge, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRef,
 };
 use crate::layout::{self, MasterRatio};
 
@@ -28,7 +28,7 @@ const MINIMUM_STACK_WEIGHT: u32 = 100;
 
 pub(crate) struct TiledResize {
     view_id: ViewId,
-    workspace: WorkspaceId,
+    workspace: WorkspaceRef,
     edges: ResizeEdge,
     start_ratio: MasterRatio,
     split_axis: Option<ResizeAxis>,

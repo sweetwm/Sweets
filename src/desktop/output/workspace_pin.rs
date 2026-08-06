@@ -39,40 +39,35 @@ impl DesktopState {
             output.workspace = self
                 .workspaces
                 .iter()
-                .filter(|workspace| self.workspace_enabled(workspace.id))
-                .find(|workspace| {
+                .filter_map(|workspace| workspace.id.numbered().map(|id| (workspace, id)))
+                .filter(|(_, id)| self.workspace_enabled(*id))
+                .find(|(workspace, id)| {
                     workspace.home_output == Some(output.id)
-                        && !assigned.contains(&workspace.id)
-                        && workspace_allowed_on_output(workspace.id, output.id, &connected_pins)
+                        && !assigned.contains(id)
+                        && workspace_allowed_on_output(*id, output.id, &connected_pins)
                 })
                 .or_else(|| {
                     self.workspaces
                         .iter()
-                        .filter(|workspace| self.workspace_enabled(workspace.id))
-                        .find(|workspace| {
+                        .filter_map(|workspace| workspace.id.numbered().map(|id| (workspace, id)))
+                        .filter(|(_, id)| self.workspace_enabled(*id))
+                        .find(|(workspace, id)| {
                             workspace.home_output.is_none()
-                                && !assigned.contains(&workspace.id)
-                                && workspace_allowed_on_output(
-                                    workspace.id,
-                                    output.id,
-                                    &connected_pins,
-                                )
+                                && !assigned.contains(id)
+                                && workspace_allowed_on_output(*id, output.id, &connected_pins)
                         })
                 })
                 .or_else(|| {
                     self.workspaces
                         .iter()
-                        .filter(|workspace| self.workspace_enabled(workspace.id))
-                        .find(|workspace| {
-                            !assigned.contains(&workspace.id)
-                                && workspace_allowed_on_output(
-                                    workspace.id,
-                                    output.id,
-                                    &connected_pins,
-                                )
+                        .filter_map(|workspace| workspace.id.numbered().map(|id| (workspace, id)))
+                        .filter(|(_, id)| self.workspace_enabled(*id))
+                        .find(|(_, id)| {
+                            !assigned.contains(id)
+                                && workspace_allowed_on_output(*id, output.id, &connected_pins)
                         })
                 })
-                .map(|workspace| workspace.id);
+                .map(|(_, id)| id);
             if let Some(workspace) = output.workspace {
                 assigned.insert(workspace);
             }
@@ -90,7 +85,7 @@ impl DesktopState {
         }
         let connected = self.connected_pin_owners(outputs);
         for (workspace, output) in &connected {
-            if let Some(record) = self.workspace_mut(*workspace) {
+            if let Some(record) = self.workspace_mut((*workspace).into()) {
                 record.home_output = Some(*output);
             }
         }
@@ -103,7 +98,7 @@ impl DesktopState {
                 continue;
             }
             let active_home = self
-                .workspace(pin.workspace)
+                .workspace(pin.workspace.into())
                 .and_then(|workspace| workspace.home_output)
                 .filter(|home| outputs.iter().any(|output| output.id == *home));
             let visible = outputs
@@ -112,11 +107,11 @@ impl DesktopState {
                 .map(|output| output.id);
             let fallback = active_home.or(visible).or_else(|| {
                 let bounds = self
-                    .workspace(pin.workspace)
+                    .workspace(pin.workspace.into())
                     .and_then(|workspace| workspace.last_bounds);
                 nearest_output(outputs, bounds).map(|index| outputs[index].id)
             });
-            if let Some(record) = self.workspace_mut(pin.workspace) {
+            if let Some(record) = self.workspace_mut(pin.workspace.into()) {
                 record.home_output = fallback;
             }
         }
@@ -186,10 +181,8 @@ impl DesktopState {
             let sources = self
                 .workspaces
                 .iter()
-                .filter(|workspace| {
-                    workspace.id.number() == target.number() && workspace.id != *target
-                })
-                .map(|workspace| workspace.id)
+                .filter_map(|workspace| workspace.id.numbered())
+                .filter(|workspace| workspace.number() == target.number() && workspace != target)
                 .collect::<Vec<_>>();
             for source in sources {
                 self.evacuate_workspace(source, *target);

@@ -128,6 +128,7 @@ impl RuntimeState {
             layout_cycle_changed = report.layout_cycle_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
+            special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
             pointer_changed = report.pointer_changed,
             workspace_mode_changed = report.workspace_mode_changed,
@@ -181,6 +182,7 @@ impl RuntimeState {
         let layout_cycle_changed = candidate.layout().cycle() != previous.layout().cycle();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
+        let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
         let pointer_changed = candidate.pointer() != previous.pointer();
         let workspace_count_changed =
@@ -256,6 +258,9 @@ impl RuntimeState {
         }
         if pointer_changed {
             self.compositor.replace_pointer_config(candidate.pointer());
+        }
+        if special_changed {
+            self.compositor.replace_special_config(candidate.special());
         }
         if background_changed {
             self.backend
@@ -350,6 +355,7 @@ impl RuntimeState {
             layout_cycle_changed,
             gaps_changed,
             border_changed,
+            special_changed,
             cursor_changed,
             pointer_changed,
             workspace_mode_changed,
@@ -387,6 +393,7 @@ struct ConfigApplyReport {
     layout_cycle_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
+    special_changed: bool,
     cursor_changed: bool,
     pointer_changed: bool,
     workspace_mode_changed: bool,
@@ -422,7 +429,9 @@ impl ConfigApplyReport {
             || self.layout_cycle_changed
             || self.gaps_changed
             || self.border_changed
+            || self.special_changed
             || self.cursor_changed
+            || self.special_changed
             || self.pointer_changed
             || self.workspace_mode_changed
             || self.workspace_count_changed

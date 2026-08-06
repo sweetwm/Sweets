@@ -99,6 +99,10 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
         BindingAction::ToggleShortcutsInhibit
     } else if name.eq_ignore_ascii_case("toggle_floating") {
         BindingAction::ToggleFloating
+    } else if name.eq_ignore_ascii_case("special_toggle") {
+        BindingAction::ToggleSpecialWorkspace
+    } else if name.eq_ignore_ascii_case("special_move") {
+        BindingAction::MoveToSpecialWorkspace
     } else if name.eq_ignore_ascii_case("toggle_fullscreen") {
         BindingAction::ToggleFullscreen
     } else if name.eq_ignore_ascii_case("toggle_maximize") {

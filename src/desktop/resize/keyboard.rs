@@ -1,7 +1,7 @@
 use super::{
     GridRowResize, MINIMUM_STACK_WEIGHT, ResizeAxis, ResizeDirection, StackResize, ViewWeight,
 };
-use crate::desktop::{DesktopState, ViewId, WorkspaceId};
+use crate::desktop::{DesktopState, ViewId, WorkspaceRef};
 
 const KEYBOARD_STACK_STEP: u32 = 100;
 
@@ -81,7 +81,7 @@ impl DesktopState {
 
     fn resize_master_ratio(
         &mut self,
-        workspace_id: WorkspaceId,
+        workspace_id: WorkspaceRef,
         focused_master: bool,
         direction: ResizeDirection,
     ) -> bool {

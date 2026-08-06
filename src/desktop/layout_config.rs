@@ -23,6 +23,12 @@ impl DesktopState {
                 retile.push(workspace.id);
                 changed = true;
             }
+            if !self.special_workspace.layout_overridden && self.special_workspace.layout != layout
+            {
+                self.special_workspace.layout = layout;
+                retile.push(super::WorkspaceRef::Special);
+                changed = true;
+            }
         }
         if let Some(master_ratio) = master_ratio {
             self.default_master_ratio = master_ratio;
@@ -31,6 +37,13 @@ impl DesktopState {
             }) {
                 workspace.master_ratio = master_ratio;
                 retile.push(workspace.id);
+                changed = true;
+            }
+            if !self.special_workspace.master_ratio_overridden
+                && self.special_workspace.master_ratio != master_ratio
+            {
+                self.special_workspace.master_ratio = master_ratio;
+                retile.push(super::WorkspaceRef::Special);
                 changed = true;
             }
         }
@@ -50,13 +63,30 @@ impl DesktopState {
                 }
                 changed = true;
             }
+            if !self.special_workspace.master_position_overridden
+                && self.special_workspace.master_position != master_position
+            {
+                self.special_workspace.master_position = master_position;
+                if !matches!(
+                    self.special_workspace.layout,
+                    LayoutKind::Monocle | LayoutKind::Grid
+                ) {
+                    retile.push(super::WorkspaceRef::Special);
+                }
+                changed = true;
+            }
         }
 
         if let Some(gaps) = gaps
             && self.gaps != gaps
         {
             self.gaps = gaps;
-            retile.extend(self.outputs.iter().filter_map(|output| output.workspace));
+            retile.extend(
+                self.outputs
+                    .iter()
+                    .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
+            );
+            retile.extend(self.special_output.map(|_| super::WorkspaceRef::Special));
             changed = true;
         }
 
@@ -64,11 +94,16 @@ impl DesktopState {
             && self.border != border
         {
             self.border = border;
-            retile.extend(self.outputs.iter().filter_map(|output| output.workspace));
+            retile.extend(
+                self.outputs
+                    .iter()
+                    .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
+            );
+            retile.extend(self.special_output.map(|_| super::WorkspaceRef::Special));
             changed = true;
         }
 
-        retile.sort_by_key(|workspace| workspace.number());
+        retile.sort_by_key(|workspace| workspace.numbered().map_or(0, |id| id.number()));
         retile.dedup();
         for workspace in retile {
             self.retile_workspace(workspace);

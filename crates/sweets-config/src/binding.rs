@@ -148,6 +148,8 @@ pub enum BindingAction {
     ReloadConfig,
     ToggleShortcutsInhibit,
     ToggleFloating,
+    ToggleSpecialWorkspace,
+    MoveToSpecialWorkspace,
     ToggleFullscreen,
     ToggleMaximize,
     Minimize,

@@ -52,6 +52,7 @@ impl ViewVisual {
                     geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
                     output_name: output_name.to_owned(),
                     snapshot_owner: None,
+                    special: false,
                 }
             })
             .collect()

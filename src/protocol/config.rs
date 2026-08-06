@@ -71,6 +71,11 @@ impl State {
         self.finish_cursor_visibility_change(cursor_visibility_changed);
     }
 
+    pub(crate) fn replace_special_config(&mut self, config: sweets_config::SpecialConfig) {
+        self.shell.replace_special_config(config);
+        self.redraw_requested = true;
+    }
+
     pub(crate) fn replace_opening_rules(
         &mut self,
         generation: u64,

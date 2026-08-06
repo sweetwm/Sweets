@@ -20,6 +20,7 @@ pub(crate) struct Candidate {
     layout_seen: bool,
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
+    pub(crate) special_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
     keyboard_seen: bool,
@@ -57,6 +58,7 @@ impl Candidate {
         self.layout_seen = false;
         self.gaps_seen = false;
         self.border_seen = false;
+        self.special_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
         self.keyboard_seen = false;
@@ -284,6 +286,7 @@ fn install_api(
 
     gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     border_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    crate::special_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     cursor_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::pointer_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::input_lua::install(lua, &sweets, Rc::clone(&candidate))?;

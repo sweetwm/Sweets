@@ -81,6 +81,7 @@ impl State {
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
         if focus_changed {
             self.follow_focused_toplevel();
         }
@@ -96,6 +97,7 @@ impl State {
         let focus_changed = change.is_some();
         self.apply_keyboard_focus(change);
         self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
         self.repair_pointer();
         if focus_changed {
             self.follow_focused_toplevel();
@@ -322,6 +324,38 @@ impl State {
             self.follow_workspace();
         }
         self.redraw_requested = true;
+    }
+
+    pub(crate) fn toggle_special_workspace(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let outcome = self.shell.toggle_special_workspace();
+        self.apply_keyboard_focus(outcome.focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested |= outcome.switched;
+    }
+
+    pub(crate) fn move_focused_to_special_workspace(&mut self) {
+        if self.is_session_locked() {
+            return;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let outcome = self.shell.move_focused_to_special_workspace();
+        self.apply_keyboard_focus(outcome.focus);
+        self.sync_foreign_toplevel_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested |= outcome.switched;
     }
 
     pub(crate) fn replace_workspace_move_follow(&mut self, follow: bool) {

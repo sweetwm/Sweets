@@ -3,8 +3,8 @@ use sweets_ipc::{
     Capabilities, ErrorCode, IpcError, ModeSnapshot, OpeningPolicySnapshot, OutputId,
     OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleSnapshot, RuleStacking, Transform, ViewId, ViewKind, ViewSnapshot,
-    WorkspaceId, WorkspaceSnapshot,
+    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
+    ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
 };
 
 use super::{RuntimeState, bounded, bounded_count};
@@ -44,7 +44,7 @@ impl RuntimeState {
                 app_id: snapshot.app_id.as_deref().map(bounded),
                 class: snapshot.class.as_deref().map(bounded),
                 instance: snapshot.instance.as_deref().map(bounded),
-                workspace: WorkspaceId(snapshot.workspace.number()),
+                workspace: super::ipc_workspace_location(snapshot.workspace),
                 output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
                 active: snapshot.active,
                 floating: snapshot.floating,
@@ -54,6 +54,26 @@ impl RuntimeState {
                 urgent: snapshot.urgent,
             })
             .collect())
+    }
+
+    pub(super) fn ipc_special_workspace(&self) -> Result<SpecialWorkspaceSnapshot, IpcError> {
+        let views = self.compositor.special_workspace_views();
+        bounded_count(
+            views.len(),
+            sweets_ipc::MAX_VIEWS,
+            "special workspace views",
+        )?;
+        Ok(SpecialWorkspaceSnapshot {
+            visible: self.compositor.special_workspace_visible(),
+            output: self
+                .compositor
+                .special_workspace_output_name()
+                .map(|name| OutputId(bounded(name))),
+            views: views
+                .into_iter()
+                .map(|view| ViewId(view.number()))
+                .collect(),
+        })
     }
 
     pub(super) fn ipc_rule(&self, view: ViewId) -> Result<RuleSnapshot, IpcError> {
@@ -117,6 +137,7 @@ pub(super) fn capabilities() -> Capabilities {
             "version",
             "outputs",
             "workspaces",
+            "special_workspace",
             "views",
             "rule",
             "inputs",
@@ -136,6 +157,8 @@ pub(super) fn capabilities() -> Capabilities {
             "move_to_output",
             "switch_workspace",
             "move_to_workspace",
+            "toggle_special_workspace",
+            "move_to_special_workspace",
             "toggle_floating",
             "toggle_fullscreen",
             "toggle_maximize",

@@ -42,6 +42,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["version"] => RequestKind::Version,
         ["outputs"] => RequestKind::Outputs,
         ["workspaces"] => RequestKind::Workspaces,
+        ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
         ["rule", view] => RequestKind::Rule(parse_view(view)?),
         ["inputs"] => RequestKind::Inputs,
@@ -57,6 +58,8 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
         ["workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
+        ["special-toggle"] => action(Action::ToggleSpecialWorkspace),
+        ["special-move"] => action(Action::MoveToSpecialWorkspace),
         ["toggle-floating"] => action(Action::ToggleFloating),
         ["toggle-fullscreen"] => action(Action::ToggleFullscreen),
         ["toggle-maximize"] => action(Action::ToggleMaximize),
@@ -169,7 +172,7 @@ pub(super) fn help() -> &'static str {
     "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n\
      \n\
      Queries:\n\
-       version | outputs | workspaces | views | rule VIEW_ID\n\
+       version | outputs | workspaces | special-workspace | views | rule VIEW_ID\n\
        inputs | frames | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
@@ -179,6 +182,7 @@ pub(super) fn help() -> &'static str {
        focus DIRECTION | focus-output DIRECTION\n\
        move DIRECTION | move-to-output DIRECTION\n\
        workspace NUMBER | move-to-workspace NUMBER\n\
+       special-toggle | special-move\n\
        toggle-floating | toggle-fullscreen | toggle-maximize\n\
        minimize | restore-minimized | reload | quit\n\
        output-power OUTPUT on|off\n\
@@ -190,7 +194,7 @@ pub(super) fn help() -> &'static str {
 mod tests {
     use super::{help, parse};
     use std::ffi::OsString;
-    use sweets_ipc::RequestKind;
+    use sweets_ipc::{Action, RequestKind};
 
     #[test]
     fn query_uses_integrated_msg_syntax() {
@@ -213,5 +217,17 @@ mod tests {
             RequestKind::Rule(sweets_ipc::ViewId(42))
         ));
         assert!(help().starts_with("Usage: sweets msg "));
+        let special = parse([OsString::from("special-workspace")].into_iter())
+            .expect("special workspace query should parse");
+        assert!(matches!(
+            special.request.request,
+            RequestKind::SpecialWorkspace
+        ));
+        let toggle = parse([OsString::from("special-toggle")].into_iter())
+            .expect("special toggle action should parse");
+        assert!(matches!(
+            toggle.request.request,
+            RequestKind::Action(Action::ToggleSpecialWorkspace)
+        ));
     }
 }

@@ -299,6 +299,12 @@ impl RuntimeState {
                 input::Action::ToggleFloating => {
                     self.compositor.toggle_focused_floating();
                 }
+                input::Action::ToggleSpecialWorkspace => {
+                    self.compositor.toggle_special_workspace();
+                }
+                input::Action::MoveToSpecialWorkspace => {
+                    self.compositor.move_focused_to_special_workspace();
+                }
                 input::Action::ToggleFullscreen => {
                     self.compositor.toggle_focused_fullscreen();
                 }

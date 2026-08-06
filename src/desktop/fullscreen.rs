@@ -1,4 +1,4 @@
-use super::{DesktopState, ViewId, ViewLifecycle, ViewPresentation, WorkspaceId};
+use super::{DesktopState, ViewId, ViewLifecycle, ViewPresentation, WorkspaceRef};
 use crate::layout::LayoutRect;
 
 impl DesktopState {
@@ -27,9 +27,9 @@ impl DesktopState {
 
         if fullscreen
             && let Some(target) = requested_workspace
-            && target != current_workspace
+            && WorkspaceRef::from(target) != current_workspace
         {
-            changed |= self.move_view_between_workspaces(id, target, None);
+            changed |= self.move_view_between_workspaces(id, target.into(), None);
         }
 
         let next = if fullscreen {
@@ -47,9 +47,9 @@ impl DesktopState {
         self.outputs
             .iter()
             .filter(|output| {
-                output
-                    .workspace
-                    .is_some_and(|workspace| self.fullscreen_for_workspace(workspace).is_some())
+                output.workspace.is_some_and(|workspace| {
+                    self.fullscreen_for_workspace(workspace.into()).is_some()
+                })
             })
             .map(|output| output.name.as_str())
             .collect()
@@ -58,13 +58,13 @@ impl DesktopState {
     pub(crate) fn fullscreen_at(&self, point: (f64, f64)) -> bool {
         self.outputs.iter().any(|output| {
             contains(output.bounds, point)
-                && output
-                    .workspace
-                    .is_some_and(|workspace| self.fullscreen_for_workspace(workspace).is_some())
+                && output.workspace.is_some_and(|workspace| {
+                    self.fullscreen_for_workspace(workspace.into()).is_some()
+                })
         })
     }
 
-    pub(super) fn fullscreen_for_workspace(&self, workspace: WorkspaceId) -> Option<ViewId> {
+    pub(super) fn fullscreen_for_workspace(&self, workspace: WorkspaceRef) -> Option<ViewId> {
         self.views
             .iter()
             .find(|view| {
@@ -76,7 +76,7 @@ impl DesktopState {
             .map(|view| view.id)
     }
 
-    pub(super) fn fullscreen_target(&self, workspace: WorkspaceId) -> Option<LayoutRect> {
+    pub(super) fn fullscreen_target(&self, workspace: WorkspaceRef) -> Option<LayoutRect> {
         self.full_bounds_for_workspace(workspace)
     }
 }
@@ -91,7 +91,7 @@ fn contains(bounds: LayoutRect, point: (f64, f64)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::OutputDescriptor;
+    use crate::desktop::{OutputDescriptor, WorkspaceId};
 
     #[test]
     fn fullscreen_hides_siblings_and_restores_tiled_and_floating_state() {

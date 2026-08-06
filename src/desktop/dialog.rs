@@ -1,10 +1,10 @@
-use super::{DesktopState, OutputId, ViewId, ViewLifecycle, WorkspaceId, floating};
+use super::{DesktopState, OutputId, ViewId, ViewLifecycle, WorkspaceRef, floating};
 use crate::layout::LayoutRect;
 
 const DEFAULT_DIALOG_SIZE: (i32, i32) = (640, 480);
 
 struct DialogPlacement {
-    workspace: WorkspaceId,
+    workspace: WorkspaceRef,
     geometry: LayoutRect,
 }
 
@@ -57,7 +57,7 @@ impl DesktopState {
         })
     }
 
-    fn dialog_focus_snapshot(&self, id: ViewId, workspace: WorkspaceId) -> FocusSnapshot {
+    fn dialog_focus_snapshot(&self, id: ViewId, workspace: WorkspaceRef) -> FocusSnapshot {
         FocusSnapshot {
             selected_output: self.selected_output,
             target_focus: self
@@ -70,7 +70,7 @@ impl DesktopState {
     fn relocate_dialog(
         &mut self,
         id: ViewId,
-        workspace: WorkspaceId,
+        workspace: WorkspaceRef,
         focus: FocusSnapshot,
     ) -> bool {
         if self.workspace_for_view(id) == Some(workspace) {
@@ -116,7 +116,7 @@ impl DesktopState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::{DEFAULT_WORKSPACE, OutputDescriptor};
+    use crate::desktop::{DEFAULT_WORKSPACE, OutputDescriptor, WorkspaceId};
 
     #[test]
     fn late_parenting_follows_parent_without_stealing_focus() {
@@ -134,7 +134,7 @@ mod tests {
         assert!(desktop.map_view(parent));
 
         assert!(desktop.set_dialog_parent(child, parent));
-        assert_eq!(desktop.workspace_for_view(child), Some(workspace));
+        assert_eq!(desktop.workspace_for_view(child), Some(workspace.into()));
         assert!(desktop.is_floating(child));
         assert_eq!(desktop.focused(), Some(parent));
         assert_eq!(
@@ -159,7 +159,7 @@ mod tests {
 
         assert!(desktop.set_dialog_parent(child, parent));
         assert!(desktop.map_view(child));
-        assert_eq!(desktop.workspace_for_view(child), Some(workspace));
+        assert_eq!(desktop.workspace_for_view(child), Some(workspace.into()));
         assert_eq!(
             desktop
                 .stacking_top_to_bottom()

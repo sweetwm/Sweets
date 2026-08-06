@@ -42,7 +42,7 @@ impl RuntimeState {
             .into_iter()
             .map(|view| ObservedView {
                 id: sweets_ipc::ViewId(view.id.number()),
-                workspace: sweets_ipc::WorkspaceId(view.workspace.number()),
+                workspace: super::ipc_workspace_location(view.workspace),
                 output: view
                     .output_name
                     .map(|name| sweets_ipc::OutputId(super::bounded(&name))),
