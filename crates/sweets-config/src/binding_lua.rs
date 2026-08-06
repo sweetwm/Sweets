@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
     BindingAction, CycleDirection, DirectCommand, Direction, LayoutKind, LayoutResetScope,
-    ResizeDirection,
+    ResizeAxis, ResizeDirection,
     lua::{Candidate, integer_value, schema_error, string_value},
 };
 
@@ -132,9 +132,25 @@ fn parse_action(name: &str, argument: Value) -> mlua::Result<BindingAction> {
     } else if let Some(direction) = named_direction(name, "move_") {
         BindingAction::MoveDirection(direction)
     } else if name.eq_ignore_ascii_case("resize_grow") {
-        BindingAction::ResizeMaster(ResizeDirection::Grow)
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Grow,
+        }
     } else if name.eq_ignore_ascii_case("resize_shrink") {
-        BindingAction::ResizeMaster(ResizeDirection::Shrink)
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Horizontal,
+            direction: ResizeDirection::Shrink,
+        }
+    } else if name.eq_ignore_ascii_case("resize_grow_vertical") {
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Vertical,
+            direction: ResizeDirection::Grow,
+        }
+    } else if name.eq_ignore_ascii_case("resize_shrink_vertical") {
+        BindingAction::ResizeFocused {
+            axis: ResizeAxis::Vertical,
+            direction: ResizeDirection::Shrink,
+        }
     } else {
         return Err(schema_error(format!("unknown binding action `{name}`")));
     };

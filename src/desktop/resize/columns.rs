@@ -1,4 +1,4 @@
-use super::{Axis, StackResize, ViewWeight};
+use super::{ResizeAxis, StackResize, ViewWeight};
 use crate::desktop::{DesktopState, ResizeEdge, ViewId};
 
 impl DesktopState {
@@ -7,7 +7,7 @@ impl DesktopState {
         tiled: &[ViewId],
         position: usize,
         edges: ResizeEdge,
-        axis: Axis,
+        axis: ResizeAxis,
         low_first: bool,
     ) -> Option<StackResize> {
         let (neighbor_position, invert_delta) = if axis.low_requested(edges) {

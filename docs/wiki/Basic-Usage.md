@@ -32,7 +32,8 @@ visibility, and focus or attention colors are configured under
 | Focus the next or previous window | `Super+J` / `Super+K` |
 | Focus by direction | `Super+H/L` or `Super+Arrow` |
 | Move a tiled window | `Super+Shift+H/J/K/L` or `Super+Shift+Arrow` |
-| Grow or shrink the master area | `Super+=` / `Super+-` |
+| Grow or shrink horizontally, or follow a single-axis layout after rotation | `Super+=` / `Super+-` |
+| Grow or shrink vertically | `Super+Shift+=` / `Super+Shift+-` |
 | Cycle the master clockwise / counterclockwise | `Super+I` / `Super+Shift+I` |
 | Cycle tile / monocle / centered / grid / columns / deck / dwindle | `Super+W` |
 | Toggle floating | `Super+Space` |

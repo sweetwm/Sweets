@@ -290,8 +290,8 @@ impl RuntimeState {
                 input::Action::ReloadConfig => {
                     self.request_config_reload();
                 }
-                input::Action::ResizeMaster(direction) => {
-                    self.compositor.resize_master(direction);
+                input::Action::ResizeFocused(axis, direction) => {
+                    self.compositor.resize_focused(axis, direction);
                 }
                 input::Action::SwitchWorkspace(workspace) => {
                     self.compositor.switch_workspace(workspace);

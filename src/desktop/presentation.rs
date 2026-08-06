@@ -253,7 +253,10 @@ mod tests {
             vec![floating, first]
         );
         assert!(!desktop.set_maximized(first, true));
-        assert!(!desktop.resize_master(super::super::ResizeDirection::Grow));
+        assert!(!desktop.resize_focused(
+            super::super::ResizeAxis::Horizontal,
+            super::super::ResizeDirection::Grow,
+        ));
         assert!(!desktop.cycle_master_position(super::super::CycleDirection::Next));
 
         assert!(desktop.focus(floating));

@@ -32,8 +32,10 @@ replace them directly.
 | `MOD+1..9` | Open workspace 1 through 9 |
 | `MOD+0` | Open workspace 10 |
 | `MOD+Shift+1..9/0` | Move the focused window to a workspace |
-| `MOD+=` or `MOD+KP_Add` | Grow the master area |
-| `MOD+-` or `MOD+KP_Subtract` | Shrink the master area |
+| `MOD+=` or `MOD+KP_Add` | Grow horizontally, or follow a single-axis layout after rotation |
+| `MOD+-` or `MOD+KP_Subtract` | Shrink horizontally, or follow a single-axis layout after rotation |
+| `MOD+Shift+=` or `MOD+Shift+KP_Add` | Grow the focused tiled window vertically |
+| `MOD+Shift+-` or `MOD+Shift+KP_Subtract` | Shrink the focused tiled window vertically |
 | `MOD+I` | Cycle the master position clockwise |
 | `MOD+Shift+I` | Cycle the master position counterclockwise |
 | `MOD+U` | Reset the visible workspace's active layout |
@@ -122,6 +124,13 @@ configuration layer is an error.
 | `workspace` | Workspace number `1` through `10`; values above `workspace_count` are ignored |
 | `workspace_move` | Workspace number `1` through `10`; values above `workspace_count` are ignored; follows when `workspace_move_follow` is enabled |
 | `resize_grow`, `resize_shrink` | None |
+| `resize_grow_vertical`, `resize_shrink_vertical` | None |
+
+Resize actions use physical screen axes. Grow enlarges the focused tiled window
+against an adjacent window. In Tile with exactly two tiled windows, Deck, and
+Columns, the unshifted actions follow the layout's single owned axis after a
+Top or Bottom rotation. Otherwise, an action with no boundary on its axis does
+nothing.
 
 ## Commands do not use a shell
 

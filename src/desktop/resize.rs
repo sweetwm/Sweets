@@ -6,9 +6,22 @@ use crate::layout::{self, MasterRatio};
 mod columns;
 mod dwindle;
 mod grid;
+mod keyboard;
+#[cfg(test)]
+mod keyboard_tests;
 mod orientation;
 
-use orientation::Axis;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResizeAxis {
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ResizeDirection {
+    Grow,
+    Shrink,
+}
 
 pub(super) const DEFAULT_STACK_WEIGHT: u32 = 1_000;
 const MINIMUM_STACK_WEIGHT: u32 = 100;
@@ -18,7 +31,7 @@ pub(crate) struct TiledResize {
     workspace: WorkspaceId,
     edges: ResizeEdge,
     start_ratio: MasterRatio,
-    split_axis: Option<Axis>,
+    split_axis: Option<ResizeAxis>,
     invert_split_delta: bool,
     split_gain: i32,
     split_span: i32,
@@ -39,7 +52,7 @@ struct StackResize {
     start_neighbor: u32,
     total_weight: u32,
     span: i32,
-    axis: Axis,
+    axis: ResizeAxis,
     invert_delta: bool,
     weight: ViewWeight,
 }
@@ -58,7 +71,7 @@ struct DwindleSplitResize {
     split: usize,
     start_ratio: MasterRatio,
     span: i32,
-    axis: Axis,
+    axis: ResizeAxis,
     invert_delta: bool,
 }
 
@@ -107,7 +120,7 @@ impl DesktopState {
             return None;
         }
 
-        let split_axis = Axis::split(master_position);
+        let split_axis = ResizeAxis::split(master_position);
         let centered = layout_kind == sweets_config::LayoutKind::Centered && tiled.len() >= 3;
         let columns = layout_kind == sweets_config::LayoutKind::Columns;
         let grid = layout_kind == sweets_config::LayoutKind::Grid;
@@ -173,7 +186,7 @@ impl DesktopState {
             edges.bottom |= stack_edge.bottom;
         }
         if let Some(row) = &grid_row {
-            let row_edge = Axis::Vertical.edge(row.invert_delta);
+            let row_edge = ResizeAxis::Vertical.edge(row.invert_delta);
             edges.left |= row_edge.left;
             edges.right |= row_edge.right;
             edges.top |= row_edge.top;
@@ -366,7 +379,7 @@ impl DesktopState {
         tiled: &[ViewId],
         position: usize,
         edges: ResizeEdge,
-        axis: Axis,
+        axis: ResizeAxis,
     ) -> Option<StackResize> {
         if position == 0 {
             return None;
@@ -411,7 +424,7 @@ impl DesktopState {
         tiled: &[ViewId],
         position: usize,
         edges: ResizeEdge,
-        axis: Axis,
+        axis: ResizeAxis,
     ) -> Option<StackResize> {
         if position == 0 {
             return None;
@@ -457,7 +470,7 @@ impl DesktopState {
     }
 }
 
-fn centered_split(position: usize, edges: ResizeEdge, axis: Axis) -> Option<(bool, bool)> {
+fn centered_split(position: usize, edges: ResizeEdge, axis: ResizeAxis) -> Option<(bool, bool)> {
     if position == 0 {
         if axis.low_requested(edges) {
             Some((true, true))

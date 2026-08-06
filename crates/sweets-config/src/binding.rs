@@ -88,7 +88,14 @@ pub enum CycleDirection {
     Previous,
 }
 
-/// Master split resize direction
+/// Physical axis affected by a keyboard resize action
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResizeAxis {
+    Horizontal,
+    Vertical,
+}
+
+/// Focused-window resize direction
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResizeDirection {
     Grow,
@@ -156,7 +163,10 @@ pub enum BindingAction {
     MoveToOutput(Direction),
     SwitchWorkspace(u8),
     MoveToWorkspace(u8),
-    ResizeMaster(ResizeDirection),
+    ResizeFocused {
+        axis: ResizeAxis,
+        direction: ResizeDirection,
+    },
 }
 
 /// One canonical key sequence and its typed action

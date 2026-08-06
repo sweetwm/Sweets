@@ -18,13 +18,13 @@ mod resize;
 mod workspace;
 
 pub(crate) use floating::{GrabKind, ResizeEdge};
-pub(crate) use navigation::{CycleDirection, Direction, ResizeDirection};
+pub(crate) use navigation::{CycleDirection, Direction};
 pub(crate) use output::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
 pub(crate) use placement::{TiledMove, TiledMoveAnchor};
 pub(crate) use reset::LayoutResetScope;
-pub(crate) use resize::TiledResize;
+pub(crate) use resize::{ResizeAxis, ResizeDirection, TiledResize};
 
 const WORKSPACE_COUNT: u8 = sweets_config::WORKSPACE_COUNT_MAX;
 const DEFAULT_WORKSPACE: WorkspaceId = WorkspaceId::shared(1);
