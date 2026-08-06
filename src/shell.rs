@@ -168,8 +168,8 @@ impl ShellState {
         self.desktop.special_workspace_visible()
     }
 
-    pub(crate) fn special_workspace_presented(&self) -> bool {
-        self.presented_special_output().is_some()
+    pub(crate) fn special_workspace_active(&self) -> bool {
+        self.desktop.special_workspace_active()
     }
 
     pub(crate) fn presented_special_output_name(&self) -> Option<&str> {

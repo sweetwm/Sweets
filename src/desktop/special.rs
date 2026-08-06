@@ -6,6 +6,10 @@ impl DesktopState {
         self.special_output.is_some()
     }
 
+    pub(crate) fn special_workspace_active(&self) -> bool {
+        self.special_output.is_some() && self.special_output == self.selected_output
+    }
+
     pub(crate) fn special_workspace_output_name(&self) -> Option<&str> {
         let output = self.special_output?;
         self.outputs
@@ -245,5 +249,39 @@ mod tests {
         let target = desktop.target(floating).expect("floating target");
         assert!(target.location.0 >= 800);
         assert!(target.location.1 >= 0);
+    }
+
+    #[test]
+    fn visible_special_workspace_does_not_block_another_output() {
+        let mut desktop = desktop();
+        let left = desktop.create_view(false).expect("left view");
+        assert!(desktop.map_view(left));
+        assert!(desktop.select_output_at((900.0, 100.0)));
+        let right = desktop.create_view(false).expect("right view");
+        assert!(desktop.map_view(right));
+        assert!(desktop.select_output_at((100.0, 100.0)));
+        assert!(desktop.toggle_special_workspace());
+        let special = desktop.create_view(false).expect("special view");
+        assert!(desktop.map_view(special));
+
+        assert!(desktop.select_output_at((900.0, 100.0)));
+        assert!(desktop.special_workspace_visible());
+        assert!(!desktop.special_workspace_active());
+        assert_eq!(desktop.special_workspace_output_name(), Some("left"));
+        assert_eq!(desktop.focused(), Some(right));
+        assert!(desktop.is_visible(special));
+        assert!(desktop.is_visible(right));
+
+        let opened = desktop.create_view(false).expect("new right view");
+        assert!(desktop.map_view(opened));
+        assert_ne!(
+            desktop.workspace_for_view(opened),
+            Some(WorkspaceRef::Special)
+        );
+        assert_eq!(desktop.output_name_for_view(opened), Some("right"));
+
+        assert!(desktop.select_output_at((100.0, 100.0)));
+        assert!(desktop.special_workspace_active());
+        assert_eq!(desktop.focused(), Some(special));
     }
 }

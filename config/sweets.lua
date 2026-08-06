@@ -106,8 +106,9 @@ sweets.border({
     urgent = colors.red,
 })
 
--- The private special workspace appears as a modal overlay on the selected
--- monitor. Its windows keep their own layout and floating state while hidden.
+-- The private special workspace appears as a modal overlay on its host monitor.
+-- Other monitors remain interactive, and its windows keep their own layout and
+-- floating state while hidden.
 sweets.special({
     dim = colors.dim,
 })

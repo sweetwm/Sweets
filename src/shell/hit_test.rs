@@ -122,6 +122,18 @@ pub(crate) struct PointerTarget {
 }
 
 impl ShellState {
+    pub(crate) fn special_workspace_presented_at(&self, point: Point<f64, Logical>) -> bool {
+        let Some((_, bounds)) = self.presented_special_output() else {
+            return false;
+        };
+        let right = bounds.location.0.saturating_add(bounds.size.0);
+        let bottom = bounds.location.1.saturating_add(bounds.size.1);
+        point.x >= f64::from(bounds.location.0)
+            && point.y >= f64::from(bounds.location.1)
+            && point.x < f64::from(right)
+            && point.y < f64::from(bottom)
+    }
+
     pub(crate) fn special_dim_element(&self) -> Option<SceneElement> {
         let (output_name, bounds) = self.presented_special_output()?;
         Some(SceneElement::Border(SceneBorder {
