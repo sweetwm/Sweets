@@ -270,18 +270,19 @@ impl ShellState {
             return (false, None);
         };
         let was_minimized = self.desktop.is_minimized(id);
+        let was_hidden = self.desktop.is_mapped(id) && !self.desktop.is_visible(id);
         let shared_slot = focus_changes_presentation(self.desktop.layout_for_view(id));
-        if was_minimized || shared_slot {
+        if was_minimized || was_hidden || shared_slot {
             self.capture_resize_presentation();
         }
         let restored = self.desktop.set_minimized(id, false);
         let switched = self.desktop.switch_workspace(workspace);
         let focused = self.desktop.focus(id);
-        if restored || (shared_slot && focused) {
+        if restored || (was_hidden && switched) || (shared_slot && focused) {
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
         } else {
-            if was_minimized || shared_slot {
+            if was_minimized || was_hidden || shared_slot {
                 self.finish_resize_transactions();
             }
             if switched || focused {
@@ -538,11 +539,17 @@ impl ShellState {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
+        self.capture_resize_presentation();
         let switched = self.desktop.switch_workspace(workspace);
         if switched {
+            self.stage_resize_transaction();
             self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
+            if !self.resize_transactions.is_active() {
+                self.reconfigure_popups_for_output();
+            }
             info!(workspace = workspace.number(), "switched workspace");
+        } else {
+            self.finish_resize_transactions();
         }
         WorkspaceActionOutcome {
             focus: self.deliver_keyboard_focus(),
