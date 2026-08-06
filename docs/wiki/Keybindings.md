@@ -36,6 +36,8 @@ replace them directly.
 | `MOD+-` or `MOD+KP_Subtract` | Shrink the master area |
 | `MOD+I` | Cycle the master position clockwise |
 | `MOD+Shift+I` | Cycle the master position counterclockwise |
+| `MOD+U` | Reset the visible workspace's active layout |
+| `MOD+Shift+U` | Reset the active layout on every enabled workspace |
 
 ## Add a binding
 
@@ -79,6 +81,7 @@ Defining the same key twice is an error.
 | `focus_next`, `focus_prev` | None |
 | `layout` | `"tile"`, `"monocle"`, `"centered"`, `"grid"`, `"columns"`, `"deck"`, or `"dwindle"` |
 | `cycle_layout`, `cycle_layout_reverse` | None |
+| `reset_layout`, `reset_all_layouts` | None |
 | `cycle_master_position`, `cycle_master_position_reverse` | None |
 | `focus_left`, `focus_right`, `focus_up`, `focus_down` | None |
 | `focus_output_left`, `focus_output_right`, `focus_output_up`, `focus_output_down` | None |

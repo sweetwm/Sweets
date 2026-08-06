@@ -2,8 +2,9 @@ use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
-    CycleDirection, Direction, FollowFocusBehavior, InputSelector, MasterPosition, ModKey,
-    MonitorTransform, NewWindowPlacement, ResizeDirection, WorkspaceMode, load_source,
+    CycleDirection, Direction, FollowFocusBehavior, InputSelector, LayoutResetScope,
+    MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeDirection, WorkspaceMode,
+    load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -236,7 +237,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 70);
+    assert_eq!(loaded.bindings().len(), 72);
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert!(loaded.pointer().follow_focus());
@@ -295,6 +296,18 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == cycle_layout_reverse
             && binding.action() == &BindingAction::CycleLayout(CycleDirection::Previous)
+    }));
+    let reset_layout =
+        BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_u);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == reset_layout
+            && binding.action() == &BindingAction::ResetLayout(LayoutResetScope::Current)
+    }));
+    let reset_all_layouts =
+        BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_u);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == reset_all_layouts
+            && binding.action() == &BindingAction::ResetLayout(LayoutResetScope::All)
     }));
 
     let maximize = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_f);

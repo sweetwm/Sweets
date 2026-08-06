@@ -257,6 +257,9 @@ impl RuntimeState {
                 input::Action::CycleLayout(direction) => {
                     self.compositor.cycle_layout(direction);
                 }
+                input::Action::ResetLayout(scope) => {
+                    self.compositor.reset_layout(scope);
+                }
                 input::Action::CycleMasterPosition(direction) => {
                     self.compositor.cycle_master_position(direction);
                 }
