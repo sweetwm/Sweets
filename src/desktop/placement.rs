@@ -16,6 +16,8 @@ pub(crate) struct TiledMove {
     workspace: WorkspaceId,
     visual_origin: LayoutRect,
     slots: Vec<(ViewId, LayoutRect)>,
+    layout: crate::layout::LayoutKind,
+    reorder_ratio: sweets_config::ReorderRatio,
 }
 
 #[derive(Clone, Copy)]
@@ -78,8 +80,9 @@ impl DesktopState {
             TiledMoveAnchor::Preserve => origin,
             TiledMoveAnchor::CenterAt(point) => centered_target(origin, point),
         };
-        let slots = self
-            .workspace(workspace)?
+        let workspace_record = self.workspace(workspace)?;
+        let layout = workspace_record.layout;
+        let slots = workspace_record
             .tiled_order
             .iter()
             .filter_map(|candidate| {
@@ -94,6 +97,8 @@ impl DesktopState {
             workspace,
             visual_origin,
             slots,
+            layout,
+            reorder_ratio: self.reorder_ratio,
         };
         self.tiled_move_visual = Some(TiledMoveVisual {
             view_id: id,

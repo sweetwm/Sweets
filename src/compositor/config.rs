@@ -124,6 +124,7 @@ impl RuntimeState {
             master_default_changed = report.master_default_changed,
             master_position_default_changed = report.master_position_default_changed,
             new_window_changed = report.new_window_changed,
+            reorder_ratio_changed = report.reorder_ratio_changed,
             layout_cycle_changed = report.layout_cycle_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
@@ -175,6 +176,8 @@ impl RuntimeState {
         let default_layout_changed =
             candidate.layout().default_layout() != previous.layout().default_layout();
         let new_window_changed = candidate.layout().new_window() != previous.layout().new_window();
+        let reorder_ratio_changed =
+            candidate.layout().reorder_ratio() != previous.layout().reorder_ratio();
         let layout_cycle_changed = candidate.layout().cycle() != previous.layout().cycle();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
@@ -287,6 +290,10 @@ impl RuntimeState {
             self.compositor
                 .replace_new_window(candidate.layout().new_window());
         }
+        if reorder_ratio_changed {
+            self.compositor
+                .replace_reorder_ratio(candidate.layout().reorder_ratio());
+        }
         if layout_cycle_changed {
             self.compositor
                 .replace_layout_cycle(candidate.layout().cycle());
@@ -339,6 +346,7 @@ impl RuntimeState {
             master_default_changed,
             master_position_default_changed,
             new_window_changed,
+            reorder_ratio_changed,
             layout_cycle_changed,
             gaps_changed,
             border_changed,
@@ -375,6 +383,7 @@ struct ConfigApplyReport {
     master_default_changed: bool,
     master_position_default_changed: bool,
     new_window_changed: bool,
+    reorder_ratio_changed: bool,
     layout_cycle_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
@@ -409,6 +418,7 @@ impl ConfigApplyReport {
             || self.master_default_changed
             || self.master_position_default_changed
             || self.new_window_changed
+            || self.reorder_ratio_changed
             || self.layout_cycle_changed
             || self.gaps_changed
             || self.border_changed

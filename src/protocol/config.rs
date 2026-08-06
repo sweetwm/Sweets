@@ -7,6 +7,10 @@ impl State {
         self.shell.replace_new_window(placement);
     }
 
+    pub(crate) fn replace_reorder_ratio(&mut self, ratio: sweets_config::ReorderRatio) {
+        self.shell.replace_reorder_ratio(ratio);
+    }
+
     pub(crate) fn replace_layout_cycle(&mut self, cycle: &[sweets_config::LayoutKind]) {
         self.shell.replace_layout_cycle(cycle);
     }

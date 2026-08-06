@@ -79,6 +79,9 @@ sweets.layout({
     -- "master" makes a new tiled window the master; "stack" keeps the
     -- existing master and appends the new window to the stack.
     new_window = "master",
+    -- Fraction of a neighboring tile the dragged window's leading edge crosses
+    -- before a MOD+left-drag drop reorders past it. Lower reorders sooner.
+    reorder_ratio = 0.3, -- 0.1 through 0.9
     -- Ordered layouts visited by the forward and reverse cycle actions. Omit
     -- this field to use the complete registry order shown here. Entries must
     -- be unique.
