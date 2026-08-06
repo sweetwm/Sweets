@@ -777,7 +777,7 @@ impl DesktopState {
     }
 
     fn selected_workspace_id(&self) -> Option<WorkspaceRef> {
-        if self.special_output.is_some() {
+        if self.special_workspace_active() {
             return Some(WorkspaceRef::Special);
         }
         let selected = self.selected_output?;

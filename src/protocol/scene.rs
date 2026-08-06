@@ -158,7 +158,7 @@ impl State {
             self.layers
                 .surface_under(point, &[Layer::Overlay])
                 .or_else(|| {
-                    if self.shell.special_workspace_presented() {
+                    if self.shell.special_workspace_presented_at(point) {
                         return self.shell.special_surface_under(point);
                     }
                     if self.shell.fullscreen_at(point) {
@@ -223,7 +223,7 @@ impl State {
             return;
         }
         let selected_output = self.shell.selected_output_name();
-        let fullscreen = self.shell.special_workspace_presented()
+        let fullscreen = self.shell.special_workspace_active()
             || selected_output
                 .is_some_and(|selected| self.shell.fullscreen_output_names().contains(&selected));
         let focus = self

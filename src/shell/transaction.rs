@@ -631,9 +631,14 @@ mod tests {
             shell.presented_special_output(),
             Some(("held", LayoutRect::new((10, 20), (800, 600))))
         );
+        assert!(shell.special_workspace_presented_at((10.0, 20.0).into()));
+        assert!(shell.special_workspace_presented_at((809.9, 619.9).into()));
+        assert!(!shell.special_workspace_presented_at((810.0, 620.0).into()));
+        assert!(!shell.special_workspace_presented_at((900.0, 100.0).into()));
 
         shell.resize_transactions.presented_special_overlay = Some(None);
         assert_eq!(shell.presented_special_output(), None);
+        assert!(!shell.special_workspace_presented_at((100.0, 100.0).into()));
     }
 
     #[test]

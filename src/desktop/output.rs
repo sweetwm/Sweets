@@ -62,9 +62,6 @@ impl DesktopState {
     }
 
     pub(crate) fn select_output_at(&mut self, point: (f64, f64)) -> bool {
-        if self.special_workspace_visible() {
-            return false;
-        }
         let Some(output) = self
             .outputs
             .iter()
@@ -80,7 +77,7 @@ impl DesktopState {
         let Some(output) = self.adjacent_output(direction) else {
             return false;
         };
-        if self.special_workspace_visible() {
+        if self.special_workspace_active() {
             self.show_special_workspace_on(output)
         } else {
             self.select_output(output)
@@ -162,6 +159,10 @@ impl DesktopState {
             return false;
         }
         self.selected_output = Some(output);
+        if self.special_output == Some(output) {
+            self.repair_workspace_focus(super::WorkspaceRef::Special);
+            return true;
+        }
         if let Some(workspace) = self
             .outputs
             .iter()
