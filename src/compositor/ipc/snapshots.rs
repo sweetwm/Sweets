@@ -254,6 +254,8 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         position: snapshot.position,
         scale: snapshot.scale.as_f64(),
         transform: transform(snapshot.transform),
+        adaptive_sync_supported: snapshot.adaptive_sync_supported,
+        adaptive_sync: snapshot.adaptive_sync,
         gamma_supported: snapshot.gamma_size.is_some(),
     })
 }

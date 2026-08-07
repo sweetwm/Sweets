@@ -6,7 +6,7 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags},
         },
         drm::{
-            DrmDevice, DrmDeviceFd, compositor::DrmCompositor,
+            DrmDevice, DrmDeviceFd, VrrSupport, compositor::DrmCompositor,
             exporter::gbm::GbmFramebufferExporter,
         },
         renderer::{element::RenderElementStates, sync::SyncPoint},
@@ -58,6 +58,7 @@ pub(super) struct InitialOutputState {
 pub(crate) struct FrameCompletion {
     pub(crate) submitted: bool,
     pub(crate) secure: bool,
+    pub(crate) adaptive_sync: bool,
     pub(crate) redraw_pending: bool,
     pub(crate) presentation_feedback: Option<OutputPresentationFeedback>,
 }
@@ -183,7 +184,7 @@ impl NativeOutput {
             );
         }
         output.set_preferred(output_mode);
-        let compositor = DrmCompositor::new(
+        let mut compositor = DrmCompositor::new(
             OutputModeSource::Auto(output.downgrade()),
             surface,
             None,
@@ -195,6 +196,8 @@ impl NativeOutput {
             Some(gbm),
         )
         .map_err(|source| ScanoutError::Compositor(Box::new(source)))?;
+        let adaptive_sync_support =
+            configure_adaptive_sync(&mut compositor, candidate.handle, desired.adaptive_sync)?;
         let primary_plane_formats = compositor.surface().plane_info().formats.clone();
         let dmabuf_feedback = gpu.surface_feedback(device.device_id(), &primary_plane_formats)?;
         info!(
@@ -203,6 +206,8 @@ impl NativeOutput {
             primary_formats = primary_plane_formats.iter().count(),
             cursor_width = device.cursor_size().w,
             cursor_height = device.cursor_size().h,
+            adaptive_sync_supported = adaptive_sync_support != VrrSupport::NotSupported,
+            adaptive_sync_enabled = compositor.vrr_enabled(),
             "initialized DRM output planes"
         );
 
@@ -277,6 +282,10 @@ impl NativeOutput {
         self.transform
     }
 
+    pub(super) fn adaptive_sync_enabled(&self) -> bool {
+        self.compositor.vrr_enabled()
+    }
+
     pub(super) fn advertised_mode(&self) -> crate::backend::AdvertisedMode {
         let mode = OutputMode::from(self.mode);
         crate::backend::AdvertisedMode {
@@ -293,9 +302,18 @@ impl NativeOutput {
     pub(super) fn apply_output_state(
         &mut self,
         desired: &crate::backend::output_config::DesiredOutputState,
-    ) -> bool {
+    ) -> Result<bool, ScanoutError> {
+        let adaptive_sync_changed = self.compositor.vrr_enabled() != desired.adaptive_sync;
+        if adaptive_sync_changed {
+            configure_adaptive_sync(&mut self.compositor, self.connector, desired.adaptive_sync)?;
+        }
         if self.scale == desired.scale && self.transform == desired.transform {
-            return false;
+            if adaptive_sync_changed {
+                self.redraw_pending = true;
+                self.compositor.reset_buffer_ages();
+                self.reset_plane_tracking();
+            }
+            return Ok(adaptive_sync_changed);
         }
         self.scale = desired.scale;
         self.transform = desired.transform;
@@ -309,7 +327,7 @@ impl NativeOutput {
         self.redraw_pending = true;
         self.compositor.reset_buffer_ages();
         self.reset_plane_tracking();
-        true
+        Ok(true)
     }
 
     pub(super) fn set_position(&self, position: (i32, i32)) {
@@ -418,6 +436,25 @@ impl NativeOutput {
     pub(super) fn permit_queue_retry(&mut self) {
         self.queue_recovery.permit_retry();
     }
+}
+
+fn configure_adaptive_sync(
+    compositor: &mut ScanoutCompositor,
+    connector: connector::Handle,
+    enabled: bool,
+) -> Result<VrrSupport, ScanoutError> {
+    let support = compositor
+        .vrr_supported(connector)
+        .map_err(|source| ScanoutError::AdaptiveSync(Box::new(source)))?;
+    if enabled && support == VrrSupport::NotSupported {
+        return Err(ScanoutError::AdaptiveSyncUnsupported);
+    }
+    if compositor.vrr_enabled() != enabled {
+        compositor
+            .use_vrr(enabled)
+            .map_err(|source| ScanoutError::AdaptiveSync(Box::new(source)))?;
+    }
+    Ok(support)
 }
 
 fn create_output(candidate: &ConnectorCandidate) -> Output {

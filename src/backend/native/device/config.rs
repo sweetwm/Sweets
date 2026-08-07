@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
-use smithay::reexports::drm::control::{Device as ControlDevice, ModeTypeFlags, crtc};
+use smithay::reexports::drm::control::{
+    Device as ControlDevice, ModeTypeFlags, ResourceHandle, crtc,
+};
 use tracing::warn;
 
 use super::NativeDrmDevice;
@@ -19,10 +21,17 @@ impl NativeDrmDevice {
     pub(in crate::backend::native) fn connected_outputs(
         &self,
     ) -> Result<Vec<ConnectedOutput>, NativeBackendError> {
-        discover_connectors(&self.drm, self.id, &self.path).map(|candidates| {
-            candidates
-                .into_iter()
-                .map(|candidate| ConnectedOutput {
+        discover_connectors(&self.drm, self.id, &self.path)?
+            .into_iter()
+            .map(|candidate| {
+                let adaptive_sync_supported =
+                    drm_boolean_property(&self.drm, candidate.handle, "vrr_capable")
+                        .map_err(|source| NativeBackendError::InspectDrm {
+                            path: self.path.clone(),
+                            source,
+                        })?
+                        .unwrap_or(false);
+                Ok(ConnectedOutput {
                     name: candidate.name,
                     modes: candidate
                         .modes
@@ -37,9 +46,10 @@ impl NativeDrmDevice {
                             }
                         })
                         .collect(),
+                    adaptive_sync_supported,
                 })
-                .collect()
-        })
+            })
+            .collect()
     }
 
     pub(in crate::backend::native) fn output_head_snapshots(
@@ -106,6 +116,8 @@ impl NativeDrmDevice {
                     position,
                     scale: active.map_or(target.scale, NativeOutput::configured_scale),
                     transform: active.map_or(target.transform, NativeOutput::configured_transform),
+                    adaptive_sync_supported: target.adaptive_sync_supported,
+                    adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
                     gamma_size,
                 }))
             })
@@ -219,6 +231,20 @@ impl NativeDrmDevice {
         let candidates = discover_connectors(&self.drm, self.id, &self.path)?;
         allocate_crtcs(&candidates, desired, &self.outputs).map(|_| ())
     }
+}
+
+fn drm_boolean_property(
+    device: &smithay::backend::drm::DrmDevice,
+    resource: impl ResourceHandle,
+    name: &str,
+) -> std::io::Result<Option<bool>> {
+    for (handle, raw) in device.get_properties(resource)? {
+        let info = device.get_property(handle)?;
+        if info.name().to_bytes() == name.as_bytes() {
+            return Ok(info.value_type().convert_value(raw).as_boolean());
+        }
+    }
+    Ok(None)
 }
 
 fn take_reusable_outputs(

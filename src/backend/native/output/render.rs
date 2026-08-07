@@ -233,6 +233,7 @@ impl NativeOutput {
             return Ok(FrameCompletion {
                 submitted: false,
                 secure: false,
+                adaptive_sync: self.compositor.vrr_enabled(),
                 redraw_pending: false,
                 presentation_feedback: None,
             });
@@ -246,6 +247,7 @@ impl NativeOutput {
         Ok(FrameCompletion {
             submitted,
             secure,
+            adaptive_sync: self.compositor.vrr_enabled(),
             redraw_pending: std::mem::take(&mut self.redraw_pending),
             presentation_feedback,
         })

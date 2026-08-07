@@ -186,6 +186,7 @@ sweets.keyboard({
 --     scale = 1.5,
 --     transform = "normal",
 --     enabled = true,
+--     adaptive_sync = true, -- VRR; requires kernel and DRM output support
 -- })
 -- sweets.monitor("eDP-1", { enabled = false })
 

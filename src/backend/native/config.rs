@@ -49,6 +49,7 @@ impl NativeBackend {
         let changed = self.apply_effective_monitor_rules(rules)?;
         self.monitor_rules = rules.to_vec();
         self.runtime_monitor_rules = None;
+        self.recovery_monitor_rules = None;
         Ok(changed)
     }
 
@@ -59,6 +60,7 @@ impl NativeBackend {
         let effective = merge_monitor_rules(&self.monitor_rules, rules);
         let changed = self.apply_effective_monitor_rules(&effective)?;
         self.runtime_monitor_rules = Some(rules.to_vec());
+        self.recovery_monitor_rules = None;
         Ok(changed)
     }
 
@@ -75,14 +77,31 @@ impl NativeBackend {
         }
         match self.rebuild_to(&desired, None) {
             Ok(topology_changed) => {
-                let state_changed = self.apply_desired_output_states(&desired);
+                let state_changed = match self.apply_desired_output_states(&desired) {
+                    Ok(changed) => changed,
+                    Err(error) => {
+                        if !previous_handles.is_empty()
+                            && let Err(rollback) =
+                                self.restore_rules(&previous_rules, &previous_handles)
+                        {
+                            warn!(
+                                %error,
+                                %rollback,
+                                "output transition and bounded rollback both failed; backend is degraded"
+                            );
+                        }
+                        return Err(error);
+                    }
+                };
                 let position_changed = self.apply_output_placements(&placements);
                 let changed = topology_changed || state_changed || position_changed;
                 log_desired_state(&desired, changed);
                 Ok(changed)
             }
             Err(error) => {
-                if let Err(rollback) = self.restore_rules(&previous_rules, &previous_handles) {
+                if !previous_handles.is_empty()
+                    && let Err(rollback) = self.restore_rules(&previous_rules, &previous_handles)
+                {
                     warn!(
                         %error,
                         %rollback,
@@ -124,6 +143,12 @@ impl NativeBackend {
     }
 
     fn effective_monitor_rules(&self) -> Vec<sweets_config::MonitorRule> {
+        self.recovery_monitor_rules
+            .clone()
+            .unwrap_or_else(|| self.requested_monitor_rules())
+    }
+
+    fn requested_monitor_rules(&self) -> Vec<sweets_config::MonitorRule> {
         self.runtime_monitor_rules.as_ref().map_or_else(
             || self.monitor_rules.clone(),
             |runtime| merge_monitor_rules(&self.monitor_rules, runtime),
@@ -171,7 +196,7 @@ impl NativeBackend {
         let desired = resolve_desired_outputs(&self.connected_outputs()?, rules)?;
         let placements = placements_for(&desired, rules)?;
         self.rebuild_to(&desired, Some(preserved_handles))?;
-        self.apply_desired_output_states(&desired);
+        self.apply_desired_output_states(&desired)?;
         self.apply_output_placements(&placements);
         Ok(())
     }
@@ -180,25 +205,47 @@ impl NativeBackend {
         &mut self,
         recovery: bool,
     ) -> Result<bool, NativeBackendError> {
-        let rules = self.effective_monitor_rules();
-        match self.apply_effective_monitor_rules(&rules) {
-            Ok(changed) => Ok(changed),
-            Err(NativeBackendError::OutputConfig(error))
-                if recovery
-                    && (error == OutputConfigError::AllConnectedDisabled
-                        || !self.has_outputs()) =>
-            {
-                warn!(
-                    %error,
-                    "configured monitor rules leave no recovery output; enabling backend defaults"
-                );
-                let desired = resolve_desired_outputs(&self.connected_outputs()?, &[])?;
-                let placements = placements_for(&desired, &[])?;
-                let changed = self.rebuild_to(&desired, None)?;
-                let state_changed = self.apply_desired_output_states(&desired);
-                Ok(self.apply_output_placements(&placements) || state_changed || changed)
+        let requested_rules = self.requested_monitor_rules();
+        let mut rules = requested_rules.clone();
+        loop {
+            match self.apply_effective_monitor_rules(&rules) {
+                Ok(changed) => {
+                    self.recovery_monitor_rules = (rules != requested_rules).then_some(rules);
+                    return Ok(changed);
+                }
+                Err(error) if recovery => {
+                    if let Some(output) = adaptive_sync_failure_output(&error)
+                        && disable_adaptive_sync(&mut rules, output)
+                    {
+                        warn!(
+                            output,
+                            %error,
+                            "configured adaptive sync is unavailable; retaining fixed refresh"
+                        );
+                        continue;
+                    }
+                    if matches!(
+                        error,
+                        NativeBackendError::OutputConfig(OutputConfigError::AllConnectedDisabled)
+                    ) || !self.has_outputs()
+                    {
+                        warn!(
+                            %error,
+                            "configured monitor rules leave no recovery output; enabling backend defaults"
+                        );
+                        let desired = resolve_desired_outputs(&self.connected_outputs()?, &[])?;
+                        let placements = placements_for(&desired, &[])?;
+                        let changed = self.rebuild_to(&desired, None)?;
+                        let state_changed = self.apply_desired_output_states(&desired)?;
+                        let changed =
+                            self.apply_output_placements(&placements) || state_changed || changed;
+                        self.recovery_monitor_rules = Some(Vec::new());
+                        return Ok(changed);
+                    }
+                    return Err(error);
+                }
+                Err(error) => return Err(error),
             }
-            Err(error) => Err(error),
         }
     }
 
@@ -210,7 +257,10 @@ impl NativeBackend {
             .collect()
     }
 
-    fn apply_desired_output_states(&mut self, desired: &[DesiredOutputState]) -> bool {
+    fn apply_desired_output_states(
+        &mut self,
+        desired: &[DesiredOutputState],
+    ) -> Result<bool, NativeBackendError> {
         let mut changed = false;
         for output in self
             .devices
@@ -223,9 +273,14 @@ impl NativeBackend {
             else {
                 continue;
             };
-            changed |= output.apply_output_state(target);
+            changed |= output.apply_output_state(target).map_err(|source| {
+                NativeBackendError::ConfigureOutput {
+                    output: output.name().to_owned(),
+                    source,
+                }
+            })?;
         }
-        changed
+        Ok(changed)
     }
 }
 
@@ -258,6 +313,32 @@ fn merge_monitor_rules(
     effective
 }
 
+fn adaptive_sync_failure_output(error: &NativeBackendError) -> Option<&str> {
+    match error {
+        NativeBackendError::OutputConfig(OutputConfigError::UnsupportedAdaptiveSync(output)) => {
+            Some(output)
+        }
+        NativeBackendError::ConfigureOutput {
+            output,
+            source:
+                super::error::ScanoutError::AdaptiveSync(_)
+                | super::error::ScanoutError::AdaptiveSyncUnsupported,
+        } => Some(output),
+        _ => None,
+    }
+}
+
+fn disable_adaptive_sync(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
+    let Some(index) = rules
+        .iter()
+        .position(|rule| rule.name() == output && rule.adaptive_sync() == Some(true))
+    else {
+        return false;
+    };
+    rules[index] = rules[index].clone().with_adaptive_sync(Some(false));
+    true
+}
+
 fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
     for output in desired {
         if changed {
@@ -268,6 +349,7 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 refresh_millihertz = output.mode.refresh_millihertz,
                 scale = output.scale.as_f64(),
                 transform = ?output.transform,
+                adaptive_sync = output.adaptive_sync,
                 "applied monitor desired state"
             );
         } else {
@@ -282,7 +364,7 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::merge_monitor_rules;
+    use super::{disable_adaptive_sync, merge_monitor_rules};
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
         sweets_config::MonitorRule::new(
@@ -320,5 +402,23 @@ mod tests {
                 .map(sweets_config::MonitorScale::units),
             Some(180)
         );
+    }
+
+    #[test]
+    fn recovery_disables_only_the_failing_outputs_adaptive_sync() {
+        let mut rules = [
+            rule("DP-1", 150).with_adaptive_sync(Some(true)),
+            rule("HDMI-A-1", 180).with_adaptive_sync(Some(true)),
+        ];
+
+        assert!(disable_adaptive_sync(&mut rules, "DP-1"));
+        assert_eq!(rules[0].adaptive_sync(), Some(false));
+        assert_eq!(
+            rules[0].scale().map(sweets_config::MonitorScale::units),
+            Some(150)
+        );
+        assert_eq!(rules[1].adaptive_sync(), Some(true));
+        assert!(!disable_adaptive_sync(&mut rules, "DP-1"));
+        assert!(!disable_adaptive_sync(&mut rules, "DP-2"));
     }
 }

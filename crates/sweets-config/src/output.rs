@@ -97,6 +97,7 @@ pub struct MonitorRule {
     scale: Option<MonitorScale>,
     transform: Option<MonitorTransform>,
     enabled: Option<bool>,
+    adaptive_sync: Option<bool>,
 }
 
 impl MonitorRule {
@@ -131,7 +132,14 @@ impl MonitorRule {
             scale,
             transform,
             enabled,
+            adaptive_sync: None,
         })
+    }
+
+    /// Returns this validated rule with an explicit adaptive-sync request.
+    pub fn with_adaptive_sync(mut self, adaptive_sync: Option<bool>) -> Self {
+        self.adaptive_sync = adaptive_sync;
+        self
     }
 
     /// User-visible connector name matched by this rule
@@ -167,6 +175,11 @@ impl MonitorRule {
     /// Requested connector enablement, or enabled backend policy when omitted
     pub fn enabled(&self) -> Option<bool> {
         self.enabled
+    }
+
+    /// Requested variable refresh rate state, or fixed refresh when omitted
+    pub fn adaptive_sync(&self) -> Option<bool> {
+        self.adaptive_sync
     }
 }
 
@@ -215,6 +228,7 @@ impl OutputBuilder {
             && rule.scale.is_none()
             && rule.transform.is_none()
             && rule.enabled.is_none()
+            && rule.adaptive_sync.is_none()
         {
             return Err("monitor rule requires at least one field".to_owned());
         }

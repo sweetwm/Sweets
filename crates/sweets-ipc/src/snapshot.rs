@@ -32,6 +32,8 @@ pub struct OutputSnapshot {
     pub position: (i32, i32),
     pub scale: f64,
     pub transform: Transform,
+    pub adaptive_sync_supported: bool,
+    pub adaptive_sync: bool,
     pub gamma_supported: bool,
 }
 
@@ -40,6 +42,7 @@ pub struct OutputSnapshot {
 pub struct FrameClockSnapshot {
     pub output: OutputId,
     pub active: bool,
+    pub adaptive_sync: bool,
     pub refresh_interval_ns: u64,
     pub last_submitted_ns: Option<u64>,
     pub last_presented_ns: Option<u64>,
@@ -343,9 +346,65 @@ pub struct ExplicitSyncSnapshot {
 #[cfg(test)]
 mod tests {
     use super::{
-        InputCapabilities, InputSettings, InputSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
+        FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot, ModeSnapshot,
+        OutputSnapshot, SwitchKind, SwitchSnapshot, SwitchState, Transform,
     };
-    use crate::InputId;
+    use crate::{InputId, OutputId};
+
+    #[test]
+    fn adaptive_sync_state_round_trips_in_output_and_frame_snapshots() {
+        let mode = ModeSnapshot {
+            size: (2_560, 1_440),
+            refresh_millihertz: 143_997,
+            preferred: true,
+        };
+        let output = OutputSnapshot {
+            id: OutputId("DP-1".to_owned()),
+            description: "Display".to_owned(),
+            make: "Example".to_owned(),
+            model: "VRR".to_owned(),
+            serial_number: "1".to_owned(),
+            physical_size_mm: (600, 340),
+            modes: vec![mode],
+            enabled: true,
+            powered: true,
+            current_mode: mode,
+            position: (0, 0),
+            scale: 1.0,
+            transform: Transform::Normal,
+            adaptive_sync_supported: true,
+            adaptive_sync: true,
+            gamma_supported: true,
+        };
+        let encoded = serde_json::to_string(&output)
+            .unwrap_or_else(|error| panic!("output snapshot must encode: {error}"));
+        let decoded: OutputSnapshot = serde_json::from_str(&encoded)
+            .unwrap_or_else(|error| panic!("output snapshot must decode: {error}"));
+        assert_eq!(decoded, output);
+
+        let frame = FrameClockSnapshot {
+            output: output.id,
+            active: true,
+            adaptive_sync: true,
+            refresh_interval_ns: 6_944_589,
+            last_submitted_ns: None,
+            last_presented_ns: None,
+            last_presentation_sequence: None,
+            next_presentation_ns: 6_944_589,
+            callback_sequence: 0,
+            submissions: 0,
+            presentations: 0,
+            estimated_cycles: 0,
+            callbacks_sent: 0,
+            fifo_barriers_signaled: 0,
+            commit_timers_signaled: 0,
+        };
+        let encoded = serde_json::to_string(&frame)
+            .unwrap_or_else(|error| panic!("frame snapshot must encode: {error}"));
+        let decoded: FrameClockSnapshot = serde_json::from_str(&encoded)
+            .unwrap_or_else(|error| panic!("frame snapshot must decode: {error}"));
+        assert_eq!(decoded, frame);
+    }
 
     #[test]
     fn input_switch_state_round_trips_with_typed_wire_names() {

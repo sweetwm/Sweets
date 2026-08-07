@@ -9,6 +9,7 @@ const MIN_REFRESH_INTERVAL: Duration = Duration::from_millis(1);
 #[derive(Clone, Debug)]
 pub(crate) struct FrameClock {
     refresh_interval: Duration,
+    adaptive_sync: bool,
     last_submitted: Option<Duration>,
     last_presented: Option<Duration>,
     last_presentation_sequence: Option<u64>,
@@ -18,6 +19,7 @@ pub(crate) struct FrameClock {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameClockSnapshot {
     pub(crate) refresh_interval: Duration,
+    pub(crate) adaptive_sync: bool,
     pub(crate) last_submitted: Option<Duration>,
     pub(crate) last_presented: Option<Duration>,
     pub(crate) last_presentation_sequence: Option<u64>,
@@ -29,6 +31,7 @@ impl FrameClock {
     pub(crate) fn new(refresh_millihertz: i32) -> Self {
         Self {
             refresh_interval: refresh_interval(refresh_millihertz),
+            adaptive_sync: false,
             last_submitted: None,
             last_presented: None,
             last_presentation_sequence: None,
@@ -49,6 +52,18 @@ impl FrameClock {
         self.refresh_interval
     }
 
+    pub(crate) fn set_adaptive_sync(&mut self, enabled: bool) {
+        if self.adaptive_sync == enabled {
+            return;
+        }
+        self.adaptive_sync = enabled;
+        self.reset_timing();
+    }
+
+    pub(crate) fn adaptive_sync(&self) -> bool {
+        self.adaptive_sync
+    }
+
     pub(crate) fn next_presentation_time(&self, now: Duration) -> Duration {
         let Some(reference) = self.last_presented.or(self.last_submitted) else {
             return now.saturating_add(self.refresh_interval);
@@ -60,6 +75,9 @@ impl FrameClock {
         let elapsed_nanos = now.saturating_sub(reference).as_nanos();
         let interval_nanos = self.refresh_interval.as_nanos().max(1);
         let steps = elapsed_nanos / interval_nanos + 1;
+        if self.adaptive_sync && steps > 1 {
+            return now;
+        }
         let advance_nanos = interval_nanos.saturating_mul(steps).min(u64::MAX as u128) as u64;
         reference.saturating_add(Duration::from_nanos(advance_nanos))
     }
@@ -93,6 +111,7 @@ impl FrameClock {
     pub(crate) fn snapshot(&self, now: Duration) -> FrameClockSnapshot {
         FrameClockSnapshot {
             refresh_interval: self.refresh_interval,
+            adaptive_sync: self.adaptive_sync,
             last_submitted: self.last_submitted,
             last_presented: self.last_presented,
             last_presentation_sequence: self.last_presentation_sequence,
@@ -199,5 +218,36 @@ mod tests {
             clock.next_presentation_time(Duration::from_secs(8)),
             Duration::from_secs(8) + clock.refresh_interval()
         );
+    }
+
+    #[test]
+    fn adaptive_sync_presents_immediately_after_missing_the_fixed_refresh_window() {
+        let mut clock = FrameClock::new(60_000);
+        let interval = clock.refresh_interval();
+        clock.presented(Duration::from_secs(2), Some(40));
+        clock.set_adaptive_sync(true);
+        clock.presented(Duration::from_secs(2), Some(40));
+
+        let within_window = Duration::from_secs(2) + interval / 2;
+        assert_eq!(
+            clock.next_presentation_time(within_window),
+            Duration::from_secs(2) + interval
+        );
+        let missed_window = Duration::from_secs(2) + interval * 2;
+        assert_eq!(clock.next_presentation_time(missed_window), missed_window);
+    }
+
+    #[test]
+    fn adaptive_sync_change_discards_fixed_refresh_timing() {
+        let mut clock = FrameClock::new(60_000);
+        clock.presented(Duration::from_secs(2), Some(40));
+        clock.set_adaptive_sync(true);
+
+        let now = Duration::from_secs(3);
+        assert_eq!(
+            clock.next_presentation_time(now),
+            now + clock.refresh_interval()
+        );
+        assert!(clock.adaptive_sync());
     }
 }

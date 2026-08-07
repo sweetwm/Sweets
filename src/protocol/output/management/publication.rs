@@ -92,10 +92,13 @@ pub(in crate::protocol) fn send_head<D>(
         head.scale(output.scale.as_f64());
     }
     if head.version() >= 4 {
-        head.adaptive_sync(
+        head.adaptive_sync(if output.adaptive_sync {
             smithay::reexports::wayland_protocols_wlr::output_management::v1::server::
-                zwlr_output_head_v1::AdaptiveSyncState::Disabled,
-        );
+                    zwlr_output_head_v1::AdaptiveSyncState::Enabled
+        } else {
+            smithay::reexports::wayland_protocols_wlr::output_management::v1::server::
+                    zwlr_output_head_v1::AdaptiveSyncState::Disabled
+        });
     }
     client_state
         .heads

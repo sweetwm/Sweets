@@ -13,6 +13,7 @@ pub(crate) struct AdvertisedMode {
 pub(crate) struct ConnectedOutput {
     pub(crate) name: String,
     pub(crate) modes: Vec<AdvertisedMode>,
+    pub(crate) adaptive_sync_supported: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -30,6 +31,8 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) position: (i32, i32),
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) transform: sweets_config::MonitorTransform,
+    pub(crate) adaptive_sync_supported: bool,
+    pub(crate) adaptive_sync: bool,
     pub(crate) gamma_size: Option<u32>,
 }
 
@@ -40,6 +43,8 @@ pub(crate) struct DesiredOutputState {
     pub(crate) mode: AdvertisedMode,
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) transform: sweets_config::MonitorTransform,
+    pub(crate) adaptive_sync_supported: bool,
+    pub(crate) adaptive_sync: bool,
     logical_size: (i32, i32),
 }
 
@@ -71,6 +76,7 @@ pub(crate) enum OutputConfigError {
         refresh_millihertz: i32,
     },
     LogicalSizeOverflow(String),
+    UnsupportedAdaptiveSync(String),
     AllConnectedDisabled,
 }
 
@@ -106,6 +112,12 @@ impl fmt::Display for OutputConfigError {
                 formatter,
                 "output `{output}` has a transformed logical size outside signed 32-bit bounds"
             ),
+            Self::UnsupportedAdaptiveSync(output) => {
+                write!(
+                    formatter,
+                    "output `{output}` does not support adaptive sync"
+                )
+            }
             Self::AllConnectedDisabled => {
                 write!(
                     formatter,
@@ -206,6 +218,14 @@ fn resolve_output(
     };
     let scale = rule.and_then(|rule| rule.scale()).unwrap_or_default();
     let transform = rule.and_then(|rule| rule.transform()).unwrap_or_default();
+    let adaptive_sync = rule
+        .and_then(sweets_config::MonitorRule::adaptive_sync)
+        .unwrap_or(false);
+    if adaptive_sync && !output.adaptive_sync_supported {
+        return Err(OutputConfigError::UnsupportedAdaptiveSync(
+            output.name.clone(),
+        ));
+    }
     let logical_size = logical_output_size(mode.size, scale, transform)
         .ok_or_else(|| OutputConfigError::LogicalSizeOverflow(output.name.clone()))?;
     Ok(DesiredOutputState {
@@ -214,6 +234,8 @@ fn resolve_output(
         mode,
         scale,
         transform,
+        adaptive_sync_supported: output.adaptive_sync_supported,
+        adaptive_sync,
         logical_size,
     })
 }
@@ -303,10 +325,12 @@ mod tests {
             ConnectedOutput {
                 name: "DP-1".to_owned(),
                 modes: modes(),
+                adaptive_sync_supported: true,
             },
             ConnectedOutput {
                 name: "DP-2".to_owned(),
                 modes: modes(),
+                adaptive_sync_supported: false,
             },
         ];
         let configured = rules(
@@ -325,6 +349,7 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(first[0].mode.refresh_millihertz, 143_997);
         assert_eq!(first[0].logical_size(), (720, 1280));
+        assert!(!first[0].adaptive_sync);
         assert!(!first[1].enabled);
     }
 
@@ -333,6 +358,7 @@ mod tests {
         let connected = vec![ConnectedOutput {
             name: "DP-1".to_owned(),
             modes: modes(),
+            adaptive_sync_supported: false,
         }];
         let unsupported = rules(br#"sweets.monitor("DP-1", { mode = { 3840, 2160 } })"#);
         assert!(matches!(
@@ -361,10 +387,35 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_sync_requires_connector_capability_and_defaults_off() {
+        let mut connected = vec![ConnectedOutput {
+            name: "DP-1".to_owned(),
+            modes: modes(),
+            adaptive_sync_supported: false,
+        }];
+        let requested = rules(br#"sweets.monitor("DP-1", { adaptive_sync = true })"#);
+        assert_eq!(
+            resolve_desired_outputs(&connected, &requested),
+            Err(OutputConfigError::UnsupportedAdaptiveSync(
+                "DP-1".to_owned()
+            ))
+        );
+
+        connected[0].adaptive_sync_supported = true;
+        let enabled = resolve_desired_outputs(&connected, &requested).unwrap_or_default();
+        assert!(enabled[0].adaptive_sync);
+        assert!(enabled[0].adaptive_sync_supported);
+
+        let defaults = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
+        assert!(!defaults[0].adaptive_sync);
+    }
+
+    #[test]
     fn removing_explicit_fields_restores_backend_defaults() {
         let connected = vec![ConnectedOutput {
             name: "DP-1".to_owned(),
             modes: modes(),
+            adaptive_sync_supported: true,
         }];
         let explicit = rules(
             br#"
@@ -421,10 +472,12 @@ mod tests {
             ConnectedOutput {
                 name: "DP-1".to_owned(),
                 modes: modes(),
+                adaptive_sync_supported: false,
             },
             ConnectedOutput {
                 name: "DP-2".to_owned(),
                 modes: modes(),
+                adaptive_sync_supported: false,
             },
         ];
         let configured = rules(

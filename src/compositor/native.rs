@@ -372,9 +372,14 @@ impl RuntimeState {
         }
         if let Some(mut feedback) = completion.presentation_feedback {
             let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
-                Refresh::fixed(std::time::Duration::from_nanos(
+                let interval = std::time::Duration::from_nanos(
                     1_000_000_000_000_u64 / mode.refresh.max(1) as u64,
-                ))
+                );
+                if completion.adaptive_sync {
+                    Refresh::Variable(interval)
+                } else {
+                    Refresh::fixed(interval)
+                }
             });
             let sequence = metadata.map_or(0, |metadata| metadata.sequence as u64);
             let mut flags = wp_presentation_feedback::Kind::Vsync

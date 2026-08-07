@@ -614,6 +614,7 @@ impl RuntimeState {
         self.sync_retired_gamma_controls();
         match self.backend.output_head_snapshots() {
             Ok(snapshot) => {
+                self.compositor.sync_output_adaptive_sync(&snapshot);
                 self.compositor.sync_gamma_outputs(&snapshot);
                 self.compositor.sync_output_management(snapshot);
             }
