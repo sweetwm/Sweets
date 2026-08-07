@@ -59,6 +59,14 @@ impl OutputFrameState {
         }
     }
 
+    fn set_adaptive_sync(&mut self, output_name: &str, enabled: bool) {
+        if self.clock.adaptive_sync() == enabled {
+            return;
+        }
+        self.clock.set_adaptive_sync(enabled);
+        self.cancel_timer(output_name);
+    }
+
     fn set_active(&mut self, output_name: &str, active: bool) {
         if self.active == active {
             return;
@@ -140,6 +148,7 @@ impl OutputFrameState {
         IpcFrameClockSnapshot {
             output: OutputId(output.name()),
             active: self.active,
+            adaptive_sync: clock.adaptive_sync,
             refresh_interval_ns: nanos(clock.refresh_interval),
             last_submitted_ns: clock.last_submitted.map(nanos),
             last_presented_ns: clock.last_presented.map(nanos),
@@ -216,6 +225,21 @@ impl State {
             .find(|registered| registered.output.name() == output_name)
         {
             registered.frame.set_active(output_name, active);
+        }
+    }
+
+    pub(crate) fn sync_output_adaptive_sync(
+        &mut self,
+        snapshot: &[crate::backend::OutputHeadSnapshot],
+    ) {
+        for registered in &mut self.outputs {
+            let enabled = snapshot
+                .iter()
+                .find(|output| output.name == registered.output.name())
+                .is_some_and(|output| output.adaptive_sync);
+            registered
+                .frame
+                .set_adaptive_sync(&registered.output.name(), enabled);
         }
     }
 

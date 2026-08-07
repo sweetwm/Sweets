@@ -69,6 +69,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut scale_units = None;
     let mut transform = None;
     let mut enabled = None;
+    let mut adaptive_sync = None;
     for_each_string_field(table, "monitor", |key, value| match key.as_str() {
         "position" => {
             position = Some(parse_position(value)?);
@@ -94,6 +95,10 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             enabled = Some(boolean_value(value, "monitor enabled")?);
             Ok(())
         }
+        "adaptive_sync" => {
+            adaptive_sync = Some(boolean_value(value, "monitor adaptive_sync")?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
     })?;
     MonitorRule::new(
@@ -105,6 +110,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
         transform,
         enabled,
     )
+    .map(|rule| rule.with_adaptive_sync(adaptive_sync))
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
 }
 

@@ -27,6 +27,7 @@ pub(in crate::protocol) fn rules_for_configuration(
                 Some(head.transform),
                 Some(head.enabled),
             )
+            .map(|rule| rule.with_adaptive_sync(Some(head.adaptive_sync)))
         })
         .collect::<Option<Vec<_>>>()?;
     rules.sort_by(|first, second| first.name().cmp(second.name()));

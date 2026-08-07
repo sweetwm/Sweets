@@ -497,6 +497,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 scale = 1.5,
                 transform = "flipped-270",
                 enabled = true,
+                adaptive_sync = true,
             })
             sweets.monitor("eDP-1", { position = { 0, 320 }, enabled = false })
             sweets.workspace(1, { monitor = "eDP-1" })
@@ -607,9 +608,11 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         Some(MonitorTransform::Flipped270)
     );
     assert_eq!(loaded.monitor_rules()[0].enabled(), Some(true));
+    assert_eq!(loaded.monitor_rules()[0].adaptive_sync(), Some(true));
     assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
     assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
     assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
+    assert_eq!(loaded.monitor_rules()[1].adaptive_sync(), None);
     assert_eq!(loaded.workspace_rules().len(), 2);
     assert_eq!(loaded.workspace_rules()[0].number(), 1);
     assert_eq!(loaded.workspace_rules()[0].monitor(), "eDP-1");
@@ -711,6 +714,7 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.monitor("DP-1", { transform = "clockwise" })"#,
         br#"sweets.monitor("DP-1", { transform = 90 })"#,
         br#"sweets.monitor("DP-1", { enabled = 1 })"#,
+        br#"sweets.monitor("DP-1", { adaptive_sync = "yes" })"#,
         br#"sweets.monitor("DP-1", { position = { 0, 0 } }); sweets.monitor("DP-1", { position = { 1, 0 } })"#,
         br#"sweets.workspace(0, { monitor = "DP-1" })"#,
         br#"sweets.workspace(1, {})"#,

@@ -16,6 +16,8 @@ pub(crate) enum ScanoutError {
     DmabufFeedback(BoxedError),
     MissingRenderNode,
     Compositor(BoxedError),
+    AdaptiveSync(BoxedError),
+    AdaptiveSyncUnsupported,
     Render(BoxedError),
     Sync(BoxedError),
     Queue(BoxedError),
@@ -41,6 +43,13 @@ impl fmt::Display for ScanoutError {
             Self::DmabufFeedback(_) => "building DMA-BUF feedback",
             Self::MissingRenderNode => unreachable!(),
             Self::Compositor(_) => "creating the DRM compositor",
+            Self::AdaptiveSync(_) => "changing adaptive-sync state",
+            Self::AdaptiveSyncUnsupported => {
+                return write!(
+                    formatter,
+                    "adaptive sync is not supported by the DRM output"
+                );
+            }
             Self::Render(_) => "rendering the output frame",
             Self::Sync(_) => "waiting for GPU rendering",
             Self::Queue(_) => "queueing the output frame",
@@ -62,7 +71,7 @@ impl fmt::Display for ScanoutError {
 impl Error for ScanoutError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::MissingRenderNode => None,
+            Self::MissingRenderNode | Self::AdaptiveSyncUnsupported => None,
             _ => Some(self.source_error()),
         }
     }
@@ -80,11 +89,12 @@ impl ScanoutError {
             | Self::Renderer(error)
             | Self::DmabufFeedback(error)
             | Self::Compositor(error)
+            | Self::AdaptiveSync(error)
             | Self::Render(error)
             | Self::Sync(error)
             | Self::Queue(error)
             | Self::FrameSubmitted(error) => error.as_ref(),
-            Self::MissingRenderNode => {
+            Self::MissingRenderNode | Self::AdaptiveSyncUnsupported => {
                 unreachable!("missing render node has no source error")
             }
         }

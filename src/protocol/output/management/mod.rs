@@ -50,6 +50,7 @@ struct PendingHead {
     position: (i32, i32),
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
+    adaptive_sync: bool,
     invalid: bool,
 }
 
@@ -363,6 +364,7 @@ fn configure_head(
             position: snapshot.position,
             scale: snapshot.scale,
             transform: snapshot.transform,
+            adaptive_sync: snapshot.adaptive_sync,
             invalid: false,
         },
     );
@@ -450,17 +452,33 @@ impl Dispatch<ConfigurationHead, ConfigurationHeadState> for State {
                 }
             }
             zwlr_output_configuration_head_v1::Request::SetAdaptiveSync { state: requested } => {
-                if !matches!(
-                    requested,
-                    WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Disabled)
-                ) {
-                    if let Some(pending) = pending_head(state, configuration, output) {
-                        pending.invalid = true;
+                let supported = state
+                    .output_management
+                    .snapshot
+                    .iter()
+                    .find(|snapshot| snapshot.name == *output)
+                    .is_some_and(|snapshot| snapshot.adaptive_sync_supported);
+                let parsed = match requested {
+                    WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Enabled) if supported => {
+                        Some(true)
                     }
-                    head.post_error(
-                        zwlr_output_configuration_head_v1::Error::InvalidAdaptiveSyncState,
-                        "adaptive sync is not supported",
-                    );
+                    WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Disabled) => Some(false),
+                    WEnum::Value(zwlr_output_head_v1::AdaptiveSyncState::Enabled)
+                    | WEnum::Unknown(_)
+                    | WEnum::Value(_) => None,
+                };
+                let Some(pending) = pending_head(state, configuration, output) else {
+                    return;
+                };
+                match parsed {
+                    Some(enabled) => pending.adaptive_sync = enabled,
+                    None => {
+                        pending.invalid = true;
+                        head.post_error(
+                            zwlr_output_configuration_head_v1::Error::InvalidAdaptiveSyncState,
+                            "adaptive sync is unsupported or the requested state is unknown",
+                        );
+                    }
                 }
             }
             _ => unreachable!(),

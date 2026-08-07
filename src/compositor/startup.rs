@@ -129,6 +129,7 @@ impl Runtime {
         let output_snapshot = backend
             .output_head_snapshots()
             .context("building initial output-management snapshot")?;
+        compositor.sync_output_adaptive_sync(&output_snapshot);
         compositor.sync_gamma_outputs(&output_snapshot);
         compositor.sync_output_management(output_snapshot);
 

@@ -426,6 +426,7 @@ fn nested_monitor_candidate(
             refresh_millihertz: mode.refresh,
             preferred: true,
         }],
+        adaptive_sync_supported: false,
     }];
     let desired = output_config::resolve_desired_outputs(&connected, rules)
         .map_err(BackendOutputConfigError::Policy)?;
