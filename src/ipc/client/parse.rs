@@ -3,7 +3,8 @@ use std::{collections::HashSet, ffi::OsString};
 use sweets_ipc::{
     Action, CycleDirection, Direction, EventFilter, FocusedResize, LayoutKind, LayoutResetScope,
     OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-    Subscription, ViewFloating, ViewId, ViewWorkspace, WorkspaceId,
+    Subscription, ViewDirection, ViewFloating, ViewFullscreen, ViewId, ViewMaximized,
+    ViewMinimized, ViewWorkspace, WorkspaceId,
 };
 
 use super::Error;
@@ -59,6 +60,12 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
         ["move", direction] => action(Action::Move(parse_direction(direction)?)),
         ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
+        ["move-view-to-output", view, direction] => {
+            action(Action::MoveViewToOutput(ViewDirection {
+                view: parse_view(view)?,
+                direction: parse_direction(direction)?,
+            }))
+        }
         ["workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
         ["move-view-to-workspace", view, number] => {
@@ -74,6 +81,24 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             view: parse_view(view)?,
             floating: parse_on_off(floating, "floating state")?,
         })),
+        ["set-view-minimized", view, minimized] => {
+            action(Action::SetViewMinimized(ViewMinimized {
+                view: parse_view(view)?,
+                minimized: parse_on_off(minimized, "minimized state")?,
+            }))
+        }
+        ["set-view-maximized", view, maximized] => {
+            action(Action::SetViewMaximized(ViewMaximized {
+                view: parse_view(view)?,
+                maximized: parse_on_off(maximized, "maximized state")?,
+            }))
+        }
+        ["set-view-fullscreen", view, fullscreen] => {
+            action(Action::SetViewFullscreen(ViewFullscreen {
+                view: parse_view(view)?,
+                fullscreen: parse_on_off(fullscreen, "fullscreen state")?,
+            }))
+        }
         ["toggle-fullscreen"] => action(Action::ToggleFullscreen),
         ["toggle-maximize"] => action(Action::ToggleMaximize),
         ["minimize"] => action(Action::Minimize),
@@ -261,10 +286,14 @@ pub(super) fn help() -> &'static str {
        focus DIRECTION | focus-output DIRECTION\n\
        focus-view VIEW_ID\n\
        move DIRECTION | move-to-output DIRECTION\n\
+       move-view-to-output VIEW_ID DIRECTION\n\
        workspace NUMBER | move-to-workspace NUMBER\n\
        move-view-to-workspace VIEW_ID NUMBER\n\
        special-toggle | special-move\n\
        toggle-floating | set-view-floating VIEW_ID on|off\n\
+       set-view-minimized VIEW_ID on|off\n\
+       set-view-maximized VIEW_ID on|off\n\
+       set-view-fullscreen VIEW_ID on|off\n\
        toggle-fullscreen | toggle-maximize\n\
        minimize | restore-minimized | reload | quit\n\
        layout LAYOUT | cycle-layout [next|previous]\n\
@@ -283,7 +312,8 @@ mod tests {
     use std::ffi::OsString;
     use sweets_ipc::{
         Action, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope, RequestKind,
-        ResizeAxis, ResizeDirection, ViewFloating, ViewId, ViewWorkspace, WorkspaceId,
+        ResizeAxis, ResizeDirection, ViewDirection, ViewFloating, ViewFullscreen, ViewId,
+        ViewMaximized, ViewMinimized, ViewWorkspace, WorkspaceId,
     };
 
     #[test]
@@ -406,5 +436,76 @@ mod tests {
         ));
 
         assert!(parse([OsString::from("close-view"), OsString::from("0")].into_iter()).is_err());
+    }
+
+    #[test]
+    fn targeted_view_presentation_and_output_actions_are_explicit() {
+        let moved = parse(
+            [
+                OsString::from("move-view-to-output"),
+                OsString::from("42"),
+                OsString::from("right"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted output move should parse");
+        assert!(matches!(
+            moved.request.request,
+            RequestKind::Action(Action::MoveViewToOutput(ViewDirection {
+                view: ViewId(42),
+                direction: sweets_ipc::Direction::Right,
+            }))
+        ));
+
+        let minimized = parse(
+            [
+                OsString::from("set-view-minimized"),
+                OsString::from("42"),
+                OsString::from("on"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted minimize should parse");
+        assert!(matches!(
+            minimized.request.request,
+            RequestKind::Action(Action::SetViewMinimized(ViewMinimized {
+                view: ViewId(42),
+                minimized: true,
+            }))
+        ));
+
+        let maximized = parse(
+            [
+                OsString::from("set-view-maximized"),
+                OsString::from("42"),
+                OsString::from("off"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted maximize should parse");
+        assert!(matches!(
+            maximized.request.request,
+            RequestKind::Action(Action::SetViewMaximized(ViewMaximized {
+                view: ViewId(42),
+                maximized: false,
+            }))
+        ));
+
+        let fullscreen = parse(
+            [
+                OsString::from("set-view-fullscreen"),
+                OsString::from("42"),
+                OsString::from("on"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted fullscreen should parse");
+        assert!(matches!(
+            fullscreen.request.request,
+            RequestKind::Action(Action::SetViewFullscreen(ViewFullscreen {
+                view: ViewId(42),
+                fullscreen: true,
+            }))
+        ));
     }
 }

@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 9;
+pub const PROTOCOL_VERSION: u16 = 10;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -73,6 +73,7 @@ pub enum Action {
     FocusOutput(Direction),
     Move(Direction),
     MoveToOutput(Direction),
+    MoveViewToOutput(ViewDirection),
     SwitchWorkspace(WorkspaceId),
     MoveToWorkspace(WorkspaceId),
     MoveViewToWorkspace(ViewWorkspace),
@@ -80,6 +81,9 @@ pub enum Action {
     MoveToSpecialWorkspace,
     ToggleFloating,
     SetViewFloating(ViewFloating),
+    SetViewMinimized(ViewMinimized),
+    SetViewMaximized(ViewMaximized),
+    SetViewFullscreen(ViewFullscreen),
     ToggleFullscreen,
     ToggleMaximize,
     Minimize,
@@ -106,6 +110,34 @@ pub struct ViewWorkspace {
 pub struct ViewFloating {
     pub view: ViewId,
     pub floating: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewMinimized {
+    pub view: ViewId,
+    pub minimized: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewMaximized {
+    pub view: ViewId,
+    pub maximized: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewFullscreen {
+    pub view: ViewId,
+    pub fullscreen: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewDirection {
+    pub view: ViewId,
+    pub direction: Direction,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

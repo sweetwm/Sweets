@@ -192,6 +192,58 @@ impl State {
         changed
     }
 
+    pub(crate) fn set_view_fullscreen(&mut self, id: ViewId, fullscreen: bool) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let (changed, focus) = self.shell.set_toplevel_fullscreen_by_id(id, fullscreen);
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if changed {
+            self.sync_workspace_protocol();
+            self.sync_surface_output_membership();
+            self.repair_popup_grab();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn set_view_maximized(&mut self, id: ViewId, maximized: bool) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let (changed, focus) = self.shell.set_toplevel_maximized_by_id(id, maximized);
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if changed {
+            self.sync_surface_output_membership();
+            self.repair_popup_grab();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
+    pub(crate) fn set_view_minimized(&mut self, id: ViewId, minimized: bool) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.cancel_window_grab();
+        let (changed, focus) = self.shell.set_toplevel_minimized_by_id(id, minimized);
+        self.apply_keyboard_focus(focus);
+        self.sync_foreign_toplevel_protocol();
+        if changed {
+            self.sync_surface_output_membership();
+            self.repair_popup_grab();
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
+    }
+
     pub(crate) fn toggle_focused_fullscreen(&mut self) {
         if self.is_session_locked() {
             return;
@@ -456,5 +508,22 @@ impl State {
         self.repair_pointer();
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
         self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_view_to_output(&mut self, id: ViewId, direction: Direction) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.move_toplevel_to_output(id, direction);
+        self.apply_keyboard_focus(focus);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested |= changed;
+        changed
     }
 }

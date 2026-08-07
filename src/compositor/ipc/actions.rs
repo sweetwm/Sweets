@@ -1,8 +1,8 @@
 use sweets_ipc::{
     Action, ActionResult, CycleDirection as IpcCycleDirection, Direction, ErrorCode, FocusedResize,
     IpcError, LayoutKind as IpcLayoutKind, LayoutResetScope as IpcLayoutResetScope,
-    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, ViewId, ViewWorkspace,
-    WorkspaceId,
+    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, ViewDirection, ViewId,
+    ViewWorkspace, WorkspaceId,
 };
 
 use crate::{
@@ -74,6 +74,11 @@ impl RuntimeState {
                 self.compositor.move_focused_to_output(direction.into());
                 None
             }
+            Action::MoveViewToOutput(ViewDirection { view, direction }) => {
+                let view = self.mapped_view_id(view)?;
+                let changed = self.compositor.move_view_to_output(view, direction.into());
+                Some((changed, action_message(changed)))
+            }
             Action::SwitchWorkspace(workspace) => {
                 self.compositor.switch_workspace(workspace_id(workspace)?);
                 None
@@ -105,6 +110,23 @@ impl RuntimeState {
             Action::SetViewFloating(request) => {
                 let view = self.mapped_view_id(request.view)?;
                 let changed = self.compositor.set_view_floating(view, request.floating);
+                Some((changed, action_message(changed)))
+            }
+            Action::SetViewMinimized(request) => {
+                let view = self.mapped_view_id(request.view)?;
+                let changed = self.compositor.set_view_minimized(view, request.minimized);
+                Some((changed, action_message(changed)))
+            }
+            Action::SetViewMaximized(request) => {
+                let view = self.mapped_view_id(request.view)?;
+                let changed = self.compositor.set_view_maximized(view, request.maximized);
+                Some((changed, action_message(changed)))
+            }
+            Action::SetViewFullscreen(request) => {
+                let view = self.mapped_view_id(request.view)?;
+                let changed = self
+                    .compositor
+                    .set_view_fullscreen(view, request.fullscreen);
                 Some((changed, action_message(changed)))
             }
             Action::ToggleFullscreen => {
