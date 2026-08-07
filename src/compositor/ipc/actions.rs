@@ -13,7 +13,7 @@ use crate::{
     },
 };
 
-use super::{RuntimeState, bounded};
+use super::{RuntimeState, bounded, validate_output_id};
 
 impl RuntimeState {
     pub(super) fn ipc_action(&mut self, action: Action) -> Result<ActionResult, IpcError> {
@@ -24,7 +24,7 @@ impl RuntimeState {
             ));
         }
         if let Action::OutputPower(request) = &action {
-            validate_name(&request.output.0)?;
+            validate_output_id(&request.output.0)?;
             let changed = self
                 .backend
                 .set_output_power(&request.output.0, request.powered)
@@ -80,7 +80,7 @@ impl RuntimeState {
                 Some((changed, action_message(changed)))
             }
             Action::MoveViewToOutputId(ViewOutput { view, output }) => {
-                validate_name(&output.0)?;
+                validate_output_id(&output.0)?;
                 let view = self.mapped_view_id(view)?;
                 let changed = self
                     .compositor
@@ -356,14 +356,4 @@ fn action_message(changed: bool) -> &'static str {
     } else {
         "action was a no-op"
     }
-}
-
-fn validate_name(name: &str) -> Result<(), IpcError> {
-    if name.is_empty() || name.len() > sweets_ipc::MAX_STRING_BYTES {
-        return Err(IpcError::new(
-            ErrorCode::InvalidRequest,
-            "output name is empty or exceeds the string limit",
-        ));
-    }
-    Ok(())
 }

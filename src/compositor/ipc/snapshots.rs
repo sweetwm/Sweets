@@ -7,13 +7,24 @@ use sweets_ipc::{
     ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
 };
 
-use super::{RuntimeState, bounded, bounded_count};
+use super::{RuntimeState, bounded, bounded_count, validate_output_id};
 
 impl RuntimeState {
     pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
         let outputs = self.compositor.output_management_snapshot();
         bounded_count(outputs.len(), sweets_ipc::MAX_OUTPUTS, "outputs")?;
         outputs.iter().map(output_snapshot).collect()
+    }
+
+    pub(super) fn ipc_output(&self, output: OutputId) -> Result<OutputSnapshot, IpcError> {
+        validate_output_id(&output.0)?;
+        let snapshot = self
+            .compositor
+            .output_management_snapshot()
+            .iter()
+            .find(|snapshot| snapshot.name == output.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))?;
+        output_snapshot(snapshot)
     }
 
     pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
@@ -34,28 +45,14 @@ impl RuntimeState {
     pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
         let snapshots = self.compositor.ipc_view_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_VIEWS, "views")?;
-        Ok(snapshots
-            .into_iter()
-            .map(|snapshot| ViewSnapshot {
-                id: ViewId(snapshot.id.number()),
-                kind: match snapshot.kind {
-                    crate::shell::ViewKind::Xdg => ViewKind::Xdg,
-                    crate::shell::ViewKind::X11 => ViewKind::X11,
-                },
-                title: snapshot.title.as_deref().map(bounded),
-                app_id: snapshot.app_id.as_deref().map(bounded),
-                class: snapshot.class.as_deref().map(bounded),
-                instance: snapshot.instance.as_deref().map(bounded),
-                workspace: super::ipc_workspace_location(snapshot.workspace),
-                output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
-                active: snapshot.active,
-                floating: snapshot.floating,
-                maximized: snapshot.maximized,
-                minimized: snapshot.minimized,
-                fullscreen: snapshot.fullscreen,
-                urgent: snapshot.urgent,
-            })
-            .collect())
+        Ok(snapshots.into_iter().map(view_snapshot).collect())
+    }
+
+    pub(super) fn ipc_view(&self, view: ViewId) -> Result<ViewSnapshot, IpcError> {
+        self.compositor
+            .ipc_view_snapshot(view.0)
+            .map(view_snapshot)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))
     }
 
     pub(super) fn ipc_special_workspace(&self) -> Result<SpecialWorkspaceSnapshot, IpcError> {
@@ -138,9 +135,11 @@ pub(super) fn capabilities() -> Capabilities {
         queries: [
             "version",
             "outputs",
+            "output",
             "workspaces",
             "special_workspace",
             "views",
+            "view",
             "rule",
             "inputs",
             "frames",
@@ -195,6 +194,28 @@ pub(super) fn capabilities() -> Capabilities {
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
         max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+    }
+}
+
+fn view_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> ViewSnapshot {
+    ViewSnapshot {
+        id: ViewId(snapshot.id.number()),
+        kind: match snapshot.kind {
+            crate::shell::ViewKind::Xdg => ViewKind::Xdg,
+            crate::shell::ViewKind::X11 => ViewKind::X11,
+        },
+        title: snapshot.title.as_deref().map(bounded),
+        app_id: snapshot.app_id.as_deref().map(bounded),
+        class: snapshot.class.as_deref().map(bounded),
+        instance: snapshot.instance.as_deref().map(bounded),
+        workspace: super::ipc_workspace_location(snapshot.workspace),
+        output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
+        active: snapshot.active,
+        floating: snapshot.floating,
+        maximized: snapshot.maximized,
+        minimized: snapshot.minimized,
+        fullscreen: snapshot.fullscreen,
+        urgent: snapshot.urgent,
     }
 }
 

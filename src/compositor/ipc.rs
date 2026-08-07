@@ -145,11 +145,13 @@ impl RuntimeState {
         let result = match request.request {
             RequestKind::Version => Ok(ResponseData::Version(capabilities())),
             RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
+            RequestKind::Output(output) => self.ipc_output(output).map(ResponseData::Output),
             RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),
             RequestKind::Views => self.ipc_views().map(ResponseData::Views),
+            RequestKind::View(view) => self.ipc_view(view).map(ResponseData::View),
             RequestKind::Rule(view) => self.ipc_rule(view).map(Box::new).map(ResponseData::Rule),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Frames => Ok(ResponseData::Frames(
@@ -194,6 +196,16 @@ impl RuntimeState {
             Err(error) => Response::error(request.id, error),
         }
     }
+}
+
+fn validate_output_id(output: &str) -> Result<(), IpcError> {
+    if output.is_empty() || output.len() > sweets_ipc::MAX_STRING_BYTES {
+        return Err(IpcError::new(
+            ErrorCode::InvalidRequest,
+            "output ID is empty or exceeds the string limit",
+        ));
+    }
+    Ok(())
 }
 
 fn validated_filters(subscription: Subscription) -> Result<Vec<EventFilter>, IpcError> {

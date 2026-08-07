@@ -43,9 +43,11 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
     let kind = match words.as_slice() {
         ["version"] => RequestKind::Version,
         ["outputs"] => RequestKind::Outputs,
+        ["output", output] => RequestKind::Output(OutputId(bounded(output, "output ID")?)),
         ["workspaces"] => RequestKind::Workspaces,
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
+        ["view", view] => RequestKind::View(parse_view(view)?),
         ["rule", view] => RequestKind::Rule(parse_view(view)?),
         ["inputs"] => RequestKind::Inputs,
         ["frames"] => RequestKind::Frames,
@@ -282,7 +284,8 @@ pub(super) fn help() -> &'static str {
     "Usage: sweets msg [--json] COMMAND [ARGUMENTS]\n\
      \n\
      Queries:\n\
-       version | outputs | workspaces | special-workspace | views | rule VIEW_ID\n\
+       version | outputs | output OUTPUT_ID\n\
+       workspaces | special-workspace | views | view VIEW_ID | rule VIEW_ID\n\
        inputs | frames | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
@@ -330,6 +333,18 @@ mod tests {
             panic!("outputs command should parse");
         };
         assert!(matches!(command.request.request, RequestKind::Outputs));
+        let output = parse([OsString::from("output"), OsString::from("DP-2")].into_iter())
+            .expect("targeted output query should parse");
+        assert!(matches!(
+            output.request.request,
+            RequestKind::Output(sweets_ipc::OutputId(ref output)) if output == "DP-2"
+        ));
+        let view = parse([OsString::from("view"), OsString::from("42")].into_iter())
+            .expect("targeted view query should parse");
+        assert!(matches!(
+            view.request.request,
+            RequestKind::View(sweets_ipc::ViewId(42))
+        ));
         let frames = parse([OsString::from("frames")].into_iter());
         let Ok(frames) = frames else {
             panic!("frames command should parse");

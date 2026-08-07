@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 11;
+pub const PROTOCOL_VERSION: u16 = 12;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -50,9 +50,11 @@ pub struct Request {
 pub enum RequestKind {
     Version,
     Outputs,
+    Output(OutputId),
     Workspaces,
     SpecialWorkspace,
     Views,
+    View(ViewId),
     Rule(ViewId),
     Inputs,
     Frames,
@@ -258,9 +260,11 @@ pub enum Outcome {
 pub enum ResponseData {
     Version(Capabilities),
     Outputs(Vec<OutputSnapshot>),
+    Output(OutputSnapshot),
     Workspaces(Vec<WorkspaceSnapshot>),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
+    View(ViewSnapshot),
     Rule(Box<RuleSnapshot>),
     Inputs(Vec<InputSnapshot>),
     Frames(Vec<FrameClockSnapshot>),

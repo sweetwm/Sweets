@@ -417,42 +417,53 @@ impl ShellState {
     pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
         self.views
             .iter()
-            .filter(|view| self.desktop.is_mapped(view.id()))
-            .filter_map(|view| {
-                let metadata = view.metadata();
-                let workspace = self.desktop.workspace_for_view(view.id())?;
-                Some(ToplevelSnapshot {
-                    id: view.id(),
-                    surface: view.root_surface().clone(),
-                    kind: view.kind(),
-                    title: metadata.title,
-                    app_id: metadata.app_id,
-                    class: metadata.class,
-                    instance: metadata.instance,
-                    active: self.desktop.focused() == Some(view.id())
-                        && self.desktop.is_visible(view.id()),
-                    maximized: self.desktop.is_maximized(view.id()),
-                    minimized: self.desktop.is_minimized(view.id()),
-                    fullscreen: self.desktop.is_fullscreen(view.id()),
-                    floating: self.desktop.is_floating(view.id()),
-                    urgent: self.desktop.is_urgent(view.id()),
-                    workspace,
-                    output_name: (!self.desktop.is_minimized(view.id()))
-                        .then(|| {
-                            workspace.numbered().map_or_else(
-                                || {
-                                    self.desktop
-                                        .special_workspace_output_name()
-                                        .map(str::to_owned)
-                                },
-                                |workspace| self.desktop.workspace_group_output_name(workspace),
-                            )
-                        })
-                        .flatten(),
-                    target: self.desktop.target(view.id()),
-                })
-            })
+            .filter_map(|view| self.toplevel_snapshot_for(view))
             .collect()
+    }
+
+    pub(crate) fn toplevel_snapshot(&self, number: u64) -> Option<ToplevelSnapshot> {
+        let view = self
+            .views
+            .iter()
+            .find(|view| view.id().number() == number)?;
+        self.toplevel_snapshot_for(view)
+    }
+
+    fn toplevel_snapshot_for(&self, view: &View) -> Option<ToplevelSnapshot> {
+        if !self.desktop.is_mapped(view.id()) {
+            return None;
+        }
+        let metadata = view.metadata();
+        let workspace = self.desktop.workspace_for_view(view.id())?;
+        Some(ToplevelSnapshot {
+            id: view.id(),
+            surface: view.root_surface().clone(),
+            kind: view.kind(),
+            title: metadata.title,
+            app_id: metadata.app_id,
+            class: metadata.class,
+            instance: metadata.instance,
+            active: self.desktop.focused() == Some(view.id()) && self.desktop.is_visible(view.id()),
+            maximized: self.desktop.is_maximized(view.id()),
+            minimized: self.desktop.is_minimized(view.id()),
+            fullscreen: self.desktop.is_fullscreen(view.id()),
+            floating: self.desktop.is_floating(view.id()),
+            urgent: self.desktop.is_urgent(view.id()),
+            workspace,
+            output_name: (!self.desktop.is_minimized(view.id()))
+                .then(|| {
+                    workspace.numbered().map_or_else(
+                        || {
+                            self.desktop
+                                .special_workspace_output_name()
+                                .map(str::to_owned)
+                        },
+                        |workspace| self.desktop.workspace_group_output_name(workspace),
+                    )
+                })
+                .flatten(),
+            target: self.desktop.target(view.id()),
+        })
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) -> Option<KeyboardFocusChange> {

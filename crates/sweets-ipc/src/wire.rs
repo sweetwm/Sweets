@@ -197,7 +197,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":11,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":12,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -227,7 +227,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":11,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":12,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -235,5 +235,31 @@ mod tests {
             decoder.push(&framed),
             Err(FrameError::InvalidJson(_))
         ));
+    }
+
+    #[test]
+    fn targeted_queries_round_trip_typed_ids() {
+        for request in [
+            Request {
+                version: PROTOCOL_VERSION,
+                id: 11,
+                request: RequestKind::Output(OutputId("DP-2".to_owned())),
+            },
+            Request {
+                version: PROTOCOL_VERSION,
+                id: 12,
+                request: RequestKind::View(ViewId(42)),
+            },
+        ] {
+            let encoded = encode_request(&request)
+                .unwrap_or_else(|error| panic!("targeted query must serialize: {error}"));
+            let mut decoder = FrameDecoder::new();
+            assert_eq!(
+                decoder
+                    .push(&encoded)
+                    .unwrap_or_else(|error| panic!("targeted query must decode: {error}")),
+                Some(request)
+            );
+        }
     }
 }
