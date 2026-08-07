@@ -3,7 +3,7 @@ use std::{collections::HashSet, ffi::OsString};
 use sweets_ipc::{
     Action, CycleDirection, Direction, EventFilter, FocusedResize, LayoutKind, LayoutResetScope,
     OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-    Subscription, ViewId, WorkspaceId,
+    Subscription, ViewFloating, ViewId, ViewWorkspace, WorkspaceId,
 };
 
 use super::Error;
@@ -53,15 +53,27 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["xwayland"] => RequestKind::Xwayland,
         ["subscribe", filters @ ..] => RequestKind::Subscribe(parse_subscription(filters)?),
         ["close"] => action(Action::Close),
+        ["close-view", view] => action(Action::CloseView(parse_view(view)?)),
         ["focus", direction] => action(Action::Focus(parse_direction(direction)?)),
+        ["focus-view", view] => action(Action::FocusView(parse_view(view)?)),
         ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
         ["move", direction] => action(Action::Move(parse_direction(direction)?)),
         ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
         ["workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
+        ["move-view-to-workspace", view, number] => {
+            action(Action::MoveViewToWorkspace(ViewWorkspace {
+                view: parse_view(view)?,
+                workspace: parse_workspace(number)?,
+            }))
+        }
         ["special-toggle"] => action(Action::ToggleSpecialWorkspace),
         ["special-move"] => action(Action::MoveToSpecialWorkspace),
         ["toggle-floating"] => action(Action::ToggleFloating),
+        ["set-view-floating", view, floating] => action(Action::SetViewFloating(ViewFloating {
+            view: parse_view(view)?,
+            floating: parse_on_off(floating, "floating state")?,
+        })),
         ["toggle-fullscreen"] => action(Action::ToggleFullscreen),
         ["toggle-maximize"] => action(Action::ToggleMaximize),
         ["minimize"] => action(Action::Minimize),
@@ -84,11 +96,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["reload"] => action(Action::Reload),
         ["output-power", output, power] => action(Action::OutputPower(OutputPower {
             output: OutputId(bounded(output, "output name")?),
-            powered: match *power {
-                "on" => true,
-                "off" => false,
-                _ => return Err(usage("output power must be `on` or `off`")),
-            },
+            powered: parse_on_off(power, "output power")?,
         })),
         ["quit"] => action(Action::Quit),
         _ => return Err(usage("unknown command or wrong number of arguments")),
@@ -198,6 +206,14 @@ fn parse_resize_direction(value: &str) -> Result<ResizeDirection, Error> {
     }
 }
 
+fn parse_on_off(value: &str, name: &str) -> Result<bool, Error> {
+    match value {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(usage(&format!("{name} must be `on` or `off`"))),
+    }
+}
+
 fn parse_workspace(value: &str) -> Result<WorkspaceId, Error> {
     let number = value
         .parse::<u8>()
@@ -241,12 +257,15 @@ pub(super) fn help() -> &'static str {
        subscribe all\n\
        subscribe FILTER [FILTER ...]\n\
      Actions:\n\
-       close\n\
+       close | close-view VIEW_ID\n\
        focus DIRECTION | focus-output DIRECTION\n\
+       focus-view VIEW_ID\n\
        move DIRECTION | move-to-output DIRECTION\n\
        workspace NUMBER | move-to-workspace NUMBER\n\
+       move-view-to-workspace VIEW_ID NUMBER\n\
        special-toggle | special-move\n\
-       toggle-floating | toggle-fullscreen | toggle-maximize\n\
+       toggle-floating | set-view-floating VIEW_ID on|off\n\
+       toggle-fullscreen | toggle-maximize\n\
        minimize | restore-minimized | reload | quit\n\
        layout LAYOUT | cycle-layout [next|previous]\n\
        reset-layout [current|all]\n\
@@ -264,7 +283,7 @@ mod tests {
     use std::ffi::OsString;
     use sweets_ipc::{
         Action, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope, RequestKind,
-        ResizeAxis, ResizeDirection,
+        ResizeAxis, ResizeDirection, ViewFloating, ViewId, ViewWorkspace, WorkspaceId,
     };
 
     #[test]
@@ -341,5 +360,51 @@ mod tests {
                 direction: ResizeDirection::Shrink,
             }))
         ));
+    }
+
+    #[test]
+    fn targeted_view_actions_require_stable_ids_and_explicit_state() {
+        let focus = parse([OsString::from("focus-view"), OsString::from("42")].into_iter())
+            .expect("targeted focus should parse");
+        assert!(matches!(
+            focus.request.request,
+            RequestKind::Action(Action::FocusView(ViewId(42)))
+        ));
+
+        let moved = parse(
+            [
+                OsString::from("move-view-to-workspace"),
+                OsString::from("42"),
+                OsString::from("3"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted workspace move should parse");
+        assert!(matches!(
+            moved.request.request,
+            RequestKind::Action(Action::MoveViewToWorkspace(ViewWorkspace {
+                view: ViewId(42),
+                workspace: WorkspaceId(3),
+            }))
+        ));
+
+        let floating = parse(
+            [
+                OsString::from("set-view-floating"),
+                OsString::from("42"),
+                OsString::from("off"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted floating state should parse");
+        assert!(matches!(
+            floating.request.request,
+            RequestKind::Action(Action::SetViewFloating(ViewFloating {
+                view: ViewId(42),
+                floating: false,
+            }))
+        ));
+
+        assert!(parse([OsString::from("close-view"), OsString::from("0")].into_iter()).is_err());
     }
 }

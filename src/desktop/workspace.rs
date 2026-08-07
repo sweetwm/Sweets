@@ -1,6 +1,6 @@
-use super::{DesktopState, OutputId, ViewMode, WorkspaceId, WorkspaceRef, floating};
+use super::{DesktopState, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, floating};
 #[cfg(test)]
-use super::{Direction, OutputDescriptor, ViewId};
+use super::{Direction, OutputDescriptor};
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy)]
@@ -100,6 +100,39 @@ impl DesktopState {
         }
         if follow {
             self.switch_workspace(target);
+        }
+        true
+    }
+
+    pub(crate) fn move_view_to_workspace(&mut self, view: ViewId, target: WorkspaceId) -> bool {
+        if !self.is_mapped(view) {
+            return false;
+        }
+        let preferred_output = self
+            .workspace_for_view(view)
+            .and_then(|workspace| {
+                self.output_id_for_workspace(workspace)
+                    .or_else(|| workspace.numbered().and_then(WorkspaceId::output))
+            })
+            .or(self.selected_output);
+        let Some(target) = self.resolve_workspace_request(target, preferred_output) else {
+            return false;
+        };
+        let target = WorkspaceRef::from(target);
+        let previous_target_focus = self
+            .workspace(target)
+            .and_then(|workspace| workspace.focused);
+        if !self.move_view_between_workspaces(view, target, None) {
+            return false;
+        }
+        if let Some(previous) = previous_target_focus.filter(|focused| self.is_focusable(*focused))
+            && let Some(workspace) = self.workspace_mut(target)
+        {
+            workspace
+                .focus_history
+                .retain(|focused| *focused != previous);
+            workspace.focus_history.push(previous);
+            workspace.focused = Some(previous);
         }
         true
     }
@@ -429,6 +462,29 @@ mod tests {
         assert!(desktop.switch_workspace(workspace(3)));
         assert_eq!(desktop.focused(), Some(moved));
         assert!(desktop.is_floating(moved));
+    }
+
+    #[test]
+    fn targeted_move_preserves_selection_and_existing_destination_focus() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.focus_output(Direction::Right));
+        let destination_focus = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(destination_focus));
+
+        assert!(desktop.focus_output(Direction::Left));
+        let moved = desktop.create_view(false).unwrap_or(ViewId(0));
+        let source_focus = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(moved));
+        assert!(desktop.map_view(source_focus));
+        assert_eq!(desktop.focused(), Some(source_focus));
+
+        assert!(desktop.move_view_to_workspace(moved, workspace(2)));
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_eq!(desktop.focused(), Some(source_focus));
+        assert_eq!(desktop.workspace_number_for_view(moved), Some(2));
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert_eq!(desktop.focused(), Some(destination_focus));
     }
 
     #[test]

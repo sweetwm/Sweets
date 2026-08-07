@@ -113,6 +113,7 @@ impl Error for FrameError {
 mod tests {
     use crate::{
         Action, FocusedResize, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
+        ViewFloating, ViewId,
     };
 
     use super::{FrameDecoder, FrameError, encode_request};
@@ -196,7 +197,37 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":8,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":9,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let mut framed = malformed.to_vec();
+        framed.push(b'\n');
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+    }
+
+    #[test]
+    fn targeted_view_state_is_typed_and_rejects_extra_fields() {
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 10,
+            request: RequestKind::Action(Action::SetViewFloating(ViewFloating {
+                view: ViewId(42),
+                floating: true,
+            })),
+        };
+        let encoded = encode_request(&request)
+            .unwrap_or_else(|error| panic!("targeted action must serialize: {error}"));
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .unwrap_or_else(|error| panic!("targeted action must decode: {error}")),
+            Some(request)
+        );
+
+        let malformed = br#"{"version":9,"id":10,"request":{"action":{"set_view_floating":{"view":42,"floating":true,"unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

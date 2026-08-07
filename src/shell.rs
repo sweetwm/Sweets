@@ -10,7 +10,7 @@ use tracing::info;
 use crate::{
     desktop::{
         CycleDirection, DesktopState, Direction, LayoutResetScope, OutputDescriptor, ResizeAxis,
-        ResizeDirection, WorkspaceId,
+        ResizeDirection, ViewId, WorkspaceId,
     },
     layout::LayoutRect,
 };
@@ -268,6 +268,21 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn activate_toplevel_by_id(
+        &mut self,
+        id: ViewId,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        let Some(surface) = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+            .map(|view| view.root_surface().clone())
+        else {
+            return (false, None);
+        };
+        self.activate_toplevel(&surface)
+    }
+
     pub(crate) fn focus_toplevel_automatically(
         &mut self,
         surface: &WlSurface,
@@ -368,6 +383,18 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn close_toplevel_by_id(&self, id: ViewId) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+        else {
+            return false;
+        };
+        view.send_close();
+        true
+    }
+
     pub(crate) fn toplevel_kind_label(&self, surface: &WlSurface) -> Option<&'static str> {
         self.views
             .iter()
@@ -377,6 +404,10 @@ impl ShellState {
 
     pub(crate) fn workspace_snapshots(&self) -> Vec<crate::desktop::WorkspaceSnapshot> {
         self.desktop.workspace_snapshots()
+    }
+
+    pub(crate) fn mapped_view_id(&self, number: u64) -> Option<ViewId> {
+        self.desktop.mapped_view_id(number)
     }
 
     pub(crate) fn workspace_enabled(&self, workspace: WorkspaceId) -> bool {
@@ -594,6 +625,27 @@ impl ShellState {
         true
     }
 
+    pub(crate) fn set_toplevel_floating(&mut self, id: ViewId, floating: bool) -> bool {
+        let preferred_size = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+            .and_then(View::committed_size)
+            .unwrap_or((640, 480));
+        let border = i32::from(self.border.width()).saturating_mul(2);
+        let preferred_size = (
+            preferred_size.0.saturating_add(border),
+            preferred_size.1.saturating_add(border),
+        );
+        self.capture_resize_presentation();
+        if !self.desktop.set_view_floating(id, floating, preferred_size) {
+            self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        true
+    }
+
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
         self.capture_resize_presentation();
         let switched = self.desktop.switch_workspace(workspace);
@@ -637,6 +689,25 @@ impl ShellState {
             focus: self.deliver_keyboard_focus(),
             switched: self.workspace_move_follow,
         }
+    }
+
+    pub(crate) fn move_toplevel_to_workspace(
+        &mut self,
+        id: ViewId,
+        workspace: WorkspaceId,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        self.capture_resize_presentation();
+        if !self.desktop.move_view_to_workspace(id, workspace) {
+            self.finish_resize_transactions();
+            return (false, self.deliver_keyboard_focus());
+        }
+        self.stage_resize_transaction();
+        info!(
+            view = id.number(),
+            workspace = workspace.number(),
+            "moved targeted toplevel to workspace"
+        );
+        (true, self.deliver_keyboard_focus())
     }
 
     pub(crate) fn toggle_special_workspace(&mut self) -> WorkspaceActionOutcome {

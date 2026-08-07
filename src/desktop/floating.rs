@@ -68,14 +68,29 @@ impl DesktopState {
         let Some(id) = self.focused() else {
             return false;
         };
+        self.set_view_floating(id, !self.is_floating(id), preferred_size)
+    }
+
+    pub(crate) fn set_view_floating(
+        &mut self,
+        id: ViewId,
+        floating: bool,
+        preferred_size: (i32, i32),
+    ) -> bool {
+        if !self.is_mapped(id) {
+            return false;
+        }
         if self.is_covering(id) {
             return false;
         }
         let Some(view) = self.views.iter().find(|view| view.id == id) else {
             return false;
         };
-        let floating = view.mode == ViewMode::Floating;
-        if floating {
+        let currently_floating = view.mode == ViewMode::Floating;
+        if currently_floating == floating {
+            return false;
+        }
+        if !floating {
             let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
                 return false;
             };
@@ -441,6 +456,29 @@ mod tests {
         assert!(!desktop.is_floating(floating));
         assert!(desktop.toggle_focused_floating((1, 1)));
         assert_eq!(desktop.target(floating), Some(moved));
+    }
+
+    #[test]
+    fn explicit_floating_state_is_idempotent_and_does_not_require_focus() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let target = desktop.create_view(false).unwrap_or(ViewId(0));
+        let focused = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(target));
+        assert!(desktop.map_view(focused));
+        assert_eq!(desktop.focused(), Some(focused));
+
+        assert!(desktop.set_view_floating(target, true, (400, 300)));
+        assert!(desktop.is_floating(target));
+        assert_eq!(desktop.focused(), Some(focused));
+        assert!(!desktop.set_view_floating(target, true, (400, 300)));
+
+        assert!(desktop.set_view_floating(target, false, (400, 300)));
+        assert!(!desktop.is_floating(target));
+        assert_eq!(desktop.focused(), Some(focused));
     }
 
     #[test]
