@@ -130,6 +130,12 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) master_position: MasterPosition,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WorkspaceSnapshotError {
+    Ambiguous,
+    OutputNotFound,
+}
+
 impl OutputDescriptor {
     pub(crate) fn new(identity: OutputIdentity, name: String, bounds: LayoutRect) -> Self {
         Self {
@@ -621,21 +627,71 @@ impl DesktopState {
             .iter()
             .filter_map(|workspace| Some((workspace, workspace.id.numbered()?)))
             .filter(|(_, workspace)| self.workspace_enabled(*workspace))
-            .map(|(record, workspace)| WorkspaceSnapshot {
-                id: workspace,
-                protocol_id: workspace.output().map_or_else(
-                    || workspace.number().to_string(),
-                    |output| format!("{}@{}", workspace.number(), output.0),
-                ),
-                output_name: self.workspace_group_output_name(workspace),
-                active: self
-                    .outputs
-                    .iter()
-                    .any(|output| output.workspace == record.id.numbered()),
-                layout: record.layout,
-                master_position: record.master_position,
-            })
+            .map(|(record, workspace)| self.workspace_snapshot_for(record, workspace))
             .collect()
+    }
+
+    pub(crate) fn workspace_snapshot(
+        &self,
+        number: u8,
+        output_name: Option<&str>,
+    ) -> Result<Option<WorkspaceSnapshot>, WorkspaceSnapshotError> {
+        if let Some(output_name) = output_name {
+            let output = self
+                .outputs
+                .iter()
+                .find(|output| output.name == output_name)
+                .ok_or(WorkspaceSnapshotError::OutputNotFound)?;
+            let workspace = if self.workspace_mode == sweets_config::WorkspaceMode::PerMonitor {
+                WorkspaceId::for_output(number, output.id)
+            } else {
+                WorkspaceId::shared(number)
+            };
+            let Some(record) = self
+                .workspace(workspace.into())
+                .filter(|_| self.workspace_enabled(workspace))
+            else {
+                return Ok(None);
+            };
+            let snapshot = self.workspace_snapshot_for(record, workspace);
+            return Ok((snapshot.output_name.as_deref() == Some(output_name)).then_some(snapshot));
+        }
+
+        let mut matches = self
+            .workspaces
+            .iter()
+            .filter_map(|record| Some((record, record.id.numbered()?)))
+            .filter(|(_, workspace)| {
+                workspace.number() == number && self.workspace_enabled(*workspace)
+            });
+        let Some((record, workspace)) = matches.next() else {
+            return Ok(None);
+        };
+        if matches.next().is_some() {
+            return Err(WorkspaceSnapshotError::Ambiguous);
+        }
+        Ok(Some(self.workspace_snapshot_for(record, workspace)))
+    }
+
+    fn workspace_snapshot_for(
+        &self,
+        record: &WorkspaceRecord,
+        workspace: WorkspaceId,
+    ) -> WorkspaceSnapshot {
+        WorkspaceSnapshot {
+            id: workspace,
+            protocol_id: workspace.output().map_or_else(
+                || workspace.number().to_string(),
+                |output| format!("{}@{}", workspace.number(), output.0),
+            ),
+            output_name: self.workspace_group_output_name(workspace),
+            active: self
+                .outputs
+                .iter()
+                .any(|output| output.workspace == record.id.numbered()),
+            layout: record.layout,
+            master_position: record.master_position,
+        }
     }
 
     pub(crate) fn workspace_group_output_name(&self, id: WorkspaceId) -> Option<String> {

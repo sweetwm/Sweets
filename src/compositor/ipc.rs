@@ -147,6 +147,9 @@ impl RuntimeState {
             RequestKind::Outputs => self.ipc_outputs().map(ResponseData::Outputs),
             RequestKind::Output(output) => self.ipc_output(output).map(ResponseData::Output),
             RequestKind::Workspaces => self.ipc_workspaces().map(ResponseData::Workspaces),
+            RequestKind::Workspace(workspace) => {
+                self.ipc_workspace(workspace).map(ResponseData::Workspace)
+            }
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),

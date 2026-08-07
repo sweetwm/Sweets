@@ -1,6 +1,6 @@
 use super::{DesktopState, OutputId, ViewId, ViewMode, WorkspaceId, WorkspaceRef, floating};
 #[cfg(test)]
-use super::{Direction, OutputDescriptor};
+use super::{Direction, OutputDescriptor, WorkspaceSnapshotError};
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy)]
@@ -620,6 +620,19 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(number_one.len(), 2);
         assert_ne!(number_one[0].protocol_id, number_one[1].protocol_id);
+        assert_eq!(
+            desktop.workspace_snapshot(1, None),
+            Err(WorkspaceSnapshotError::Ambiguous)
+        );
+        let right_snapshot = desktop
+            .workspace_snapshot(1, Some("right"))
+            .unwrap_or_else(|error| panic!("right workspace lookup should resolve: {error:?}"))
+            .unwrap_or_else(|| panic!("right workspace should exist"));
+        assert_eq!(right_snapshot.output_name.as_deref(), Some("right"));
+        assert_eq!(
+            desktop.workspace_snapshot(1, Some("missing")),
+            Err(WorkspaceSnapshotError::OutputNotFound)
+        );
 
         assert!(desktop.select_output_at((100.0, 100.0)));
         assert!(desktop.switch_workspace(workspace(2)));

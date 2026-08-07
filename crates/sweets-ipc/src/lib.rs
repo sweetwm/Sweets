@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 12;
+pub const PROTOCOL_VERSION: u16 = 13;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -52,6 +52,7 @@ pub enum RequestKind {
     Outputs,
     Output(OutputId),
     Workspaces,
+    Workspace(WorkspaceSelector),
     SpecialWorkspace,
     Views,
     View(ViewId),
@@ -99,6 +100,14 @@ pub enum Action {
     Reload,
     OutputPower(OutputPower),
     Quit,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceSelector {
+    pub number: WorkspaceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<OutputId>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -262,6 +271,7 @@ pub enum ResponseData {
     Outputs(Vec<OutputSnapshot>),
     Output(OutputSnapshot),
     Workspaces(Vec<WorkspaceSnapshot>),
+    Workspace(WorkspaceSnapshot),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
     View(ViewSnapshot),
@@ -346,6 +356,7 @@ pub enum ErrorCode {
     LimitExceeded,
     Locked,
     NotFound,
+    Ambiguous,
     Unavailable,
     Internal,
 }
@@ -359,6 +370,7 @@ impl ErrorCode {
             Self::LimitExceeded => "limit_exceeded",
             Self::Locked => "locked",
             Self::NotFound => "not_found",
+            Self::Ambiguous => "ambiguous",
             Self::Unavailable => "unavailable",
             Self::Internal => "internal",
         }

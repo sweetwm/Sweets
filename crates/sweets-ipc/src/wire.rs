@@ -113,7 +113,7 @@ impl Error for FrameError {
 mod tests {
     use crate::{
         Action, FocusedResize, OutputId, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
-        ResizeDirection, ViewId, ViewOutput,
+        ResizeDirection, ViewId, ViewOutput, WorkspaceId, WorkspaceSelector,
     };
 
     use super::{FrameDecoder, FrameError, encode_request};
@@ -197,7 +197,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":12,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":13,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -227,7 +227,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":12,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":13,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -249,6 +249,14 @@ mod tests {
                 version: PROTOCOL_VERSION,
                 id: 12,
                 request: RequestKind::View(ViewId(42)),
+            },
+            Request {
+                version: PROTOCOL_VERSION,
+                id: 13,
+                request: RequestKind::Workspace(WorkspaceSelector {
+                    number: WorkspaceId(3),
+                    output: Some(OutputId("DP-2".to_owned())),
+                }),
             },
         ] {
             let encoded = encode_request(&request)

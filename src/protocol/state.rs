@@ -65,6 +65,15 @@ impl State {
         self.shell.workspace_snapshots()
     }
 
+    pub(crate) fn ipc_workspace_snapshot(
+        &self,
+        number: u8,
+        output_name: Option<&str>,
+    ) -> Result<Option<crate::desktop::WorkspaceSnapshot>, crate::desktop::WorkspaceSnapshotError>
+    {
+        self.shell.workspace_snapshot(number, output_name)
+    }
+
     pub(crate) fn ipc_view_snapshots(&self) -> Vec<crate::shell::ToplevelSnapshot> {
         self.shell.toplevel_snapshots()
     }

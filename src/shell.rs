@@ -406,6 +406,15 @@ impl ShellState {
         self.desktop.workspace_snapshots()
     }
 
+    pub(crate) fn workspace_snapshot(
+        &self,
+        number: u8,
+        output_name: Option<&str>,
+    ) -> Result<Option<crate::desktop::WorkspaceSnapshot>, crate::desktop::WorkspaceSnapshotError>
+    {
+        self.desktop.workspace_snapshot(number, output_name)
+    }
+
     pub(crate) fn mapped_view_id(&self, number: u64) -> Option<ViewId> {
         self.desktop.mapped_view_id(number)
     }
