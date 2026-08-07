@@ -50,7 +50,7 @@ struct PendingHead {
     position: (i32, i32),
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
-    adaptive_sync: bool,
+    adaptive_sync: sweets_config::AdaptiveSyncMode,
     invalid: bool,
 }
 
@@ -364,7 +364,7 @@ fn configure_head(
             position: snapshot.position,
             scale: snapshot.scale,
             transform: snapshot.transform,
-            adaptive_sync: snapshot.adaptive_sync,
+            adaptive_sync: snapshot.adaptive_sync_mode,
             invalid: false,
         },
     );
@@ -471,7 +471,12 @@ impl Dispatch<ConfigurationHead, ConfigurationHeadState> for State {
                     return;
                 };
                 match parsed {
-                    Some(enabled) => pending.adaptive_sync = enabled,
+                    Some(true) => {
+                        pending.adaptive_sync = sweets_config::AdaptiveSyncMode::Always;
+                    }
+                    Some(false) => {
+                        pending.adaptive_sync = sweets_config::AdaptiveSyncMode::Disabled;
+                    }
                     None => {
                         pending.invalid = true;
                         head.post_error(

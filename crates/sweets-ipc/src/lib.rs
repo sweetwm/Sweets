@@ -11,7 +11,7 @@ pub use event::{
     Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
 };
 pub use snapshot::{
-    AccelProfile, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
+    AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
     ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
     LockSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend,
     RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 6;
+pub const PROTOCOL_VERSION: u16 = 7;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;

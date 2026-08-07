@@ -186,7 +186,7 @@ sweets.keyboard({
 --     scale = 1.5,
 --     transform = "normal",
 --     enabled = true,
---     adaptive_sync = true, -- VRR; requires kernel and DRM output support
+--     adaptive_sync = "on_demand", -- fixed desktop! VRR for opted-in fullscreen rules
 -- })
 -- sweets.monitor("eDP-1", { enabled = false })
 
@@ -217,6 +217,7 @@ sweets.keyboard({
 --     backend = "xwayland",
 --     app_id = "steam", -- X11 class, not instance
 --     monitor = "DP-1",
+--     adaptive_sync = true,
 -- })
 -- sweets.rule({ app_id = "mpv", fullscreen = true })
 

@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    MonitorRule, MonitorTransform,
+    AdaptiveSyncMode, MonitorRule, MonitorTransform,
     lua::{Candidate, boolean_value, integer_value, schema_error, string_value},
     output::FRACTIONAL_SCALE_DENOMINATOR,
 };
@@ -96,7 +96,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             Ok(())
         }
         "adaptive_sync" => {
-            adaptive_sync = Some(boolean_value(value, "monitor adaptive_sync")?);
+            adaptive_sync = Some(parse_adaptive_sync(value)?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown monitor field `{key}`"))),
@@ -112,6 +112,21 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     )
     .map(|rule| rule.with_adaptive_sync(adaptive_sync))
     .ok_or_else(|| schema_error("monitor rule is outside supported bounds"))
+}
+
+fn parse_adaptive_sync(value: Value) -> mlua::Result<AdaptiveSyncMode> {
+    match value {
+        Value::Boolean(false) => Ok(AdaptiveSyncMode::Disabled),
+        Value::Boolean(true) => Ok(AdaptiveSyncMode::Always),
+        value => match string_value(value, "monitor adaptive_sync")?.as_str() {
+            "disabled" => Ok(AdaptiveSyncMode::Disabled),
+            "always" => Ok(AdaptiveSyncMode::Always),
+            "on_demand" => Ok(AdaptiveSyncMode::OnDemand),
+            _ => Err(schema_error(
+                "monitor adaptive_sync must be false, true, disabled, always, or on_demand",
+            )),
+        },
+    }
 }
 
 fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<(u8, String)> {

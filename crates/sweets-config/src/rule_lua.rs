@@ -49,6 +49,7 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
     let mut position = None;
     let mut maximized = None;
     let mut fullscreen = None;
+    let mut adaptive_sync = None;
     let mut stacking = None;
 
     for_each_field(table, "window rule", |key, value| match key.as_str() {
@@ -108,6 +109,10 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
             fullscreen = Some(boolean_value(value, "window rule fullscreen")?);
             Ok(())
         }
+        "adaptive_sync" => {
+            adaptive_sync = Some(boolean_value(value, "window rule adaptive_sync")?);
+            Ok(())
+        }
         "stacking" => {
             stacking = Some(parse_stacking(value)?);
             Ok(())
@@ -126,6 +131,7 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
         position,
         maximized,
         fullscreen,
+        adaptive_sync,
         stacking,
     }
     .validated()

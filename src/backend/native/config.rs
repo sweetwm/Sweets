@@ -50,6 +50,7 @@ impl NativeBackend {
         self.monitor_rules = rules.to_vec();
         self.runtime_monitor_rules = None;
         self.recovery_monitor_rules = None;
+        self.adaptive_sync_transition_failures.clear();
         Ok(changed)
     }
 
@@ -61,6 +62,7 @@ impl NativeBackend {
         let changed = self.apply_effective_monitor_rules(&effective)?;
         self.runtime_monitor_rules = Some(rules.to_vec());
         self.recovery_monitor_rules = None;
+        self.adaptive_sync_transition_failures.clear();
         Ok(changed)
     }
 
@@ -211,6 +213,7 @@ impl NativeBackend {
             match self.apply_effective_monitor_rules(&rules) {
                 Ok(changed) => {
                     self.recovery_monitor_rules = (rules != requested_rules).then_some(rules);
+                    self.adaptive_sync_transition_failures.clear();
                     return Ok(changed);
                 }
                 Err(error) if recovery => {
@@ -240,6 +243,7 @@ impl NativeBackend {
                         let changed =
                             self.apply_output_placements(&placements) || state_changed || changed;
                         self.recovery_monitor_rules = Some(Vec::new());
+                        self.adaptive_sync_transition_failures.clear();
                         return Ok(changed);
                     }
                     return Err(error);
@@ -281,6 +285,68 @@ impl NativeBackend {
             })?;
         }
         Ok(changed)
+    }
+
+    pub(crate) fn refresh_on_demand_adaptive_sync(
+        &mut self,
+        eligible_outputs: &[String],
+    ) -> Result<bool, NativeBackendError> {
+        let mut changed = false;
+        let mut first_error = None;
+        for output in self
+            .devices
+            .values_mut()
+            .flat_map(super::device::NativeDrmDevice::outputs_mut)
+        {
+            let eligible = eligible_outputs
+                .iter()
+                .any(|eligible| eligible == output.name());
+            let enabled = adaptive_sync_enabled(output.adaptive_sync_mode(), eligible);
+            if output.adaptive_sync_enabled() == enabled
+                || self
+                    .adaptive_sync_transition_failures
+                    .contains(output.name())
+            {
+                continue;
+            }
+            let output_name = output.name().to_owned();
+            match output.apply_adaptive_sync(enabled) {
+                Ok(output_changed) => {
+                    if output_changed {
+                        info!(
+                            output = output_name,
+                            adaptive_sync = enabled,
+                            "updated on-demand adaptive sync"
+                        );
+                        changed = true;
+                    }
+                }
+                Err(source) => {
+                    self.adaptive_sync_transition_failures
+                        .insert(output_name.clone());
+                    first_error.get_or_insert(NativeBackendError::ConfigureOutput {
+                        output: output_name,
+                        source,
+                    });
+                }
+            }
+        }
+        first_error.map_or(Ok(changed), Err)
+    }
+
+    pub(crate) fn has_on_demand_adaptive_sync(&self) -> bool {
+        self.devices
+            .values()
+            .flat_map(super::device::NativeDrmDevice::outputs)
+            .any(|output| output.adaptive_sync_mode() == sweets_config::AdaptiveSyncMode::OnDemand)
+    }
+}
+
+fn adaptive_sync_enabled(mode: sweets_config::AdaptiveSyncMode, eligible: bool) -> bool {
+    match mode {
+        sweets_config::AdaptiveSyncMode::Disabled => false,
+        sweets_config::AdaptiveSyncMode::Always => true,
+        sweets_config::AdaptiveSyncMode::OnDemand => eligible,
     }
 }
 
@@ -329,13 +395,17 @@ fn adaptive_sync_failure_output(error: &NativeBackendError) -> Option<&str> {
 }
 
 fn disable_adaptive_sync(rules: &mut [sweets_config::MonitorRule], output: &str) -> bool {
-    let Some(index) = rules
-        .iter()
-        .position(|rule| rule.name() == output && rule.adaptive_sync() == Some(true))
-    else {
+    let Some(index) = rules.iter().position(|rule| {
+        rule.name() == output
+            && rule
+                .adaptive_sync()
+                .is_some_and(|mode| mode != sweets_config::AdaptiveSyncMode::Disabled)
+    }) else {
         return false;
     };
-    rules[index] = rules[index].clone().with_adaptive_sync(Some(false));
+    rules[index] = rules[index]
+        .clone()
+        .with_adaptive_sync(Some(sweets_config::AdaptiveSyncMode::Disabled));
     true
 }
 
@@ -349,7 +419,8 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
                 refresh_millihertz = output.mode.refresh_millihertz,
                 scale = output.scale.as_f64(),
                 transform = ?output.transform,
-                adaptive_sync = output.adaptive_sync,
+                adaptive_sync_mode = ?output.adaptive_sync_mode,
+                adaptive_sync = output.initial_adaptive_sync_enabled(),
                 "applied monitor desired state"
             );
         } else {
@@ -364,7 +435,7 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{disable_adaptive_sync, merge_monitor_rules};
+    use super::{adaptive_sync_enabled, disable_adaptive_sync, merge_monitor_rules};
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
         sweets_config::MonitorRule::new(
@@ -407,18 +478,39 @@ mod tests {
     #[test]
     fn recovery_disables_only_the_failing_outputs_adaptive_sync() {
         let mut rules = [
-            rule("DP-1", 150).with_adaptive_sync(Some(true)),
-            rule("HDMI-A-1", 180).with_adaptive_sync(Some(true)),
+            rule("DP-1", 150).with_adaptive_sync(Some(sweets_config::AdaptiveSyncMode::OnDemand)),
+            rule("HDMI-A-1", 180).with_adaptive_sync(Some(sweets_config::AdaptiveSyncMode::Always)),
         ];
 
         assert!(disable_adaptive_sync(&mut rules, "DP-1"));
-        assert_eq!(rules[0].adaptive_sync(), Some(false));
+        assert_eq!(
+            rules[0].adaptive_sync(),
+            Some(sweets_config::AdaptiveSyncMode::Disabled)
+        );
         assert_eq!(
             rules[0].scale().map(sweets_config::MonitorScale::units),
             Some(150)
         );
-        assert_eq!(rules[1].adaptive_sync(), Some(true));
+        assert_eq!(
+            rules[1].adaptive_sync(),
+            Some(sweets_config::AdaptiveSyncMode::Always)
+        );
         assert!(!disable_adaptive_sync(&mut rules, "DP-1"));
         assert!(!disable_adaptive_sync(&mut rules, "DP-2"));
+
+        let mut unspecified = [rule("DP-3", 120)];
+        assert!(!disable_adaptive_sync(&mut unspecified, "DP-3"));
+    }
+
+    #[test]
+    fn on_demand_adaptive_sync_follows_only_rendered_eligibility() {
+        use sweets_config::AdaptiveSyncMode::{Always, Disabled, OnDemand};
+
+        assert!(!adaptive_sync_enabled(Disabled, false));
+        assert!(!adaptive_sync_enabled(Disabled, true));
+        assert!(adaptive_sync_enabled(Always, false));
+        assert!(adaptive_sync_enabled(Always, true));
+        assert!(!adaptive_sync_enabled(OnDemand, false));
+        assert!(adaptive_sync_enabled(OnDemand, true));
     }
 }

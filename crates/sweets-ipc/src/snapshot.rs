@@ -33,8 +33,17 @@ pub struct OutputSnapshot {
     pub scale: f64,
     pub transform: Transform,
     pub adaptive_sync_supported: bool,
+    pub adaptive_sync_mode: AdaptiveSyncMode,
     pub adaptive_sync: bool,
     pub gamma_supported: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdaptiveSyncMode {
+    Disabled,
+    Always,
+    OnDemand,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -160,6 +169,7 @@ pub struct OpeningPolicySnapshot {
     pub position: Option<RulePositionSnapshot>,
     pub maximized: Option<bool>,
     pub fullscreen: Option<bool>,
+    pub adaptive_sync: Option<bool>,
     pub stacking: Option<RuleStacking>,
 }
 
@@ -346,8 +356,8 @@ pub struct ExplicitSyncSnapshot {
 #[cfg(test)]
 mod tests {
     use super::{
-        FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot, ModeSnapshot,
-        OutputSnapshot, SwitchKind, SwitchSnapshot, SwitchState, Transform,
+        AdaptiveSyncMode, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
+        ModeSnapshot, OutputSnapshot, SwitchKind, SwitchSnapshot, SwitchState, Transform,
     };
     use crate::{InputId, OutputId};
 
@@ -373,11 +383,13 @@ mod tests {
             scale: 1.0,
             transform: Transform::Normal,
             adaptive_sync_supported: true,
+            adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
             gamma_supported: true,
         };
         let encoded = serde_json::to_string(&output)
             .unwrap_or_else(|error| panic!("output snapshot must encode: {error}"));
+        assert!(encoded.contains(r#""adaptive_sync_mode":"on_demand""#));
         let decoded: OutputSnapshot = serde_json::from_str(&encoded)
             .unwrap_or_else(|error| panic!("output snapshot must decode: {error}"));
         assert_eq!(decoded, output);

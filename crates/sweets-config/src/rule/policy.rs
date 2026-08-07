@@ -114,6 +114,7 @@ pub struct OpeningPolicy {
     pub(crate) position: Option<RulePosition>,
     pub(crate) maximized: Option<bool>,
     pub(crate) fullscreen: Option<bool>,
+    pub(crate) adaptive_sync: Option<bool>,
     pub(crate) stacking: Option<WindowStacking>,
 }
 
@@ -158,6 +159,11 @@ impl OpeningPolicy {
         self.fullscreen
     }
 
+    /// Whether this view may activate an on-demand adaptive-sync output.
+    pub fn adaptive_sync(&self) -> Option<bool> {
+        self.adaptive_sync
+    }
+
     /// Requested stacking class.
     pub fn stacking(&self) -> Option<WindowStacking> {
         self.stacking
@@ -192,6 +198,9 @@ impl OpeningPolicy {
         }
         if later.fullscreen.is_some() {
             self.fullscreen = later.fullscreen;
+        }
+        if later.adaptive_sync.is_some() {
+            self.adaptive_sync = later.adaptive_sync;
         }
         if later.stacking.is_some() {
             self.stacking = later.stacking;

@@ -37,6 +37,18 @@ impl State {
             .collect()
     }
 
+    pub(crate) fn on_demand_adaptive_sync_outputs(&self) -> Vec<String> {
+        if self.is_session_locked() || self.dnd_icon_surface().is_some() {
+            return Vec::new();
+        }
+        let special = self.shell.presented_special_output_name();
+        self.shell
+            .on_demand_adaptive_sync_outputs()
+            .into_iter()
+            .filter(|output| Some(output.as_str()) != special)
+            .collect()
+    }
+
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         if self.is_session_locked() {
             return self.session_lock_scene_elements();

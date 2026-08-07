@@ -329,6 +329,25 @@ impl Backend {
         }
     }
 
+    pub(crate) fn refresh_on_demand_adaptive_sync(
+        &mut self,
+        eligible_outputs: &[String],
+    ) -> Result<bool, BackendOutputConfigError> {
+        match self {
+            Self::Nested(_) => Ok(false),
+            Self::Native(backend) => backend
+                .refresh_on_demand_adaptive_sync(eligible_outputs)
+                .map_err(BackendOutputConfigError::Native),
+        }
+    }
+
+    pub(crate) fn has_on_demand_adaptive_sync(&self) -> bool {
+        match self {
+            Self::Nested(_) => false,
+            Self::Native(backend) => backend.has_on_demand_adaptive_sync(),
+        }
+    }
+
     pub(crate) fn set_gamma(
         &mut self,
         output_name: &str,

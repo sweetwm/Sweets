@@ -63,7 +63,12 @@ pub(in crate::protocol) fn protocol_transform(
 
 #[cfg(test)]
 mod tests {
-    use super::protocol_scale;
+    use std::collections::HashMap;
+
+    use super::{protocol_scale, rules_for_configuration};
+    use crate::backend::{AdvertisedMode, OutputHeadSnapshot};
+
+    use super::super::PendingHead;
 
     #[test]
     fn protocol_scale_uses_config_bounds_and_fractional_units() {
@@ -71,5 +76,52 @@ mod tests {
         assert!(protocol_scale(0.0).is_none());
         assert!(protocol_scale(16.1).is_none());
         assert!(protocol_scale(f64::NAN).is_none());
+    }
+
+    #[test]
+    fn untouched_head_preserves_its_on_demand_adaptive_sync_policy() {
+        let mode = AdvertisedMode {
+            size: (2_560, 1_440),
+            refresh_millihertz: 143_912,
+            preferred: true,
+        };
+        let snapshot = [OutputHeadSnapshot {
+            name: "DP-1".to_owned(),
+            description: "Display".to_owned(),
+            make: "Example".to_owned(),
+            model: "VRR".to_owned(),
+            serial_number: "1".to_owned(),
+            physical_size_mm: (600, 340),
+            modes: vec![mode],
+            enabled: true,
+            powered: true,
+            current_mode: mode,
+            position: (0, 0),
+            scale: sweets_config::MonitorScale::default(),
+            transform: sweets_config::MonitorTransform::Normal,
+            adaptive_sync_supported: true,
+            adaptive_sync_mode: sweets_config::AdaptiveSyncMode::OnDemand,
+            adaptive_sync: false,
+            gamma_size: None,
+        }];
+        let pending = HashMap::from([(
+            "DP-1".to_owned(),
+            PendingHead {
+                enabled: true,
+                mode,
+                position: (0, 0),
+                scale: sweets_config::MonitorScale::default(),
+                transform: sweets_config::MonitorTransform::Normal,
+                adaptive_sync: sweets_config::AdaptiveSyncMode::OnDemand,
+                invalid: false,
+            },
+        )]);
+
+        let rules = rules_for_configuration(&snapshot, pending)
+            .unwrap_or_else(|| panic!("valid pending output state must resolve"));
+        assert_eq!(
+            rules[0].adaptive_sync(),
+            Some(sweets_config::AdaptiveSyncMode::OnDemand)
+        );
     }
 }

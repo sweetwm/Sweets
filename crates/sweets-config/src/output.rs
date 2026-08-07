@@ -87,6 +87,18 @@ impl MonitorTransform {
     }
 }
 
+/// Configured variable-refresh policy for one output.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum AdaptiveSyncMode {
+    /// Keep the output on its fixed-refresh timing.
+    #[default]
+    Disabled,
+    /// Keep variable refresh enabled whenever the output is active.
+    Always,
+    /// Enable variable refresh only for an explicitly eligible fullscreen view.
+    OnDemand,
+}
+
 /// Configured desired state for one connector name
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MonitorRule {
@@ -97,7 +109,7 @@ pub struct MonitorRule {
     scale: Option<MonitorScale>,
     transform: Option<MonitorTransform>,
     enabled: Option<bool>,
-    adaptive_sync: Option<bool>,
+    adaptive_sync: Option<AdaptiveSyncMode>,
 }
 
 impl MonitorRule {
@@ -137,7 +149,7 @@ impl MonitorRule {
     }
 
     /// Returns this validated rule with an explicit adaptive-sync request.
-    pub fn with_adaptive_sync(mut self, adaptive_sync: Option<bool>) -> Self {
+    pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;
         self
     }
@@ -177,8 +189,8 @@ impl MonitorRule {
         self.enabled
     }
 
-    /// Requested variable refresh rate state, or fixed refresh when omitted
-    pub fn adaptive_sync(&self) -> Option<bool> {
+    /// Requested variable-refresh policy, or fixed refresh when omitted.
+    pub fn adaptive_sync(&self) -> Option<AdaptiveSyncMode> {
         self.adaptive_sync
     }
 }

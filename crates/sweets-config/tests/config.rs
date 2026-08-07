@@ -1,10 +1,10 @@
 use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
-    AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
-    CycleDirection, Direction, FollowFocusBehavior, InputSelector, LayoutResetScope,
-    MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection,
-    SwitchTrigger, WorkspaceMode, load_source,
+    AccelProfile, AdaptiveSyncMode, BindingAction, BindingKey, BindingModifiers, Config,
+    ConfigErrorKind, CycleDirection, Direction, FollowFocusBehavior, InputSelector,
+    LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis,
+    ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -26,6 +26,37 @@ fn xwayland_has_a_strict_startup_contract() -> Result<(), sweets_config::ConfigE
         let error = load_source(source(), invalid)
             .expect_err("invalid XWayland configuration must be rejected");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
+fn adaptive_sync_modes_are_typed_and_backward_compatible() -> Result<(), sweets_config::ConfigError>
+{
+    for (source_text, expected) in [
+        (
+            br#"sweets.monitor("DP-1", { adaptive_sync = false })"#.as_slice(),
+            AdaptiveSyncMode::Disabled,
+        ),
+        (
+            br#"sweets.monitor("DP-1", { adaptive_sync = true })"#.as_slice(),
+            AdaptiveSyncMode::Always,
+        ),
+        (
+            br#"sweets.monitor("DP-1", { adaptive_sync = "disabled" })"#.as_slice(),
+            AdaptiveSyncMode::Disabled,
+        ),
+        (
+            br#"sweets.monitor("DP-1", { adaptive_sync = "always" })"#.as_slice(),
+            AdaptiveSyncMode::Always,
+        ),
+        (
+            br#"sweets.monitor("DP-1", { adaptive_sync = "on_demand" })"#.as_slice(),
+            AdaptiveSyncMode::OnDemand,
+        ),
+    ] {
+        let config = load_source(source(), source_text)?;
+        assert_eq!(config.monitor_rules()[0].adaptive_sync(), Some(expected));
     }
     Ok(())
 }
@@ -608,7 +639,10 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
         Some(MonitorTransform::Flipped270)
     );
     assert_eq!(loaded.monitor_rules()[0].enabled(), Some(true));
-    assert_eq!(loaded.monitor_rules()[0].adaptive_sync(), Some(true));
+    assert_eq!(
+        loaded.monitor_rules()[0].adaptive_sync(),
+        Some(AdaptiveSyncMode::Always)
+    );
     assert_eq!(loaded.monitor_rules()[1].name(), "eDP-1");
     assert_eq!(loaded.monitor_rules()[1].position(), Some((0, 320)));
     assert_eq!(loaded.monitor_rules()[1].enabled(), Some(false));
