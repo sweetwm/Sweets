@@ -7,8 +7,8 @@ mod snapshot;
 mod wire;
 
 pub use event::{
-    ConfigEvent, Event, EventFilter, EventKind, FocusEvent, InputEvent, LockEvent, OutputEvent,
-    Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
+    ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, FocusEvent,
+    InputEvent, LockEvent, OutputEvent, Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
 };
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
@@ -25,11 +25,13 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 17;
+pub const PROTOCOL_VERSION: u16 = 18;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
 pub const MAX_SUBSCRIBER_QUEUE_BYTES: usize = 64 * 1024;
+pub const MAX_REPLAY_EVENTS: usize = 64;
+pub const MAX_REPLAY_BYTES: usize = 128 * 1024;
 pub const MAX_STRING_BYTES: usize = 512;
 pub const MAX_BATCH_ITEMS: usize = 32;
 pub const MAX_BATCH_COST: usize = 32;
@@ -61,6 +63,7 @@ pub enum RequestKind {
     Workspaces,
     Workspace(WorkspaceSelector),
     Batch(BatchQuery),
+    ReplayEvents(EventReplayQuery),
     SpecialWorkspace,
     Views,
     View(ViewId),
@@ -316,6 +319,7 @@ pub enum ResponseData {
     Workspaces(Vec<WorkspaceSnapshot>),
     Workspace(WorkspaceSnapshot),
     Batch(BatchResult),
+    ReplayedEvents(EventReplay),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
     View(ViewSnapshot),
@@ -445,6 +449,7 @@ pub enum ErrorCode {
     Locked,
     NotFound,
     Ambiguous,
+    TooOld,
     Unavailable,
     Internal,
 }
@@ -459,6 +464,7 @@ impl ErrorCode {
             Self::Locked => "locked",
             Self::NotFound => "not_found",
             Self::Ambiguous => "ambiguous",
+            Self::TooOld => "too_old",
             Self::Unavailable => "unavailable",
             Self::Internal => "internal",
         }

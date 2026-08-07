@@ -104,6 +104,8 @@ impl RuntimeState {
                         sequence: self.ipc.sequence(),
                     }),
                 );
+                connection.subscribe(filters);
+                self.ipc.mark_subscribed(connection.id());
                 if let Err(error) = connection.send_response(&response) {
                     debug!(client_id = connection.id(), %error, "closed unreadable IPC subscriber");
                     self.ipc.close_client(connection.id());
@@ -112,8 +114,6 @@ impl RuntimeState {
                 if let Some(token) = connection.take_deadline() {
                     handle.remove(token);
                 }
-                connection.subscribe(filters);
-                self.ipc.mark_subscribed(connection.id());
                 debug!(client_id = connection.id(), "registered IPC subscriber");
                 return Ok(PostAction::Continue);
             }
@@ -155,6 +155,9 @@ impl RuntimeState {
                 self.ipc_workspace(workspace).map(ResponseData::Workspace)
             }
             RequestKind::Batch(batch) => self.ipc_batch(batch, handle).map(ResponseData::Batch),
+            RequestKind::ReplayEvents(replay) => self
+                .ipc_replay_events(replay, handle)
+                .map(ResponseData::ReplayedEvents),
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),
@@ -229,26 +232,31 @@ fn validate_input_id(input: &str) -> Result<(), IpcError> {
 }
 
 fn validated_filters(subscription: Subscription) -> Result<Vec<EventFilter>, IpcError> {
-    if subscription.filters.is_empty() {
+    validate_event_filters(&subscription.filters, "subscription")?;
+    Ok(subscription.filters)
+}
+
+fn validate_event_filters(filters: &[EventFilter], context: &str) -> Result<(), IpcError> {
+    if filters.is_empty() {
         return Err(IpcError::new(
             ErrorCode::InvalidRequest,
-            "subscription must contain at least one event filter",
+            format!("{context} must contain at least one event filter"),
         ));
     }
-    if subscription.filters.len() > EventFilter::ALL.len() {
+    if filters.len() > EventFilter::ALL.len() {
         return Err(IpcError::new(
             ErrorCode::LimitExceeded,
-            "subscription contains too many event filters",
+            format!("{context} contains too many event filters"),
         ));
     }
-    let unique = subscription.filters.iter().copied().collect::<HashSet<_>>();
-    if unique.len() != subscription.filters.len() {
+    let unique = filters.iter().copied().collect::<HashSet<_>>();
+    if unique.len() != filters.len() {
         return Err(IpcError::new(
             ErrorCode::InvalidRequest,
-            "subscription event filters must be unique",
+            format!("{context} event filters must be unique"),
         ));
     }
-    Ok(subscription.filters)
+    Ok(())
 }
 
 fn bounded_count(count: usize, limit: usize, kind: &str) -> Result<(), IpcError> {
@@ -271,8 +279,8 @@ fn bounded(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_input_id, validate_output_id};
-    use sweets_ipc::ErrorCode;
+    use super::{validate_event_filters, validate_input_id, validate_output_id};
+    use sweets_ipc::{ErrorCode, EventFilter};
 
     #[test]
     fn targeted_string_ids_reject_empty_and_oversized_values() {
@@ -292,5 +300,25 @@ mod tests {
             );
             assert!(validate("event7").is_ok());
         }
+    }
+
+    #[test]
+    fn event_filters_are_nonempty_unique_and_bounded() {
+        assert_eq!(
+            validate_event_filters(&[], "event replay")
+                .expect_err("empty filters must fail")
+                .code,
+            ErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            validate_event_filters(
+                &[EventFilter::Workspace, EventFilter::Workspace],
+                "event replay",
+            )
+            .expect_err("duplicate filters must fail")
+            .code,
+            ErrorCode::InvalidRequest
+        );
+        assert!(validate_event_filters(&EventFilter::ALL, "event replay").is_ok());
     }
 }

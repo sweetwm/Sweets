@@ -1,7 +1,7 @@
 use std::{io, sync::Arc};
 
 use calloop::{Dispatcher, Interest, LoopHandle, RegistrationToken, generic::Generic};
-use sweets_ipc::{Event, EventFilter, encode_event};
+use sweets_ipc::{Event, EventFilter, EventReplay, EventReplayQuery, IpcError, encode_event};
 use tracing::{debug, warn};
 
 use crate::compositor::RuntimeState;
@@ -74,6 +74,7 @@ impl IpcServer {
 
     pub(crate) fn seed_events(&mut self, observed: ObservedState) {
         self.events.seed(observed);
+        self.replay.begin(self.events.sequence());
     }
 
     pub(crate) fn publish(
@@ -81,10 +82,19 @@ impl IpcServer {
         observed: ObservedState,
         handle: &LoopHandle<'static, RuntimeState>,
     ) {
+        let had_subscribers = self.has_subscribers();
         for event in self.events.observe(observed) {
             self.broadcast(&event, handle);
         }
+        if had_subscribers && !self.has_subscribers() {
+            self.events.break_observation();
+            self.replay.end();
+        }
         self.refresh_interests(handle);
+    }
+
+    pub(crate) fn replay_events(&self, query: EventReplayQuery) -> Result<EventReplay, IpcError> {
+        self.replay.replay(query, self.events.sequence())
     }
 
     pub(crate) fn refresh_interests(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
@@ -118,9 +128,11 @@ impl IpcServer {
             Ok(frame) => Arc::from(frame),
             Err(error) => {
                 warn!(%error, "failed to serialize bounded IPC event");
+                self.replay.skip_through(event.sequence);
                 return;
             }
         };
+        self.replay.record(event, frame.len());
         let filter = event.event.filter();
         let mut evicted = Vec::new();
         for id in &self.subscribers {
