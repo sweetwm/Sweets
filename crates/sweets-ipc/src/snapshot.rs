@@ -21,6 +21,8 @@ pub struct Capabilities {
     pub batch_workspace_cost: u16,
     pub batch_view_cost: u16,
     pub batch_output_cost: u16,
+    pub batch_input_cost: u16,
+    pub batch_frame_cost: u16,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
