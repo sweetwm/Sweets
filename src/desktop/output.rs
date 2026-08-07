@@ -123,6 +123,28 @@ impl DesktopState {
         self.move_view_preserving_destination_focus(view, workspace.into())
     }
 
+    pub(crate) fn move_view_to_output_name(
+        &mut self,
+        view: ViewId,
+        output_name: &str,
+    ) -> Option<bool> {
+        let workspace = self
+            .outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .and_then(|output| output.workspace)?;
+        if self.output_name_for_view(view) == Some(output_name) {
+            return Some(false);
+        }
+        Some(self.move_view_preserving_destination_focus(view, workspace.into()))
+    }
+
+    pub(crate) fn output_name_available(&self, output_name: &str) -> bool {
+        self.outputs
+            .iter()
+            .any(|output| output.name == output_name && output.workspace.is_some())
+    }
+
     pub(super) fn move_tiled_focused_across_output(&mut self, direction: Direction) -> bool {
         let Some(view_id) = self.focused().filter(|id| !self.is_floating(*id)) else {
             return false;
@@ -463,6 +485,39 @@ mod tests {
         assert_eq!(desktop.focused(), Some(selected_focus));
         assert_eq!(desktop.output_name_for_view(moved), Some("right"));
         assert!(desktop.is_floating(moved));
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.focus_output(Direction::Right));
+        assert_eq!(desktop.focused(), Some(destination_focus));
+    }
+
+    #[test]
+    fn targeted_output_id_move_is_exact_and_preserves_destination_state() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            output("left", 0),
+            output("middle", 800),
+            output("right", 1_600),
+        ]);
+        let moved = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(moved));
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.focus_output(Direction::Right));
+        let destination_focus = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(destination_focus));
+
+        assert!(desktop.focus_output(Direction::Left));
+        assert!(desktop.focus_output(Direction::Left));
+        assert_eq!(desktop.move_view_to_output_name(moved, "right"), Some(true));
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_eq!(desktop.output_name_for_view(moved), Some("right"));
+        assert!(desktop.is_floating(moved));
+        assert_eq!(
+            desktop.move_view_to_output_name(moved, "right"),
+            Some(false)
+        );
+        assert_eq!(desktop.move_view_to_output_name(moved, "missing"), None);
 
         assert!(desktop.focus_output(Direction::Right));
         assert!(desktop.focus_output(Direction::Right));

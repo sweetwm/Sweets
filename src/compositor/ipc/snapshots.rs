@@ -160,6 +160,7 @@ pub(super) fn capabilities() -> Capabilities {
             "move",
             "move_to_output",
             "move_view_to_output",
+            "move_view_to_output_id",
             "switch_workspace",
             "move_to_workspace",
             "move_view_to_workspace",

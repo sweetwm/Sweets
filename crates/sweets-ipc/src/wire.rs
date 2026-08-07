@@ -112,8 +112,8 @@ impl Error for FrameError {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Action, FocusedResize, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-        ViewFullscreen, ViewId,
+        Action, FocusedResize, OutputId, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
+        ResizeDirection, ViewId, ViewOutput,
     };
 
     use super::{FrameDecoder, FrameError, encode_request};
@@ -197,7 +197,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":10,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":11,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -208,13 +208,13 @@ mod tests {
     }
 
     #[test]
-    fn targeted_view_state_is_typed_and_rejects_extra_fields() {
+    fn targeted_output_id_is_typed_and_rejects_extra_fields() {
         let request = Request {
             version: PROTOCOL_VERSION,
             id: 10,
-            request: RequestKind::Action(Action::SetViewFullscreen(ViewFullscreen {
+            request: RequestKind::Action(Action::MoveViewToOutputId(ViewOutput {
                 view: ViewId(42),
-                fullscreen: true,
+                output: OutputId("DP-2".to_owned()),
             })),
         };
         let encoded = encode_request(&request)
@@ -227,7 +227,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":10,"id":10,"request":{"action":{"set_view_fullscreen":{"view":42,"fullscreen":true,"unexpected":true}}}}"#;
+        let malformed = br#"{"version":11,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 10;
+pub const PROTOCOL_VERSION: u16 = 11;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -74,6 +74,7 @@ pub enum Action {
     Move(Direction),
     MoveToOutput(Direction),
     MoveViewToOutput(ViewDirection),
+    MoveViewToOutputId(ViewOutput),
     SwitchWorkspace(WorkspaceId),
     MoveToWorkspace(WorkspaceId),
     MoveViewToWorkspace(ViewWorkspace),
@@ -138,6 +139,13 @@ pub struct ViewFullscreen {
 pub struct ViewDirection {
     pub view: ViewId,
     pub direction: Direction,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewOutput {
+    pub view: ViewId,
+    pub output: OutputId,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
