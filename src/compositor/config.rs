@@ -336,6 +336,12 @@ impl RuntimeState {
         } else {
             false
         };
+        if monitor_rules_changed {
+            if !output_positions_changed {
+                self.sync_output_administration();
+            }
+            self.compositor.request_redraw();
+        }
         if window_rules_changed {
             self.compositor
                 .replace_opening_rules(generation, candidate.window_rules());

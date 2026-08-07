@@ -125,6 +125,7 @@ pub(super) struct NativeOutput {
     crtc: crtc::Handle,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
+    adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     logical_size: Size<i32, Logical>,
     output: Output,
     cursor_renderer: CursorRenderer,
@@ -196,8 +197,11 @@ impl NativeOutput {
             Some(gbm),
         )
         .map_err(|source| ScanoutError::Compositor(Box::new(source)))?;
-        let adaptive_sync_support =
-            configure_adaptive_sync(&mut compositor, candidate.handle, desired.adaptive_sync)?;
+        let adaptive_sync_support = configure_adaptive_sync(
+            &mut compositor,
+            candidate.handle,
+            desired.initial_adaptive_sync_enabled(),
+        )?;
         let primary_plane_formats = compositor.surface().plane_info().formats.clone();
         let dmabuf_feedback = gpu.surface_feedback(device.device_id(), &primary_plane_formats)?;
         info!(
@@ -220,6 +224,7 @@ impl NativeOutput {
             crtc,
             scale,
             transform,
+            adaptive_sync_mode: desired.adaptive_sync_mode,
             logical_size: desired.logical_size().into(),
             output,
             cursor_renderer: CursorRenderer::new(),
@@ -286,6 +291,10 @@ impl NativeOutput {
         self.compositor.vrr_enabled()
     }
 
+    pub(super) fn adaptive_sync_mode(&self) -> sweets_config::AdaptiveSyncMode {
+        self.adaptive_sync_mode
+    }
+
     pub(super) fn advertised_mode(&self) -> crate::backend::AdvertisedMode {
         let mode = OutputMode::from(self.mode);
         crate::backend::AdvertisedMode {
@@ -303,16 +312,10 @@ impl NativeOutput {
         &mut self,
         desired: &crate::backend::output_config::DesiredOutputState,
     ) -> Result<bool, ScanoutError> {
-        let adaptive_sync_changed = self.compositor.vrr_enabled() != desired.adaptive_sync;
-        if adaptive_sync_changed {
-            configure_adaptive_sync(&mut self.compositor, self.connector, desired.adaptive_sync)?;
-        }
+        let adaptive_sync_changed =
+            self.apply_adaptive_sync(desired.initial_adaptive_sync_enabled())?;
+        self.adaptive_sync_mode = desired.adaptive_sync_mode;
         if self.scale == desired.scale && self.transform == desired.transform {
-            if adaptive_sync_changed {
-                self.redraw_pending = true;
-                self.compositor.reset_buffer_ages();
-                self.reset_plane_tracking();
-            }
             return Ok(adaptive_sync_changed);
         }
         self.scale = desired.scale;
@@ -324,6 +327,17 @@ impl NativeOutput {
             Some(desired.smithay_scale()),
             None,
         );
+        self.redraw_pending = true;
+        self.compositor.reset_buffer_ages();
+        self.reset_plane_tracking();
+        Ok(true)
+    }
+
+    pub(super) fn apply_adaptive_sync(&mut self, enabled: bool) -> Result<bool, ScanoutError> {
+        if self.compositor.vrr_enabled() == enabled {
+            return Ok(false);
+        }
+        configure_adaptive_sync(&mut self.compositor, self.connector, enabled)?;
         self.redraw_pending = true;
         self.compositor.reset_buffer_ages();
         self.reset_plane_tracking();

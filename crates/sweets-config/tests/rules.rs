@@ -17,6 +17,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
             sweets.rule({
                 backend = "xdg",
                 focus = false,
+                adaptive_sync = false,
             })
             sweets.rule({
                 app_id = "dev.zed.Zed",
@@ -24,6 +25,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 size = { 0.5, 600 },
                 position = "top-right",
                 stacking = "above",
+                adaptive_sync = true,
             })
             sweets.rule({
                 title = "Project",
@@ -77,6 +79,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
         Some(RulePosition::Anchor(WindowAnchor::TopRight))
     );
     assert_eq!(policy.stacking(), Some(WindowStacking::Above));
+    assert_eq!(policy.adaptive_sync(), Some(true));
 
     let case_mismatch = ViewIdentity::xdg(
         Some("dev.zed.zed".to_owned()),
@@ -88,6 +91,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
         .resolve_opening_policy(&case_mismatch)
         .expect("backend-only rule remains valid");
     assert_eq!(policy.focus(), Some(false));
+    assert_eq!(policy.adaptive_sync(), Some(false));
     assert_eq!(policy.workspace(), None);
     assert_eq!(policy.size(), None);
 
@@ -132,6 +136,7 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         r#"sweets.rule({ app_id = "mpv", position = { 1, 16385 } })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", position = "middle" })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", stacking = "overlay" })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", adaptive_sync = "yes" })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", callback = function() end })"#.to_owned(),
         format!("sweets.rule({{ app_id = {:?} }})", "a".repeat(257)),
     ] {

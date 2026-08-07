@@ -411,6 +411,7 @@ impl RuntimeState {
                 &frame.dmabuf_feedback.scanout,
             );
         }
+        self.refresh_on_demand_adaptive_sync();
         for output in &status.queued_outputs {
             self.compositor.output_frame_submitted(output, now);
             self.compositor.send_frame_callbacks(output, callback_time);
@@ -419,6 +420,28 @@ impl RuntimeState {
             self.compositor.output_frame_no_damage(output, now);
         }
         Ok(status)
+    }
+
+    fn refresh_on_demand_adaptive_sync(&mut self) {
+        if !self.backend.has_on_demand_adaptive_sync() {
+            return;
+        }
+        let eligible_outputs = self.compositor.on_demand_adaptive_sync_outputs();
+        match self
+            .backend
+            .refresh_on_demand_adaptive_sync(&eligible_outputs)
+        {
+            Ok(true) => {
+                self.sync_output_administration();
+                self.compositor.request_redraw();
+            }
+            Ok(false) => {}
+            Err(error) => {
+                warn!(%error, "failed to update on-demand adaptive sync; retaining live output state");
+                self.sync_output_administration();
+                self.compositor.request_redraw();
+            }
+        }
     }
 
     fn suspend_native_session_policy(&mut self) {

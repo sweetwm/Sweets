@@ -1,4 +1,5 @@
 use smithay::{
+    desktop::utils::{surface_primary_scanout_output, with_surfaces_surface_tree},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point},
 };
@@ -184,7 +185,84 @@ impl ShellState {
         self.desktop.fullscreen_output_names()
     }
 
+    pub(crate) fn on_demand_adaptive_sync_outputs(&self) -> Vec<String> {
+        let mut outputs = Vec::new();
+        for view in &self.views {
+            let id = view.id();
+            if !on_demand_adaptive_sync_eligible(
+                self.desktop.is_mapped(id),
+                self.desktop.is_visible(id),
+                self.desktop.is_fullscreen(id),
+                view.opening_decision()
+                    .and_then(|decision| decision.policy().adaptive_sync()),
+            ) {
+                continue;
+            }
+            let Some(output_name) = self.desktop.output_name_for_view(id).map(str::to_owned) else {
+                continue;
+            };
+            let mut assigned = false;
+            with_surfaces_surface_tree(view.root_surface(), |surface, states| {
+                assigned |= surface_primary_scanout_output(surface, states)
+                    .is_some_and(|output| output.name() == output_name);
+            });
+            if assigned && !outputs.contains(&output_name) {
+                outputs.push(output_name);
+            }
+        }
+        outputs
+    }
+
     pub(crate) fn fullscreen_at(&self, point: Point<f64, Logical>) -> bool {
         self.desktop.fullscreen_at((point.x, point.y))
+    }
+}
+
+fn on_demand_adaptive_sync_eligible(
+    mapped: bool,
+    visible: bool,
+    fullscreen: bool,
+    opted_in: Option<bool>,
+) -> bool {
+    mapped && visible && fullscreen && opted_in == Some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_demand_adaptive_sync_eligible;
+
+    #[test]
+    fn on_demand_adaptive_sync_requires_every_fullscreen_visibility_gate() {
+        assert!(on_demand_adaptive_sync_eligible(
+            true,
+            true,
+            true,
+            Some(true)
+        ));
+        assert!(!on_demand_adaptive_sync_eligible(
+            false,
+            true,
+            true,
+            Some(true)
+        ));
+        assert!(!on_demand_adaptive_sync_eligible(
+            true,
+            false,
+            true,
+            Some(true)
+        ));
+        assert!(!on_demand_adaptive_sync_eligible(
+            true,
+            true,
+            false,
+            Some(true)
+        ));
+        assert!(!on_demand_adaptive_sync_eligible(true, true, true, None));
+        assert!(!on_demand_adaptive_sync_eligible(
+            true,
+            true,
+            true,
+            Some(false)
+        ));
     }
 }

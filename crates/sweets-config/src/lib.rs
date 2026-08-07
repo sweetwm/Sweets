@@ -54,8 +54,8 @@ pub use model::{
     XWaylandConfig,
 };
 pub use output::{
-    FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale, MonitorTransform,
-    RefreshRate, WorkspaceRule,
+    AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale,
+    MonitorTransform, RefreshRate, WorkspaceRule,
 };
 pub use pointer::{FollowFocusBehavior, PointerConfig};
 pub use rule::{

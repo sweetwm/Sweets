@@ -250,6 +250,7 @@ impl NestedBackend {
             scale: self.scale,
             transform: self.transform,
             adaptive_sync_supported: false,
+            adaptive_sync_mode: sweets_config::AdaptiveSyncMode::Disabled,
             adaptive_sync: false,
             gamma_size: None,
         }

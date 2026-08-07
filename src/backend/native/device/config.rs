@@ -117,6 +117,8 @@ impl NativeDrmDevice {
                     scale: active.map_or(target.scale, NativeOutput::configured_scale),
                     transform: active.map_or(target.transform, NativeOutput::configured_transform),
                     adaptive_sync_supported: target.adaptive_sync_supported,
+                    adaptive_sync_mode: active
+                        .map_or(target.adaptive_sync_mode, NativeOutput::adaptive_sync_mode),
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
                     gamma_size,
                 }))

@@ -32,6 +32,7 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
+    pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     pub(crate) adaptive_sync: bool,
     pub(crate) gamma_size: Option<u32>,
 }
@@ -44,7 +45,7 @@ pub(crate) struct DesiredOutputState {
     pub(crate) scale: sweets_config::MonitorScale,
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
-    pub(crate) adaptive_sync: bool,
+    pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
     logical_size: (i32, i32),
 }
 
@@ -59,6 +60,10 @@ impl DesiredOutputState {
 
     pub(crate) fn smithay_transform(&self) -> smithay::utils::Transform {
         smithay_transform(self.transform)
+    }
+
+    pub(crate) fn initial_adaptive_sync_enabled(&self) -> bool {
+        self.adaptive_sync_mode == sweets_config::AdaptiveSyncMode::Always
     }
 }
 
@@ -218,10 +223,12 @@ fn resolve_output(
     };
     let scale = rule.and_then(|rule| rule.scale()).unwrap_or_default();
     let transform = rule.and_then(|rule| rule.transform()).unwrap_or_default();
-    let adaptive_sync = rule
+    let adaptive_sync_mode = rule
         .and_then(sweets_config::MonitorRule::adaptive_sync)
-        .unwrap_or(false);
-    if adaptive_sync && !output.adaptive_sync_supported {
+        .unwrap_or_default();
+    if adaptive_sync_mode != sweets_config::AdaptiveSyncMode::Disabled
+        && !output.adaptive_sync_supported
+    {
         return Err(OutputConfigError::UnsupportedAdaptiveSync(
             output.name.clone(),
         ));
@@ -235,7 +242,7 @@ fn resolve_output(
         scale,
         transform,
         adaptive_sync_supported: output.adaptive_sync_supported,
-        adaptive_sync,
+        adaptive_sync_mode,
         logical_size,
     })
 }
@@ -349,7 +356,10 @@ mod tests {
         assert_eq!(first, second);
         assert_eq!(first[0].mode.refresh_millihertz, 143_997);
         assert_eq!(first[0].logical_size(), (720, 1280));
-        assert!(!first[0].adaptive_sync);
+        assert_eq!(
+            first[0].adaptive_sync_mode,
+            sweets_config::AdaptiveSyncMode::Disabled
+        );
         assert!(!first[1].enabled);
     }
 
@@ -387,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_sync_requires_connector_capability_and_defaults_off() {
+    fn adaptive_sync_modes_require_connector_capability_and_default_off() {
         let mut connected = vec![ConnectedOutput {
             name: "DP-1".to_owned(),
             modes: modes(),
@@ -400,14 +410,35 @@ mod tests {
                 "DP-1".to_owned()
             ))
         );
+        let on_demand = rules(br#"sweets.monitor("DP-1", { adaptive_sync = "on_demand" })"#);
+        assert_eq!(
+            resolve_desired_outputs(&connected, &on_demand),
+            Err(OutputConfigError::UnsupportedAdaptiveSync(
+                "DP-1".to_owned()
+            ))
+        );
 
         connected[0].adaptive_sync_supported = true;
         let enabled = resolve_desired_outputs(&connected, &requested).unwrap_or_default();
-        assert!(enabled[0].adaptive_sync);
+        assert_eq!(
+            enabled[0].adaptive_sync_mode,
+            sweets_config::AdaptiveSyncMode::Always
+        );
+        assert!(enabled[0].initial_adaptive_sync_enabled());
         assert!(enabled[0].adaptive_sync_supported);
 
+        let on_demand = resolve_desired_outputs(&connected, &on_demand).unwrap_or_default();
+        assert_eq!(
+            on_demand[0].adaptive_sync_mode,
+            sweets_config::AdaptiveSyncMode::OnDemand
+        );
+        assert!(!on_demand[0].initial_adaptive_sync_enabled());
+
         let defaults = resolve_desired_outputs(&connected, &[]).unwrap_or_default();
-        assert!(!defaults[0].adaptive_sync);
+        assert_eq!(
+            defaults[0].adaptive_sync_mode,
+            sweets_config::AdaptiveSyncMode::Disabled
+        );
     }
 
     #[test]

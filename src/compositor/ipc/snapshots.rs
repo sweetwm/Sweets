@@ -195,6 +195,7 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
         position: policy.position().map(rule_position_snapshot),
         maximized: policy.maximized(),
         fullscreen: policy.fullscreen(),
+        adaptive_sync: policy.adaptive_sync(),
         stacking: policy.stacking().map(|stacking| match stacking {
             sweets_config::WindowStacking::Normal => RuleStacking::Normal,
             sweets_config::WindowStacking::Above => RuleStacking::Above,
@@ -255,6 +256,11 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         scale: snapshot.scale.as_f64(),
         transform: transform(snapshot.transform),
         adaptive_sync_supported: snapshot.adaptive_sync_supported,
+        adaptive_sync_mode: match snapshot.adaptive_sync_mode {
+            sweets_config::AdaptiveSyncMode::Disabled => sweets_ipc::AdaptiveSyncMode::Disabled,
+            sweets_config::AdaptiveSyncMode::Always => sweets_ipc::AdaptiveSyncMode::Always,
+            sweets_config::AdaptiveSyncMode::OnDemand => sweets_ipc::AdaptiveSyncMode::OnDemand,
+        },
         adaptive_sync: snapshot.adaptive_sync,
         gamma_supported: snapshot.gamma_size.is_some(),
     })
