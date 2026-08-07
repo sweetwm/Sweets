@@ -1,7 +1,8 @@
 use sweets_ipc::{
     Action, ActionResult, CycleDirection as IpcCycleDirection, Direction, ErrorCode, FocusedResize,
     IpcError, LayoutKind as IpcLayoutKind, LayoutResetScope as IpcLayoutResetScope,
-    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, WorkspaceId,
+    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, ViewId, ViewWorkspace,
+    WorkspaceId,
 };
 
 use crate::{
@@ -47,8 +48,18 @@ impl RuntimeState {
                 self.compositor.close_focused_window();
                 Some((focused, "close request sent"))
             }
+            Action::CloseView(view) => {
+                let view = self.mapped_view_id(view)?;
+                let accepted = self.compositor.close_view(view);
+                Some((accepted, "close request sent"))
+            }
             Action::Focus(direction) => {
                 self.compositor.focus_direction(direction.into());
+                None
+            }
+            Action::FocusView(view) => {
+                let view = self.mapped_view_id(view)?;
+                self.compositor.focus_view(view);
                 None
             }
             Action::FocusOutput(direction) => {
@@ -72,6 +83,13 @@ impl RuntimeState {
                     .move_focused_to_workspace(workspace_id(workspace)?);
                 None
             }
+            Action::MoveViewToWorkspace(ViewWorkspace { view, workspace }) => {
+                let view = self.mapped_view_id(view)?;
+                let changed = self
+                    .compositor
+                    .move_view_to_workspace(view, workspace_id(workspace)?);
+                Some((changed, action_message(changed)))
+            }
             Action::ToggleSpecialWorkspace => {
                 self.compositor.toggle_special_workspace();
                 None
@@ -83,6 +101,11 @@ impl RuntimeState {
             Action::ToggleFloating => {
                 self.compositor.toggle_focused_floating();
                 None
+            }
+            Action::SetViewFloating(request) => {
+                let view = self.mapped_view_id(request.view)?;
+                let changed = self.compositor.set_view_floating(view, request.floating);
+                Some((changed, action_message(changed)))
             }
             Action::ToggleFullscreen => {
                 self.compositor.toggle_focused_fullscreen();
@@ -192,6 +215,12 @@ impl RuntimeState {
                 })
                 .collect(),
         }
+    }
+
+    fn mapped_view_id(&self, view: ViewId) -> Result<crate::desktop::ViewId, IpcError> {
+        self.compositor
+            .ipc_mapped_view_id(view.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))
     }
 }
 

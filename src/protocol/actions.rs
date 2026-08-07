@@ -1,5 +1,5 @@
 use crate::desktop::{
-    CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection, WorkspaceId,
+    CycleDirection, Direction, LayoutResetScope, ResizeAxis, ResizeDirection, ViewId, WorkspaceId,
 };
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
@@ -12,6 +12,35 @@ impl State {
             return;
         }
         self.shell.close_focused();
+    }
+
+    pub(crate) fn close_view(&self, id: ViewId) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        self.shell.close_toplevel_by_id(id)
+    }
+
+    pub(crate) fn focus_view(&mut self, id: ViewId) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        let (managed, change) = self.shell.activate_toplevel_by_id(id);
+        if !managed {
+            return false;
+        }
+        let focus_changed = change.is_some();
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        self.apply_keyboard_focus(change);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        if focus_changed {
+            self.follow_focused_toplevel();
+        }
+        self.redraw_requested = true;
+        true
     }
 
     pub(crate) fn cycle_focus(&mut self, direction: CycleDirection) {
@@ -149,6 +178,18 @@ impl State {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+    }
+
+    pub(crate) fn set_view_floating(&mut self, id: ViewId, floating: bool) -> bool {
+        if self.is_session_locked() {
+            return false;
+        }
+        let changed = self.shell.set_toplevel_floating(id, floating);
+        if changed {
+            self.repair_pointer();
+            self.redraw_requested = true;
+        }
+        changed
     }
 
     pub(crate) fn toggle_focused_fullscreen(&mut self) {
@@ -334,6 +375,23 @@ impl State {
             self.follow_workspace();
         }
         self.redraw_requested = true;
+    }
+
+    pub(crate) fn move_view_to_workspace(&mut self, id: ViewId, workspace: WorkspaceId) -> bool {
+        if self.is_session_locked() || !self.shell.workspace_enabled(workspace) {
+            return false;
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.move_toplevel_to_workspace(id, workspace);
+        self.apply_keyboard_focus(focus);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested |= changed;
+        changed
     }
 
     pub(crate) fn toggle_special_workspace(&mut self) {

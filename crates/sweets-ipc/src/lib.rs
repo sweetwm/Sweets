@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 8;
+pub const PROTOCOL_VERSION: u16 = 9;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -67,15 +67,19 @@ pub enum RequestKind {
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Close,
+    CloseView(ViewId),
     Focus(Direction),
+    FocusView(ViewId),
     FocusOutput(Direction),
     Move(Direction),
     MoveToOutput(Direction),
     SwitchWorkspace(WorkspaceId),
     MoveToWorkspace(WorkspaceId),
+    MoveViewToWorkspace(ViewWorkspace),
     ToggleSpecialWorkspace,
     MoveToSpecialWorkspace,
     ToggleFloating,
+    SetViewFloating(ViewFloating),
     ToggleFullscreen,
     ToggleMaximize,
     Minimize,
@@ -88,6 +92,20 @@ pub enum Action {
     Reload,
     OutputPower(OutputPower),
     Quit,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewWorkspace {
+    pub view: ViewId,
+    pub workspace: WorkspaceId,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViewFloating {
+    pub view: ViewId,
+    pub floating: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

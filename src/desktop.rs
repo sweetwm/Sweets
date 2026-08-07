@@ -557,6 +557,13 @@ impl DesktopState {
             .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped)
     }
 
+    pub(crate) fn mapped_view_id(&self, number: u64) -> Option<ViewId> {
+        self.views
+            .iter()
+            .find(|view| view.id.number() == number && view.lifecycle == ViewLifecycle::Mapped)
+            .map(|view| view.id)
+    }
+
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
         self.view(id).is_some_and(|view| {
             view.lifecycle == ViewLifecycle::Mapped
