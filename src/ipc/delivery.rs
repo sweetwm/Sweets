@@ -88,8 +88,10 @@ impl IpcServer {
     }
 
     pub(crate) fn refresh_interests(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
-        for client in self.clients.values_mut() {
-            client.set_write_interest(client.has_pending_output(), handle);
+        for id in &self.subscribers {
+            if let Some(client) = self.clients.get_mut(id) {
+                client.set_write_interest(client.has_pending_output(), handle);
+            }
         }
     }
 
@@ -121,7 +123,10 @@ impl IpcServer {
         };
         let filter = event.event.filter();
         let mut evicted = Vec::new();
-        for (id, client) in &self.clients {
+        for id in &self.subscribers {
+            let Some(client) = self.clients.get(id) else {
+                continue;
+            };
             if !client.matches(filter) {
                 continue;
             }
@@ -131,6 +136,7 @@ impl IpcServer {
             }
         }
         for id in evicted {
+            self.subscribers.remove(&id);
             if let Some(client) = self.clients.remove(&id) {
                 if let Some(deadline) = client.take_deadline() {
                     handle.remove(deadline);

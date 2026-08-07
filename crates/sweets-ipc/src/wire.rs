@@ -245,7 +245,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":16,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":17,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -275,7 +275,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":16,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":17,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -377,6 +377,7 @@ mod tests {
         let response = Response::success(
             14,
             ResponseData::Batch(BatchResult {
+                sequence: 37,
                 items: vec![
                     BatchItemResult {
                         query: BatchQueryItem::Workspace(workspace),
@@ -419,10 +420,21 @@ mod tests {
                 .unwrap_or_else(|error| panic!("batch response must decode: {error}")),
             response
         );
+        assert!(
+            std::str::from_utf8(&encoded)
+                .expect("encoded batch response must be UTF-8")
+                .contains("\"sequence\":37")
+        );
         assert!(matches!(response.outcome, Outcome::Success(_)));
 
+        let missing_sequence = br#"{"version":17,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
+        assert!(matches!(
+            decode_response(missing_sequence),
+            Err(FrameError::InvalidJson(_))
+        ));
+
         let malformed =
-            br#"{"version":16,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+            br#"{"version":17,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -431,7 +443,7 @@ mod tests {
             Err(FrameError::InvalidJson(_))
         ));
 
-        let malformed_item = br#"{"version":16,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let malformed_item = br#"{"version":17,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
         let mut framed = malformed_item.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -477,6 +489,7 @@ mod tests {
         let output_response = Response::success(
             15,
             ResponseData::Batch(BatchResult {
+                sequence: u64::MAX,
                 items: output_items,
             }),
         );
@@ -507,6 +520,7 @@ mod tests {
         let workspace_response = Response::success(
             16,
             ResponseData::Batch(BatchResult {
+                sequence: u64::MAX,
                 items: workspace_items,
             }),
         );
@@ -546,8 +560,13 @@ mod tests {
                 outcome: BatchItemOutcome::Success(BatchItemData::Input(input.clone())),
             })
             .collect();
-        let input_response =
-            Response::success(17, ResponseData::Batch(BatchResult { items: input_items }));
+        let input_response = Response::success(
+            17,
+            ResponseData::Batch(BatchResult {
+                sequence: u64::MAX,
+                items: input_items,
+            }),
+        );
         let encoded = encode_response(&input_response)
             .expect("maximum-cost escaped input batch must fit its response frame");
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
@@ -559,8 +578,13 @@ mod tests {
                 outcome: BatchItemOutcome::Success(BatchItemData::Frame(frame.clone())),
             })
             .collect();
-        let frame_response =
-            Response::success(18, ResponseData::Batch(BatchResult { items: frame_items }));
+        let frame_response = Response::success(
+            18,
+            ResponseData::Batch(BatchResult {
+                sequence: u64::MAX,
+                items: frame_items,
+            }),
+        );
         let encoded = encode_response(&frame_response)
             .expect("maximum-count frame batch must fit its response frame");
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);

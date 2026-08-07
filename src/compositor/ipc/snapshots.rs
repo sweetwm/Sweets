@@ -65,8 +65,13 @@ impl RuntimeState {
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "workspace target was not found"))
     }
 
-    pub(super) fn ipc_batch(&self, batch: BatchQuery) -> Result<BatchResult, IpcError> {
+    pub(super) fn ipc_batch(
+        &mut self,
+        batch: BatchQuery,
+        handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<BatchResult, IpcError> {
         validate_batch(&batch)?;
+        let sequence = self.synchronize_ipc_sequence(handle)?;
         let mut frame_now = None;
         let items = batch
             .items
@@ -98,7 +103,7 @@ impl RuntimeState {
                 }
             })
             .collect();
-        Ok(BatchResult { items })
+        Ok(BatchResult { sequence, items })
     }
 
     pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
