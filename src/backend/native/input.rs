@@ -8,6 +8,12 @@ use tracing::{debug, info, trace, warn};
 use super::{NativeBackend, input_device::NativeInputDevice, switch::SwitchUpdate};
 
 impl NativeBackend {
+    pub(crate) fn input_snapshot(&self, id: &str) -> Option<sweets_ipc::InputSnapshot> {
+        self.input_devices
+            .get(id)
+            .map(NativeInputDevice::ipc_snapshot)
+    }
+
     pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
         let mut snapshots = self
             .input_devices

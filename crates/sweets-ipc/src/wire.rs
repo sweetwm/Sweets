@@ -113,7 +113,8 @@ impl Error for FrameError {
 mod tests {
     use crate::{
         Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery,
-        BatchQueryItem, BatchResult, ErrorCode, FocusedResize, IpcError, LayoutKind,
+        BatchQueryItem, BatchResult, ErrorCode, FocusedResize, FrameClockSnapshot,
+        InputCapabilities, InputId, InputSettings, InputSnapshot, IpcError, LayoutKind,
         MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request,
         RequestKind, ResizeAxis, ResizeDirection, Response, ResponseData, Transform, ViewId,
         ViewOutput, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
@@ -200,7 +201,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":14,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":15,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -230,7 +231,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":14,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":15,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -261,6 +262,16 @@ mod tests {
                     output: Some(OutputId("DP-2".to_owned())),
                 }),
             },
+            Request {
+                version: PROTOCOL_VERSION,
+                id: 14,
+                request: RequestKind::Input(InputId("event7".to_owned())),
+            },
+            Request {
+                version: PROTOCOL_VERSION,
+                id: 15,
+                request: RequestKind::Frame(OutputId("DP-2".to_owned())),
+            },
         ] {
             let encoded = encode_request(&request)
                 .unwrap_or_else(|error| panic!("targeted query must serialize: {error}"));
@@ -270,6 +281,60 @@ mod tests {
                     .push(&encoded)
                     .unwrap_or_else(|error| panic!("targeted query must decode: {error}")),
                 Some(request)
+            );
+        }
+    }
+
+    #[test]
+    fn targeted_input_and_frame_responses_round_trip() {
+        let input = InputSnapshot {
+            id: InputId("event7".to_owned()),
+            name: "Pointer".to_owned(),
+            syspath: None,
+            capabilities: InputCapabilities {
+                keyboard: false,
+                pointer: true,
+                touch: false,
+                tablet_tool: false,
+                tablet_pad: false,
+                gesture: false,
+                switch: false,
+            },
+            touchpad: false,
+            switches: Vec::new(),
+            matched_selectors: Vec::new(),
+            supported_settings: Vec::new(),
+            effective: InputSettings::default(),
+            unsupported_settings: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let frame = FrameClockSnapshot {
+            output: OutputId("DP-2".to_owned()),
+            active: true,
+            adaptive_sync: false,
+            refresh_interval_ns: 16_666_667,
+            last_submitted_ns: None,
+            last_presented_ns: None,
+            last_presentation_sequence: None,
+            next_presentation_ns: 16_666_667,
+            callback_sequence: 0,
+            submissions: 0,
+            presentations: 0,
+            estimated_cycles: 0,
+            callbacks_sent: 0,
+            fifo_barriers_signaled: 0,
+            commit_timers_signaled: 0,
+        };
+        for response in [
+            Response::success(16, ResponseData::Input(input)),
+            Response::success(17, ResponseData::Frame(frame)),
+        ] {
+            let encoded = encode_response(&response)
+                .unwrap_or_else(|error| panic!("targeted response must serialize: {error}"));
+            assert_eq!(
+                decode_response(&encoded)
+                    .unwrap_or_else(|error| panic!("targeted response must decode: {error}")),
+                response
             );
         }
     }
@@ -337,7 +402,7 @@ mod tests {
         assert!(matches!(response.outcome, Outcome::Success(_)));
 
         let malformed =
-            br#"{"version":14,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+            br#"{"version":15,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -346,7 +411,7 @@ mod tests {
             Err(FrameError::InvalidJson(_))
         ));
 
-        let malformed_item = br#"{"version":14,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let malformed_item = br#"{"version":15,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
         let mut framed = malformed_item.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

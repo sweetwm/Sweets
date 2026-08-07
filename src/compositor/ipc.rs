@@ -158,10 +158,12 @@ impl RuntimeState {
             RequestKind::View(view) => self.ipc_view(view).map(ResponseData::View),
             RequestKind::Rule(view) => self.ipc_rule(view).map(Box::new).map(ResponseData::Rule),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
+            RequestKind::Input(input) => self.ipc_input(input).map(ResponseData::Input),
             RequestKind::Frames => Ok(ResponseData::Frames(
                 self.compositor
                     .frame_clock_snapshots(crate::frame::monotonic_now()),
             )),
+            RequestKind::Frame(output) => self.ipc_frame(output).map(ResponseData::Frame),
             RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
             RequestKind::Status => Ok(ResponseData::Status(StatusSnapshot {
                 locked: LockSnapshot {
@@ -212,6 +214,16 @@ fn validate_output_id(output: &str) -> Result<(), IpcError> {
     Ok(())
 }
 
+fn validate_input_id(input: &str) -> Result<(), IpcError> {
+    if input.is_empty() || input.len() > sweets_ipc::MAX_STRING_BYTES {
+        return Err(IpcError::new(
+            ErrorCode::InvalidRequest,
+            "input ID is empty or exceeds the string limit",
+        ));
+    }
+    Ok(())
+}
+
 fn validated_filters(subscription: Subscription) -> Result<Vec<EventFilter>, IpcError> {
     if subscription.filters.is_empty() {
         return Err(IpcError::new(
@@ -251,4 +263,30 @@ fn bounded(value: &str) -> String {
         end = end.saturating_sub(1);
     }
     value[..end].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{validate_input_id, validate_output_id};
+    use sweets_ipc::ErrorCode;
+
+    #[test]
+    fn targeted_string_ids_reject_empty_and_oversized_values() {
+        for validate in [
+            validate_input_id as fn(&str) -> Result<(), sweets_ipc::IpcError>,
+            validate_output_id,
+        ] {
+            assert_eq!(
+                validate("").expect_err("empty ID must fail").code,
+                ErrorCode::InvalidRequest
+            );
+            assert_eq!(
+                validate(&"x".repeat(sweets_ipc::MAX_STRING_BYTES + 1))
+                    .expect_err("oversized ID must fail")
+                    .code,
+                ErrorCode::InvalidRequest
+            );
+            assert!(validate("event7").is_ok());
+        }
+    }
 }

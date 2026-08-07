@@ -2,9 +2,10 @@ use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
     Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, FocusedResize,
-    LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind,
-    ResizeAxis, ResizeDirection, Subscription, ViewDirection, ViewFloating, ViewFullscreen, ViewId,
-    ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId, WorkspaceSelector,
+    InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION, Request,
+    RequestKind, ResizeAxis, ResizeDirection, Subscription, ViewDirection, ViewFloating,
+    ViewFullscreen, ViewId, ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
+    WorkspaceSelector,
 };
 
 use super::Error;
@@ -59,7 +60,9 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["view", view] => RequestKind::View(parse_view(view)?),
         ["rule", view] => RequestKind::Rule(parse_view(view)?),
         ["inputs"] => RequestKind::Inputs,
+        ["input", input] => RequestKind::Input(InputId(bounded(input, "input ID")?)),
         ["frames"] => RequestKind::Frames,
+        ["frame", output] => RequestKind::Frame(OutputId(bounded(output, "output ID")?)),
         ["config"] => RequestKind::Config,
         ["status"] => RequestKind::Status,
         ["xwayland"] => RequestKind::Xwayland,
@@ -352,7 +355,8 @@ pub(super) fn help() -> &'static str {
        views | view VIEW_ID | rule VIEW_ID\n\
        batch [--view ID] [--output ID] [--workspace NUMBER]\n\
              [--workspace-at NUMBER OUTPUT_ID] ...\n\
-       inputs | frames | config | status | xwayland\n\
+       inputs | input INPUT_ID | frames | frame OUTPUT_ID\n\
+       config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
        subscribe FILTER [FILTER ...]\n\
@@ -448,6 +452,18 @@ mod tests {
             panic!("frames command should parse");
         };
         assert!(matches!(frames.request.request, RequestKind::Frames));
+        let input = parse([OsString::from("input"), OsString::from("event7")].into_iter())
+            .expect("targeted input query should parse");
+        assert!(matches!(
+            input.request.request,
+            RequestKind::Input(sweets_ipc::InputId(ref input)) if input == "event7"
+        ));
+        let frame = parse([OsString::from("frame"), OsString::from("DP-2")].into_iter())
+            .expect("targeted frame query should parse");
+        assert!(matches!(
+            frame.request.request,
+            RequestKind::Frame(sweets_ipc::OutputId(ref output)) if output == "DP-2"
+        ));
         let rule = parse([OsString::from("rule"), OsString::from("42")].into_iter());
         let Ok(rule) = rule else {
             panic!("rule command should parse");

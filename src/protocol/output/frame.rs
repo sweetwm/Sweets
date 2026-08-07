@@ -279,6 +279,17 @@ impl State {
             .collect()
     }
 
+    pub(crate) fn frame_clock_snapshot(
+        &self,
+        output_name: &str,
+        now: Duration,
+    ) -> Option<IpcFrameClockSnapshot> {
+        self.outputs
+            .iter()
+            .find(|registered| registered.output.name() == output_name)
+            .map(|registered| registered.frame.snapshot(&registered.output, now))
+    }
+
     pub(in crate::protocol) fn record_output_fifo_barriers(&mut self, output: &Output, count: u64) {
         if let Some(registered) = self
             .outputs
