@@ -16,6 +16,11 @@ pub struct Capabilities {
     pub max_response_bytes: u32,
     pub max_event_bytes: u32,
     pub max_subscriber_queue_bytes: u32,
+    pub max_batch_items: u16,
+    pub max_batch_cost: u16,
+    pub batch_workspace_cost: u16,
+    pub batch_view_cost: u16,
+    pub batch_output_cost: u16,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

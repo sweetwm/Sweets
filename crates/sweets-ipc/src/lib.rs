@@ -25,12 +25,17 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 13;
+pub const PROTOCOL_VERSION: u16 = 14;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
 pub const MAX_SUBSCRIBER_QUEUE_BYTES: usize = 64 * 1024;
 pub const MAX_STRING_BYTES: usize = 512;
+pub const MAX_BATCH_ITEMS: usize = 32;
+pub const MAX_BATCH_COST: usize = 32;
+pub const BATCH_WORKSPACE_COST: usize = 1;
+pub const BATCH_VIEW_COST: usize = 4;
+pub const BATCH_OUTPUT_COST: usize = 4;
 pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
 pub const MAX_VIEWS: usize = 256;
@@ -53,6 +58,7 @@ pub enum RequestKind {
     Output(OutputId),
     Workspaces,
     Workspace(WorkspaceSelector),
+    Batch(BatchQuery),
     SpecialWorkspace,
     Views,
     View(ViewId),
@@ -64,6 +70,35 @@ pub enum RequestKind {
     Xwayland,
     Subscribe(Subscription),
     Action(Action),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchQuery {
+    pub items: Vec<BatchQueryItem>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    tag = "type",
+    content = "target",
+    rename_all = "snake_case"
+)]
+pub enum BatchQueryItem {
+    View(ViewId),
+    Output(OutputId),
+    Workspace(WorkspaceSelector),
+}
+
+impl BatchQueryItem {
+    pub const fn cost(&self) -> usize {
+        match self {
+            Self::Workspace(_) => BATCH_WORKSPACE_COST,
+            Self::View(_) => BATCH_VIEW_COST,
+            Self::Output(_) => BATCH_OUTPUT_COST,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -272,6 +307,7 @@ pub enum ResponseData {
     Output(OutputSnapshot),
     Workspaces(Vec<WorkspaceSnapshot>),
     Workspace(WorkspaceSnapshot),
+    Batch(BatchResult),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
     View(ViewSnapshot),
@@ -283,6 +319,44 @@ pub enum ResponseData {
     Xwayland(XWaylandSnapshot),
     Subscribed(SubscriptionAck),
     Action(ActionResult),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchResult {
+    pub items: Vec<BatchItemResult>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchItemResult {
+    pub query: BatchQueryItem,
+    pub outcome: BatchItemOutcome,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    tag = "status",
+    content = "value",
+    rename_all = "snake_case"
+)]
+pub enum BatchItemOutcome {
+    Success(BatchItemData),
+    Error(IpcError),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(
+    deny_unknown_fields,
+    tag = "type",
+    content = "data",
+    rename_all = "snake_case"
+)]
+pub enum BatchItemData {
+    View(ViewSnapshot),
+    Output(OutputSnapshot),
+    Workspace(WorkspaceSnapshot),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

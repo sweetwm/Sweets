@@ -150,6 +150,7 @@ impl RuntimeState {
             RequestKind::Workspace(workspace) => {
                 self.ipc_workspace(workspace).map(ResponseData::Workspace)
             }
+            RequestKind::Batch(batch) => self.ipc_batch(batch).map(ResponseData::Batch),
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),

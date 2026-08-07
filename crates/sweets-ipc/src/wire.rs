@@ -112,11 +112,14 @@ impl Error for FrameError {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Action, FocusedResize, OutputId, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
-        ResizeDirection, ViewId, ViewOutput, WorkspaceId, WorkspaceSelector,
+        Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery,
+        BatchQueryItem, BatchResult, ErrorCode, FocusedResize, IpcError, LayoutKind,
+        MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request,
+        RequestKind, ResizeAxis, ResizeDirection, Response, ResponseData, Transform, ViewId,
+        ViewOutput, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
     };
 
-    use super::{FrameDecoder, FrameError, encode_request};
+    use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
 
     #[test]
     fn decoder_bounds_partial_frames_and_rejects_unknown_fields() {
@@ -197,7 +200,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":13,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":14,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -227,7 +230,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":13,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":14,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -269,5 +272,161 @@ mod tests {
                 Some(request)
             );
         }
+    }
+
+    #[test]
+    fn batch_query_and_mixed_item_outcomes_round_trip() {
+        let workspace = WorkspaceSelector {
+            number: WorkspaceId(3),
+            output: Some(OutputId("DP-2".to_owned())),
+        };
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 14,
+            request: RequestKind::Batch(BatchQuery {
+                items: vec![
+                    BatchQueryItem::View(ViewId(42)),
+                    BatchQueryItem::Output(OutputId("DP-2".to_owned())),
+                    BatchQueryItem::Workspace(workspace.clone()),
+                ],
+            }),
+        };
+        let encoded = encode_request(&request)
+            .unwrap_or_else(|error| panic!("batch query must serialize: {error}"));
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .unwrap_or_else(|error| panic!("batch query must decode: {error}")),
+            Some(request)
+        );
+
+        let response = Response::success(
+            14,
+            ResponseData::Batch(BatchResult {
+                items: vec![
+                    BatchItemResult {
+                        query: BatchQueryItem::Workspace(workspace),
+                        outcome: BatchItemOutcome::Success(BatchItemData::Workspace(
+                            WorkspaceSnapshot {
+                                id: WorkspaceId(3),
+                                output: Some(OutputId("DP-2".to_owned())),
+                                active: true,
+                                layout: LayoutKind::Grid,
+                                master_position: MasterPosition::Top,
+                            },
+                        )),
+                    },
+                    BatchItemResult {
+                        query: BatchQueryItem::View(ViewId(999)),
+                        outcome: BatchItemOutcome::Error(IpcError::new(
+                            ErrorCode::NotFound,
+                            "mapped view ID was not found",
+                        )),
+                    },
+                ],
+            }),
+        );
+        let encoded = encode_response(&response)
+            .unwrap_or_else(|error| panic!("batch response must serialize: {error}"));
+        assert_eq!(
+            decode_response(&encoded)
+                .unwrap_or_else(|error| panic!("batch response must decode: {error}")),
+            response
+        );
+        assert!(matches!(response.outcome, Outcome::Success(_)));
+
+        let malformed =
+            br#"{"version":14,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+        let mut framed = malformed.to_vec();
+        framed.push(b'\n');
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+
+        let malformed_item = br#"{"version":14,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let mut framed = malformed_item.to_vec();
+        framed.push(b'\n');
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+    }
+
+    #[test]
+    fn maximum_batch_cost_stays_inside_the_response_frame() {
+        let escaped = "\0".repeat(crate::MAX_STRING_BYTES);
+        let mode = ModeSnapshot {
+            size: (i32::MAX, i32::MAX),
+            refresh_millihertz: i32::MAX,
+            preferred: true,
+        };
+        let output = OutputSnapshot {
+            id: OutputId(escaped.clone()),
+            description: escaped.clone(),
+            make: escaped.clone(),
+            model: escaped.clone(),
+            serial_number: escaped.clone(),
+            physical_size_mm: (i32::MAX, i32::MAX),
+            modes: vec![mode; crate::MAX_MODES_PER_OUTPUT],
+            enabled: true,
+            powered: true,
+            current_mode: mode,
+            position: (i32::MIN, i32::MIN),
+            scale: f64::MAX,
+            transform: Transform::Flipped270,
+            adaptive_sync_supported: true,
+            adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
+            adaptive_sync: true,
+            gamma_supported: true,
+        };
+        let output_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_OUTPUT_COST))
+            .map(|_| BatchItemResult {
+                query: BatchQueryItem::Output(output.id.clone()),
+                outcome: BatchItemOutcome::Success(BatchItemData::Output(output.clone())),
+            })
+            .collect();
+        let output_response = Response::success(
+            15,
+            ResponseData::Batch(BatchResult {
+                items: output_items,
+            }),
+        );
+        let encoded = encode_response(&output_response)
+            .expect("maximum-cost escaped output batch must fit its response frame");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
+
+        let workspace_items = (0..crate::MAX_BATCH_ITEMS)
+            .map(|index| {
+                let selector = WorkspaceSelector {
+                    number: WorkspaceId((index % 10 + 1) as u8),
+                    output: Some(OutputId(escaped.clone())),
+                };
+                BatchItemResult {
+                    query: BatchQueryItem::Workspace(selector.clone()),
+                    outcome: BatchItemOutcome::Success(BatchItemData::Workspace(
+                        WorkspaceSnapshot {
+                            id: selector.number,
+                            output: selector.output,
+                            active: true,
+                            layout: LayoutKind::Dwindle,
+                            master_position: MasterPosition::Bottom,
+                        },
+                    )),
+                }
+            })
+            .collect();
+        let workspace_response = Response::success(
+            16,
+            ResponseData::Batch(BatchResult {
+                items: workspace_items,
+            }),
+        );
+        let encoded = encode_response(&workspace_response)
+            .expect("maximum-cost escaped workspace batch must fit its response frame");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
     }
 }
