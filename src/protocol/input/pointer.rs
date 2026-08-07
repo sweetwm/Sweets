@@ -245,6 +245,36 @@ impl State {
         self.repair_pointer_focus();
     }
 
+    pub(in crate::protocol) fn surface_owns_pointer_target(&self, surface: &WlSurface) -> bool {
+        let surface_id = surface.id();
+        if self.input.pointer_target_root.as_ref() == Some(&surface_id)
+            || self
+                .input
+                .pointer_focus
+                .as_ref()
+                .is_some_and(|(id, _)| id == &surface_id)
+        {
+            return true;
+        }
+
+        let Some(mut focused) = self
+            .pointer()
+            .current_focus()
+            .and_then(|focus| focus.wl_surface_owned())
+        else {
+            return false;
+        };
+        loop {
+            if focused == *surface {
+                return true;
+            }
+            let Some(parent) = get_parent(&focused) else {
+                return false;
+            };
+            focused = parent;
+        }
+    }
+
     pub(in crate::protocol) fn set_cursor_image(&mut self, image: CursorImageStatus) {
         if self.input.cursor_image != image {
             self.cursor_theme.cursor_changed();
