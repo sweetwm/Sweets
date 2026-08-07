@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 15;
+pub const PROTOCOL_VERSION: u16 = 16;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -36,6 +36,8 @@ pub const MAX_BATCH_COST: usize = 32;
 pub const BATCH_WORKSPACE_COST: usize = 1;
 pub const BATCH_VIEW_COST: usize = 4;
 pub const BATCH_OUTPUT_COST: usize = 4;
+pub const BATCH_INPUT_COST: usize = 16;
+pub const BATCH_FRAME_COST: usize = 1;
 pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
 pub const MAX_VIEWS: usize = 256;
@@ -91,6 +93,8 @@ pub enum BatchQueryItem {
     View(ViewId),
     Output(OutputId),
     Workspace(WorkspaceSelector),
+    Input(InputId),
+    Frame(OutputId),
 }
 
 impl BatchQueryItem {
@@ -99,6 +103,8 @@ impl BatchQueryItem {
             Self::Workspace(_) => BATCH_WORKSPACE_COST,
             Self::View(_) => BATCH_VIEW_COST,
             Self::Output(_) => BATCH_OUTPUT_COST,
+            Self::Input(_) => BATCH_INPUT_COST,
+            Self::Frame(_) => BATCH_FRAME_COST,
         }
     }
 }
@@ -361,6 +367,8 @@ pub enum BatchItemData {
     View(ViewSnapshot),
     Output(OutputSnapshot),
     Workspace(WorkspaceSnapshot),
+    Input(InputSnapshot),
+    Frame(FrameClockSnapshot),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

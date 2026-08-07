@@ -168,6 +168,14 @@ fn parse_batch(values: &[&str]) -> Result<BatchQuery, Error> {
                 BatchQueryItem::Output(OutputId(bounded(values[index + 1], "output ID")?)),
                 2,
             ),
+            "--input" if index + 1 < values.len() => (
+                BatchQueryItem::Input(InputId(bounded(values[index + 1], "input ID")?)),
+                2,
+            ),
+            "--frame" if index + 1 < values.len() => (
+                BatchQueryItem::Frame(OutputId(bounded(values[index + 1], "output ID")?)),
+                2,
+            ),
             "--workspace" if index + 1 < values.len() => (
                 BatchQueryItem::Workspace(WorkspaceSelector {
                     number: parse_workspace(values[index + 1])?,
@@ -182,12 +190,12 @@ fn parse_batch(values: &[&str]) -> Result<BatchQuery, Error> {
                 }),
                 3,
             ),
-            "--view" | "--output" | "--workspace" | "--workspace-at" => {
+            "--view" | "--output" | "--input" | "--frame" | "--workspace" | "--workspace-at" => {
                 return Err(usage("batch selector is missing an argument"));
             }
             _ => {
                 return Err(usage(
-                    "batch selectors must be --view, --output, --workspace, or --workspace-at",
+                    "batch selectors must be --view, --output, --input, --frame, --workspace, or --workspace-at",
                 ));
             }
         };
@@ -353,7 +361,8 @@ pub(super) fn help() -> &'static str {
        version | outputs | output OUTPUT_ID\n\
        workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
        views | view VIEW_ID | rule VIEW_ID\n\
-       batch [--view ID] [--output ID] [--workspace NUMBER]\n\
+       batch [--view ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
+             [--workspace NUMBER]\n\
              [--workspace-at NUMBER OUTPUT_ID] ...\n\
        inputs | input INPUT_ID | frames | frame OUTPUT_ID\n\
        config | status | xwayland\n\
@@ -496,6 +505,10 @@ mod tests {
                 "42",
                 "--output",
                 "DP-2",
+                "--input",
+                "event7",
+                "--frame",
+                "DP-2",
                 "--workspace",
                 "3",
                 "--workspace-at",
@@ -514,6 +527,8 @@ mod tests {
             [
                 BatchQueryItem::View(ViewId(42)),
                 BatchQueryItem::Output(sweets_ipc::OutputId("DP-2".to_owned())),
+                BatchQueryItem::Input(sweets_ipc::InputId("event7".to_owned())),
+                BatchQueryItem::Frame(sweets_ipc::OutputId("DP-2".to_owned())),
                 BatchQueryItem::Workspace(WorkspaceSelector {
                     number: WorkspaceId(3),
                     output: None,

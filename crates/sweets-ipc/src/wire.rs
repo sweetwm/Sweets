@@ -122,6 +122,50 @@ mod tests {
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
 
+    fn input_snapshot(id: &str) -> InputSnapshot {
+        InputSnapshot {
+            id: InputId(id.to_owned()),
+            name: "Pointer".to_owned(),
+            syspath: None,
+            capabilities: InputCapabilities {
+                keyboard: false,
+                pointer: true,
+                touch: false,
+                tablet_tool: false,
+                tablet_pad: false,
+                gesture: false,
+                switch: false,
+            },
+            touchpad: false,
+            switches: Vec::new(),
+            matched_selectors: Vec::new(),
+            supported_settings: Vec::new(),
+            effective: InputSettings::default(),
+            unsupported_settings: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    fn frame_snapshot(output: &str) -> FrameClockSnapshot {
+        FrameClockSnapshot {
+            output: OutputId(output.to_owned()),
+            active: true,
+            adaptive_sync: false,
+            refresh_interval_ns: 16_666_667,
+            last_submitted_ns: None,
+            last_presented_ns: None,
+            last_presentation_sequence: None,
+            next_presentation_ns: 16_666_667,
+            callback_sequence: 0,
+            submissions: 0,
+            presentations: 0,
+            estimated_cycles: 0,
+            callbacks_sent: 0,
+            fifo_barriers_signaled: 0,
+            commit_timers_signaled: 0,
+        }
+    }
+
     #[test]
     fn decoder_bounds_partial_frames_and_rejects_unknown_fields() {
         let request = Request {
@@ -201,7 +245,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":15,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":16,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -231,7 +275,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":15,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":16,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -287,47 +331,9 @@ mod tests {
 
     #[test]
     fn targeted_input_and_frame_responses_round_trip() {
-        let input = InputSnapshot {
-            id: InputId("event7".to_owned()),
-            name: "Pointer".to_owned(),
-            syspath: None,
-            capabilities: InputCapabilities {
-                keyboard: false,
-                pointer: true,
-                touch: false,
-                tablet_tool: false,
-                tablet_pad: false,
-                gesture: false,
-                switch: false,
-            },
-            touchpad: false,
-            switches: Vec::new(),
-            matched_selectors: Vec::new(),
-            supported_settings: Vec::new(),
-            effective: InputSettings::default(),
-            unsupported_settings: Vec::new(),
-            warnings: Vec::new(),
-        };
-        let frame = FrameClockSnapshot {
-            output: OutputId("DP-2".to_owned()),
-            active: true,
-            adaptive_sync: false,
-            refresh_interval_ns: 16_666_667,
-            last_submitted_ns: None,
-            last_presented_ns: None,
-            last_presentation_sequence: None,
-            next_presentation_ns: 16_666_667,
-            callback_sequence: 0,
-            submissions: 0,
-            presentations: 0,
-            estimated_cycles: 0,
-            callbacks_sent: 0,
-            fifo_barriers_signaled: 0,
-            commit_timers_signaled: 0,
-        };
         for response in [
-            Response::success(16, ResponseData::Input(input)),
-            Response::success(17, ResponseData::Frame(frame)),
+            Response::success(16, ResponseData::Input(input_snapshot("event7"))),
+            Response::success(17, ResponseData::Frame(frame_snapshot("DP-2"))),
         ] {
             let encoded = encode_response(&response)
                 .unwrap_or_else(|error| panic!("targeted response must serialize: {error}"));
@@ -353,6 +359,8 @@ mod tests {
                     BatchQueryItem::View(ViewId(42)),
                     BatchQueryItem::Output(OutputId("DP-2".to_owned())),
                     BatchQueryItem::Workspace(workspace.clone()),
+                    BatchQueryItem::Input(InputId("event7".to_owned())),
+                    BatchQueryItem::Frame(OutputId("DP-2".to_owned())),
                 ],
             }),
         };
@@ -389,6 +397,18 @@ mod tests {
                             "mapped view ID was not found",
                         )),
                     },
+                    BatchItemResult {
+                        query: BatchQueryItem::Input(InputId("event7".to_owned())),
+                        outcome: BatchItemOutcome::Success(BatchItemData::Input(input_snapshot(
+                            "event7",
+                        ))),
+                    },
+                    BatchItemResult {
+                        query: BatchQueryItem::Frame(OutputId("DP-2".to_owned())),
+                        outcome: BatchItemOutcome::Success(BatchItemData::Frame(frame_snapshot(
+                            "DP-2",
+                        ))),
+                    },
                 ],
             }),
         );
@@ -402,7 +422,7 @@ mod tests {
         assert!(matches!(response.outcome, Outcome::Success(_)));
 
         let malformed =
-            br#"{"version":15,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+            br#"{"version":16,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -411,7 +431,7 @@ mod tests {
             Err(FrameError::InvalidJson(_))
         ));
 
-        let malformed_item = br#"{"version":15,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let malformed_item = br#"{"version":16,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
         let mut framed = malformed_item.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -492,6 +512,57 @@ mod tests {
         );
         let encoded = encode_response(&workspace_response)
             .expect("maximum-cost escaped workspace batch must fit its response frame");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
+
+        let mut input = input_snapshot("event7");
+        // Server-produced input snapshots can contain at most 64 matched
+        // 256-byte Lua selectors and the nine fixed libinput properties.
+        let escaped_selector = "\u{1}".repeat(256);
+        input.name = escaped.clone();
+        input.syspath = Some(escaped.clone());
+        input.matched_selectors = vec![escaped_selector; 64];
+        let settings = [
+            "tap",
+            "tap_drag",
+            "tap_drag_lock",
+            "natural_scroll",
+            "left_handed",
+            "middle_emulation",
+            "disable_while_typing",
+            "accel_speed",
+            "accel_profile",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        input.supported_settings = settings.clone();
+        input.unsupported_settings = settings.clone();
+        input.warnings = settings
+            .into_iter()
+            .map(|property| format!("{property}: libinput rejected the validated value"))
+            .collect();
+        let input_items = (0..(crate::MAX_BATCH_COST / crate::BATCH_INPUT_COST))
+            .map(|_| BatchItemResult {
+                query: BatchQueryItem::Input(input.id.clone()),
+                outcome: BatchItemOutcome::Success(BatchItemData::Input(input.clone())),
+            })
+            .collect();
+        let input_response =
+            Response::success(17, ResponseData::Batch(BatchResult { items: input_items }));
+        let encoded = encode_response(&input_response)
+            .expect("maximum-cost escaped input batch must fit its response frame");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
+
+        let frame = frame_snapshot("DP-2");
+        let frame_items = (0..crate::MAX_BATCH_ITEMS)
+            .map(|_| BatchItemResult {
+                query: BatchQueryItem::Frame(frame.output.clone()),
+                outcome: BatchItemOutcome::Success(BatchItemData::Frame(frame.clone())),
+            })
+            .collect();
+        let frame_response =
+            Response::success(18, ResponseData::Batch(BatchResult { items: frame_items }));
+        let encoded = encode_response(&frame_response)
+            .expect("maximum-count frame batch must fit its response frame");
         assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
     }
 }

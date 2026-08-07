@@ -67,6 +67,7 @@ impl RuntimeState {
 
     pub(super) fn ipc_batch(&self, batch: BatchQuery) -> Result<BatchResult, IpcError> {
         validate_batch(&batch)?;
+        let mut frame_now = None;
         let items = batch
             .items
             .into_iter()
@@ -79,6 +80,14 @@ impl RuntimeState {
                     BatchQueryItem::Workspace(workspace) => self
                         .ipc_workspace(workspace.clone())
                         .map(BatchItemData::Workspace),
+                    BatchQueryItem::Input(input) => {
+                        self.ipc_input(input.clone()).map(BatchItemData::Input)
+                    }
+                    BatchQueryItem::Frame(output) => {
+                        let now = *frame_now.get_or_insert_with(crate::frame::monotonic_now);
+                        self.ipc_frame_at(output.clone(), now)
+                            .map(BatchItemData::Frame)
+                    }
                 };
                 BatchItemResult {
                     query,
@@ -188,9 +197,17 @@ impl RuntimeState {
         &self,
         output: OutputId,
     ) -> Result<sweets_ipc::FrameClockSnapshot, IpcError> {
+        self.ipc_frame_at(output, crate::frame::monotonic_now())
+    }
+
+    fn ipc_frame_at(
+        &self,
+        output: OutputId,
+        now: std::time::Duration,
+    ) -> Result<sweets_ipc::FrameClockSnapshot, IpcError> {
         validate_output_id(&output.0)?;
         self.compositor
-            .frame_clock_snapshot(&output.0, crate::frame::monotonic_now())
+            .frame_clock_snapshot(&output.0, now)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))
     }
 }
@@ -270,6 +287,8 @@ pub(super) fn capabilities() -> Capabilities {
         batch_workspace_cost: sweets_ipc::BATCH_WORKSPACE_COST as u16,
         batch_view_cost: sweets_ipc::BATCH_VIEW_COST as u16,
         batch_output_cost: sweets_ipc::BATCH_OUTPUT_COST as u16,
+        batch_input_cost: sweets_ipc::BATCH_INPUT_COST as u16,
+        batch_frame_cost: sweets_ipc::BATCH_FRAME_COST as u16,
     }
 }
 
@@ -460,7 +479,8 @@ fn transform(value: sweets_config::MonitorTransform) -> Transform {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        BatchQuery, BatchQueryItem, ErrorCode, OutputId, ViewId, WorkspaceId, WorkspaceSelector,
+        BatchQuery, BatchQueryItem, ErrorCode, InputId, OutputId, ViewId, WorkspaceId,
+        WorkspaceSelector,
     };
 
     use super::{capabilities, validate_batch};
@@ -476,6 +496,14 @@ mod tests {
         assert_eq!(
             capabilities.batch_output_cost,
             sweets_ipc::BATCH_OUTPUT_COST as u16
+        );
+        assert_eq!(
+            capabilities.batch_input_cost,
+            sweets_ipc::BATCH_INPUT_COST as u16
+        );
+        assert_eq!(
+            capabilities.batch_frame_cost,
+            sweets_ipc::BATCH_FRAME_COST as u16
         );
 
         let empty =
@@ -501,6 +529,29 @@ mod tests {
                 .collect(),
         };
         validate_batch(&budgeted_outputs).expect("the exact response budget must be accepted");
+
+        let budgeted_inputs = BatchQuery {
+            items: (0..(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_INPUT_COST))
+                .map(|index| BatchQueryItem::Input(InputId(format!("event{index}"))))
+                .collect(),
+        };
+        validate_batch(&budgeted_inputs).expect("two input snapshots must fit the budget");
+
+        let over_budget_inputs = BatchQuery {
+            items: (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_INPUT_COST))
+                .map(|index| BatchQueryItem::Input(InputId(format!("event{index}"))))
+                .collect(),
+        };
+        let error =
+            validate_batch(&over_budget_inputs).expect_err("three input snapshots must fail");
+        assert_eq!(error.code, ErrorCode::LimitExceeded);
+
+        let budgeted_frames = BatchQuery {
+            items: (0..sweets_ipc::MAX_BATCH_ITEMS)
+                .map(|index| BatchQueryItem::Frame(OutputId(format!("DP-{index}"))))
+                .collect(),
+        };
+        validate_batch(&budgeted_frames).expect("32 frame snapshots must fit the budget");
 
         let over_budget = BatchQuery {
             items: (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_VIEW_COST))
