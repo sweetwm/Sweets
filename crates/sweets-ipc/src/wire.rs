@@ -113,7 +113,7 @@ impl Error for FrameError {
 mod tests {
     use crate::{
         Action, FocusedResize, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-        ViewFloating, ViewId,
+        ViewFullscreen, ViewId,
     };
 
     use super::{FrameDecoder, FrameError, encode_request};
@@ -197,7 +197,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":9,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":10,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -212,9 +212,9 @@ mod tests {
         let request = Request {
             version: PROTOCOL_VERSION,
             id: 10,
-            request: RequestKind::Action(Action::SetViewFloating(ViewFloating {
+            request: RequestKind::Action(Action::SetViewFullscreen(ViewFullscreen {
                 view: ViewId(42),
-                floating: true,
+                fullscreen: true,
             })),
         };
         let encoded = encode_request(&request)
@@ -227,7 +227,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":9,"id":10,"request":{"action":{"set_view_floating":{"view":42,"floating":true,"unexpected":true}}}}"#;
+        let malformed = br#"{"version":10,"id":10,"request":{"action":{"set_view_fullscreen":{"view":42,"fullscreen":true,"unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

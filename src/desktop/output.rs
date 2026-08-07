@@ -99,6 +99,30 @@ impl DesktopState {
         self.move_focused_between_workspaces(workspace.into(), Some(output_id))
     }
 
+    pub(crate) fn move_view_to_output(&mut self, view: ViewId, direction: Direction) -> bool {
+        if !self.is_mapped(view) {
+            return false;
+        }
+        let Some(source_output) = self.workspace_for_view(view).and_then(|workspace| {
+            self.output_id_for_workspace(workspace)
+                .or_else(|| workspace.numbered().and_then(WorkspaceId::output))
+        }) else {
+            return false;
+        };
+        let Some(output_id) = self.adjacent_output_from(source_output, direction) else {
+            return false;
+        };
+        let Some(workspace) = self
+            .outputs
+            .iter()
+            .find(|output| output.id == output_id)
+            .and_then(|output| output.workspace)
+        else {
+            return false;
+        };
+        self.move_view_preserving_destination_focus(view, workspace.into())
+    }
+
     pub(super) fn move_tiled_focused_across_output(&mut self, direction: Direction) -> bool {
         let Some(view_id) = self.focused().filter(|id| !self.is_floating(*id)) else {
             return false;
@@ -177,8 +201,13 @@ impl DesktopState {
     fn adjacent_output(&self, direction: Direction) -> Option<OutputId> {
         let current = self
             .selected_output
-            .and_then(|selected| self.outputs.iter().find(|output| output.id == selected))
-            .or_else(|| self.outputs.first())?;
+            .filter(|selected| self.outputs.iter().any(|output| output.id == *selected))
+            .or_else(|| self.outputs.first().map(|output| output.id))?;
+        self.adjacent_output_from(current, direction)
+    }
+
+    fn adjacent_output_from(&self, current: OutputId, direction: Direction) -> Option<OutputId> {
+        let current = self.outputs.iter().find(|output| output.id == current)?;
         let current_center = center(current.bounds);
         self.outputs
             .iter()
@@ -406,6 +435,38 @@ mod tests {
                 && geometry.location.1 >= 0
                 && geometry.location.1 < 600
         }));
+    }
+
+    #[test]
+    fn targeted_output_move_is_source_relative_and_preserves_selection() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![
+            output("left", 0),
+            output("middle", 800),
+            output("right", 1_600),
+        ]);
+        let selected_focus = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(selected_focus));
+
+        assert!(desktop.focus_output(Direction::Right));
+        let moved = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(moved));
+        assert!(desktop.focus_output(Direction::Right));
+        let destination_focus = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(destination_focus));
+
+        assert!(desktop.focus_output(Direction::Left));
+        assert!(desktop.focus_output(Direction::Left));
+        assert_eq!(desktop.focused(), Some(selected_focus));
+        assert!(desktop.move_view_to_output(moved, Direction::Right));
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_eq!(desktop.focused(), Some(selected_focus));
+        assert_eq!(desktop.output_name_for_view(moved), Some("right"));
+        assert!(desktop.is_floating(moved));
+
+        assert!(desktop.focus_output(Direction::Right));
+        assert!(desktop.focus_output(Direction::Right));
+        assert_eq!(desktop.focused(), Some(destination_focus));
     }
 
     #[test]

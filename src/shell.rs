@@ -534,6 +534,20 @@ impl ShellState {
         self.deliver_keyboard_focus()
     }
 
+    pub(crate) fn move_toplevel_to_output(
+        &mut self,
+        id: ViewId,
+        direction: Direction,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        self.capture_resize_presentation();
+        if !self.desktop.move_view_to_output(id, direction) {
+            self.finish_resize_transactions();
+            return (false, self.deliver_keyboard_focus());
+        }
+        self.stage_resize_transaction();
+        (true, self.deliver_keyboard_focus())
+    }
+
     pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
         let geometry = self.committed_tiled_geometry();
         self.capture_resize_presentation();

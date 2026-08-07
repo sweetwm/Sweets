@@ -118,7 +118,17 @@ impl DesktopState {
         let Some(target) = self.resolve_workspace_request(target, preferred_output) else {
             return false;
         };
-        let target = WorkspaceRef::from(target);
+        self.move_view_preserving_destination_focus(view, target.into())
+    }
+
+    pub(super) fn move_view_preserving_destination_focus(
+        &mut self,
+        view: ViewId,
+        target: WorkspaceRef,
+    ) -> bool {
+        if !self.is_mapped(view) {
+            return false;
+        }
         let previous_target_focus = self
             .workspace(target)
             .and_then(|workspace| workspace.focused);

@@ -53,6 +53,22 @@ impl ShellState {
         (changed, self.deliver_keyboard_focus())
     }
 
+    pub(crate) fn set_toplevel_fullscreen_by_id(
+        &mut self,
+        id: crate::desktop::ViewId,
+        fullscreen: bool,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        let Some(surface) = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+            .map(|view| view.root_surface().clone())
+        else {
+            return (false, self.deliver_keyboard_focus());
+        };
+        self.set_toplevel_fullscreen(&surface, None, fullscreen, false)
+    }
+
     pub(crate) fn toggle_focused_maximized(&mut self) -> (bool, Option<KeyboardFocusChange>) {
         let Some(focused) = self.desktop.focused() else {
             return (false, self.deliver_keyboard_focus());
@@ -106,6 +122,22 @@ impl ShellState {
             self.reconfigure_popups_for_output();
         }
         (changed, self.deliver_keyboard_focus())
+    }
+
+    pub(crate) fn set_toplevel_maximized_by_id(
+        &mut self,
+        id: crate::desktop::ViewId,
+        maximized: bool,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        let Some(surface) = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+            .map(|view| view.root_surface().clone())
+        else {
+            return (false, self.deliver_keyboard_focus());
+        };
+        self.set_toplevel_maximized(&surface, maximized, false)
     }
 
     fn set_maximized_transactional(&mut self, id: crate::desktop::ViewId, maximized: bool) -> bool {
@@ -164,6 +196,22 @@ impl ShellState {
         };
         let changed = self.set_minimized_transactional(id, minimized);
         (changed, self.deliver_keyboard_focus())
+    }
+
+    pub(crate) fn set_toplevel_minimized_by_id(
+        &mut self,
+        id: crate::desktop::ViewId,
+        minimized: bool,
+    ) -> (bool, Option<KeyboardFocusChange>) {
+        let Some(surface) = self
+            .views
+            .iter()
+            .find(|view| view.id() == id && self.desktop.is_mapped(id))
+            .map(|view| view.root_surface().clone())
+        else {
+            return (false, self.deliver_keyboard_focus());
+        };
+        self.set_toplevel_minimized(&surface, minimized)
     }
 
     pub(super) fn set_minimized_transactional(
