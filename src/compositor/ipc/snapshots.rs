@@ -4,7 +4,7 @@ use sweets_ipc::{
     OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
     RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
-    ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
+    ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
 };
 
 use super::{RuntimeState, bounded, bounded_count, validate_output_id};
@@ -30,16 +30,38 @@ impl RuntimeState {
     pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
         let snapshots = self.compositor.ipc_workspace_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_WORKSPACES, "workspaces")?;
-        Ok(snapshots
-            .into_iter()
-            .map(|snapshot| WorkspaceSnapshot {
-                id: WorkspaceId(snapshot.id.number()),
-                output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
-                active: snapshot.active,
-                layout: ipc_layout(snapshot.layout),
-                master_position: ipc_master_position(snapshot.master_position),
-            })
-            .collect())
+        Ok(snapshots.into_iter().map(workspace_snapshot).collect())
+    }
+
+    pub(super) fn ipc_workspace(
+        &self,
+        selector: WorkspaceSelector,
+    ) -> Result<WorkspaceSnapshot, IpcError> {
+        if !(1..=sweets_config::WORKSPACE_COUNT_MAX).contains(&selector.number.0) {
+            return Err(IpcError::new(
+                ErrorCode::InvalidRequest,
+                "workspace must be between 1 and 10",
+            ));
+        }
+        if let Some(output) = selector.output.as_ref() {
+            validate_output_id(&output.0)?;
+        }
+        self.compositor
+            .ipc_workspace_snapshot(
+                selector.number.0,
+                selector.output.as_ref().map(|output| output.0.as_str()),
+            )
+            .map_err(|error| match error {
+                crate::desktop::WorkspaceSnapshotError::Ambiguous => IpcError::new(
+                    ErrorCode::Ambiguous,
+                    "workspace number is ambiguous; provide an output ID",
+                ),
+                crate::desktop::WorkspaceSnapshotError::OutputNotFound => {
+                    IpcError::new(ErrorCode::NotFound, "output ID was not found")
+                }
+            })?
+            .map(workspace_snapshot)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "workspace target was not found"))
     }
 
     pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
@@ -137,6 +159,7 @@ pub(super) fn capabilities() -> Capabilities {
             "outputs",
             "output",
             "workspaces",
+            "workspace",
             "special_workspace",
             "views",
             "view",
@@ -194,6 +217,16 @@ pub(super) fn capabilities() -> Capabilities {
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
         max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+    }
+}
+
+fn workspace_snapshot(snapshot: crate::desktop::WorkspaceSnapshot) -> WorkspaceSnapshot {
+    WorkspaceSnapshot {
+        id: WorkspaceId(snapshot.id.number()),
+        output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
+        active: snapshot.active,
+        layout: ipc_layout(snapshot.layout),
+        master_position: ipc_master_position(snapshot.master_position),
     }
 }
 

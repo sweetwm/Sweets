@@ -4,7 +4,7 @@ use sweets_ipc::{
     Action, CycleDirection, Direction, EventFilter, FocusedResize, LayoutKind, LayoutResetScope,
     OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
     Subscription, ViewDirection, ViewFloating, ViewFullscreen, ViewId, ViewMaximized,
-    ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
+    ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -45,6 +45,14 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["outputs"] => RequestKind::Outputs,
         ["output", output] => RequestKind::Output(OutputId(bounded(output, "output ID")?)),
         ["workspaces"] => RequestKind::Workspaces,
+        ["workspace", number] => RequestKind::Workspace(WorkspaceSelector {
+            number: parse_workspace(number)?,
+            output: None,
+        }),
+        ["workspace", number, output] => RequestKind::Workspace(WorkspaceSelector {
+            number: parse_workspace(number)?,
+            output: Some(OutputId(bounded(output, "output ID")?)),
+        }),
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
         ["view", view] => RequestKind::View(parse_view(view)?),
@@ -74,7 +82,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
                 output: OutputId(bounded(output, "output ID")?),
             }))
         }
-        ["workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
+        ["switch-workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
         ["move-view-to-workspace", view, number] => {
             action(Action::MoveViewToWorkspace(ViewWorkspace {
@@ -285,7 +293,8 @@ pub(super) fn help() -> &'static str {
      \n\
      Queries:\n\
        version | outputs | output OUTPUT_ID\n\
-       workspaces | special-workspace | views | view VIEW_ID | rule VIEW_ID\n\
+       workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
+       views | view VIEW_ID | rule VIEW_ID\n\
        inputs | frames | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
@@ -297,7 +306,7 @@ pub(super) fn help() -> &'static str {
        move DIRECTION | move-to-output DIRECTION\n\
        move-view-to-output VIEW_ID DIRECTION\n\
        move-view-to-output-id VIEW_ID OUTPUT_ID\n\
-       workspace NUMBER | move-to-workspace NUMBER\n\
+       switch-workspace NUMBER | move-to-workspace NUMBER\n\
        move-view-to-workspace VIEW_ID NUMBER\n\
        special-toggle | special-move\n\
        toggle-floating | set-view-floating VIEW_ID on|off\n\
@@ -323,7 +332,7 @@ mod tests {
     use sweets_ipc::{
         Action, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope, RequestKind,
         ResizeAxis, ResizeDirection, ViewDirection, ViewFloating, ViewFullscreen, ViewId,
-        ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
+        ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId, WorkspaceSelector,
     };
 
     #[test]
@@ -344,6 +353,37 @@ mod tests {
         assert!(matches!(
             view.request.request,
             RequestKind::View(sweets_ipc::ViewId(42))
+        ));
+        let workspace = parse([OsString::from("workspace"), OsString::from("3")].into_iter())
+            .expect("targeted workspace query should parse");
+        assert!(matches!(
+            workspace.request.request,
+            RequestKind::Workspace(WorkspaceSelector {
+                number: WorkspaceId(3),
+                output: None,
+            })
+        ));
+        let workspace = parse(
+            [
+                OsString::from("workspace"),
+                OsString::from("3"),
+                OsString::from("DP-2"),
+            ]
+            .into_iter(),
+        )
+        .expect("output-qualified workspace query should parse");
+        assert!(matches!(
+            workspace.request.request,
+            RequestKind::Workspace(WorkspaceSelector {
+                number: WorkspaceId(3),
+                output: Some(sweets_ipc::OutputId(ref output)),
+            }) if output == "DP-2"
+        ));
+        let switch = parse([OsString::from("switch-workspace"), OsString::from("3")].into_iter())
+            .expect("workspace switch action should parse");
+        assert!(matches!(
+            switch.request.request,
+            RequestKind::Action(Action::SwitchWorkspace(WorkspaceId(3)))
         ));
         let frames = parse([OsString::from("frames")].into_iter());
         let Ok(frames) = frames else {
