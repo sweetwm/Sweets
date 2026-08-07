@@ -131,6 +131,13 @@ impl Backend {
         }
     }
 
+    pub(crate) fn input_snapshot(&self, id: &str) -> Option<sweets_ipc::InputSnapshot> {
+        match self {
+            Self::Nested(_) => None,
+            Self::Native(backend) => backend.input_snapshot(id),
+        }
+    }
+
     pub(crate) fn rendering_active(&self) -> bool {
         match self {
             Self::Nested(_) => true,

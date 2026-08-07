@@ -1,14 +1,14 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
     BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery, BatchQueryItem, BatchResult,
-    Capabilities, ErrorCode, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
+    Capabilities, ErrorCode, InputId, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
     OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
     RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
     ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
 };
 
-use super::{RuntimeState, bounded, bounded_count, validate_output_id};
+use super::{RuntimeState, bounded, bounded_count, validate_input_id, validate_output_id};
 
 impl RuntimeState {
     pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
@@ -176,6 +176,23 @@ impl RuntimeState {
         bounded_count(snapshots.len(), sweets_ipc::MAX_INPUTS, "inputs")?;
         Ok(snapshots)
     }
+
+    pub(super) fn ipc_input(&self, input: InputId) -> Result<sweets_ipc::InputSnapshot, IpcError> {
+        validate_input_id(&input.0)?;
+        self.backend
+            .input_snapshot(&input.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "input ID was not found"))
+    }
+
+    pub(super) fn ipc_frame(
+        &self,
+        output: OutputId,
+    ) -> Result<sweets_ipc::FrameClockSnapshot, IpcError> {
+        validate_output_id(&output.0)?;
+        self.compositor
+            .frame_clock_snapshot(&output.0, crate::frame::monotonic_now())
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))
+    }
 }
 
 pub(super) fn capabilities() -> Capabilities {
@@ -194,7 +211,9 @@ pub(super) fn capabilities() -> Capabilities {
             "view",
             "rule",
             "inputs",
+            "input",
             "frames",
+            "frame",
             "config",
             "status",
             "xwayland",

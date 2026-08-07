@@ -25,7 +25,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 14;
+pub const PROTOCOL_VERSION: u16 = 15;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -64,7 +64,9 @@ pub enum RequestKind {
     View(ViewId),
     Rule(ViewId),
     Inputs,
+    Input(InputId),
     Frames,
+    Frame(OutputId),
     Config,
     Status,
     Xwayland,
@@ -313,7 +315,9 @@ pub enum ResponseData {
     View(ViewSnapshot),
     Rule(Box<RuleSnapshot>),
     Inputs(Vec<InputSnapshot>),
+    Input(InputSnapshot),
     Frames(Vec<FrameClockSnapshot>),
+    Frame(FrameClockSnapshot),
     Config(ConfigSnapshot),
     Status(StatusSnapshot),
     Xwayland(XWaylandSnapshot),
