@@ -54,6 +54,24 @@ pub struct SubscriptionAck {
     pub sequence: u64,
 }
 
+/// Requests retained events strictly newer than `after` for the selected filters.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventReplayQuery {
+    pub after: u64,
+    pub filters: Vec<EventFilter>,
+}
+
+/// A bounded event-stream slice ending at `sequence`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventReplay {
+    pub after: u64,
+    pub sequence: u64,
+    pub filters: Vec<EventFilter>,
+    pub events: Vec<Event>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Event {

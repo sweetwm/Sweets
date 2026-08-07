@@ -43,8 +43,9 @@ impl EventTracker {
         self.sequence
     }
 
-    pub(super) fn clear_observation(&mut self) {
+    pub(super) fn break_observation(&mut self) {
         self.previous = None;
+        self.sequence = self.sequence.wrapping_add(1).max(1);
     }
 
     pub(super) fn seed(&mut self, current: ObservedState) {
@@ -192,6 +193,23 @@ mod tests {
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 1);
         assert!(matches!(events[0].event, EventKind::Workspace(_)));
+    }
+
+    #[test]
+    fn observation_break_reserves_a_sequence_gap() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        tracker.break_observation();
+        assert_eq!(tracker.sequence(), 1);
+        assert!(tracker.observe(baseline.clone()).is_empty());
+
+        let mut changed = baseline;
+        changed.focus = Some(ViewId(2));
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].sequence, 2);
     }
 
     fn observed() -> ObservedState {

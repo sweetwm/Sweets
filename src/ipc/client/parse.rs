@@ -1,9 +1,9 @@
 use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
-    Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, FocusedResize,
-    InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION, Request,
-    RequestKind, ResizeAxis, ResizeDirection, Subscription, ViewDirection, ViewFloating,
+    Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, EventReplayQuery,
+    FocusedResize, InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION,
+    Request, RequestKind, ResizeAxis, ResizeDirection, Subscription, ViewDirection, ViewFloating,
     ViewFullscreen, ViewId, ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
     WorkspaceSelector,
 };
@@ -55,6 +55,9 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             output: Some(OutputId(bounded(output, "output ID")?)),
         }),
         ["batch", items @ ..] => RequestKind::Batch(parse_batch(items)?),
+        ["replay-events", after, filters @ ..] => {
+            RequestKind::ReplayEvents(parse_event_replay(after, filters)?)
+        }
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
         ["view", view] => RequestKind::View(parse_view(view)?),
@@ -233,6 +236,14 @@ fn parse_subscription(values: &[&str]) -> Result<Subscription, Error> {
     Ok(Subscription { filters })
 }
 
+fn parse_event_replay(after: &str, filters: &[&str]) -> Result<EventReplayQuery, Error> {
+    let after = after
+        .parse::<u64>()
+        .map_err(|_| usage("event replay sequence must be a non-negative integer"))?;
+    let Subscription { filters } = parse_subscription(filters)?;
+    Ok(EventReplayQuery { after, filters })
+}
+
 fn parse_filter(value: &str) -> Result<EventFilter, Error> {
     EventFilter::ALL
         .into_iter()
@@ -364,6 +375,7 @@ pub(super) fn help() -> &'static str {
        batch [--view ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
              [--workspace NUMBER]\n\
              [--workspace-at NUMBER OUTPUT_ID] ...\n\
+       replay-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n\
        inputs | input INPUT_ID | frames | frame OUTPUT_ID\n\
        config | status | xwayland\n\
      Events:\n\
@@ -551,6 +563,40 @@ mod tests {
                 .flat_map(|_| [OsString::from("--view"), OsString::from("1")]),
         );
         assert!(parse(over_budget).is_err());
+    }
+
+    #[test]
+    fn event_replay_requires_a_sequence_and_unique_filters() {
+        let replay = parse(
+            ["replay-events", "37", "workspace", "view"]
+                .into_iter()
+                .map(OsString::from),
+        )
+        .expect("event replay should parse");
+        assert!(matches!(
+            replay.request.request,
+            RequestKind::ReplayEvents(sweets_ipc::EventReplayQuery {
+                after: 37,
+                filters,
+            }) if filters == [sweets_ipc::EventFilter::Workspace, sweets_ipc::EventFilter::View]
+        ));
+
+        assert!(
+            parse(
+                ["replay-events", "37", "workspace", "workspace"]
+                    .into_iter()
+                    .map(OsString::from),
+            )
+            .is_err()
+        );
+        assert!(
+            parse(
+                ["replay-events", "future", "all"]
+                    .into_iter()
+                    .map(OsString::from),
+            )
+            .is_err()
+        );
     }
 
     #[test]

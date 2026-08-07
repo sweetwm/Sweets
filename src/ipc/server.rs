@@ -25,7 +25,7 @@ use tracing::{debug, warn};
 use crate::compositor::RuntimeState;
 
 use super::IpcConnection;
-use super::{delivery::Client, events::EventTracker};
+use super::{delivery::Client, events::EventTracker, replay::ReplayLog};
 
 const MAX_CLIENTS: usize = 32;
 const MAX_ACCEPTS_PER_WAKE: usize = 8;
@@ -37,6 +37,7 @@ pub(crate) struct IpcServer {
     pub(super) clients: HashMap<u64, Client>,
     pub(super) subscribers: HashSet<u64>,
     pub(super) events: EventTracker,
+    pub(super) replay: ReplayLog,
     next_client_id: u64,
 }
 
@@ -77,6 +78,7 @@ impl IpcServer {
             clients: HashMap::new(),
             subscribers: HashSet::new(),
             events: EventTracker::default(),
+            replay: ReplayLog::default(),
             next_client_id: 1,
         })
     }
@@ -88,6 +90,7 @@ impl IpcServer {
             clients: HashMap::new(),
             subscribers: HashSet::new(),
             events: EventTracker::default(),
+            replay: ReplayLog::default(),
             next_client_id: 1,
         }
     }
@@ -98,9 +101,10 @@ impl IpcServer {
 
     pub(crate) fn close_client(&mut self, id: u64) {
         self.clients.remove(&id);
-        self.subscribers.remove(&id);
-        if self.subscribers.is_empty() {
-            self.events.clear_observation();
+        let was_subscriber = self.subscribers.remove(&id);
+        if was_subscriber && self.subscribers.is_empty() {
+            self.events.break_observation();
+            self.replay.end();
         }
     }
 

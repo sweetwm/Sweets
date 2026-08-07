@@ -2,6 +2,7 @@ pub(crate) mod client;
 mod connection;
 mod delivery;
 mod events;
+mod replay;
 mod server;
 
 pub(crate) use connection::{ConnectionRead, IpcConnection};

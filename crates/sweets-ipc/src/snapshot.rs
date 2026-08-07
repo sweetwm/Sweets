@@ -16,6 +16,8 @@ pub struct Capabilities {
     pub max_response_bytes: u32,
     pub max_event_bytes: u32,
     pub max_subscriber_queue_bytes: u32,
+    pub max_replay_events: u16,
+    pub max_replay_bytes: u32,
     pub max_batch_items: u16,
     pub max_batch_cost: u16,
     pub batch_workspace_cost: u16,

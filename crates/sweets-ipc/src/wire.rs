@@ -113,11 +113,12 @@ impl Error for FrameError {
 mod tests {
     use crate::{
         Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery,
-        BatchQueryItem, BatchResult, ErrorCode, FocusedResize, FrameClockSnapshot,
-        InputCapabilities, InputId, InputSettings, InputSnapshot, IpcError, LayoutKind,
-        MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request,
-        RequestKind, ResizeAxis, ResizeDirection, Response, ResponseData, Transform, ViewId,
-        ViewOutput, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+        BatchQueryItem, BatchResult, ErrorCode, Event, EventFilter, EventKind, EventReplay,
+        EventReplayQuery, FocusEvent, FocusedResize, FrameClockSnapshot, InputCapabilities,
+        InputId, InputSettings, InputSnapshot, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
+        Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
+        ResizeDirection, Response, ResponseData, Transform, ViewId, ViewOutput, WorkspaceId,
+        WorkspaceSelector, WorkspaceSnapshot,
     };
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
@@ -245,7 +246,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":17,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":18,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -275,7 +276,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":17,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":18,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -343,6 +344,63 @@ mod tests {
                 response
             );
         }
+    }
+
+    #[test]
+    fn event_replay_and_too_old_error_round_trip() {
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 18,
+            request: RequestKind::ReplayEvents(EventReplayQuery {
+                after: 36,
+                filters: vec![EventFilter::Focus, EventFilter::Workspace],
+            }),
+        };
+        let encoded = encode_request(&request)
+            .unwrap_or_else(|error| panic!("event replay request must serialize: {error}"));
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .unwrap_or_else(|error| panic!("event replay request must decode: {error}")),
+            Some(request)
+        );
+
+        let response = Response::success(
+            18,
+            ResponseData::ReplayedEvents(EventReplay {
+                after: 36,
+                sequence: 37,
+                filters: vec![EventFilter::Focus, EventFilter::Workspace],
+                events: vec![Event {
+                    version: PROTOCOL_VERSION,
+                    sequence: 37,
+                    event: EventKind::Focus(FocusEvent {
+                        focused: Some(ViewId(42)),
+                    }),
+                }],
+            }),
+        );
+        let encoded = encode_response(&response)
+            .unwrap_or_else(|error| panic!("event replay response must serialize: {error}"));
+        assert_eq!(
+            decode_response(&encoded)
+                .unwrap_or_else(|error| panic!("event replay response must decode: {error}")),
+            response
+        );
+
+        let too_old = Response::error(
+            19,
+            IpcError::new(ErrorCode::TooOld, "event replay sequence is too old"),
+        );
+        let encoded = encode_response(&too_old)
+            .unwrap_or_else(|error| panic!("too-old response must serialize: {error}"));
+        assert_eq!(
+            decode_response(&encoded)
+                .unwrap_or_else(|error| panic!("too-old response must decode: {error}")),
+            too_old
+        );
+        assert_eq!(ErrorCode::TooOld.as_str(), "too_old");
     }
 
     #[test]
@@ -427,14 +485,14 @@ mod tests {
         );
         assert!(matches!(response.outcome, Outcome::Success(_)));
 
-        let missing_sequence = br#"{"version":17,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
+        let missing_sequence = br#"{"version":18,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
         assert!(matches!(
             decode_response(missing_sequence),
             Err(FrameError::InvalidJson(_))
         ));
 
         let malformed =
-            br#"{"version":17,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+            br#"{"version":18,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -443,7 +501,7 @@ mod tests {
             Err(FrameError::InvalidJson(_))
         ));
 
-        let malformed_item = br#"{"version":17,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let malformed_item = br#"{"version":18,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
         let mut framed = malformed_item.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

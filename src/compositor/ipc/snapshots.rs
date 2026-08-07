@@ -228,6 +228,7 @@ pub(super) fn capabilities() -> Capabilities {
             "workspaces",
             "workspace",
             "batch",
+            "replay_events",
             "special_workspace",
             "views",
             "view",
@@ -287,6 +288,8 @@ pub(super) fn capabilities() -> Capabilities {
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
         max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+        max_replay_events: sweets_ipc::MAX_REPLAY_EVENTS as u16,
+        max_replay_bytes: sweets_ipc::MAX_REPLAY_BYTES as u32,
         max_batch_items: sweets_ipc::MAX_BATCH_ITEMS as u16,
         max_batch_cost: sweets_ipc::MAX_BATCH_COST as u16,
         batch_workspace_cost: sweets_ipc::BATCH_WORKSPACE_COST as u16,
@@ -494,6 +497,20 @@ mod tests {
     fn batch_validation_bounds_item_count_and_weighted_response_cost() {
         let capabilities = capabilities();
         assert!(capabilities.queries.iter().any(|query| query == "batch"));
+        assert!(
+            capabilities
+                .queries
+                .iter()
+                .any(|query| query == "replay_events")
+        );
+        assert_eq!(
+            capabilities.max_replay_events,
+            sweets_ipc::MAX_REPLAY_EVENTS as u16
+        );
+        assert_eq!(
+            capabilities.max_replay_bytes,
+            sweets_ipc::MAX_REPLAY_BYTES as u32
+        );
         assert_eq!(
             capabilities.max_batch_items,
             sweets_ipc::MAX_BATCH_ITEMS as u16
