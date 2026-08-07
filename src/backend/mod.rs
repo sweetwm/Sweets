@@ -152,6 +152,12 @@ impl Backend {
         }
     }
 
+    pub(crate) fn finish_switch_initialization(&mut self) {
+        if let Self::Native(backend) = self {
+            backend.finish_switch_initialization();
+        }
+    }
+
     pub(crate) fn nested_mut(&mut self) -> Option<&mut NestedBackend> {
         match self {
             Self::Nested(backend) => Some(backend),

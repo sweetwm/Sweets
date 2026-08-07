@@ -6,7 +6,7 @@ use crate::{
     Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
     binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, limits,
     output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua, session::SessionBuilder,
-    session_lua,
+    session_lua, switch_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -25,6 +25,7 @@ pub(crate) struct Candidate {
     pub(crate) pointer_seen: bool,
     keyboard_seen: bool,
     binding_builder: BindingBuilder,
+    switch_binding_builder: crate::switch::SwitchBindingBuilder,
     input_builder: crate::input::InputBuilder,
     session_builder: SessionBuilder,
     output_builder: OutputBuilder,
@@ -34,6 +35,12 @@ pub(crate) struct Candidate {
 impl Candidate {
     pub(crate) fn binding_builder_mut(&mut self) -> &mut BindingBuilder {
         &mut self.binding_builder
+    }
+
+    pub(crate) fn switch_binding_builder_mut(
+        &mut self,
+    ) -> &mut crate::switch::SwitchBindingBuilder {
+        &mut self.switch_binding_builder
     }
 
     pub(crate) fn session_builder_mut(&mut self) -> &mut SessionBuilder {
@@ -200,6 +207,10 @@ fn finish_candidate<'a>(
         .finish(candidate.config.general().mod_key())
         .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
     candidate.config.set_bindings(bindings);
+    let switch_bindings = std::mem::take(&mut candidate.switch_binding_builder);
+    candidate
+        .config
+        .set_switch_bindings(switch_bindings.finish());
     let input = std::mem::take(&mut candidate.input_builder);
     candidate.config.set_input(input.finish());
     let session = std::mem::take(&mut candidate.session_builder);
@@ -291,6 +302,7 @@ fn install_api(
     crate::pointer_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::input_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     binding_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    switch_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     rule_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;

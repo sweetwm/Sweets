@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
     KeyBinding, ModKey, MonitorRule, OpeningPolicy, PointerConfig, RuleResolutionError,
-    SpecialConfig, ViewIdentity, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
-    rule::resolve_opening_policy,
+    SpecialConfig, SwitchBinding, ViewIdentity, WindowRule, WorkspaceRule,
+    binding_emergency::emergency_bindings, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -27,6 +27,7 @@ pub struct Config {
     keyboard: KeyboardConfig,
     input: InputConfig,
     bindings: Vec<KeyBinding>,
+    switch_bindings: Arc<[SwitchBinding]>,
     environment: Arc<[EnvironmentVariable]>,
     startup_commands: Arc<[DirectCommand]>,
     monitor_rules: Arc<[MonitorRule]>,
@@ -88,6 +89,11 @@ impl Config {
     /// Canonical key bindings and fully typed actions
     pub fn bindings(&self) -> &[KeyBinding] {
         &self.bindings
+    }
+
+    /// Ordered hardware-switch bindings evaluated for later real transitions.
+    pub fn switch_bindings(&self) -> &[SwitchBinding] {
+        &self.switch_bindings
     }
 
     /// Validated environment assignments for future Sweets-launched processes
@@ -163,6 +169,10 @@ impl Config {
         self.bindings = bindings;
     }
 
+    pub(crate) fn set_switch_bindings(&mut self, bindings: Arc<[SwitchBinding]>) {
+        self.switch_bindings = bindings;
+    }
+
     pub(crate) fn set_input(&mut self, input: InputConfig) {
         self.input = input;
     }
@@ -206,6 +216,7 @@ impl Default for Config {
             keyboard: KeyboardConfig::default(),
             input: InputConfig::default(),
             bindings,
+            switch_bindings: Arc::from([]),
             environment: Arc::from([]),
             startup_commands: Arc::from([]),
             monitor_rules: Arc::from([]),

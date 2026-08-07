@@ -231,11 +231,33 @@ pub struct InputSnapshot {
     pub syspath: Option<String>,
     pub capabilities: InputCapabilities,
     pub touchpad: bool,
+    pub switches: Vec<SwitchSnapshot>,
     pub matched_selectors: Vec<String>,
     pub supported_settings: Vec<String>,
     pub effective: InputSettings,
     pub unsupported_settings: Vec<String>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SwitchSnapshot {
+    pub kind: SwitchKind,
+    pub state: SwitchState,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchKind {
+    Lid,
+    TabletMode,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchState {
+    Off,
+    On,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -316,4 +338,47 @@ pub struct ExplicitSyncSnapshot {
     pub waits_registered: u64,
     pub waits_completed: u64,
     pub degraded_failures: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        InputCapabilities, InputSettings, InputSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
+    };
+    use crate::InputId;
+
+    #[test]
+    fn input_switch_state_round_trips_with_typed_wire_names() {
+        let snapshot = InputSnapshot {
+            id: InputId("event-lid".to_owned()),
+            name: "Lid Switch".to_owned(),
+            syspath: None,
+            capabilities: InputCapabilities {
+                keyboard: false,
+                pointer: false,
+                touch: false,
+                tablet_tool: false,
+                tablet_pad: false,
+                gesture: false,
+                switch: true,
+            },
+            touchpad: false,
+            switches: vec![SwitchSnapshot {
+                kind: SwitchKind::Lid,
+                state: SwitchState::On,
+            }],
+            matched_selectors: Vec::new(),
+            supported_settings: Vec::new(),
+            effective: InputSettings::default(),
+            unsupported_settings: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let encoded = serde_json::to_string(&snapshot)
+            .unwrap_or_else(|error| panic!("switch snapshot must encode: {error}"));
+        assert!(encoded.contains(r#""kind":"lid""#));
+        assert!(encoded.contains(r#""state":"on""#));
+        let decoded: InputSnapshot = serde_json::from_str(&encoded)
+            .unwrap_or_else(|error| panic!("switch snapshot must decode: {error}"));
+        assert_eq!(decoded, snapshot);
+    }
 }

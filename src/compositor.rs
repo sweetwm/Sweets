@@ -63,6 +63,7 @@ impl Runtime {
                 self.event_loop
                     .dispatch(None, &mut self.state)
                     .context("dispatching the event loop")?;
+                self.state.backend.finish_switch_initialization();
                 self.state.process_pending_actions();
                 self.state.process_pending_config_result();
                 let loop_handle = self.event_loop.handle();
@@ -211,8 +212,11 @@ impl RuntimeState {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
-            self.cancel_xdnd_pointer_bridge();
+            if !queued.from_hardware_switch {
+                self.cancel_xdnd_pointer_bridge();
+            }
             if self.compositor.is_session_locked()
+                && !queued.from_hardware_switch
                 && !matches!(queued.action, input::Action::ChangeVt(_))
             {
                 debug!(
@@ -328,6 +332,15 @@ impl RuntimeState {
         self.pending_actions.push_back(QueuedAction {
             action,
             requested_at: Instant::now(),
+            from_hardware_switch: false,
+        });
+    }
+
+    fn queue_switch_spawn(&mut self, command: sweets_config::DirectCommand) {
+        self.pending_actions.push_back(QueuedAction {
+            action: input::Action::Spawn(command),
+            requested_at: Instant::now(),
+            from_hardware_switch: true,
         });
     }
 
@@ -808,6 +821,7 @@ impl RuntimeState {
 struct QueuedAction {
     action: input::Action,
     requested_at: Instant,
+    from_hardware_switch: bool,
 }
 
 #[derive(Debug)]
