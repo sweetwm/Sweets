@@ -28,48 +28,56 @@ impl State {
         }
     }
 
-    pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) {
+    pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         if self.is_session_locked() {
-            return;
+            return false;
         }
         self.cancel_window_grab();
-        if self.shell.cycle_master_position(direction) {
+        let changed = self.shell.cycle_master_position(direction);
+        if changed {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+        changed
     }
 
-    pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) {
+    pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         if self.is_session_locked() {
-            return;
+            return false;
         }
         self.cancel_window_grab();
-        if self.shell.cycle_layout(direction) {
+        let changed = self.shell.cycle_layout(direction);
+        if changed {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+        changed
     }
 
-    pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) {
+    pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) -> bool {
         if self.is_session_locked() {
-            return;
+            return false;
         }
         self.cancel_window_grab();
-        if self.shell.reset_layout(scope) {
+        let changed = self.shell.reset_layout(scope);
+        if changed {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+        changed
     }
 
-    pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) {
+    pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         if self.is_session_locked() {
-            return;
+            return false;
         }
         self.cancel_window_grab();
-        if self.shell.set_layout(layout) {
+        let changed = self.shell.set_layout(layout);
+        if changed {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+        changed
     }
 
     pub(crate) fn focus_direction(&mut self, direction: Direction) {
@@ -121,14 +129,16 @@ impl State {
         self.resume_pointer_interactions(PointerSuspension::Topology, 0);
     }
 
-    pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) {
+    pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) -> bool {
         if self.is_session_locked() {
-            return;
+            return false;
         }
-        if self.shell.resize_focused(axis, direction) {
+        let changed = self.shell.resize_focused(axis, direction);
+        if changed {
             self.repair_pointer();
             self.redraw_requested = true;
         }
+        changed
     }
 
     pub(crate) fn toggle_focused_floating(&mut self) {

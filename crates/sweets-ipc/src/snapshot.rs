@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, OutputId, ViewId, WorkspaceId, WorkspaceLocation};
+use crate::{
+    InputId, LayoutKind, MasterPosition, OutputId, ViewId, WorkspaceId, WorkspaceLocation,
+};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -93,6 +95,8 @@ pub struct WorkspaceSnapshot {
     pub id: WorkspaceId,
     pub output: Option<OutputId>,
     pub active: bool,
+    pub layout: LayoutKind,
+    pub master_position: MasterPosition,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

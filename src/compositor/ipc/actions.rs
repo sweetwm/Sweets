@@ -1,8 +1,15 @@
-use sweets_ipc::{Action, ActionResult, Direction, ErrorCode, IpcError, WorkspaceId};
+use sweets_ipc::{
+    Action, ActionResult, CycleDirection as IpcCycleDirection, Direction, ErrorCode, FocusedResize,
+    IpcError, LayoutKind as IpcLayoutKind, LayoutResetScope as IpcLayoutResetScope,
+    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, WorkspaceId,
+};
 
 use crate::{
     backend::BackendOutputPowerError,
-    desktop::{Direction as DesktopDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef},
+    desktop::{
+        CycleDirection, Direction as DesktopDirection, LayoutResetScope, ResizeAxis,
+        ResizeDirection, WorkspaceId as DesktopWorkspaceId, WorkspaceRef,
+    },
 };
 
 use super::{RuntimeState, bounded};
@@ -93,6 +100,29 @@ impl RuntimeState {
                 self.compositor.restore_last_minimized();
                 None
             }
+            Action::SetLayout(layout) => {
+                let changed = self.compositor.set_layout(layout_kind(layout));
+                Some((changed, action_message(changed)))
+            }
+            Action::CycleLayout(direction) => {
+                let changed = self.compositor.cycle_layout(cycle_direction(direction));
+                Some((changed, action_message(changed)))
+            }
+            Action::ResetLayout(scope) => {
+                let changed = self.compositor.reset_layout(layout_reset_scope(scope));
+                Some((changed, action_message(changed)))
+            }
+            Action::CycleMasterPosition(direction) => {
+                let changed = self
+                    .compositor
+                    .cycle_master_position(cycle_direction(direction));
+                Some((changed, action_message(changed)))
+            }
+            Action::ResizeFocused(resize) => {
+                let (axis, direction) = focused_resize(resize);
+                let changed = self.compositor.resize_focused(axis, direction);
+                Some((changed, action_message(changed)))
+            }
             Action::Reload => {
                 self.request_config_reload();
                 Some((true, "configuration reload queued"))
@@ -153,12 +183,12 @@ impl RuntimeState {
                 .compositor
                 .ipc_workspace_snapshots()
                 .into_iter()
-                .map(|workspace| {
-                    (
-                        workspace.id.number(),
-                        workspace.output_name,
-                        workspace.active,
-                    )
+                .map(|workspace| WorkspaceFingerprint {
+                    id: workspace.id.number(),
+                    output: workspace.output_name,
+                    active: workspace.active,
+                    layout: workspace.layout,
+                    master_position: workspace.master_position,
                 })
                 .collect(),
         }
@@ -170,7 +200,16 @@ struct ActionFingerprint {
     focused: bool,
     special: (bool, Option<String>),
     views: Vec<ViewFingerprint>,
-    workspaces: Vec<(u8, Option<String>, bool)>,
+    workspaces: Vec<WorkspaceFingerprint>,
+}
+
+#[derive(PartialEq)]
+struct WorkspaceFingerprint {
+    id: u8,
+    output: Option<String>,
+    active: bool,
+    layout: sweets_config::LayoutKind,
+    master_position: crate::layout::MasterPosition,
 }
 
 #[derive(PartialEq)]
@@ -197,6 +236,44 @@ impl From<Direction> for DesktopDirection {
     }
 }
 
+fn layout_kind(layout: IpcLayoutKind) -> sweets_config::LayoutKind {
+    match layout {
+        IpcLayoutKind::Tile => sweets_config::LayoutKind::Tile,
+        IpcLayoutKind::Monocle => sweets_config::LayoutKind::Monocle,
+        IpcLayoutKind::Centered => sweets_config::LayoutKind::Centered,
+        IpcLayoutKind::Grid => sweets_config::LayoutKind::Grid,
+        IpcLayoutKind::Columns => sweets_config::LayoutKind::Columns,
+        IpcLayoutKind::Deck => sweets_config::LayoutKind::Deck,
+        IpcLayoutKind::Dwindle => sweets_config::LayoutKind::Dwindle,
+    }
+}
+
+fn cycle_direction(direction: IpcCycleDirection) -> CycleDirection {
+    match direction {
+        IpcCycleDirection::Next => CycleDirection::Next,
+        IpcCycleDirection::Previous => CycleDirection::Previous,
+    }
+}
+
+fn layout_reset_scope(scope: IpcLayoutResetScope) -> LayoutResetScope {
+    match scope {
+        IpcLayoutResetScope::Current => LayoutResetScope::Current,
+        IpcLayoutResetScope::All => LayoutResetScope::All,
+    }
+}
+
+fn focused_resize(resize: FocusedResize) -> (ResizeAxis, ResizeDirection) {
+    let axis = match resize.axis {
+        IpcResizeAxis::Horizontal => ResizeAxis::Horizontal,
+        IpcResizeAxis::Vertical => ResizeAxis::Vertical,
+    };
+    let direction = match resize.direction {
+        IpcResizeDirection::Grow => ResizeDirection::Grow,
+        IpcResizeDirection::Shrink => ResizeDirection::Shrink,
+    };
+    (axis, direction)
+}
+
 fn workspace_id(workspace: WorkspaceId) -> Result<DesktopWorkspaceId, IpcError> {
     DesktopWorkspaceId::from_number(workspace.0).ok_or_else(|| {
         IpcError::new(
@@ -210,6 +287,14 @@ fn action_result(changed: bool, message: &str) -> ActionResult {
     ActionResult {
         changed,
         message: message.to_owned(),
+    }
+}
+
+fn action_message(changed: bool) -> &'static str {
+    if changed {
+        "action applied"
+    } else {
+        "action was a no-op"
     }
 }
 

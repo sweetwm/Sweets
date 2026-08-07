@@ -126,6 +126,8 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) protocol_id: String,
     pub(crate) output_name: Option<String>,
     pub(crate) active: bool,
+    pub(crate) layout: LayoutKind,
+    pub(crate) master_position: MasterPosition,
 }
 
 impl OutputDescriptor {
@@ -623,6 +625,8 @@ impl DesktopState {
                     .outputs
                     .iter()
                     .any(|output| output.workspace == record.id.numbered()),
+                layout: record.layout,
+                master_position: record.master_position,
             })
             .collect()
     }

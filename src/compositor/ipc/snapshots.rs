@@ -1,8 +1,8 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
-    Capabilities, ErrorCode, IpcError, ModeSnapshot, OpeningPolicySnapshot, OutputId,
-    OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
-    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
+    Capabilities, ErrorCode, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
+    OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
+    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
     RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
     ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSnapshot,
 };
@@ -25,6 +25,8 @@ impl RuntimeState {
                 id: WorkspaceId(snapshot.id.number()),
                 output: snapshot.output_name.map(|name| OutputId(bounded(&name))),
                 active: snapshot.active,
+                layout: ipc_layout(snapshot.layout),
+                master_position: ipc_master_position(snapshot.master_position),
             })
             .collect())
     }
@@ -164,6 +166,11 @@ pub(super) fn capabilities() -> Capabilities {
             "toggle_maximize",
             "minimize",
             "restore_minimized",
+            "set_layout",
+            "cycle_layout",
+            "reset_layout",
+            "cycle_master_position",
+            "resize_focused",
             "reload",
             "output_power",
             "quit",
@@ -179,6 +186,27 @@ pub(super) fn capabilities() -> Capabilities {
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
         max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+    }
+}
+
+fn ipc_layout(layout: sweets_config::LayoutKind) -> LayoutKind {
+    match layout {
+        sweets_config::LayoutKind::Tile => LayoutKind::Tile,
+        sweets_config::LayoutKind::Monocle => LayoutKind::Monocle,
+        sweets_config::LayoutKind::Centered => LayoutKind::Centered,
+        sweets_config::LayoutKind::Grid => LayoutKind::Grid,
+        sweets_config::LayoutKind::Columns => LayoutKind::Columns,
+        sweets_config::LayoutKind::Deck => LayoutKind::Deck,
+        sweets_config::LayoutKind::Dwindle => LayoutKind::Dwindle,
+    }
+}
+
+fn ipc_master_position(position: crate::layout::MasterPosition) -> MasterPosition {
+    match position {
+        crate::layout::MasterPosition::Left => MasterPosition::Left,
+        crate::layout::MasterPosition::Top => MasterPosition::Top,
+        crate::layout::MasterPosition::Right => MasterPosition::Right,
+        crate::layout::MasterPosition::Bottom => MasterPosition::Bottom,
     }
 }
 
