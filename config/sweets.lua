@@ -165,6 +165,15 @@ sweets.keyboard({
 --     accel_speed = -0.25,
 -- })
 
+-- Native lid and convertible-mode switches do nothing unless explicitly
+-- bound. Commands are direct argv, run once per real transition, and remain
+-- available while the session is locked so open/power or suspend policy works.
+-- Prefer one locker/policy command that sequences secure lock and power state.
+-- sweets.bind_switch("lid:closed", "spawn", { "veila", "lock" })
+-- sweets.bind_switch("lid:open", "spawn", { "notify-send", "Lid opened" })
+-- sweets.bind_switch("tablet_mode:on", "spawn", { "wvkbd-mobintl" })
+-- sweets.bind_switch("tablet_mode:off", "spawn", { "pkill", "wvkbd-mobintl" })
+
 -- Monitor names are connector names from the Sweets log. Positions are logical
 -- coordinates; modes are physical pixels. Scale uses exact 1/120 increments.
 -- Refresh is matched to the closest advertised rate within 0.5 Hz. Every field
@@ -287,6 +296,8 @@ sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 sweets.bind("MOD+U", "reset_layout")
 sweets.bind("MOD+Shift+U", "reset_all_layouts")
 
+sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
+
 -- Select a layout directly instead of cycling.
 -- sweets.bind("MOD+Ctrl+W", "layout", "monocle")
 -- sweets.bind("MOD+W", "layout", "centered")
@@ -301,6 +312,38 @@ sweets.bind("MOD+Shift+U", "reset_all_layouts")
 -- Startup commands run once after Sweets is ready. Use direct argv only.
 -- sweets.exec_once({ "mako" })
 -- sweets.exec_once({ "waybar" })
+--
+
+-- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
+-- helper commands via "spawn", so the matching tool must be installed:
+--   volume/mute -> wpctl (PipeWire/WirePlumber); on PulseAudio use pactl instead
+--   brightness  -> brightnessctl
+--   playback    -> playerctl
+-- Volume: step 5%, capped at 100% so apps cannot be boosted past unity.
+sweets.bind("XF86AudioRaiseVolume", "spawn",
+    { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+" })
+sweets.bind("XF86AudioLowerVolume", "spawn",
+    { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" })
+sweets.bind("XF86AudioMute", "spawn",
+    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" })
+sweets.bind("XF86AudioMicMute", "spawn",
+    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle" })
+-- PulseAudio equivalents if you do not run PipeWire:
+--   pactl set-sink-volume @DEFAULT_SINK@ +5%
+--   pactl set-sink-volume @DEFAULT_SINK@ -5%
+--   pactl set-sink-mute @DEFAULT_SINK@ toggle
+--   pactl set-source-mute @DEFAULT_SOURCE@ toggle
+
+-- Backlight brightness: step 5%.
+sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+" })
+sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-" })
+
+-- Media playback control.
+sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause" })
+sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause" })
+sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next" })
+sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous" })
+sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop" })
 
 -- Examples:
 -- Key sequences wait one second after each accepted step. Release MOD+B before

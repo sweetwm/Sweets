@@ -10,6 +10,7 @@ mod output;
 mod planes;
 mod profile;
 mod render;
+mod switch;
 
 use std::{
     collections::{HashMap, HashSet},

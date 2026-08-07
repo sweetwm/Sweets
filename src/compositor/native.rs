@@ -78,6 +78,25 @@ impl RuntimeState {
                     backend.handle_input_event(event, leds);
                 }
             }
+            InputEvent::SwitchToggle { event } => {
+                let trigger = self
+                    .backend
+                    .native_mut()
+                    .and_then(|backend| backend.handle_switch_toggle(&event));
+                if let Some(trigger) = trigger {
+                    let commands = self
+                        .active_config
+                        .current()
+                        .switch_bindings()
+                        .iter()
+                        .filter(|binding| binding.trigger() == trigger)
+                        .map(|binding| binding.command().clone())
+                        .collect::<Vec<_>>();
+                    for command in commands {
+                        self.queue_switch_spawn(command);
+                    }
+                }
+            }
             event => {
                 if let Some(action) = input::handle_event(&mut self.compositor, event) {
                     self.queue_action(action);

@@ -115,6 +115,7 @@ impl RuntimeState {
             window_rules_changed = report.window_rules_changed,
             visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
+            switch_bindings_changed = report.switch_bindings_changed,
             background_changed = report.background_changed,
             keymap_changed = report.keymap_changed,
             repeat_changed = report.repeat_changed,
@@ -162,6 +163,7 @@ impl RuntimeState {
         }
 
         let bindings_changed = candidate.bindings() != previous.bindings();
+        let switch_bindings_changed = candidate.switch_bindings() != previous.switch_bindings();
         let background_changed =
             candidate.general().background() != previous.general().background();
         let keymap_changed = keyboard_keymap_changed(candidate.keyboard(), previous.keyboard());
@@ -342,6 +344,7 @@ impl RuntimeState {
 
         Ok(ConfigApplyReport {
             bindings_changed,
+            switch_bindings_changed,
             background_changed,
             keymap_changed,
             repeat_changed,
@@ -380,6 +383,7 @@ impl RuntimeState {
 #[derive(Default)]
 struct ConfigApplyReport {
     bindings_changed: bool,
+    switch_bindings_changed: bool,
     background_changed: bool,
     keymap_changed: bool,
     repeat_changed: bool,
@@ -416,6 +420,7 @@ struct ConfigApplyReport {
 impl ConfigApplyReport {
     fn changed(&self) -> bool {
         self.bindings_changed
+            || self.switch_bindings_changed
             || self.background_changed
             || self.keymap_changed
             || self.repeat_changed

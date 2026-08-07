@@ -29,6 +29,8 @@ mod session_lua;
 mod source;
 mod special;
 mod special_lua;
+mod switch;
+mod switch_lua;
 
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
@@ -67,3 +69,4 @@ pub use source::{
     ConfigSource, ConfigSourceGraph,
 };
 pub use special::SpecialConfig;
+pub use switch::{SwitchBinding, SwitchTrigger};

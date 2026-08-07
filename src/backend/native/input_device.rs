@@ -10,6 +10,7 @@ use smithay::{
 use tracing::{debug, info, warn};
 
 use self::snapshot::{DeviceCapabilities, EffectiveSettings, libinput_profile};
+use super::switch::{SwitchStateTracker, SwitchUpdate};
 
 #[derive(Debug)]
 pub(super) struct NativeInputDevice {
@@ -24,6 +25,7 @@ pub(super) struct NativeInputDevice {
     effective: EffectiveSettings,
     unsupported_settings: Vec<&'static str>,
     warnings: Vec<String>,
+    switch_states: SwitchStateTracker,
 }
 
 impl NativeInputDevice {
@@ -48,6 +50,7 @@ impl NativeInputDevice {
             effective: EffectiveSettings::default(),
             unsupported_settings: Vec::new(),
             warnings: Vec::new(),
+            switch_states: SwitchStateTracker::initializing(),
             device,
         };
         record.apply_config(config);
@@ -59,6 +62,20 @@ impl NativeInputDevice {
         if self.capabilities.keyboard {
             self.device.led_update(leds.into());
         }
+    }
+
+    pub(super) fn finish_switch_initialization(&mut self) {
+        self.switch_states.finish_initialization();
+    }
+
+    pub(super) fn record_switch_state(
+        &mut self,
+        kind: sweets_ipc::SwitchKind,
+        state: sweets_ipc::SwitchState,
+    ) -> Option<SwitchUpdate> {
+        self.capabilities
+            .switch
+            .then(|| self.switch_states.update(kind, state))
     }
 
     pub(super) fn apply_config(&mut self, config: &sweets_config::InputConfig) {
@@ -136,6 +153,7 @@ impl NativeInputDevice {
                 switch: self.capabilities.switch,
             },
             touchpad: self.touchpad,
+            switches: self.switch_states.snapshots(),
             matched_selectors: self
                 .matched_selectors
                 .iter()

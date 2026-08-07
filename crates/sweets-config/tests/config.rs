@@ -4,7 +4,7 @@ use sweets_config::{
     AccelProfile, BindingAction, BindingKey, BindingModifiers, Config, ConfigErrorKind,
     CycleDirection, Direction, FollowFocusBehavior, InputSelector, LayoutResetScope,
     MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis, ResizeDirection,
-    WorkspaceMode, load_source,
+    SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -286,7 +286,8 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 78);
+    assert_eq!(loaded.bindings().len(), 89);
+    assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
@@ -793,6 +794,66 @@ fn emergency_bindings_can_be_replaced() -> Result<(), sweets_config::ConfigError
         binding.key() == alt_i && binding.action() == &BindingAction::ToggleShortcutsInhibit
     }));
     Ok(())
+}
+
+#[test]
+fn hardware_switch_bindings_are_typed_ordered_and_opt_in() -> Result<(), sweets_config::ConfigError>
+{
+    assert!(Config::default().switch_bindings().is_empty());
+    let loaded = load_source(
+        source(),
+        br#"
+            sweets.bind_switch("lid:closed", "spawn", { "veila", "lock" })
+            sweets.bind_switch("lid:closed", "SPAWN", { "notify-send", "lid closed" })
+            sweets.bind_switch("lid:open", "spawn", { "notify-send", "lid open" })
+            sweets.bind_switch("tablet_mode:on", "spawn", { "wvkbd-mobintl" })
+            sweets.bind_switch("tablet_mode:off", "spawn", { "pkill", "wvkbd-mobintl" })
+        "#,
+    )?;
+
+    let bindings = loaded.switch_bindings();
+    assert_eq!(bindings.len(), 5);
+    assert_eq!(bindings[0].trigger(), SwitchTrigger::LidClosed);
+    assert_eq!(bindings[0].command().argv(), ["veila", "lock"]);
+    assert_eq!(bindings[1].trigger(), SwitchTrigger::LidClosed);
+    assert_eq!(bindings[2].trigger(), SwitchTrigger::LidOpen);
+    assert_eq!(bindings[3].trigger(), SwitchTrigger::TabletModeOn);
+    assert_eq!(bindings[4].trigger(), SwitchTrigger::TabletModeOff);
+    Ok(())
+}
+
+#[test]
+fn invalid_hardware_switch_bindings_fail_as_a_unit() {
+    let cases: &[&[u8]] = &[
+        br#"sweets.bind_switch("lid:closed", "spawn")"#,
+        br#"sweets.bind_switch("lid:closed", "spawn", { "veila" }, true)"#,
+        br#"sweets.bind_switch(true, "spawn", { "veila" })"#,
+        br#"sweets.bind_switch("lid:on", "spawn", { "veila" })"#,
+        br#"sweets.bind_switch("tablet_mode:closed", "spawn", { "veila" })"#,
+        br#"sweets.bind_switch("keypad_slide:on", "spawn", { "veila" })"#,
+        br#"sweets.bind_switch("lid:closed", "lock", { "veila" })"#,
+        br#"sweets.bind_switch("lid:closed", "spawn", "veila lock")"#,
+        br#"sweets.bind_switch("lid:closed", "spawn", {})"#,
+    ];
+
+    for case in cases {
+        let Err(error) = load_source(source(), case) else {
+            panic!("invalid switch binding unexpectedly passed");
+        };
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+}
+
+#[test]
+fn hardware_switch_binding_count_is_bounded() {
+    let source_text = (0..65)
+        .map(|_| "sweets.bind_switch(\"lid:closed\", \"spawn\", { \"true\" })")
+        .collect::<Vec<_>>()
+        .join("\n");
+    let Err(error) = load_source(source(), source_text.as_bytes()) else {
+        panic!("oversized switch binding set unexpectedly passed");
+    };
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 }
 
 #[test]

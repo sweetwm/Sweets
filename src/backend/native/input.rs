@@ -1,10 +1,11 @@
 use smithay::backend::{
-    input::{Device, InputEvent},
+    input::{Device, Event, InputEvent, Switch, SwitchState, SwitchToggleEvent},
     libinput::LibinputInputBackend,
 };
 use smithay::input::keyboard::LedState;
+use tracing::{debug, info, trace, warn};
 
-use super::{NativeBackend, input_device::NativeInputDevice};
+use super::{NativeBackend, input_device::NativeInputDevice, switch::SwitchUpdate};
 
 impl NativeBackend {
     pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
@@ -34,6 +35,81 @@ impl NativeBackend {
                 }
             }
             _ => {}
+        }
+    }
+
+    pub(crate) fn handle_switch_toggle<E>(
+        &mut self,
+        event: &E,
+    ) -> Option<sweets_config::SwitchTrigger>
+    where
+        E: Event<LibinputInputBackend> + SwitchToggleEvent<LibinputInputBackend>,
+    {
+        let kind = match event.switch()? {
+            Switch::Lid => sweets_ipc::SwitchKind::Lid,
+            Switch::TabletMode => sweets_ipc::SwitchKind::TabletMode,
+            _ => return None,
+        };
+        let state = match event.state() {
+            SwitchState::Off => sweets_ipc::SwitchState::Off,
+            SwitchState::On => sweets_ipc::SwitchState::On,
+        };
+        let id = event.device().id();
+        let Some(device) = self.input_devices.get_mut(&id) else {
+            warn!(
+                id,
+                ?kind,
+                ?state,
+                "ignored switch event from an unknown input device"
+            );
+            return None;
+        };
+        let Some(update) = device.record_switch_state(kind, state) else {
+            warn!(
+                id,
+                ?kind,
+                ?state,
+                "ignored switch event from a device without switch capability"
+            );
+            return None;
+        };
+        match update {
+            SwitchUpdate::Initial => {
+                debug!(id, ?kind, ?state, "recorded initial hardware switch state");
+                return None;
+            }
+            SwitchUpdate::Duplicate => {
+                trace!(
+                    id,
+                    ?kind,
+                    ?state,
+                    "coalesced duplicate hardware switch state"
+                );
+                return None;
+            }
+            SwitchUpdate::Transition => {
+                info!(id, ?kind, ?state, "hardware switch changed state");
+            }
+        }
+        Some(match (kind, state) {
+            (sweets_ipc::SwitchKind::Lid, sweets_ipc::SwitchState::On) => {
+                sweets_config::SwitchTrigger::LidClosed
+            }
+            (sweets_ipc::SwitchKind::Lid, sweets_ipc::SwitchState::Off) => {
+                sweets_config::SwitchTrigger::LidOpen
+            }
+            (sweets_ipc::SwitchKind::TabletMode, sweets_ipc::SwitchState::On) => {
+                sweets_config::SwitchTrigger::TabletModeOn
+            }
+            (sweets_ipc::SwitchKind::TabletMode, sweets_ipc::SwitchState::Off) => {
+                sweets_config::SwitchTrigger::TabletModeOff
+            }
+        })
+    }
+
+    pub(crate) fn finish_switch_initialization(&mut self) {
+        for device in self.input_devices.values_mut() {
+            device.finish_switch_initialization();
         }
     }
 
