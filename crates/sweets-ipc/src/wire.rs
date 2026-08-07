@@ -111,7 +111,9 @@ impl Error for FrameError {
 
 #[cfg(test)]
 mod tests {
-    use crate::{PROTOCOL_VERSION, Request, RequestKind};
+    use crate::{
+        Action, FocusedResize, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
+    };
 
     use super::{FrameDecoder, FrameError, encode_request};
 
@@ -171,6 +173,36 @@ mod tests {
         assert!(matches!(
             decoder.push(&vec![b'x'; crate::MAX_REQUEST_BYTES + 1]),
             Err(FrameError::TooLarge)
+        ));
+    }
+
+    #[test]
+    fn typed_layout_action_round_trips_and_rejects_extra_fields() {
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 9,
+            request: RequestKind::Action(Action::ResizeFocused(FocusedResize {
+                axis: ResizeAxis::Vertical,
+                direction: ResizeDirection::Shrink,
+            })),
+        };
+        let encoded = encode_request(&request)
+            .unwrap_or_else(|error| panic!("layout action must serialize: {error}"));
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .unwrap_or_else(|error| panic!("layout action must decode: {error}")),
+            Some(request)
+        );
+
+        let malformed = br#"{"version":8,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let mut framed = malformed.to_vec();
+        framed.push(b'\n');
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
         ));
     }
 }

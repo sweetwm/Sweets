@@ -36,6 +36,11 @@ local colors = {
     dim = "#000000A6",
 }
 
+-- Startup commands run once after Sweets is ready. Use direct argv only!
+-- sweets.exec_once({ "mako" })
+-- sweets.exec_once({ "waybar" })
+-- sweets.exec_once({ "veilad" })
+
 -- Start Sweets' private rootless XWayland compatibility server. This requires
 -- Xwayland 24.1.0 or newer; 24.1.13 is the accepted release. A missing or
 -- failed server never prevents native Wayland applications from running.
@@ -133,12 +138,12 @@ sweets.pointer({
 })
 
 sweets.keyboard({
-    -- Empty XKB names inherit the XKB/environment defaults.
-    rules = "",
-    model = "",
-    layout = "",
-    variant = "",
-    options = "",
+-- Empty XKB names inherit the XKB/environment defaults
+--  rules = "",
+--  model = "",
+--  layout = "",
+--  variant = "",
+--  options = "",
     repeat_delay = 200,
     repeat_rate = 25,
     numlock = true,
@@ -147,6 +152,7 @@ sweets.keyboard({
 -- Physical libinput pointer settings are optional. Sweets restores each
 -- supported property to that device's libinput default, applies this global
 -- block, then applies every matching selector block in declaration order.
+--
 -- sweets.input({
 --     natural_scroll = false,
 --     left_handed = false,
@@ -169,6 +175,7 @@ sweets.keyboard({
 -- bound. Commands are direct argv, run once per real transition, and remain
 -- available while the session is locked so open/power or suspend policy works.
 -- Prefer one locker/policy command that sequences secure lock and power state.
+--
 -- sweets.bind_switch("lid:closed", "spawn", { "veila", "lock" })
 -- sweets.bind_switch("lid:open", "spawn", { "notify-send", "Lid opened" })
 -- sweets.bind_switch("tablet_mode:on", "spawn", { "wvkbd-mobintl" })
@@ -179,6 +186,7 @@ sweets.keyboard({
 -- Refresh is matched to the closest advertised rate within 0.5 Hz. Every field
 -- is optional, but a rule must set at least one. Unlisted monitors use backend
 -- defaults and automatic placement.
+--
 -- sweets.monitor("DP-1", {
 --     position = { -2560, 0 },
 --     mode = { 2560, 1440 },
@@ -188,10 +196,10 @@ sweets.keyboard({
 --     enabled = true,
 --     adaptive_sync = "on_demand", -- fixed desktop! VRR for opted-in fullscreen rules
 -- })
--- sweets.monitor("eDP-1", { enabled = false })
 
 -- A pinned workspace returns to this connector after reconnect. If the
 -- connector is absent, the workspace remains usable on a surviving monitor.
+--
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
@@ -200,6 +208,7 @@ sweets.keyboard({
 -- decision before the first configure/map; later title changes and rule reloads
 -- do not rerule an existing window. A valid reload applies to windows opened
 -- afterward. Use `sweets msg views` and `sweets msg rule VIEW_ID` to inspect it.
+--
 -- sweets.rule({
 --     backend = "xdg",
 --     app_id = "org.mozilla.firefox",
@@ -272,9 +281,7 @@ sweets.bind("MOD+S", "special_toggle")
 sweets.bind("MOD+Shift+S", "special_move")
 
 -- Resize the focused tiled window along the physical horizontal or vertical
--- axis. In two-window tile, deck, and columns, unshifted resize follows the
--- layout's single axis after rotation. The unshifted equal/minus pairs are part
--- of the emergency map.
+-- axis
 sweets.bind("MOD+Shift+equal", "resize_grow_vertical")
 sweets.bind("MOD+Shift+minus", "resize_shrink_vertical")
 sweets.bind("MOD+KP_Add", "resize_grow")
@@ -282,39 +289,27 @@ sweets.bind("MOD+KP_Subtract", "resize_shrink")
 sweets.bind("MOD+Shift+KP_Add", "resize_grow_vertical")
 sweets.bind("MOD+Shift+KP_Subtract", "resize_shrink_vertical")
 
--- Rotate the active layout around the workspace. The unshifted binding moves
--- clockwise; Shift moves counterclockwise. Centered toggles between two axes;
--- monocle and grid have no master orientation, so these actions are no-ops.
-sweets.bind("MOD+I", "cycle_master_position")
-sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
+-- Rotate the active layout around the workspace
+sweets.bind("MOD+I", "cycle_master_position") -- clockwise
+sweets.bind("MOD+Shift+I", "cycle_master_position_reverse") -- counterclockwise
 
--- Cycle through tile, monocle, centered, grid, columns, deck, and dwindle.
--- Shift walks the configured order backward.
-sweets.bind("MOD+W", "cycle_layout")
-sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
+-- Cycle through tile, monocle, centered, grid, columns, deck, and dwindle
+sweets.bind("MOD+W", "cycle_layout") -- cycle forward
+sweets.bind("MOD+Shift+W", "cycle_layout_reverse") -- cycle backward
 
 -- Restore the active layout's configured proportions and orientation without
--- changing window order. Shift resets every enabled workspace instead.
-sweets.bind("MOD+U", "reset_layout")
-sweets.bind("MOD+Shift+U", "reset_all_layouts")
+-- changing window order
+sweets.bind("MOD+U", "reset_layout") -- reset current layout
+sweets.bind("MOD+Shift+U", "reset_all_layouts") -- reset all layouts
 
+-- Toggle the shortcuts inhibit state
 sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 
--- Select a layout directly instead of cycling.
--- sweets.bind("MOD+Ctrl+W", "layout", "monocle")
--- sweets.bind("MOD+W", "layout", "centered")
--- sweets.bind("MOD+G", "layout", "grid")
--- sweets.bind("MOD+C", "layout", "columns")
--- sweets.bind("MOD+Ctrl+D", "layout", "deck")
--- sweets.bind("MOD+Ctrl+Shift+D", "layout", "dwindle")
+-- Select a layout directly instead of cycling
+-- sweets.bind("MOD+Ctrl+M", "layout", "monocle")
 
--- Environment applies to future binding spawns and startup commands.
+-- Environment applies to future binding spawns and startup commands
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
-
--- Startup commands run once after Sweets is ready. Use direct argv only.
--- sweets.exec_once({ "mako" })
--- sweets.exec_once({ "waybar" })
---
 
 -- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
 -- helper commands via "spawn", so the matching tool must be installed:
@@ -323,13 +318,14 @@ sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 --   playback    -> playerctl
 -- Volume: step 5%, capped at 100% so apps cannot be boosted past unity.
 sweets.bind("XF86AudioRaiseVolume", "spawn",
-    { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+" })
+    { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+" }) -- increase volume
 sweets.bind("XF86AudioLowerVolume", "spawn",
-    { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" })
+    { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" }) -- decrease volume
 sweets.bind("XF86AudioMute", "spawn",
-    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" })
+    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" }) -- toggle mute
 sweets.bind("XF86AudioMicMute", "spawn",
-    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle" })
+    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle" })           -- toggle mic mute
+
 -- PulseAudio equivalents if you do not run PipeWire:
 --   pactl set-sink-volume @DEFAULT_SINK@ +5%
 --   pactl set-sink-volume @DEFAULT_SINK@ -5%
@@ -337,15 +333,15 @@ sweets.bind("XF86AudioMicMute", "spawn",
 --   pactl set-source-mute @DEFAULT_SOURCE@ toggle
 
 -- Backlight brightness: step 5%.
-sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+" })
-sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-" })
+sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+" }) -- increase brightness
+sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-" }) -- decrease brightness
 
 -- Media playback control.
-sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause" })
-sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause" })
-sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next" })
-sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous" })
-sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop" })
+sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause" }) -- play/pause
+sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause" }) -- play/pause
+sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next" }) -- next track
+sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous" }) -- previous track
+sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop" }) -- stop
 
 -- Examples:
 -- Key sequences wait one second after each accepted step. Release MOD+B before
@@ -354,6 +350,7 @@ sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop" })
 -- sweets.bind("MOD+B c", "spawn", { "chromium" })
 -- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })
 -- sweets.bind("MOD+D", "spawn", { "fuzzel" })
+--
 -- Emergency bindings may be replaced with sweets.bind or removed with
 -- sweets.unbind when they are not also declared elsewhere in this file.
 -- sweets.unbind("MOD+Space")

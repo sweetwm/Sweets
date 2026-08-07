@@ -1,7 +1,8 @@
 use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
-    Action, Direction, EventFilter, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind,
+    Action, CycleDirection, Direction, EventFilter, FocusedResize, LayoutKind, LayoutResetScope,
+    OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
     Subscription, ViewId, WorkspaceId,
 };
 
@@ -65,6 +66,21 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["toggle-maximize"] => action(Action::ToggleMaximize),
         ["minimize"] => action(Action::Minimize),
         ["restore-minimized"] => action(Action::RestoreMinimized),
+        ["layout", layout] => action(Action::SetLayout(parse_layout(layout)?)),
+        ["cycle-layout"] => action(Action::CycleLayout(CycleDirection::Next)),
+        ["cycle-layout", direction] => {
+            action(Action::CycleLayout(parse_cycle_direction(direction)?))
+        }
+        ["reset-layout"] => action(Action::ResetLayout(LayoutResetScope::Current)),
+        ["reset-layout", scope] => action(Action::ResetLayout(parse_reset_scope(scope)?)),
+        ["cycle-master-position"] => action(Action::CycleMasterPosition(CycleDirection::Next)),
+        ["cycle-master-position", direction] => action(Action::CycleMasterPosition(
+            parse_cycle_direction(direction)?,
+        )),
+        ["resize", axis, direction] => action(Action::ResizeFocused(FocusedResize {
+            axis: parse_resize_axis(axis)?,
+            direction: parse_resize_direction(direction)?,
+        })),
         ["reload"] => action(Action::Reload),
         ["output-power", output, power] => action(Action::OutputPower(OutputPower {
             output: OutputId(bounded(output, "output name")?),
@@ -135,6 +151,53 @@ fn parse_direction(value: &str) -> Result<Direction, Error> {
     }
 }
 
+fn parse_layout(value: &str) -> Result<LayoutKind, Error> {
+    match value {
+        "tile" => Ok(LayoutKind::Tile),
+        "monocle" => Ok(LayoutKind::Monocle),
+        "centered" => Ok(LayoutKind::Centered),
+        "grid" => Ok(LayoutKind::Grid),
+        "columns" => Ok(LayoutKind::Columns),
+        "deck" => Ok(LayoutKind::Deck),
+        "dwindle" => Ok(LayoutKind::Dwindle),
+        _ => Err(usage(
+            "layout must be tile, monocle, centered, grid, columns, deck, or dwindle",
+        )),
+    }
+}
+
+fn parse_cycle_direction(value: &str) -> Result<CycleDirection, Error> {
+    match value {
+        "next" => Ok(CycleDirection::Next),
+        "previous" | "prev" => Ok(CycleDirection::Previous),
+        _ => Err(usage("cycle direction must be next or previous")),
+    }
+}
+
+fn parse_reset_scope(value: &str) -> Result<LayoutResetScope, Error> {
+    match value {
+        "current" => Ok(LayoutResetScope::Current),
+        "all" => Ok(LayoutResetScope::All),
+        _ => Err(usage("layout reset scope must be current or all")),
+    }
+}
+
+fn parse_resize_axis(value: &str) -> Result<ResizeAxis, Error> {
+    match value {
+        "horizontal" => Ok(ResizeAxis::Horizontal),
+        "vertical" => Ok(ResizeAxis::Vertical),
+        _ => Err(usage("resize axis must be horizontal or vertical")),
+    }
+}
+
+fn parse_resize_direction(value: &str) -> Result<ResizeDirection, Error> {
+    match value {
+        "grow" => Ok(ResizeDirection::Grow),
+        "shrink" => Ok(ResizeDirection::Shrink),
+        _ => Err(usage("resize direction must be grow or shrink")),
+    }
+}
+
 fn parse_workspace(value: &str) -> Result<WorkspaceId, Error> {
     let number = value
         .parse::<u8>()
@@ -185,16 +248,24 @@ pub(super) fn help() -> &'static str {
        special-toggle | special-move\n\
        toggle-floating | toggle-fullscreen | toggle-maximize\n\
        minimize | restore-minimized | reload | quit\n\
+       layout LAYOUT | cycle-layout [next|previous]\n\
+       reset-layout [current|all]\n\
+       cycle-master-position [next|previous]\n\
+       resize horizontal|vertical grow|shrink\n\
        output-power OUTPUT on|off\n\
      \n\
-     DIRECTION is left, right, up, or down.\n"
+     DIRECTION is left, right, up, or down.\n\
+     LAYOUT is tile, monocle, centered, grid, columns, deck, or dwindle.\n"
 }
 
 #[cfg(test)]
 mod tests {
     use super::{help, parse};
     use std::ffi::OsString;
-    use sweets_ipc::{Action, RequestKind};
+    use sweets_ipc::{
+        Action, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope, RequestKind,
+        ResizeAxis, ResizeDirection,
+    };
 
     #[test]
     fn query_uses_integrated_msg_syntax() {
@@ -228,6 +299,47 @@ mod tests {
         assert!(matches!(
             toggle.request.request,
             RequestKind::Action(Action::ToggleSpecialWorkspace)
+        ));
+    }
+
+    #[test]
+    fn layout_actions_are_typed_and_have_conservative_defaults() {
+        let layout = parse([OsString::from("layout"), OsString::from("grid")].into_iter())
+            .expect("layout action should parse");
+        assert!(matches!(
+            layout.request.request,
+            RequestKind::Action(Action::SetLayout(LayoutKind::Grid))
+        ));
+
+        let cycle = parse([OsString::from("cycle-layout")].into_iter())
+            .expect("cycle layout action should parse");
+        assert!(matches!(
+            cycle.request.request,
+            RequestKind::Action(Action::CycleLayout(CycleDirection::Next))
+        ));
+
+        let reset = parse([OsString::from("reset-layout"), OsString::from("all")].into_iter())
+            .expect("reset layout action should parse");
+        assert!(matches!(
+            reset.request.request,
+            RequestKind::Action(Action::ResetLayout(LayoutResetScope::All))
+        ));
+
+        let resize = parse(
+            [
+                OsString::from("resize"),
+                OsString::from("vertical"),
+                OsString::from("shrink"),
+            ]
+            .into_iter(),
+        )
+        .expect("resize action should parse");
+        assert!(matches!(
+            resize.request.request,
+            RequestKind::Action(Action::ResizeFocused(FocusedResize {
+                axis: ResizeAxis::Vertical,
+                direction: ResizeDirection::Shrink,
+            }))
         ));
     }
 }

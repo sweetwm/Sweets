@@ -142,8 +142,8 @@ fn config_event(config: &ConfigSnapshot) -> EventKind {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigOrigin, ConfigSnapshot, EventKind, ViewId, WorkspaceId, WorkspaceLocation,
-        WorkspaceSnapshot,
+        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition, ViewId, WorkspaceId,
+        WorkspaceLocation, WorkspaceSnapshot,
     };
 
     use super::{EventTracker, ObservedState, ObservedView};
@@ -181,6 +181,19 @@ mod tests {
         assert!(matches!(events[0].event, EventKind::View(_)));
     }
 
+    #[test]
+    fn layout_state_change_emits_one_workspace_event() {
+        let mut tracker = EventTracker::default();
+        let baseline = observed();
+        tracker.seed(baseline.clone());
+
+        let mut changed = baseline;
+        changed.workspaces[0].layout = LayoutKind::Grid;
+        let events = tracker.observe(changed);
+        assert_eq!(events.len(), 1);
+        assert!(matches!(events[0].event, EventKind::Workspace(_)));
+    }
+
     fn observed() -> ObservedState {
         ObservedState {
             focus: Some(ViewId(1)),
@@ -200,11 +213,15 @@ mod tests {
                     id: WorkspaceId(1),
                     output: None,
                     active: true,
+                    layout: LayoutKind::Tile,
+                    master_position: MasterPosition::Left,
                 },
                 WorkspaceSnapshot {
                     id: WorkspaceId(2),
                     output: None,
                     active: false,
+                    layout: LayoutKind::Tile,
+                    master_position: MasterPosition::Left,
                 },
             ],
             outputs: Vec::new(),
