@@ -1,5 +1,6 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
+    BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery, BatchQueryItem, BatchResult,
     Capabilities, ErrorCode, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
     OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
     RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
@@ -62,6 +63,33 @@ impl RuntimeState {
             })?
             .map(workspace_snapshot)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "workspace target was not found"))
+    }
+
+    pub(super) fn ipc_batch(&self, batch: BatchQuery) -> Result<BatchResult, IpcError> {
+        validate_batch(&batch)?;
+        let items = batch
+            .items
+            .into_iter()
+            .map(|query| {
+                let result = match &query {
+                    BatchQueryItem::View(view) => self.ipc_view(*view).map(BatchItemData::View),
+                    BatchQueryItem::Output(output) => {
+                        self.ipc_output(output.clone()).map(BatchItemData::Output)
+                    }
+                    BatchQueryItem::Workspace(workspace) => self
+                        .ipc_workspace(workspace.clone())
+                        .map(BatchItemData::Workspace),
+                };
+                BatchItemResult {
+                    query,
+                    outcome: match result {
+                        Ok(value) => BatchItemOutcome::Success(value),
+                        Err(error) => BatchItemOutcome::Error(error),
+                    },
+                }
+            })
+            .collect();
+        Ok(BatchResult { items })
     }
 
     pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
@@ -160,6 +188,7 @@ pub(super) fn capabilities() -> Capabilities {
             "output",
             "workspaces",
             "workspace",
+            "batch",
             "special_workspace",
             "views",
             "view",
@@ -217,7 +246,38 @@ pub(super) fn capabilities() -> Capabilities {
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
         max_subscriber_queue_bytes: sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES as u32,
+        max_batch_items: sweets_ipc::MAX_BATCH_ITEMS as u16,
+        max_batch_cost: sweets_ipc::MAX_BATCH_COST as u16,
+        batch_workspace_cost: sweets_ipc::BATCH_WORKSPACE_COST as u16,
+        batch_view_cost: sweets_ipc::BATCH_VIEW_COST as u16,
+        batch_output_cost: sweets_ipc::BATCH_OUTPUT_COST as u16,
     }
+}
+
+fn validate_batch(batch: &BatchQuery) -> Result<(), IpcError> {
+    if batch.items.is_empty() {
+        return Err(IpcError::new(
+            ErrorCode::InvalidRequest,
+            "batch query must contain at least one item",
+        ));
+    }
+    if batch.items.len() > sweets_ipc::MAX_BATCH_ITEMS {
+        return Err(IpcError::new(
+            ErrorCode::LimitExceeded,
+            "batch query contains too many items",
+        ));
+    }
+    let cost = batch
+        .items
+        .iter()
+        .try_fold(0_usize, |cost, item| cost.checked_add(item.cost()));
+    if cost.is_none_or(|cost| cost > sweets_ipc::MAX_BATCH_COST) {
+        return Err(IpcError::new(
+            ErrorCode::LimitExceeded,
+            "batch query exceeds the response cost budget",
+        ));
+    }
+    Ok(())
 }
 
 fn workspace_snapshot(snapshot: crate::desktop::WorkspaceSnapshot) -> WorkspaceSnapshot {
@@ -375,5 +435,60 @@ fn transform(value: sweets_config::MonitorTransform) -> Transform {
         sweets_config::MonitorTransform::Flipped90 => Transform::Flipped90,
         sweets_config::MonitorTransform::Flipped180 => Transform::Flipped180,
         sweets_config::MonitorTransform::Flipped270 => Transform::Flipped270,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sweets_ipc::{
+        BatchQuery, BatchQueryItem, ErrorCode, OutputId, ViewId, WorkspaceId, WorkspaceSelector,
+    };
+
+    use super::{capabilities, validate_batch};
+
+    #[test]
+    fn batch_validation_bounds_item_count_and_weighted_response_cost() {
+        let capabilities = capabilities();
+        assert!(capabilities.queries.iter().any(|query| query == "batch"));
+        assert_eq!(
+            capabilities.max_batch_items,
+            sweets_ipc::MAX_BATCH_ITEMS as u16
+        );
+        assert_eq!(
+            capabilities.batch_output_cost,
+            sweets_ipc::BATCH_OUTPUT_COST as u16
+        );
+
+        let empty =
+            validate_batch(&BatchQuery { items: Vec::new() }).expect_err("empty batches must fail");
+        assert_eq!(empty.code, ErrorCode::InvalidRequest);
+
+        let too_many = BatchQuery {
+            items: (0..=sweets_ipc::MAX_BATCH_ITEMS)
+                .map(|_| {
+                    BatchQueryItem::Workspace(WorkspaceSelector {
+                        number: WorkspaceId(1),
+                        output: None,
+                    })
+                })
+                .collect(),
+        };
+        let error = validate_batch(&too_many).expect_err("item-count overflow must fail");
+        assert_eq!(error.code, ErrorCode::LimitExceeded);
+
+        let budgeted_outputs = BatchQuery {
+            items: (0..(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_OUTPUT_COST))
+                .map(|index| BatchQueryItem::Output(OutputId(format!("DP-{index}"))))
+                .collect(),
+        };
+        validate_batch(&budgeted_outputs).expect("the exact response budget must be accepted");
+
+        let over_budget = BatchQuery {
+            items: (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_VIEW_COST))
+                .map(|index| BatchQueryItem::View(ViewId(index as u64 + 1)))
+                .collect(),
+        };
+        let error = validate_batch(&over_budget).expect_err("response-cost overflow must fail");
+        assert_eq!(error.code, ErrorCode::LimitExceeded);
     }
 }

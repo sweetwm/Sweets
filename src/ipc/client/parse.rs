@@ -1,10 +1,10 @@
 use std::{collections::HashSet, ffi::OsString};
 
 use sweets_ipc::{
-    Action, CycleDirection, Direction, EventFilter, FocusedResize, LayoutKind, LayoutResetScope,
-    OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
-    Subscription, ViewDirection, ViewFloating, ViewFullscreen, ViewId, ViewMaximized,
-    ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId, WorkspaceSelector,
+    Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, FocusedResize,
+    LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind,
+    ResizeAxis, ResizeDirection, Subscription, ViewDirection, ViewFloating, ViewFullscreen, ViewId,
+    ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -53,6 +53,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             number: parse_workspace(number)?,
             output: Some(OutputId(bounded(output, "output ID")?)),
         }),
+        ["batch", items @ ..] => RequestKind::Batch(parse_batch(items)?),
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
         ["view", view] => RequestKind::View(parse_view(view)?),
@@ -149,6 +150,60 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         help: false,
         streaming,
     })
+}
+
+fn parse_batch(values: &[&str]) -> Result<BatchQuery, Error> {
+    let mut items = Vec::new();
+    let mut cost = 0_usize;
+    let mut index = 0;
+    while index < values.len() {
+        let (item, consumed) = match values[index] {
+            "--view" if index + 1 < values.len() => {
+                (BatchQueryItem::View(parse_view(values[index + 1])?), 2)
+            }
+            "--output" if index + 1 < values.len() => (
+                BatchQueryItem::Output(OutputId(bounded(values[index + 1], "output ID")?)),
+                2,
+            ),
+            "--workspace" if index + 1 < values.len() => (
+                BatchQueryItem::Workspace(WorkspaceSelector {
+                    number: parse_workspace(values[index + 1])?,
+                    output: None,
+                }),
+                2,
+            ),
+            "--workspace-at" if index + 2 < values.len() => (
+                BatchQueryItem::Workspace(WorkspaceSelector {
+                    number: parse_workspace(values[index + 1])?,
+                    output: Some(OutputId(bounded(values[index + 2], "output ID")?)),
+                }),
+                3,
+            ),
+            "--view" | "--output" | "--workspace" | "--workspace-at" => {
+                return Err(usage("batch selector is missing an argument"));
+            }
+            _ => {
+                return Err(usage(
+                    "batch selectors must be --view, --output, --workspace, or --workspace-at",
+                ));
+            }
+        };
+        if items.len() == sweets_ipc::MAX_BATCH_ITEMS {
+            return Err(usage("batch query contains too many items"));
+        }
+        cost = cost
+            .checked_add(item.cost())
+            .ok_or_else(|| usage("batch query exceeds the response cost budget"))?;
+        if cost > sweets_ipc::MAX_BATCH_COST {
+            return Err(usage("batch query exceeds the response cost budget"));
+        }
+        items.push(item);
+        index += consumed;
+    }
+    if items.is_empty() {
+        return Err(usage("batch query requires at least one selector"));
+    }
+    Ok(BatchQuery { items })
 }
 
 fn parse_subscription(values: &[&str]) -> Result<Subscription, Error> {
@@ -295,6 +350,8 @@ pub(super) fn help() -> &'static str {
        version | outputs | output OUTPUT_ID\n\
        workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
        views | view VIEW_ID | rule VIEW_ID\n\
+       batch [--view ID] [--output ID] [--workspace NUMBER]\n\
+             [--workspace-at NUMBER OUTPUT_ID] ...\n\
        inputs | frames | config | status | xwayland\n\
      Events:\n\
        subscribe all\n\
@@ -330,9 +387,10 @@ mod tests {
     use super::{help, parse};
     use std::ffi::OsString;
     use sweets_ipc::{
-        Action, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope, RequestKind,
-        ResizeAxis, ResizeDirection, ViewDirection, ViewFloating, ViewFullscreen, ViewId,
-        ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId, WorkspaceSelector,
+        Action, BatchQueryItem, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope,
+        RequestKind, ResizeAxis, ResizeDirection, ViewDirection, ViewFloating, ViewFullscreen,
+        ViewId, ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
+        WorkspaceSelector,
     };
 
     #[test]
@@ -411,6 +469,57 @@ mod tests {
             toggle.request.request,
             RequestKind::Action(Action::ToggleSpecialWorkspace)
         ));
+    }
+
+    #[test]
+    fn batch_queries_are_typed_bounded_and_ordered() {
+        let batch = parse(
+            [
+                "batch",
+                "--view",
+                "42",
+                "--output",
+                "DP-2",
+                "--workspace",
+                "3",
+                "--workspace-at",
+                "4",
+                "DP-1",
+            ]
+            .into_iter()
+            .map(OsString::from),
+        )
+        .expect("mixed batch query should parse");
+        let RequestKind::Batch(batch) = batch.request.request else {
+            panic!("batch command should produce a typed batch request");
+        };
+        assert_eq!(
+            batch.items,
+            [
+                BatchQueryItem::View(ViewId(42)),
+                BatchQueryItem::Output(sweets_ipc::OutputId("DP-2".to_owned())),
+                BatchQueryItem::Workspace(WorkspaceSelector {
+                    number: WorkspaceId(3),
+                    output: None,
+                }),
+                BatchQueryItem::Workspace(WorkspaceSelector {
+                    number: WorkspaceId(4),
+                    output: Some(sweets_ipc::OutputId("DP-1".to_owned())),
+                }),
+            ]
+        );
+
+        assert!(parse([OsString::from("batch")].into_iter()).is_err());
+        let oversized = std::iter::once(OsString::from("batch")).chain(
+            (0..=sweets_ipc::MAX_BATCH_ITEMS)
+                .flat_map(|_| [OsString::from("--workspace"), OsString::from("1")]),
+        );
+        assert!(parse(oversized).is_err());
+        let over_budget = std::iter::once(OsString::from("batch")).chain(
+            (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_VIEW_COST))
+                .flat_map(|_| [OsString::from("--view"), OsString::from("1")]),
+        );
+        assert!(parse(over_budget).is_err());
     }
 
     #[test]
