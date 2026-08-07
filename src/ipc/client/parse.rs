@@ -4,7 +4,7 @@ use sweets_ipc::{
     Action, CycleDirection, Direction, EventFilter, FocusedResize, LayoutKind, LayoutResetScope,
     OutputId, OutputPower, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection,
     Subscription, ViewDirection, ViewFloating, ViewFullscreen, ViewId, ViewMaximized,
-    ViewMinimized, ViewWorkspace, WorkspaceId,
+    ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
 };
 
 use super::Error;
@@ -64,6 +64,12 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             action(Action::MoveViewToOutput(ViewDirection {
                 view: parse_view(view)?,
                 direction: parse_direction(direction)?,
+            }))
+        }
+        ["move-view-to-output-id", view, output] => {
+            action(Action::MoveViewToOutputId(ViewOutput {
+                view: parse_view(view)?,
+                output: OutputId(bounded(output, "output ID")?),
             }))
         }
         ["workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
@@ -287,6 +293,7 @@ pub(super) fn help() -> &'static str {
        focus-view VIEW_ID\n\
        move DIRECTION | move-to-output DIRECTION\n\
        move-view-to-output VIEW_ID DIRECTION\n\
+       move-view-to-output-id VIEW_ID OUTPUT_ID\n\
        workspace NUMBER | move-to-workspace NUMBER\n\
        move-view-to-workspace VIEW_ID NUMBER\n\
        special-toggle | special-move\n\
@@ -313,7 +320,7 @@ mod tests {
     use sweets_ipc::{
         Action, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope, RequestKind,
         ResizeAxis, ResizeDirection, ViewDirection, ViewFloating, ViewFullscreen, ViewId,
-        ViewMaximized, ViewMinimized, ViewWorkspace, WorkspaceId,
+        ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
     };
 
     #[test]
@@ -416,6 +423,23 @@ mod tests {
                 view: ViewId(42),
                 workspace: WorkspaceId(3),
             }))
+        ));
+
+        let moved_exact = parse(
+            [
+                OsString::from("move-view-to-output-id"),
+                OsString::from("42"),
+                OsString::from("DP-2"),
+            ]
+            .into_iter(),
+        )
+        .expect("targeted output ID move should parse");
+        assert!(matches!(
+            moved_exact.request.request,
+            RequestKind::Action(Action::MoveViewToOutputId(ViewOutput {
+                view: ViewId(42),
+                output: sweets_ipc::OutputId(ref output),
+            })) if output == "DP-2"
         ));
 
         let floating = parse(

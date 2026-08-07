@@ -2,7 +2,7 @@ use sweets_ipc::{
     Action, ActionResult, CycleDirection as IpcCycleDirection, Direction, ErrorCode, FocusedResize,
     IpcError, LayoutKind as IpcLayoutKind, LayoutResetScope as IpcLayoutResetScope,
     ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, ViewDirection, ViewId,
-    ViewWorkspace, WorkspaceId,
+    ViewOutput, ViewWorkspace, WorkspaceId,
 };
 
 use crate::{
@@ -77,6 +77,15 @@ impl RuntimeState {
             Action::MoveViewToOutput(ViewDirection { view, direction }) => {
                 let view = self.mapped_view_id(view)?;
                 let changed = self.compositor.move_view_to_output(view, direction.into());
+                Some((changed, action_message(changed)))
+            }
+            Action::MoveViewToOutputId(ViewOutput { view, output }) => {
+                validate_name(&output.0)?;
+                let view = self.mapped_view_id(view)?;
+                let changed = self
+                    .compositor
+                    .move_view_to_output_id(view, &output.0)
+                    .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))?;
                 Some((changed, action_message(changed)))
             }
             Action::SwitchWorkspace(workspace) => {

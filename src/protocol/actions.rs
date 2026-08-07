@@ -526,4 +526,26 @@ impl State {
         self.redraw_requested |= changed;
         changed
     }
+
+    pub(crate) fn move_view_to_output_id(&mut self, id: ViewId, output_name: &str) -> Option<bool> {
+        if self.is_session_locked() {
+            return Some(false);
+        }
+        match self.shell.toplevel_output_move_required(id, output_name) {
+            None => return None,
+            Some(false) => return Some(false),
+            Some(true) => {}
+        }
+        self.suspend_pointer_interactions(PointerSuspension::Topology, 0);
+        self.cancel_window_grab();
+        self.layers.clear_on_demand_focus();
+        let (changed, focus) = self.shell.move_toplevel_to_output_id(id, output_name);
+        self.apply_keyboard_focus(focus);
+        self.sync_workspace_protocol();
+        self.sync_surface_output_membership();
+        self.repair_pointer();
+        self.resume_pointer_interactions(PointerSuspension::Topology, 0);
+        self.redraw_requested |= changed.unwrap_or(false);
+        changed
+    }
 }
