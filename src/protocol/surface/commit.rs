@@ -128,6 +128,7 @@ impl CompositorHandler for State {
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        let repair_pointer = self.surface_owns_pointer_target(surface);
         self.cancel_explicit_sync_surface(surface);
         self.forget_timing_surface(surface);
         let was_visible = self.surface_is_visible(surface);
@@ -151,7 +152,9 @@ impl CompositorHandler for State {
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();
         }
-        self.repair_pointer();
+        if repair_pointer {
+            self.repair_pointer();
+        }
         self.redraw_requested |= was_visible || input_method_popup_removed;
     }
 }
