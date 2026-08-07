@@ -58,7 +58,7 @@ impl RuntimeState {
                 {
                     return self.subscribe(connection, request.id, subscription.clone(), handle);
                 }
-                self.ipc_response(request)
+                self.ipc_response(request, handle)
             }
             ConnectionRead::Closed => {
                 self.ipc.close_client(connection.id());
@@ -129,7 +129,11 @@ impl RuntimeState {
         Ok(PostAction::Remove)
     }
 
-    fn ipc_response(&mut self, request: Request) -> Response {
+    fn ipc_response(
+        &mut self,
+        request: Request,
+        handle: &LoopHandle<'static, RuntimeState>,
+    ) -> Response {
         if request.version != PROTOCOL_VERSION {
             return Response::error(
                 request.id,
@@ -150,7 +154,7 @@ impl RuntimeState {
             RequestKind::Workspace(workspace) => {
                 self.ipc_workspace(workspace).map(ResponseData::Workspace)
             }
-            RequestKind::Batch(batch) => self.ipc_batch(batch).map(ResponseData::Batch),
+            RequestKind::Batch(batch) => self.ipc_batch(batch, handle).map(ResponseData::Batch),
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),

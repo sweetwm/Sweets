@@ -27,6 +27,17 @@ impl RuntimeState {
         self.ipc.publish(observed, handle);
     }
 
+    pub(super) fn synchronize_ipc_sequence(
+        &mut self,
+        handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<u64, sweets_ipc::IpcError> {
+        if self.ipc.has_subscribers() {
+            let observed = self.ipc_observed_state()?;
+            self.ipc.publish(observed, handle);
+        }
+        Ok(self.ipc.sequence())
+    }
+
     pub(super) fn ipc_observed_state(&self) -> Result<ObservedState, sweets_ipc::IpcError> {
         let view_snapshots = self.compositor.ipc_view_snapshots();
         bounded_count(
