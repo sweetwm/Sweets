@@ -1,11 +1,11 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
     BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery, BatchQueryItem, BatchResult,
-    Capabilities, ErrorCode, InputId, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
-    OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend,
-    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
-    ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+    Capabilities, CornerRadiusSnapshot, ErrorCode, InputId, IpcError, LayoutKind, MasterPosition,
+    ModeSnapshot, OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor,
+    RuleBackend, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit,
+    RulePositionSnapshot, RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot,
+    Transform, ViewId, ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
 };
 
 use super::{RuntimeState, bounded, bounded_count, validate_input_id, validate_output_id};
@@ -402,7 +402,15 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
             sweets_config::WindowStacking::Above => RuleStacking::Above,
             sweets_config::WindowStacking::Below => RuleStacking::Below,
         }),
-        corner_radius: policy.corner_radius().map(|radius| radius.corners()[0]),
+        corner_radius: policy.corner_radius().map(|radius| {
+            let [top_left, top_right, bottom_right, bottom_left] = radius.corners();
+            CornerRadiusSnapshot {
+                top_left,
+                top_right,
+                bottom_right,
+                bottom_left,
+            }
+        }),
     }
 }
 
@@ -504,7 +512,17 @@ mod tests {
     fn rule_snapshot_reports_the_resolved_corner_radius() {
         let config = sweets_config::load_source(
             Path::new("/test/rule-ipc.lua"),
-            br#"sweets.rule({ app_id = "app", corner_radius = 7 })"#,
+            br#"
+                sweets.rule({
+                    app_id = "app",
+                    corner_radius = {
+                        top_left = 1,
+                        top_right = 2,
+                        bottom_right = 3,
+                        bottom_left = 4,
+                    },
+                })
+            "#,
         )
         .unwrap_or_else(|error| panic!("rule configuration should load: {error}"));
         let policy = config
@@ -516,7 +534,17 @@ mod tests {
             ))
             .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
 
-        assert_eq!(opening_policy_snapshot(&policy).corner_radius, Some(7));
+        assert_eq!(
+            opening_policy_snapshot(&policy)
+                .corner_radius
+                .map(|radius| [
+                    radius.top_left,
+                    radius.top_right,
+                    radius.bottom_right,
+                    radius.bottom_left,
+                ]),
+            Some([1, 2, 3, 4])
+        );
     }
 
     #[test]

@@ -239,7 +239,12 @@ sweets.keyboard({
 --     size = { 960, 540 },
 --     position = "top-right",
 --     stacking = "above",
---     corner_radius = 18, -- override sweets.window for this future window
+--     corner_radius = { -- override individual corners for this future window
+--         top_left = 18,
+--         top_right = 18,
+--         bottom_right = 8,
+--         bottom_left = 8,
+--     },
 -- })
 -- sweets.rule({
 --     backend = "xwayland",

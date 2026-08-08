@@ -236,7 +236,18 @@ mod tests {
         .unwrap_or_else(|error| panic!("first rule should load: {error}"));
         let second = load_source(
             Path::new("/test/second.lua"),
-            br#"sweets.rule({ app_id = "app", workspace = 3, corner_radius = 20 })"#,
+            br#"
+                sweets.rule({
+                    app_id = "app",
+                    workspace = 3,
+                    corner_radius = {
+                        top_left = 10,
+                        top_right = 20,
+                        bottom_right = 30,
+                        bottom_left = 40,
+                    },
+                })
+            "#,
         )
         .unwrap_or_else(|error| panic!("second rule should load: {error}"));
 
@@ -263,7 +274,7 @@ mod tests {
                 .policy()
                 .corner_radius()
                 .map(|radius| radius.corners()),
-            Some([20; 4])
+            Some([10, 20, 30, 40])
         );
     }
 }

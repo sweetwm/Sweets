@@ -33,7 +33,12 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 title = "Project",
                 focus = true,
                 size = { 960, 540 },
-                corner_radius = 6,
+                corner_radius = {
+                    top_left = 2,
+                    top_right = 4,
+                    bottom_right = 6,
+                    bottom_left = 8,
+                },
             })
             sweets.rule({
                 backend = "xwayland",
@@ -86,7 +91,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     assert_eq!(policy.adaptive_sync(), Some(true));
     assert_eq!(
         policy.corner_radius().map(|radius| radius.corners()),
-        Some([6; 4])
+        Some([2, 4, 6, 8])
     );
 
     let case_mismatch = ViewIdentity::xdg(
@@ -157,6 +162,11 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         r#"sweets.rule({ app_id = "mpv", corner_radius = -1 })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", corner_radius = 1025 })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", corner_radius = 1.5 })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = {} })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, typo = 5 } })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = { 1, 2, 3, 4 } })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 1025 } })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", callback = function() end })"#.to_owned(),
         format!("sweets.rule({{ app_id = {:?} }})", "a".repeat(257)),
     ] {

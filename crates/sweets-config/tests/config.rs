@@ -594,7 +594,12 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 urgent = "#8090A0B0",
             })
             sweets.window({
-                corner_radius = 12,
+                corner_radius = {
+                    top_left = 4,
+                    top_right = 8,
+                    bottom_right = 12,
+                    bottom_left = 16,
+                },
             })
             sweets.cursor({
                 theme = "Breeze_Snow",
@@ -672,7 +677,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.gaps().smart());
     assert_eq!(loaded.border().width(), 4);
     assert!(loaded.border().smart());
-    assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
+    assert_eq!(loaded.window().corner_radius().corners(), [4, 8, 12, 16]);
     assert_eq!(
         loaded.border().focused().channels(),
         [0x10, 0x20, 0x30, 0x40]
@@ -810,6 +815,13 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.window({ corner_radius = -1 })"#,
         br#"sweets.window({ corner_radius = 1025 })"#,
         br#"sweets.window({ corner_radius = 1.5 })"#,
+        br#"sweets.window({ corner_radius = {} })"#,
+        br#"sweets.window({ corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } })"#,
+        br#"sweets.window({ corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, middle = 5 } })"#,
+        br#"sweets.window({ corner_radius = { 1, 2, 3, 4 } })"#,
+        br#"sweets.window({ corner_radius = { top_left = -1, top_right = 2, bottom_right = 3, bottom_left = 4 } })"#,
+        br#"sweets.window({ corner_radius = { top_left = 1, top_right = 2.5, bottom_right = 3, bottom_left = 4 } })"#,
+        br#"sweets.window({ corner_radius = { top_left = 1, top_right = 2, bottom_right = 1025, bottom_left = 4 } })"#,
         br#"sweets.window({ typo = 12 })"#,
         br#"sweets.window({}); sweets.window({})"#,
         br#"sweets.cursor({ theme = "" })"#,
