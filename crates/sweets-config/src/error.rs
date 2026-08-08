@@ -22,6 +22,7 @@ pub struct ConfigError {
     kind: ConfigErrorKind,
     path: Option<PathBuf>,
     detail: String,
+    presentation_detail: String,
 }
 
 impl ConfigError {
@@ -30,12 +31,30 @@ impl ConfigError {
         path: Option<PathBuf>,
         detail: impl fmt::Display,
     ) -> Self {
+        let detail = sanitize_detail(&bounded_detail(detail));
+        Self {
+            kind,
+            path,
+            presentation_detail: detail.clone(),
+            detail,
+        }
+    }
+
+    pub(crate) fn with_root(
+        kind: ConfigErrorKind,
+        path: Option<PathBuf>,
+        root: &std::path::Path,
+        detail: impl fmt::Display,
+    ) -> Self {
+        let detail = bounded_detail(detail);
+        let presentation_detail = sanitize_detail(&detail);
         let mut bounded = BoundedWriter::default();
-        let _ = write!(&mut bounded, "{detail}");
+        let _ = write!(&mut bounded, "root {}: {detail}", root.display());
         Self {
             kind,
             path,
             detail: sanitize_detail(&bounded.text),
+            presentation_detail,
         }
     }
 
@@ -52,6 +71,11 @@ impl ConfigError {
     /// Bounded, sanitized failure detail without the category or source prefix.
     pub fn detail(&self) -> &str {
         &self.detail
+    }
+
+    /// User-facing detail without internal configuration-root context.
+    pub fn presentation_detail(&self) -> &str {
+        &self.presentation_detail
     }
 }
 
@@ -71,6 +95,12 @@ impl fmt::Display for ConfigError {
 }
 
 impl Error for ConfigError {}
+
+fn bounded_detail(detail: impl fmt::Display) -> String {
+    let mut bounded = BoundedWriter::default();
+    let _ = write!(&mut bounded, "{detail}");
+    bounded.text
+}
 
 fn sanitize_detail(detail: &str) -> String {
     let (root, location) =
@@ -115,5 +145,45 @@ impl fmt::Write for BoundedWriter {
             self.chars += 1;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{ConfigError, ConfigErrorKind};
+
+    #[test]
+    fn loader_root_is_retained_but_excluded_from_presentation() {
+        for (root, failure) in [
+            (
+                "/usr/share/sweets/sweets.lua",
+                "/home/test/.config/sweets/sweets.lua",
+            ),
+            (
+                "/home/test/.config/sweets/sweets.lua",
+                "/home/test/.config/sweets/parts/input.lua",
+            ),
+            (
+                "/usr/share/sweets/sweets.lua",
+                "/usr/share/sweets/sweets.lua",
+            ),
+        ] {
+            let error = ConfigError::with_root(
+                ConfigErrorKind::Invalid,
+                Some(failure.into()),
+                Path::new(root),
+                "runtime error: invalid value",
+            );
+
+            assert_eq!(
+                error.detail(),
+                format!("root {root}: runtime error: invalid value")
+            );
+            assert_eq!(error.presentation_detail(), "runtime error: invalid value");
+            assert_eq!(error.path(), Some(Path::new(failure)));
+            assert!(error.to_string().contains(&format!("root {root}:")));
+        }
     }
 }
