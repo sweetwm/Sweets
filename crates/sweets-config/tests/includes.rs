@@ -199,6 +199,26 @@ fn included_validation_errors_identify_leaf_line_and_root() -> Result<(), Box<dy
     Ok(())
 }
 
+#[test]
+fn included_unknown_globals_identify_the_failing_leaf() -> Result<(), Box<dyn Error>> {
+    let fixture = Fixture::new("unknown-global")?;
+    fixture.write("sweets.lua", r#"sweets.include("leaf.lua")"#)?;
+    fixture.write("leaf.lua", "sweets.input({ natural_scroll = falsed })\n")?;
+
+    let error = load_explicit(fixture.path("sweets.lua"))
+        .expect_err("an unknown include global must reject the candidate");
+    assert_eq!(error.path(), Some(fixture.path("leaf.lua").as_path()));
+    let diagnostic = error.to_string();
+    assert!(
+        diagnostic.contains("unknown global `falsed`"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains("leaf.lua"), "{diagnostic}");
+    assert!(diagnostic.contains("]:1:"), "{diagnostic}");
+    assert!(diagnostic.contains("root "), "{diagnostic}");
+    Ok(())
+}
+
 fn assert_error_contains(path: &Path, expected: &str) {
     let error = load_explicit(path).expect_err("configuration unexpectedly loaded");
     assert!(

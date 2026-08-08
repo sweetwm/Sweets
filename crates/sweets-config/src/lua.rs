@@ -196,6 +196,7 @@ fn prepare(
     install_api(&lua, Rc::clone(&candidate), sources)
         .map_err(|error| invalid(first_path, error))?;
     limits::install(&lua).map_err(|error| invalid(first_path, error))?;
+    reject_unknown_global_reads(&lua).map_err(|error| invalid(first_path, error))?;
     Ok((lua, candidate))
 }
 
@@ -243,6 +244,24 @@ fn constrain_base_library(lua: &Lua) -> mlua::Result<()> {
         globals.set(name, Value::Nil)?;
     }
     Ok(())
+}
+
+fn reject_unknown_global_reads(lua: &Lua) -> mlua::Result<()> {
+    let metatable = lua.create_table()?;
+    metatable.set(
+        "__index",
+        lua.create_function(|_, (_globals, key): (Table, Value)| {
+            let Value::String(name) = key else {
+                return Err(schema_error("configuration globals must use string names"));
+            };
+            Err::<Value, _>(schema_error(format!(
+                "unknown global `{}`; use a declared variable, `true` or `false`, or a quoted string",
+                name.display()
+            )))
+        })?,
+    )?;
+    metatable.set("__metatable", "protected Sweets configuration environment")?;
+    lua.globals().set_metatable(Some(metatable))
 }
 
 fn install_api(
