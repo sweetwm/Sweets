@@ -94,6 +94,7 @@ fn split_lua_location(detail: &str) -> (Option<u32>, String) {
         .trim_end_matches(':')
         .trim_end();
     let prefix = prefix.strip_suffix(" at").unwrap_or(prefix).trim_end();
+    let prefix = without_trailing_lua_c_frame(prefix);
     let suffix = after_line.trim();
     let suffix_is_context = suffix.is_empty()
         || suffix.starts_with("in ")
@@ -114,6 +115,16 @@ fn split_lua_location(detail: &str) -> (Option<u32>, String) {
         format!("{prefix}: {suffix}")
     };
     (Some(line), message)
+}
+
+fn without_trailing_lua_c_frame(prefix: &str) -> &str {
+    let Some((message, frame)) = prefix.rsplit_once(" at [C]: in ") else {
+        return prefix;
+    };
+    if message.trim().is_empty() || frame.trim().is_empty() {
+        return prefix;
+    }
+    message.trim_end()
 }
 
 #[cfg(test)]
@@ -138,5 +149,24 @@ mod tests {
             Some("/home/test/.config/sweets/sweets.lua")
         );
         assert!(content.display_bytes() <= super::DISPLAY_ERROR_BYTES);
+    }
+
+    #[test]
+    fn runtime_diagnostic_omits_lua_c_frames() {
+        let path = Path::new("/home/test/.config/sweets/sweets.lua");
+        for frame in ["metamethod 'index'", "field 'pointer'"] {
+            let detail = format!(
+                "runtime error: unknown global `trueee` at [C]: in {frame} [string \"/home/test/.config/sweets/sweets.lua\"]:42: in main chunk"
+            );
+            let content = ConfigErrorBarContent::new("INVALID CONFIG", Some(path), &detail);
+
+            assert_eq!(content.source.as_deref(), Some("sweets.lua · line 42"));
+            assert_eq!(content.message, "runtime error: unknown global `trueee`");
+            assert!(!content.message.contains("[C]"));
+            assert_eq!(
+                content.path.as_deref(),
+                Some("/home/test/.config/sweets/sweets.lua")
+            );
+        }
     }
 }
