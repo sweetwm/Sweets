@@ -19,6 +19,8 @@ struct BorderStrip {
     id: Id,
     commit: CommitCounter,
     color: Color32F,
+    width: i32,
+    radius: sweets_config::CornerRadius,
 }
 
 impl ViewVisual {
@@ -28,6 +30,8 @@ impl ViewVisual {
                 id: Id::new(),
                 commit: CommitCounter::default(),
                 color: Color32F::BLACK,
+                width: 0,
+                radius: sweets_config::CornerRadius::default(),
             }),
             rounding_radius: sweets_config::CornerRadius::default(),
             rounding_id: Id::new(),
@@ -50,9 +54,12 @@ impl ViewVisual {
         self.strips
             .iter_mut()
             .zip(strip_geometries(outer, content, width))
-            .map(|(strip, geometry)| {
-                if strip.color != color {
+            .enumerate()
+            .map(|(index, (strip, geometry))| {
+                if strip.color != color || strip.width != width || strip.radius != radius {
                     strip.color = color;
+                    strip.width = width;
+                    strip.radius = radius;
                     strip.commit.increment();
                 }
                 SceneBorder {
@@ -63,6 +70,7 @@ impl ViewVisual {
                     shape: Rectangle::new(outer.location.into(), outer.size.into()),
                     content_radius: radius,
                     width,
+                    primary: index == 0,
                     output_name: output_name.to_owned(),
                     snapshot_owner: None,
                     special: false,
@@ -121,8 +129,57 @@ fn strip_geometries(outer: LayoutRect, content: LayoutRect, width: i32) -> [Layo
 
 #[cfg(test)]
 mod tests {
+    use smithay::backend::renderer::Color32F;
+
     use super::ViewVisual;
     use crate::layout::LayoutRect;
+
+    #[test]
+    fn rounded_border_has_one_primary_ring_owner() {
+        let mut visual = ViewVisual::new();
+        let outer = LayoutRect::new((10, 20), (308, 208));
+        let content = LayoutRect::new((14, 24), (300, 200));
+        let elements = visual.elements(
+            outer,
+            content,
+            Color32F::BLACK,
+            "test",
+            sweets_config::CornerRadius::uniform(64),
+        );
+
+        assert_eq!(elements.len(), 4);
+        assert_eq!(elements.iter().filter(|border| border.primary).count(), 1);
+        assert_eq!(
+            elements
+                .iter()
+                .find(|border| border.primary)
+                .map(|border| border.shape),
+            Some(smithay::utils::Rectangle::new(
+                outer.location.into(),
+                outer.size.into()
+            ))
+        );
+
+        let first_commit = elements
+            .iter()
+            .find(|border| border.primary)
+            .map(|border| border.commit)
+            .expect("rounded border has a primary element");
+        let changed = visual.elements(
+            outer,
+            content,
+            Color32F::BLACK,
+            "test",
+            sweets_config::CornerRadius::uniform(96),
+        );
+        assert_ne!(
+            changed
+                .iter()
+                .find(|border| border.primary)
+                .map(|border| border.commit),
+            Some(first_commit)
+        );
+    }
 
     #[test]
     fn rounded_damage_is_stable_and_square_transition_is_one_shot() {

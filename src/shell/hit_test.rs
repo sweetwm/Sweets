@@ -65,6 +65,7 @@ pub(crate) struct SceneBorder {
     pub(crate) shape: Rectangle<i32, Logical>,
     pub(crate) content_radius: sweets_config::CornerRadius,
     pub(crate) width: i32,
+    pub(crate) primary: bool,
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) special: bool,
@@ -130,7 +131,14 @@ impl SceneElement {
     ) -> bool {
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
-            Self::Border(border) => border.geometry.overlaps(output_geometry),
+            Self::Border(border) => {
+                let geometry = if border.primary && !border.content_radius.is_zero() {
+                    border.shape
+                } else {
+                    border.geometry
+                };
+                geometry.overlaps(output_geometry)
+            }
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
             Self::Snapshot(snapshot) => snapshot.output_name == output_name,
@@ -181,6 +189,7 @@ impl ShellState {
             shape: Rectangle::new(bounds.location.into(), bounds.size.into()),
             content_radius: sweets_config::CornerRadius::default(),
             width: 0,
+            primary: true,
             special: false,
         }))
     }

@@ -41,8 +41,9 @@ use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
 use rounding::{
-    ExtraDamage, RoundedColorRenderElement, RoundedSurfaceRenderElement,
-    RoundedTextureRenderElement, expanded_radius, fitted_radius, shaders, will_clip,
+    ExtraDamage, RoundedBorderRenderElement, RoundedColorRenderElement,
+    RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
+    shaders, will_clip,
 };
 use snapshot::{CloseSnapshotCache, SnapshotRefresh};
 
@@ -59,6 +60,7 @@ render_elements! {
     FullDamageRoundedSurface=FullCommitDamage<RoundedSurfaceRenderElement>,
     RoundedSnapshotTexture=RoundedTextureRenderElement,
     RoundedColor=RoundedColorRenderElement,
+    RoundedBorder=RoundedBorderRenderElement,
     Damage=ExtraDamage,
     RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
@@ -159,11 +161,6 @@ impl CursorRenderer {
                     ));
                 }
                 SceneElement::Border(border) => {
-                    let geometry = physical_rect_from_rounded_edges(
-                        border.geometry,
-                        output.geometry,
-                        output.scale,
-                    );
                     let shape = Rectangle::new(
                         (border.shape.loc - output.geometry.loc).to_f64(),
                         border.shape.size.to_f64(),
@@ -174,14 +171,64 @@ impl CursorRenderer {
                     ));
                     let radius = fitted_radius(border.content_radius, content_size);
                     let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
+                    let (_, color_shader, border_shader) = shaders(renderer);
+                    if !border.content_radius.is_zero() && border_shader.is_some() {
+                        if !border.primary {
+                            continue;
+                        }
+                        let geometry = physical_rect_from_rounded_edges(
+                            border.shape,
+                            output.geometry,
+                            output.scale,
+                        );
+                        snapshot_refresh.cache_border(
+                            border.snapshot_owner,
+                            border.clone(),
+                            geometry,
+                            shape,
+                            outer_radius,
+                            Some(border.width as f32),
+                        );
+                        if let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+                            renderer,
+                            geometry.loc.to_f64(),
+                            &self.white,
+                            None,
+                            Some(Rectangle::from_size((1.0, 1.0).into())),
+                            Some(border.shape.size),
+                            Kind::Unspecified,
+                        ) {
+                            elements.push(
+                                RoundedBorderRenderElement::new(
+                                    inner,
+                                    border.id.clone(),
+                                    border.commit,
+                                    border.color,
+                                    shape,
+                                    outer_radius,
+                                    border.width as f32,
+                                    output.scale,
+                                    border_shader.unwrap_or_else(|| unreachable!()),
+                                )
+                                .into(),
+                            );
+                        }
+                        continue;
+                    }
+
+                    let geometry = physical_rect_from_rounded_edges(
+                        border.geometry,
+                        output.geometry,
+                        output.scale,
+                    );
                     snapshot_refresh.cache_border(
                         border.snapshot_owner,
                         border.clone(),
                         geometry,
                         shape,
                         outer_radius,
+                        None,
                     );
-                    let (_, color_shader) = shaders(renderer);
                     if border.content_radius.is_zero() || color_shader.is_none() {
                         elements.push(
                             SolidColorRenderElement::new(
@@ -290,10 +337,10 @@ impl CursorRenderer {
                         );
                         (shape, fitted_radius(rounding.radius, shape.size))
                     });
-                    let (surface_shader, color_shader) = if rounding.is_some() {
+                    let (surface_shader, color_shader, _) = if rounding.is_some() {
                         shaders(renderer)
                     } else {
-                        (None, None)
+                        (None, None, None)
                     };
                     elements.extend(surface_elements.into_iter().filter_map(|element| {
                         if let Some((shape, radius)) = rounding
