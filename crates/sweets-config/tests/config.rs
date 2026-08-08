@@ -196,6 +196,51 @@ fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::C
 }
 
 #[test]
+fn unknown_global_reads_fail_instead_of_erasing_typed_fields()
+-> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br#"
+            enabled = true
+            local disabled = false
+            sweets.pointer({ follow_focus = enabled })
+            sweets.input({ natural_scroll = disabled })
+        "#,
+    )?;
+    assert!(loaded.pointer().follow_focus());
+    assert_eq!(loaded.input().global().natural_scroll(), Some(false));
+
+    for (source_text, name) in [
+        (
+            br#"
+                sweets.pointer({ follow_focus = trueee })
+            "#
+            .as_slice(),
+            "trueee",
+        ),
+        (
+            br#"
+                sweets.input({ natural_scroll = falsed })
+            "#
+            .as_slice(),
+            "falsed",
+        ),
+    ] {
+        let error = load_source(source(), source_text)
+            .expect_err("an unknown global must reject the complete candidate");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+        let diagnostic = error.to_string();
+        assert!(
+            diagnostic.contains(&format!("unknown global `{name}`")),
+            "{diagnostic}"
+        );
+        assert!(diagnostic.contains("`true` or `false`"), "{diagnostic}");
+        assert!(diagnostic.contains("]:2:"), "{diagnostic}");
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::ConfigError> {
     let loaded = load_source(
         source(),
@@ -1038,12 +1083,12 @@ fn sandbox_and_resource_limits_fail_closed() {
     let unavailable = load_source(
         source(),
         br#"
-            assert(io == nil)
-            assert(os == nil)
-            assert(package == nil)
-            assert(debug == nil)
-            assert(load == nil)
-            assert(dofile == nil)
+            assert(rawget(_G, "io") == nil)
+            assert(rawget(_G, "os") == nil)
+            assert(rawget(_G, "package") == nil)
+            assert(rawget(_G, "debug") == nil)
+            assert(rawget(_G, "load") == nil)
+            assert(rawget(_G, "dofile") == nil)
             sweets.layout({ master = 50 })
         "#,
     );

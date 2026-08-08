@@ -26,6 +26,8 @@
 --   sweets.include("rules.lua")
 --   sweets.include("parts/monitors.lua")
 --
+-- Reads of undeclared variables are errors. Use true/false for booleans, quote
+-- strings, and declare local or shared variables before using them.
 
 -- Color palette, colors are #RRGGBB[AA]
 local colors = {
