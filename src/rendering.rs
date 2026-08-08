@@ -178,6 +178,21 @@ impl CursorRenderer {
                     )
                     .into(),
                 ),
+                SceneElement::Memory(memory) => {
+                    let location: Point<i32, Physical> = (memory.location - output.geometry.loc)
+                        .to_physical_precise_round(output.scale);
+                    if let Ok(element) = MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        location.to_f64(),
+                        &memory.buffer,
+                        None,
+                        None,
+                        None,
+                        Kind::Unspecified,
+                    ) {
+                        elements.push(element.into());
+                    }
+                }
                 SceneElement::Surface(surface) => {
                     let location = surface.location - output.geometry.loc;
                     let clip = surface

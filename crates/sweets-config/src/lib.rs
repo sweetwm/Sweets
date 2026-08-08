@@ -18,6 +18,8 @@ mod limits;
 mod loader;
 mod lua;
 mod model;
+mod notify;
+mod notify_lua;
 mod output;
 mod output_lua;
 mod pointer;
@@ -53,6 +55,7 @@ pub use model::{
     MasterPosition, NewWindowPlacement, ReorderRatio, Rgba, WORKSPACE_COUNT_MAX, WorkspaceMode,
     XWaylandConfig,
 };
+pub use notify::NotifyConfig;
 pub use output::{
     AdaptiveSyncMode, FRACTIONAL_SCALE_DENOMINATOR, MonitorMode, MonitorRule, MonitorScale,
     MonitorTransform, RefreshRate, WorkspaceRule,

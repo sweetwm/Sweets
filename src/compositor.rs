@@ -30,6 +30,7 @@ use crate::{
     cursor::{CursorTimerUpdate, CursorWorker},
     input,
     ipc::IpcServer,
+    notify::{ConfigErrorBarLoader, ConfigErrorBarWorker},
     protocol::{IdleTimerUpdate, State},
     session::{ProcessLauncher, SessionManager},
 };
@@ -98,6 +99,8 @@ pub(crate) struct RuntimeState {
     capture: CaptureEngine,
     compositor: State,
     _cursor_worker: CursorWorker,
+    _config_error_bar_worker: ConfigErrorBarWorker,
+    config_error_bar_loader: ConfigErrorBarLoader,
     display: Display<State>,
     processes: ProcessLauncher,
     session: SessionManager,
@@ -293,6 +296,9 @@ impl RuntimeState {
                 }
                 input::Action::ReloadConfig => {
                     self.request_config_reload();
+                }
+                input::Action::DismissError => {
+                    self.compositor.dismiss_config_error();
                 }
                 input::Action::ResizeFocused(axis, direction) => {
                     self.compositor.resize_focused(axis, direction);
@@ -510,6 +516,7 @@ impl RuntimeState {
         self.compositor.cleanup_popups();
         self.compositor
             .release_unpresented_timing(crate::frame::monotonic_now());
+        self.request_config_error_bar_render();
         if self.compositor.take_redraw_requested() {
             if matches!(self.backend, Backend::Native(_)) {
                 let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
@@ -524,6 +531,15 @@ impl RuntimeState {
         self.display
             .flush_clients()
             .context("flushing Wayland clients")
+    }
+
+    fn request_config_error_bar_render(&mut self) {
+        let Some(request) = self.compositor.take_config_error_bar_request() else {
+            return;
+        };
+        if !self.config_error_bar_loader.request(request) {
+            self.compositor.retry_config_error_bar_render();
+        }
     }
 
     fn process_output_power_requests(&mut self) {

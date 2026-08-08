@@ -111,6 +111,16 @@ sweets.border({
     urgent = colors.red,
 })
 
+-- A rejected configuration is shown in a compositor-owned bar on every
+-- monitor. These fields are optional; omit this section for the default red
+-- style. Colors are #RRGGBB[AA], and font is a Pango font description.
+-- sweets.notify({
+--     background = "#420F0F",
+--     text = "#FFFFFF",
+--     accent = "#ED4545",
+--     font = "Monospace 10",
+-- })
+
 -- The private special workspace appears as a modal overlay on its host monitor.
 -- Other monitors remain interactive, and its windows keep their own layout and
 -- floating state while hidden.

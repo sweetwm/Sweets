@@ -60,6 +60,10 @@ impl StartupConfig {
     pub(crate) fn retry_paths(&self) -> &[PathBuf] {
         &self.retry_paths
     }
+
+    pub(crate) fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
 }
 
 pub(crate) struct ActiveConfig {

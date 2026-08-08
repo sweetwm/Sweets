@@ -4,7 +4,7 @@ use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
     Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
-    binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, limits,
+    binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, limits, notify_lua,
     output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua, session::SessionBuilder,
     session_lua, switch_lua,
 };
@@ -20,6 +20,7 @@ pub(crate) struct Candidate {
     layout_seen: bool,
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
+    pub(crate) notify_seen: bool,
     pub(crate) special_seen: bool,
     pub(crate) cursor_seen: bool,
     pub(crate) pointer_seen: bool,
@@ -65,6 +66,7 @@ impl Candidate {
         self.layout_seen = false;
         self.gaps_seen = false;
         self.border_seen = false;
+        self.notify_seen = false;
         self.special_seen = false;
         self.cursor_seen = false;
         self.pointer_seen = false;
@@ -297,6 +299,7 @@ fn install_api(
 
     gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     border_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    notify_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     cursor_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::pointer_lua::install(lua, &sweets, Rc::clone(&candidate))?;
