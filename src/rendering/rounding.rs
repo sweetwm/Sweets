@@ -17,6 +17,8 @@ use smithay::backend::renderer::element::{
     texture::TextureRenderElement,
 };
 
+use super::geometry::physical_rect_from_precise_rounded_edges;
+
 /// Texture-to-window mapping retained by the close-snapshot cache.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct TextureRoundingMapping {
@@ -59,9 +61,11 @@ pub(super) struct RoundedBorderRenderElement {
     id: Id,
     commit: CommitCounter,
     color: Color32F,
-    shape: Rectangle<f64, Logical>,
+    geometry: Rectangle<i32, Physical>,
+    outer_shape: Rectangle<f64, Logical>,
+    inner_shape: Rectangle<f64, Logical>,
     outer_radius: [f32; 4],
-    width: f32,
+    inner_radius: [f32; 4],
     scale: f32,
     program: GlesTexProgram,
 }
@@ -170,9 +174,11 @@ impl RoundedBorderRenderElement {
         id: Id,
         commit: CommitCounter,
         color: Color32F,
-        shape: Rectangle<f64, Logical>,
+        geometry: Rectangle<i32, Physical>,
+        outer_shape: Rectangle<f64, Logical>,
+        inner_shape: Rectangle<f64, Logical>,
         outer_radius: [f32; 4],
-        width: f32,
+        inner_radius: [f32; 4],
         scale: f64,
         program: GlesTexProgram,
     ) -> Self {
@@ -181,9 +187,11 @@ impl RoundedBorderRenderElement {
             id,
             commit,
             color,
-            shape,
+            geometry,
+            outer_shape,
+            inner_shape,
             outer_radius,
-            width,
+            inner_radius,
             scale: scale as f32,
             program,
         }
@@ -212,7 +220,7 @@ impl<E: Element> Element for RoundedRenderElement<E> {
         scale: Scale<f64>,
         commit: Option<CommitCounter>,
     ) -> DamageSet<i32, Physical> {
-        let mut shape = self.shape.to_physical_precise_round(scale);
+        let mut shape = physical_rect_from_precise_rounded_edges(self.shape, scale);
         shape.loc -= self.geometry(scale).loc;
         self.inner
             .damage_since(scale, commit)
@@ -223,7 +231,7 @@ impl<E: Element> Element for RoundedRenderElement<E> {
 
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         let element_location = self.geometry(scale).loc;
-        let mut shape = self.shape.to_physical_precise_round(scale);
+        let mut shape = physical_rect_from_precise_rounded_edges(self.shape, scale);
         shape.loc -= element_location;
         let regions = self
             .inner
@@ -330,8 +338,10 @@ impl Element for RoundedBorderRenderElement {
     fn current_commit(&self) -> CommitCounter {
         self.commit
     }
-    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.inner.geometry(scale)
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        // The backing buffer's physical origin plus logical size would lose the
+        // original fractional-scale phase and can move the far edge by a pixel.
+        self.geometry
     }
     fn src(&self) -> Rectangle<f64, Buffer> {
         self.inner.src()
@@ -371,7 +381,7 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let shape = self.shape.to_physical_precise_round(f64::from(self.scale));
+        let shape = physical_rect_from_precise_rounded_edges(self.shape, f64::from(self.scale));
         let element = self.geometry(f64::from(self.scale).into());
         let offset = element.loc - shape.loc;
         frame.override_default_tex_program(
@@ -413,9 +423,12 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let shape = self.shape.to_physical_precise_round(f64::from(self.scale));
-        let element = self.geometry(f64::from(self.scale).into());
-        let offset = element.loc - shape.loc;
+        let scale = f64::from(self.scale);
+        let outer = physical_rect_from_precise_rounded_edges(self.outer_shape, scale);
+        let inner = physical_rect_from_precise_rounded_edges(self.inner_shape, scale);
+        let element = self.geometry;
+        let offset = element.loc - outer.loc;
+        let inner_offset = inner.loc - outer.loc;
         frame.override_default_tex_program(
             self.program.clone(),
             vec![
@@ -425,12 +438,23 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
                     (element.size.w as f32, element.size.h as f32),
                 ),
                 Uniform::new("shape_offset", (offset.x as f32, offset.y as f32)),
-                Uniform::new("shape_size", (shape.size.w as f32, shape.size.h as f32)),
+                Uniform::new("shape_size", (outer.size.w as f32, outer.size.h as f32)),
+                Uniform::new(
+                    "inner_shape_offset",
+                    (inner_offset.x as f32, inner_offset.y as f32),
+                ),
+                Uniform::new(
+                    "inner_shape_size",
+                    (inner.size.w as f32, inner.size.h as f32),
+                ),
                 Uniform::new(
                     "outer_radius",
                     self.outer_radius.map(|radius| radius * self.scale),
                 ),
-                Uniform::new("border_width", self.width * self.scale),
+                Uniform::new(
+                    "inner_radius",
+                    self.inner_radius.map(|radius| radius * self.scale),
+                ),
                 Uniform::new("fill_color", self.color.components()),
             ],
         );
@@ -546,8 +570,10 @@ pub(super) fn shaders(
                 UniformName::new("element_size", UniformType::_2f),
                 UniformName::new("shape_offset", UniformType::_2f),
                 UniformName::new("shape_size", UniformType::_2f),
+                UniformName::new("inner_shape_offset", UniformType::_2f),
+                UniformName::new("inner_shape_size", UniformType::_2f),
                 UniformName::new("outer_radius", UniformType::_4f),
-                UniformName::new("border_width", UniformType::_1f),
+                UniformName::new("inner_radius", UniformType::_4f),
                 UniformName::new("fill_color", UniformType::_4f),
             ],
         )
@@ -595,7 +621,7 @@ pub(super) fn will_clip<E: Element>(
     radius: [f32; 4],
 ) -> bool {
     let element = element.geometry(scale.into());
-    let shape_rect = shape.to_physical_precise_round(scale);
+    let shape_rect = physical_rect_from_precise_rounded_edges(shape, scale);
     let corners = rounded_corner_bounds(shape, radius)
         .into_iter()
         .map(|rect| rect.to_physical_precise_up(scale));
@@ -616,7 +642,7 @@ fn input_to_shape<E: Element>(
         element_geometry.size.w as f32,
         element_geometry.size.h as f32,
     );
-    let shape: Rectangle<i32, Physical> = shape.to_physical_precise_round(scale);
+    let shape = physical_rect_from_precise_rounded_edges(shape, scale);
     let shape_location = Vec2::new(shape.loc.x as f32, shape.loc.y as f32);
     let shape_size = Vec2::new(shape.size.w as f32, shape.size.h as f32);
     let buffer_size = Vec2::new(mapping.buffer_size.w as f32, mapping.buffer_size.h as f32);
@@ -695,9 +721,16 @@ fn matrix_uniform(name: &'static str, matrix: Mat3) -> Uniform<'static> {
 
 #[cfg(test)]
 mod tests {
-    use smithay::utils::Size;
+    use glam::Vec2;
+    use smithay::{
+        backend::renderer::{element::Id, utils::CommitCounter},
+        utils::{Logical, Rectangle, Size, Transform},
+    };
 
-    use super::{expanded_radius, fit_radius, fitted_radius};
+    use super::{
+        ExtraDamage, TextureRoundingMapping, expanded_radius, fit_radius, fitted_radius,
+        input_to_shape,
+    };
 
     #[test]
     fn oversized_radius_fits_without_corner_overlap() {
@@ -728,5 +761,30 @@ mod tests {
             expanded_radius([0.0, 8.0, 0.0, 8.0], 4.0, Size::from((100.0, 100.0))),
             [0.0, 12.0, 0.0, 12.0]
         );
+    }
+
+    #[test]
+    fn rounded_surface_mask_rejects_the_fractional_far_edge_overhang() {
+        let shape = Rectangle::<f64, Logical>::new((1001.0, 12.0).into(), (1547.0, 1420.0).into());
+        // Smithay derives this surface width from an already rounded physical
+        // origin, so the element can be one pixel wider than the shared clip.
+        let element = ExtraDamage::new(
+            Id::new(),
+            CommitCounter::default(),
+            Rectangle::new((1502, 18).into(), (2321, 2130).into()),
+        );
+        let mapping = TextureRoundingMapping {
+            buffer_size: (1547, 1420).into(),
+            view_src: Rectangle::new((0.0, 0.0).into(), (1547.0, 1420.0).into()),
+            transform: Transform::Normal,
+            y_inverted: false,
+        };
+
+        let transform = input_to_shape(&element, 1.5, shape, mapping);
+        let exact_right = transform.transform_point2(Vec2::new(2320.0 / 2321.0, 0.5));
+        let overhang = transform.transform_point2(Vec2::new(1.0, 0.5));
+
+        assert!((exact_right.x - 1.0).abs() < 0.000_01);
+        assert!(overhang.x > 1.0);
     }
 }

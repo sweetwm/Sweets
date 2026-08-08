@@ -171,6 +171,11 @@ impl CursorRenderer {
                     ));
                     let radius = fitted_radius(border.content_radius, content_size);
                     let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
+                    let inset = f64::from(border.width);
+                    let inner_shape = Rectangle::new(
+                        (shape.loc.x + inset, shape.loc.y + inset).into(),
+                        content_size,
+                    );
                     let (_, color_shader, border_shader) = shaders(renderer);
                     if !border.content_radius.is_zero() && border_shader.is_some() {
                         if !border.primary {
@@ -187,7 +192,7 @@ impl CursorRenderer {
                             geometry,
                             shape,
                             outer_radius,
-                            Some(border.width as f32),
+                            Some((inner_shape, radius)),
                         );
                         if let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
                             renderer,
@@ -204,9 +209,11 @@ impl CursorRenderer {
                                     border.id.clone(),
                                     border.commit,
                                     border.color,
+                                    geometry,
                                     shape,
+                                    inner_shape,
                                     outer_radius,
-                                    border.width as f32,
+                                    radius,
                                     output.scale,
                                     border_shader.unwrap_or_else(|| unreachable!()),
                                 )

@@ -55,7 +55,7 @@ enum CachedRenderElement {
         logical_size: Size<i32, Logical>,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
-        ring_width: Option<f32>,
+        ring: Option<(Rectangle<f64, Logical>, [f32; 4])>,
     },
     Solid {
         id: Id,
@@ -127,12 +127,12 @@ impl SnapshotRefresh {
         geometry: Rectangle<i32, Physical>,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
-        ring_width: Option<f32>,
+        ring: Option<(Rectangle<f64, Logical>, [f32; 4])>,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
         };
-        let logical_size = if ring_width.is_some() {
+        let logical_size = if ring.is_some() {
             border.shape.size
         } else {
             border.geometry.size
@@ -148,7 +148,7 @@ impl SnapshotRefresh {
                 logical_size,
                 shape,
                 radius,
-                ring_width,
+                ring,
             });
     }
 
@@ -260,9 +260,9 @@ impl CachedRenderElement {
                 logical_size,
                 shape,
                 radius,
-                ring_width,
+                ring,
             } => {
-                if let Some(width) = ring_width
+                if let Some((inner_shape, inner_radius)) = ring
                     && radius.iter().any(|radius| *radius > 0.0)
                     && let (_, _, Some(shader)) = shaders(renderer)
                     && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
@@ -280,14 +280,16 @@ impl CachedRenderElement {
                         id.clone(),
                         *commit,
                         border_color,
+                        *geometry,
                         *shape,
+                        *inner_shape,
                         *radius,
-                        *width,
+                        *inner_radius,
                         output_scale,
                         shader,
                     ).into());
                 }
-                if ring_width.is_some() {
+                if ring.is_some() {
                     return None;
                 }
                 if radius.iter().any(|radius| *radius > 0.0)
