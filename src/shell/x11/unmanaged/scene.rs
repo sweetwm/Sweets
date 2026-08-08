@@ -116,6 +116,7 @@ impl ShellState {
             output_name,
             snapshot_owner: None,
             damage_policy: SurfaceDamagePolicy::FullOnFractionalScale,
+            rounding: None,
             special: false,
         })
     }

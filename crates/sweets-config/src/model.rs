@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
     KeyBinding, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
-    RuleResolutionError, SpecialConfig, SwitchBinding, ViewIdentity, WindowRule, WorkspaceRule,
-    binding_emergency::emergency_bindings, rule::resolve_opening_policy,
+    RuleResolutionError, SpecialConfig, SwitchBinding, ViewIdentity, WindowConfig, WindowRule,
+    WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -21,6 +21,7 @@ pub struct Config {
     layout: LayoutConfig,
     gaps: GapsConfig,
     border: BorderConfig,
+    window: WindowConfig,
     notify: NotifyConfig,
     special: SpecialConfig,
     cursor: CursorConfig,
@@ -60,6 +61,11 @@ impl Config {
     /// Compositor-side window border policy
     pub fn border(&self) -> &BorderConfig {
         &self.border
+    }
+
+    /// Managed-window compositor appearance.
+    pub fn window(&self) -> WindowConfig {
+        self.window
     }
 
     /// Configuration-error bar appearance.
@@ -155,6 +161,10 @@ impl Config {
         &mut self.border
     }
 
+    pub(crate) fn window_mut(&mut self) -> &mut WindowConfig {
+        &mut self.window
+    }
+
     pub(crate) fn notify_mut(&mut self) -> &mut NotifyConfig {
         &mut self.notify
     }
@@ -220,6 +230,7 @@ impl Default for Config {
             layout: LayoutConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
+            window: WindowConfig::default(),
             notify: NotifyConfig::default(),
             special: SpecialConfig::default(),
             cursor: CursorConfig::default(),

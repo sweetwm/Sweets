@@ -1,0 +1,55 @@
+/// Per-window compositor appearance.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WindowConfig {
+    corner_radius: CornerRadius,
+}
+
+/// Four logical-pixel corner radii in CSS order.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CornerRadius {
+    top_left: u16,
+    top_right: u16,
+    bottom_right: u16,
+    bottom_left: u16,
+}
+
+impl CornerRadius {
+    /// Creates one uniform radius for all four corners.
+    pub const fn uniform(radius: u16) -> Self {
+        Self {
+            top_left: radius,
+            top_right: radius,
+            bottom_right: radius,
+            bottom_left: radius,
+        }
+    }
+
+    /// Returns the radii in CSS order: top-left, top-right, bottom-right, bottom-left.
+    pub const fn corners(self) -> [u16; 4] {
+        [
+            self.top_left,
+            self.top_right,
+            self.bottom_right,
+            self.bottom_left,
+        ]
+    }
+
+    /// Whether every corner is square.
+    pub const fn is_zero(self) -> bool {
+        self.top_left == 0 && self.top_right == 0 && self.bottom_right == 0 && self.bottom_left == 0
+    }
+}
+
+impl WindowConfig {
+    /// Largest accepted logical-pixel corner radius.
+    pub const MAX_CORNER_RADIUS: u16 = 1024;
+
+    /// Managed-window content radius.
+    pub const fn corner_radius(self) -> CornerRadius {
+        self.corner_radius
+    }
+
+    pub(crate) fn set_corner_radius(&mut self, radius: u16) {
+        self.corner_radius = CornerRadius::uniform(radius);
+    }
+}

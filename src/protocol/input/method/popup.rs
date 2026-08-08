@@ -76,6 +76,7 @@ impl State {
             output_name: placement.output_name,
             snapshot_owner: None,
             damage_policy: Default::default(),
+            rounding: None,
             special: false,
         })
     }

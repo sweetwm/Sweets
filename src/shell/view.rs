@@ -7,7 +7,11 @@ use smithay::{
     xwayland::X11Surface,
 };
 
-use crate::{desktop::ViewId, layout::LayoutRect, shell::hit_test::SceneBorder};
+use crate::{
+    desktop::ViewId,
+    layout::LayoutRect,
+    shell::hit_test::{SceneBorder, SceneDamage},
+};
 
 use super::{OpeningDecision, visual::ViewVisual};
 
@@ -292,8 +296,21 @@ impl View {
         content: LayoutRect,
         color: Color32F,
         output_name: &str,
+        radius: sweets_config::CornerRadius,
     ) -> Vec<SceneBorder> {
-        self.visual.elements(outer, content, color, output_name)
+        self.visual
+            .elements(outer, content, color, output_name, radius)
+    }
+
+    pub(super) fn rounding_damage(
+        &mut self,
+        radius: sweets_config::CornerRadius,
+        geometry: LayoutRect,
+        output_name: &str,
+        special: bool,
+    ) -> Option<SceneDamage> {
+        self.visual
+            .rounding_damage(radius, geometry, output_name, special)
     }
 
     pub(super) fn metadata(&self) -> ViewMetadata {

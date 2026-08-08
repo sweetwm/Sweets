@@ -139,6 +139,7 @@ impl RuntimeState {
             layout_cycle_changed = report.layout_cycle_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
+            window_changed = report.window_changed,
             notify_changed = report.notify_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
@@ -195,6 +196,7 @@ impl RuntimeState {
         let layout_cycle_changed = candidate.layout().cycle() != previous.layout().cycle();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
+        let window_changed = candidate.window() != previous.window();
         let notify_changed = candidate.notify() != previous.notify();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -275,6 +277,10 @@ impl RuntimeState {
         }
         if special_changed {
             self.compositor.replace_special_config(candidate.special());
+        }
+        if window_changed {
+            self.compositor.replace_window_config(candidate.window());
+            self.capture.invalidate();
         }
         if background_changed {
             self.backend
@@ -376,6 +382,7 @@ impl RuntimeState {
             layout_cycle_changed,
             gaps_changed,
             border_changed,
+            window_changed,
             notify_changed,
             special_changed,
             cursor_changed,
@@ -416,6 +423,7 @@ struct ConfigApplyReport {
     layout_cycle_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
+    window_changed: bool,
     notify_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
@@ -454,10 +462,10 @@ impl ConfigApplyReport {
             || self.layout_cycle_changed
             || self.gaps_changed
             || self.border_changed
+            || self.window_changed
             || self.notify_changed
             || self.special_changed
             || self.cursor_changed
-            || self.special_changed
             || self.pointer_changed
             || self.workspace_mode_changed
             || self.workspace_count_changed
@@ -481,6 +489,7 @@ impl ConfigApplyReport {
             || self.workspace_mode_changed
             || self.workspace_count_changed
             || self.cursor_changed
+            || self.window_changed
     }
 }
 

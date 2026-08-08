@@ -19,9 +19,15 @@ use smithay::{
     utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
-use crate::desktop::ViewId;
+use crate::{desktop::ViewId, shell::SceneBorder};
 
-use super::SceneRenderElement;
+use super::{
+    SceneRenderElement,
+    rounding::{
+        RoundedColorRenderElement, RoundedTextureRenderElement, TextureRoundingMapping, shaders,
+        will_clip,
+    },
+};
 
 pub(super) struct CloseSnapshotCache {
     snapshots: RefCell<HashMap<ViewId, Vec<CachedRenderElement>>>,
@@ -40,17 +46,23 @@ enum CachedRenderElement {
         src: Rectangle<f64, Logical>,
         size: Size<i32, Logical>,
         clip: Rectangle<i32, Physical>,
+        rounding: Option<(Rectangle<f64, Logical>, [f32; 4], TextureRoundingMapping)>,
     },
     Border {
         id: Id,
         commit: CommitCounter,
         geometry: Rectangle<i32, Physical>,
+        logical_size: Size<i32, Logical>,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
     },
     Solid {
         id: Id,
         commit: CommitCounter,
         color: Color32F,
         geometry: Rectangle<i32, Physical>,
+        logical_size: Size<i32, Logical>,
+        rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
     },
 }
 
@@ -63,16 +75,18 @@ impl CloseSnapshotCache {
 
     pub(super) fn render(
         &self,
+        renderer: &mut GlesRenderer,
         view_id: ViewId,
         output_scale: f64,
         border_color: Color32F,
+        white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
     ) -> Vec<SceneRenderElement> {
         self.snapshots
             .borrow()
             .get(&view_id)
             .into_iter()
             .flatten()
-            .filter_map(|element| element.render(output_scale, border_color))
+            .filter_map(|element| element.render(renderer, output_scale, border_color, white))
             .collect()
     }
 
@@ -108,9 +122,10 @@ impl SnapshotRefresh {
     pub(super) fn cache_border(
         &mut self,
         owner: Option<ViewId>,
-        id: Id,
-        commit: CommitCounter,
+        border: SceneBorder,
         geometry: Rectangle<i32, Physical>,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
@@ -120,9 +135,12 @@ impl SnapshotRefresh {
             .entry(owner)
             .or_default()
             .push(CachedRenderElement::Border {
-                id,
-                commit,
+                id: border.id,
+                commit: border.commit,
                 geometry,
+                logical_size: border.geometry.size,
+                shape,
+                radius,
             });
     }
 
@@ -133,6 +151,7 @@ impl SnapshotRefresh {
         elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
         output_scale: f64,
         clip: Rectangle<i32, Physical>,
+        rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
@@ -142,7 +161,7 @@ impl SnapshotRefresh {
             .entry(owner)
             .or_default()
             .extend(elements.iter().filter_map(|element| {
-                CachedRenderElement::from_surface(renderer, element, output_scale, clip)
+                CachedRenderElement::from_surface(renderer, element, output_scale, clip, rounding)
             }));
     }
 }
@@ -153,6 +172,7 @@ impl CachedRenderElement {
         element: &WaylandSurfaceRenderElement<GlesRenderer>,
         output_scale: f64,
         clip: Rectangle<i32, Physical>,
+        rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
     ) -> Option<Self> {
         let geometry = element.geometry(output_scale.into());
         match element.texture() {
@@ -168,17 +188,28 @@ impl CachedRenderElement {
                 src: element.view().src,
                 size: element.view().dst,
                 clip,
+                rounding: rounding.map(|(shape, radius)| {
+                    (shape, radius, TextureRoundingMapping::from_surface(element))
+                }),
             }),
             WaylandSurfaceTexture::SolidColor(color) => Some(Self::Solid {
                 id: element.id().clone(),
                 commit: element.current_commit(),
                 color: *color,
                 geometry,
+                logical_size: element.view().dst,
+                rounding,
             }),
         }
     }
 
-    fn render(&self, output_scale: f64, border_color: Color32F) -> Option<SceneRenderElement> {
+    fn render(
+        &self,
+        renderer: &mut GlesRenderer,
+        output_scale: f64,
+        border_color: Color32F,
+        white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+    ) -> Option<SceneRenderElement> {
         match self {
             Self::Texture {
                 buffer,
@@ -186,6 +217,7 @@ impl CachedRenderElement {
                 src,
                 size,
                 clip,
+                rounding,
             } => {
                 let element = TextureRenderElement::from_texture_buffer(
                     *location,
@@ -195,39 +227,109 @@ impl CachedRenderElement {
                     Some(*size),
                     Kind::Unspecified,
                 );
-                CropRenderElement::from_element(element, output_scale, *clip)
-                    .map(SceneRenderElement::from)
+                if let Some((shape, radius, mapping)) = rounding
+                    && will_clip(&element, output_scale, *shape, *radius)
+                    && let (Some(shader), _) = shaders(renderer)
+                {
+                    return Some(
+                        RoundedTextureRenderElement::from_snapshot(
+                            element,
+                            output_scale,
+                            *shape,
+                            *radius,
+                            *mapping,
+                            shader,
+                        )
+                        .into(),
+                    );
+                }
+                CropRenderElement::from_element(element, output_scale, *clip).map(Into::into)
             }
             Self::Border {
                 id,
                 commit,
                 geometry,
+                logical_size,
+                shape,
+                radius,
                 ..
-            } => Some(
-                SolidColorRenderElement::new(
-                    id.clone(),
-                    *geometry,
-                    *commit,
-                    border_color,
-                    Kind::Unspecified,
+            } => {
+                if radius.iter().any(|radius| *radius > 0.0)
+                    && let (_, Some(shader)) = shaders(renderer)
+                    && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        geometry.loc.to_f64(),
+                        white,
+                        None,
+                        Some(Rectangle::from_size((1.0, 1.0).into())),
+                        Some(*logical_size),
+                        Kind::Unspecified,
+                    )
+                {
+                    return Some(RoundedColorRenderElement::new(
+                        inner,
+                        id.clone(),
+                        *commit,
+                        border_color,
+                        *shape,
+                        *radius,
+                        output_scale,
+                        shader,
+                    ).into());
+                }
+                Some(
+                    SolidColorRenderElement::new(
+                        id.clone(),
+                        *geometry,
+                        *commit,
+                        border_color,
+                        Kind::Unspecified,
+                    )
+                    .into(),
                 )
-                .into(),
-            ),
+            }
             Self::Solid {
                 id,
                 commit,
                 color,
                 geometry,
-            } => Some(
-                SolidColorRenderElement::new(
-                    id.clone(),
-                    *geometry,
-                    *commit,
-                    *color,
-                    Kind::Unspecified,
+                logical_size,
+                rounding,
+            } => {
+                if let Some((shape, radius)) = rounding
+                    && let (_, Some(shader)) = shaders(renderer)
+                    && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        geometry.loc.to_f64(),
+                        white,
+                        None,
+                        Some(Rectangle::from_size((1.0, 1.0).into())),
+                        Some(*logical_size),
+                        Kind::Unspecified,
+                    )
+                {
+                    return Some(RoundedColorRenderElement::new(
+                        inner,
+                        id.clone(),
+                        *commit,
+                        *color,
+                        *shape,
+                        *radius,
+                        output_scale,
+                        shader,
+                    ).into());
+                }
+                Some(
+                    SolidColorRenderElement::new(
+                        id.clone(),
+                        *geometry,
+                        *commit,
+                        *color,
+                        Kind::Unspecified,
+                    )
+                    .into(),
                 )
-                .into(),
-            ),
+            }
         }
     }
 }

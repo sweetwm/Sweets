@@ -5,7 +5,7 @@ use smithay::{
 
 use crate::desktop::ViewId;
 
-use super::{SceneElement, SceneSurface, ShellState, SurfaceDamagePolicy};
+use super::{SceneElement, SceneRounding, SceneSurface, ShellState, SurfaceDamagePolicy};
 
 pub(crate) struct ViewCaptureScene {
     pub(crate) view_id: ViewId,
@@ -46,6 +46,13 @@ impl ShellState {
                 SurfaceDamagePolicy::FullOnFractionalScale
             } else {
                 SurfaceDamagePolicy::Tracked
+            },
+            rounding: {
+                let radius = self.effective_corner_radius(view_id);
+                (!radius.is_zero()).then_some(SceneRounding {
+                    geometry: Rectangle::from_size(logical_size),
+                    radius,
+                })
             },
             special: false,
         };

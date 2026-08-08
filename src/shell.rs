@@ -36,8 +36,8 @@ mod x11;
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
-    PointerTarget, SceneElement, SceneMemory, SceneSolid, SceneSurface, SurfaceDamagePolicy,
-    SurfaceOutputAssignment,
+    PointerTarget, SceneBorder, SceneElement, SceneMemory, SceneRounding, SceneSolid, SceneSurface,
+    SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
 
 pub(crate) struct WindowGrabFinish {
@@ -95,6 +95,7 @@ pub(crate) struct ShellState {
     unmanaged_focus: Vec<x11::X11WindowId>,
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
+    window: sweets_config::WindowConfig,
     special_dim: Color32F,
     special_dim_id: Id,
     special_dim_commit: CommitCounter,
@@ -153,6 +154,7 @@ impl ShellState {
             unmanaged_focus: Vec::new(),
             x11_coordinates: Default::default(),
             border,
+            window: config.window(),
             special_dim: config.special().dim().as_f32().into(),
             special_dim_id: Id::new(),
             special_dim_commit: CommitCounter::default(),

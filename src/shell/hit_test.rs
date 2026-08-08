@@ -11,7 +11,7 @@ use smithay::{
 };
 
 use super::ShellState;
-use crate::desktop::ViewId;
+use crate::{desktop::ViewId, layout::LayoutRect};
 
 mod output;
 pub(crate) use output::SurfaceOutputAssignment;
@@ -32,7 +32,14 @@ pub(crate) struct SceneSurface {
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) damage_policy: SurfaceDamagePolicy,
+    pub(crate) rounding: Option<SceneRounding>,
     pub(crate) special: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SceneRounding {
+    pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) radius: sweets_config::CornerRadius,
 }
 
 impl SceneSurface {
@@ -55,8 +62,20 @@ pub(crate) struct SceneBorder {
     pub(crate) commit: CommitCounter,
     pub(crate) color: Color32F,
     pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) shape: Rectangle<i32, Logical>,
+    pub(crate) content_radius: sweets_config::CornerRadius,
+    pub(crate) width: i32,
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
+    pub(crate) special: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct SceneDamage {
+    pub(crate) id: Id,
+    pub(crate) commit: CommitCounter,
+    pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) output_name: String,
     pub(crate) special: bool,
 }
 
@@ -89,6 +108,7 @@ pub(crate) enum SceneElement {
     Solid(SceneSolid),
     Memory(SceneMemory),
     Snapshot(SceneSnapshot),
+    Damage(SceneDamage),
 }
 
 impl SceneElement {
@@ -99,6 +119,7 @@ impl SceneElement {
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
             Self::Snapshot(snapshot) => &snapshot.output_name,
+            Self::Damage(damage) => &damage.output_name,
         }
     }
 
@@ -113,6 +134,7 @@ impl SceneElement {
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
             Self::Snapshot(snapshot) => snapshot.output_name == output_name,
+            Self::Damage(damage) => damage.geometry.overlaps(output_geometry),
         }
     }
 
@@ -123,6 +145,7 @@ impl SceneElement {
             Self::Solid(_) => false,
             Self::Memory(_) => false,
             Self::Snapshot(snapshot) => snapshot.special,
+            Self::Damage(damage) => damage.special,
         }
     }
 }
@@ -155,6 +178,9 @@ impl ShellState {
             geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
             output_name: output_name.to_owned(),
             snapshot_owner: None,
+            shape: Rectangle::new(bounds.location.into(), bounds.size.into()),
+            content_radius: sweets_config::CornerRadius::default(),
+            width: 0,
             special: false,
         }))
     }
@@ -181,6 +207,7 @@ impl ShellState {
                             output_name: output_name.clone(),
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
+                            rounding: None,
                             special: self.presented_is_special(id),
                         })
                         .collect::<Vec<_>>();
@@ -196,6 +223,7 @@ impl ShellState {
                         } else {
                             SurfaceDamagePolicy::Tracked
                         },
+                        rounding: self.scene_rounding(id, content),
                         special: self.presented_is_special(id),
                     });
                     Some(surfaces)
@@ -274,6 +302,7 @@ impl ShellState {
                             output_name: output_name.clone(),
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
+                            rounding: None,
                             special: self.presented_is_special(id),
                         })
                     }),
@@ -290,22 +319,46 @@ impl ShellState {
                 } else {
                     SurfaceDamagePolicy::Tracked
                 },
+                rounding: self.scene_rounding(id, content),
                 special: self.presented_is_special(id),
             }));
             let color = self.border_color(id, visually_focused).as_f32().into();
+            let radius = self.effective_corner_radius(id);
+            let special = self.presented_is_special(id);
             elements.extend(
                 self.views[index]
-                    .border_elements(outer, content, color, &output_name)
+                    .border_elements(outer, content, color, &output_name, radius)
                     .into_iter()
                     .map(|mut border| {
                         border.snapshot_owner = snapshot_owner;
-                        border.special = self.presented_is_special(id);
+                        border.special = special;
                         border
                     })
                     .map(SceneElement::Border),
             );
+            if let Some(damage) =
+                self.views[index].rounding_damage(radius, outer, &output_name, special)
+            {
+                elements.push(SceneElement::Damage(damage));
+            }
         }
         elements
+    }
+
+    pub(super) fn effective_corner_radius(&self, id: ViewId) -> sweets_config::CornerRadius {
+        if self.desktop.is_fullscreen(id) {
+            sweets_config::CornerRadius::default()
+        } else {
+            self.window.corner_radius()
+        }
+    }
+
+    pub(super) fn scene_rounding(&self, id: ViewId, content: LayoutRect) -> Option<SceneRounding> {
+        let radius = self.effective_corner_radius(id);
+        (!radius.is_zero()).then_some(SceneRounding {
+            geometry: Rectangle::new(content.location.into(), content.size.into()),
+            radius,
+        })
     }
 
     pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
