@@ -24,8 +24,8 @@ use crate::{desktop::ViewId, shell::SceneBorder};
 use super::{
     SceneRenderElement,
     rounding::{
-        RoundedColorRenderElement, RoundedTextureRenderElement, TextureRoundingMapping, shaders,
-        will_clip,
+        RoundedBorderRenderElement, RoundedColorRenderElement, RoundedTextureRenderElement,
+        TextureRoundingMapping, shaders, will_clip,
     },
 };
 
@@ -55,6 +55,7 @@ enum CachedRenderElement {
         logical_size: Size<i32, Logical>,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
+        ring_width: Option<f32>,
     },
     Solid {
         id: Id,
@@ -126,9 +127,15 @@ impl SnapshotRefresh {
         geometry: Rectangle<i32, Physical>,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
+        ring_width: Option<f32>,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
+        };
+        let logical_size = if ring_width.is_some() {
+            border.shape.size
+        } else {
+            border.geometry.size
         };
         self.retained.insert(owner);
         self.entries
@@ -138,9 +145,10 @@ impl SnapshotRefresh {
                 id: border.id,
                 commit: border.commit,
                 geometry,
-                logical_size: border.geometry.size,
+                logical_size,
                 shape,
                 radius,
+                ring_width,
             });
     }
 
@@ -229,7 +237,7 @@ impl CachedRenderElement {
                 );
                 if let Some((shape, radius, mapping)) = rounding
                     && will_clip(&element, output_scale, *shape, *radius)
-                    && let (Some(shader), _) = shaders(renderer)
+                    && let (Some(shader), _, _) = shaders(renderer)
                 {
                     return Some(
                         RoundedTextureRenderElement::from_snapshot(
@@ -252,10 +260,38 @@ impl CachedRenderElement {
                 logical_size,
                 shape,
                 radius,
-                ..
+                ring_width,
             } => {
+                if let Some(width) = ring_width
+                    && radius.iter().any(|radius| *radius > 0.0)
+                    && let (_, _, Some(shader)) = shaders(renderer)
+                    && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        geometry.loc.to_f64(),
+                        white,
+                        None,
+                        Some(Rectangle::from_size((1.0, 1.0).into())),
+                        Some(*logical_size),
+                        Kind::Unspecified,
+                    )
+                {
+                    return Some(RoundedBorderRenderElement::new(
+                        inner,
+                        id.clone(),
+                        *commit,
+                        border_color,
+                        *shape,
+                        *radius,
+                        *width,
+                        output_scale,
+                        shader,
+                    ).into());
+                }
+                if ring_width.is_some() {
+                    return None;
+                }
                 if radius.iter().any(|radius| *radius > 0.0)
-                    && let (_, Some(shader)) = shaders(renderer)
+                    && let (_, Some(shader), _) = shaders(renderer)
                     && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
                         geometry.loc.to_f64(),
@@ -297,7 +333,7 @@ impl CachedRenderElement {
                 rounding,
             } => {
                 if let Some((shape, radius)) = rounding
-                    && let (_, Some(shader)) = shaders(renderer)
+                    && let (_, Some(shader), _) = shaders(renderer)
                     && let Ok(inner) = smithay::backend::renderer::element::memory::MemoryRenderBufferRenderElement::from_buffer(
                         renderer,
                         geometry.loc.to_f64(),

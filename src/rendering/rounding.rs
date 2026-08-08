@@ -53,6 +53,19 @@ pub(super) struct RoundedColorRenderElement {
     program: GlesTexProgram,
 }
 
+#[derive(Debug)]
+pub(super) struct RoundedBorderRenderElement {
+    inner: MemoryRenderBufferRenderElement<GlesRenderer>,
+    id: Id,
+    commit: CommitCounter,
+    color: Color32F,
+    shape: Rectangle<f64, Logical>,
+    outer_radius: [f32; 4],
+    width: f32,
+    scale: f32,
+    program: GlesTexProgram,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct ExtraDamage {
     id: Id,
@@ -64,6 +77,7 @@ pub(super) struct ExtraDamage {
 struct RoundingShaders {
     surface: Option<GlesTexProgram>,
     color: Option<GlesTexProgram>,
+    border: Option<GlesTexProgram>,
 }
 
 impl TextureRoundingMapping {
@@ -143,6 +157,33 @@ impl RoundedColorRenderElement {
             color,
             shape,
             radius,
+            scale: scale as f32,
+            program,
+        }
+    }
+}
+
+impl RoundedBorderRenderElement {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        inner: MemoryRenderBufferRenderElement<GlesRenderer>,
+        id: Id,
+        commit: CommitCounter,
+        color: Color32F,
+        shape: Rectangle<f64, Logical>,
+        outer_radius: [f32; 4],
+        width: f32,
+        scale: f64,
+        program: GlesTexProgram,
+    ) -> Self {
+        Self {
+            inner,
+            id,
+            commit,
+            color,
+            shape,
+            outer_radius,
+            width,
             scale: scale as f32,
             program,
         }
@@ -282,6 +323,44 @@ impl Element for RoundedColorRenderElement {
     }
 }
 
+impl Element for RoundedBorderRenderElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.inner.geometry(scale)
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.inner.src()
+    }
+    fn transform(&self) -> Transform {
+        self.inner.transform()
+    }
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        if commit == Some(self.commit) {
+            DamageSet::default()
+        } else {
+            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
+        }
+    }
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::default()
+    }
+    fn alpha(&self) -> f32 {
+        self.color.a()
+    }
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+}
+
 impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
     fn draw(
         &self,
@@ -309,6 +388,49 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
                     "corner_radius",
                     self.radius.map(|radius| radius * self.scale),
                 ),
+                Uniform::new("fill_color", self.color.components()),
+            ],
+        );
+        let result = self
+            .inner
+            .draw(frame, src, dst, damage, opaque_regions, cache);
+        frame.clear_tex_program_override();
+        result
+    }
+
+    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}
+
+impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        let shape = self.shape.to_physical_precise_round(f64::from(self.scale));
+        let element = self.geometry(f64::from(self.scale).into());
+        let offset = element.loc - shape.loc;
+        frame.override_default_tex_program(
+            self.program.clone(),
+            vec![
+                Uniform::new("sweets_scale", 1.0_f32),
+                Uniform::new(
+                    "element_size",
+                    (element.size.w as f32, element.size.h as f32),
+                ),
+                Uniform::new("shape_offset", (offset.x as f32, offset.y as f32)),
+                Uniform::new("shape_size", (shape.size.w as f32, shape.size.h as f32)),
+                Uniform::new(
+                    "outer_radius",
+                    self.outer_radius.map(|radius| radius * self.scale),
+                ),
+                Uniform::new("border_width", self.width * self.scale),
                 Uniform::new("fill_color", self.color.components()),
             ],
         );
@@ -365,9 +487,17 @@ impl RenderElement<GlesRenderer> for ExtraDamage {
 
 pub(super) fn shaders(
     renderer: &mut GlesRenderer,
-) -> (Option<GlesTexProgram>, Option<GlesTexProgram>) {
+) -> (
+    Option<GlesTexProgram>,
+    Option<GlesTexProgram>,
+    Option<GlesTexProgram>,
+) {
     if let Some(shaders) = renderer.egl_context().user_data().get::<RoundingShaders>() {
-        return (shaders.surface.clone(), shaders.color.clone());
+        return (
+            shaders.surface.clone(),
+            shaders.color.clone(),
+            shaders.border.clone(),
+        );
     }
     let surface = renderer
         .compile_custom_texture_shader(
@@ -405,10 +535,40 @@ pub(super) fn shaders(
             |error| tracing::warn!(%error, "failed to compile the rounded-window color shader"),
         )
         .ok();
+    let border = renderer
+        .compile_custom_texture_shader(
+            concat!(
+                include_str!("rounded_border.frag"),
+                include_str!("rounding_alpha.frag")
+            ),
+            &[
+                UniformName::new("sweets_scale", UniformType::_1f),
+                UniformName::new("element_size", UniformType::_2f),
+                UniformName::new("shape_offset", UniformType::_2f),
+                UniformName::new("shape_size", UniformType::_2f),
+                UniformName::new("outer_radius", UniformType::_4f),
+                UniformName::new("border_width", UniformType::_1f),
+                UniformName::new("fill_color", UniformType::_4f),
+            ],
+        )
+        .map_err(
+            |error| tracing::warn!(%error, "failed to compile the rounded-window border shader"),
+        )
+        .ok();
     let data = renderer.egl_context().user_data();
-    data.insert_if_missing(|| RoundingShaders { surface, color });
+    data.insert_if_missing(|| RoundingShaders {
+        surface,
+        color,
+        border,
+    });
     data.get::<RoundingShaders>()
-        .map(|shaders| (shaders.surface.clone(), shaders.color.clone()))
+        .map(|shaders| {
+            (
+                shaders.surface.clone(),
+                shaders.color.clone(),
+                shaders.border.clone(),
+            )
+        })
         .unwrap_or_default()
 }
 
