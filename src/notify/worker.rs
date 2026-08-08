@@ -11,7 +11,7 @@ use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
 use tracing::{debug, warn};
 
-use super::render;
+use super::{ConfigErrorBarContent, render};
 
 const REQUEST_CAPACITY: usize = 1;
 const RESULT_CAPACITY: usize = 1;
@@ -28,7 +28,7 @@ pub(crate) struct ConfigErrorBarLoader {
 
 pub(crate) struct ConfigErrorBarRequest {
     pub(crate) revision: u64,
-    pub(crate) message: String,
+    pub(crate) content: ConfigErrorBarContent,
     pub(crate) style: sweets_config::NotifyConfig,
     pub(crate) outputs: Vec<OutputSpec>,
 }
@@ -149,7 +149,7 @@ fn worker_loop(
             .outputs
             .into_iter()
             .filter_map(|output| {
-                match render::render_bar(&request.message, &request.style, output) {
+                match render::render_bar(&request.content, &request.style, output) {
                     Ok(bar) => Some(bar),
                     Err(error) => {
                         warn!(revision, %error, "could not render config-error bar for an output");
@@ -181,7 +181,10 @@ mod tests {
 
         assert!(!loader.request(ConfigErrorBarRequest {
             revision: 1,
-            message: "unused".to_owned(),
+            content: ConfigErrorBarContent::apply_error(
+                std::path::Path::new("sweets.lua"),
+                "unused",
+            ),
             style: sweets_config::NotifyConfig::default(),
             outputs: Vec::new(),
         }));

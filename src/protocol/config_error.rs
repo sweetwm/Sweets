@@ -1,9 +1,15 @@
 use super::State;
-use crate::notify::{ConfigErrorBarRequest, ConfigErrorBarResult, output_spec};
+use crate::notify::{
+    ConfigErrorBarContent, ConfigErrorBarRequest, ConfigErrorBarResult, output_spec,
+};
 
 impl State {
-    pub(crate) fn show_config_error(&mut self, message: &str, style: &sweets_config::NotifyConfig) {
-        if self.config_error_bars.show(message, style) {
+    pub(crate) fn show_config_error(
+        &mut self,
+        content: ConfigErrorBarContent,
+        style: &sweets_config::NotifyConfig,
+    ) {
+        if self.config_error_bars.show(content, style) {
             self.redraw_requested = true;
         }
     }

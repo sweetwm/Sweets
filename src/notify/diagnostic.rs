@@ -1,0 +1,151 @@
+use std::path::Path;
+
+use sweets_config::{ConfigError, ConfigErrorKind};
+
+use super::{DISPLAY_ERROR_BYTES, TRUNCATION_SUFFIX, bounded_text};
+
+const MESSAGE_BYTES: usize = 48 * 1024;
+const PATH_BYTES: usize = 15 * 1024;
+const SOURCE_BYTES: usize = 512;
+const ELLIPSIS: &str = "…";
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ConfigErrorBarContent {
+    pub(super) badge: &'static str,
+    pub(super) source: Option<String>,
+    pub(super) message: String,
+    pub(super) path: Option<String>,
+}
+
+impl ConfigErrorBarContent {
+    pub(crate) fn from_config_error(error: &ConfigError) -> Self {
+        let badge = match error.kind() {
+            ConfigErrorKind::Path => "PATH ERROR",
+            ConfigErrorKind::Read => "READ ERROR",
+            ConfigErrorKind::SourceTooLarge => "SOURCE TOO LARGE",
+            ConfigErrorKind::Invalid => "INVALID CONFIG",
+        };
+        Self::new(badge, error.path(), error.detail())
+    }
+
+    pub(crate) fn apply_error(path: &Path, error: impl std::fmt::Display) -> Self {
+        Self::new("APPLY ERROR", Some(path), &error.to_string())
+    }
+
+    fn new(badge: &'static str, path: Option<&Path>, detail: &str) -> Self {
+        let detail = without_matching_root(detail, path);
+        let (line, message) = split_lua_location(detail);
+        let source = path.map(|path| source_label(path, line));
+        let path = path.map(|path| bounded_text(&path.to_string_lossy(), PATH_BYTES, ELLIPSIS));
+        let message = if message.trim().is_empty() {
+            "No additional details were provided.".to_owned()
+        } else {
+            bounded_text(message.trim(), MESSAGE_BYTES, TRUNCATION_SUFFIX)
+        };
+        let content = Self {
+            badge,
+            source,
+            message,
+            path,
+        };
+        debug_assert!(content.display_bytes() <= DISPLAY_ERROR_BYTES);
+        content
+    }
+
+    fn display_bytes(&self) -> usize {
+        self.badge.len()
+            + self.source.as_ref().map_or(0, String::len)
+            + self.message.len()
+            + self.path.as_ref().map_or(0, String::len)
+    }
+}
+
+fn source_label(path: &Path, line: Option<u32>) -> String {
+    let name = path
+        .file_name()
+        .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
+    match line {
+        Some(line) => bounded_text(&format!("{name} · line {line}"), SOURCE_BYTES, ELLIPSIS),
+        None => bounded_text(&name, SOURCE_BYTES, ELLIPSIS),
+    }
+}
+
+fn without_matching_root<'a>(detail: &'a str, path: Option<&Path>) -> &'a str {
+    let Some(path) = path else {
+        return detail;
+    };
+    let prefix = format!("root {}: ", path.display());
+    detail.strip_prefix(&prefix).unwrap_or(detail)
+}
+
+fn split_lua_location(detail: &str) -> (Option<u32>, String) {
+    let Some(marker_start) = detail.find("[string \"") else {
+        return (None, detail.to_owned());
+    };
+    let after_marker = &detail[marker_start + "[string \"".len()..];
+    let Some(name_end) = after_marker.find("\"]:") else {
+        return (None, detail.to_owned());
+    };
+    let after_name = &after_marker[name_end + "\"]:".len()..];
+    let line_end = after_name
+        .bytes()
+        .position(|byte| !byte.is_ascii_digit())
+        .unwrap_or(after_name.len());
+    let Ok(line) = after_name[..line_end].parse::<u32>() else {
+        return (None, detail.to_owned());
+    };
+    let Some(after_line) = after_name[line_end..].strip_prefix(':') else {
+        return (None, detail.to_owned());
+    };
+
+    let prefix = detail[..marker_start]
+        .trim()
+        .trim_end_matches(':')
+        .trim_end();
+    let prefix = prefix.strip_suffix(" at").unwrap_or(prefix).trim_end();
+    let suffix = after_line.trim();
+    let suffix_is_context = suffix.is_empty()
+        || suffix.starts_with("in ")
+        || suffix.starts_with("at ")
+        || suffix == "main chunk";
+    let message = if suffix_is_context {
+        prefix.to_owned()
+    } else if prefix.is_empty() || matches!(prefix, "syntax error" | "runtime error" | "error") {
+        suffix.to_owned()
+    } else if let Some(context) = prefix.strip_suffix("syntax error") {
+        let context = context.trim_end_matches(':').trim_end();
+        if context.is_empty() {
+            suffix.to_owned()
+        } else {
+            format!("{context}: {suffix}")
+        }
+    } else {
+        format!("{prefix}: {suffix}")
+    };
+    (Some(line), message)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::ConfigErrorBarContent;
+
+    #[test]
+    fn syntax_diagnostic_separates_source_line_and_message() {
+        let path = Path::new("/home/test/.config/sweets/sweets.lua");
+        let content = ConfigErrorBarContent::new(
+            "INVALID CONFIG",
+            Some(path),
+            "root /home/test/.config/sweets/sweets.lua: syntax error: [string \"/home/test/.config/sweets/sweets.lua\"]:18: syntax error near '}'",
+        );
+
+        assert_eq!(content.source.as_deref(), Some("sweets.lua · line 18"));
+        assert_eq!(content.message, "syntax error near '}'");
+        assert_eq!(
+            content.path.as_deref(),
+            Some("/home/test/.config/sweets/sweets.lua")
+        );
+        assert!(content.display_bytes() <= super::DISPLAY_ERROR_BYTES);
+    }
+}

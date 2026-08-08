@@ -3,12 +3,12 @@ use smithay::{
     utils::{Logical, Point, Size, Transform},
 };
 
-use super::{bounded_message, worker};
+use super::{ConfigErrorBarContent, worker};
 use crate::shell::{SceneElement, SceneMemory};
 
 pub(crate) struct ConfigErrorBars {
     revision: u64,
-    message: Option<String>,
+    content: Option<ConfigErrorBarContent>,
     style: sweets_config::NotifyConfig,
     dismissed: bool,
     render_needed: bool,
@@ -25,7 +25,7 @@ impl ConfigErrorBars {
     pub(crate) fn new(style: sweets_config::NotifyConfig) -> Self {
         Self {
             revision: 0,
-            message: None,
+            content: None,
             style,
             dismissed: false,
             render_needed: false,
@@ -33,9 +33,13 @@ impl ConfigErrorBars {
         }
     }
 
-    pub(crate) fn show(&mut self, message: &str, style: &sweets_config::NotifyConfig) -> bool {
+    pub(crate) fn show(
+        &mut self,
+        content: ConfigErrorBarContent,
+        style: &sweets_config::NotifyConfig,
+    ) -> bool {
         self.revision = next_revision(self.revision);
-        self.message = Some(bounded_message(message));
+        self.content = Some(content);
         self.style = style.clone();
         self.dismissed = false;
         self.render_needed = true;
@@ -44,7 +48,7 @@ impl ConfigErrorBars {
     }
 
     pub(crate) fn clear(&mut self) -> bool {
-        let changed = self.message.take().is_some() || !self.bars.is_empty();
+        let changed = self.content.take().is_some() || !self.bars.is_empty();
         self.revision = next_revision(self.revision);
         self.dismissed = false;
         self.render_needed = false;
@@ -53,7 +57,7 @@ impl ConfigErrorBars {
     }
 
     pub(crate) fn dismiss(&mut self) -> bool {
-        if self.message.is_none() || self.dismissed {
+        if self.content.is_none() || self.dismissed {
             return false;
         }
         self.revision = next_revision(self.revision);
@@ -64,7 +68,7 @@ impl ConfigErrorBars {
     }
 
     pub(crate) fn outputs_changed(&mut self) {
-        if self.message.is_some() && !self.dismissed {
+        if self.content.is_some() && !self.dismissed {
             self.revision = next_revision(self.revision);
             self.render_needed = true;
             self.bars.clear();
@@ -78,24 +82,24 @@ impl ConfigErrorBars {
         if !self.render_needed || self.dismissed {
             return None;
         }
-        let message = self.message.clone()?;
+        let content = self.content.clone()?;
         self.render_needed = false;
         Some(worker::ConfigErrorBarRequest {
             revision: self.revision,
-            message,
+            content,
             style: self.style.clone(),
             outputs,
         })
     }
 
     pub(crate) fn retry_render(&mut self) {
-        if self.message.is_some() && !self.dismissed {
+        if self.content.is_some() && !self.dismissed {
             self.render_needed = true;
         }
     }
 
     pub(crate) fn apply(&mut self, result: worker::ConfigErrorBarResult) -> bool {
-        if result.revision != self.revision || self.message.is_none() || self.dismissed {
+        if result.revision != self.revision || self.content.is_none() || self.dismissed {
             self.retry_render();
             return false;
         }
@@ -119,7 +123,7 @@ impl ConfigErrorBars {
     }
 
     pub(crate) fn scene_elements(&self) -> Vec<SceneElement> {
-        if self.dismissed || self.message.is_none() {
+        if self.dismissed || self.content.is_none() {
             return Vec::new();
         }
         self.bars
@@ -156,13 +160,16 @@ pub(crate) fn output_spec(
 #[cfg(test)]
 mod tests {
     use super::ConfigErrorBars;
-    use crate::notify::worker::ConfigErrorBarResult;
+    use crate::notify::{ConfigErrorBarContent, worker::ConfigErrorBarResult};
 
     #[test]
     fn dismissal_and_stale_results_cannot_resurrect_an_error_bar() {
         let style = sweets_config::NotifyConfig::default();
         let mut bars = ConfigErrorBars::new(style.clone());
-        assert!(bars.show("first", &style));
+        assert!(bars.show(
+            ConfigErrorBarContent::apply_error(std::path::Path::new("sweets.lua"), "first"),
+            &style
+        ));
         let first = bars
             .take_render_request(Vec::new())
             .expect("shown error should request rendering");
@@ -174,7 +181,10 @@ mod tests {
         }));
         assert!(bars.take_render_request(Vec::new()).is_none());
 
-        assert!(bars.show("second", &style));
+        assert!(bars.show(
+            ConfigErrorBarContent::apply_error(std::path::Path::new("sweets.lua"), "second"),
+            &style
+        ));
         let second = bars
             .take_render_request(Vec::new())
             .expect("new failure should render after dismissal");
