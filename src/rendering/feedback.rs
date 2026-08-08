@@ -31,6 +31,7 @@ pub(crate) fn take_presentation_feedback(
         SceneElement::Surface(_)
         | SceneElement::Border(_)
         | SceneElement::Solid(_)
+        | SceneElement::Memory(_)
         | SceneElement::Snapshot(_) => None,
     }) {
         take_surface_feedback(&scene_surface.surface, output, render_states, &mut feedback);

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
-    KeyBinding, ModKey, MonitorRule, OpeningPolicy, PointerConfig, RuleResolutionError,
-    SpecialConfig, SwitchBinding, ViewIdentity, WindowRule, WorkspaceRule,
+    KeyBinding, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
+    RuleResolutionError, SpecialConfig, SwitchBinding, ViewIdentity, WindowRule, WorkspaceRule,
     binding_emergency::emergency_bindings, rule::resolve_opening_policy,
 };
 
@@ -21,6 +21,7 @@ pub struct Config {
     layout: LayoutConfig,
     gaps: GapsConfig,
     border: BorderConfig,
+    notify: NotifyConfig,
     special: SpecialConfig,
     cursor: CursorConfig,
     pointer: PointerConfig,
@@ -59,6 +60,11 @@ impl Config {
     /// Compositor-side window border policy
     pub fn border(&self) -> &BorderConfig {
         &self.border
+    }
+
+    /// Configuration-error bar appearance.
+    pub fn notify(&self) -> &NotifyConfig {
+        &self.notify
     }
 
     /// Private special workspace overlay visuals.
@@ -149,6 +155,10 @@ impl Config {
         &mut self.border
     }
 
+    pub(crate) fn notify_mut(&mut self) -> &mut NotifyConfig {
+        &mut self.notify
+    }
+
     pub(crate) fn special_mut(&mut self) -> &mut SpecialConfig {
         &mut self.special
     }
@@ -210,6 +220,7 @@ impl Default for Config {
             layout: LayoutConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
+            notify: NotifyConfig::default(),
             special: SpecialConfig::default(),
             cursor: CursorConfig::default(),
             pointer: PointerConfig::default(),

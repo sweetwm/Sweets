@@ -146,6 +146,7 @@ pub enum BindingAction {
     Close,
     Quit,
     ReloadConfig,
+    DismissError,
     ToggleShortcutsInhibit,
     ToggleFloating,
     ToggleSpecialWorkspace,

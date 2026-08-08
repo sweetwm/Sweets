@@ -16,6 +16,7 @@ use crate::{
     cursor::{CursorThemeState, CursorWorker},
     desktop::resolve_output_placements,
     ipc::IpcServer,
+    notify::ConfigErrorBarWorker,
     protocol::State,
     session::{ProcessLauncher, SessionManager},
 };
@@ -40,6 +41,8 @@ impl Runtime {
         );
         let (cursor_worker, cursor_loader, cursor_results) =
             CursorWorker::start().context("starting the cursor theme worker")?;
+        let (config_error_bar_worker, config_error_bar_loader, config_error_bar_results) =
+            ConfigErrorBarWorker::start().context("starting the config-error bar worker")?;
         let cursor_theme = CursorThemeState::new(config.cursor(), cursor_loader);
         let mut compositor = State::new(
             &display.handle(),
@@ -48,6 +51,9 @@ impl Runtime {
             xwayland.wayland_client(),
         )
         .context("creating compositor protocol state")?;
+        if let Some(error) = startup.error() {
+            compositor.show_config_error(error, config.notify());
+        }
         let explicit_sync_handle = event_loop.handle();
         let explicit_sync_cancel_handle = explicit_sync_handle.clone();
         compositor.set_explicit_sync_event_loop(
@@ -244,6 +250,18 @@ impl Runtime {
             })
             .map_err(calloop::Error::from)
             .context("registering cursor theme results")?;
+        event_loop
+            .handle()
+            .insert_source(config_error_bar_results, |event, _, state| match event {
+                calloop::channel::Event::Msg(result) => {
+                    state.compositor.apply_config_error_bar_result(result);
+                }
+                calloop::channel::Event::Closed => {
+                    warn!("config-error bar worker result channel closed");
+                }
+            })
+            .map_err(calloop::Error::from)
+            .context("registering config-error bar results")?;
 
         info!(backend = backend.name(), "selected compositor backend");
         let native_backend = matches!(mode, BackendMode::Native);
@@ -269,6 +287,8 @@ impl Runtime {
                 capture: CaptureEngine::default(),
                 processes,
                 _cursor_worker: cursor_worker,
+                _config_error_bar_worker: config_error_bar_worker,
+                config_error_bar_loader,
                 session,
                 xwayland,
                 xwm_seat_state,

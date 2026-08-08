@@ -54,6 +54,7 @@ mod capture;
 pub(crate) use capture::CaptureRequest;
 mod client;
 mod config;
+mod config_error;
 mod desktop;
 mod input;
 pub(crate) use input::KeyboardFocusTarget;
@@ -153,6 +154,7 @@ pub(crate) struct State {
     retired_output_globals: Vec<GlobalId>,
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,
+    config_error_bars: crate::notify::ConfigErrorBars,
     redraw_requested: bool,
     xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
     _xwayland_keyboard_grab:

@@ -24,6 +24,12 @@ pub(crate) fn emergency_bindings(mod_key: ModKey) -> Vec<KeyBinding> {
     );
     push(
         &mut bindings,
+        base | SHIFT,
+        key::KEY_e,
+        BindingAction::DismissError,
+    );
+    push(
+        &mut bindings,
         base,
         key::KEY_Escape,
         BindingAction::ToggleShortcutsInhibit,

@@ -41,10 +41,13 @@ impl RuntimeState {
                 watch_paths,
                 retry_paths,
             } => {
+                let error_message = error.to_string();
                 self.active_config
-                    .record_failure(generation, error.to_string(), watch_paths);
+                    .record_failure(generation, error_message.clone(), watch_paths);
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), retry_paths);
+                self.compositor
+                    .show_config_error(&error_message, self.active_config.current().notify());
                 warn!(
                     generation,
                     %error,
@@ -83,10 +86,13 @@ impl RuntimeState {
             Ok(report) => report,
             Err(error) => {
                 let watch_paths = candidate.watch_paths().to_vec();
+                let error_message = error.to_string();
                 self.active_config
-                    .record_failure(generation, error.to_string(), watch_paths);
+                    .record_failure(generation, error_message.clone(), watch_paths);
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), Vec::new());
+                self.compositor
+                    .show_config_error(&error_message, self.active_config.current().notify());
                 warn!(
                     generation,
                     path = %path.display(),
@@ -105,6 +111,7 @@ impl RuntimeState {
             report.window_rules_changed,
             report.visible_desktop_changed(),
         );
+        self.compositor.clear_config_error();
         self.config_watcher
             .replace_paths(self.active_config.watch_paths(), Vec::new());
         info!(
@@ -129,6 +136,7 @@ impl RuntimeState {
             layout_cycle_changed = report.layout_cycle_changed,
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
+            notify_changed = report.notify_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
             pointer_changed = report.pointer_changed,
@@ -184,6 +192,7 @@ impl RuntimeState {
         let layout_cycle_changed = candidate.layout().cycle() != previous.layout().cycle();
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
+        let notify_changed = candidate.notify() != previous.notify();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
         let pointer_changed = candidate.pointer() != previous.pointer();
@@ -364,6 +373,7 @@ impl RuntimeState {
             layout_cycle_changed,
             gaps_changed,
             border_changed,
+            notify_changed,
             special_changed,
             cursor_changed,
             pointer_changed,
@@ -403,6 +413,7 @@ struct ConfigApplyReport {
     layout_cycle_changed: bool,
     gaps_changed: bool,
     border_changed: bool,
+    notify_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
     pointer_changed: bool,
@@ -440,6 +451,7 @@ impl ConfigApplyReport {
             || self.layout_cycle_changed
             || self.gaps_changed
             || self.border_changed
+            || self.notify_changed
             || self.special_changed
             || self.cursor_changed
             || self.special_changed

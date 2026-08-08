@@ -1,6 +1,7 @@
 use smithay::{
     backend::renderer::{
         Color32F,
+        element::memory::MemoryRenderBuffer,
         element::{Id, solid::SolidColorBuffer},
         utils::CommitCounter,
     },
@@ -67,6 +68,13 @@ pub(crate) struct SceneSolid {
 }
 
 #[derive(Clone)]
+pub(crate) struct SceneMemory {
+    pub(crate) buffer: MemoryRenderBuffer,
+    pub(crate) location: Point<i32, Logical>,
+    pub(crate) output_name: String,
+}
+
+#[derive(Clone)]
 pub(crate) struct SceneSnapshot {
     pub(crate) view_id: crate::desktop::ViewId,
     pub(crate) output_name: String,
@@ -79,6 +87,7 @@ pub(crate) enum SceneElement {
     Surface(SceneSurface),
     Border(SceneBorder),
     Solid(SceneSolid),
+    Memory(SceneMemory),
     Snapshot(SceneSnapshot),
 }
 
@@ -88,6 +97,7 @@ impl SceneElement {
             Self::Surface(surface) => &surface.output_name,
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
+            Self::Memory(memory) => &memory.output_name,
             Self::Snapshot(snapshot) => &snapshot.output_name,
         }
     }
@@ -101,6 +111,7 @@ impl SceneElement {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
             Self::Border(border) => border.geometry.overlaps(output_geometry),
             Self::Solid(solid) => solid.output_name == output_name,
+            Self::Memory(memory) => memory.output_name == output_name,
             Self::Snapshot(snapshot) => snapshot.output_name == output_name,
         }
     }
@@ -110,6 +121,7 @@ impl SceneElement {
             Self::Surface(surface) => surface.special,
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
+            Self::Memory(_) => false,
             Self::Snapshot(snapshot) => snapshot.special,
         }
     }

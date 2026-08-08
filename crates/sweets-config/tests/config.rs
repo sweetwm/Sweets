@@ -102,6 +102,50 @@ fn special_workspace_visuals_and_actions_are_typed() -> Result<(), sweets_config
 }
 
 #[test]
+fn config_error_bar_style_is_typed_and_layered() -> Result<(), sweets_config::ConfigError> {
+    let loaded = load_source(
+        source(),
+        br##"
+            sweets.notify({
+                background = "#11223344",
+                text = "#AABBCC",
+                accent = "#DEADBEEF",
+                font = "Sans Bold 12",
+            })
+            sweets.bind("MOD+e", "dismiss_error")
+        "##,
+    )?;
+    assert_eq!(
+        loaded.notify().background().channels(),
+        [0x11, 0x22, 0x33, 0x44]
+    );
+    assert_eq!(loaded.notify().text().channels(), [0xaa, 0xbb, 0xcc, 0xff]);
+    assert_eq!(
+        loaded.notify().accent().channels(),
+        [0xde, 0xad, 0xbe, 0xef]
+    );
+    assert_eq!(loaded.notify().font(), "Sans Bold 12");
+    assert!(
+        loaded
+            .bindings()
+            .iter()
+            .any(|binding| binding.action() == &BindingAction::DismissError)
+    );
+
+    for invalid in [
+        br##"sweets.notify({ background = "red" })"##.as_slice(),
+        br#"sweets.notify({ font = "" })"#.as_slice(),
+        br#"sweets.notify({ opacity = 50 })"#.as_slice(),
+        br#"sweets.notify({}); sweets.notify({})"#.as_slice(),
+    ] {
+        let error = load_source(source(), invalid)
+            .expect_err("invalid notification configuration must be rejected");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+    }
+    Ok(())
+}
+
+#[test]
 fn pointer_following_has_a_strict_safe_contract() -> Result<(), sweets_config::ConfigError> {
     assert!(!Config::default().pointer().follow_focus());
     assert!(!Config::default().pointer().follow_workspace());
@@ -161,6 +205,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
             sweets.layout({})
             sweets.gaps({})
             sweets.border({})
+            sweets.notify({})
             sweets.special({})
             sweets.cursor({})
             sweets.pointer({})
@@ -195,6 +240,16 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         loaded.border().urgent().channels(),
         [0xf7, 0x76, 0x8e, 0xff]
     );
+    assert_eq!(
+        loaded.notify().background().channels(),
+        [0x6b, 0x12, 0x12, 0xff]
+    );
+    assert_eq!(loaded.notify().text().channels(), [0xff, 0xff, 0xff, 0xff]);
+    assert_eq!(
+        loaded.notify().accent().channels(),
+        [0xed, 0x45, 0x45, 0xff]
+    );
+    assert_eq!(loaded.notify().font(), "Monospace 10");
     assert_eq!(loaded.cursor().theme(), None);
     assert_eq!(loaded.cursor().size(), 24);
     assert!(!loaded.pointer().follow_focus());
@@ -216,7 +271,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         .collect::<HashSet<_>>();
     assert_eq!(unique.len(), loaded.bindings().len());
     assert!(loaded.window_rules().is_empty());
-    assert_eq!(loaded.bindings().len(), 17);
+    assert_eq!(loaded.bindings().len(), 18);
     let terminal_key = BindingKey::new(
         BindingModifiers::new(false, false, false, true),
         key::KEY_Return,
@@ -239,6 +294,10 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     let reload_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_r);
     assert!(loaded.bindings().iter().any(|binding| {
         binding.key() == reload_key && binding.action() == &BindingAction::ReloadConfig
+    }));
+    let dismiss_key = BindingKey::new(BindingModifiers::new(false, true, false, true), key::KEY_e);
+    assert!(loaded.bindings().iter().any(|binding| {
+        binding.key() == dismiss_key && binding.action() == &BindingAction::DismissError
     }));
     let fullscreen_key =
         BindingKey::new(BindingModifiers::new(false, false, false, true), key::KEY_f);
@@ -317,7 +376,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
         .map(sweets_config::KeyBinding::key)
         .collect::<HashSet<_>>();
 
-    assert_eq!(loaded.bindings().len(), 89);
+    assert_eq!(loaded.bindings().len(), 90);
     assert!(loaded.switch_bindings().is_empty());
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);

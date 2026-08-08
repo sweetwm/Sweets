@@ -215,6 +215,7 @@ impl State {
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
+            config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             redraw_requested: false,
             xwayland_shell: config.xwayland().enabled().then(|| {
                 smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(display)

@@ -12,6 +12,7 @@ mod input;
 mod ipc;
 mod layout;
 mod logging;
+mod notify;
 mod protocol;
 mod rendering;
 mod session;

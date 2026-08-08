@@ -36,7 +36,7 @@ mod x11;
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
-    PointerTarget, SceneElement, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    PointerTarget, SceneElement, SceneMemory, SceneSolid, SceneSurface, SurfaceDamagePolicy,
     SurfaceOutputAssignment,
 };
 

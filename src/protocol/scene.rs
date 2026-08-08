@@ -69,7 +69,8 @@ impl State {
             .scene_elements()
             .into_iter()
             .partition(SceneElement::is_special);
-        let mut elements = self.input_method_scene_elements();
+        let mut elements = self.config_error_bars.scene_elements();
+        elements.extend(self.input_method_scene_elements());
         elements.extend(layer_elements(
             self.layers.scene_surfaces(&[Layer::Overlay]),
         ));
