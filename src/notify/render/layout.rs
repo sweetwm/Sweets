@@ -1,6 +1,6 @@
 use pangocairo::{
     cairo::{Context, Format, ImageSurface},
-    pango::{self, EllipsizeMode, FontDescription, Layout, Weight, WrapMode},
+    pango::{self, Alignment, EllipsizeMode, FontDescription, Layout, Weight, WrapMode},
 };
 
 use crate::notify::ConfigErrorBarContent;
@@ -8,7 +8,9 @@ use crate::notify::ConfigErrorBarContent;
 pub(super) const PADDING: i32 = 12;
 pub(super) const ACCENT_WIDTH: i32 = 4;
 pub(super) const ROW_GAP: i32 = 6;
-const TITLE_BADGE_GAP: i32 = 12;
+const TITLE_HINT_GAP: i32 = 18;
+pub(super) const HINT_BADGE_GAP: i32 = 12;
+const MINIMUM_HINT_WIDTH: i32 = 180;
 pub(super) const PANEL_PADDING: i32 = 8;
 pub(super) const BADGE_HORIZONTAL_PADDING: i32 = 7;
 const BADGE_VERTICAL_PADDING: i32 = 3;
@@ -27,6 +29,7 @@ pub(super) struct MeasuredBar {
     pub(super) message: Layout,
     pub(super) path: Option<Layout>,
     pub(super) hint: Layout,
+    pub(super) hint_x: i32,
     pub(super) title_row_height: i32,
     pub(super) badge_box_width: i32,
     pub(super) badge_box_height: i32,
@@ -65,8 +68,26 @@ pub(super) fn measure(
         .min(text_width)
         .max(1);
     let badge_box_height = (badge.pixel_size().1 + BADGE_VERTICAL_PADDING * 2 * scale).max(1);
-    let title_width = text_width
-        .saturating_sub(badge_box_width + TITLE_BADGE_GAP * scale)
+    let badge_x = text_x + text_width - badge_box_width;
+    let row_content_width = badge_x
+        .saturating_sub(text_x + HINT_BADGE_GAP * scale)
+        .max(1);
+    let title_hint_gap = (TITLE_HINT_GAP * scale).min(row_content_width.saturating_sub(2));
+    let shared_width = row_content_width.saturating_sub(title_hint_gap).max(1);
+    let title_probe = single_line_layout(
+        &context,
+        "Sweets configuration error",
+        &title_font,
+        shared_width,
+        EllipsizeMode::End,
+    );
+    let minimum_hint_width = (MINIMUM_HINT_WIDTH * scale)
+        .min(shared_width.saturating_mul(2) / 3)
+        .max(1);
+    let title_width = title_probe
+        .pixel_size()
+        .0
+        .min(shared_width.saturating_sub(minimum_hint_width))
         .max(1);
     let title = single_line_layout(
         &context,
@@ -75,7 +96,24 @@ pub(super) fn measure(
         title_width,
         EllipsizeMode::End,
     );
-    let title_row_height = title.pixel_size().1.max(badge_box_height).max(1);
+    let hint_x = text_x + title_width + title_hint_gap;
+    let hint_width = badge_x
+        .saturating_sub(HINT_BADGE_GAP * scale + hint_x)
+        .max(1);
+    let hint = single_line_layout(
+        &context,
+        "Fix the configuration to clear · MOD+Shift+E dismisses",
+        &small_font,
+        hint_width,
+        EllipsizeMode::Start,
+    );
+    hint.set_alignment(Alignment::Right);
+    let title_row_height = title
+        .pixel_size()
+        .1
+        .max(hint.pixel_size().1)
+        .max(badge_box_height)
+        .max(1);
     let source = content.source.as_deref().map(|source| {
         single_line_layout(
             &context,
@@ -94,23 +132,9 @@ pub(super) fn measure(
             EllipsizeMode::Middle,
         )
     });
-    let hint = single_line_layout(
-        &context,
-        "Fix the configuration to clear · MOD+Shift+E dismisses",
-        &small_font,
-        text_width,
-        EllipsizeMode::End,
-    );
-
     let line_probe = text_layout(&context, "Ag", &font, text_width);
     let line_height = line_probe.pixel_size().1.max(scale);
-    let fixed_height = fixed_height(
-        scale,
-        title_row_height,
-        source.as_ref(),
-        path.as_ref(),
-        hint.pixel_size().1.max(1),
-    );
+    let fixed_height = fixed_height(scale, title_row_height, source.as_ref(), path.as_ref());
     let message_limit = line_height.saturating_mul(MAX_MESSAGE_LINES);
     let message_height_limit = maximum_height
         .saturating_sub(fixed_height)
@@ -136,6 +160,7 @@ pub(super) fn measure(
         message,
         path,
         hint,
+        hint_x,
         title_row_height,
         badge_box_width,
         badge_box_height,
@@ -148,13 +173,9 @@ fn fixed_height(
     title_height: i32,
     source: Option<&Layout>,
     path: Option<&Layout>,
-    hint_height: i32,
 ) -> i32 {
-    let mut height = PADDING * 2 * scale
-        + title_height
-        + PANEL_PADDING * 2 * scale
-        + hint_height
-        + ROW_GAP * 2 * scale;
+    let mut height =
+        PADDING * 2 * scale + title_height + PANEL_PADDING * 2 * scale + ROW_GAP * scale;
     if let Some(source) = source {
         height += source.pixel_size().1.max(1) + ROW_GAP * scale;
     }
