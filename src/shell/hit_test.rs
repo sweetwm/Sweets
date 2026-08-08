@@ -200,7 +200,8 @@ impl ShellState {
             self.presentation_order()
                 .filter_map(|id| {
                     let view = self.views.iter().find(|view| view.id() == id)?;
-                    let (_, content) = self.presented_target(id)?;
+                    let (outer, content) = self.presented_target(id)?;
+                    let radius = self.effective_corner_radius(id, outer);
                     let output_name = self.presented_output_name(id)?.to_owned();
                     let root = view.root_surface().clone();
                     let mut surfaces = PopupManager::popups_for_surface(&root)
@@ -232,7 +233,7 @@ impl ShellState {
                         } else {
                             SurfaceDamagePolicy::Tracked
                         },
-                        rounding: self.scene_rounding(id, content),
+                        rounding: self.scene_rounding(radius, content),
                         special: self.presented_is_special(id),
                     });
                     Some(surfaces)
@@ -290,6 +291,7 @@ impl ShellState {
             let Some(output_name) = self.presented_output_name(id).map(str::to_owned) else {
                 continue;
             };
+            let radius = self.effective_corner_radius(id, outer);
             let snapshot_owner = (!self.desktop.is_floating(id)
                 && !self.desktop.is_maximized(id)
                 && !self.desktop.is_fullscreen(id)
@@ -328,11 +330,10 @@ impl ShellState {
                 } else {
                     SurfaceDamagePolicy::Tracked
                 },
-                rounding: self.scene_rounding(id, content),
+                rounding: self.scene_rounding(radius, content),
                 special: self.presented_is_special(id),
             }));
             let color = self.border_color(id, visually_focused).as_f32().into();
-            let radius = self.effective_corner_radius(id);
             let special = self.presented_is_special(id);
             elements.extend(
                 self.views[index]
@@ -354,7 +355,11 @@ impl ShellState {
         elements
     }
 
-    pub(super) fn effective_corner_radius(&self, id: ViewId) -> sweets_config::CornerRadius {
+    pub(super) fn effective_corner_radius(
+        &self,
+        id: ViewId,
+        presented_outer: LayoutRect,
+    ) -> sweets_config::CornerRadius {
         let rule = self
             .views
             .iter()
@@ -365,11 +370,16 @@ impl ShellState {
             self.window.corner_radius(),
             rule,
             self.desktop.is_fullscreen(id),
+            self.desktop
+                .smart_gaps_suppress_corner_radius(id, presented_outer),
         )
     }
 
-    pub(super) fn scene_rounding(&self, id: ViewId, content: LayoutRect) -> Option<SceneRounding> {
-        let radius = self.effective_corner_radius(id);
+    pub(super) fn scene_rounding(
+        &self,
+        radius: sweets_config::CornerRadius,
+        content: LayoutRect,
+    ) -> Option<SceneRounding> {
         (!radius.is_zero()).then_some(SceneRounding {
             geometry: Rectangle::new(content.location.into(), content.size.into()),
             radius,
@@ -454,8 +464,9 @@ fn resolved_corner_radius(
     global: sweets_config::CornerRadius,
     rule: Option<sweets_config::CornerRadius>,
     fullscreen: bool,
+    smart_gap: bool,
 ) -> sweets_config::CornerRadius {
-    if fullscreen {
+    if fullscreen || smart_gap {
         sweets_config::CornerRadius::default()
     } else {
         rule.unwrap_or(global)
@@ -472,9 +483,15 @@ mod tests {
         let global = CornerRadius::uniform(12);
         let rule = CornerRadius::from_corners([2, 4, 6, 8]);
 
-        assert_eq!(resolved_corner_radius(global, None, false), global);
-        assert_eq!(resolved_corner_radius(global, Some(rule), false), rule);
-        assert!(resolved_corner_radius(global, Some(rule), true).is_zero());
-        assert!(resolved_corner_radius(global, Some(CornerRadius::uniform(0)), false).is_zero());
+        assert_eq!(resolved_corner_radius(global, None, false, false), global);
+        assert_eq!(
+            resolved_corner_radius(global, Some(rule), false, false),
+            rule
+        );
+        assert!(resolved_corner_radius(global, Some(rule), true, false).is_zero());
+        assert!(resolved_corner_radius(global, Some(rule), false, true).is_zero());
+        assert!(
+            resolved_corner_radius(global, Some(CornerRadius::uniform(0)), false, false).is_zero()
+        );
     }
 }

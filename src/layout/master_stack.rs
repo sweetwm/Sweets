@@ -188,7 +188,7 @@ pub(super) fn effective_outer_gap(
     width: i32,
     height: i32,
 ) -> i32 {
-    if gaps.smart && view_count == 1 {
+    if gaps.suppresses_outer_gap(view_count) {
         return 0;
     }
     let shortest = width.min(height);

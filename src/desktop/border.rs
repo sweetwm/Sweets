@@ -26,6 +26,23 @@ impl DesktopState {
         self.border.width
     }
 
+    pub(crate) fn smart_gaps_suppress_corner_radius(
+        &self,
+        id: ViewId,
+        presented_outer: LayoutRect,
+    ) -> bool {
+        let Some(view) = self.view(id) else {
+            return false;
+        };
+        if view.mode != ViewMode::Tiled || view.presentation != ViewPresentation::Normal {
+            return false;
+        }
+        let Some(workspace) = self.workspace(view.workspace) else {
+            return false;
+        };
+        self.gaps.smart_enabled() && workspace.last_bounds == Some(presented_outer)
+    }
+
     pub(crate) fn initial_content_target(&self, id: ViewId) -> Option<LayoutRect> {
         let target = self.initial_target(id)?;
         let view = self.view(id)?;

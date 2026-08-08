@@ -28,7 +28,7 @@ impl ShellState {
             return None;
         }
 
-        let (_, content) = self.presented_target(view_id)?;
+        let (outer, content) = self.presented_target(view_id)?;
         if content.size.0 <= 0 || content.size.1 <= 0 {
             return None;
         }
@@ -48,7 +48,7 @@ impl ShellState {
                 SurfaceDamagePolicy::Tracked
             },
             rounding: {
-                let radius = self.effective_corner_radius(view_id);
+                let radius = self.effective_corner_radius(view_id, outer);
                 (!radius.is_zero()).then_some(SceneRounding {
                     geometry: Rectangle::from_size(logical_size),
                     radius,
