@@ -1,4 +1,4 @@
-use smithay::utils::{Logical, Physical, Point, Rectangle};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Scale};
 
 pub(super) fn physical_rect_from_rounded_edges(
     geometry: Rectangle<i32, Logical>,
@@ -17,8 +17,9 @@ pub(super) fn physical_rect_from_rounded_edges(
 /// Preserves the logical start phase by rounding both endpoints independently.
 pub(super) fn physical_rect_from_precise_rounded_edges(
     geometry: Rectangle<f64, Logical>,
-    scale: f64,
+    scale: impl Into<Scale<f64>>,
 ) -> Rectangle<i32, Physical> {
+    let scale = scale.into();
     let end: Point<f64, Logical> = (
         geometry.loc.x + geometry.size.w,
         geometry.loc.y + geometry.size.h,

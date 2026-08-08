@@ -220,7 +220,7 @@ impl<E: Element> Element for RoundedRenderElement<E> {
         scale: Scale<f64>,
         commit: Option<CommitCounter>,
     ) -> DamageSet<i32, Physical> {
-        let mut shape = self.shape.to_physical_precise_round(scale);
+        let mut shape = physical_rect_from_precise_rounded_edges(self.shape, scale);
         shape.loc -= self.geometry(scale).loc;
         self.inner
             .damage_since(scale, commit)
@@ -231,7 +231,7 @@ impl<E: Element> Element for RoundedRenderElement<E> {
 
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
         let element_location = self.geometry(scale).loc;
-        let mut shape = self.shape.to_physical_precise_round(scale);
+        let mut shape = physical_rect_from_precise_rounded_edges(self.shape, scale);
         shape.loc -= element_location;
         let regions = self
             .inner
@@ -381,7 +381,7 @@ impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let shape = self.shape.to_physical_precise_round(f64::from(self.scale));
+        let shape = physical_rect_from_precise_rounded_edges(self.shape, f64::from(self.scale));
         let element = self.geometry(f64::from(self.scale).into());
         let offset = element.loc - shape.loc;
         frame.override_default_tex_program(
@@ -621,7 +621,7 @@ pub(super) fn will_clip<E: Element>(
     radius: [f32; 4],
 ) -> bool {
     let element = element.geometry(scale.into());
-    let shape_rect = shape.to_physical_precise_round(scale);
+    let shape_rect = physical_rect_from_precise_rounded_edges(shape, scale);
     let corners = rounded_corner_bounds(shape, radius)
         .into_iter()
         .map(|rect| rect.to_physical_precise_up(scale));
@@ -642,7 +642,7 @@ fn input_to_shape<E: Element>(
         element_geometry.size.w as f32,
         element_geometry.size.h as f32,
     );
-    let shape: Rectangle<i32, Physical> = shape.to_physical_precise_round(scale);
+    let shape = physical_rect_from_precise_rounded_edges(shape, scale);
     let shape_location = Vec2::new(shape.loc.x as f32, shape.loc.y as f32);
     let shape_size = Vec2::new(shape.size.w as f32, shape.size.h as f32);
     let buffer_size = Vec2::new(mapping.buffer_size.w as f32, mapping.buffer_size.h as f32);
@@ -721,9 +721,16 @@ fn matrix_uniform(name: &'static str, matrix: Mat3) -> Uniform<'static> {
 
 #[cfg(test)]
 mod tests {
-    use smithay::utils::Size;
+    use glam::Vec2;
+    use smithay::{
+        backend::renderer::{element::Id, utils::CommitCounter},
+        utils::{Logical, Rectangle, Size, Transform},
+    };
 
-    use super::{expanded_radius, fit_radius, fitted_radius};
+    use super::{
+        ExtraDamage, TextureRoundingMapping, expanded_radius, fit_radius, fitted_radius,
+        input_to_shape,
+    };
 
     #[test]
     fn oversized_radius_fits_without_corner_overlap() {
@@ -754,5 +761,30 @@ mod tests {
             expanded_radius([0.0, 8.0, 0.0, 8.0], 4.0, Size::from((100.0, 100.0))),
             [0.0, 12.0, 0.0, 12.0]
         );
+    }
+
+    #[test]
+    fn rounded_surface_mask_rejects_the_fractional_far_edge_overhang() {
+        let shape = Rectangle::<f64, Logical>::new((1001.0, 12.0).into(), (1547.0, 1420.0).into());
+        // Smithay derives this surface width from an already rounded physical
+        // origin, so the element can be one pixel wider than the shared clip.
+        let element = ExtraDamage::new(
+            Id::new(),
+            CommitCounter::default(),
+            Rectangle::new((1502, 18).into(), (2321, 2130).into()),
+        );
+        let mapping = TextureRoundingMapping {
+            buffer_size: (1547, 1420).into(),
+            view_src: Rectangle::new((0.0, 0.0).into(), (1547.0, 1420.0).into()),
+            transform: Transform::Normal,
+            y_inverted: false,
+        };
+
+        let transform = input_to_shape(&element, 1.5, shape, mapping);
+        let exact_right = transform.transform_point2(Vec2::new(2320.0 / 2321.0, 0.5));
+        let overhang = transform.transform_point2(Vec2::new(1.0, 0.5));
+
+        assert!((exact_right.x - 1.0).abs() < 0.000_01);
+        assert!(overhang.x > 1.0);
     }
 }
