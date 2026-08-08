@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -129,3 +130,30 @@ jobs:
       - name: Build release
         if: vars.RUN_RELEASE_CHECK != 'false'
         run: cargo build --release --workspace --all-features --locked
+
+  release:
+    name: Create GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [fmt, clippy, check, test, dependencies, packaging, release-check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create prerelease
+        if: contains(github.ref_name, '-')
+        run: >-
+          gh release create "${{ github.ref_name }}"
+          --verify-tag
+          --title "Sweets ${{ github.ref_name }}"
+          --generate-notes
+          --prerelease
+      - name: Create release
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: >-
+          gh release create "${{ github.ref_name }}"
+          --verify-tag
+          --title "Sweets ${{ github.ref_name }}"
+          --generate-notes
