@@ -91,6 +91,15 @@ fn paint(
         1.0,
     );
     let badge_x = x + measured.text_width - measured.badge_box_width;
+    let hint_height = measured.hint.pixel_size().1.max(1);
+    show(
+        context,
+        &measured.hint,
+        measured.hint_x,
+        y + (measured.title_row_height - hint_height) / 2,
+        style.text().channels(),
+        0.62,
+    );
     paint_badge(context, measured, style, badge_x, y)?;
     y += measured.title_row_height;
 
@@ -116,11 +125,8 @@ fn paint(
     if let Some(path) = &measured.path {
         y += ROW_GAP * measured.scale;
         show(context, path, x, y, style.text().channels(), 0.68);
-        y += path.pixel_size().1.max(1);
     }
 
-    y += ROW_GAP * measured.scale;
-    show(context, &measured.hint, x, y, style.text().channels(), 0.62);
     Ok(())
 }
 
