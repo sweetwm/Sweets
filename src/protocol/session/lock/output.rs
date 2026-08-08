@@ -76,6 +76,7 @@ impl LockOutput {
             output_name: self.output.name(),
             snapshot_owner: None,
             damage_policy: Default::default(),
+            rounding: None,
             special: false,
         })
     }

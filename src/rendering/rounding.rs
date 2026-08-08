@@ -1,0 +1,561 @@
+use glam::{Mat3, Vec2};
+use smithay::{
+    backend::renderer::{
+        Color32F, buffer_y_inverted,
+        element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
+        gles::{
+            GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
+            UniformValue,
+        },
+        utils::{CommitCounter, DamageSet, OpaqueRegions},
+    },
+    utils::{Buffer, Logical, Physical, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+};
+
+use smithay::backend::renderer::element::{
+    memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement,
+    texture::TextureRenderElement,
+};
+
+/// Texture-to-window mapping retained by the close-snapshot cache.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TextureRoundingMapping {
+    pub(super) buffer_size: Size<i32, Logical>,
+    pub(super) view_src: Rectangle<f64, Logical>,
+    pub(super) transform: Transform,
+    pub(super) y_inverted: bool,
+}
+
+#[derive(Debug)]
+pub(super) struct RoundedRenderElement<E> {
+    inner: E,
+    program: GlesTexProgram,
+    shape: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+    scale: f32,
+    input_to_shape: Mat3,
+}
+
+pub(super) type RoundedSurfaceRenderElement =
+    RoundedRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
+pub(super) type RoundedTextureRenderElement =
+    RoundedRenderElement<TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>>;
+
+#[derive(Debug)]
+pub(super) struct RoundedColorRenderElement {
+    inner: MemoryRenderBufferRenderElement<GlesRenderer>,
+    id: Id,
+    commit: CommitCounter,
+    color: Color32F,
+    shape: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+    scale: f32,
+    program: GlesTexProgram,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ExtraDamage {
+    id: Id,
+    commit: CommitCounter,
+    geometry: Rectangle<i32, Physical>,
+}
+
+#[derive(Clone)]
+struct RoundingShaders {
+    surface: Option<GlesTexProgram>,
+    color: Option<GlesTexProgram>,
+}
+
+impl TextureRoundingMapping {
+    pub(super) fn from_surface(element: &WaylandSurfaceRenderElement<GlesRenderer>) -> Self {
+        Self {
+            buffer_size: element.buffer_size(),
+            view_src: element.view().src,
+            transform: element.transform(),
+            y_inverted: buffer_y_inverted(element.buffer()).unwrap_or(false),
+        }
+    }
+}
+
+impl RoundedSurfaceRenderElement {
+    pub(super) fn from_surface(
+        inner: WaylandSurfaceRenderElement<GlesRenderer>,
+        scale: f64,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+        program: GlesTexProgram,
+    ) -> Self {
+        let mapping = TextureRoundingMapping::from_surface(&inner);
+        Self::new(inner, scale, shape, radius, mapping, program)
+    }
+}
+
+impl RoundedTextureRenderElement {
+    pub(super) fn from_snapshot(
+        inner: TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>,
+        scale: f64,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+        mapping: TextureRoundingMapping,
+        program: GlesTexProgram,
+    ) -> Self {
+        Self::new(inner, scale, shape, radius, mapping, program)
+    }
+}
+
+impl<E: Element> RoundedRenderElement<E> {
+    fn new(
+        inner: E,
+        scale: f64,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+        mapping: TextureRoundingMapping,
+        program: GlesTexProgram,
+    ) -> Self {
+        let input_to_shape = input_to_shape(&inner, scale, shape, mapping);
+        Self {
+            inner,
+            program,
+            shape,
+            radius,
+            scale: scale as f32,
+            input_to_shape,
+        }
+    }
+}
+
+impl RoundedColorRenderElement {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        inner: MemoryRenderBufferRenderElement<GlesRenderer>,
+        id: Id,
+        commit: CommitCounter,
+        color: Color32F,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+        scale: f64,
+        program: GlesTexProgram,
+    ) -> Self {
+        Self {
+            inner,
+            id,
+            commit,
+            color,
+            shape,
+            radius,
+            scale: scale as f32,
+            program,
+        }
+    }
+}
+
+impl<E: Element> Element for RoundedRenderElement<E> {
+    fn id(&self) -> &Id {
+        self.inner.id()
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.inner.current_commit()
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.inner.geometry(scale)
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.inner.src()
+    }
+    fn transform(&self) -> Transform {
+        self.inner.transform()
+    }
+
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        let mut shape = self.shape.to_physical_precise_round(scale);
+        shape.loc -= self.geometry(scale).loc;
+        self.inner
+            .damage_since(scale, commit)
+            .into_iter()
+            .filter_map(|rect| rect.intersection(shape))
+            .collect()
+    }
+
+    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        let element_location = self.geometry(scale).loc;
+        let mut shape = self.shape.to_physical_precise_round(scale);
+        shape.loc -= element_location;
+        let regions = self
+            .inner
+            .opaque_regions(scale)
+            .into_iter()
+            .filter_map(|rect| rect.intersection(shape));
+        let corners = rounded_corner_bounds(self.shape, self.radius)
+            .into_iter()
+            .map(|rect| {
+                let mut rect = rect.to_physical_precise_up(scale);
+                rect.loc -= element_location;
+                rect
+            });
+        OpaqueRegions::from_slice(&Rectangle::subtract_rects_many(regions, corners))
+    }
+
+    fn alpha(&self) -> f32 {
+        self.inner.alpha()
+    }
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+}
+
+impl<E> RenderElement<GlesRenderer> for RoundedRenderElement<E>
+where
+    E: RenderElement<GlesRenderer>,
+{
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        frame.override_default_tex_program(
+            self.program.clone(),
+            vec![
+                Uniform::new("sweets_scale", self.scale),
+                Uniform::new(
+                    "shape_size",
+                    (self.shape.size.w as f32, self.shape.size.h as f32),
+                ),
+                Uniform::new("corner_radius", self.radius),
+                matrix_uniform("input_to_shape", self.input_to_shape),
+            ],
+        );
+        let result = self
+            .inner
+            .draw(frame, src, dst, damage, opaque_regions, cache);
+        frame.clear_tex_program_override();
+        result
+    }
+
+    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}
+
+impl Element for RoundedColorRenderElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.inner.geometry(scale)
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.inner.src()
+    }
+    fn transform(&self) -> Transform {
+        self.inner.transform()
+    }
+    fn damage_since(
+        &self,
+        scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        if commit == Some(self.commit) {
+            DamageSet::default()
+        } else {
+            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
+        }
+    }
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::default()
+    }
+    fn alpha(&self) -> f32 {
+        self.color.a()
+    }
+    fn kind(&self) -> Kind {
+        self.inner.kind()
+    }
+}
+
+impl RenderElement<GlesRenderer> for RoundedColorRenderElement {
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        let shape = self.shape.to_physical_precise_round(f64::from(self.scale));
+        let element = self.geometry(f64::from(self.scale).into());
+        let offset = element.loc - shape.loc;
+        frame.override_default_tex_program(
+            self.program.clone(),
+            vec![
+                Uniform::new("sweets_scale", 1.0_f32),
+                Uniform::new(
+                    "element_size",
+                    (element.size.w as f32, element.size.h as f32),
+                ),
+                Uniform::new("shape_offset", (offset.x as f32, offset.y as f32)),
+                Uniform::new("shape_size", (shape.size.w as f32, shape.size.h as f32)),
+                Uniform::new(
+                    "corner_radius",
+                    self.radius.map(|radius| radius * self.scale),
+                ),
+                Uniform::new("fill_color", self.color.components()),
+            ],
+        );
+        let result = self
+            .inner
+            .draw(frame, src, dst, damage, opaque_regions, cache);
+        frame.clear_tex_program_override();
+        result
+    }
+
+    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}
+
+impl ExtraDamage {
+    pub(super) fn new(id: Id, commit: CommitCounter, geometry: Rectangle<i32, Physical>) -> Self {
+        Self {
+            id,
+            commit,
+            geometry,
+        }
+    }
+}
+
+impl Element for ExtraDamage {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        Rectangle::from_size((1.0, 1.0).into())
+    }
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.geometry
+    }
+}
+
+impl RenderElement<GlesRenderer> for ExtraDamage {
+    fn draw(
+        &self,
+        _frame: &mut GlesFrame<'_, '_>,
+        _src: Rectangle<f64, Buffer>,
+        _dst: Rectangle<i32, Physical>,
+        _damage: &[Rectangle<i32, Physical>],
+        _opaque_regions: &[Rectangle<i32, Physical>],
+        _cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        Ok(())
+    }
+}
+
+pub(super) fn shaders(
+    renderer: &mut GlesRenderer,
+) -> (Option<GlesTexProgram>, Option<GlesTexProgram>) {
+    if let Some(shaders) = renderer.egl_context().user_data().get::<RoundingShaders>() {
+        return (shaders.surface.clone(), shaders.color.clone());
+    }
+    let surface = renderer
+        .compile_custom_texture_shader(
+            concat!(
+                include_str!("rounded_surface.frag"),
+                include_str!("rounding_alpha.frag")
+            ),
+            &[
+                UniformName::new("sweets_scale", UniformType::_1f),
+                UniformName::new("shape_size", UniformType::_2f),
+                UniformName::new("corner_radius", UniformType::_4f),
+                UniformName::new("input_to_shape", UniformType::Matrix3x3),
+            ],
+        )
+        .map_err(
+            |error| tracing::warn!(%error, "failed to compile the rounded-window surface shader"),
+        )
+        .ok();
+    let color = renderer
+        .compile_custom_texture_shader(
+            concat!(
+                include_str!("rounded_color.frag"),
+                include_str!("rounding_alpha.frag")
+            ),
+            &[
+                UniformName::new("sweets_scale", UniformType::_1f),
+                UniformName::new("element_size", UniformType::_2f),
+                UniformName::new("shape_offset", UniformType::_2f),
+                UniformName::new("shape_size", UniformType::_2f),
+                UniformName::new("corner_radius", UniformType::_4f),
+                UniformName::new("fill_color", UniformType::_4f),
+            ],
+        )
+        .map_err(
+            |error| tracing::warn!(%error, "failed to compile the rounded-window color shader"),
+        )
+        .ok();
+    let data = renderer.egl_context().user_data();
+    data.insert_if_missing(|| RoundingShaders { surface, color });
+    data.get::<RoundingShaders>()
+        .map(|shaders| (shaders.surface.clone(), shaders.color.clone()))
+        .unwrap_or_default()
+}
+
+pub(super) fn fitted_radius(
+    radius: sweets_config::CornerRadius,
+    size: Size<f64, Logical>,
+) -> [f32; 4] {
+    fit_radius(
+        radius.corners().map(f32::from),
+        size.w as f32,
+        size.h as f32,
+    )
+}
+
+pub(super) fn expanded_radius(radius: [f32; 4], width: f32, size: Size<f64, Logical>) -> [f32; 4] {
+    let expanded = radius.map(|radius| if radius > 0.0 { radius + width } else { 0.0 });
+    fit_radius(expanded, size.w as f32, size.h as f32)
+}
+
+pub(super) fn will_clip<E: Element>(
+    element: &E,
+    scale: f64,
+    shape: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+) -> bool {
+    let element = element.geometry(scale.into());
+    let shape_rect = shape.to_physical_precise_round(scale);
+    let corners = rounded_corner_bounds(shape, radius)
+        .into_iter()
+        .map(|rect| rect.to_physical_precise_up(scale));
+    let visible = Rectangle::subtract_rects_many([shape_rect], corners);
+    !Rectangle::subtract_rects_many([element], visible).is_empty()
+}
+
+fn input_to_shape<E: Element>(
+    element: &E,
+    scale: f64,
+    shape: Rectangle<f64, Logical>,
+    mapping: TextureRoundingMapping,
+) -> Mat3 {
+    // Adapted from niri's Smithay buffer-to-window mapping (GPL-3.0-or-later).
+    let element_geometry = element.geometry(scale.into());
+    let element_location = Vec2::new(element_geometry.loc.x as f32, element_geometry.loc.y as f32);
+    let element_size = Vec2::new(
+        element_geometry.size.w as f32,
+        element_geometry.size.h as f32,
+    );
+    let shape: Rectangle<i32, Physical> = shape.to_physical_precise_round(scale);
+    let shape_location = Vec2::new(shape.loc.x as f32, shape.loc.y as f32);
+    let shape_size = Vec2::new(shape.size.w as f32, shape.size.h as f32);
+    let buffer_size = Vec2::new(mapping.buffer_size.w as f32, mapping.buffer_size.h as f32);
+    let source_location = Vec2::new(mapping.view_src.loc.x as f32, mapping.view_src.loc.y as f32);
+    let source_size = Vec2::new(
+        mapping.view_src.size.w as f32,
+        mapping.view_src.size.h as f32,
+    );
+    let transform = match mapping.transform {
+        Transform::_90 => Transform::_270,
+        Transform::_270 => Transform::_90,
+        other => other,
+    };
+    let transform = Mat3::from_translation(Vec2::splat(0.5))
+        * Mat3::from_cols_array(transform.matrix().as_ref())
+        * Mat3::from_translation(Vec2::splat(-0.5));
+    let y_invert = if mapping.y_inverted {
+        Mat3::from_scale(Vec2::new(1.0, -1.0))
+    } else {
+        Mat3::IDENTITY
+    };
+    transform
+        * Mat3::from_scale(element_size / shape_size)
+        * Mat3::from_translation((element_location - shape_location) / element_size)
+        * Mat3::from_scale(buffer_size / source_size)
+        * Mat3::from_translation(-source_location / buffer_size)
+        * y_invert
+}
+
+fn fit_radius(radius: [f32; 4], width: f32, height: f32) -> [f32; 4] {
+    let ratios = [
+        width / (radius[0] + radius[1]),
+        width / (radius[3] + radius[2]),
+        height / (radius[0] + radius[3]),
+        height / (radius[1] + radius[2]),
+    ];
+    let reduction = ratios.into_iter().fold(1.0_f32, f32::min).min(1.0);
+    radius.map(|radius| radius * reduction)
+}
+
+fn rounded_corner_bounds(
+    shape: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+) -> [Rectangle<f64, Logical>; 4] {
+    let [top_left, top_right, bottom_right, bottom_left] = radius.map(f64::from);
+    [
+        Rectangle::new(shape.loc, (top_left, top_left).into()),
+        Rectangle::new(
+            (shape.loc.x + shape.size.w - top_right, shape.loc.y).into(),
+            (top_right, top_right).into(),
+        ),
+        Rectangle::new(
+            (
+                shape.loc.x + shape.size.w - bottom_right,
+                shape.loc.y + shape.size.h - bottom_right,
+            )
+                .into(),
+            (bottom_right, bottom_right).into(),
+        ),
+        Rectangle::new(
+            (shape.loc.x, shape.loc.y + shape.size.h - bottom_left).into(),
+            (bottom_left, bottom_left).into(),
+        ),
+    ]
+}
+
+fn matrix_uniform(name: &'static str, matrix: Mat3) -> Uniform<'static> {
+    Uniform::new(
+        name,
+        UniformValue::Matrix3x3 {
+            matrices: vec![matrix.to_cols_array()],
+            transpose: false,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::utils::Size;
+
+    use super::{expanded_radius, fit_radius, fitted_radius};
+
+    #[test]
+    fn oversized_radius_fits_without_corner_overlap() {
+        assert_eq!(fit_radius([80.0; 4], 100.0, 40.0), [20.0; 4]);
+        assert_eq!(
+            fitted_radius(
+                sweets_config::CornerRadius::uniform(80),
+                Size::from((100.0, 40.0))
+            ),
+            [20.0; 4]
+        );
+    }
+
+    #[test]
+    fn border_expansion_preserves_square_corners() {
+        assert_eq!(
+            expanded_radius([0.0, 8.0, 0.0, 8.0], 4.0, Size::from((100.0, 100.0))),
+            [0.0, 12.0, 0.0, 12.0]
+        );
+    }
+}

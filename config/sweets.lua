@@ -113,6 +113,12 @@ sweets.border({
     urgent = colors.red,
 })
 
+-- Managed windows use compositor-owned antialiased corners. The radius is in
+-- logical pixels; fullscreen windows remain square and direct-scanout capable.
+sweets.window({
+    corner_radius = 12,
+})
+
 -- A rejected configuration is shown in a compositor-owned bar on every
 -- monitor. These fields are optional; omit this section for the default red
 -- style. Colors are #RRGGBB[AA], and font is a Pango font description.

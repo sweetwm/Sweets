@@ -1,0 +1,49 @@
+#version 100
+
+//_DEFINES_
+
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+
+precision highp float;
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+
+uniform float alpha;
+varying vec2 v_coords;
+
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+
+uniform float sweets_scale;
+uniform vec2 shape_size;
+uniform vec4 corner_radius;
+uniform mat3 input_to_shape;
+
+float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+
+void main() {
+    vec3 shape = input_to_shape * vec3(v_coords, 1.0);
+    vec4 color = texture2D(tex, v_coords);
+#if defined(NO_ALPHA)
+    color = vec4(color.rgb, 1.0);
+#endif
+
+    if (shape.x < 0.0 || 1.0 < shape.x || shape.y < 0.0 || 1.0 < shape.y) {
+        color = vec4(0.0);
+    } else {
+        color *= sweets_rounding_alpha(shape.xy * shape_size, shape_size, corner_radius);
+    }
+
+    color *= alpha;
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
+#endif
+    gl_FragColor = color;
+}

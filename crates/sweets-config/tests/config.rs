@@ -250,6 +250,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
             sweets.layout({})
             sweets.gaps({})
             sweets.border({})
+            sweets.window({})
             sweets.notify({})
             sweets.special({})
             sweets.cursor({})
@@ -273,6 +274,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
     assert!(!loaded.gaps().smart());
     assert_eq!(loaded.border().width(), 2);
     assert!(!loaded.border().smart());
+    assert_eq!(loaded.window().corner_radius().corners(), [0; 4]);
     assert_eq!(
         loaded.border().focused().channels(),
         [0xc2, 0x7a, 0xff, 0xff]
@@ -426,6 +428,7 @@ fn packaged_config_completes_default_workflow() -> Result<(), sweets_config::Con
     assert_eq!(loaded.general().workspace_count(), 10);
     assert_eq!(loaded.layout().cycle(), &sweets_config::LayoutKind::ALL);
     assert_eq!(loaded.layout().reorder_ratio().value(), 0.3);
+    assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
     assert_eq!(loaded.special().dim().channels(), [0, 0, 0, 0xa6]);
     assert!(
         loaded
@@ -590,6 +593,9 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 unfocused = "#506070",
                 urgent = "#8090A0B0",
             })
+            sweets.window({
+                corner_radius = 12,
+            })
             sweets.cursor({
                 theme = "Breeze_Snow",
                 size = 32,
@@ -666,6 +672,7 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.gaps().smart());
     assert_eq!(loaded.border().width(), 4);
     assert!(loaded.border().smart());
+    assert_eq!(loaded.window().corner_radius().corners(), [12; 4]);
     assert_eq!(
         loaded.border().focused().channels(),
         [0x10, 0x20, 0x30, 0x40]
@@ -800,6 +807,11 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br##"sweets.border({ urgent = "#GG0000" })"##,
         br#"sweets.border({ typo = true })"#,
         br#"sweets.border({}); sweets.border({})"#,
+        br#"sweets.window({ corner_radius = -1 })"#,
+        br#"sweets.window({ corner_radius = 1025 })"#,
+        br#"sweets.window({ corner_radius = 1.5 })"#,
+        br#"sweets.window({ typo = 12 })"#,
+        br#"sweets.window({}); sweets.window({})"#,
         br#"sweets.cursor({ theme = "" })"#,
         br#"sweets.cursor({ theme = "../Adwaita" })"#,
         br#"sweets.cursor({ size = 7 })"#,

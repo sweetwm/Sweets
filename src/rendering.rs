@@ -4,7 +4,7 @@ use smithay::{
         renderer::{
             Color32F,
             element::{
-                Kind,
+                Element, Kind,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 render_elements,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
@@ -29,6 +29,7 @@ mod cursor_scale;
 mod damage;
 mod feedback;
 mod geometry;
+mod rounding;
 mod snapshot;
 
 pub(crate) use capture::{
@@ -39,6 +40,10 @@ use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
+use rounding::{
+    ExtraDamage, RoundedColorRenderElement, RoundedSurfaceRenderElement,
+    RoundedTextureRenderElement, expanded_radius, fitted_radius, shaders, will_clip,
+};
 use snapshot::{CloseSnapshotCache, SnapshotRefresh};
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
@@ -50,6 +55,11 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    RoundedSurface=RoundedSurfaceRenderElement,
+    FullDamageRoundedSurface=FullCommitDamage<RoundedSurfaceRenderElement>,
+    RoundedSnapshotTexture=RoundedTextureRenderElement,
+    RoundedColor=RoundedColorRenderElement,
+    Damage=ExtraDamage,
     RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
@@ -75,6 +85,7 @@ pub(crate) struct CursorRenderer {
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
     close_snapshots: CloseSnapshotCache,
+    white: MemoryRenderBuffer,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -109,6 +120,7 @@ impl CursorRenderer {
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
             close_snapshots: CloseSnapshotCache::new(),
+            white: white_pixel_buffer(),
         }
     }
 
@@ -139,9 +151,11 @@ impl CursorRenderer {
                 SceneElement::Snapshot(snapshot) => {
                     snapshot_refresh.retain(snapshot.view_id);
                     elements.extend(self.close_snapshots.render(
+                        renderer,
                         snapshot.view_id,
                         output.scale,
                         snapshot.border_color,
+                        &self.white,
                     ));
                 }
                 SceneElement::Border(border) => {
@@ -150,22 +164,58 @@ impl CursorRenderer {
                         output.geometry,
                         output.scale,
                     );
+                    let shape = Rectangle::new(
+                        (border.shape.loc - output.geometry.loc).to_f64(),
+                        border.shape.size.to_f64(),
+                    );
+                    let content_size = smithay::utils::Size::from((
+                        (border.shape.size.w - border.width.saturating_mul(2)).max(0) as f64,
+                        (border.shape.size.h - border.width.saturating_mul(2)).max(0) as f64,
+                    ));
+                    let radius = fitted_radius(border.content_radius, content_size);
+                    let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
                     snapshot_refresh.cache_border(
                         border.snapshot_owner,
-                        border.id.clone(),
-                        border.commit,
+                        border.clone(),
                         geometry,
+                        shape,
+                        outer_radius,
                     );
-                    elements.push(
-                        SolidColorRenderElement::new(
-                            border.id.clone(),
-                            geometry,
-                            border.commit,
-                            border.color,
-                            Kind::Unspecified,
-                        )
-                        .into(),
-                    );
+                    let (_, color_shader) = shaders(renderer);
+                    if border.content_radius.is_zero() || color_shader.is_none() {
+                        elements.push(
+                            SolidColorRenderElement::new(
+                                border.id.clone(),
+                                geometry,
+                                border.commit,
+                                border.color,
+                                Kind::Unspecified,
+                            )
+                            .into(),
+                        );
+                    } else if let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        geometry.loc.to_f64(),
+                        &self.white,
+                        None,
+                        Some(Rectangle::from_size((1.0, 1.0).into())),
+                        Some(border.geometry.size),
+                        Kind::Unspecified,
+                    ) {
+                        elements.push(
+                            RoundedColorRenderElement::new(
+                                inner,
+                                border.id.clone(),
+                                border.commit,
+                                border.color,
+                                shape,
+                                outer_radius,
+                                output.scale,
+                                color_shader.unwrap_or_else(|| unreachable!()),
+                            )
+                            .into(),
+                        );
+                    }
                 }
                 SceneElement::Solid(solid) => elements.push(
                     SolidColorRenderElement::from_buffer(
@@ -221,10 +271,79 @@ impl CursorRenderer {
                         &surface_elements,
                         output.scale,
                         local_clip,
+                        surface.rounding.map(|rounding| {
+                            (
+                                Rectangle::new(
+                                    (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                                    rounding.geometry.size.to_f64(),
+                                ),
+                                fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
+                            )
+                        }),
                     );
                     let full_commit_damage =
                         requires_full_commit_damage(surface.damage_policy, output.scale);
+                    let rounding = surface.rounding.map(|rounding| {
+                        let shape = Rectangle::new(
+                            (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                            rounding.geometry.size.to_f64(),
+                        );
+                        (shape, fitted_radius(rounding.radius, shape.size))
+                    });
+                    let (surface_shader, color_shader) = if rounding.is_some() {
+                        shaders(renderer)
+                    } else {
+                        (None, None)
+                    };
                     elements.extend(surface_elements.into_iter().filter_map(|element| {
+                        if let Some((shape, radius)) = rounding
+                            && will_clip(&element, output.scale, shape, radius)
+                        {
+                            match element.texture() {
+                                smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_)
+                                    if surface_shader.is_some() =>
+                                {
+                                    let rounded = RoundedSurfaceRenderElement::from_surface(
+                                        element,
+                                        output.scale,
+                                        shape,
+                                        radius,
+                                        surface_shader.clone().unwrap_or_else(|| unreachable!()),
+                                    );
+                                    return Some(if full_commit_damage {
+                                        FullCommitDamage::new(rounded).into()
+                                    } else {
+                                        rounded.into()
+                                    });
+                                }
+                                smithay::backend::renderer::element::surface::WaylandSurfaceTexture::SolidColor(color)
+                                    if color_shader.is_some() =>
+                                {
+                                    let geometry = element.geometry(output.scale.into());
+                                    let inner = MemoryRenderBufferRenderElement::from_buffer(
+                                        renderer,
+                                        geometry.loc.to_f64(),
+                                        &self.white,
+                                        None,
+                                        Some(Rectangle::from_size((1.0, 1.0).into())),
+                                        Some(element.view().dst),
+                                        Kind::Unspecified,
+                                    ).ok()?;
+                                    let rounded = RoundedColorRenderElement::new(
+                                        inner,
+                                        element.id().clone(),
+                                        element.current_commit(),
+                                        *color,
+                                        shape,
+                                        radius,
+                                        output.scale,
+                                        color_shader.clone().unwrap_or_else(|| unreachable!()),
+                                    );
+                                    return Some(rounded.into());
+                                }
+                                _ => {}
+                            }
+                        }
                         let element =
                             CropRenderElement::from_element(element, output.scale, local_clip)?;
                         Some(if full_commit_damage {
@@ -233,6 +352,15 @@ impl CursorRenderer {
                             element.into()
                         })
                     }));
+                }
+                SceneElement::Damage(damage) => {
+                    let geometry = physical_rect_from_rounded_edges(
+                        damage.geometry,
+                        output.geometry,
+                        output.scale,
+                    );
+                    elements
+                        .push(ExtraDamage::new(damage.id.clone(), damage.commit, geometry).into());
                 }
             }
         }
@@ -438,5 +566,16 @@ fn fallback_cursor_buffer() -> MemoryRenderBuffer {
         1,
         Transform::Normal,
         Some(vec![Rectangle::from_size(CURSOR_OUTLINE_SIZE.into())]),
+    )
+}
+
+fn white_pixel_buffer() -> MemoryRenderBuffer {
+    MemoryRenderBuffer::from_slice(
+        &[255, 255, 255, 255],
+        Fourcc::Argb8888,
+        (1, 1),
+        1,
+        Transform::Normal,
+        Some(vec![Rectangle::from_size((1, 1).into())]),
     )
 }

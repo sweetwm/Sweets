@@ -33,6 +33,8 @@ mod special;
 mod special_lua;
 mod switch;
 mod switch_lua;
+mod window;
+mod window_lua;
 
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
@@ -73,3 +75,4 @@ pub use source::{
 };
 pub use special::SpecialConfig;
 pub use switch::{SwitchBinding, SwitchTrigger};
+pub use window::{CornerRadius, WindowConfig};
