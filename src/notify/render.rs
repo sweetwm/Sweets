@@ -1,31 +1,29 @@
 use pangocairo::{
     cairo::{Context, Format, ImageSurface, Operator},
-    pango::{self, EllipsizeMode, FontDescription, Layout, Weight, WrapMode},
+    pango::Layout,
 };
 use smithay::utils::Size;
 
-use super::worker::{OutputSpec, RenderedBar};
+use super::{
+    ConfigErrorBarContent,
+    worker::{OutputSpec, RenderedBar},
+};
 
-const PADDING: i32 = 10;
-const ACCENT_WIDTH: i32 = 4;
-const TEXT_GAP: i32 = 4;
+use self::layout::{
+    ACCENT_WIDTH, BADGE_HORIZONTAL_PADDING, MeasuredBar, PADDING, PANEL_PADDING, ROW_GAP, measure,
+};
+
 const MAX_BUFFER_BYTES: usize = 64 * 1024 * 1024;
 const MAX_RASTER_SCALE: i32 = 4;
-const MIN_FONT_PIXELS: f64 = 6.0;
-const MAX_FONT_PIXELS: f64 = 72.0;
+
+mod layout;
 
 pub(super) fn render_bar(
-    message: &str,
+    content: &ConfigErrorBarContent,
     style: &sweets_config::NotifyConfig,
     output: OutputSpec,
 ) -> Result<RenderedBar, String> {
-    if output.size.w <= 0 || output.size.h <= 0 || !output.scale.is_finite() || output.scale <= 0.0
-    {
-        return Err(format!(
-            "output {} has invalid notification geometry",
-            output.name
-        ));
-    }
+    validate_output(&output)?;
     let raster_scale = output.scale.ceil().clamp(1.0, f64::from(MAX_RASTER_SCALE)) as i32;
     let pixel_width = output
         .size
@@ -35,105 +33,15 @@ pub(super) fn render_bar(
     let maximum_height = maximum_bar_height(output.size.h)
         .checked_mul(raster_scale)
         .ok_or_else(|| format!("output {} notification height overflowed", output.name))?;
-    let padding = PADDING * raster_scale;
-    let gap = TEXT_GAP * raster_scale;
-    let text_width = pixel_width
-        .saturating_sub((PADDING * 2 + ACCENT_WIDTH) * raster_scale)
-        .max(1);
+    let measured = measure(content, style, pixel_width, maximum_height, raster_scale)?;
+    validate_allocation(pixel_width, measured.pixel_height, &output.name)?;
 
-    let measure_surface = ImageSurface::create(Format::ARgb32, 1, 1)
-        .map_err(|error| format!("creating notification measurement surface: {error}"))?;
-    let measure = Context::new(&measure_surface)
-        .map_err(|error| format!("creating notification measurement context: {error}"))?;
-    let font = scaled_font(style.font(), raster_scale);
-    let mut title_font = font.clone();
-    title_font.set_weight(Weight::Bold);
-    let title = layout(
-        &measure,
-        "Sweets configuration error",
-        &title_font,
-        text_width,
-    );
-    let hint = layout(
-        &measure,
-        "Fix the configuration to clear this bar · MOD+Shift+E dismisses it",
-        &font,
-        text_width,
-    );
-    let title_height = title.pixel_size().1.max(1);
-    let hint_height = hint.pixel_size().1.max(1);
-    let fixed_height = padding * 2 + title_height + hint_height + gap * 2;
-    let message_height = maximum_height
-        .saturating_sub(fixed_height)
-        .max(raster_scale);
-    let message_layout = layout(&measure, message, &font, text_width);
-    message_layout.set_height(message_height.saturating_mul(pango::SCALE));
-    message_layout.set_ellipsize(EllipsizeMode::End);
-    let measured_message_height = message_layout.pixel_size().1.clamp(1, message_height);
-    let pixel_height = (fixed_height + measured_message_height)
-        .min(maximum_height)
-        .max(1);
-    validate_allocation(pixel_width, pixel_height, &output.name)?;
-
-    drop(message_layout);
-    drop(hint);
-    drop(title);
-    drop(measure);
-    drop(measure_surface);
-
-    let surface = ImageSurface::create(Format::ARgb32, pixel_width, pixel_height)
+    let surface = ImageSurface::create(Format::ARgb32, pixel_width, measured.pixel_height)
         .map_err(|error| format!("creating notification surface for {}: {error}", output.name))?;
-    {
-        let context = Context::new(&surface).map_err(|error| {
-            format!("creating notification context for {}: {error}", output.name)
-        })?;
-        context.set_operator(Operator::Source);
-        set_source(&context, style.background().channels(), 1.0);
-        context
-            .paint()
-            .map_err(|error| format!("painting notification background: {error}"))?;
-        set_source(&context, style.accent().channels(), 1.0);
-        context.rectangle(
-            0.0,
-            0.0,
-            f64::from(ACCENT_WIDTH * raster_scale),
-            f64::from(pixel_height),
-        );
-        context
-            .fill()
-            .map_err(|error| format!("painting notification accent: {error}"))?;
-        context.set_operator(Operator::Over);
-
-        let x = f64::from((ACCENT_WIDTH + PADDING) * raster_scale);
-        let mut y = f64::from(padding);
-        let title = layout(
-            &context,
-            "Sweets configuration error",
-            &title_font,
-            text_width,
-        );
-        context.move_to(x, y);
-        set_source(&context, style.text().channels(), 1.0);
-        pangocairo::functions::show_layout(&context, &title);
-        y += f64::from(title_height + gap);
-
-        let message_layout = layout(&context, message, &font, text_width);
-        message_layout.set_height(message_height.saturating_mul(pango::SCALE));
-        message_layout.set_ellipsize(EllipsizeMode::End);
-        context.move_to(x, y);
-        pangocairo::functions::show_layout(&context, &message_layout);
-        y += f64::from(measured_message_height + gap);
-
-        let hint = layout(
-            &context,
-            "Fix the configuration to clear this bar · MOD+Shift+E dismisses it",
-            &font,
-            text_width,
-        );
-        context.move_to(x, y);
-        set_source(&context, style.text().channels(), 0.65);
-        pangocairo::functions::show_layout(&context, &hint);
-    }
+    let context = Context::new(&surface)
+        .map_err(|error| format!("creating notification context for {}: {error}", output.name))?;
+    paint(&context, &measured, style)?;
+    drop(context);
     surface.flush();
     let pixels = surface
         .take_data()
@@ -143,31 +51,157 @@ pub(super) fn render_bar(
     Ok(RenderedBar {
         output_name: output.name,
         location: output.location,
-        pixel_size: Size::from((pixel_width, pixel_height)),
+        pixel_size: Size::from((pixel_width, measured.pixel_height)),
         buffer_scale: raster_scale,
         pixels,
     })
 }
 
-fn layout(context: &Context, text: &str, font: &FontDescription, width: i32) -> Layout {
-    let layout = pangocairo::functions::create_layout(context);
-    layout.set_font_description(Some(font));
-    layout.set_width(width.saturating_mul(pango::SCALE));
-    layout.set_wrap(WrapMode::WordChar);
-    layout.set_text(text);
-    layout
+fn paint(
+    context: &Context,
+    measured: &MeasuredBar,
+    style: &sweets_config::NotifyConfig,
+) -> Result<(), String> {
+    context.set_operator(Operator::Source);
+    set_source(context, style.background().channels(), 1.0);
+    context
+        .paint()
+        .map_err(|error| format!("painting notification background: {error}"))?;
+    set_source(context, style.accent().channels(), 1.0);
+    context.rectangle(
+        0.0,
+        0.0,
+        f64::from(ACCENT_WIDTH * measured.scale),
+        f64::from(measured.pixel_height),
+    );
+    context
+        .fill()
+        .map_err(|error| format!("painting notification accent: {error}"))?;
+    context.set_operator(Operator::Over);
+
+    let x = measured.text_x;
+    let mut y = PADDING * measured.scale;
+    let title_height = measured.title.pixel_size().1.max(1);
+    show(
+        context,
+        &measured.title,
+        x,
+        y + (measured.title_row_height - title_height) / 2,
+        style.text().channels(),
+        1.0,
+    );
+    let badge_x = x + measured.text_width - measured.badge_box_width;
+    paint_badge(context, measured, style, badge_x, y)?;
+    y += measured.title_row_height;
+
+    if let Some(source) = &measured.source {
+        y += ROW_GAP * measured.scale;
+        show(context, source, x, y, style.text().channels(), 0.95);
+        y += source.pixel_size().1.max(1);
+    }
+
+    y += ROW_GAP * measured.scale;
+    let panel_height = measured.message_height + PANEL_PADDING * 2 * measured.scale;
+    paint_message_panel(context, measured, style, x, y, panel_height)?;
+    show(
+        context,
+        &measured.message,
+        x + PANEL_PADDING * measured.scale,
+        y + PANEL_PADDING * measured.scale,
+        style.text().channels(),
+        1.0,
+    );
+    y += panel_height;
+
+    if let Some(path) = &measured.path {
+        y += ROW_GAP * measured.scale;
+        show(context, path, x, y, style.text().channels(), 0.68);
+        y += path.pixel_size().1.max(1);
+    }
+
+    y += ROW_GAP * measured.scale;
+    show(context, &measured.hint, x, y, style.text().channels(), 0.62);
+    Ok(())
 }
 
-fn scaled_font(description: &str, raster_scale: i32) -> FontDescription {
-    let mut font = FontDescription::from_string(description);
-    let logical_size = if font.size() > 0 {
-        f64::from(font.size()) / f64::from(pango::SCALE)
-    } else {
-        10.0
+fn paint_badge(
+    context: &Context,
+    measured: &MeasuredBar,
+    style: &sweets_config::NotifyConfig,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    let box_y = y + (measured.title_row_height - measured.badge_box_height) / 2;
+    set_source(context, style.accent().channels(), 0.18);
+    context.rectangle(
+        f64::from(x),
+        f64::from(box_y),
+        f64::from(measured.badge_box_width),
+        f64::from(measured.badge_box_height),
+    );
+    context
+        .fill()
+        .map_err(|error| format!("painting notification badge: {error}"))?;
+    let badge_height = measured.badge.pixel_size().1.max(1);
+    show(
+        context,
+        &measured.badge,
+        x + BADGE_HORIZONTAL_PADDING * measured.scale,
+        box_y + (measured.badge_box_height - badge_height) / 2,
+        style.text().channels(),
+        0.95,
+    );
+    Ok(())
+}
+
+fn paint_message_panel(
+    context: &Context,
+    measured: &MeasuredBar,
+    style: &sweets_config::NotifyConfig,
+    x: i32,
+    y: i32,
+    height: i32,
+) -> Result<(), String> {
+    set_source(context, style.accent().channels(), 0.12);
+    context.rectangle(
+        f64::from(x),
+        f64::from(y),
+        f64::from(measured.text_width),
+        f64::from(height),
+    );
+    context
+        .fill()
+        .map_err(|error| format!("painting notification message panel: {error}"))?;
+    set_source(context, style.accent().channels(), 0.5);
+    context.set_line_width(f64::from(measured.scale));
+    let inset = f64::from(measured.scale) / 2.0;
+    context.rectangle(
+        f64::from(x) + inset,
+        f64::from(y) + inset,
+        f64::from(measured.text_width - measured.scale).max(0.0),
+        f64::from(height - measured.scale).max(0.0),
+    );
+    context
+        .stroke()
+        .map_err(|error| format!("stroking notification message panel: {error}"))?;
+    Ok(())
+}
+
+fn show(context: &Context, layout: &Layout, x: i32, y: i32, color: [u8; 4], alpha: f64) {
+    context.move_to(f64::from(x), f64::from(y));
+    set_source(context, color, alpha);
+    pangocairo::functions::show_layout(context, layout);
+}
+
+fn validate_output(output: &OutputSpec) -> Result<(), String> {
+    if output.size.w <= 0 || output.size.h <= 0 || !output.scale.is_finite() || output.scale <= 0.0
+    {
+        return Err(format!(
+            "output {} has invalid notification geometry",
+            output.name
+        ));
     }
-    .clamp(MIN_FONT_PIXELS, MAX_FONT_PIXELS);
-    font.set_absolute_size(logical_size * f64::from(raster_scale) * f64::from(pango::SCALE));
-    font
+    Ok(())
 }
 
 fn maximum_bar_height(output_height: i32) -> i32 {
@@ -205,33 +239,4 @@ fn set_source(context: &Context, channels: [u8; 4], alpha: f64) {
 }
 
 #[cfg(test)]
-mod tests {
-    use smithay::utils::{Point, Size};
-
-    use super::{MAX_BUFFER_BYTES, render_bar};
-    use crate::notify::worker::OutputSpec;
-
-    #[test]
-    fn rasterizes_a_fractional_scale_bar_within_the_allocation_bound() {
-        let rendered = render_bar(
-            "invalid.lua:3: expected '}'",
-            &sweets_config::NotifyConfig::default(),
-            OutputSpec {
-                name: "test".to_owned(),
-                location: Point::from((100, 200)),
-                size: Size::from((1280, 720)),
-                scale: 1.5,
-            },
-        )
-        .expect("ordinary notification should rasterize");
-
-        assert_eq!(rendered.buffer_scale, 2);
-        assert_eq!(rendered.pixel_size.w, 2560);
-        assert!(rendered.pixel_size.h > 0 && rendered.pixel_size.h <= 1440);
-        assert_eq!(
-            rendered.pixels.len(),
-            (rendered.pixel_size.w * rendered.pixel_size.h * 4) as usize
-        );
-        assert!(rendered.pixels.len() <= MAX_BUFFER_BYTES);
-    }
-}
+mod tests;

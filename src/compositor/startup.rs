@@ -16,7 +16,7 @@ use crate::{
     cursor::{CursorThemeState, CursorWorker},
     desktop::resolve_output_placements,
     ipc::IpcServer,
-    notify::ConfigErrorBarWorker,
+    notify::{ConfigErrorBarContent, ConfigErrorBarWorker},
     protocol::State,
     session::{ProcessLauncher, SessionManager},
 };
@@ -52,7 +52,10 @@ impl Runtime {
         )
         .context("creating compositor protocol state")?;
         if let Some(error) = startup.error() {
-            compositor.show_config_error(error, config.notify());
+            compositor.show_config_error(
+                ConfigErrorBarContent::from_config_error(error),
+                config.notify(),
+            );
         }
         let explicit_sync_handle = event_loop.handle();
         let explicit_sync_cancel_handle = explicit_sync_handle.clone();

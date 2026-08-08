@@ -12,7 +12,7 @@ pub(crate) struct StartupConfig {
     config: Config,
     path: PathBuf,
     origin: ActiveConfigOrigin,
-    error: Option<String>,
+    error: Option<ConfigError>,
     watch_paths: Vec<PathBuf>,
     retry_paths: Vec<PathBuf>,
 }
@@ -43,7 +43,7 @@ impl StartupConfig {
             config: Config::default(),
             path,
             origin: ActiveConfigOrigin::ErrorDefaults,
-            error: Some(error.to_string()),
+            error: Some(error),
             watch_paths,
             retry_paths,
         }
@@ -61,8 +61,8 @@ impl StartupConfig {
         &self.retry_paths
     }
 
-    pub(crate) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+    pub(crate) fn error(&self) -> Option<&ConfigError> {
+        self.error.as_ref()
     }
 }
 
@@ -103,7 +103,7 @@ impl ActiveConfig {
             completed_generation: 0,
             path: startup.path.clone(),
             origin: startup.origin,
-            last_error: startup.error.clone(),
+            last_error: startup.error.as_ref().map(ToString::to_string),
             window_rules_changed: false,
             visible_desktop_changed: false,
             active_watch_paths: startup.watch_paths.clone(),

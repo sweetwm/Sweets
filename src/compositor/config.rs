@@ -5,6 +5,7 @@ use tracing::{debug, info, warn};
 use crate::{
     backend::BackendOutputConfigError,
     config::{ConfigWatchEvent, ReloadDecision, ReloadResult},
+    notify::ConfigErrorBarContent,
 };
 
 use super::RuntimeState;
@@ -41,13 +42,14 @@ impl RuntimeState {
                 watch_paths,
                 retry_paths,
             } => {
+                let notification = ConfigErrorBarContent::from_config_error(&error);
                 let error_message = error.to_string();
                 self.active_config
                     .record_failure(generation, error_message.clone(), watch_paths);
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), retry_paths);
                 self.compositor
-                    .show_config_error(&error_message, self.active_config.current().notify());
+                    .show_config_error(notification, self.active_config.current().notify());
                 warn!(
                     generation,
                     %error,
@@ -86,13 +88,14 @@ impl RuntimeState {
             Ok(report) => report,
             Err(error) => {
                 let watch_paths = candidate.watch_paths().to_vec();
+                let notification = ConfigErrorBarContent::apply_error(&path, &error);
                 let error_message = error.to_string();
                 self.active_config
                     .record_failure(generation, error_message.clone(), watch_paths);
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), Vec::new());
                 self.compositor
-                    .show_config_error(&error_message, self.active_config.current().notify());
+                    .show_config_error(notification, self.active_config.current().notify());
                 warn!(
                     generation,
                     path = %path.display(),

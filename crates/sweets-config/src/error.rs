@@ -48,6 +48,11 @@ impl ConfigError {
     pub fn path(&self) -> Option<&std::path::Path> {
         self.path.as_deref()
     }
+
+    /// Bounded, sanitized failure detail without the category or source prefix.
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
 }
 
 impl fmt::Display for ConfigError {

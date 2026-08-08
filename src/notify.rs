@@ -1,7 +1,9 @@
+mod diagnostic;
 mod render;
 mod state;
 mod worker;
 
+pub(crate) use diagnostic::ConfigErrorBarContent;
 pub(crate) use state::{ConfigErrorBars, output_spec};
 pub(crate) use worker::{
     ConfigErrorBarLoader, ConfigErrorBarRequest, ConfigErrorBarResult, ConfigErrorBarWorker,
@@ -10,25 +12,25 @@ pub(crate) use worker::{
 const DISPLAY_ERROR_BYTES: usize = 64 * 1024;
 const TRUNCATION_SUFFIX: &str = "\n[configuration error truncated]";
 
-fn bounded_message(message: &str) -> String {
-    if message.len() <= DISPLAY_ERROR_BYTES {
-        return message.to_owned();
+fn bounded_text(text: &str, maximum_bytes: usize, suffix: &str) -> String {
+    if text.len() <= maximum_bytes {
+        return text.to_owned();
     }
-    let mut end = DISPLAY_ERROR_BYTES.saturating_sub(TRUNCATION_SUFFIX.len());
-    while !message.is_char_boundary(end) {
+    let mut end = maximum_bytes.saturating_sub(suffix.len());
+    while !text.is_char_boundary(end) {
         end = end.saturating_sub(1);
     }
-    format!("{}{TRUNCATION_SUFFIX}", &message[..end])
+    format!("{}{suffix}", &text[..end])
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DISPLAY_ERROR_BYTES, TRUNCATION_SUFFIX, bounded_message};
+    use super::{DISPLAY_ERROR_BYTES, TRUNCATION_SUFFIX, bounded_text};
 
     #[test]
     fn display_error_bound_preserves_utf8_and_marks_truncation() {
         let message = "é".repeat(DISPLAY_ERROR_BYTES);
-        let bounded = bounded_message(&message);
+        let bounded = bounded_text(&message, DISPLAY_ERROR_BYTES, TRUNCATION_SUFFIX);
 
         assert!(bounded.len() <= DISPLAY_ERROR_BYTES);
         assert!(bounded.ends_with(TRUNCATION_SUFFIX));
