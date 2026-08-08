@@ -102,6 +102,14 @@ impl LayoutGaps {
     pub(crate) fn maximize_bounds(self, bounds: LayoutRect) -> LayoutRect {
         bounds.inset(self.outer)
     }
+
+    pub(crate) fn suppresses_outer_gap(self, visible_slot_count: usize) -> bool {
+        self.smart && visible_slot_count == 1
+    }
+
+    pub(crate) fn smart_enabled(self) -> bool {
+        self.smart
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

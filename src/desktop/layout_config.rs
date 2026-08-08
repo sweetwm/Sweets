@@ -143,14 +143,18 @@ mod tests {
         assert!(desktop.map_view(tiled));
         assert!(desktop.map_view(floating));
         assert_eq!(desktop.target(tiled), Some(bounds));
+        assert!(desktop.smart_gaps_suppress_corner_radius(tiled, bounds));
+        assert!(!desktop.smart_gaps_suppress_corner_radius(floating, bounds));
 
         assert!(desktop.begin_floating_grab(tiled).is_some());
         assert!(desktop.is_floating(tiled));
         assert_eq!(desktop.target(tiled), Some(bounds));
+        assert!(!desktop.smart_gaps_suppress_corner_radius(tiled, bounds));
 
         assert!(desktop.toggle_focused_floating((1, 1)));
         assert!(!desktop.is_floating(tiled));
         assert_eq!(desktop.target(tiled), Some(bounds));
+        assert!(desktop.smart_gaps_suppress_corner_radius(tiled, bounds));
 
         let second = desktop.create_view(false).unwrap_or(ViewId(0));
         assert!(desktop.map_view(second));
@@ -162,6 +166,16 @@ mod tests {
             desktop.target(tiled),
             Some(LayoutRect::new((504, 8), (488, 784)))
         );
+        assert!(
+            !desktop
+                .smart_gaps_suppress_corner_radius(tiled, LayoutRect::new((504, 8), (488, 784)))
+        );
+        assert!(
+            !desktop.smart_gaps_suppress_corner_radius(second, LayoutRect::new((8, 8), (488, 784)))
+        );
+        // A held outgoing sole-window presentation remains square until its
+        // full-work-area geometry is replaced by the committed split.
+        assert!(desktop.smart_gaps_suppress_corner_radius(tiled, bounds));
 
         let work_area = LayoutRect::new((0, 32), (1000, 768));
         assert!(desktop.set_output_work_areas(&[("test".to_owned(), work_area)]));
@@ -181,6 +195,30 @@ mod tests {
             desktop.target(second),
             Some(LayoutRect::new((8, 40), (488, 752)))
         );
+    }
+
+    #[test]
+    fn smart_gap_radius_follows_monocles_single_visible_slot() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        assert!(desktop.update_layout_config(
+            Some(LayoutKind::Monocle),
+            None,
+            None,
+            Some(LayoutGaps::new(8, 8, true)),
+            None,
+        ));
+
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+
+        assert_eq!(desktop.target(first), Some(bounds));
+        assert_eq!(desktop.target(second), Some(bounds));
+        assert!(desktop.smart_gaps_suppress_corner_radius(first, bounds));
+        assert!(desktop.smart_gaps_suppress_corner_radius(second, bounds));
     }
 
     #[test]

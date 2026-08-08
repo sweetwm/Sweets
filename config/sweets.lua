@@ -114,7 +114,8 @@ sweets.border({
 })
 
 -- Managed windows use compositor-owned antialiased corners. The radius is in
--- logical pixels; fullscreen windows remain square and direct-scanout capable.
+-- logical pixels. Fullscreen windows and tiled windows whose outer margin is
+-- removed by smart gaps remain square.
 sweets.window({
     corner_radius = 12,
 })
