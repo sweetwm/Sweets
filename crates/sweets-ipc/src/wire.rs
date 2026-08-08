@@ -114,11 +114,12 @@ mod tests {
     use crate::{
         Action, AdaptiveSyncMode, BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery,
         BatchQueryItem, BatchResult, ErrorCode, Event, EventFilter, EventKind, EventReplay,
-        EventReplayQuery, FocusEvent, FocusedResize, FrameClockSnapshot, InputCapabilities,
-        InputId, InputSettings, InputSnapshot, IpcError, LayoutKind, MasterPosition, ModeSnapshot,
-        Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind, ResizeAxis,
-        ResizeDirection, Response, ResponseData, Transform, ViewId, ViewOutput, WorkspaceId,
-        WorkspaceSelector, WorkspaceSnapshot,
+        EventReplayQuery, EventResumeAck, EventResumeStatus, FocusEvent, FocusedResize,
+        FrameClockSnapshot, InputCapabilities, InputId, InputSettings, InputSnapshot, IpcError,
+        LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot,
+        PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Response,
+        ResponseData, Transform, ViewId, ViewOutput, WorkspaceId, WorkspaceSelector,
+        WorkspaceSnapshot,
     };
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
@@ -246,7 +247,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":18,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":19,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -276,7 +277,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":18,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":19,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -401,6 +402,69 @@ mod tests {
             too_old
         );
         assert_eq!(ErrorCode::TooOld.as_str(), "too_old");
+
+        let resume = Request {
+            version: PROTOCOL_VERSION,
+            id: 20,
+            request: RequestKind::ResumeEvents(EventReplayQuery {
+                after: 36,
+                filters: vec![EventFilter::Focus],
+            }),
+        };
+        let encoded = encode_request(&resume)
+            .unwrap_or_else(|error| panic!("event resume request must serialize: {error}"));
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .unwrap_or_else(|error| panic!("event resume request must decode: {error}")),
+            Some(resume)
+        );
+        let malformed = br#"{"version":19,"id":20,"request":{"resume_events":{"after":36,"filters":["focus"],"unexpected":true}}}"#;
+        let mut framed = malformed.to_vec();
+        framed.push(b'\n');
+        let mut decoder = FrameDecoder::new();
+        assert!(matches!(
+            decoder.push(&framed),
+            Err(FrameError::InvalidJson(_))
+        ));
+
+        for (status, events) in [
+            (
+                EventResumeStatus::Replayed,
+                vec![Event {
+                    version: PROTOCOL_VERSION,
+                    sequence: 37,
+                    event: EventKind::Focus(FocusEvent {
+                        focused: Some(ViewId(42)),
+                    }),
+                }],
+            ),
+            (EventResumeStatus::TooOld, Vec::new()),
+        ] {
+            let response = Response::success(
+                20,
+                ResponseData::Resumed(EventResumeAck {
+                    after: 36,
+                    sequence: 37,
+                    filters: vec![EventFilter::Focus],
+                    status,
+                    events,
+                }),
+            );
+            let encoded = encode_response(&response)
+                .unwrap_or_else(|error| panic!("event resume response must serialize: {error}"));
+            assert_eq!(
+                decode_response(&encoded)
+                    .unwrap_or_else(|error| panic!("event resume response must decode: {error}")),
+                response
+            );
+        }
+        let malformed_status = br#"{"version":19,"id":20,"outcome":{"status":"success","value":{"type":"resumed","data":{"after":36,"sequence":37,"filters":["focus"],"status":"too_old","events":[],"unexpected":true}}}}"#;
+        assert!(matches!(
+            decode_response(malformed_status),
+            Err(FrameError::InvalidJson(_))
+        ));
     }
 
     #[test]
@@ -485,14 +549,14 @@ mod tests {
         );
         assert!(matches!(response.outcome, Outcome::Success(_)));
 
-        let missing_sequence = br#"{"version":18,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
+        let missing_sequence = br#"{"version":19,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
         assert!(matches!(
             decode_response(missing_sequence),
             Err(FrameError::InvalidJson(_))
         ));
 
         let malformed =
-            br#"{"version":18,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+            br#"{"version":19,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -501,7 +565,7 @@ mod tests {
             Err(FrameError::InvalidJson(_))
         ));
 
-        let malformed_item = br#"{"version":18,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let malformed_item = br#"{"version":19,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
         let mut framed = malformed_item.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

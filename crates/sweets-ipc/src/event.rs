@@ -72,6 +72,25 @@ pub struct EventReplay {
     pub events: Vec<Event>,
 }
 
+/// Establishes a live stream at one synchronized replay boundary.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventResumeAck {
+    pub after: u64,
+    pub sequence: u64,
+    pub filters: Vec<EventFilter>,
+    pub status: EventResumeStatus,
+    pub events: Vec<Event>,
+}
+
+/// Reports whether an atomic resume could cover the requested cursor.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventResumeStatus {
+    Replayed,
+    TooOld,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Event {

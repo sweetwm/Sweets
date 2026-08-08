@@ -284,6 +284,10 @@ pub(super) fn capabilities() -> Capabilities {
             .into_iter()
             .map(|filter| filter.as_str().to_owned())
             .collect(),
+        streams: ["subscribe", "resume_events"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
         max_request_bytes: sweets_ipc::MAX_REQUEST_BYTES as u32,
         max_response_bytes: sweets_ipc::MAX_RESPONSE_BYTES as u32,
         max_event_bytes: sweets_ipc::MAX_EVENT_BYTES as u32,
@@ -503,6 +507,7 @@ mod tests {
                 .iter()
                 .any(|query| query == "replay_events")
         );
+        assert_eq!(capabilities.streams, ["subscribe", "resume_events"]);
         assert_eq!(
             capabilities.max_replay_events,
             sweets_ipc::MAX_REPLAY_EVENTS as u16

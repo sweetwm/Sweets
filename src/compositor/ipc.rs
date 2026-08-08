@@ -53,10 +53,26 @@ impl RuntimeState {
         let response = match connection.read_request() {
             ConnectionRead::Pending => return Ok(PostAction::Continue),
             ConnectionRead::Request(request) => {
-                if request.version == PROTOCOL_VERSION
-                    && let RequestKind::Subscribe(subscription) = &request.request
-                {
-                    return self.subscribe(connection, request.id, subscription.clone(), handle);
+                if request.version == PROTOCOL_VERSION {
+                    match &request.request {
+                        RequestKind::Subscribe(subscription) => {
+                            return self.subscribe(
+                                connection,
+                                request.id,
+                                subscription.clone(),
+                                handle,
+                            );
+                        }
+                        RequestKind::ResumeEvents(query) => {
+                            return self.resume_events(
+                                connection,
+                                request.id,
+                                query.clone(),
+                                handle,
+                            );
+                        }
+                        _ => {}
+                    }
                 }
                 self.ipc_response(request, handle)
             }
@@ -104,18 +120,7 @@ impl RuntimeState {
                         sequence: self.ipc.sequence(),
                     }),
                 );
-                connection.subscribe(filters);
-                self.ipc.mark_subscribed(connection.id());
-                if let Err(error) = connection.send_response(&response) {
-                    debug!(client_id = connection.id(), %error, "closed unreadable IPC subscriber");
-                    self.ipc.close_client(connection.id());
-                    return Ok(PostAction::Remove);
-                }
-                if let Some(token) = connection.take_deadline() {
-                    handle.remove(token);
-                }
-                debug!(client_id = connection.id(), "registered IPC subscriber");
-                return Ok(PostAction::Continue);
+                return self.establish_event_stream(connection, filters, response, false, handle);
             }
             Err(error) => Response::error(request_id, error),
         };
@@ -127,6 +132,63 @@ impl RuntimeState {
             debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
         }
         Ok(PostAction::Remove)
+    }
+
+    fn resume_events(
+        &mut self,
+        connection: &IpcConnection,
+        request_id: u64,
+        query: sweets_ipc::EventReplayQuery,
+        handle: &LoopHandle<'static, RuntimeState>,
+    ) -> io::Result<PostAction> {
+        let resumed = self.ipc_resume_events(query, handle).and_then(|resumed| {
+            if !self.ipc.has_subscribers() {
+                let observed = self.ipc_observed_state()?;
+                self.ipc.seed_events(observed);
+            }
+            Ok(resumed)
+        });
+        let response = match resumed {
+            Ok(resumed) => {
+                let filters = resumed.filters.clone();
+                let response = Response::success(request_id, ResponseData::Resumed(resumed));
+                return self.establish_event_stream(connection, filters, response, true, handle);
+            }
+            Err(error) => Response::error(request_id, error),
+        };
+        if let Some(token) = connection.take_deadline() {
+            handle.remove(token);
+        }
+        self.ipc.close_client(connection.id());
+        if let Err(error) = connection.send_response(&response) {
+            debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
+        }
+        Ok(PostAction::Remove)
+    }
+
+    fn establish_event_stream(
+        &mut self,
+        connection: &IpcConnection,
+        filters: Vec<EventFilter>,
+        response: Response,
+        resumed: bool,
+        handle: &LoopHandle<'static, RuntimeState>,
+    ) -> io::Result<PostAction> {
+        connection.subscribe(filters);
+        self.ipc.mark_subscribed(connection.id());
+        if let Err(error) = connection.send_response(&response) {
+            debug!(client_id = connection.id(), %error, resumed, "closed unreadable IPC subscriber");
+            self.ipc.close_client(connection.id());
+            return Ok(PostAction::Remove);
+        }
+        if let Some(token) = connection.take_deadline() {
+            handle.remove(token);
+        }
+        debug!(
+            client_id = connection.id(),
+            resumed, "registered IPC subscriber"
+        );
+        Ok(PostAction::Continue)
     }
 
     fn ipc_response(
@@ -158,6 +220,10 @@ impl RuntimeState {
             RequestKind::ReplayEvents(replay) => self
                 .ipc_replay_events(replay, handle)
                 .map(ResponseData::ReplayedEvents),
+            RequestKind::ResumeEvents(_) => Err(IpcError::new(
+                ErrorCode::InvalidRequest,
+                "event resume request could not be established",
+            )),
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),

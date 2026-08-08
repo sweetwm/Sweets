@@ -12,6 +12,7 @@ pub struct Capabilities {
     pub queries: Vec<String>,
     pub actions: Vec<String>,
     pub events: Vec<String>,
+    pub streams: Vec<String>,
     pub max_request_bytes: u32,
     pub max_response_bytes: u32,
     pub max_event_bytes: u32,

@@ -1,7 +1,9 @@
 use std::{io, sync::Arc};
 
 use calloop::{Dispatcher, Interest, LoopHandle, RegistrationToken, generic::Generic};
-use sweets_ipc::{Event, EventFilter, EventReplay, EventReplayQuery, IpcError, encode_event};
+use sweets_ipc::{
+    Event, EventFilter, EventReplay, EventReplayQuery, EventResumeAck, IpcError, encode_event,
+};
 use tracing::{debug, warn};
 
 use crate::compositor::RuntimeState;
@@ -95,6 +97,13 @@ impl IpcServer {
 
     pub(crate) fn replay_events(&self, query: EventReplayQuery) -> Result<EventReplay, IpcError> {
         self.replay.replay(query, self.events.sequence())
+    }
+
+    pub(crate) fn resume_events(
+        &self,
+        query: EventReplayQuery,
+    ) -> Result<EventResumeAck, IpcError> {
+        self.replay.resume(query, self.events.sequence())
     }
 
     pub(crate) fn refresh_interests(&mut self, handle: &LoopHandle<'static, RuntimeState>) {

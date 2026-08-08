@@ -56,7 +56,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         }),
         ["batch", items @ ..] => RequestKind::Batch(parse_batch(items)?),
         ["replay-events", after, filters @ ..] => {
-            RequestKind::ReplayEvents(parse_event_replay(after, filters)?)
+            RequestKind::ReplayEvents(parse_event_cursor(after, filters, "event replay")?)
+        }
+        ["resume-events", after, filters @ ..] => {
+            RequestKind::ResumeEvents(parse_event_cursor(after, filters, "event resume")?)
         }
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
@@ -149,7 +152,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["quit"] => action(Action::Quit),
         _ => return Err(usage("unknown command or wrong number of arguments")),
     };
-    let streaming = matches!(kind, RequestKind::Subscribe(_));
+    let streaming = matches!(
+        kind,
+        RequestKind::Subscribe(_) | RequestKind::ResumeEvents(_)
+    );
     Ok(Command {
         request: request(kind),
         json,
@@ -221,9 +227,19 @@ fn parse_batch(values: &[&str]) -> Result<BatchQuery, Error> {
 }
 
 fn parse_subscription(values: &[&str]) -> Result<Subscription, Error> {
+    Ok(Subscription {
+        filters: parse_filters(values, "subscribe")?,
+    })
+}
+
+fn parse_filters(values: &[&str], context: &str) -> Result<Vec<EventFilter>, Error> {
     let filters = match values {
         ["all"] => EventFilter::ALL.to_vec(),
-        [] => return Err(usage("subscribe requires one or more event filters")),
+        [] => {
+            return Err(usage(&format!(
+                "{context} requires one or more event filters"
+            )));
+        }
         values => values
             .iter()
             .map(|value| parse_filter(value))
@@ -231,16 +247,22 @@ fn parse_subscription(values: &[&str]) -> Result<Subscription, Error> {
     };
     let unique = filters.iter().copied().collect::<HashSet<_>>();
     if unique.len() != filters.len() {
-        return Err(usage("subscription event filters must be unique"));
+        return Err(usage(&format!("{context} event filters must be unique")));
     }
-    Ok(Subscription { filters })
+    Ok(filters)
 }
 
-fn parse_event_replay(after: &str, filters: &[&str]) -> Result<EventReplayQuery, Error> {
-    let after = after
-        .parse::<u64>()
-        .map_err(|_| usage("event replay sequence must be a non-negative integer"))?;
-    let Subscription { filters } = parse_subscription(filters)?;
+fn parse_event_cursor(
+    after: &str,
+    filters: &[&str],
+    context: &str,
+) -> Result<EventReplayQuery, Error> {
+    let after = after.parse::<u64>().map_err(|_| {
+        usage(&format!(
+            "{context} sequence must be a non-negative integer"
+        ))
+    })?;
+    let filters = parse_filters(filters, context)?;
     Ok(EventReplayQuery { after, filters })
 }
 
@@ -381,6 +403,7 @@ pub(super) fn help() -> &'static str {
      Events:\n\
        subscribe all\n\
        subscribe FILTER [FILTER ...]\n\
+       resume-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n\
      Actions:\n\
        close | close-view VIEW_ID\n\
        focus DIRECTION | focus-output DIRECTION\n\
@@ -597,6 +620,21 @@ mod tests {
             )
             .is_err()
         );
+
+        let resume = parse(
+            ["resume-events", "37", "workspace", "view"]
+                .into_iter()
+                .map(OsString::from),
+        )
+        .expect("event resume should parse");
+        assert!(resume.streaming);
+        assert!(matches!(
+            resume.request.request,
+            RequestKind::ResumeEvents(sweets_ipc::EventReplayQuery {
+                after: 37,
+                filters,
+            }) if filters == [sweets_ipc::EventFilter::Workspace, sweets_ipc::EventFilter::View]
+        ));
     }
 
     #[test]

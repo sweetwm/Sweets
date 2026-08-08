@@ -1,7 +1,8 @@
 use std::collections::VecDeque;
 
 use sweets_ipc::{
-    ErrorCode, Event, EventReplay, EventReplayQuery, IpcError, MAX_REPLAY_BYTES, MAX_REPLAY_EVENTS,
+    ErrorCode, Event, EventReplay, EventReplayQuery, EventResumeAck, EventResumeStatus, IpcError,
+    MAX_REPLAY_BYTES, MAX_REPLAY_EVENTS,
 };
 
 struct StoredEvent {
@@ -95,13 +96,43 @@ impl ReplayLog {
             events,
         })
     }
+
+    pub(super) fn resume(
+        &self,
+        query: EventReplayQuery,
+        sequence: u64,
+    ) -> Result<EventResumeAck, IpcError> {
+        if query.after > sequence {
+            return Err(IpcError::new(
+                ErrorCode::InvalidRequest,
+                "event resume sequence is ahead of the current sequence",
+            ));
+        }
+        let after = query.after;
+        let filters = query.filters.clone();
+        let (status, events) = match self.replay(query, sequence) {
+            Ok(replay) => (EventResumeStatus::Replayed, replay.events),
+            Err(error) if error.code == ErrorCode::TooOld => {
+                (EventResumeStatus::TooOld, Vec::new())
+            }
+            Err(error) => return Err(error),
+        };
+        Ok(EventResumeAck {
+            after,
+            sequence,
+            filters,
+            status,
+            events,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ErrorCode, Event, EventFilter, EventKind, EventReplayQuery, FocusEvent, OutputEvent,
-        OutputId, PROTOCOL_VERSION, Response, ResponseData, ViewId, encode_event, encode_response,
+        ErrorCode, Event, EventFilter, EventKind, EventReplayQuery, EventResumeStatus, FocusEvent,
+        OutputEvent, OutputId, PROTOCOL_VERSION, Response, ResponseData, ViewId, encode_event,
+        encode_response,
     };
 
     use super::ReplayLog;
@@ -134,6 +165,12 @@ mod tests {
         ))
         .expect("maximum-count replay must fit the response frame");
         assert!(encoded.len() <= sweets_ipc::MAX_RESPONSE_BYTES);
+        let resumed = replay
+            .resume(query(1), sweets_ipc::MAX_REPLAY_EVENTS as u64 + 1)
+            .expect("maximum-count resume must succeed");
+        let encoded = encode_response(&Response::success(2, ResponseData::Resumed(resumed)))
+            .expect("maximum-count resume must fit the response frame");
+        assert!(encoded.len() <= sweets_ipc::MAX_RESPONSE_BYTES);
 
         replay.end();
         let error = replay
@@ -143,6 +180,34 @@ mod tests {
             )
             .expect_err("inactive observation must never claim continuous history");
         assert_eq!(error.code, ErrorCode::TooOld);
+    }
+
+    #[test]
+    fn resume_is_live_on_typed_expiry_but_rejects_a_future_cursor() {
+        let mut replay = ReplayLog::default();
+        replay.begin(0);
+        let event = focus_event(1);
+        let encoded = encode_event(&event).expect("bounded event must encode");
+        replay.record(&event, encoded.len());
+
+        let resumed = replay
+            .resume(query(0), 1)
+            .expect("retained resume must succeed");
+        assert_eq!(resumed.status, EventResumeStatus::Replayed);
+        assert_eq!(resumed.events, [event]);
+
+        replay.end();
+        let expired = replay
+            .resume(query(1), 1)
+            .expect("expired resume must establish typed recovery");
+        assert_eq!(expired.sequence, 1);
+        assert_eq!(expired.status, EventResumeStatus::TooOld);
+        assert!(expired.events.is_empty());
+
+        let error = replay
+            .resume(query(2), 1)
+            .expect_err("future resume cursor must fail without subscribing");
+        assert_eq!(error.code, ErrorCode::InvalidRequest);
     }
 
     #[test]
@@ -177,6 +242,18 @@ mod tests {
             ResponseData::ReplayedEvents(response),
         ))
         .expect("maximum-byte replay must fit the response frame");
+        assert!(encoded.len() <= sweets_ipc::MAX_RESPONSE_BYTES);
+        let resumed = replay
+            .resume(
+                EventReplayQuery {
+                    after: replay.available_after,
+                    filters: vec![EventFilter::Output],
+                },
+                8,
+            )
+            .expect("maximum-byte resume must succeed");
+        let encoded = encode_response(&Response::success(2, ResponseData::Resumed(resumed)))
+            .expect("maximum-byte resume must fit the response frame");
         assert!(encoded.len() <= sweets_ipc::MAX_RESPONSE_BYTES);
     }
 

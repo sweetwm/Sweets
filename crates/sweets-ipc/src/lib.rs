@@ -7,8 +7,9 @@ mod snapshot;
 mod wire;
 
 pub use event::{
-    ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, FocusEvent,
-    InputEvent, LockEvent, OutputEvent, Subscription, SubscriptionAck, ViewEvent, WorkspaceEvent,
+    ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
+    EventResumeStatus, FocusEvent, InputEvent, LockEvent, OutputEvent, Subscription,
+    SubscriptionAck, ViewEvent, WorkspaceEvent,
 };
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
@@ -25,7 +26,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 18;
+pub const PROTOCOL_VERSION: u16 = 19;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -64,6 +65,7 @@ pub enum RequestKind {
     Workspace(WorkspaceSelector),
     Batch(BatchQuery),
     ReplayEvents(EventReplayQuery),
+    ResumeEvents(EventReplayQuery),
     SpecialWorkspace,
     Views,
     View(ViewId),
@@ -320,6 +322,7 @@ pub enum ResponseData {
     Workspace(WorkspaceSnapshot),
     Batch(BatchResult),
     ReplayedEvents(EventReplay),
+    Resumed(EventResumeAck),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
     View(ViewSnapshot),
