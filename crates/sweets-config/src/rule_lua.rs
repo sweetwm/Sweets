@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize, ViewBackend, WindowAnchor,
-    WindowRule, WindowStacking,
+    CornerRadius, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize, ViewBackend,
+    WindowAnchor, WindowConfig, WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
@@ -51,6 +51,7 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
     let mut fullscreen = None;
     let mut adaptive_sync = None;
     let mut stacking = None;
+    let mut corner_radius = None;
 
     for_each_field(table, "window rule", |key, value| match key.as_str() {
         "backend" => {
@@ -117,6 +118,15 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
             stacking = Some(parse_stacking(value)?);
             Ok(())
         }
+        "corner_radius" => {
+            corner_radius = Some(CornerRadius::uniform(integer_value(
+                value,
+                "window rule corner_radius",
+                0,
+                i32::from(WindowConfig::MAX_CORNER_RADIUS),
+            )? as u16));
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown window rule field `{key}`"))),
     })?;
 
@@ -133,6 +143,7 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
         fullscreen,
         adaptive_sync,
         stacking,
+        corner_radius,
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;

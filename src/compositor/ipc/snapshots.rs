@@ -402,6 +402,7 @@ fn opening_policy_snapshot(policy: &sweets_config::OpeningPolicy) -> OpeningPoli
             sweets_config::WindowStacking::Above => RuleStacking::Above,
             sweets_config::WindowStacking::Below => RuleStacking::Below,
         }),
+        corner_radius: policy.corner_radius().map(|radius| radius.corners()[0]),
     }
 }
 
@@ -490,12 +491,33 @@ fn transform(value: sweets_config::MonitorTransform) -> Transform {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use sweets_ipc::{
         BatchQuery, BatchQueryItem, ErrorCode, InputId, OutputId, ViewId, WorkspaceId,
         WorkspaceSelector,
     };
 
-    use super::{capabilities, validate_batch};
+    use super::{capabilities, opening_policy_snapshot, validate_batch};
+
+    #[test]
+    fn rule_snapshot_reports_the_resolved_corner_radius() {
+        let config = sweets_config::load_source(
+            Path::new("/test/rule-ipc.lua"),
+            br#"sweets.rule({ app_id = "app", corner_radius = 7 })"#,
+        )
+        .unwrap_or_else(|error| panic!("rule configuration should load: {error}"));
+        let policy = config
+            .resolve_opening_policy(&sweets_config::ViewIdentity::xdg(
+                Some("app".to_owned()),
+                None,
+                false,
+                false,
+            ))
+            .unwrap_or_else(|error| panic!("rule should resolve: {error}"));
+
+        assert_eq!(opening_policy_snapshot(&policy).corner_radius, Some(7));
+    }
 
     #[test]
     fn batch_validation_bounds_item_count_and_weighted_response_cost() {
