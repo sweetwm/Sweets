@@ -346,11 +346,17 @@ impl ShellState {
     }
 
     pub(super) fn effective_corner_radius(&self, id: ViewId) -> sweets_config::CornerRadius {
-        if self.desktop.is_fullscreen(id) {
-            sweets_config::CornerRadius::default()
-        } else {
-            self.window.corner_radius()
-        }
+        let rule = self
+            .views
+            .iter()
+            .find(|view| view.id() == id)
+            .and_then(|view| view.opening_decision())
+            .and_then(|decision| decision.policy().corner_radius());
+        resolved_corner_radius(
+            self.window.corner_radius(),
+            rule,
+            self.desktop.is_fullscreen(id),
+        )
     }
 
     pub(super) fn scene_rounding(&self, id: ViewId, content: LayoutRect) -> Option<SceneRounding> {
@@ -432,5 +438,34 @@ impl ShellState {
             }
         }
         None
+    }
+}
+
+fn resolved_corner_radius(
+    global: sweets_config::CornerRadius,
+    rule: Option<sweets_config::CornerRadius>,
+    fullscreen: bool,
+) -> sweets_config::CornerRadius {
+    if fullscreen {
+        sweets_config::CornerRadius::default()
+    } else {
+        rule.unwrap_or(global)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolved_corner_radius;
+    use sweets_config::CornerRadius;
+
+    #[test]
+    fn rule_radius_overrides_global_but_fullscreen_remains_square() {
+        let global = CornerRadius::uniform(12);
+        let rule = CornerRadius::uniform(4);
+
+        assert_eq!(resolved_corner_radius(global, None, false), global);
+        assert_eq!(resolved_corner_radius(global, Some(rule), false), rule);
+        assert!(resolved_corner_radius(global, Some(rule), true).is_zero());
+        assert!(resolved_corner_radius(global, Some(CornerRadius::uniform(0)), false).is_zero());
     }
 }

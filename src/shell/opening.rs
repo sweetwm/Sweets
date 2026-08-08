@@ -231,12 +231,12 @@ mod tests {
         let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
         let first = load_source(
             Path::new("/test/first.lua"),
-            br#"sweets.rule({ app_id = "app", workspace = 2 })"#,
+            br#"sweets.rule({ app_id = "app", workspace = 2, corner_radius = 4 })"#,
         )
         .unwrap_or_else(|error| panic!("first rule should load: {error}"));
         let second = load_source(
             Path::new("/test/second.lua"),
-            br#"sweets.rule({ app_id = "app", workspace = 3 })"#,
+            br#"sweets.rule({ app_id = "app", workspace = 3, corner_radius = 20 })"#,
         )
         .unwrap_or_else(|error| panic!("second rule should load: {error}"));
 
@@ -249,7 +249,21 @@ mod tests {
 
         assert_eq!(retained.generation(), 4);
         assert_eq!(retained.policy().workspace(), Some(2));
+        assert_eq!(
+            retained
+                .policy()
+                .corner_radius()
+                .map(|radius| radius.corners()),
+            Some([4; 4])
+        );
         assert_eq!(latest.generation(), 7);
         assert_eq!(latest.policy().workspace(), Some(3));
+        assert_eq!(
+            latest
+                .policy()
+                .corner_radius()
+                .map(|radius| radius.corners()),
+            Some([20; 4])
+        );
     }
 }

@@ -18,6 +18,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 backend = "xdg",
                 focus = false,
                 adaptive_sync = false,
+                corner_radius = 3,
             })
             sweets.rule({
                 app_id = "dev.zed.Zed",
@@ -26,16 +27,19 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 position = "top-right",
                 stacking = "above",
                 adaptive_sync = true,
+                corner_radius = 18,
             })
             sweets.rule({
                 title = "Project",
                 focus = true,
                 size = { 960, 540 },
+                corner_radius = 6,
             })
             sweets.rule({
                 backend = "xwayland",
                 app_id = "steam",
                 monitor = "DP-1",
+                corner_radius = 0,
             })
             sweets.rule({
                 backend = "xdg",
@@ -80,6 +84,10 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     );
     assert_eq!(policy.stacking(), Some(WindowStacking::Above));
     assert_eq!(policy.adaptive_sync(), Some(true));
+    assert_eq!(
+        policy.corner_radius().map(|radius| radius.corners()),
+        Some([6; 4])
+    );
 
     let case_mismatch = ViewIdentity::xdg(
         Some("dev.zed.zed".to_owned()),
@@ -92,6 +100,10 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
         .expect("backend-only rule remains valid");
     assert_eq!(policy.focus(), Some(false));
     assert_eq!(policy.adaptive_sync(), Some(false));
+    assert_eq!(
+        policy.corner_radius().map(|radius| radius.corners()),
+        Some([3; 4])
+    );
     assert_eq!(policy.workspace(), None);
     assert_eq!(policy.size(), None);
 
@@ -112,6 +124,11 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     assert_eq!(policy.monitor(), Some("DP-1"));
     assert_eq!(policy.workspace(), None);
     assert_eq!(policy.focus(), None);
+    assert!(
+        policy
+            .corner_radius()
+            .is_some_and(|radius| radius.is_zero())
+    );
 
     let dialog = ViewIdentity::xdg(None, Some("Dialog".to_owned()), true, true);
     let policy = config
@@ -137,6 +154,9 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         r#"sweets.rule({ app_id = "mpv", position = "middle" })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", stacking = "overlay" })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", adaptive_sync = "yes" })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = -1 })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = 1025 })"#.to_owned(),
+        r#"sweets.rule({ app_id = "mpv", corner_radius = 1.5 })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", callback = function() end })"#.to_owned(),
         format!("sweets.rule({{ app_id = {:?} }})", "a".repeat(257)),
     ] {

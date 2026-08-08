@@ -1,5 +1,7 @@
 use std::{error::Error, fmt};
 
+use crate::CornerRadius;
+
 /// Maximum logical-pixel value accepted by rule geometry.
 pub const WINDOW_RULE_GEOMETRY_MAX: f64 = 16_384.0;
 
@@ -116,6 +118,7 @@ pub struct OpeningPolicy {
     pub(crate) fullscreen: Option<bool>,
     pub(crate) adaptive_sync: Option<bool>,
     pub(crate) stacking: Option<WindowStacking>,
+    pub(crate) corner_radius: Option<CornerRadius>,
 }
 
 impl OpeningPolicy {
@@ -169,6 +172,11 @@ impl OpeningPolicy {
         self.stacking
     }
 
+    /// Managed-window corner radius override.
+    pub fn corner_radius(&self) -> Option<CornerRadius> {
+        self.corner_radius
+    }
+
     pub(crate) fn validated(self) -> Result<Self, RuleResolutionError> {
         self.validate()?;
         Ok(self)
@@ -204,6 +212,9 @@ impl OpeningPolicy {
         }
         if later.stacking.is_some() {
             self.stacking = later.stacking;
+        }
+        if later.corner_radius.is_some() {
+            self.corner_radius = later.corner_radius;
         }
     }
 
