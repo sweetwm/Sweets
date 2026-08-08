@@ -48,6 +48,16 @@ impl RuntimeState {
         self.ipc.replay_events(query)
     }
 
+    pub(super) fn ipc_resume_events(
+        &mut self,
+        query: sweets_ipc::EventReplayQuery,
+        handle: &calloop::LoopHandle<'static, RuntimeState>,
+    ) -> Result<sweets_ipc::EventResumeAck, sweets_ipc::IpcError> {
+        super::validate_event_filters(&query.filters, "event resume")?;
+        self.synchronize_ipc_sequence(handle)?;
+        self.ipc.resume_events(query)
+    }
+
     pub(super) fn ipc_observed_state(&self) -> Result<ObservedState, sweets_ipc::IpcError> {
         let view_snapshots = self.compositor.ipc_view_snapshots();
         bounded_count(
