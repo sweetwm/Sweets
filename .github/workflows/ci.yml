@@ -18,10 +18,12 @@ env:
   CARGO_TERM_COLOR: always
   DEPS_APT: >-
     gcc
+    libcairo2-dev
     libdrm-dev
     libegl1-mesa-dev
     libgbm-dev
     libinput-dev
+    libpango1.0-dev
     libseat-dev
     libudev-dev
     libwayland-dev
