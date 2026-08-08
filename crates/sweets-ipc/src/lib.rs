@@ -13,11 +13,12 @@ pub use event::{
 };
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
-    ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
-    LockSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend,
-    RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind,
-    SwitchSnapshot, SwitchState, Transform, ViewKind, ViewSnapshot, WorkspaceSnapshot,
+    CornerRadiusSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities,
+    InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OpeningPolicySnapshot,
+    OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
+    RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot, RuleSizeSnapshot, RuleSnapshot,
+    RuleStacking, SpecialWorkspaceSnapshot, SwitchKind, SwitchSnapshot, SwitchState, Transform,
+    ViewKind, ViewSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -26,7 +27,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 20;
+pub const PROTOCOL_VERSION: u16 = 21;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;

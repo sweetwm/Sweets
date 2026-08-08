@@ -3,9 +3,10 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    CornerRadius, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize, ViewBackend,
-    WindowAnchor, WindowConfig, WindowRule, WindowStacking,
+    OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize, ViewBackend, WindowAnchor,
+    WindowRule, WindowStacking,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
+    window_lua::parse_corner_radius,
 };
 
 pub(crate) fn install(
@@ -119,12 +120,7 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
             Ok(())
         }
         "corner_radius" => {
-            corner_radius = Some(CornerRadius::uniform(integer_value(
-                value,
-                "window rule corner_radius",
-                0,
-                i32::from(WindowConfig::MAX_CORNER_RADIUS),
-            )? as u16));
+            corner_radius = Some(parse_corner_radius(value, "window rule corner_radius")?);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown window rule field `{key}`"))),

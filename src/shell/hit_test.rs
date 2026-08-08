@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn rule_radius_overrides_global_but_fullscreen_remains_square() {
         let global = CornerRadius::uniform(12);
-        let rule = CornerRadius::uniform(4);
+        let rule = CornerRadius::from_corners([2, 4, 6, 8]);
 
         assert_eq!(resolved_corner_radius(global, None, false), global);
         assert_eq!(resolved_corner_radius(global, Some(rule), false), rule);

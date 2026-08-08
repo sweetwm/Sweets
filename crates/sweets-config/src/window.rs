@@ -14,6 +14,17 @@ pub struct CornerRadius {
 }
 
 impl CornerRadius {
+    /// Creates four radii in CSS order.
+    pub const fn from_corners(corners: [u16; 4]) -> Self {
+        let [top_left, top_right, bottom_right, bottom_left] = corners;
+        Self {
+            top_left,
+            top_right,
+            bottom_right,
+            bottom_left,
+        }
+    }
+
     /// Creates one uniform radius for all four corners.
     pub const fn uniform(radius: u16) -> Self {
         Self {
@@ -49,7 +60,7 @@ impl WindowConfig {
         self.corner_radius
     }
 
-    pub(crate) fn set_corner_radius(&mut self, radius: u16) {
-        self.corner_radius = CornerRadius::uniform(radius);
+    pub(crate) fn set_corner_radius(&mut self, radius: CornerRadius) {
+        self.corner_radius = radius;
     }
 }

@@ -552,6 +552,17 @@ mod tests {
     }
 
     #[test]
+    fn asymmetric_radius_fits_without_reordering_corners() {
+        let fitted = fitted_radius(
+            sweets_config::CornerRadius::from_corners([80, 20, 10, 20]),
+            Size::from((100.0, 60.0)),
+        );
+        for (actual, expected) in fitted.into_iter().zip([48.0, 12.0, 6.0, 12.0]) {
+            assert!((actual - expected).abs() < 0.001);
+        }
+    }
+
+    #[test]
     fn border_expansion_preserves_square_corners() {
         assert_eq!(
             expanded_radius([0.0, 8.0, 0.0, 8.0], 4.0, Size::from((100.0, 100.0))),

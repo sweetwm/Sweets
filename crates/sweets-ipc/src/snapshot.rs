@@ -185,7 +185,16 @@ pub struct OpeningPolicySnapshot {
     pub fullscreen: Option<bool>,
     pub adaptive_sync: Option<bool>,
     pub stacking: Option<RuleStacking>,
-    pub corner_radius: Option<u16>,
+    pub corner_radius: Option<CornerRadiusSnapshot>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CornerRadiusSnapshot {
+    pub top_left: u16,
+    pub top_right: u16,
+    pub bottom_right: u16,
+    pub bottom_left: u16,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -371,24 +380,43 @@ pub struct ExplicitSyncSnapshot {
 #[cfg(test)]
 mod tests {
     use super::{
-        AdaptiveSyncMode, FrameClockSnapshot, InputCapabilities, InputSettings, InputSnapshot,
-        ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, SwitchKind, SwitchSnapshot,
-        SwitchState, Transform,
+        AdaptiveSyncMode, CornerRadiusSnapshot, FrameClockSnapshot, InputCapabilities,
+        InputSettings, InputSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot,
+        SwitchKind, SwitchSnapshot, SwitchState, Transform,
     };
     use crate::{InputId, OutputId};
 
     #[test]
-    fn opening_corner_radius_round_trips_as_a_typed_scalar() {
+    fn opening_corner_radius_round_trips_in_css_order() {
         let policy = OpeningPolicySnapshot {
-            corner_radius: Some(12),
+            corner_radius: Some(CornerRadiusSnapshot {
+                top_left: 2,
+                top_right: 4,
+                bottom_right: 6,
+                bottom_left: 8,
+            }),
             ..OpeningPolicySnapshot::default()
         };
         let encoded = serde_json::to_string(&policy)
             .unwrap_or_else(|error| panic!("opening policy must encode: {error}"));
-        assert!(encoded.contains(r#""corner_radius":12"#));
+        assert!(encoded.contains(
+            r#""corner_radius":{"top_left":2,"top_right":4,"bottom_right":6,"bottom_left":8}"#
+        ));
         let decoded: OpeningPolicySnapshot = serde_json::from_str(&encoded)
             .unwrap_or_else(|error| panic!("opening policy must decode: {error}"));
         assert_eq!(decoded, policy);
+        assert!(
+            serde_json::from_str::<OpeningPolicySnapshot>(
+                r#"{"corner_radius":{"top_left":2,"top_right":4,"bottom_right":6}}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<OpeningPolicySnapshot>(
+                r#"{"corner_radius":{"top_left":2,"top_right":4,"bottom_right":6,"bottom_left":8,"middle":1}}"#
+            )
+            .is_err()
+        );
     }
 
     #[test]
