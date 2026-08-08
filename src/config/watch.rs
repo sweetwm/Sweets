@@ -347,6 +347,13 @@ mod tests {
         fs::write(&path, "first")?;
         fs::write(&path, "second")?;
         fs::write(&path, "third")?;
+
+        // Keep the one-slot channel occupied until the complete write burst has
+        // had a quiet window. An oversubscribed runner may otherwise pause this
+        // thread between writes for longer than the debounce and let the test
+        // consume an early event, incorrectly turning the remaining writes into
+        // a second expected notification.
+        thread::sleep(DEBOUNCE + DEBOUNCE);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let event = loop {
             match events.try_recv() {
