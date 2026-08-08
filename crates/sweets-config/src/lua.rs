@@ -700,11 +700,7 @@ fn error_with_root(
     path: &Path,
     error: impl std::fmt::Display,
 ) -> ConfigError {
-    ConfigError::new(
-        kind,
-        Some(path.to_path_buf()),
-        format!("root {}: {error}", root.display()),
-    )
+    ConfigError::with_root(kind, Some(path.to_path_buf()), root, error)
 }
 
 fn source_error(path: &Path, error: impl std::fmt::Display) -> ConfigError {

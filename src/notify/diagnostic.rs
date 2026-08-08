@@ -25,7 +25,7 @@ impl ConfigErrorBarContent {
             ConfigErrorKind::SourceTooLarge => "SOURCE TOO LARGE",
             ConfigErrorKind::Invalid => "INVALID CONFIG",
         };
-        Self::new(badge, error.path(), error.detail())
+        Self::new(badge, error.path(), error.presentation_detail())
     }
 
     pub(crate) fn apply_error(path: &Path, error: impl std::fmt::Display) -> Self {
@@ -33,7 +33,6 @@ impl ConfigErrorBarContent {
     }
 
     fn new(badge: &'static str, path: Option<&Path>, detail: &str) -> Self {
-        let detail = without_matching_root(detail, path);
         let (line, message) = split_lua_location(detail);
         let source = path.map(|path| source_label(path, line));
         let path = path.map(|path| bounded_text(&path.to_string_lossy(), PATH_BYTES, ELLIPSIS));
@@ -68,14 +67,6 @@ fn source_label(path: &Path, line: Option<u32>) -> String {
         Some(line) => bounded_text(&format!("{name} · line {line}"), SOURCE_BYTES, ELLIPSIS),
         None => bounded_text(&name, SOURCE_BYTES, ELLIPSIS),
     }
-}
-
-fn without_matching_root<'a>(detail: &'a str, path: Option<&Path>) -> &'a str {
-    let Some(path) = path else {
-        return detail;
-    };
-    let prefix = format!("root {}: ", path.display());
-    detail.strip_prefix(&prefix).unwrap_or(detail)
 }
 
 fn split_lua_location(detail: &str) -> (Option<u32>, String) {
@@ -137,7 +128,7 @@ mod tests {
         let content = ConfigErrorBarContent::new(
             "INVALID CONFIG",
             Some(path),
-            "root /home/test/.config/sweets/sweets.lua: syntax error: [string \"/home/test/.config/sweets/sweets.lua\"]:18: syntax error near '}'",
+            "syntax error: [string \"/home/test/.config/sweets/sweets.lua\"]:18: syntax error near '}'",
         );
 
         assert_eq!(content.source.as_deref(), Some("sweets.lua · line 18"));
