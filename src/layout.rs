@@ -81,6 +81,7 @@ struct LayoutStyleOverride {
     gaps_inner: Option<i32>,
     gaps_outer: Option<i32>,
     gaps_smart: Option<bool>,
+    corner_radius: Option<sweets_config::CornerRadius>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -98,6 +99,7 @@ impl LayoutStyleOverrides {
                     gaps_inner: style.gaps().inner().map(i32::from),
                     gaps_outer: style.gaps().outer().map(i32::from),
                     gaps_smart: style.gaps().smart(),
+                    corner_radius: style.window().corner_radius(),
                 }
             }),
         }
@@ -114,6 +116,10 @@ impl LayoutStyleOverrides {
             style.gaps_outer.unwrap_or(fallback.outer),
             style.gaps_smart.unwrap_or(fallback.smart),
         )
+    }
+
+    pub(crate) fn corner_radius(self, layout: LayoutKind) -> Option<sweets_config::CornerRadius> {
+        self.styles[layout_index(layout)].corner_radius
     }
 
     #[cfg(test)]
@@ -137,6 +143,16 @@ impl LayoutStyleOverrides {
         style.gaps_inner = inner.map(|value| value.max(0));
         style.gaps_outer = outer.map(|value| value.max(0));
         style.gaps_smart = smart;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_corner_radius(
+        mut self,
+        layout: LayoutKind,
+        radius: sweets_config::CornerRadius,
+    ) -> Self {
+        self.styles[layout_index(layout)].corner_radius = Some(radius);
         self
     }
 }

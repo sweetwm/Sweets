@@ -114,11 +114,13 @@ sweets.border({
 })
 
 -- A layout style partially overrides global appearance for tiled windows while
--- that layout is active. Floating windows continue to use sweets.border.
--- Omitted layouts and fields inherit the global configuration above.
+-- that layout is active. Floating windows continue to use sweets.border and
+-- sweets.window.
+-- Omitted layouts and fields inherit the corresponding global configuration.
 -- sweets.layout_style("monocle", {
 --     border = { width = 0 },
 --     gaps = { inner = 0, outer = 0, smart = false },
+--     window = { corner_radius = 0 },
 -- })
 
 -- Managed windows use compositor-owned antialiased corners. The radius is in

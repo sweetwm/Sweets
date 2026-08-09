@@ -141,6 +141,18 @@ impl DesktopState {
             .map(|workspace| self.layout_styles.gaps(workspace.layout, self.gaps))
             .unwrap_or(self.gaps)
     }
+
+    pub(crate) fn layout_corner_radius(
+        &self,
+        id: super::ViewId,
+    ) -> Option<sweets_config::CornerRadius> {
+        let view = self.view(id)?;
+        if view.mode != super::ViewMode::Tiled {
+            return None;
+        }
+        self.workspace(view.workspace)
+            .and_then(|workspace| self.layout_styles.corner_radius(workspace.layout))
+    }
 }
 
 #[cfg(test)]
@@ -419,6 +431,33 @@ mod tests {
             desktop.target(second),
             Some(LayoutRect::new((8, 8), (488, 784)))
         );
+    }
+
+    #[test]
+    fn layout_corner_radius_applies_only_to_tiled_views_and_follows_layout_switches() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        let tile_radius = sweets_config::CornerRadius::uniform(6);
+        let monocle_radius = sweets_config::CornerRadius::from_corners([1, 2, 3, 4]);
+        let styles = LayoutStyleOverrides::default()
+            .with_corner_radius(LayoutKind::Tile, tile_radius)
+            .with_corner_radius(LayoutKind::Monocle, monocle_radius);
+        assert!(desktop.update_layout_config(None, None, None, None, None, Some(styles)));
+
+        let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(tiled));
+        assert!(desktop.map_view(floating));
+        assert_eq!(desktop.layout_corner_radius(tiled), Some(tile_radius));
+        assert_eq!(desktop.layout_corner_radius(floating), None);
+
+        assert!(desktop.set_layout(LayoutKind::Monocle));
+        assert_eq!(desktop.layout_corner_radius(tiled), Some(monocle_radius));
+        assert_eq!(desktop.layout_corner_radius(floating), None);
+
+        assert!(desktop.set_layout(LayoutKind::Grid));
+        assert_eq!(desktop.layout_corner_radius(tiled), None);
     }
 
     #[test]

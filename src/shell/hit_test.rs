@@ -366,6 +366,7 @@ impl ShellState {
             .and_then(|decision| decision.policy().corner_radius());
         resolved_corner_radius(
             self.window.corner_radius(),
+            self.desktop.layout_corner_radius(id),
             rule,
             self.desktop.is_fullscreen(id),
             self.desktop
@@ -460,6 +461,7 @@ impl ShellState {
 
 fn resolved_corner_radius(
     global: sweets_config::CornerRadius,
+    layout: Option<sweets_config::CornerRadius>,
     rule: Option<sweets_config::CornerRadius>,
     fullscreen: bool,
     smart_gap: bool,
@@ -467,7 +469,7 @@ fn resolved_corner_radius(
     if fullscreen || smart_gap {
         sweets_config::CornerRadius::default()
     } else {
-        rule.unwrap_or(global)
+        rule.or(layout).unwrap_or(global)
     }
 }
 
@@ -477,19 +479,34 @@ mod tests {
     use sweets_config::CornerRadius;
 
     #[test]
-    fn rule_radius_overrides_global_but_fullscreen_remains_square() {
+    fn rule_radius_overrides_layout_and_global_but_edge_to_edge_remains_square() {
         let global = CornerRadius::uniform(12);
+        let layout = CornerRadius::uniform(6);
         let rule = CornerRadius::from_corners([2, 4, 6, 8]);
 
-        assert_eq!(resolved_corner_radius(global, None, false, false), global);
         assert_eq!(
-            resolved_corner_radius(global, Some(rule), false, false),
+            resolved_corner_radius(global, None, None, false, false),
+            global
+        );
+        assert_eq!(
+            resolved_corner_radius(global, Some(layout), None, false, false),
+            layout
+        );
+        assert_eq!(
+            resolved_corner_radius(global, Some(layout), Some(rule), false, false),
             rule
         );
-        assert!(resolved_corner_radius(global, Some(rule), true, false).is_zero());
-        assert!(resolved_corner_radius(global, Some(rule), false, true).is_zero());
+        assert!(resolved_corner_radius(global, Some(layout), Some(rule), true, false).is_zero());
+        assert!(resolved_corner_radius(global, Some(layout), Some(rule), false, true).is_zero());
         assert!(
-            resolved_corner_radius(global, Some(CornerRadius::uniform(0)), false, false).is_zero()
+            resolved_corner_radius(
+                global,
+                Some(layout),
+                Some(CornerRadius::uniform(0)),
+                false,
+                false,
+            )
+            .is_zero()
         );
     }
 }

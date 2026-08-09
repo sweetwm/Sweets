@@ -2,9 +2,9 @@ use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingKey, BindingModifiers, Config,
-    ConfigErrorKind, CycleDirection, Direction, FollowFocusBehavior, InputSelector, LayoutKind,
-    LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis,
-    ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
+    ConfigErrorKind, CornerRadius, CycleDirection, Direction, FollowFocusBehavior, InputSelector,
+    LayoutKind, LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement,
+    ResizeAxis, ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
 };
 use xkbcommon::xkb::keysyms as key;
 
@@ -596,10 +596,19 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             sweets.layout_style("tile", {
                 border = { width = 0 },
                 gaps = { inner = 3, smart = false },
+                window = {
+                    corner_radius = {
+                        top_left = 1,
+                        top_right = 2,
+                        bottom_right = 3,
+                        bottom_left = 4,
+                    },
+                },
             })
             sweets.layout_style("monocle", {
                 border = { width = 6 },
                 gaps = { outer = 0 },
+                window = { corner_radius = 0 },
             })
             sweets.window({
                 corner_radius = {
@@ -728,6 +737,32 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             .gaps()
             .outer(),
         Some(0)
+    );
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Tile)
+            .window()
+            .corner_radius()
+            .map(CornerRadius::corners),
+        Some([1, 2, 3, 4])
+    );
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Monocle)
+            .window()
+            .corner_radius()
+            .map(CornerRadius::corners),
+        Some([0; 4])
+    );
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Grid)
+            .window()
+            .corner_radius(),
+        None
     );
     assert_eq!(loaded.window().corner_radius().corners(), [4, 8, 12, 16]);
     assert_eq!(
@@ -872,6 +907,16 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout_style("tile", { gaps = { outer = 1.5 } })"#,
         br#"sweets.layout_style("tile", { gaps = { smart = 1 } })"#,
         br#"sweets.layout_style("tile", { gaps = { typo = 1 } })"#,
+        br#"sweets.layout_style("tile", { window = true })"#,
+        br#"sweets.layout_style("tile", { window = {} })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = -1 } })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = 1025 } })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = 1.5 } })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = {} } })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } } })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, middle = 5 } } })"#,
+        br#"sweets.layout_style("tile", { window = { corner_radius = { 1, 2, 3, 4 } } })"#,
+        br#"sweets.layout_style("tile", { window = { typo = 1 } })"#,
         br#"sweets.layout_style("tile", { border = { width = 1 } }); sweets.layout_style("TILE", { border = { width = 2 } })"#,
         br#"sweets.gaps({ inner = -1 })"#,
         br#"sweets.gaps({ outer = 4097 })"#,

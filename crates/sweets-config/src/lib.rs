@@ -52,6 +52,7 @@ pub use input::{
 };
 pub use layout_style::{
     LayoutBorderStyleConfig, LayoutGapsStyleConfig, LayoutStyleConfig, LayoutStylesConfig,
+    LayoutWindowStyleConfig,
 };
 pub use loader::{
     ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt, load_source,

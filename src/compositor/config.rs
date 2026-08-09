@@ -284,6 +284,9 @@ impl RuntimeState {
             self.compositor.replace_window_config(candidate.window());
             self.capture.invalidate();
         }
+        if layout_styles_changed {
+            self.capture.invalidate();
+        }
         if background_changed {
             self.backend
                 .set_clear_color(candidate.general().background().as_f32());

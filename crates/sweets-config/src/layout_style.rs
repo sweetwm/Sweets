@@ -1,4 +1,4 @@
-use crate::LayoutKind;
+use crate::{CornerRadius, LayoutKind};
 
 /// Partial border appearance applied to tiled windows in one layout.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -54,11 +54,29 @@ impl LayoutGapsStyleConfig {
     }
 }
 
+/// Partial managed-window appearance applied to tiled windows in one layout.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LayoutWindowStyleConfig {
+    corner_radius: Option<CornerRadius>,
+}
+
+impl LayoutWindowStyleConfig {
+    /// Layout-specific corner radius, or `None` to inherit `sweets.window.corner_radius`.
+    pub fn corner_radius(self) -> Option<CornerRadius> {
+        self.corner_radius
+    }
+
+    pub(crate) fn set_corner_radius(&mut self, radius: CornerRadius) {
+        self.corner_radius = Some(radius);
+    }
+}
+
 /// Partial appearance applied to tiled windows while one layout is active.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutStyleConfig {
     border: LayoutBorderStyleConfig,
     gaps: LayoutGapsStyleConfig,
+    window: LayoutWindowStyleConfig,
 }
 
 impl LayoutStyleConfig {
@@ -72,12 +90,21 @@ impl LayoutStyleConfig {
         self.gaps
     }
 
+    /// Managed-window overrides for this layout.
+    pub fn window(self) -> LayoutWindowStyleConfig {
+        self.window
+    }
+
     pub(crate) fn border_mut(&mut self) -> &mut LayoutBorderStyleConfig {
         &mut self.border
     }
 
     pub(crate) fn gaps_mut(&mut self) -> &mut LayoutGapsStyleConfig {
         &mut self.gaps
+    }
+
+    pub(crate) fn window_mut(&mut self) -> &mut LayoutWindowStyleConfig {
+        &mut self.window
     }
 }
 

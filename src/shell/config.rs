@@ -77,6 +77,9 @@ impl ShellState {
                     view.id(),
                     self.desktop.target(view.id()),
                     self.desktop.content_target(view.id()),
+                    self.desktop
+                        .target(view.id())
+                        .map(|outer| self.effective_corner_radius(view.id(), outer)),
                 )
             })
             .collect::<Vec<_>>();
@@ -97,14 +100,15 @@ impl ShellState {
             self.finish_resize_transactions();
             return border_changed;
         }
-        let visible_layout_changed =
-            visible_targets
-                .into_iter()
-                .any(|(view, previous_outer, previous_content)| {
-                    self.desktop.target(view) != previous_outer
-                        || self.desktop.content_target(view) != previous_content
-                })
-                || self.desktop.stacking_top_to_bottom().ne(visible_order);
+        let visible_layout_changed = visible_targets.into_iter().any(
+            |(view, previous_outer, previous_content, previous_radius)| {
+                let current_outer = self.desktop.target(view);
+                current_outer != previous_outer
+                    || self.desktop.content_target(view) != previous_content
+                    || current_outer.map(|outer| self.effective_corner_radius(view, outer))
+                        != previous_radius
+            },
+        ) || self.desktop.stacking_top_to_bottom().ne(visible_order);
         self.stage_resize_transaction();
         if self.sync_toplevel_configures() {
             self.reconfigure_popups_for_output();

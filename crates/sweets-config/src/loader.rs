@@ -545,6 +545,7 @@ mod tests {
                 sweets.layout_style("tile", {
                     border = { width = 1 },
                     gaps = { inner = 11, outer = 21, smart = true },
+                    window = { corner_radius = 9 },
                 })
                 sweets.bind("MOD+H", "focus_left")
                 sweets.bind("MOD+1", "workspace", 1)
@@ -617,6 +618,15 @@ mod tests {
         assert_eq!(tile_gaps.inner(), Some(31));
         assert_eq!(tile_gaps.outer(), Some(21));
         assert_eq!(tile_gaps.smart(), Some(true));
+        assert_eq!(
+            config
+                .layout_styles()
+                .get(crate::LayoutKind::Tile)
+                .window()
+                .corner_radius()
+                .map(crate::CornerRadius::corners),
+            Some([9; 4])
+        );
 
         let alt_h = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_h);
         assert!(config.bindings().iter().any(|binding| {
