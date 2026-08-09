@@ -88,7 +88,6 @@ impl ShellState {
         let configuration = super::view::ViewConfiguration {
             target,
             active,
-            tiled,
             maximized,
             fullscreen,
             resizing,

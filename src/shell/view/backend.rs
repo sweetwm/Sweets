@@ -28,7 +28,6 @@ impl ViewKind {
 pub(in crate::shell) struct ViewConfiguration {
     pub(in crate::shell) target: Option<LayoutRect>,
     pub(in crate::shell) active: bool,
-    pub(in crate::shell) tiled: bool,
     pub(in crate::shell) maximized: bool,
     pub(in crate::shell) fullscreen: bool,
     pub(in crate::shell) resizing: bool,

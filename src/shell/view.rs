@@ -154,14 +154,12 @@ impl View {
         &mut self,
         initial_target: Option<LayoutRect>,
         active: bool,
-        tiled: bool,
         maximized: bool,
         fullscreen: bool,
     ) -> bool {
         self.backend.ensure_initial_configure(ViewConfiguration {
             target: initial_target,
             active,
-            tiled,
             maximized,
             fullscreen,
             resizing: false,

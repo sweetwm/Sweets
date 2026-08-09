@@ -255,7 +255,6 @@ mod tests {
         let base = ViewConfiguration {
             target: Some(LayoutRect::new((0, 0), (800, 600))),
             active: false,
-            tiled: true,
             maximized: false,
             fullscreen: false,
             resizing: false,

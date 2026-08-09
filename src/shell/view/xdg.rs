@@ -24,7 +24,6 @@ use geometry::{pending_window_size, window_geometry};
 struct XdgConfiguration {
     size: Option<Size<i32, Logical>>,
     active: bool,
-    tiled: bool,
     maximized: bool,
     fullscreen: bool,
     resizing: bool,
@@ -35,7 +34,6 @@ impl From<ViewConfiguration> for XdgConfiguration {
         Self {
             size: protocol_size(configuration.target),
             active: configuration.active,
-            tiled: configuration.tiled,
             maximized: configuration.maximized,
             fullscreen: configuration.fullscreen,
             resizing: configuration.resizing,
@@ -206,9 +204,7 @@ impl XdgView {
                 xdg_toplevel::State::Fullscreen,
                 configuration.fullscreen,
             );
-            let tiled = !configuration.fullscreen
-                && !configuration.maximized
-                && (configuration.tiled || configuration.resizing);
+            let tiled = managed_tiled_edges(configuration);
             set_state(&mut state.states, xdg_toplevel::State::TiledTop, tiled);
             set_state(&mut state.states, xdg_toplevel::State::TiledBottom, tiled);
             set_state(&mut state.states, xdg_toplevel::State::TiledLeft, tiled);
@@ -226,6 +222,10 @@ impl XdgView {
         });
         self.configured = Some(configuration);
     }
+}
+
+fn managed_tiled_edges(configuration: XdgConfiguration) -> bool {
+    !configuration.fullscreen && !configuration.maximized
 }
 
 fn set_state(
@@ -250,14 +250,13 @@ fn protocol_size(target: Option<crate::layout::LayoutRect>) -> Option<Size<i32, 
 mod tests {
     use crate::layout::LayoutRect;
 
-    use super::{ViewConfiguration, XdgConfiguration};
+    use super::{ViewConfiguration, XdgConfiguration, managed_tiled_edges};
 
     #[test]
     fn xdg_configure_payload_ignores_position_but_tracks_size_and_state() {
         let base = ViewConfiguration {
             target: Some(LayoutRect::new((0, 0), (800, 600))),
             active: false,
-            tiled: true,
             maximized: false,
             fullscreen: false,
             resizing: false,
@@ -287,5 +286,29 @@ mod tests {
             XdgConfiguration::from(moved),
             XdgConfiguration::from(resized)
         );
+    }
+
+    #[test]
+    fn normal_managed_toplevels_always_advertise_tiled_edges() {
+        let normal = XdgConfiguration::from(ViewConfiguration {
+            target: Some(LayoutRect::new((0, 0), (800, 600))),
+            active: false,
+            maximized: false,
+            fullscreen: false,
+            resizing: false,
+            minimized: false,
+            stacking: crate::desktop::StackingClass::Normal,
+            urgent: false,
+        });
+
+        assert!(managed_tiled_edges(normal));
+        assert!(!managed_tiled_edges(XdgConfiguration {
+            maximized: true,
+            ..normal
+        }));
+        assert!(!managed_tiled_edges(XdgConfiguration {
+            fullscreen: true,
+            ..normal
+        }));
     }
 }
