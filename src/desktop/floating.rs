@@ -260,11 +260,15 @@ impl DesktopState {
     }
 
     pub(crate) fn sync_floating_committed_size(&mut self, id: ViewId, size: (i32, i32)) -> bool {
+        // A move target is global transient geometry; ownership and its
+        // recovery bounds remain on the source output until release.
+        let move_owns_geometry = self.move_overlay() == Some(id);
         if size.0 <= 0
             || size.1 <= 0
             || !self.is_floating(id)
             || self.is_covering(id)
             || self.is_minimized(id)
+            || move_owns_geometry
         {
             return false;
         }
@@ -521,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_drag_uses_and_keeps_the_workspace_under_the_pointer() {
+    fn floating_drag_keeps_cross_output_geometry_through_commits_and_drop() {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![
             crate::desktop::OutputDescriptor::test("left", LayoutRect::new((0, 0), (800, 600))),
@@ -532,6 +536,7 @@ mod tests {
         let origin = desktop
             .begin_floating_grab(view)
             .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
+        assert!(desktop.begin_move_overlay(view));
 
         assert!(desktop.update_floating_grab(
             view,
@@ -542,8 +547,21 @@ mod tests {
         ));
         let dropped = desktop.target(view);
         assert_eq!(dropped, Some(LayoutRect::new((980, 60), (640, 480))));
+        let border = desktop.border_width(view).saturating_mul(2);
+        let committed_size = dropped
+            .map(|geometry| {
+                (
+                    geometry.size.0.saturating_sub(border),
+                    geometry.size.1.saturating_sub(border),
+                )
+            })
+            .unwrap_or_default();
+        assert!(!desktop.sync_floating_committed_size(view, committed_size));
+        assert_eq!(desktop.target(view), dropped);
+
         assert!(desktop.cancel_floating_move(view, origin));
         assert_eq!(desktop.target(view), Some(origin));
+        assert!(desktop.begin_move_overlay(view));
         assert!(desktop.update_floating_grab(
             view,
             origin,
@@ -552,6 +570,7 @@ mod tests {
             (1_000.0, 300.0),
         ));
         assert!(desktop.finish_floating_move(view, (1_000.0, 300.0)));
+        assert!(!desktop.sync_floating_committed_size(view, committed_size));
 
         assert_eq!(desktop.output_name_for_view(view), Some("right"));
         assert_eq!(desktop.selected_output_name(), Some("right"));
