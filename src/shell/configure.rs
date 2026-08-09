@@ -1,4 +1,4 @@
-use smithay::reexports::wayland_server::Resource;
+use smithay::reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface};
 use tracing::trace;
 
 use super::ShellState;
@@ -35,6 +35,33 @@ impl ShellState {
             changed |= self.sync_toplevel_configure(id);
         }
         changed
+    }
+
+    pub(crate) fn resend_xdg_toplevel_configure_after_map(
+        &self,
+        surface: &WlSurface,
+        owns_keyboard_focus: bool,
+    ) -> bool {
+        let Some(view) = self
+            .views
+            .iter()
+            .find(|view| view.root_surface() == surface)
+        else {
+            return false;
+        };
+        if !post_map_xdg_configure_required(view.is_x11(), owns_keyboard_focus) {
+            return false;
+        }
+        let Some(emission) = view.resend_configure() else {
+            return false;
+        };
+        trace!(
+            view = ?view.id(),
+            surface = ?surface.id(),
+            ?emission,
+            "resent XDG configure after initial keyboard focus delivery"
+        );
+        true
     }
 
     pub(super) fn sync_toplevel_configure(&mut self, id: crate::desktop::ViewId) -> bool {
@@ -127,5 +154,21 @@ impl ShellState {
                 "flushed deferred X11 shrink geometry after presentation handoff"
             );
         }
+    }
+}
+
+fn post_map_xdg_configure_required(is_x11: bool, owns_keyboard_focus: bool) -> bool {
+    !is_x11 && owns_keyboard_focus
+}
+
+#[cfg(test)]
+mod tests {
+    use super::post_map_xdg_configure_required;
+
+    #[test]
+    fn focused_mapped_xdg_view_gets_a_post_keyboard_enter_configure() {
+        assert!(post_map_xdg_configure_required(false, true));
+        assert!(!post_map_xdg_configure_required(false, false));
+        assert!(!post_map_xdg_configure_required(true, true));
     }
 }
