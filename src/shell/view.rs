@@ -8,7 +8,7 @@ use smithay::{
 };
 
 use crate::{
-    desktop::ViewId,
+    desktop::{SizeHintFloatingReason, ViewId},
     layout::LayoutRect,
     shell::hit_test::{SceneBorder, SceneDamage},
 };
@@ -42,6 +42,7 @@ pub(super) struct View {
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
     opening: Option<OpeningDecision>,
+    size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
 }
 
@@ -58,6 +59,7 @@ impl View {
             pointer_position: None,
             mapped_once: false,
             opening: None,
+            size_hint_floating_reason: None,
             visual: ViewVisual::new(),
         }
     }
@@ -79,6 +81,7 @@ impl View {
             pointer_position: None,
             mapped_once: false,
             opening: Some(opening),
+            size_hint_floating_reason: None,
             visual: ViewVisual::new(),
         }
     }
@@ -135,6 +138,23 @@ impl View {
         if self.opening.is_none() {
             self.opening = Some(opening);
         }
+    }
+
+    pub(super) fn set_size_hint_floating_reason(&mut self, reason: SizeHintFloatingReason) {
+        self.size_hint_floating_reason.get_or_insert(reason);
+    }
+
+    pub(super) fn is_dialog_like_for_pointer_focus(&self) -> bool {
+        self.size_hint_floating_reason.is_some()
+            || self.opening.as_ref().is_some_and(|opening| {
+                opening.identity().is_dialog() || opening.identity().is_transient()
+            })
+    }
+
+    pub(super) fn opening_app_id(&self) -> Option<&str> {
+        self.opening
+            .as_ref()
+            .and_then(|opening| opening.identity().app_id())
     }
 
     pub(super) fn state_label(&self, mapped: bool) -> &'static str {
