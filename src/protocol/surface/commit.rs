@@ -85,6 +85,19 @@ impl CompositorHandler for State {
                 if !self.is_session_locked() {
                     let change = self.shell.focus_toplevel_automatically(&mapped.surface);
                     self.apply_keyboard_focus(change);
+                    let mapped_has_keyboard_focus = self
+                        .keyboard
+                        .current_focus()
+                        .and_then(|target| target.wl_surface_owned())
+                        .is_some_and(|surface| surface == mapped.surface);
+                    // Map admission selects and configures the view before
+                    // wl_keyboard.enter is delivered. Send one post-enter
+                    // configure so synchronous client dialogs do not wait
+                    // indefinitely with an unpresented first frame.
+                    self.shell.resend_xdg_toplevel_configure_after_map(
+                        &mapped.surface,
+                        mapped_has_keyboard_focus,
+                    );
                 }
                 mapped_toplevel = Some(mapped);
                 true
