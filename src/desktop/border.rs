@@ -59,6 +59,25 @@ impl DesktopState {
         }))
     }
 
+    pub(crate) fn prospective_tiled_content_size(&self, id: ViewId) -> Option<(i32, i32)> {
+        let target = self.initial_tiled_target(id)?;
+        let view = self.view(id)?;
+        let sole_pending_tile = self.border.smart
+            && self
+                .mapped_tiled_count(view.workspace, None)
+                .saturating_add(1)
+                == 1;
+        Some(
+            target
+                .inset(if sole_pending_tile || view.borderless {
+                    0
+                } else {
+                    self.border.width
+                })
+                .size,
+        )
+    }
+
     pub(crate) fn set_borderless(&mut self, id: ViewId, borderless: bool) -> bool {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;

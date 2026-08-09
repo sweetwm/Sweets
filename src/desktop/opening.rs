@@ -1,4 +1,7 @@
-use super::{DesktopState, StackingClass, ViewId, ViewLifecycle, ViewMode, WorkspaceId, floating};
+use super::{
+    DesktopState, SizeHintFloatingReason, StackingClass, ViewId, ViewLifecycle, ViewMode,
+    WorkspaceId, floating,
+};
 use crate::layout::LayoutRect;
 use sweets_config::{
     OpeningPolicy, RuleLength, RulePosition, RuleSize, WindowAnchor, WindowStacking,
@@ -77,6 +80,30 @@ impl DesktopState {
             self.set_fullscreen(id, None, fullscreen);
         }
         report
+    }
+
+    pub(crate) fn apply_size_hint_opening_policy(
+        &mut self,
+        id: ViewId,
+        explicit_floating: Option<bool>,
+    ) -> Option<SizeHintFloatingReason> {
+        let view = self.view(id)?;
+        if explicit_floating.is_some()
+            || view.lifecycle != ViewLifecycle::Unmapped
+            || view.mode != ViewMode::Tiled
+        {
+            return None;
+        }
+        let reason = view
+            .size_hints
+            .floating_reason(self.prospective_tiled_content_size(id))?;
+        if !self.set_unmapped_floating(id, true) {
+            return None;
+        }
+        if let Some(target) = self.initial_content_target(id) {
+            self.set_initial_floating_size(id, target.size);
+        }
+        Some(reason)
     }
 
     fn workspace_for_output_name(&self, name: &str) -> Option<WorkspaceId> {
@@ -381,6 +408,89 @@ mod tests {
                 .map(WorkspaceId::number),
             Some(1)
         );
+    }
+
+    #[test]
+    fn xdg_size_hints_float_incompatible_tiles_unless_rule_overrides() {
+        let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
+        let mut desktop = desktop();
+
+        let maximum_limited = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert_eq!(
+            desktop.apply_size_hint_opening_policy(maximum_limited, None),
+            None
+        );
+        desktop.set_size_hints(
+            maximum_limited,
+            WindowSizeHints {
+                maximum: Some((500, 0)),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            desktop.apply_size_hint_opening_policy(maximum_limited, None),
+            Some(SizeHintFloatingReason::MaximumBelowTile)
+        );
+        assert!(desktop.is_floating(maximum_limited));
+        desktop.remove_view(maximum_limited);
+
+        let fixed_axis = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.set_size_hints(
+            fixed_axis,
+            WindowSizeHints {
+                minimum: Some((0, 200)),
+                maximum: Some((2_000, 200)),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            desktop.apply_size_hint_opening_policy(fixed_axis, None),
+            Some(SizeHintFloatingReason::FixedAxis)
+        );
+        assert!(desktop.is_floating(fixed_axis));
+        desktop.remove_view(fixed_axis);
+
+        let fitting = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.set_size_hints(
+            fitting,
+            WindowSizeHints {
+                maximum: Some((2_000, 2_000)),
+                ..Default::default()
+            },
+        );
+        assert_eq!(desktop.apply_size_hint_opening_policy(fitting, None), None);
+        assert!(!desktop.is_floating(fitting));
+        desktop.map_view(fitting);
+        desktop.set_size_hints(
+            fitting,
+            WindowSizeHints {
+                maximum: Some((500, 200)),
+                ..Default::default()
+            },
+        );
+        assert_eq!(desktop.apply_size_hint_opening_policy(fitting, None), None);
+        assert!(!desktop.is_floating(fitting));
+        desktop.remove_view(fitting);
+
+        let tiled = policy(
+            r#"sweets.rule({ app_id = "app", floating = false })"#,
+            &identity,
+        );
+        let forced_tiled = desktop.create_view(false).unwrap_or(ViewId(0));
+        desktop.set_size_hints(
+            forced_tiled,
+            WindowSizeHints {
+                minimum: Some((500, 200)),
+                maximum: Some((500, 200)),
+                ..Default::default()
+            },
+        );
+        desktop.apply_opening_policy(forced_tiled, &tiled, true);
+        assert_eq!(
+            desktop.apply_size_hint_opening_policy(forced_tiled, tiled.floating()),
+            None
+        );
+        assert!(!desktop.is_floating(forced_tiled));
     }
 
     #[test]
