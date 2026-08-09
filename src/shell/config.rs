@@ -92,7 +92,7 @@ impl ShellState {
             master_position.map(crate::layout::MasterPosition::from),
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),
-            layout_styles.map(crate::layout::LayoutBorderOverrides::from_config),
+            layout_styles.map(crate::layout::LayoutStyleOverrides::from_config),
         ) {
             self.finish_resize_transactions();
             return border_changed;

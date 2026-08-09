@@ -50,7 +50,9 @@ pub use input::{
     AccelProfile, AccelSpeed, InputConfig, InputRule, InputSelector, InputSettings,
     ResolvedInputConfig,
 };
-pub use layout_style::{LayoutBorderStyleConfig, LayoutStyleConfig, LayoutStylesConfig};
+pub use layout_style::{
+    LayoutBorderStyleConfig, LayoutGapsStyleConfig, LayoutStyleConfig, LayoutStylesConfig,
+};
 pub use loader::{
     ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt, load_source,
     load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,

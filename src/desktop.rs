@@ -1,5 +1,5 @@
 use crate::layout::{
-    self, LayoutBorder, LayoutBorderOverrides, LayoutGaps, LayoutKind, LayoutRect, MasterPosition,
+    self, LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides, MasterPosition,
     MasterRatio,
 };
 
@@ -379,7 +379,7 @@ pub(crate) struct DesktopState {
     workspace_pins: Vec<WorkspacePin>,
     gaps: LayoutGaps,
     border: LayoutBorder,
-    layout_border_overrides: LayoutBorderOverrides,
+    layout_styles: LayoutStyleOverrides,
     selected_output: Option<OutputId>,
     special_output: Option<OutputId>,
     minimized_order: Vec<ViewId>,
@@ -446,7 +446,7 @@ impl DesktopState {
             workspace_pins: Vec::new(),
             gaps,
             border,
-            layout_border_overrides: LayoutBorderOverrides::default(),
+            layout_styles: LayoutStyleOverrides::default(),
             selected_output: None,
             special_output: None,
             minimized_order: Vec::new(),
@@ -559,6 +559,7 @@ impl DesktopState {
             .filter(|id| self.participates_in_tiled_layout(**id))
             .count();
         let workspace = self.workspace(view.workspace)?;
+        let gaps = self.layout_styles.gaps(workspace.layout, self.gaps);
         let arrange = match workspace.layout {
             LayoutKind::Tile => layout::master_stack,
             LayoutKind::Monocle => layout::monocle,
@@ -573,7 +574,7 @@ impl DesktopState {
             mapped_count.saturating_add(1),
             workspace.master_ratio,
             workspace.master_position,
-            self.gaps,
+            gaps,
         );
         match self.new_window {
             sweets_config::NewWindowPlacement::Master => targets.into_iter().next(),

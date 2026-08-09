@@ -118,6 +118,7 @@ sweets.border({
 -- Omitted layouts and fields inherit the global configuration above.
 -- sweets.layout_style("monocle", {
 --     border = { width = 0 },
+--     gaps = { inner = 0, outer = 0, smart = false },
 -- })
 
 -- Managed windows use compositor-owned antialiased corners. The radius is in
