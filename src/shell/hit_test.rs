@@ -292,9 +292,7 @@ impl ShellState {
                 continue;
             };
             let radius = self.effective_corner_radius(id, outer);
-            let snapshot_owner = (!self.desktop.is_floating(id)
-                && !self.desktop.is_maximized(id)
-                && !self.desktop.is_fullscreen(id)
+            let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
                 && self.desktop.output_contains(&output_name, outer))
             .then_some(id);
             let root = self.views[index].root_surface().clone();
