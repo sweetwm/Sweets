@@ -127,6 +127,13 @@ impl ShellState {
             }
             active.barrier.clone()
         };
+        if barrier.is_signaled() {
+            trace!(
+                ?view_id,
+                "close presentation completed without an asynchronous hold"
+            );
+            return None;
+        }
         self.closing_presentations.push(super::ClosingPresentation {
             view_id,
             output_name,

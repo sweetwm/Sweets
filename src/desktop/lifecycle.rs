@@ -169,11 +169,16 @@ impl DesktopState {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
+        let normal_tiled =
+            view.mode == ViewMode::Tiled && view.presentation == ViewPresentation::Normal;
+        let covering = matches!(
+            view.presentation,
+            ViewPresentation::Maximized | ViewPresentation::Fullscreen
+        );
         if view.lifecycle != ViewLifecycle::Mapped
             || view.closing
-            || view.mode != ViewMode::Tiled
-            || view.presentation != ViewPresentation::Normal
             || view.minimized
+            || (!normal_tiled && !covering)
         {
             return false;
         }
@@ -497,6 +502,37 @@ mod tests {
         assert!(desktop.unmap_view(closing));
         assert_eq!(desktop.target(closing), None);
         assert!(!desktop.is_visible(closing));
+    }
+
+    #[test]
+    fn cover_close_reflow_holds_maximized_and_fullscreen_presentations() {
+        for fullscreen in [false, true] {
+            let mut desktop = DesktopState::default();
+            let output = LayoutRect::new((0, 0), (800, 600));
+            desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", output)]);
+            let survivor = desktop.create_view(false).unwrap_or(ViewId(0));
+            let closing = desktop.create_view(false).unwrap_or(ViewId(0));
+            assert!(desktop.map_view(survivor));
+            assert!(desktop.map_view(closing));
+
+            if fullscreen {
+                assert!(desktop.set_fullscreen(closing, None, true));
+            } else {
+                assert!(desktop.set_maximized(closing, true));
+            }
+            let cover_target = desktop.target(closing);
+            assert!(!desktop.is_visible(survivor));
+
+            assert!(desktop.begin_close_reflow(closing));
+            assert_eq!(desktop.target(closing), cover_target);
+            assert_eq!(desktop.target(survivor), Some(output));
+            assert!(desktop.is_visible(closing));
+            assert!(desktop.is_visible(survivor));
+
+            assert!(desktop.unmap_view(closing));
+            assert_eq!(desktop.target(closing), None);
+            assert_eq!(desktop.target(survivor), Some(output));
+        }
     }
 
     #[test]
