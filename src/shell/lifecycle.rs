@@ -91,6 +91,7 @@ impl ShellState {
                 .desktop
                 .apply_size_hint_opening_policy(id, explicit_floating)
             {
+                self.views[index].set_size_hint_floating_reason(reason);
                 debug!(
                     ?id,
                     ?reason,

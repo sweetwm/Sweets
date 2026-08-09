@@ -521,6 +521,12 @@ impl State {
         else {
             return;
         };
+        if self
+            .shell
+            .retain_dialog_focus_on_pointer_entry(&target.focus_surface)
+        {
+            return;
+        }
         let change = self
             .shell
             .focus_toplevel_automatically(&target.focus_surface);
