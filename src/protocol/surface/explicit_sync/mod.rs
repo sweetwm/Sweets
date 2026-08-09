@@ -1,7 +1,6 @@
 use calloop::RegistrationToken;
 use smithay::{
     backend::drm::DrmDeviceFd,
-    delegate_drm_syncobj,
     reexports::wayland_server::{
         Client, Resource, backend::protocol::ProtocolError, protocol::wl_surface::WlSurface,
     },
@@ -226,8 +225,6 @@ impl DrmSyncobjHandler for State {
         self.explicit_sync.protocol.as_mut()
     }
 }
-
-delegate_drm_syncobj!(State);
 
 #[cfg(test)]
 mod tests;

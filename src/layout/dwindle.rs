@@ -62,7 +62,7 @@ pub(crate) fn split_span(
 }
 
 pub(crate) fn split_side(master_position: MasterPosition, split: usize) -> MasterPosition {
-    if split % 2 == 0 {
+    if split.is_multiple_of(2) {
         master_position
     } else {
         master_position.clockwise()

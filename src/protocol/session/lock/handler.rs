@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use smithay::{
-    delegate_session_lock,
     output::Output,
     reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -223,5 +222,3 @@ impl SessionLockHandler for State {
         self.redraw_requested = true;
     }
 }
-
-delegate_session_lock!(State);

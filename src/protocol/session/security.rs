@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_security_context,
     reexports::wayland_server::Client,
     wayland::security_context::{
         SecurityContext, SecurityContextHandler, SecurityContextListenerSource,
@@ -43,8 +42,6 @@ impl SecurityContextHandler for State {
         self.pending_security_contexts.push((source, context));
     }
 }
-
-delegate_security_context!(State);
 
 #[cfg(test)]
 mod tests {

@@ -2,13 +2,10 @@ use tracing::warn;
 
 use crate::ipc::{ObservedState, ObservedView};
 
-use super::{RuntimeState, bounded_count};
+use super::{State, bounded_count};
 
-impl RuntimeState {
-    pub(crate) fn publish_ipc_events(
-        &mut self,
-        handle: &calloop::LoopHandle<'static, RuntimeState>,
-    ) {
+impl State {
+    pub(crate) fn publish_ipc_events(&mut self, handle: &calloop::LoopHandle<'static, State>) {
         if !self.ipc.has_subscribers() {
             return;
         }
@@ -29,7 +26,7 @@ impl RuntimeState {
 
     pub(super) fn synchronize_ipc_sequence(
         &mut self,
-        handle: &calloop::LoopHandle<'static, RuntimeState>,
+        handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<u64, sweets_ipc::IpcError> {
         if self.ipc.has_subscribers() {
             let observed = self.ipc_observed_state()?;
@@ -41,7 +38,7 @@ impl RuntimeState {
     pub(super) fn ipc_replay_events(
         &mut self,
         query: sweets_ipc::EventReplayQuery,
-        handle: &calloop::LoopHandle<'static, RuntimeState>,
+        handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<sweets_ipc::EventReplay, sweets_ipc::IpcError> {
         super::validate_event_filters(&query.filters, "event replay")?;
         self.synchronize_ipc_sequence(handle)?;
@@ -51,7 +48,7 @@ impl RuntimeState {
     pub(super) fn ipc_resume_events(
         &mut self,
         query: sweets_ipc::EventReplayQuery,
-        handle: &calloop::LoopHandle<'static, RuntimeState>,
+        handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<sweets_ipc::EventResumeAck, sweets_ipc::IpcError> {
         super::validate_event_filters(&query.filters, "event resume")?;
         self.synchronize_ipc_sequence(handle)?;
@@ -59,7 +56,7 @@ impl RuntimeState {
     }
 
     pub(super) fn ipc_observed_state(&self) -> Result<ObservedState, sweets_ipc::IpcError> {
-        let view_snapshots = self.compositor.ipc_view_snapshots();
+        let view_snapshots = self.ipc_view_snapshots();
         bounded_count(
             view_snapshots.len(),
             sweets_ipc::MAX_VIEWS,
@@ -92,7 +89,7 @@ impl RuntimeState {
             outputs: self.ipc_outputs()?,
             inputs: self.ipc_inputs()?,
             config: self.active_config.ipc_snapshot(),
-            locked: self.compositor.is_session_locked(),
+            locked: self.is_session_locked(),
             shutdown_requested: self.shutdown_requested,
         })
     }

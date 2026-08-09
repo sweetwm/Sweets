@@ -12,14 +12,14 @@ use smithay::{
 use tracing::{debug, info, warn};
 
 use super::{
-    FailureCause, InternalXWaylandIdentity, RestartAttempt, RuntimeState, XWaylandRuntime,
+    FailureCause, InternalXWaylandIdentity, RestartAttempt, State, XWaylandRuntime,
     supervisor::{FailureDisposition, PAUSED_RESTART_DELAY},
 };
 
 impl XWaylandRuntime {
     pub(in crate::compositor) fn start(
         display: &DisplayHandle,
-        event_loop: &mut calloop::EventLoop<'static, RuntimeState>,
+        event_loop: &mut calloop::EventLoop<'static, State>,
         enabled: bool,
     ) -> Self {
         if !enabled {
@@ -38,7 +38,7 @@ impl XWaylandRuntime {
     pub(super) fn attempt_spawn(
         &mut self,
         display: &DisplayHandle,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> RestartAttempt {
         if !self.enabled_at_start || self.lifecycle == sweets_ipc::XWaylandRuntimeState::Stopping {
             return RestartAttempt::Exhausted;
@@ -92,7 +92,7 @@ impl XWaylandRuntime {
 
     pub(super) fn record_failure(
         &mut self,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
         cause: FailureCause,
     ) -> RestartAttempt {
         self.lifecycle = sweets_ipc::XWaylandRuntimeState::Backoff;
@@ -124,10 +124,7 @@ impl XWaylandRuntime {
         }
     }
 
-    pub(super) fn defer_restart(
-        &mut self,
-        handle: &LoopHandle<'static, RuntimeState>,
-    ) -> RestartAttempt {
+    pub(super) fn defer_restart(&mut self, handle: &LoopHandle<'static, State>) -> RestartAttempt {
         if self.lifecycle == sweets_ipc::XWaylandRuntimeState::Backoff
             && self.schedule_restart(handle, PAUSED_RESTART_DELAY)
         {
@@ -138,7 +135,7 @@ impl XWaylandRuntime {
 
     fn schedule_restart(
         &mut self,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
         delay: std::time::Duration,
     ) -> bool {
         if let Some(token) = self.restart_token.take() {
@@ -174,7 +171,7 @@ struct SpawnedGeneration {
 
 fn spawn_generation(
     display: &DisplayHandle,
-    handle: &LoopHandle<'static, RuntimeState>,
+    handle: &LoopHandle<'static, State>,
     preferred_display: Option<u32>,
     generation: u64,
 ) -> io::Result<SpawnedGeneration> {
@@ -183,6 +180,7 @@ fn spawn_generation(
         display,
         preferred_display,
         std::iter::empty::<(OsString, OsString)>(),
+        std::iter::empty::<OsString>(),
         true,
         Stdio::null(),
         Stdio::null(),
@@ -212,7 +210,7 @@ fn spawn_generation(
 }
 
 fn monitor_process(
-    handle: &LoopHandle<'static, RuntimeState>,
+    handle: &LoopHandle<'static, State>,
     process_pid: Option<i32>,
     generation: u64,
 ) -> Option<calloop::RegistrationToken> {

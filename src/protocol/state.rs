@@ -57,6 +57,14 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn install_runtime(&mut self, runtime: crate::compositor::RuntimeData) {
+        assert!(
+            self.runtime.is_none(),
+            "runtime data installed more than once"
+        );
+        self.runtime = Some(Box::new(runtime));
+    }
+
     pub(crate) fn seat(&self) -> &smithay::input::Seat<Self> {
         &self.seat
     }
@@ -132,6 +140,7 @@ impl State {
         let foreign_toplevel = foreign_toplevel::ForeignToplevelManagerState::new(display);
 
         Ok(Self {
+            runtime: None,
             compositor: SmithayCompositorState::new::<Self>(display),
             shm: ShmState::new::<Self>(display, []),
             xdg_shell: XdgShellState::new_with_capabilities::<Self>(

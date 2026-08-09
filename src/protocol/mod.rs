@@ -1,9 +1,7 @@
 use std::sync::{Arc, atomic::AtomicBool};
 
 use smithay::{
-    delegate_compositor, delegate_cursor_shape, delegate_output, delegate_pointer_constraints,
-    delegate_pointer_gestures, delegate_relative_pointer, delegate_shm,
-    delegate_single_pixel_buffer, delegate_xdg_dialog,
+    delegate_dispatch2,
     desktop::{PopupGrab, PopupManager},
     input::{
         Seat, SeatState,
@@ -87,6 +85,7 @@ use self::{
 use client::ConnectionData;
 
 pub(crate) struct State {
+    runtime: Option<Box<crate::compositor::RuntimeData>>,
     compositor: SmithayCompositorState,
     shm: ShmState,
     xdg_shell: XdgShellState,
@@ -129,7 +128,7 @@ pub(crate) struct State {
     shell: ShellState,
     layers: LayerScene,
     disconnect_pending: Arc<AtomicBool>,
-    display_handle: DisplayHandle,
+    pub(crate) display_handle: DisplayHandle,
     data_device: DataDeviceState,
     seat_state: SeatState<Self>,
     seat: Seat<Self>,
@@ -173,12 +172,22 @@ struct PendingNewWindowFollow {
     surface: WlSurface,
 }
 
-delegate_compositor!(State);
-delegate_cursor_shape!(State);
-delegate_output!(State);
-delegate_pointer_constraints!(State);
-delegate_pointer_gestures!(State);
-delegate_relative_pointer!(State);
-delegate_shm!(State);
-delegate_single_pixel_buffer!(State);
-delegate_xdg_dialog!(State);
+delegate_dispatch2!(State);
+
+impl std::ops::Deref for State {
+    type Target = crate::compositor::RuntimeData;
+
+    fn deref(&self) -> &Self::Target {
+        self.runtime
+            .as_deref()
+            .expect("runtime data is unavailable in a protocol-only test state")
+    }
+}
+
+impl std::ops::DerefMut for State {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.runtime
+            .as_deref_mut()
+            .expect("runtime data is unavailable in a protocol-only test state")
+    }
+}

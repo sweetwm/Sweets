@@ -100,10 +100,6 @@ impl InputState {
         self.pressed_pointer_buttons.contains(&button)
     }
 
-    pub(crate) fn pressed_pointer_buttons(&self) -> &[u32] {
-        &self.pressed_pointer_buttons
-    }
-
     pub(crate) fn record_pointer_time(&mut self, time: u32) {
         self.pointer_time = time;
     }

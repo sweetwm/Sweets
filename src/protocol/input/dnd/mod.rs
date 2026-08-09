@@ -181,6 +181,15 @@ impl DndGrabHandler for State {
         _seat: Seat<Self>,
         location: Point<f64, Logical>,
     ) {
+        if !self.dnd.active {
+            trace!(
+                validated,
+                x = location.x,
+                y = location.y,
+                "finished X11-origin XDND drop"
+            );
+            return;
+        }
         let target = target
             .map(DndTarget::into_inner)
             .and_then(|target| target.wl_surface_owned());
@@ -204,6 +213,14 @@ impl DndGrabHandler for State {
     }
 
     fn cancelled(&mut self, _seat: Seat<Self>, location: Point<f64, Logical>) {
+        if !self.dnd.active {
+            trace!(
+                x = location.x,
+                y = location.y,
+                "cancelled X11-origin XDND grab"
+            );
+            return;
+        }
         trace!("drag-and-drop cancelled");
         self.finish_dnd(None, location, "cancelled", None);
     }

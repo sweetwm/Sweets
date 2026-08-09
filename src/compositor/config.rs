@@ -8,9 +8,9 @@ use crate::{
     notify::ConfigErrorBarContent,
 };
 
-use super::RuntimeState;
+use super::State;
 
-impl RuntimeState {
+impl State {
     pub(super) fn request_config_reload(&mut self) {
         self.begin_config_reload("manual");
     }
@@ -48,8 +48,8 @@ impl RuntimeState {
                     .record_failure(generation, error_message.clone(), watch_paths);
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), retry_paths);
-                self.compositor
-                    .show_config_error(notification, self.active_config.current().notify());
+                let notify = self.active_config.current().notify().clone();
+                self.show_config_error(notification, &notify);
                 warn!(
                     generation,
                     %error,
@@ -94,8 +94,8 @@ impl RuntimeState {
                     .record_failure(generation, error_message.clone(), watch_paths);
                 self.config_watcher
                     .replace_paths(self.active_config.watch_paths(), Vec::new());
-                self.compositor
-                    .show_config_error(notification, self.active_config.current().notify());
+                let notify = self.active_config.current().notify().clone();
+                self.show_config_error(notification, &notify);
                 warn!(
                     generation,
                     path = %path.display(),
@@ -114,7 +114,7 @@ impl RuntimeState {
             report.window_rules_changed,
             report.visible_desktop_changed(),
         );
-        self.compositor.clear_config_error();
+        self.clear_config_error();
         self.config_watcher
             .replace_paths(self.active_config.watch_paths(), Vec::new());
         info!(
@@ -171,7 +171,7 @@ impl RuntimeState {
         let previous = self.active_config.current().clone();
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         if candidate == &previous && !runtime_output_override {
-            self.compositor.cancel_pending_shortcut_sequence();
+            self.cancel_pending_shortcut_sequence();
             return Ok(ConfigApplyReport::default());
         }
 
@@ -226,7 +226,7 @@ impl RuntimeState {
             self.backend
                 .validate_monitor_rules(candidate.monitor_rules())?;
         }
-        self.compositor.apply_keyboard_config(
+        self.apply_keyboard_config(
             candidate.keyboard(),
             keymap_changed,
             repeat_changed,
@@ -239,7 +239,7 @@ impl RuntimeState {
             match result {
                 Ok(changed) => changed,
                 Err(error) => {
-                    if let Err(rollback) = self.compositor.apply_keyboard_config(
+                    if let Err(rollback) = self.apply_keyboard_config(
                         previous.keyboard(),
                         keymap_changed,
                         repeat_changed,
@@ -260,73 +260,64 @@ impl RuntimeState {
             self.backend.replace_input_config(candidate.input());
         }
         if keymap_changed || numlock_changed {
-            self.backend
-                .update_keyboard_leds(self.compositor.keyboard_led_state());
+            let leds = self.keyboard_led_state();
+            self.backend.update_keyboard_leds(leds);
         }
 
         if bindings_changed || keymap_changed {
-            self.compositor.replace_bindings(candidate);
+            self.replace_bindings(candidate);
         }
         if environment_changed {
             self.processes.replace_environment(candidate.environment());
         }
         if cursor_changed {
-            self.compositor.replace_cursor_config(candidate.cursor());
+            self.replace_cursor_config(candidate.cursor());
             self.processes.replace_cursor(candidate.cursor());
         }
         if pointer_changed {
-            self.compositor.replace_pointer_config(candidate.pointer());
+            self.replace_pointer_config(candidate.pointer());
         }
         if special_changed {
-            self.compositor.replace_special_config(candidate.special());
+            self.replace_special_config(candidate.special());
         }
         if window_changed {
-            self.compositor.replace_window_config(candidate.window());
-            self.capture.invalidate();
+            self.replace_window_config(candidate.window());
+            self.capture_engine.invalidate();
         }
         if layout_styles_changed {
-            self.capture.invalidate();
+            self.capture_engine.invalidate();
         }
         if background_changed {
             self.backend
                 .set_clear_color(candidate.general().background().as_f32());
-            self.compositor.request_redraw();
+            self.request_redraw();
         }
         if workspace_count_changed {
-            self.compositor
-                .replace_workspace_count(candidate.general().workspace_count());
+            self.replace_workspace_count(candidate.general().workspace_count());
         }
         if workspace_mode_changed {
-            self.compositor
-                .replace_workspace_mode(candidate.general().workspace_mode());
+            self.replace_workspace_mode(candidate.general().workspace_mode());
         }
         if workspace_move_follow_changed {
-            self.compositor
-                .replace_workspace_move_follow(candidate.general().workspace_move_follow());
+            self.replace_workspace_move_follow(candidate.general().workspace_move_follow());
         }
         if focus_cross_monitor_changed {
-            self.compositor
-                .replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
+            self.replace_focus_cross_monitor(candidate.general().focus_cross_monitor());
         }
         if move_cross_monitor_changed {
-            self.compositor
-                .replace_move_cross_monitor(candidate.general().move_cross_monitor());
+            self.replace_move_cross_monitor(candidate.general().move_cross_monitor());
         }
         if drag_center_cursor_changed {
-            self.compositor
-                .replace_drag_center_cursor(candidate.general().drag_center_cursor());
+            self.replace_drag_center_cursor(candidate.general().drag_center_cursor());
         }
         if new_window_changed {
-            self.compositor
-                .replace_new_window(candidate.layout().new_window());
+            self.replace_new_window(candidate.layout().new_window());
         }
         if reorder_ratio_changed {
-            self.compositor
-                .replace_reorder_ratio(candidate.layout().reorder_ratio());
+            self.replace_reorder_ratio(candidate.layout().reorder_ratio());
         }
         if layout_cycle_changed {
-            self.compositor
-                .replace_layout_cycle(candidate.layout().cycle());
+            self.replace_layout_cycle(candidate.layout().cycle());
         }
         let visible_layout_changed = (default_layout_changed
             || master_default_changed
@@ -334,7 +325,7 @@ impl RuntimeState {
             || layout_styles_changed
             || gaps_changed
             || border_changed)
-            && self.compositor.update_layout_config(
+            && self.update_layout_config(
                 default_layout_changed.then(|| candidate.layout().default_layout()),
                 master_default_changed.then(|| candidate.layout().master_percent()),
                 master_position_default_changed.then(|| candidate.layout().master_position()),
@@ -343,21 +334,18 @@ impl RuntimeState {
                 layout_styles_changed.then(|| candidate.layout_styles()),
             );
         let workspace_placement_changed = if output_positions_changed {
-            self.compositor.sync_outputs_with_workspace_rules(
-                &self.display.handle(),
-                self.backend.outputs(),
-                candidate.workspace_rules(),
-            );
-            self.compositor
-                .sync_output_power_modes(&self.backend.output_power_states());
-            self.compositor
-                .update_capture_dma_configs(self.backend.capture_dma_configs());
+            let display = self.display_handle.clone();
+            let outputs = self.backend.outputs();
+            let power_states = self.backend.output_power_states();
+            let dma_configs = self.backend.capture_dma_configs();
+            self.sync_outputs_with_workspace_rules(&display, outputs, candidate.workspace_rules());
+            self.sync_output_power_modes(&power_states);
+            self.update_capture_dma_configs(dma_configs);
             self.sync_output_administration();
-            self.capture.invalidate();
+            self.capture_engine.invalidate();
             true
         } else if workspace_rules_changed {
-            self.compositor
-                .replace_workspace_rules(candidate.workspace_rules())
+            self.replace_workspace_rules(candidate.workspace_rules())
         } else {
             false
         };
@@ -365,13 +353,12 @@ impl RuntimeState {
             if !output_positions_changed {
                 self.sync_output_administration();
             }
-            self.compositor.request_redraw();
+            self.request_redraw();
         }
         if window_rules_changed {
-            self.compositor
-                .replace_opening_rules(generation, candidate.window_rules());
+            self.replace_opening_rules(generation, candidate.window_rules());
         }
-        self.compositor.cancel_pending_shortcut_sequence();
+        self.cancel_pending_shortcut_sequence();
 
         Ok(ConfigApplyReport {
             bindings_changed,

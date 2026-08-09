@@ -1,7 +1,6 @@
 use std::time::Instant;
 
 use smithay::{
-    delegate_xwayland_keyboard_grab, delegate_xwayland_shell,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Point, Rectangle, Size},
     wayland::{
@@ -9,11 +8,11 @@ use smithay::{
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
-        X11Surface, X11Wm, XwmHandler,
+        X11Surface, X11Wm,
         xwm::{Reorder, ResizeEdge, X11Window, XwmId},
     },
 };
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::shell::SurfaceTransition;
 
@@ -493,64 +492,3 @@ impl State {
         debug!("cancelled X11 keyboard grab");
     }
 }
-
-// Wayland protocol dispatch runs on `State`, while X11 event dispatch runs on
-// `RuntimeState`. The only XWM callback reachable here is the association hook
-// above; Smithay still requires the complete trait at the protocol type level.
-impl XwmHandler for State {
-    fn xwm_state(&mut self, xwm: XwmId) -> &mut X11Wm {
-        self.xwm_mut(xwm)
-    }
-    fn new_window(&mut self, _: XwmId, _: X11Surface) {
-        unreachable_protocol_xwm()
-    }
-    fn new_override_redirect_window(&mut self, _: XwmId, _: X11Surface) {
-        unreachable_protocol_xwm()
-    }
-    fn map_window_request(&mut self, _: XwmId, _: X11Surface) {
-        unreachable_protocol_xwm()
-    }
-    fn mapped_override_redirect_window(&mut self, _: XwmId, _: X11Surface) {
-        unreachable_protocol_xwm()
-    }
-    fn unmapped_window(&mut self, _: XwmId, _: X11Surface) {
-        unreachable_protocol_xwm()
-    }
-    fn destroyed_window(&mut self, _: XwmId, _: X11Surface) {
-        unreachable_protocol_xwm()
-    }
-    fn configure_request(
-        &mut self,
-        _: XwmId,
-        _: X11Surface,
-        _: Option<i32>,
-        _: Option<i32>,
-        _: Option<u32>,
-        _: Option<u32>,
-        _: Option<Reorder>,
-    ) {
-        unreachable_protocol_xwm()
-    }
-    fn configure_notify(
-        &mut self,
-        _: XwmId,
-        _: X11Surface,
-        _: Rectangle<i32, Logical>,
-        _: Option<X11Window>,
-    ) {
-        unreachable_protocol_xwm()
-    }
-    fn resize_request(&mut self, _: XwmId, _: X11Surface, _: u32, _: ResizeEdge) {
-        unreachable_protocol_xwm()
-    }
-    fn move_request(&mut self, _: XwmId, _: X11Surface, _: u32) {
-        unreachable_protocol_xwm()
-    }
-}
-
-fn unreachable_protocol_xwm() {
-    warn!("ignored an XWM event routed to Wayland protocol state instead of runtime state");
-}
-
-delegate_xwayland_keyboard_grab!(State);
-delegate_xwayland_shell!(State);

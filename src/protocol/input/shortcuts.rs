@@ -63,5 +63,3 @@ impl KeyboardShortcutsInhibitHandler for State {
         debug!("removed a keyboard-shortcut inhibitor");
     }
 }
-
-smithay::delegate_keyboard_shortcuts_inhibit!(State);

@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_image_capture_source, delegate_image_copy_capture, delegate_output_capture_source,
     output::Output,
     reexports::wayland_server::protocol::wl_pointer::WlPointer,
     utils::{Buffer, Size},
@@ -178,7 +177,3 @@ impl ImageCopyCaptureHandler for State {
         self.capture.image_copy.cleanup();
     }
 }
-
-delegate_image_capture_source!(State);
-delegate_output_capture_source!(State);
-delegate_image_copy_capture!(State);

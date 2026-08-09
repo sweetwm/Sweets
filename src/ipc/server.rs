@@ -22,7 +22,7 @@ use nix::{
 };
 use tracing::{debug, warn};
 
-use crate::compositor::RuntimeState;
+use crate::compositor::State;
 
 use super::IpcConnection;
 use super::{delivery::Client, events::EventTracker, replay::ReplayLog};
@@ -43,7 +43,7 @@ pub(crate) struct IpcServer {
 
 impl IpcServer {
     pub(crate) fn start(
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
         display: &std::ffi::OsStr,
     ) -> io::Result<Self> {
         let path = socket_path(display)?;
@@ -112,11 +112,7 @@ impl IpcServer {
         self.subscribers.insert(id);
     }
 
-    fn accept_ready(
-        &mut self,
-        listener: &UnixListener,
-        handle: &LoopHandle<'static, RuntimeState>,
-    ) {
+    fn accept_ready(&mut self, listener: &UnixListener, handle: &LoopHandle<'static, State>) {
         for _ in 0..MAX_ACCEPTS_PER_WAKE {
             let (stream, _) = match listener.accept() {
                 Ok(connection) => connection,
@@ -147,7 +143,7 @@ impl IpcServer {
     fn register_client(
         &mut self,
         stream: UnixStream,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> io::Result<()> {
         let id = self.next_client_id;
         self.next_client_id = self.next_client_id.wrapping_add(1).max(1);
@@ -156,7 +152,7 @@ impl IpcServer {
         let client_handle = handle.clone();
         let dispatcher = Dispatcher::new(
             Generic::new(connection, Interest::READ, Mode::Level),
-            move |readiness, connection, state: &mut RuntimeState| {
+            move |readiness, connection, state: &mut State| {
                 state.handle_ipc_connection(readiness, connection, &client_handle)
             },
         );

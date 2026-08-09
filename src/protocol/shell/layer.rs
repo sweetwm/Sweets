@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_layer_shell,
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_output::WlOutput},
     wayland::shell::{
@@ -110,5 +109,3 @@ impl State {
         }
     }
 }
-
-delegate_layer_shell!(State);

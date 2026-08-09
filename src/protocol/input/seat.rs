@@ -1,11 +1,11 @@
 use smithay::{
     backend::input::TabletToolDescriptor,
-    delegate_data_device, delegate_seat,
     input::{
         Seat, SeatHandler, SeatState,
         dnd::{GrabType, Source},
         keyboard::LedState,
         pointer::CursorImageStatus,
+        tablet::TabletSeatHandler,
     },
     reexports::wayland_server::protocol::wl_data_device_manager::DndAction as WlDndAction,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -16,7 +16,6 @@ use smithay::{
         },
         primary_selection::set_primary_focus,
     },
-    wayland::tablet_manager::TabletSeatHandler,
 };
 
 use super::{KeyboardFocusTarget, State};
@@ -52,6 +51,8 @@ impl SeatHandler for State {
 }
 
 impl TabletSeatHandler for State {
+    type ToolFocus = WlSurface;
+
     fn tablet_tool_image(&mut self, _tool: &TabletToolDescriptor, _image: CursorImageStatus) {
         // Tablet input is not advertised yet. Cursor-shape dispatch still
         // requires this capability boundary for tablet-shape resources.
@@ -88,6 +89,3 @@ impl DataDeviceHandler for State {
         chosen
     }
 }
-
-delegate_data_device!(State);
-delegate_seat!(State);

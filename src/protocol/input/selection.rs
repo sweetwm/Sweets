@@ -1,7 +1,6 @@
 use std::{collections::VecDeque, os::fd::OwnedFd};
 
 use smithay::{
-    delegate_data_control, delegate_ext_data_control, delegate_primary_selection,
     input::Seat,
     wayland::selection::{
         SelectionHandler, SelectionSource, SelectionTarget,
@@ -237,10 +236,6 @@ impl ExtDataControlHandler for State {
         &mut self.ext_data_control
     }
 }
-
-delegate_data_control!(State);
-delegate_ext_data_control!(State);
-delegate_primary_selection!(State);
 
 #[cfg(test)]
 mod tests {

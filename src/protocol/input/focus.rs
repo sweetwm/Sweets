@@ -15,8 +15,8 @@ use smithay::{
             PointerTarget, RelativeMotionEvent,
         },
         touch::{
-            DownEvent, MotionEvent as TouchMotionEvent, OrientationEvent, ShapeEvent, TouchTarget,
-            UpEvent,
+            DownEvent, FrameMarker, MotionEvent as TouchMotionEvent, OrientationEvent, ShapeEvent,
+            TouchTarget, UpEvent,
         },
     },
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -268,37 +268,35 @@ macro_rules! delegate_touch {
 }
 
 impl TouchTarget<State> for KeyboardFocusTarget {
-    fn down(&self, seat: &Seat<State>, state: &mut State, event: &DownEvent, seq: Serial) {
-        delegate_touch!(self, down(seat, state, event, seq));
+    fn down(&self, seat: &Seat<State>, state: &mut State, event: &DownEvent) {
+        delegate_touch!(self, down(seat, state, event));
     }
 
-    fn up(&self, seat: &Seat<State>, state: &mut State, event: &UpEvent, seq: Serial) {
-        delegate_touch!(self, up(seat, state, event, seq));
+    fn up(&self, seat: &Seat<State>, state: &mut State, event: &UpEvent) {
+        delegate_touch!(self, up(seat, state, event));
     }
 
-    fn motion(&self, seat: &Seat<State>, state: &mut State, event: &TouchMotionEvent, seq: Serial) {
-        delegate_touch!(self, motion(seat, state, event, seq));
+    fn motion(&self, seat: &Seat<State>, state: &mut State, event: &TouchMotionEvent) {
+        delegate_touch!(self, motion(seat, state, event));
     }
 
-    fn frame(&self, seat: &Seat<State>, state: &mut State, seq: Serial) {
-        delegate_touch!(self, frame(seat, state, seq));
+    fn frame(&self, seat: &Seat<State>, state: &mut State, marker: FrameMarker) {
+        delegate_touch!(self, frame(seat, state, marker));
     }
 
-    fn cancel(&self, seat: &Seat<State>, state: &mut State, seq: Serial) {
-        delegate_touch!(self, cancel(seat, state, seq));
+    fn cancel(&self, seat: &Seat<State>, state: &mut State, marker: FrameMarker) {
+        delegate_touch!(self, cancel(seat, state, marker));
     }
 
-    fn shape(&self, seat: &Seat<State>, state: &mut State, event: &ShapeEvent, seq: Serial) {
-        delegate_touch!(self, shape(seat, state, event, seq));
+    fn shape(&self, seat: &Seat<State>, state: &mut State, event: &ShapeEvent) {
+        delegate_touch!(self, shape(seat, state, event));
     }
 
-    fn orientation(
-        &self,
-        seat: &Seat<State>,
-        state: &mut State,
-        event: &OrientationEvent,
-        seq: Serial,
-    ) {
-        delegate_touch!(self, orientation(seat, state, event, seq));
+    fn orientation(&self, seat: &Seat<State>, state: &mut State, event: &OrientationEvent) {
+        delegate_touch!(self, orientation(seat, state, event));
+    }
+
+    fn last_frame(&self, seat: &Seat<State>, state: &mut State) -> Option<FrameMarker> {
+        delegate_touch!(self, last_frame(seat, state))
     }
 }
