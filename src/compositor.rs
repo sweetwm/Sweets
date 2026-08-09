@@ -42,68 +42,131 @@ pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
 }
 
 struct Runtime {
-    // Drop backend and protocol state while native session sources are still
-    // alive in calloop. The listening socket is removed explicitly before
-    // teardown; the event loop owns the remaining sources.
-    state: State,
-    display: Display<State>,
-    event_loop: EventLoop<'static, State>,
-    wayland_socket_token: RegistrationToken,
+    // Options make the late teardown order explicit and keep Drop idempotent
+    // when startup or the event loop unwinds partway through shutdown.
+    state: Option<State>,
+    display: Option<Display<State>>,
+    event_loop: Option<EventLoop<'static, State>>,
+    wayland_socket_token: Option<RegistrationToken>,
     socket_name: OsString,
 }
 
 impl Runtime {
     fn run(mut self) -> Result<(), RuntimeError> {
+        let state = self.state.as_ref().expect("runtime state is present");
         info!(
             socket = %self.socket_name.to_string_lossy(),
-            backend = self.state.backend.name(),
+            backend = state.backend.name(),
             "Wayland socket ready"
         );
         {
-            let runtime = &mut *self.state;
+            let state = self.state.as_mut().expect("runtime state is present");
+            let runtime = &mut **state;
             runtime.session.start(&mut runtime.processes);
         }
         info!("starting Wayland event loop");
 
         let event_loop_result = (|| {
-            while !self.state.shutdown_requested && self.state.fatal_error.is_none() {
+            loop {
+                let state = self.state.as_ref().expect("runtime state is present");
+                if state.shutdown_requested || state.fatal_error.is_some() {
+                    break;
+                }
                 self.event_loop
-                    .dispatch(None, &mut self.state)
+                    .as_mut()
+                    .expect("runtime event loop is present")
+                    .dispatch(None, self.state.as_mut().expect("runtime state is present"))
                     .context("dispatching the event loop")?;
-                self.state.backend.finish_switch_initialization();
-                self.state.process_pending_actions();
-                self.state.process_pending_config_result();
-                let loop_handle = self.event_loop.handle();
-                self.state
-                    .dispatch_and_flush(&loop_handle, &mut self.display)?;
+                let loop_handle = self
+                    .event_loop
+                    .as_ref()
+                    .expect("runtime event loop is present")
+                    .handle();
+                let state = self.state.as_mut().expect("runtime state is present");
+                state.backend.finish_switch_initialization();
+                state.process_pending_actions();
+                state.process_pending_config_result();
+                state.dispatch_and_flush(
+                    &loop_handle,
+                    self.display.as_mut().expect("runtime display is present"),
+                )?;
             }
             Ok(())
         })();
 
-        let loop_handle = self.event_loop.handle();
-        loop_handle.remove(self.wayland_socket_token);
-        self.state.ipc.shutdown(&loop_handle);
-        self.state.release_all_timing();
-        self.state.shutdown_input_method();
-        self.state.cancel_active_grabs();
+        let loop_handle = self
+            .event_loop
+            .as_ref()
+            .expect("runtime event loop is present")
+            .handle();
+        if let Some(token) = self.wayland_socket_token.take() {
+            loop_handle.remove(token);
+        }
+        let state = self.state.as_mut().expect("runtime state is present");
+        state.ipc.shutdown(&loop_handle);
+        state.release_all_timing();
+        state.shutdown_input_method();
+        state.cancel_active_grabs();
         {
-            let runtime = &mut *self.state;
+            let runtime = &mut **state;
             runtime.session.stop(&mut runtime.processes);
         }
-        self.state.stop_xwm();
-        self.state.xwayland.stop(&loop_handle);
-        let _ = self.state.processes.reap_finished();
+        state.stop_xwm();
+        state.xwayland.stop(&loop_handle);
+        let _ = state.processes.reap_finished();
         info!("stopping Wayland event loop");
-        event_loop_result?;
-        match self.state.fatal_error.take() {
+        state.shutdown_native_backend(&loop_handle);
+        let result = event_loop_result.and_then(|()| match state.fatal_error.take() {
             Some(error) => Err(error),
             None => Ok(()),
+        });
+        drop(loop_handle);
+        self.teardown_late_runtime();
+        result
+    }
+
+    fn teardown_late_runtime(&mut self) {
+        if self.state.is_none() && self.display.is_none() && self.event_loop.is_none() {
+            return;
         }
+
+        if let (Some(state), Some(event_loop)) = (self.state.as_mut(), self.event_loop.as_ref()) {
+            let loop_handle = event_loop.handle();
+            state.shutdown_explicit_sync(&loop_handle);
+            state.shutdown_native_backend(&loop_handle);
+
+            info!("late runtime teardown phase: stopping background workers");
+            state.shutdown_background_workers();
+            info!("late runtime teardown phase complete: stopped background workers");
+        }
+
+        if let Some(event_loop) = self.event_loop.take() {
+            info!("late runtime teardown phase: releasing event-loop sources");
+            drop(event_loop);
+            info!("late runtime teardown phase complete: released event-loop sources");
+        }
+        if let Some(state) = self.state.take() {
+            info!("late runtime teardown phase: releasing compositor and protocol state");
+            drop(state);
+            info!("late runtime teardown phase complete: released compositor and protocol state");
+        }
+        if let Some(display) = self.display.take() {
+            info!("late runtime teardown phase: releasing Wayland display");
+            drop(display);
+            info!("late runtime teardown phase complete: released Wayland display");
+        }
+        info!("late runtime teardown complete");
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.teardown_late_runtime();
     }
 }
 
 pub(crate) struct RuntimeData {
-    // Drop backend devices before protocol state and the Wayland display.
+    // Native backend devices are released explicitly before protocol state.
     backend: Backend,
     capture_engine: CaptureEngine,
     _cursor_worker: CursorWorker,
@@ -126,8 +189,18 @@ pub(crate) struct RuntimeData {
     session_timer: Option<RegistrationToken>,
     native_recovery: native_recovery::NativeRecovery,
     native_queue_retry_timer: Option<RegistrationToken>,
+    native_sources: Option<native::NativeSourceTokens>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
+}
+
+impl RuntimeData {
+    fn shutdown_background_workers(&mut self) {
+        self.config_watcher.shutdown();
+        self.config_reloader.shutdown();
+        self._cursor_worker.shutdown();
+        self._config_error_bar_worker.shutdown();
+    }
 }
 
 impl State {

@@ -1,4 +1,9 @@
-use std::{collections::HashMap, os::fd::AsFd, sync::Arc};
+use std::{
+    collections::HashMap,
+    ops::{Deref, DerefMut},
+    os::fd::AsFd,
+    sync::Arc,
+};
 
 use calloop::{
     Interest, Mode, PostAction,
@@ -22,6 +27,62 @@ use crate::{
 };
 
 use super::{ResultContext, Runtime, RuntimeData, native, xwayland::XWaylandRuntime};
+
+struct StartupBackend {
+    backend: Option<Backend>,
+    native_sources: Option<native::NativeSourceTokens>,
+    loop_handle: calloop::LoopHandle<'static, State>,
+}
+
+impl StartupBackend {
+    fn new(
+        backend: Backend,
+        native_sources: Option<native::NativeSourceTokens>,
+        loop_handle: calloop::LoopHandle<'static, State>,
+    ) -> Self {
+        Self {
+            backend: Some(backend),
+            native_sources,
+            loop_handle,
+        }
+    }
+
+    fn into_parts(mut self) -> (Backend, Option<native::NativeSourceTokens>) {
+        let backend = self.backend.take().expect("startup backend is present");
+        let native_sources = self.native_sources.take();
+        (backend, native_sources)
+    }
+}
+
+impl Deref for StartupBackend {
+    type Target = Backend;
+
+    fn deref(&self) -> &Self::Target {
+        self.backend.as_ref().expect("startup backend is present")
+    }
+}
+
+impl DerefMut for StartupBackend {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.backend.as_mut().expect("startup backend is present")
+    }
+}
+
+impl Drop for StartupBackend {
+    fn drop(&mut self) {
+        let (Some(mut sources), Some(backend)) =
+            (self.native_sources.take(), self.backend.as_mut())
+        else {
+            return;
+        };
+        let Some(backend) = backend.native_mut() else {
+            return;
+        };
+        sources.remove_data_sources(&self.loop_handle, backend);
+        backend.shutdown();
+        sources.remove_session_source(&self.loop_handle);
+    }
+}
 
 impl Runtime {
     pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
@@ -77,7 +138,8 @@ impl Runtime {
             .try_clone_to_owned()
             .context("cloning the Wayland display poll descriptor")?;
 
-        let mut backend = match mode {
+        let mut native_sources = None;
+        let backend = match mode {
             BackendMode::Nested => {
                 let (backend, events) =
                     NestedBackend::new(&display.handle(), config.general().background().as_f32())
@@ -117,19 +179,22 @@ impl Runtime {
                 backend.apply_output_placements(&placements);
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
-                native::install_sources(&mut event_loop, &mut backend, sources)?;
+                native_sources = Some(native::install_sources(
+                    &mut event_loop,
+                    &mut backend,
+                    sources,
+                )?);
                 Backend::Native(Box::new(backend))
             }
         };
+        let mut backend = StartupBackend::new(backend, native_sources, event_loop.handle());
         if let Some(feedback) = backend.dmabuf_feedback() {
             compositor.install_dmabuf_global(&feedback);
             info!("advertising DMA-BUF formats accepted by the active renderer");
         } else {
             warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
         }
-        let explicit_sync_device = backend.explicit_sync_device();
-        compositor.sync_explicit_sync_device(explicit_sync_device);
-        if matches!(backend, Backend::Nested(_)) {
+        if matches!(&*backend, Backend::Nested(_)) {
             info!("Linux DRM timeline explicit sync is disabled for the nested backend");
         }
         compositor.update_capture_dma_configs(backend.capture_dma_configs());
@@ -276,6 +341,9 @@ impl Runtime {
             x11_display,
         );
         processes.retain_managed_environment(session.tracked_environment());
+        let explicit_sync_device = backend.explicit_sync_device();
+        compositor.sync_explicit_sync_device(explicit_sync_device);
+        let (backend, native_sources) = backend.into_parts();
         compositor.install_runtime(RuntimeData {
             backend,
             capture_engine: CaptureEngine::default(),
@@ -299,14 +367,15 @@ impl Runtime {
             session_timer: Some(session_timer),
             native_recovery: Default::default(),
             native_queue_retry_timer: None,
+            native_sources,
             shutdown_requested: false,
             fatal_error: None,
         });
         Ok(Self {
-            state: compositor,
-            display,
-            event_loop,
-            wayland_socket_token,
+            state: Some(compositor),
+            display: Some(display),
+            event_loop: Some(event_loop),
+            wayland_socket_token: Some(wayland_socket_token),
             socket_name,
         })
     }

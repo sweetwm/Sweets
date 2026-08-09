@@ -9,7 +9,7 @@ use std::{
 
 use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::{ConfigErrorBarContent, render};
 
@@ -77,10 +77,13 @@ impl ConfigErrorBarWorker {
             result_rx,
         ))
     }
-}
 
-impl Drop for ConfigErrorBarWorker {
-    fn drop(&mut self) {
+    pub(crate) fn shutdown(&mut self) {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+
+        info!("late runtime teardown phase: stopping config-error bar worker");
         match self.requests.lock() {
             Ok(mut requests) => {
                 requests.take();
@@ -89,13 +92,16 @@ impl Drop for ConfigErrorBarWorker {
                 poisoned.into_inner().take();
             }
         }
-        if self
-            .thread
-            .take()
-            .is_some_and(|thread| thread.join().is_err())
-        {
+        if thread.join().is_err() {
             warn!("config-error bar worker stopped after a panic");
         }
+        info!("late runtime teardown phase complete: stopped config-error bar worker");
+    }
+}
+
+impl Drop for ConfigErrorBarWorker {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 

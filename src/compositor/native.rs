@@ -24,46 +24,156 @@ use crate::{
 
 use super::{ResultContext, RuntimeError, State};
 
+pub(super) struct NativeSourceTokens {
+    session: Option<RegistrationToken>,
+    udev: Option<RegistrationToken>,
+    input: Option<RegistrationToken>,
+}
+
+impl NativeSourceTokens {
+    fn new(session: RegistrationToken) -> Self {
+        Self {
+            session: Some(session),
+            udev: None,
+            input: None,
+        }
+    }
+
+    pub(super) fn remove_data_sources(
+        &mut self,
+        loop_handle: &LoopHandle<'static, State>,
+        backend: &mut NativeBackend,
+    ) {
+        info!("native shutdown phase: removing libinput event source");
+        if let Some(token) = self.input.take() {
+            loop_handle.remove(token);
+        }
+        info!("native shutdown phase complete: removed libinput event source");
+
+        info!("native shutdown phase: removing udev event source");
+        if let Some(token) = self.udev.take() {
+            loop_handle.remove(token);
+        }
+        info!("native shutdown phase complete: removed udev event source");
+
+        let registrations = backend.take_drm_registrations();
+        info!(
+            drm_sources = registrations.len(),
+            "native shutdown phase: removing DRM event sources"
+        );
+        for (device_id, token) in registrations {
+            info!(device_id, "removing native DRM event source");
+            loop_handle.remove(token);
+            info!(device_id, "removed native DRM event source");
+        }
+        info!("native shutdown phase complete: removed DRM event sources");
+    }
+
+    pub(super) fn remove_session_source(&mut self, loop_handle: &LoopHandle<'static, State>) {
+        info!("native shutdown phase: removing libseat session source");
+        if let Some(token) = self.session.take() {
+            loop_handle.remove(token);
+        }
+        info!("native shutdown phase complete: removed libseat session source");
+    }
+}
+
 pub(super) fn install_sources(
     event_loop: &mut EventLoop<'static, State>,
     backend: &mut NativeBackend,
     sources: NativeSources,
-) -> Result<(), RuntimeError> {
+) -> Result<NativeSourceTokens, RuntimeError> {
+    let NativeSources {
+        session,
+        udev,
+        input,
+        drm,
+    } = sources;
     let loop_handle = event_loop.handle();
     let session_loop_handle = loop_handle.clone();
-    loop_handle
-        .insert_source(sources.session, move |event, _, state| {
-            state.handle_native_session_event(event, &session_loop_handle);
-        })
-        .map_err(calloop::Error::from)
-        .context("registering the native session source")?;
+    let session = match loop_handle.insert_source(session, move |event, _, state| {
+        state.handle_native_session_event(event, &session_loop_handle);
+    }) {
+        Ok(token) => token,
+        Err(error) => {
+            drop(input);
+            drop(udev);
+            drop(drm);
+            backend.shutdown();
+            return Err(calloop::Error::from(error))
+                .context("registering the native session source");
+        }
+    };
+    let mut tokens = NativeSourceTokens::new(session);
 
     let udev_loop_handle = loop_handle.clone();
-    loop_handle
-        .insert_source(sources.udev, move |event, _, state| {
-            state.handle_native_udev_event(event, &udev_loop_handle);
-        })
-        .map_err(calloop::Error::from)
-        .context("registering the udev source")?;
+    tokens.udev = match loop_handle.insert_source(udev, move |event, _, state| {
+        state.handle_native_udev_event(event, &udev_loop_handle);
+    }) {
+        Ok(token) => Some(token),
+        Err(error) => {
+            let error = calloop::Error::from(error);
+            drop(input);
+            drop(drm);
+            backend.shutdown();
+            tokens.remove_session_source(&loop_handle);
+            return Err(error).context("registering the udev source");
+        }
+    };
 
-    loop_handle
-        .insert_source(sources.input, |event, _, state| {
-            state.handle_native_input_event(event);
-        })
-        .map_err(calloop::Error::from)
-        .context("registering the libinput source")?;
+    tokens.input = match loop_handle.insert_source(input, |event, _, state| {
+        state.handle_native_input_event(event);
+    }) {
+        Ok(token) => Some(token),
+        Err(error) => {
+            let error = calloop::Error::from(error);
+            drop(drm);
+            tokens.remove_data_sources(&loop_handle, backend);
+            backend.shutdown();
+            tokens.remove_session_source(&loop_handle);
+            return Err(error).context("registering the libinput source");
+        }
+    };
 
-    for source in sources.drm {
+    let mut drm_sources = drm.into_iter();
+    while let Some(source) = drm_sources.next() {
         let device_id = source.device_id;
         match install_drm_source(&loop_handle, source) {
             Ok(token) => backend.record_drm_token(device_id, token),
             Err(error) => {
-                backend.discard_drm_device(device_id);
+                drop(drm_sources);
+                tokens.remove_data_sources(&loop_handle, backend);
+                backend.shutdown();
+                tokens.remove_session_source(&loop_handle);
                 return Err(error);
             }
         }
     }
-    Ok(())
+    Ok(tokens)
+}
+
+impl State {
+    pub(super) fn shutdown_native_backend(&mut self, loop_handle: &LoopHandle<'static, State>) {
+        let Some(mut sources) = self.native_sources.take() else {
+            return;
+        };
+
+        info!("native shutdown phase: stopping native scheduling and protocol imports");
+        self.cancel_native_queue_retry(loop_handle);
+        self.cancel_native_recovery(loop_handle);
+        self.shutdown_explicit_sync(loop_handle);
+        info!("native shutdown phase complete: stopped native scheduling and protocol imports");
+
+        let Some(backend) = self.backend.native_mut() else {
+            warn!("native source registrations exist without a native backend");
+            sources.remove_session_source(loop_handle);
+            return;
+        };
+        sources.remove_data_sources(loop_handle, backend);
+        backend.shutdown();
+        sources.remove_session_source(loop_handle);
+        info!("native shutdown complete");
+    }
 }
 
 impl State {

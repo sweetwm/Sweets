@@ -9,7 +9,7 @@ use std::{
 };
 
 use calloop::channel;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use super::ReloadCandidate;
 
@@ -57,18 +57,24 @@ impl ReloadWorker {
             }
         }
     }
+
+    pub(crate) fn shutdown(&mut self) {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+
+        info!("late runtime teardown phase: stopping config reload worker");
+        self.requests.take();
+        if thread.join().is_err() {
+            warn!("config worker stopped after a panic");
+        }
+        info!("late runtime teardown phase complete: stopped config reload worker");
+    }
 }
 
 impl Drop for ReloadWorker {
     fn drop(&mut self) {
-        self.requests.take();
-        if self
-            .thread
-            .take()
-            .is_some_and(|thread| thread.join().is_err())
-        {
-            warn!("config worker stopped after a panic");
-        }
+        self.shutdown();
     }
 }
 

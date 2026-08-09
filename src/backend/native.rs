@@ -60,6 +60,7 @@ pub(crate) struct NativeBackend {
     input_config: sweets_config::InputConfig,
     power_states: HashMap<String, bool>,
     session_access: NativeSessionAccess,
+    shutdown_complete: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,6 +117,7 @@ impl NativeBackend {
             input_config: input_config.clone(),
             power_states: HashMap::new(),
             session_access,
+            shutdown_complete: false,
         };
         let drm = if backend.session.is_active() {
             backend.open_missing_drm_devices()
@@ -281,6 +283,105 @@ impl NativeBackend {
         self.devices
             .get_mut(&device_id)
             .and_then(NativeDrmDevice::take_registration)
+    }
+
+    pub(crate) fn take_drm_registrations(&mut self) -> Vec<(u64, RegistrationToken)> {
+        let mut registrations = self
+            .devices
+            .values_mut()
+            .filter_map(|device| {
+                device
+                    .take_registration()
+                    .map(|registration| (device.id(), registration))
+            })
+            .collect::<Vec<_>>();
+        registrations.sort_by_key(|(device_id, _)| *device_id);
+        registrations
+    }
+
+    pub(crate) fn shutdown(&mut self) {
+        if self.shutdown_complete {
+            debug!("native backend resources are already released");
+            return;
+        }
+
+        info!("native shutdown phase: restoring gamma tables");
+        self.restore_all_gamma();
+        info!("native shutdown phase complete: restored gamma tables");
+
+        info!("native shutdown phase: suspending libinput");
+        self.libinput.suspend();
+        self.session_access = NativeSessionAccess::Paused;
+        info!("native shutdown phase complete: suspended libinput");
+
+        info!(
+            input_devices = self.input_devices.len(),
+            "native shutdown phase: releasing input device state"
+        );
+        self.input_devices.clear();
+        info!("native shutdown phase complete: released input device state");
+
+        let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
+        device_ids.sort_unstable();
+        for device_id in device_ids {
+            let Some(mut device) = self.devices.remove(&device_id) else {
+                continue;
+            };
+            let path = device.path().to_owned();
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase: pausing DRM device"
+            );
+            device.pause();
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase complete: paused DRM device"
+            );
+
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase: destroying DRM renderer and outputs"
+            );
+            let device_fd = device.release();
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase complete: destroyed DRM renderer and outputs"
+            );
+            match device_fd {
+                Ok(fd) => {
+                    info!(
+                        device_id,
+                        ?path,
+                        "native shutdown phase: closing DRM session device"
+                    );
+                    if let Err(error) = self.session.close(fd) {
+                        warn!(
+                            device_id,
+                            ?path,
+                            %error,
+                            "failed to close DRM device through the native session"
+                        );
+                    }
+                    info!(
+                        device_id,
+                        ?path,
+                        "native shutdown phase complete: closed DRM session device"
+                    );
+                }
+                Err(_fd) => warn!(
+                    device_id,
+                    ?path,
+                    "could not close DRM session device explicitly because file descriptor references remain"
+                ),
+            }
+        }
+
+        self.shutdown_complete = true;
+        info!("native shutdown phase complete: released backend resources");
     }
 
     pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
@@ -472,16 +573,13 @@ impl NativeBackend {
 
 impl Drop for NativeBackend {
     fn drop(&mut self) {
-        self.restore_all_gamma();
-        info!(
-            drm_devices = self.devices.len(),
-            input_devices = self.input_devices.len(),
-            "releasing native backend resources"
-        );
-        self.libinput.suspend();
-        for device in self.devices.values_mut() {
-            device.pause();
+        if !self.shutdown_complete {
+            warn!(
+                drm_devices = self.devices.len(),
+                input_devices = self.input_devices.len(),
+                "native backend reached Drop without explicit source teardown"
+            );
+            self.shutdown();
         }
-        self.devices.clear();
     }
 }

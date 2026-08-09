@@ -124,21 +124,27 @@ impl ConfigWatcher {
             let _ = write(wake, &[1]);
         }
     }
-}
 
-impl Drop for ConfigWatcher {
-    fn drop(&mut self) {
+    pub(crate) fn shutdown(&mut self) {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+
+        info!("late runtime teardown phase: stopping config watcher");
         self.stopped.store(true, Ordering::Release);
         if let Some(wake) = self.wake.take() {
             let _ = write(&wake, &[1]);
         }
-        if self
-            .thread
-            .take()
-            .is_some_and(|thread| thread.join().is_err())
-        {
+        if thread.join().is_err() {
             warn!("config watcher stopped after a panic");
         }
+        info!("late runtime teardown phase complete: stopped config watcher");
+    }
+}
+
+impl Drop for ConfigWatcher {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
