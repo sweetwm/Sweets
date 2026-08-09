@@ -434,6 +434,7 @@ mod tests {
             Some(crate::layout::MasterPosition::Right),
             None,
             None,
+            None,
         ));
 
         assert!(desktop.set_layout(sweets_config::LayoutKind::Centered));

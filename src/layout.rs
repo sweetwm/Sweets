@@ -76,6 +76,46 @@ impl Default for LayoutBorder {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct LayoutBorderOverrides {
+    widths: [Option<i32>; LayoutKind::ALL.len()],
+}
+
+impl LayoutBorderOverrides {
+    pub(crate) fn from_config(config: sweets_config::LayoutStylesConfig) -> Self {
+        let mut widths = [None; LayoutKind::ALL.len()];
+        for (index, layout) in LayoutKind::ALL.into_iter().enumerate() {
+            widths[index] = config.get(layout).border().width().map(i32::from);
+        }
+        Self { widths }
+    }
+
+    pub(crate) fn width(self, layout: LayoutKind) -> Option<i32> {
+        self.widths[layout_index(layout)]
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_widths(widths: &[(LayoutKind, i32)]) -> Self {
+        let mut overrides = Self::default();
+        for (layout, width) in widths {
+            overrides.widths[layout_index(*layout)] = Some((*width).max(0));
+        }
+        overrides
+    }
+}
+
+const fn layout_index(layout: LayoutKind) -> usize {
+    match layout {
+        LayoutKind::Tile => 0,
+        LayoutKind::Monocle => 1,
+        LayoutKind::Centered => 2,
+        LayoutKind::Grid => 3,
+        LayoutKind::Columns => 4,
+        LayoutKind::Deck => 5,
+        LayoutKind::Dwindle => 6,
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LayoutGaps {
     inner: i32,
     outer: i32,

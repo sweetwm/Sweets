@@ -66,12 +66,19 @@ impl ShellState {
         master_position: Option<sweets_config::MasterPosition>,
         gaps: Option<&sweets_config::GapsConfig>,
         border: Option<&sweets_config::BorderConfig>,
+        layout_styles: Option<sweets_config::LayoutStylesConfig>,
     ) -> bool {
         let visible_targets = self
             .views
             .iter()
             .filter(|view| self.desktop.is_visible(view.id()))
-            .map(|view| (view.id(), self.desktop.target(view.id())))
+            .map(|view| {
+                (
+                    view.id(),
+                    self.desktop.target(view.id()),
+                    self.desktop.content_target(view.id()),
+                )
+            })
             .collect::<Vec<_>>();
         let visible_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
         let border_changed = border.is_some_and(|border| self.border != *border);
@@ -85,14 +92,19 @@ impl ShellState {
             master_position.map(crate::layout::MasterPosition::from),
             gaps.map(crate::layout::LayoutGaps::from_config),
             border.map(crate::layout::LayoutBorder::from_config),
+            layout_styles.map(crate::layout::LayoutBorderOverrides::from_config),
         ) {
             self.finish_resize_transactions();
             return border_changed;
         }
-        let visible_layout_changed = visible_targets
-            .into_iter()
-            .any(|(view, previous)| self.desktop.target(view) != previous)
-            || self.desktop.stacking_top_to_bottom().ne(visible_order);
+        let visible_layout_changed =
+            visible_targets
+                .into_iter()
+                .any(|(view, previous_outer, previous_content)| {
+                    self.desktop.target(view) != previous_outer
+                        || self.desktop.content_target(view) != previous_content
+                })
+                || self.desktop.stacking_top_to_bottom().ne(visible_order);
         self.stage_resize_transaction();
         if self.sync_toplevel_configures() {
             self.reconfigure_popups_for_output();

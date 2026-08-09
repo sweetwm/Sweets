@@ -2,7 +2,7 @@ use std::{collections::HashSet, path::Path};
 
 use sweets_config::{
     AccelProfile, AdaptiveSyncMode, BindingAction, BindingKey, BindingModifiers, Config,
-    ConfigErrorKind, CycleDirection, Direction, FollowFocusBehavior, InputSelector,
+    ConfigErrorKind, CycleDirection, Direction, FollowFocusBehavior, InputSelector, LayoutKind,
     LayoutResetScope, MasterPosition, ModKey, MonitorTransform, NewWindowPlacement, ResizeAxis,
     ResizeDirection, SwitchTrigger, WorkspaceMode, load_source,
 };
@@ -593,6 +593,12 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
                 unfocused = "#506070",
                 urgent = "#8090A0B0",
             })
+            sweets.layout_style("tile", {
+                border = { width = 0 },
+            })
+            sweets.layout_style("monocle", {
+                border = { width = 6 },
+            })
             sweets.window({
                 corner_radius = {
                     top_left = 4,
@@ -677,6 +683,30 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
     assert!(loaded.gaps().smart());
     assert_eq!(loaded.border().width(), 4);
     assert!(loaded.border().smart());
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Tile)
+            .border()
+            .width(),
+        Some(0)
+    );
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Monocle)
+            .border()
+            .width(),
+        Some(6)
+    );
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Grid)
+            .border()
+            .width(),
+        None
+    );
     assert_eq!(loaded.window().corner_radius().corners(), [4, 8, 12, 16]);
     assert_eq!(
         loaded.border().focused().channels(),
@@ -799,6 +829,21 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout({ cycle = { "tile", true } })"#,
         br#"sweets.layout({ cycle = { [2] = "tile" } })"#,
         br#"sweets.layout({ cycle = { tile = "tile" } })"#,
+        br#"sweets.layout_style()"#,
+        br#"sweets.layout_style("tile")"#,
+        br#"sweets.layout_style("tile", {}, true)"#,
+        br#"sweets.layout_style(true, { border = { width = 1 } })"#,
+        br#"sweets.layout_style("diagonal", { border = { width = 1 } })"#,
+        br#"sweets.layout_style("tile", true)"#,
+        br#"sweets.layout_style("tile", {})"#,
+        br#"sweets.layout_style("tile", { typo = {} })"#,
+        br#"sweets.layout_style("tile", { border = true })"#,
+        br#"sweets.layout_style("tile", { border = {} })"#,
+        br#"sweets.layout_style("tile", { border = { width = -1 } })"#,
+        br#"sweets.layout_style("tile", { border = { width = 65 } })"#,
+        br#"sweets.layout_style("tile", { border = { width = 1.5 } })"#,
+        br#"sweets.layout_style("tile", { border = { typo = 1 } })"#,
+        br#"sweets.layout_style("tile", { border = { width = 1 } }); sweets.layout_style("TILE", { border = { width = 2 } })"#,
         br#"sweets.gaps({ inner = -1 })"#,
         br#"sweets.gaps({ outer = 4097 })"#,
         br#"sweets.gaps({ smart = 1 })"#,

@@ -542,6 +542,7 @@ mod tests {
             br##"
                 sweets.general({ background = "#111111", mod_key = "SUPER" })
                 sweets.gaps({ inner = 10, outer = 20 })
+                sweets.layout_style("tile", { border = { width = 1 } })
                 sweets.bind("MOD+H", "focus_left")
                 sweets.bind("MOD+1", "workspace", 1)
                 sweets.bind("MOD+2", "workspace", 2)
@@ -566,6 +567,7 @@ mod tests {
                     move_cross_monitor = false,
                 })
                 sweets.gaps({ inner = 30 })
+                sweets.layout_style("tile", { border = { width = 7 } })
                 sweets.bind("MOD+H", "close")
                 sweets.unbind("MOD+1")
                 sweets.unbind("MOD+B f")
@@ -597,6 +599,14 @@ mod tests {
         assert!(!config.general().move_cross_monitor());
         assert_eq!(config.gaps().inner(), 30);
         assert_eq!(config.gaps().outer(), 20);
+        assert_eq!(
+            config
+                .layout_styles()
+                .get(crate::LayoutKind::Tile)
+                .border()
+                .width(),
+            Some(7)
+        );
 
         let alt_h = BindingKey::new(BindingModifiers::new(false, false, true, false), key::KEY_h);
         assert!(config.bindings().iter().any(|binding| {

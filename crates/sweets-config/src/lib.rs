@@ -14,6 +14,8 @@ mod gaps_lua;
 mod include;
 mod input;
 mod input_lua;
+mod layout_style;
+mod layout_style_lua;
 mod limits;
 mod loader;
 mod lua;
@@ -48,6 +50,7 @@ pub use input::{
     AccelProfile, AccelSpeed, InputConfig, InputRule, InputSelector, InputSettings,
     ResolvedInputConfig,
 };
+pub use layout_style::{LayoutBorderStyleConfig, LayoutStyleConfig, LayoutStylesConfig};
 pub use loader::{
     ConfigLoad, ConfigLoadAttempt, ConfigOrigin, load_explicit, load_explicit_attempt, load_source,
     load_user, load_user_attempt, resolve_user_path, resolve_watch_paths,
