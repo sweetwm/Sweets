@@ -177,10 +177,20 @@ impl ShellState {
         } else if kind == GrabKind::Move {
             self.capture_resize_presentation();
             topology_changed = self.desktop.finish_floating_move(view_id, point);
+            let committed_size = self
+                .views
+                .iter()
+                .find(|view| view.id() == view_id)
+                .and_then(|view| view.committed_size());
+            let committed_size_changed = committed_size
+                .is_some_and(|size| self.desktop.sync_floating_committed_size(view_id, size));
             if topology_changed {
                 self.stage_resize_transaction();
             } else {
                 self.finish_resize_transactions();
+                if committed_size_changed {
+                    self.reconfigure_popups_for_output();
+                }
             }
         }
         let resizing = self
