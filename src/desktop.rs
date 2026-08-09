@@ -195,11 +195,32 @@ pub(crate) struct WindowSizeHints {
     pub(crate) aspect: Option<((i32, i32), (i32, i32))>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SizeHintFloatingReason {
+    FixedAxis,
+    MaximumBelowTile,
+}
+
 impl WindowSizeHints {
     pub(crate) fn has_fixed_axis(self) -> bool {
         self.minimum.zip(self.maximum).is_some_and(|(min, max)| {
             (min.0 > 0 && min.0 == max.0) || (min.1 > 0 && min.1 == max.1)
         })
+    }
+
+    pub(crate) fn floating_reason(
+        self,
+        prospective_tile: Option<(i32, i32)>,
+    ) -> Option<SizeHintFloatingReason> {
+        if self.has_fixed_axis() {
+            return Some(SizeHintFloatingReason::FixedAxis);
+        }
+        let target = prospective_tile?;
+        self.maximum
+            .is_some_and(|maximum| {
+                (maximum.0 > 0 && maximum.0 < target.0) || (maximum.1 > 0 && maximum.1 < target.1)
+            })
+            .then_some(SizeHintFloatingReason::MaximumBelowTile)
     }
 
     pub(crate) fn constrain(self, requested: (i32, i32)) -> (i32, i32) {
@@ -522,6 +543,12 @@ impl DesktopState {
                 .floating_geometry
                 .or_else(|| Some(floating::initial_geometry(bounds)));
         }
+        self.initial_tiled_target(id)
+    }
+
+    fn initial_tiled_target(&self, id: ViewId) -> Option<LayoutRect> {
+        let view = self.view(id)?;
+        let bounds = self.bounds_for_workspace(view.workspace)?;
         let mapped_count = self
             .workspace(view.workspace)?
             .tiled_order

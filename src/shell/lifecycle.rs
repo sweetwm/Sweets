@@ -71,16 +71,33 @@ impl ShellState {
         };
 
         let id = self.views[index].id();
+        let was_mapped = self.desktop.is_mapped(id);
+        if !was_mapped {
+            self.desktop
+                .set_size_hints(id, self.views[index].opening_size_hints());
+        }
         if self.views[index].opening_decision().is_none()
             && let Some(identity) = self.views[index].opening_identity()
         {
-            self.desktop
-                .set_size_hints(id, self.views[index].opening_size_hints());
             let (mut decision, error) = self.opening_rules.resolve(identity);
             self.apply_opening_decision(id, &mut decision, error);
             self.views[index].set_opening_decision(decision);
         }
-        let was_mapped = self.desktop.is_mapped(id);
+        if !was_mapped {
+            let explicit_floating = self.views[index]
+                .opening_decision()
+                .and_then(|decision| decision.policy().floating());
+            if let Some(reason) = self
+                .desktop
+                .apply_size_hint_opening_policy(id, explicit_floating)
+            {
+                debug!(
+                    ?id,
+                    ?reason,
+                    "floated XDG toplevel whose initial size hints cannot satisfy its tile"
+                );
+            }
+        }
         let initial_target = self.desktop.initial_content_target(id);
         let active = self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
