@@ -17,10 +17,48 @@ impl LayoutBorderStyleConfig {
     }
 }
 
+/// Partial gap appearance applied to tiled windows in one layout.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LayoutGapsStyleConfig {
+    inner: Option<u16>,
+    outer: Option<u16>,
+    smart: Option<bool>,
+}
+
+impl LayoutGapsStyleConfig {
+    /// Layout-specific inner gap, or `None` to inherit `sweets.gaps.inner`
+    pub fn inner(self) -> Option<u16> {
+        self.inner
+    }
+
+    /// Layout-specific outer gap, or `None` to inherit `sweets.gaps.outer`
+    pub fn outer(self) -> Option<u16> {
+        self.outer
+    }
+
+    /// Layout-specific smart-gap policy, or `None` to inherit `sweets.gaps.smart`
+    pub fn smart(self) -> Option<bool> {
+        self.smart
+    }
+
+    pub(crate) fn set_inner(&mut self, inner: u16) {
+        self.inner = Some(inner);
+    }
+
+    pub(crate) fn set_outer(&mut self, outer: u16) {
+        self.outer = Some(outer);
+    }
+
+    pub(crate) fn set_smart(&mut self, smart: bool) {
+        self.smart = Some(smart);
+    }
+}
+
 /// Partial appearance applied to tiled windows while one layout is active.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct LayoutStyleConfig {
     border: LayoutBorderStyleConfig,
+    gaps: LayoutGapsStyleConfig,
 }
 
 impl LayoutStyleConfig {
@@ -29,8 +67,17 @@ impl LayoutStyleConfig {
         self.border
     }
 
+    /// Gap overrides for this layout.
+    pub fn gaps(self) -> LayoutGapsStyleConfig {
+        self.gaps
+    }
+
     pub(crate) fn border_mut(&mut self) -> &mut LayoutBorderStyleConfig {
         &mut self.border
+    }
+
+    pub(crate) fn gaps_mut(&mut self) -> &mut LayoutGapsStyleConfig {
+        &mut self.gaps
     }
 }
 

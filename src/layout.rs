@@ -76,30 +76,68 @@ impl Default for LayoutBorder {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct LayoutBorderOverrides {
-    widths: [Option<i32>; LayoutKind::ALL.len()],
+struct LayoutStyleOverride {
+    border_width: Option<i32>,
+    gaps_inner: Option<i32>,
+    gaps_outer: Option<i32>,
+    gaps_smart: Option<bool>,
 }
 
-impl LayoutBorderOverrides {
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct LayoutStyleOverrides {
+    styles: [LayoutStyleOverride; LayoutKind::ALL.len()],
+}
+
+impl LayoutStyleOverrides {
     pub(crate) fn from_config(config: sweets_config::LayoutStylesConfig) -> Self {
-        let mut widths = [None; LayoutKind::ALL.len()];
-        for (index, layout) in LayoutKind::ALL.into_iter().enumerate() {
-            widths[index] = config.get(layout).border().width().map(i32::from);
+        Self {
+            styles: LayoutKind::ALL.map(|layout| {
+                let style = config.get(layout);
+                LayoutStyleOverride {
+                    border_width: style.border().width().map(i32::from),
+                    gaps_inner: style.gaps().inner().map(i32::from),
+                    gaps_outer: style.gaps().outer().map(i32::from),
+                    gaps_smart: style.gaps().smart(),
+                }
+            }),
         }
-        Self { widths }
     }
 
-    pub(crate) fn width(self, layout: LayoutKind) -> Option<i32> {
-        self.widths[layout_index(layout)]
+    pub(crate) fn border_width(self, layout: LayoutKind) -> Option<i32> {
+        self.styles[layout_index(layout)].border_width
+    }
+
+    pub(crate) fn gaps(self, layout: LayoutKind, fallback: LayoutGaps) -> LayoutGaps {
+        let style = self.styles[layout_index(layout)];
+        LayoutGaps::new(
+            style.gaps_inner.unwrap_or(fallback.inner),
+            style.gaps_outer.unwrap_or(fallback.outer),
+            style.gaps_smart.unwrap_or(fallback.smart),
+        )
     }
 
     #[cfg(test)]
-    pub(crate) fn with_widths(widths: &[(LayoutKind, i32)]) -> Self {
+    pub(crate) fn with_border_widths(widths: &[(LayoutKind, i32)]) -> Self {
         let mut overrides = Self::default();
         for (layout, width) in widths {
-            overrides.widths[layout_index(*layout)] = Some((*width).max(0));
+            overrides.styles[layout_index(*layout)].border_width = Some((*width).max(0));
         }
         overrides
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_gaps(
+        mut self,
+        layout: LayoutKind,
+        inner: Option<i32>,
+        outer: Option<i32>,
+        smart: Option<bool>,
+    ) -> Self {
+        let style = &mut self.styles[layout_index(layout)];
+        style.gaps_inner = inner.map(|value| value.max(0));
+        style.gaps_outer = outer.map(|value| value.max(0));
+        style.gaps_smart = smart;
+        self
     }
 }
 

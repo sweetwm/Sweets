@@ -278,6 +278,7 @@ impl DesktopState {
             .collect::<Vec<_>>();
         let grid_row_weights = workspace.grid_row_weights.clone();
         let dwindle_ratios = workspace.dwindle_ratios.clone();
+        let gaps = self.layout_styles.gaps(workspace.layout, self.gaps);
         let targets = bounds
             .map(|bounds| {
                 let stack_weights = weights.get(1..).unwrap_or_default();
@@ -287,7 +288,7 @@ impl DesktopState {
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                         stack_weights,
                     ),
                     sweets_config::LayoutKind::Monocle => layout::monocle(
@@ -295,14 +296,14 @@ impl DesktopState {
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                     ),
                     sweets_config::LayoutKind::Centered => layout::centered_weighted(
                         bounds,
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                         stack_weights,
                     ),
                     sweets_config::LayoutKind::Grid => layout::grid_weighted(
@@ -310,7 +311,7 @@ impl DesktopState {
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                         &grid_weights,
                         &grid_row_weights,
                     ),
@@ -319,7 +320,7 @@ impl DesktopState {
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                         &weights,
                     ),
                     sweets_config::LayoutKind::Deck => layout::deck(
@@ -327,14 +328,14 @@ impl DesktopState {
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                     ),
                     sweets_config::LayoutKind::Dwindle => layout::dwindle_weighted(
                         bounds,
                         tiled.len(),
                         workspace.master_ratio,
                         workspace.master_position,
-                        self.gaps,
+                        gaps,
                         &dwindle_ratios,
                     ),
                 }

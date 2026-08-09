@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    BorderConfig, LayoutKind,
-    lua::{Candidate, for_each_field, integer_value, schema_error, string_value},
+    BorderConfig, GapsConfig, LayoutKind,
+    lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
 };
 
 pub(crate) fn install(
@@ -51,6 +51,7 @@ fn parse_arguments(mut arguments: MultiValue) -> mlua::Result<(LayoutKind, Table
 
 fn parse(table: Table, layout: LayoutKind, config: &mut crate::Config) -> mlua::Result<()> {
     let mut border_seen = false;
+    let mut gaps_seen = false;
     let section = format!("layout_style.{}", layout.name());
     for_each_field(table, &section, |key, value| match key.as_str() {
         "border" => {
@@ -68,11 +69,78 @@ fn parse(table: Table, layout: LayoutKind, config: &mut crate::Config) -> mlua::
             };
             parse_border(table, layout, config)
         }
+        "gaps" => {
+            gaps_seen = true;
+            let Value::Table(table) = value else {
+                return Err(schema_error(format!(
+                    "layout style gaps must be a table, got {}",
+                    value.type_name()
+                )));
+            };
+            parse_gaps(table, layout, config)
+        }
         _ => Err(schema_error(format!("unknown layout style field `{key}`"))),
     })?;
-    if !border_seen {
+    if !border_seen && !gaps_seen {
         return Err(schema_error(
             "layout style must configure at least one appearance section",
+        ));
+    }
+    Ok(())
+}
+
+fn parse_gaps(table: Table, layout: LayoutKind, config: &mut crate::Config) -> mlua::Result<()> {
+    let mut field_seen = false;
+    let section = format!("layout_style.{}.gaps", layout.name());
+    for_each_field(table, &section, |key, value| {
+        field_seen = true;
+        match key.as_str() {
+            "inner" => {
+                let inner = integer_value(
+                    value,
+                    &format!("layout_style.{}.gaps.inner", layout.name()),
+                    0,
+                    i32::from(GapsConfig::MAX),
+                )?;
+                config
+                    .layout_styles_mut()
+                    .get_mut(layout)
+                    .gaps_mut()
+                    .set_inner(inner as u16);
+                Ok(())
+            }
+            "outer" => {
+                let outer = integer_value(
+                    value,
+                    &format!("layout_style.{}.gaps.outer", layout.name()),
+                    0,
+                    i32::from(GapsConfig::MAX),
+                )?;
+                config
+                    .layout_styles_mut()
+                    .get_mut(layout)
+                    .gaps_mut()
+                    .set_outer(outer as u16);
+                Ok(())
+            }
+            "smart" => {
+                let smart =
+                    boolean_value(value, &format!("layout_style.{}.gaps.smart", layout.name()))?;
+                config
+                    .layout_styles_mut()
+                    .get_mut(layout)
+                    .gaps_mut()
+                    .set_smart(smart);
+                Ok(())
+            }
+            _ => Err(schema_error(format!(
+                "unknown layout style gaps field `{key}`"
+            ))),
+        }
+    })?;
+    if !field_seen {
+        return Err(schema_error(
+            "layout style gaps must configure at least one field",
         ));
     }
     Ok(())

@@ -1,6 +1,6 @@
 use super::DesktopState;
 use crate::layout::{
-    LayoutBorder, LayoutBorderOverrides, LayoutGaps, LayoutKind, MasterPosition, MasterRatio,
+    LayoutBorder, LayoutGaps, LayoutKind, LayoutStyleOverrides, MasterPosition, MasterRatio,
 };
 
 impl DesktopState {
@@ -11,7 +11,7 @@ impl DesktopState {
         master_position: Option<MasterPosition>,
         gaps: Option<LayoutGaps>,
         border: Option<LayoutBorder>,
-        layout_border_overrides: Option<LayoutBorderOverrides>,
+        layout_styles: Option<LayoutStyleOverrides>,
     ) -> bool {
         let mut changed = false;
         let mut retile = Vec::new();
@@ -106,10 +106,10 @@ impl DesktopState {
             changed = true;
         }
 
-        if let Some(overrides) = layout_border_overrides
-            && self.layout_border_overrides != overrides
+        if let Some(styles) = layout_styles
+            && self.layout_styles != styles
         {
-            self.layout_border_overrides = overrides;
+            self.layout_styles = styles;
             retile.extend(
                 self.outputs
                     .iter()
@@ -132,8 +132,14 @@ impl DesktopState {
         self.update_layout_config(None, Some(master_ratio), None, None, None, None)
     }
 
-    pub(crate) fn replace_layout_border_overrides(&mut self, overrides: LayoutBorderOverrides) {
-        self.layout_border_overrides = overrides;
+    pub(crate) fn replace_layout_styles(&mut self, styles: LayoutStyleOverrides) {
+        self.layout_styles = styles;
+    }
+
+    pub(super) fn gaps_for_workspace(&self, workspace: super::WorkspaceRef) -> LayoutGaps {
+        self.workspace(workspace)
+            .map(|workspace| self.layout_styles.gaps(workspace.layout, self.gaps))
+            .unwrap_or(self.gaps)
     }
 }
 
@@ -143,7 +149,7 @@ mod tests {
     use crate::{
         desktop::{StackingClass, ViewId},
         layout::{
-            LayoutBorder, LayoutBorderOverrides, LayoutGaps, LayoutKind, LayoutRect, MasterPosition,
+            LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, LayoutStyleOverrides, MasterPosition,
         },
     };
 
@@ -319,7 +325,7 @@ mod tests {
                 width: 4,
                 smart: false,
             }),
-            Some(LayoutBorderOverrides::with_widths(&[
+            Some(LayoutStyleOverrides::with_border_widths(&[
                 (LayoutKind::Tile, 0),
                 (LayoutKind::Monocle, 6),
             ])),
@@ -351,6 +357,67 @@ mod tests {
         assert_eq!(
             desktop.content_target(pending),
             desktop.target(pending).map(|target| target.inset(4))
+        );
+    }
+
+    #[test]
+    fn layout_gap_overrides_merge_fields_and_follow_layout_switches() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        let styles = LayoutStyleOverrides::default()
+            .with_gaps(LayoutKind::Tile, Some(0), Some(4), Some(true))
+            .with_gaps(LayoutKind::Monocle, None, Some(16), Some(false));
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            None,
+            Some(LayoutGaps::new(8, 8, false)),
+            None,
+            Some(styles),
+        ));
+
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert_eq!(desktop.initial_target(first), Some(bounds));
+        assert!(desktop.map_view(first));
+        assert_eq!(desktop.target(first), Some(bounds));
+        assert!(desktop.smart_gaps_suppress_corner_radius(first, bounds));
+
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(second));
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((4, 4), (496, 792)))
+        );
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((500, 4), (496, 792)))
+        );
+        assert!(
+            !desktop
+                .smart_gaps_suppress_corner_radius(first, desktop.target(first).unwrap_or(bounds))
+        );
+        assert!(desktop.set_maximized(first, true));
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((4, 4), (992, 792)))
+        );
+        assert!(desktop.set_maximized(first, false));
+
+        assert!(desktop.set_layout(LayoutKind::Monocle));
+        let monocle = LayoutRect::new((16, 16), (968, 768));
+        assert_eq!(desktop.target(first), Some(monocle));
+        assert_eq!(desktop.target(second), Some(monocle));
+        assert!(!desktop.smart_gaps_suppress_corner_radius(first, monocle));
+
+        assert!(desktop.set_layout(LayoutKind::Grid));
+        assert_eq!(
+            desktop.target(first),
+            Some(LayoutRect::new((504, 8), (488, 784)))
+        );
+        assert_eq!(
+            desktop.target(second),
+            Some(LayoutRect::new((8, 8), (488, 784)))
         );
     }
 

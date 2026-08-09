@@ -595,9 +595,11 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             })
             sweets.layout_style("tile", {
                 border = { width = 0 },
+                gaps = { inner = 3, smart = false },
             })
             sweets.layout_style("monocle", {
                 border = { width = 6 },
+                gaps = { outer = 0 },
             })
             sweets.window({
                 corner_radius = {
@@ -706,6 +708,26 @@ fn valid_lua_becomes_complete_owned_types() -> Result<(), sweets_config::ConfigE
             .border()
             .width(),
         None
+    );
+    assert_eq!(
+        loaded.layout_styles().get(LayoutKind::Tile).gaps().inner(),
+        Some(3)
+    );
+    assert_eq!(
+        loaded.layout_styles().get(LayoutKind::Tile).gaps().outer(),
+        None
+    );
+    assert_eq!(
+        loaded.layout_styles().get(LayoutKind::Tile).gaps().smart(),
+        Some(false)
+    );
+    assert_eq!(
+        loaded
+            .layout_styles()
+            .get(LayoutKind::Monocle)
+            .gaps()
+            .outer(),
+        Some(0)
     );
     assert_eq!(loaded.window().corner_radius().corners(), [4, 8, 12, 16]);
     assert_eq!(
@@ -843,6 +865,13 @@ fn schema_rejects_unknown_invalid_and_duplicate_values() {
         br#"sweets.layout_style("tile", { border = { width = 65 } })"#,
         br#"sweets.layout_style("tile", { border = { width = 1.5 } })"#,
         br#"sweets.layout_style("tile", { border = { typo = 1 } })"#,
+        br#"sweets.layout_style("tile", { gaps = true })"#,
+        br#"sweets.layout_style("tile", { gaps = {} })"#,
+        br#"sweets.layout_style("tile", { gaps = { inner = -1 } })"#,
+        br#"sweets.layout_style("tile", { gaps = { inner = 4097 } })"#,
+        br#"sweets.layout_style("tile", { gaps = { outer = 1.5 } })"#,
+        br#"sweets.layout_style("tile", { gaps = { smart = 1 } })"#,
+        br#"sweets.layout_style("tile", { gaps = { typo = 1 } })"#,
         br#"sweets.layout_style("tile", { border = { width = 1 } }); sweets.layout_style("TILE", { border = { width = 2 } })"#,
         br#"sweets.gaps({ inner = -1 })"#,
         br#"sweets.gaps({ outer = 4097 })"#,

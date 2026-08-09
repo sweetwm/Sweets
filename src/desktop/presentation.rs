@@ -126,7 +126,7 @@ impl DesktopState {
 
     pub(super) fn maximized_target(&self, workspace: WorkspaceRef) -> Option<LayoutRect> {
         self.bounds_for_workspace(workspace)
-            .map(|bounds| self.gaps.maximize_bounds(bounds))
+            .map(|bounds| self.gaps_for_workspace(workspace).maximize_bounds(bounds))
     }
 
     pub(super) fn exit_cover(&mut self, workspace: WorkspaceRef) -> bool {

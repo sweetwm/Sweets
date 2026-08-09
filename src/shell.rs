@@ -138,7 +138,7 @@ impl ShellState {
         desktop.replace_new_window(config.layout().new_window());
         desktop.replace_reorder_ratio(config.layout().reorder_ratio());
         desktop.replace_layout_cycle(config.layout().cycle());
-        desktop.replace_layout_border_overrides(crate::layout::LayoutBorderOverrides::from_config(
+        desktop.replace_layout_styles(crate::layout::LayoutStyleOverrides::from_config(
             config.layout_styles(),
         ));
         desktop.replace_workspace_count(config.general().workspace_count());

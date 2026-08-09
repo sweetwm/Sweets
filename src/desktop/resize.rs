@@ -105,6 +105,7 @@ impl DesktopState {
         let start_ratio = workspace.master_ratio;
         let master_position = workspace.master_position;
         let layout_kind = workspace.layout;
+        let gaps = self.layout_styles.gaps(layout_kind, self.gaps);
         if layout_kind == sweets_config::LayoutKind::Monocle {
             return None;
         }
@@ -201,7 +202,7 @@ impl DesktopState {
         } else if centered {
             workspace_bounds
                 .map(|bounds| {
-                    layout::centered_resize_span(bounds, tiled.len(), master_position, self.gaps)
+                    layout::centered_resize_span(bounds, tiled.len(), master_position, gaps)
                 })
                 .unwrap_or(1)
         } else {
