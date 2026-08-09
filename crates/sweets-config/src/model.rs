@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use crate::{
     BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
-    KeyBinding, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
-    RuleResolutionError, SpecialConfig, SwitchBinding, ViewIdentity, WindowConfig, WindowRule,
-    WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
+    KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy,
+    PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding, ViewIdentity, WindowConfig,
+    WindowRule, WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -19,6 +19,7 @@ pub struct Config {
     general: GeneralConfig,
     xwayland: XWaylandConfig,
     layout: LayoutConfig,
+    layout_styles: LayoutStylesConfig,
     gaps: GapsConfig,
     border: BorderConfig,
     window: WindowConfig,
@@ -51,6 +52,11 @@ impl Config {
     /// Initial layout settings
     pub fn layout(&self) -> &LayoutConfig {
         &self.layout
+    }
+
+    /// Partial appearance overrides selected by the active workspace layout.
+    pub fn layout_styles(&self) -> LayoutStylesConfig {
+        self.layout_styles
     }
 
     /// Tiled-window gap policy
@@ -153,6 +159,10 @@ impl Config {
         &mut self.layout
     }
 
+    pub(crate) fn layout_styles_mut(&mut self) -> &mut LayoutStylesConfig {
+        &mut self.layout_styles
+    }
+
     pub(crate) fn gaps_mut(&mut self) -> &mut GapsConfig {
         &mut self.gaps
     }
@@ -228,6 +238,7 @@ impl Default for Config {
             general,
             xwayland: XWaylandConfig::default(),
             layout: LayoutConfig::default(),
+            layout_styles: LayoutStylesConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
             window: WindowConfig::default(),
@@ -595,6 +606,19 @@ impl LayoutKind {
             Some(Self::Dwindle)
         } else {
             None
+        }
+    }
+
+    /// Stable Lua name for this layout.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Tile => "tile",
+            Self::Monocle => "monocle",
+            Self::Centered => "centered",
+            Self::Grid => "grid",
+            Self::Columns => "columns",
+            Self::Deck => "deck",
+            Self::Dwindle => "dwindle",
         }
     }
 

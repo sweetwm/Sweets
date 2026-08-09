@@ -1,0 +1,110 @@
+use std::{cell::RefCell, rc::Rc};
+
+use mlua::{Lua, MultiValue, Table, Value};
+
+use crate::{
+    BorderConfig, LayoutKind,
+    lua::{Candidate, for_each_field, integer_value, schema_error, string_value},
+};
+
+pub(crate) fn install(
+    lua: &Lua,
+    sweets: &Table,
+    candidate: Rc<RefCell<Candidate>>,
+) -> mlua::Result<()> {
+    sweets.set(
+        "layout_style",
+        lua.create_function(move |_, arguments: MultiValue| {
+            let (layout, table) = parse_arguments(arguments)?;
+            let mut candidate = candidate.borrow_mut();
+            candidate.mark_layout_style_seen(layout)?;
+            parse(table, layout, &mut candidate.config)
+        })?,
+    )
+}
+
+fn parse_arguments(mut arguments: MultiValue) -> mlua::Result<(LayoutKind, Table)> {
+    if arguments.len() != 2 {
+        return Err(schema_error(
+            "sweets.layout_style expects exactly a layout name and style table",
+        ));
+    }
+    let name = string_value(
+        arguments
+            .pop_front()
+            .ok_or_else(|| schema_error("sweets.layout_style requires a layout name"))?,
+        "layout style name",
+    )?;
+    let layout = LayoutKind::parse(&name)
+        .ok_or_else(|| schema_error(format!("unknown layout `{name}` in sweets.layout_style")))?;
+    let value = arguments
+        .pop_front()
+        .ok_or_else(|| schema_error("sweets.layout_style requires a style table"))?;
+    let Value::Table(table) = value else {
+        return Err(schema_error(format!(
+            "layout style must be a table, got {}",
+            value.type_name()
+        )));
+    };
+    Ok((layout, table))
+}
+
+fn parse(table: Table, layout: LayoutKind, config: &mut crate::Config) -> mlua::Result<()> {
+    let mut border_seen = false;
+    let section = format!("layout_style.{}", layout.name());
+    for_each_field(table, &section, |key, value| match key.as_str() {
+        "border" => {
+            if border_seen {
+                return Err(schema_error(
+                    "layout style border may be declared only once",
+                ));
+            }
+            border_seen = true;
+            let Value::Table(table) = value else {
+                return Err(schema_error(format!(
+                    "layout style border must be a table, got {}",
+                    value.type_name()
+                )));
+            };
+            parse_border(table, layout, config)
+        }
+        _ => Err(schema_error(format!("unknown layout style field `{key}`"))),
+    })?;
+    if !border_seen {
+        return Err(schema_error(
+            "layout style must configure at least one appearance section",
+        ));
+    }
+    Ok(())
+}
+
+fn parse_border(table: Table, layout: LayoutKind, config: &mut crate::Config) -> mlua::Result<()> {
+    let mut width_seen = false;
+    let section = format!("layout_style.{}.border", layout.name());
+    for_each_field(table, &section, |key, value| match key.as_str() {
+        "width" => {
+            width_seen = true;
+            let width = integer_value(
+                value,
+                &format!("layout_style.{}.border.width", layout.name()),
+                0,
+                i32::from(BorderConfig::MAX_WIDTH),
+            )?;
+            config
+                .layout_styles_mut()
+                .get_mut(layout)
+                .border_mut()
+                .set_width(width as u16);
+            Ok(())
+        }
+        _ => Err(schema_error(format!(
+            "unknown layout style border field `{key}`"
+        ))),
+    })?;
+    if !width_seen {
+        return Err(schema_error(
+            "layout style border must configure at least one field",
+        ));
+    }
+    Ok(())
+}

@@ -23,7 +23,7 @@ impl DesktopState {
         {
             return 0;
         }
-        self.border.width
+        self.configured_border_width(view)
     }
 
     pub(crate) fn smart_gaps_suppress_corner_radius(
@@ -55,7 +55,7 @@ impl DesktopState {
         Some(target.inset(if sole_pending_tile || view.borderless {
             0
         } else {
-            self.border.width
+            self.configured_border_width(view)
         }))
     }
 
@@ -72,10 +72,19 @@ impl DesktopState {
                 .inset(if sole_pending_tile || view.borderless {
                     0
                 } else {
-                    self.border.width
+                    self.configured_border_width(view)
                 })
                 .size,
         )
+    }
+
+    fn configured_border_width(&self, view: &super::ViewRecord) -> i32 {
+        if view.mode != ViewMode::Tiled {
+            return self.border.width;
+        }
+        self.workspace(view.workspace)
+            .and_then(|workspace| self.layout_border_overrides.width(workspace.layout))
+            .unwrap_or(self.border.width)
     }
 
     pub(crate) fn set_borderless(&mut self, id: ViewId, borderless: bool) -> bool {

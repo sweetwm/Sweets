@@ -4,9 +4,9 @@ use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
     Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
-    binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, limits, notify_lua,
-    output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua, session::SessionBuilder,
-    session_lua, switch_lua, window_lua,
+    binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, layout_style_lua, limits,
+    notify_lua, output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua,
+    session::SessionBuilder, session_lua, switch_lua, window_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -18,6 +18,7 @@ pub(crate) struct Candidate {
     general_seen: bool,
     xwayland_seen: bool,
     layout_seen: bool,
+    layout_style_seen: [bool; crate::LayoutKind::ALL.len()],
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
     pub(crate) window_seen: bool,
@@ -61,10 +62,23 @@ impl Candidate {
         &mut self.rule_builder
     }
 
+    pub(crate) fn mark_layout_style_seen(&mut self, layout: crate::LayoutKind) -> mlua::Result<()> {
+        let seen = &mut self.layout_style_seen[crate::layout_style::layout_index(layout)];
+        if *seen {
+            return Err(schema_error(format!(
+                "sweets.layout_style may configure `{}` only once",
+                layout.name()
+            )));
+        }
+        *seen = true;
+        Ok(())
+    }
+
     fn begin_layer(&mut self) {
         self.general_seen = false;
         self.xwayland_seen = false;
         self.layout_seen = false;
+        self.layout_style_seen = [false; crate::LayoutKind::ALL.len()];
         self.gaps_seen = false;
         self.border_seen = false;
         self.window_seen = false;
@@ -320,6 +334,7 @@ fn install_api(
 
     gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     border_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    layout_style_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     window_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     notify_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     crate::special_lua::install(lua, &sweets, Rc::clone(&candidate))?;

@@ -1,5 +1,7 @@
 use super::DesktopState;
-use crate::layout::{LayoutBorder, LayoutGaps, LayoutKind, MasterPosition, MasterRatio};
+use crate::layout::{
+    LayoutBorder, LayoutBorderOverrides, LayoutGaps, LayoutKind, MasterPosition, MasterRatio,
+};
 
 impl DesktopState {
     pub(crate) fn update_layout_config(
@@ -9,6 +11,7 @@ impl DesktopState {
         master_position: Option<MasterPosition>,
         gaps: Option<LayoutGaps>,
         border: Option<LayoutBorder>,
+        layout_border_overrides: Option<LayoutBorderOverrides>,
     ) -> bool {
         let mut changed = false;
         let mut retile = Vec::new();
@@ -103,6 +106,19 @@ impl DesktopState {
             changed = true;
         }
 
+        if let Some(overrides) = layout_border_overrides
+            && self.layout_border_overrides != overrides
+        {
+            self.layout_border_overrides = overrides;
+            retile.extend(
+                self.outputs
+                    .iter()
+                    .filter_map(|output| output.workspace.map(super::WorkspaceRef::from)),
+            );
+            retile.extend(self.special_output.map(|_| super::WorkspaceRef::Special));
+            changed = true;
+        }
+
         retile.sort_by_key(|workspace| workspace.numbered().map_or(0, |id| id.number()));
         retile.dedup();
         for workspace in retile {
@@ -113,7 +129,11 @@ impl DesktopState {
 
     #[cfg(test)]
     pub(crate) fn update_default_master_ratio(&mut self, master_ratio: MasterRatio) -> bool {
-        self.update_layout_config(None, Some(master_ratio), None, None, None)
+        self.update_layout_config(None, Some(master_ratio), None, None, None, None)
+    }
+
+    pub(crate) fn replace_layout_border_overrides(&mut self, overrides: LayoutBorderOverrides) {
+        self.layout_border_overrides = overrides;
     }
 }
 
@@ -122,7 +142,9 @@ mod tests {
     use super::DesktopState;
     use crate::{
         desktop::{StackingClass, ViewId},
-        layout::{LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, MasterPosition},
+        layout::{
+            LayoutBorder, LayoutBorderOverrides, LayoutGaps, LayoutKind, LayoutRect, MasterPosition,
+        },
     };
 
     #[test]
@@ -135,6 +157,7 @@ mod tests {
             None,
             None,
             Some(LayoutGaps::new(8, 8, true)),
+            None,
             None,
         ));
 
@@ -208,6 +231,7 @@ mod tests {
             None,
             Some(LayoutGaps::new(8, 8, true)),
             None,
+            None,
         ));
 
         let first = desktop.create_view(false).unwrap_or(ViewId(0));
@@ -235,6 +259,7 @@ mod tests {
                 width: 4,
                 smart: true,
             }),
+            None,
         ));
 
         let tiled = desktop.create_view(false).unwrap_or(ViewId(0));
@@ -281,6 +306,55 @@ mod tests {
     }
 
     #[test]
+    fn layout_border_width_overrides_only_tiled_windows_and_falls_back_globally() {
+        let mut desktop = DesktopState::default();
+        let bounds = LayoutRect::new((0, 0), (1000, 800));
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test("test", bounds)]);
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            None,
+            None,
+            Some(LayoutBorder {
+                width: 4,
+                smart: false,
+            }),
+            Some(LayoutBorderOverrides::with_widths(&[
+                (LayoutKind::Tile, 0),
+                (LayoutKind::Monocle, 6),
+            ])),
+        ));
+
+        let pending = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert_eq!(desktop.initial_content_target(pending), Some(bounds));
+        assert!(desktop.map_view(pending));
+        let floating = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(floating));
+
+        assert_eq!(desktop.content_target(pending), desktop.target(pending));
+        assert_eq!(
+            desktop.content_target(floating),
+            desktop.target(floating).map(|target| target.inset(4))
+        );
+
+        assert!(desktop.set_layout(LayoutKind::Monocle));
+        assert_eq!(
+            desktop.content_target(pending),
+            desktop.target(pending).map(|target| target.inset(6))
+        );
+        assert_eq!(
+            desktop.content_target(floating),
+            desktop.target(floating).map(|target| target.inset(4))
+        );
+
+        assert!(desktop.set_layout(LayoutKind::Grid));
+        assert_eq!(
+            desktop.content_target(pending),
+            desktop.target(pending).map(|target| target.inset(4))
+        );
+    }
+
+    #[test]
     fn layout_reload_preserves_a_workspace_runtime_override() {
         let mut desktop = DesktopState::default();
         let bounds = LayoutRect::new((0, 0), (1000, 600));
@@ -294,6 +368,7 @@ mod tests {
 
         assert!(desktop.update_layout_config(
             Some(crate::layout::LayoutKind::Centered),
+            None,
             None,
             None,
             None,
@@ -315,9 +390,11 @@ mod tests {
             None,
             None,
             None,
+            None,
         ));
         assert!(desktop.update_layout_config(
             Some(crate::layout::LayoutKind::Centered),
+            None,
             None,
             None,
             None,
@@ -341,13 +418,34 @@ mod tests {
         }
         let master = views[1];
 
-        assert!(desktop.update_layout_config(None, None, Some(MasterPosition::Right), None, None,));
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            Some(MasterPosition::Right),
+            None,
+            None,
+            None,
+        ));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((500, 0), (500, 600)))
         );
-        assert!(desktop.update_layout_config(Some(LayoutKind::Centered), None, None, None, None,));
-        assert!(desktop.update_layout_config(Some(LayoutKind::Dwindle), None, None, None, None,));
+        assert!(desktop.update_layout_config(
+            Some(LayoutKind::Centered),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ));
+        assert!(desktop.update_layout_config(
+            Some(LayoutKind::Dwindle),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((500, 0), (500, 600)))
@@ -358,7 +456,14 @@ mod tests {
             desktop.target(master),
             Some(LayoutRect::new((0, 300), (1000, 300)))
         );
-        assert!(desktop.update_layout_config(None, None, Some(MasterPosition::Top), None, None,));
+        assert!(desktop.update_layout_config(
+            None,
+            None,
+            Some(MasterPosition::Top),
+            None,
+            None,
+            None,
+        ));
         assert_eq!(
             desktop.target(master),
             Some(LayoutRect::new((0, 300), (1000, 300)))

@@ -1,5 +1,6 @@
 use crate::layout::{
-    self, LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio,
+    self, LayoutBorder, LayoutBorderOverrides, LayoutGaps, LayoutKind, LayoutRect, MasterPosition,
+    MasterRatio,
 };
 
 mod border;
@@ -378,6 +379,7 @@ pub(crate) struct DesktopState {
     workspace_pins: Vec<WorkspacePin>,
     gaps: LayoutGaps,
     border: LayoutBorder,
+    layout_border_overrides: LayoutBorderOverrides,
     selected_output: Option<OutputId>,
     special_output: Option<OutputId>,
     minimized_order: Vec<ViewId>,
@@ -444,6 +446,7 @@ impl DesktopState {
             workspace_pins: Vec::new(),
             gaps,
             border,
+            layout_border_overrides: LayoutBorderOverrides::default(),
             selected_output: None,
             special_output: None,
             minimized_order: Vec::new(),
