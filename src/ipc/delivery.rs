@@ -1,4 +1,4 @@
-use std::{io, sync::Arc};
+use std::{io, num::NonZeroU64, sync::Arc};
 
 use calloop::{Dispatcher, Interest, LoopHandle, RegistrationToken, generic::Generic};
 use sweets_ipc::{
@@ -8,7 +8,7 @@ use tracing::{debug, warn};
 
 use crate::compositor::State;
 
-use super::{IpcConnection, ObservedState, server::IpcServer};
+use super::{IpcConnection, ObservationFailureTransition, ObservedState, server::IpcServer};
 
 type ClientDispatcher = Dispatcher<'static, Generic<IpcConnection, io::Error>, State>;
 
@@ -77,6 +77,14 @@ impl IpcServer {
     pub(crate) fn seed_events(&mut self, observed: ObservedState) {
         self.events.seed(observed);
         self.replay.begin(self.events.sequence());
+    }
+
+    pub(crate) fn note_observation_failure(&mut self) -> ObservationFailureTransition {
+        self.events.note_observation_failure()
+    }
+
+    pub(crate) fn finish_observation_recovery(&mut self) -> Option<NonZeroU64> {
+        self.events.finish_observation_recovery()
     }
 
     pub(crate) fn publish(&mut self, observed: ObservedState, handle: &LoopHandle<'static, State>) {

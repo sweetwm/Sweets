@@ -1,3 +1,5 @@
+use std::num::NonZeroU64;
+
 use sweets_ipc::{
     ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
     LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, ViewEvent, ViewId,
@@ -31,11 +33,18 @@ pub(crate) struct ObservedView {
     pub(crate) target: Option<LayoutRect>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ObservationFailureTransition {
+    Entered,
+    Continued,
+}
+
 #[derive(Default)]
 pub(super) struct EventTracker {
     previous: Option<ObservedState>,
     sequence: u64,
     shutdown_sent: bool,
+    failed_observations: Option<NonZeroU64>,
 }
 
 impl EventTracker {
@@ -45,11 +54,30 @@ impl EventTracker {
 
     pub(super) fn break_observation(&mut self) {
         self.previous = None;
+        self.failed_observations = None;
         self.sequence = self.sequence.wrapping_add(1).max(1);
     }
 
     pub(super) fn seed(&mut self, current: ObservedState) {
         self.previous = Some(current);
+        self.failed_observations = None;
+    }
+
+    pub(super) fn note_observation_failure(&mut self) -> ObservationFailureTransition {
+        let transition = if self.failed_observations.is_some() {
+            ObservationFailureTransition::Continued
+        } else {
+            ObservationFailureTransition::Entered
+        };
+        let failures = self
+            .failed_observations
+            .map_or(1, |failures| failures.get().saturating_add(1));
+        self.failed_observations = NonZeroU64::new(failures);
+        transition
+    }
+
+    pub(super) fn finish_observation_recovery(&mut self) -> Option<NonZeroU64> {
+        self.failed_observations.take()
     }
 
     pub(super) fn observe(&mut self, current: ObservedState) -> Vec<Event> {
@@ -147,7 +175,7 @@ mod tests {
         WorkspaceLocation, WorkspaceSnapshot,
     };
 
-    use super::{EventTracker, ObservedState, ObservedView};
+    use super::{EventTracker, ObservationFailureTransition, ObservedState, ObservedView};
 
     #[test]
     fn observation_coalesces_categories_and_ignores_unobserved_metadata() {
@@ -210,6 +238,35 @@ mod tests {
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].sequence, 2);
+    }
+
+    #[test]
+    fn observation_failure_reports_transitions_and_resets_at_lifecycle_boundaries() {
+        let mut tracker = EventTracker::default();
+
+        assert_eq!(
+            tracker.note_observation_failure(),
+            ObservationFailureTransition::Entered
+        );
+        assert_eq!(
+            tracker.note_observation_failure(),
+            ObservationFailureTransition::Continued
+        );
+        assert_eq!(
+            tracker
+                .finish_observation_recovery()
+                .map(std::num::NonZeroU64::get),
+            Some(2)
+        );
+        assert_eq!(tracker.finish_observation_recovery(), None);
+
+        tracker.note_observation_failure();
+        tracker.seed(observed());
+        assert_eq!(tracker.finish_observation_recovery(), None);
+
+        tracker.note_observation_failure();
+        tracker.break_observation();
+        assert_eq!(tracker.finish_observation_recovery(), None);
     }
 
     fn observed() -> ObservedState {
