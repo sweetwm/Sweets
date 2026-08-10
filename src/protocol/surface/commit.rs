@@ -36,6 +36,7 @@ impl CompositorHandler for State {
     fn new_surface(&mut self, surface: &WlSurface) {
         self.track_timing_surface(surface);
         add_pre_commit_hook::<Self, _>(surface, |state, _display, surface| {
+            state.frame_diagnostics.prepare_commit(surface);
             state.prepare_explicit_sync_commit(surface);
             if let crate::shell::ResizeCommitAction::Block(barrier) =
                 state.shell.handle_resize_pre_commit(surface)

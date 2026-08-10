@@ -15,7 +15,7 @@ use tracing::debug;
 use crate::ipc::{ConnectionRead, IpcConnection};
 
 use self::snapshots::capabilities;
-use super::RuntimeState;
+use super::State;
 
 fn ipc_workspace_location(
     workspace: crate::desktop::WorkspaceRef,
@@ -28,12 +28,12 @@ fn ipc_workspace_location(
     }
 }
 
-impl RuntimeState {
+impl State {
     pub(crate) fn handle_ipc_connection(
         &mut self,
         readiness: Readiness,
         connection: &IpcConnection,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> io::Result<PostAction> {
         if connection.is_subscribed() {
             if readiness.error
@@ -102,7 +102,7 @@ impl RuntimeState {
         connection: &IpcConnection,
         request_id: u64,
         subscription: Subscription,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> io::Result<PostAction> {
         let filters = validated_filters(subscription).and_then(|filters| {
             if !self.ipc.has_subscribers() {
@@ -139,7 +139,7 @@ impl RuntimeState {
         connection: &IpcConnection,
         request_id: u64,
         query: sweets_ipc::EventReplayQuery,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> io::Result<PostAction> {
         let resumed = self.ipc_resume_events(query, handle).and_then(|resumed| {
             if !self.ipc.has_subscribers() {
@@ -172,7 +172,7 @@ impl RuntimeState {
         filters: Vec<EventFilter>,
         response: Response,
         resumed: bool,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> io::Result<PostAction> {
         connection.subscribe(filters);
         self.ipc.mark_subscribed(connection.id());
@@ -191,11 +191,7 @@ impl RuntimeState {
         Ok(PostAction::Continue)
     }
 
-    fn ipc_response(
-        &mut self,
-        request: Request,
-        handle: &LoopHandle<'static, RuntimeState>,
-    ) -> Response {
+    fn ipc_response(&mut self, request: Request, handle: &LoopHandle<'static, State>) -> Response {
         if request.version != PROTOCOL_VERSION {
             return Response::error(
                 request.id,
@@ -233,14 +229,13 @@ impl RuntimeState {
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Input(input) => self.ipc_input(input).map(ResponseData::Input),
             RequestKind::Frames => Ok(ResponseData::Frames(
-                self.compositor
-                    .frame_clock_snapshots(crate::frame::monotonic_now()),
+                self.frame_clock_snapshots(crate::frame::monotonic_now()),
             )),
             RequestKind::Frame(output) => self.ipc_frame(output).map(ResponseData::Frame),
             RequestKind::Config => Ok(ResponseData::Config(self.active_config.ipc_snapshot())),
             RequestKind::Status => Ok(ResponseData::Status(StatusSnapshot {
                 locked: LockSnapshot {
-                    active: self.compositor.is_session_locked(),
+                    active: self.is_session_locked(),
                 },
                 backend: BackendSnapshot {
                     kind: self.backend.name().to_owned(),
@@ -248,7 +243,7 @@ impl RuntimeState {
                     runtime_output_override: self.backend.has_runtime_monitor_override(),
                 },
                 explicit_sync: {
-                    let snapshot = self.compositor.explicit_sync_snapshot();
+                    let snapshot = self.explicit_sync_snapshot();
                     ExplicitSyncSnapshot {
                         supported: snapshot.supported,
                         effective: snapshot.effective,
@@ -262,7 +257,7 @@ impl RuntimeState {
             })),
             RequestKind::Xwayland => Ok(ResponseData::Xwayland(self.xwayland.snapshot(
                 self.active_config.current().xwayland().enabled(),
-                self.compositor.x11_window_counts(),
+                self.x11_window_counts(),
             ))),
             RequestKind::Subscribe(_) => Err(IpcError::new(
                 ErrorCode::InvalidRequest,

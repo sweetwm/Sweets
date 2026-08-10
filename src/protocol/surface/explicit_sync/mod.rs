@@ -1,7 +1,6 @@
 use calloop::RegistrationToken;
 use smithay::{
     backend::drm::DrmDeviceFd,
-    delegate_drm_syncobj,
     reexports::wayland_server::{
         Client, Resource, backend::protocol::ProtocolError, protocol::wl_surface::WlSurface,
     },
@@ -212,11 +211,31 @@ impl State {
                     info!(device_id, "updated explicit-sync DRM import device");
                 }
             }
-            (Some(_protocol), None) if self.explicit_sync.import_device_id.take().is_some() => {
+            (Some(protocol), None) if self.explicit_sync.import_device_id.take().is_some() => {
+                let _ = protocol.close_device();
                 info!("suspended explicit-sync timeline imports with the native DRM session");
             }
             _ => {}
         }
+    }
+
+    pub(crate) fn shutdown_explicit_sync(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) {
+        let registrations = self
+            .explicit_sync
+            .waits
+            .drain()
+            .map(|(_, wait)| wait.registration)
+            .collect::<Vec<_>>();
+        self.explicit_sync.waits_per_client.clear();
+        for registration in registrations {
+            loop_handle.remove(registration);
+        }
+        self.sync_explicit_sync_device(None);
+        self.explicit_sync.registrar = None;
+        self.explicit_sync.canceller = None;
     }
 }
 
@@ -226,8 +245,6 @@ impl DrmSyncobjHandler for State {
         self.explicit_sync.protocol.as_mut()
     }
 }
-
-delegate_drm_syncobj!(State);
 
 #[cfg(test)]
 mod tests;

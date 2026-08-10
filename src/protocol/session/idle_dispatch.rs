@@ -1,7 +1,6 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
-    delegate_idle_inhibit,
     reexports::{
         wayland_protocols::ext::idle_notify::v1::server::{
             ext_idle_notification_v1::{self, ExtIdleNotificationV1},
@@ -109,5 +108,3 @@ impl IdleInhibitHandler for State {
         self.refresh_idle_inhibition();
     }
 }
-
-delegate_idle_inhibit!(State);

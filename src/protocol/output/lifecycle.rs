@@ -68,6 +68,7 @@ impl State {
                     entry
                 }
                 None => {
+                    self.frame_diagnostics.output_registered(&output.name());
                     let global = output.create_global::<Self>(display);
                     info!(output = output.name(), ?size, "advertised Wayland output");
                     RegisteredOutput {
@@ -82,6 +83,7 @@ impl State {
         }
 
         for entry in previous {
+            self.frame_diagnostics.output_retired(&entry.output.name());
             for assignment in self.surface_output_assignments() {
                 entry.output.leave(&assignment.surface);
             }
@@ -178,11 +180,12 @@ impl State {
     }
 
     pub(crate) fn apply_output_render_state(
-        &self,
+        &mut self,
         output: &Output,
         states: &RenderElementStates,
         render_feedback: &DmabufFeedback,
         scanout_feedback: &DmabufFeedback,
+        submitted: bool,
     ) {
         let output_name = output.name();
         let output_geometry = self
@@ -190,13 +193,19 @@ impl State {
             .iter()
             .find(|entry| entry.output == *output)
             .map(|entry| Rectangle::new(entry.output.current_location(), entry.size));
-        for surface in self.scene_surfaces().into_iter().filter(|surface| {
-            output_geometry
-                .is_some_and(|geometry| surface.visible_on_output(&output_name, geometry))
-        }) {
+        let scene_surfaces = self
+            .scene_surfaces()
+            .into_iter()
+            .filter(|surface| {
+                output_geometry
+                    .is_some_and(|geometry| surface.visible_on_output(&output_name, geometry))
+            })
+            .collect::<Vec<_>>();
+        for surface in &scene_surfaces {
             apply_surface_render_state(
                 &surface.surface,
                 output,
+                &self.outputs,
                 states,
                 render_feedback,
                 scanout_feedback,
@@ -212,13 +221,79 @@ impl State {
                     .to_f64()
                     .contains(self.input.pointer_location)
             });
-        if cursor_on_output && let Some(surface) = self.cursor_surface() {
-            apply_surface_render_state(surface, output, states, render_feedback, scanout_feedback);
+        let cursor_surface = cursor_on_output
+            .then(|| self.cursor_surface().cloned())
+            .flatten();
+        if let Some(surface) = cursor_surface.as_ref() {
+            apply_surface_render_state(
+                surface,
+                output,
+                &self.outputs,
+                states,
+                render_feedback,
+                scanout_feedback,
+            );
         }
-        if output_geometry.is_some_and(|geometry| self.dnd_icon_on_output(geometry))
-            && let Some(surface) = self.dnd_icon_surface()
+        let dnd_icon_surface = output_geometry
+            .is_some_and(|geometry| self.dnd_icon_on_output(geometry))
+            .then(|| self.dnd_icon_surface().cloned())
+            .flatten();
+        if let Some(surface) = dnd_icon_surface.as_ref() {
+            apply_surface_render_state(
+                surface,
+                output,
+                &self.outputs,
+                states,
+                render_feedback,
+                scanout_feedback,
+            );
+        }
+
+        if submitted {
+            self.record_output_render_submission(output, states);
+        }
+    }
+
+    pub(crate) fn record_output_render_submission(
+        &mut self,
+        output: &Output,
+        states: &RenderElementStates,
+    ) {
+        if !self.frame_diagnostics.is_enabled() {
+            return;
+        }
+        let Some(registered) = self
+            .outputs
+            .iter()
+            .find(|registered| registered.output == *output)
+        else {
+            return;
+        };
+        let output_name = output.name();
+        let output_geometry = Rectangle::new(output.current_location(), registered.size);
+        let mut roots = self
+            .scene_surfaces()
+            .into_iter()
+            .filter(|surface| surface.visible_on_output(&output_name, output_geometry))
+            .map(|surface| surface.surface)
+            .collect::<Vec<_>>();
+        if output_geometry
+            .to_f64()
+            .contains(self.input.pointer_location)
+            && let Some(surface) = self.cursor_surface().cloned()
         {
-            apply_surface_render_state(surface, output, states, render_feedback, scanout_feedback);
+            roots.push(surface);
+        }
+        if self.dnd_icon_on_output(output_geometry)
+            && let Some(surface) = self.dnd_icon_surface().cloned()
+        {
+            roots.push(surface);
+        }
+
+        self.frame_diagnostics.begin_output_submission(&output_name);
+        for root in roots {
+            self.frame_diagnostics
+                .record_rendered_surface_tree(&output_name, &root, states);
         }
     }
 
@@ -250,6 +325,7 @@ impl State {
 fn apply_surface_render_state(
     surface: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     output: &Output,
+    active_outputs: &[RegisteredOutput],
     states: &RenderElementStates,
     render_feedback: &DmabufFeedback,
     scanout_feedback: &DmabufFeedback,
@@ -261,7 +337,22 @@ fn apply_surface_render_state(
             surface_data,
             None,
             states,
-            default_primary_scanout_output_compare,
+            |current_output, current_state, next_output, next_state| {
+                select_live_primary_output(
+                    active_outputs
+                        .iter()
+                        .any(|registered| registered.output == *current_output),
+                    next_output,
+                    || {
+                        default_primary_scanout_output_compare(
+                            current_output,
+                            current_state,
+                            next_output,
+                            next_state,
+                        )
+                    },
+                )
+            },
         );
     });
     send_dmabuf_feedback_surface_tree(
@@ -270,4 +361,57 @@ fn apply_surface_render_state(
         surface_primary_scanout_output,
         |surface, _| select_dmabuf_feedback(surface, states, render_feedback, scanout_feedback),
     );
+}
+
+fn select_live_primary_output<'a>(
+    current_is_active: bool,
+    next_output: &'a Output,
+    default: impl FnOnce() -> &'a Output,
+) -> &'a Output {
+    if current_is_active {
+        default()
+    } else {
+        next_output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::output::{Output, PhysicalProperties, Subpixel};
+
+    use super::select_live_primary_output;
+
+    #[test]
+    fn retired_primary_output_cannot_defeat_its_replacement() {
+        let retired = test_output("DP-4");
+        let replacement = test_output("DP-4");
+
+        let selected = select_live_primary_output(false, &replacement, || &retired);
+
+        assert_eq!(selected, &replacement);
+        assert_ne!(selected, &retired);
+    }
+
+    #[test]
+    fn active_primary_output_keeps_smithay_selection_policy() {
+        let current = test_output("DP-2");
+        let candidate = test_output("DP-4");
+
+        let selected = select_live_primary_output(true, &candidate, || &current);
+
+        assert_eq!(selected, &current);
+    }
+
+    fn test_output(name: &str) -> Output {
+        Output::new(
+            name.to_owned(),
+            PhysicalProperties {
+                size: (600, 340).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Sweets".to_owned(),
+                model: "Test".to_owned(),
+                serial_number: "Test".to_owned(),
+            },
+        )
+    }
 }

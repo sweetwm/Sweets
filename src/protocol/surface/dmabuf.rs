@@ -1,6 +1,5 @@
 use smithay::{
     backend::allocator::dmabuf::Dmabuf,
-    delegate_dmabuf,
     wayland::dmabuf::{DmabufFeedback, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
 };
 use tracing::debug;
@@ -53,5 +52,3 @@ impl DmabufHandler for State {
             .push(PendingDmabufImport { dmabuf, notifier });
     }
 }
-
-delegate_dmabuf!(State);

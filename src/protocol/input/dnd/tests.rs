@@ -115,3 +115,48 @@ fn active_drag_cancels_source_and_releases_pointer_grab() {
     assert!(!pointer.is_grabbed());
     assert!(cancelled.load(Ordering::Acquire));
 }
+
+#[test]
+fn unrelated_client_disconnect_does_not_cancel_active_drag() {
+    let display = Display::<State>::new().expect("test Wayland display");
+    let config = sweets_config::Config::default();
+    let (_cursor_worker, cursor_loader, _cursor_results) =
+        crate::cursor::CursorWorker::start().expect("test cursor worker");
+    let cursor_theme = crate::cursor::CursorThemeState::new(config.cursor(), cursor_loader);
+    let mut state = State::new(&display.handle(), &config, cursor_theme, None).expect("test state");
+    let pointer = state.pointer();
+    let serial = SERIAL_COUNTER.next_serial();
+    pointer.button(
+        &mut state,
+        &ButtonEvent {
+            button: 0x110,
+            state: smithay::backend::input::ButtonState::Pressed,
+            serial,
+            time: 1,
+        },
+    );
+
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let seat = state.seat.clone();
+    WaylandDndGrabHandler::dnd_requested(
+        &mut state,
+        TestSource {
+            cancelled: Arc::clone(&cancelled),
+        },
+        None,
+        seat,
+        serial,
+        GrabType::Pointer,
+    );
+    assert!(pointer.is_grabbed());
+
+    state.disconnect_pending.store(true, Ordering::Release);
+    state.prune_disconnected_surfaces();
+
+    assert!(pointer.is_grabbed());
+    assert!(!cancelled.load(Ordering::Acquire));
+
+    state.cancel_dnd_grab();
+    assert!(!pointer.is_grabbed());
+    assert!(cancelled.load(Ordering::Acquire));
+}

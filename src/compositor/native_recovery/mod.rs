@@ -10,15 +10,15 @@ use tracing::{error, info, warn};
 
 pub(super) use self::state::NativeRecovery;
 use self::state::TimeoutDecision;
-use super::{RuntimeError, RuntimeState};
+use super::{RuntimeError, State};
 
 const PRESENTATION_TIMEOUT: Duration = Duration::from_secs(1);
 
-impl RuntimeState {
+impl State {
     pub(super) fn begin_native_recovery(
         &mut self,
         outputs: Vec<String>,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) -> Option<u64> {
         self.cancel_native_recovery(loop_handle);
         self.native_recovery.begin(outputs)
@@ -27,7 +27,7 @@ impl RuntimeState {
     pub(super) fn arm_native_recovery(
         &mut self,
         generation: u64,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         let outputs = self.native_recovery.pending_outputs(generation);
         if outputs.is_empty() {
@@ -61,10 +61,7 @@ impl RuntimeState {
         }
     }
 
-    pub(super) fn cancel_native_recovery(
-        &mut self,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
-    ) {
+    pub(super) fn cancel_native_recovery(&mut self, loop_handle: &LoopHandle<'static, State>) {
         if let Some(token) = self.native_recovery.take_timer() {
             loop_handle.remove(token);
         }
@@ -74,7 +71,7 @@ impl RuntimeState {
     pub(super) fn confirm_native_recovery_presentation(
         &mut self,
         output: &str,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         let Some(summary) = self.native_recovery.presented(output) else {
             return;
@@ -93,7 +90,7 @@ impl RuntimeState {
     fn handle_native_recovery_timeout(
         &mut self,
         generation: u64,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         self.native_recovery.expire_timer(generation);
         if !self.backend.rendering_active() {
@@ -139,7 +136,7 @@ impl RuntimeState {
         generation: u64,
         outputs: Vec<String>,
         attempt: u8,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         warn!(
             generation,
@@ -191,7 +188,7 @@ impl RuntimeState {
     fn queue_native_recovery_retry(
         &mut self,
         outputs: &[String],
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) -> bool {
         let status = match self.render_native_outputs_with_queue_recovery(loop_handle) {
             Ok(status) => status,

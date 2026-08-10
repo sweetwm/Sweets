@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_xdg_decoration,
     reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1,
     wayland::shell::xdg::{ToplevelSurface, decoration::XdgDecorationHandler},
 };
@@ -26,5 +25,3 @@ impl XdgDecorationHandler for State {
             .set_toplevel_server_side_decoration(toplevel.wl_surface(), true);
     }
 }
-
-delegate_xdg_decoration!(State);

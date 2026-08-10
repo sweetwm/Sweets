@@ -12,15 +12,12 @@ use smithay::{
 };
 use tracing::{debug, warn};
 
-use super::RuntimeState;
+use super::State;
 
-impl RuntimeState {
+impl State {
     pub(crate) fn dispatch_x11_selection_transfers(&mut self) {
-        for transfer in self.compositor.take_pending_x11_selection_transfers() {
-            let Some(xwm) = self
-                .compositor
-                .xwm_for_selection_transfer(transfer.owner.xwm)
-            else {
+        for transfer in self.take_pending_x11_selection_transfers() {
+            let Some(xwm) = self.xwm_for_selection_transfer(transfer.owner.xwm) else {
                 debug!(
                     xwm = ?transfer.owner.xwm,
                     target = ?transfer.owner.target,
@@ -43,7 +40,7 @@ impl RuntimeState {
         mime_type: String,
         fd: std::os::fd::OwnedFd,
     ) {
-        if !self.compositor.x11_selection_access_allowed(xwm) {
+        if !self.x11_selection_access_allowed(xwm) {
             debug!(
                 ?xwm,
                 ?target,
@@ -53,7 +50,7 @@ impl RuntimeState {
         }
         let selection_disappeared = match target {
             SelectionTarget::Clipboard => {
-                match request_data_device_client_selection(self.compositor.seat(), mime_type, fd) {
+                match request_data_device_client_selection(self.seat(), mime_type, fd) {
                     Ok(()) => false,
                     Err(error) => {
                         debug!(?xwm, ?target, %error, "X11 selection read could not be served");
@@ -62,7 +59,7 @@ impl RuntimeState {
                 }
             }
             SelectionTarget::Primary => {
-                match request_primary_client_selection(self.compositor.seat(), mime_type, fd) {
+                match request_primary_client_selection(self.seat(), mime_type, fd) {
                     Ok(()) => false,
                     Err(error) => {
                         debug!(?xwm, ?target, %error, "X11 selection read could not be served");
@@ -71,34 +68,31 @@ impl RuntimeState {
                 }
             }
         };
-        if selection_disappeared && let Some(xwm) = self.compositor.xwm_for_selection_transfer(xwm)
-        {
+        if selection_disappeared && let Some(xwm) = self.xwm_for_selection_transfer(xwm) {
             let _ = xwm.new_selection(target, None);
         }
     }
 }
 
-impl RuntimeState {
+impl State {
     fn compositor_xwm_matches(&self, xwm: XwmId) -> bool {
-        self.compositor.xwm_id() == Some(xwm)
+        self.xwm_id() == Some(xwm)
     }
 }
 
-pub(super) fn allow_access(state: &RuntimeState, xwm: XwmId) -> bool {
-    state.compositor_xwm_matches(xwm) && state.compositor.x11_selection_access_allowed(xwm)
+pub(super) fn allow_access(state: &State, xwm: XwmId) -> bool {
+    state.compositor_xwm_matches(xwm) && state.x11_selection_access_allowed(xwm)
 }
 
 pub(super) fn install(
-    state: &mut RuntimeState,
+    state: &mut State,
     xwm: XwmId,
     target: SelectionTarget,
     mime_types: Vec<String>,
 ) {
-    state
-        .compositor
-        .install_x11_selection(xwm, target, mime_types);
+    state.install_x11_selection(xwm, target, mime_types);
 }
 
-pub(super) fn clear(state: &mut RuntimeState, xwm: XwmId, target: SelectionTarget) {
-    state.compositor.clear_x11_selection(xwm, target);
+pub(super) fn clear(state: &mut State, xwm: XwmId, target: SelectionTarget) {
+    state.clear_x11_selection(xwm, target);
 }

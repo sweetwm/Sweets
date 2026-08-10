@@ -77,8 +77,9 @@ impl NativeGpu {
             .clone()
             .add_preference_tranche(
                 scanout_device,
-                Some(TrancheFlags::Scanout),
+                TrancheFlags::Scanout,
                 scanout_formats.iter().copied(),
+                4_u32..=6,
             )
             .build()
             .map_err(|source| ScanoutError::DmabufFeedback(Box::new(source)))?;

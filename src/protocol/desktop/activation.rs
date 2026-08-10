@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use smithay::{
-    delegate_xdg_activation,
     input::Seat,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     wayland::xdg_activation::{
@@ -117,5 +116,3 @@ impl XdgActivationHandler for State {
         self.redraw_requested = true;
     }
 }
-
-delegate_xdg_activation!(State);

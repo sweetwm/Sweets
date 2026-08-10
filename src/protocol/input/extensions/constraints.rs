@@ -142,6 +142,18 @@ impl PointerConstraintsHandler for State {
         self.refresh_pointer_constraint(0);
     }
 
+    fn remove_constraint(&mut self, surface: &WlSurface, _pointer: &PointerHandle<Self>) {
+        if self
+            .pointer_extensions
+            .active_constraint
+            .as_ref()
+            .is_some_and(|active| active.surface == *surface)
+        {
+            self.deactivate_pointer_constraint_inner(0, true);
+            self.repair_pointer();
+        }
+    }
+
     fn cursor_position_hint(
         &mut self,
         surface: &WlSurface,

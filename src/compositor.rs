@@ -20,7 +20,7 @@ use calloop::{
     signals::Signal,
     timer::{TimeoutAction, Timer},
 };
-use smithay::{backend::winit::WinitEvent, input::SeatState, reexports::wayland_server::Display};
+use smithay::{backend::winit::WinitEvent, reexports::wayland_server::Display};
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
@@ -31,84 +31,150 @@ use crate::{
     input,
     ipc::IpcServer,
     notify::{ConfigErrorBarLoader, ConfigErrorBarWorker},
-    protocol::{IdleTimerUpdate, State},
+    protocol::IdleTimerUpdate,
     session::{ProcessLauncher, SessionManager},
 };
+
+pub(crate) use crate::protocol::State;
 
 pub fn run(config: &crate::config::StartupConfig) -> Result<(), RuntimeError> {
     Runtime::new(config)?.run()
 }
 
 struct Runtime {
-    // Drop backend and protocol state while native session sources are still
-    // alive in calloop. The listening socket is removed explicitly before
-    // teardown; the event loop owns the remaining sources.
-    state: RuntimeState,
-    event_loop: EventLoop<'static, RuntimeState>,
-    wayland_socket_token: RegistrationToken,
+    // Options make the late teardown order explicit and keep Drop idempotent
+    // when startup or the event loop unwinds partway through shutdown.
+    state: Option<State>,
+    display: Option<Display<State>>,
+    event_loop: Option<EventLoop<'static, State>>,
+    wayland_socket_token: Option<RegistrationToken>,
     socket_name: OsString,
 }
 
 impl Runtime {
     fn run(mut self) -> Result<(), RuntimeError> {
+        let state = self.state.as_ref().expect("runtime state is present");
         info!(
             socket = %self.socket_name.to_string_lossy(),
-            backend = self.state.backend.name(),
+            backend = state.backend.name(),
             "Wayland socket ready"
         );
-        self.state.session.start(&mut self.state.processes);
+        {
+            let state = self.state.as_mut().expect("runtime state is present");
+            let runtime = &mut **state;
+            runtime.session.start(&mut runtime.processes);
+        }
         info!("starting Wayland event loop");
 
         let event_loop_result = (|| {
-            while !self.state.shutdown_requested && self.state.fatal_error.is_none() {
+            loop {
+                let state = self.state.as_ref().expect("runtime state is present");
+                if state.shutdown_requested || state.fatal_error.is_some() {
+                    break;
+                }
                 self.event_loop
-                    .dispatch(None, &mut self.state)
+                    .as_mut()
+                    .expect("runtime event loop is present")
+                    .dispatch(None, self.state.as_mut().expect("runtime state is present"))
                     .context("dispatching the event loop")?;
-                self.state.backend.finish_switch_initialization();
-                self.state.process_pending_actions();
-                self.state.process_pending_config_result();
-                let loop_handle = self.event_loop.handle();
-                self.state.dispatch_and_flush(&loop_handle)?;
+                let loop_handle = self
+                    .event_loop
+                    .as_ref()
+                    .expect("runtime event loop is present")
+                    .handle();
+                let state = self.state.as_mut().expect("runtime state is present");
+                state.backend.finish_switch_initialization();
+                state.process_pending_actions();
+                state.process_pending_config_result();
+                state.dispatch_and_flush(
+                    &loop_handle,
+                    self.display.as_mut().expect("runtime display is present"),
+                )?;
             }
             Ok(())
         })();
 
-        let loop_handle = self.event_loop.handle();
-        loop_handle.remove(self.wayland_socket_token);
-        self.state.ipc.shutdown(&loop_handle);
-        self.state.compositor.release_all_timing();
-        self.state.compositor.shutdown_input_method();
-        self.state.compositor.cancel_active_grabs();
-        self.state.cancel_xdnd_pointer_bridge();
-        self.state.session.stop(&mut self.state.processes);
-        self.state.compositor.stop_xwm();
-        self.state.xwayland.stop(&loop_handle);
-        let _ = self.state.processes.reap_finished();
+        let loop_handle = self
+            .event_loop
+            .as_ref()
+            .expect("runtime event loop is present")
+            .handle();
+        if let Some(token) = self.wayland_socket_token.take() {
+            loop_handle.remove(token);
+        }
+        let state = self.state.as_mut().expect("runtime state is present");
+        state.ipc.shutdown(&loop_handle);
+        state.release_all_timing();
+        state.shutdown_input_method();
+        state.cancel_active_grabs();
+        {
+            let runtime = &mut **state;
+            runtime.session.stop(&mut runtime.processes);
+        }
+        state.stop_xwm();
+        state.xwayland.stop(&loop_handle);
+        let _ = state.processes.reap_finished();
         info!("stopping Wayland event loop");
-        event_loop_result?;
-        match self.state.fatal_error.take() {
+        state.shutdown_native_backend(&loop_handle);
+        let result = event_loop_result.and_then(|()| match state.fatal_error.take() {
             Some(error) => Err(error),
             None => Ok(()),
+        });
+        drop(loop_handle);
+        self.teardown_late_runtime();
+        result
+    }
+
+    fn teardown_late_runtime(&mut self) {
+        if self.state.is_none() && self.display.is_none() && self.event_loop.is_none() {
+            return;
         }
+
+        if let (Some(state), Some(event_loop)) = (self.state.as_mut(), self.event_loop.as_ref()) {
+            let loop_handle = event_loop.handle();
+            state.shutdown_explicit_sync(&loop_handle);
+            state.shutdown_native_backend(&loop_handle);
+
+            info!("late runtime teardown phase: stopping background workers");
+            state.shutdown_background_workers();
+            info!("late runtime teardown phase complete: stopped background workers");
+        }
+
+        if let Some(event_loop) = self.event_loop.take() {
+            info!("late runtime teardown phase: releasing event-loop sources");
+            drop(event_loop);
+            info!("late runtime teardown phase complete: released event-loop sources");
+        }
+        if let Some(state) = self.state.take() {
+            info!("late runtime teardown phase: releasing compositor and protocol state");
+            drop(state);
+            info!("late runtime teardown phase complete: released compositor and protocol state");
+        }
+        if let Some(display) = self.display.take() {
+            info!("late runtime teardown phase: releasing Wayland display");
+            drop(display);
+            info!("late runtime teardown phase complete: released Wayland display");
+        }
+        info!("late runtime teardown complete");
     }
 }
 
-pub(crate) struct RuntimeState {
-    // Drop backend devices before protocol state and the Wayland display.
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.teardown_late_runtime();
+    }
+}
+
+pub(crate) struct RuntimeData {
+    // Native backend devices are released explicitly before protocol state.
     backend: Backend,
-    capture: CaptureEngine,
-    compositor: State,
+    capture_engine: CaptureEngine,
     _cursor_worker: CursorWorker,
     _config_error_bar_worker: ConfigErrorBarWorker,
     config_error_bar_loader: ConfigErrorBarLoader,
-    display: Display<State>,
     processes: ProcessLauncher,
     session: SessionManager,
     xwayland: xwayland::XWaylandRuntime,
-    xwm_seat_state: SeatState<RuntimeState>,
-    xwm_dnd_pointer: smithay::input::pointer::PointerHandle<RuntimeState>,
-    xwm_pressed_buttons: Vec<u32>,
-    xwm_buttons_blocked: bool,
     active_config: ActiveConfig,
     config_watcher: ConfigWatcher,
     config_reloader: ReloadWorker,
@@ -123,13 +189,24 @@ pub(crate) struct RuntimeState {
     session_timer: Option<RegistrationToken>,
     native_recovery: native_recovery::NativeRecovery,
     native_queue_retry_timer: Option<RegistrationToken>,
+    native_sources: Option<native::NativeSourceTokens>,
     shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,
 }
 
-impl RuntimeState {
+impl RuntimeData {
+    fn shutdown_background_workers(&mut self) {
+        self.config_watcher.shutdown();
+        self.config_reloader.shutdown();
+        self._cursor_worker.shutdown();
+        self._config_error_bar_worker.shutdown();
+    }
+}
+
+impl State {
     fn handle_session_timer(&mut self, now: Instant) -> TimeoutAction {
-        match self.session.handle_timeout(now, &mut self.processes) {
+        let runtime = &mut **self;
+        match runtime.session.handle_timeout(now, &mut runtime.processes) {
             Some(deadline) => TimeoutAction::ToInstant(deadline),
             None => {
                 self.session_timer = None;
@@ -138,7 +215,7 @@ impl RuntimeState {
         }
     }
 
-    fn ensure_session_timer(&mut self, handle: &calloop::LoopHandle<'static, RuntimeState>) {
+    fn ensure_session_timer(&mut self, handle: &calloop::LoopHandle<'static, State>) {
         if self.session_timer.is_some() {
             return;
         }
@@ -152,8 +229,9 @@ impl RuntimeState {
 
     fn handle_signal(&mut self, signal: Signal) {
         if signal == Signal::SIGCHLD {
-            for exit in self.processes.reap_finished() {
-                self.session.handle_exit(exit, &mut self.processes);
+            let runtime = &mut **self;
+            for exit in runtime.processes.reap_finished() {
+                runtime.session.handle_exit(exit, &mut runtime.processes);
             }
             return;
         }
@@ -165,25 +243,23 @@ impl RuntimeState {
     }
 
     fn handle_winit_event(&mut self, event: WinitEvent) {
-        let Some(backend) = self.backend.nested_mut() else {
-            error!("received a nested event while the native backend is active");
-            return;
-        };
-
         match event {
             WinitEvent::Resized { size, .. } if size.w > 0 && size.h > 0 => {
+                let Some(backend) = self.backend.nested_mut() else {
+                    error!("received a nested event while the native backend is active");
+                    return;
+                };
                 backend.resize(size);
                 let logical_size = backend.logical_size();
-                self.compositor.resize_output(logical_size);
-                self.compositor.update_capture_dma_configs(
-                    backend
-                        .capture_dma_config()
-                        .map(|config| vec![(backend.output().name(), config)])
-                        .unwrap_or_default(),
-                );
+                let dma_configs = backend
+                    .capture_dma_config()
+                    .map(|config| vec![(backend.output().name(), config)])
+                    .unwrap_or_default();
                 backend.request_redraw();
+                self.resize_output(logical_size);
+                self.update_capture_dma_configs(dma_configs);
                 self.sync_output_administration();
-                self.capture.invalidate();
+                self.capture_engine.invalidate();
                 debug!(
                     physical_size = ?size,
                     ?logical_size,
@@ -191,13 +267,14 @@ impl RuntimeState {
                 );
             }
             WinitEvent::Input(event) => {
+                let Some(backend) = self.backend.nested_mut() else {
+                    error!("received a nested event while the native backend is active");
+                    return;
+                };
                 let transform = backend.configured_transform();
-                if let Some(action) =
-                    input::handle_nested_event(&mut self.compositor, event, transform)
-                {
+                if let Some(action) = input::handle_nested_event(self, event, transform) {
                     self.queue_action(action);
                 }
-                self.sync_xdnd_pointer_bridge();
             }
             WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
             WinitEvent::Redraw => {
@@ -215,10 +292,7 @@ impl RuntimeState {
 
     fn process_pending_actions(&mut self) {
         while let Some(queued) = self.pending_actions.pop_front() {
-            if !queued.from_hardware_switch {
-                self.cancel_xdnd_pointer_bridge();
-            }
-            if self.compositor.is_session_locked()
+            if self.is_session_locked()
                 && !queued.from_hardware_switch
                 && !matches!(queued.action, input::Action::ChangeVt(_))
             {
@@ -230,16 +304,24 @@ impl RuntimeState {
             }
             match queued.action {
                 input::Action::ChangeVt(vt) => {
-                    let Some(backend) = self.backend.native_mut() else {
+                    if self.backend.native_mut().is_none() {
                         debug!(
                             vt = vt.number(),
                             "ignoring VT switch outside the native backend"
                         );
                         continue;
-                    };
-                    match backend.change_vt(vt.number()) {
+                    }
+                    // Retire protocol owners and queued requests before the
+                    // backend restores hardware gamma and hands DRM away.
+                    self.suspend_gamma_controls();
+                    let result = self
+                        .backend
+                        .native_mut()
+                        .expect("native backend presence was checked")
+                        .change_vt(vt.number());
+                    match result {
                         Ok(()) => {
-                            self.compositor.input_state().clear_suppressed_keys();
+                            self.input_state().clear_suppressed_keys();
                             info!(vt = vt.number(), "requested native VT switch");
                         }
                         Err(error) => {
@@ -248,6 +330,9 @@ impl RuntimeState {
                                 %error,
                                 "failed to request native VT switch"
                             );
+                            // The seat is still active. Republish availability
+                            // so failed owners may obtain fresh controls.
+                            self.sync_output_administration();
                         }
                     }
                 }
@@ -256,37 +341,37 @@ impl RuntimeState {
                         .launch(&command, queued.requested_at.elapsed());
                 }
                 input::Action::Close => {
-                    self.compositor.close_focused_window();
+                    self.close_focused_window();
                 }
                 input::Action::FocusCycle(direction) => {
-                    self.compositor.cycle_focus(direction);
+                    self.cycle_focus(direction);
                 }
                 input::Action::CycleLayout(direction) => {
-                    self.compositor.cycle_layout(direction);
+                    self.cycle_layout(direction);
                 }
                 input::Action::ResetLayout(scope) => {
-                    self.compositor.reset_layout(scope);
+                    self.reset_layout(scope);
                 }
                 input::Action::CycleMasterPosition(direction) => {
-                    self.compositor.cycle_master_position(direction);
+                    self.cycle_master_position(direction);
                 }
                 input::Action::SetLayout(layout) => {
-                    self.compositor.set_layout(layout);
+                    self.set_layout(layout);
                 }
                 input::Action::FocusDirection(direction) => {
-                    self.compositor.focus_direction(direction);
+                    self.focus_direction(direction);
                 }
                 input::Action::FocusOutput(direction) => {
-                    self.compositor.focus_output(direction);
+                    self.focus_output(direction);
                 }
                 input::Action::MoveDirection(direction) => {
-                    self.compositor.move_focused(direction);
+                    self.move_focused(direction);
                 }
                 input::Action::MoveToOutput(direction) => {
-                    self.compositor.move_focused_to_output(direction);
+                    self.move_focused_to_output(direction);
                 }
                 input::Action::MoveToWorkspace(workspace) => {
-                    self.compositor.move_focused_to_workspace(workspace);
+                    self.move_focused_to_workspace(workspace);
                 }
                 input::Action::Quit => {
                     info!("quit shortcut requested compositor shutdown");
@@ -298,37 +383,37 @@ impl RuntimeState {
                     self.request_config_reload();
                 }
                 input::Action::DismissError => {
-                    self.compositor.dismiss_config_error();
+                    self.dismiss_config_error();
                 }
                 input::Action::ResizeFocused(axis, direction) => {
-                    self.compositor.resize_focused(axis, direction);
+                    self.resize_focused(axis, direction);
                 }
                 input::Action::SwitchWorkspace(workspace) => {
-                    self.compositor.switch_workspace(workspace);
+                    self.switch_workspace(workspace);
                 }
                 input::Action::ToggleFloating => {
-                    self.compositor.toggle_focused_floating();
+                    self.toggle_focused_floating();
                 }
                 input::Action::ToggleSpecialWorkspace => {
-                    self.compositor.toggle_special_workspace();
+                    self.toggle_special_workspace();
                 }
                 input::Action::MoveToSpecialWorkspace => {
-                    self.compositor.move_focused_to_special_workspace();
+                    self.move_focused_to_special_workspace();
                 }
                 input::Action::ToggleFullscreen => {
-                    self.compositor.toggle_focused_fullscreen();
+                    self.toggle_focused_fullscreen();
                 }
                 input::Action::ToggleMaximize => {
-                    self.compositor.toggle_focused_maximized();
+                    self.toggle_focused_maximized();
                 }
                 input::Action::Minimize => {
-                    self.compositor.minimize_focused();
+                    self.minimize_focused();
                 }
                 input::Action::RestoreMinimized => {
-                    self.compositor.restore_last_minimized();
+                    self.restore_last_minimized();
                 }
                 input::Action::ToggleShortcutsInhibit => {
-                    self.compositor.toggle_shortcuts_inhibit();
+                    self.toggle_shortcuts_inhibit();
                 }
             }
         }
@@ -357,11 +442,11 @@ impl RuntimeState {
             .map(|backend| backend.output().clone())
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
         let now = crate::frame::monotonic_now();
-        let target = self.compositor.output_frame_target(&output, now);
-        self.compositor.prepare_output_timing(&output, target);
-        let surfaces = self.compositor.scene_elements();
-        let cursor = self.compositor.cursor_snapshot();
-        let secure_scene = self.compositor.is_session_locked();
+        let target = self.output_frame_target(&output, now);
+        self.prepare_output_timing(&output, target);
+        let surfaces = self.scene_elements();
+        let cursor = self.cursor_snapshot();
+        let secure_scene = self.is_session_locked();
         let backend = self
             .backend
             .nested_mut()
@@ -371,18 +456,21 @@ impl RuntimeState {
             .context("rendering the nested output")?;
         let callback_time = backend.elapsed();
         if status.secure_presented {
-            self.compositor.session_lock_output_presented(&output);
+            self.session_lock_output_presented(&output);
         }
         if status.submitted {
-            self.compositor.output_frame_submitted(&output, now);
-            self.compositor.output_frame_presented(
+            if let Some(states) = status.states.as_ref() {
+                self.record_output_render_submission(&output, states);
+            }
+            self.output_frame_submitted(&output, now);
+            self.output_frame_presented(
                 &output,
                 status.presented_at.unwrap_or(now),
                 status.presentation_sequence,
             );
-            self.compositor.send_frame_callbacks(&output, callback_time);
+            self.send_frame_callbacks(&output, callback_time);
         } else {
-            self.compositor.output_frame_no_damage(&output, now);
+            self.output_frame_no_damage(&output, now);
         }
         Ok(())
     }
@@ -390,13 +478,13 @@ impl RuntimeState {
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
         let now = crate::frame::monotonic_now();
         for (output, _) in self.backend.outputs() {
-            let target = self.compositor.output_frame_target(&output, now);
-            self.compositor.prepare_output_timing(&output, target);
+            let target = self.output_frame_target(&output, now);
+            self.prepare_output_timing(&output, target);
         }
-        let surfaces = self.compositor.scene_elements();
-        let cursor = self.compositor.cursor_snapshot();
-        let secure_scene = self.compositor.is_session_locked();
-        let fullscreen_outputs = self.compositor.primary_scanout_candidate_outputs();
+        let surfaces = self.scene_elements();
+        let cursor = self.cursor_snapshot();
+        let secure_scene = self.is_session_locked();
+        let fullscreen_outputs = self.primary_scanout_candidate_outputs();
         let backend = self
             .backend
             .native_mut()
@@ -410,20 +498,22 @@ impl RuntimeState {
             return Ok(status);
         }
         for frame in &status.frame_states {
-            self.compositor.apply_output_render_state(
+            let submitted = status.queued_outputs.contains(&frame.output);
+            self.apply_output_render_state(
                 &frame.output,
                 &frame.states,
                 &frame.dmabuf_feedback.render,
                 &frame.dmabuf_feedback.scanout,
+                submitted,
             );
         }
         self.refresh_on_demand_adaptive_sync();
         for output in &status.queued_outputs {
-            self.compositor.output_frame_submitted(output, now);
-            self.compositor.send_frame_callbacks(output, callback_time);
+            self.output_frame_submitted(output, now);
+            self.send_frame_callbacks(output, callback_time);
         }
         for output in &status.no_damage_outputs {
-            self.compositor.output_frame_no_damage(output, now);
+            self.output_frame_no_damage(output, now);
         }
         Ok(status)
     }
@@ -432,92 +522,89 @@ impl RuntimeState {
         if !self.backend.has_on_demand_adaptive_sync() {
             return;
         }
-        let eligible_outputs = self.compositor.on_demand_adaptive_sync_outputs();
+        let eligible_outputs = self.on_demand_adaptive_sync_outputs();
         match self
             .backend
             .refresh_on_demand_adaptive_sync(&eligible_outputs)
         {
             Ok(true) => {
                 self.sync_output_administration();
-                self.compositor.request_redraw();
+                self.request_redraw();
             }
             Ok(false) => {}
             Err(error) => {
                 warn!(%error, "failed to update on-demand adaptive sync; retaining live output state");
                 self.sync_output_administration();
-                self.compositor.request_redraw();
+                self.request_redraw();
             }
         }
     }
 
     fn suspend_native_session_policy(&mut self) {
-        self.cancel_xdnd_pointer_bridge();
-        self.compositor.suspend_capture();
-        self.capture.invalidate();
-        self.compositor.suspend_native_pointer_interactions();
-        self.compositor.suspend_native_input_method();
-        self.compositor.cancel_active_grabs();
+        self.suspend_capture();
+        self.capture_engine.invalidate();
+        self.suspend_native_pointer_interactions();
+        self.suspend_native_input_method();
+        self.cancel_active_grabs();
     }
 
     fn dispatch_and_flush(
         &mut self,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+        display: &mut Display<State>,
     ) -> Result<(), RuntimeError> {
-        self.display
-            .dispatch_clients(&mut self.compositor)
+        display
+            .dispatch_clients(self)
             .context("dispatching Wayland clients")?;
         self.handle_pending_xwayland_failure(loop_handle);
-        self.sync_xdnd_pointer_bridge();
         self.dispatch_x11_selection_transfers();
-        self.compositor.release_resize_transaction_blockers();
-        if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
+        self.release_resize_transaction_blockers();
+        if let Some(leds) = self.take_pending_keyboard_leds() {
             self.backend.update_keyboard_leds(leds);
         }
-        self.compositor.enforce_input_method_suspension();
-        self.compositor.repair_x11_keyboard_grab();
-        self.compositor.refresh_idle_inhibition();
+        self.enforce_input_method_suspension();
+        self.repair_x11_keyboard_grab();
+        self.refresh_idle_inhibition();
         self.process_output_power_requests();
         self.process_output_management_requests();
         self.process_gamma_requests();
-        self.compositor.refresh_cursor_theme();
+        self.refresh_cursor_theme();
         self.update_idle_timer(loop_handle)?;
         self.update_cursor_timer(loop_handle)?;
         self.update_resize_transaction_timer(loop_handle)?;
-        if let Some((generation, delay)) = self.compositor.take_session_lock_deadline() {
+        if let Some((generation, delay)) = self.take_session_lock_deadline() {
             loop_handle
                 .insert_source(Timer::from_duration(delay), move |_, _, state| {
-                    state.compositor.handle_session_lock_timeout(generation);
+                    state.handle_session_lock_timeout(generation);
                     TimeoutAction::Drop
                 })
                 .map_err(calloop::Error::from)
                 .context("registering session-lock surface deadline")?;
         }
-        for (source, context) in self.compositor.take_pending_security_contexts() {
+        for (source, context) in self.take_pending_security_contexts() {
             loop_handle
                 .insert_source(source, move |stream, _, state| {
                     trace!(?context, "accepted restricted security-context client");
-                    let data = state.compositor.new_restricted_connection_data();
-                    if let Err(error) = state.display.handle().insert_client(stream, Arc::new(data))
-                    {
+                    let data = state.new_restricted_connection_data();
+                    if let Err(error) = state.display_handle.insert_client(stream, Arc::new(data)) {
                         error!(%error, "failed to register restricted Wayland client");
                     }
                 })
                 .map_err(calloop::Error::from)
                 .context("registering a security-context listener")?;
         }
-        for pending in self.compositor.take_pending_dmabuf_imports() {
+        for pending in self.take_pending_dmabuf_imports() {
             if self.backend.import_dmabuf(&pending.dmabuf) {
                 let _ = pending.notifier.successful::<State>();
             } else {
                 pending.notifier.failed();
             }
         }
-        self.compositor.prune_disconnected_surfaces();
-        self.compositor.cleanup_popups();
-        self.compositor
-            .release_unpresented_timing(crate::frame::monotonic_now());
+        self.prune_disconnected_surfaces();
+        self.cleanup_popups();
+        self.release_unpresented_timing(crate::frame::monotonic_now());
         self.request_config_error_bar_render();
-        if self.compositor.take_redraw_requested() {
+        if self.take_redraw_requested() {
             if matches!(self.backend, Backend::Native(_)) {
                 let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
             } else {
@@ -528,22 +615,20 @@ impl RuntimeState {
         self.update_commit_timing_timer(loop_handle);
         self.process_pending_captures(loop_handle)?;
         self.publish_ipc_events(loop_handle);
-        self.display
-            .flush_clients()
-            .context("flushing Wayland clients")
+        display.flush_clients().context("flushing Wayland clients")
     }
 
     fn request_config_error_bar_render(&mut self) {
-        let Some(request) = self.compositor.take_config_error_bar_request() else {
+        let Some(request) = self.take_config_error_bar_request() else {
             return;
         };
         if !self.config_error_bar_loader.request(request) {
-            self.compositor.retry_config_error_bar_render();
+            self.retry_config_error_bar_render();
         }
     }
 
     fn process_output_power_requests(&mut self) {
-        let requests = self.compositor.take_output_power_requests();
+        let requests = self.take_output_power_requests();
         if requests.is_empty() {
             return;
         }
@@ -553,8 +638,7 @@ impl RuntimeState {
                 .set_output_power(&request.output_name, request.powered)
             {
                 Ok(changed) => {
-                    self.compositor
-                        .output_power_applied(&request.output_name, request.powered);
+                    self.output_power_applied(&request.output_name, request.powered);
                     if changed {
                         info!(
                             output = request.output_name,
@@ -570,7 +654,7 @@ impl RuntimeState {
                         %error,
                         "failed to apply output power request"
                     );
-                    self.compositor.output_power_failed(&request.output_name);
+                    self.output_power_failed(&request.output_name);
                 }
             }
         }
@@ -578,11 +662,8 @@ impl RuntimeState {
     }
 
     fn process_output_management_requests(&mut self) {
-        for request in self.compositor.take_output_management_requests() {
-            if !self
-                .compositor
-                .output_management_request_is_current(&request)
-            {
+        for request in self.take_output_management_requests() {
+            if !self.output_management_request_is_current(&request) {
                 request.cancelled();
                 continue;
             }
@@ -607,16 +688,14 @@ impl RuntimeState {
                     if changed {
                         let workspace_rules =
                             self.active_config.current().workspace_rules().to_vec();
-                        self.compositor.sync_outputs_with_workspace_rules(
-                            &self.display.handle(),
-                            self.backend.outputs(),
-                            &workspace_rules,
-                        );
-                        self.compositor
-                            .sync_output_power_modes(&self.backend.output_power_states());
-                        self.compositor
-                            .update_capture_dma_configs(self.backend.capture_dma_configs());
-                        self.capture.invalidate();
+                        let display = self.display_handle.clone();
+                        let outputs = self.backend.outputs();
+                        let power_states = self.backend.output_power_states();
+                        let dma_configs = self.backend.capture_dma_configs();
+                        self.sync_outputs_with_workspace_rules(&display, outputs, &workspace_rules);
+                        self.sync_output_power_modes(&power_states);
+                        self.update_capture_dma_configs(dma_configs);
+                        self.capture_engine.invalidate();
                     }
                     self.sync_output_administration();
                     request.succeeded();
@@ -632,7 +711,11 @@ impl RuntimeState {
     }
 
     fn process_gamma_requests(&mut self) {
-        for request in self.compositor.take_gamma_requests() {
+        if !self.backend.rendering_active() {
+            self.discard_pending_gamma_requests();
+            return;
+        }
+        for request in self.take_gamma_requests() {
             let output_name = request.output_name.clone();
             let is_set = request.is_set();
             match self.backend.set_gamma(&output_name, request.ramp.clone()) {
@@ -641,7 +724,7 @@ impl RuntimeState {
                     warn!(output = output_name, %error, "failed to apply hardware gamma table");
                     if is_set {
                         let _ = self.backend.set_gamma(&output_name, None);
-                        self.compositor.forget_gamma_control(&output_name);
+                        self.forget_gamma_control(&output_name);
                         request.failed();
                     }
                 }
@@ -653,9 +736,9 @@ impl RuntimeState {
         self.sync_retired_gamma_controls();
         match self.backend.output_head_snapshots() {
             Ok(snapshot) => {
-                self.compositor.sync_output_adaptive_sync(&snapshot);
-                self.compositor.sync_gamma_outputs(&snapshot);
-                self.compositor.sync_output_management(snapshot);
+                self.sync_output_adaptive_sync(&snapshot);
+                self.sync_gamma_outputs(&snapshot);
+                self.sync_output_management(snapshot);
             }
             Err(error) => {
                 warn!(%error, "failed to refresh output administration state");
@@ -665,15 +748,14 @@ impl RuntimeState {
 
     fn sync_retired_gamma_controls(&mut self) {
         let retired_gamma_controls = self.backend.take_retired_gamma_controls();
-        self.compositor
-            .retire_gamma_controls(&retired_gamma_controls);
+        self.retire_gamma_controls(&retired_gamma_controls);
     }
 
     fn update_idle_timer(
         &mut self,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
-        match self.compositor.take_idle_timer_update() {
+        match self.take_idle_timer_update() {
             IdleTimerUpdate::Unchanged => return Ok(()),
             IdleTimerUpdate::Cancel => {
                 if let Some(token) = self.idle_timer.take() {
@@ -688,7 +770,7 @@ impl RuntimeState {
                 let token = loop_handle
                     .insert_source(Timer::from_duration(delay), move |_, _, state| {
                         state.idle_timer = None;
-                        state.compositor.handle_idle_timeout(revision);
+                        state.handle_idle_timeout(revision);
                         TimeoutAction::Drop
                     })
                     .map_err(calloop::Error::from)
@@ -701,9 +783,9 @@ impl RuntimeState {
 
     fn update_cursor_timer(
         &mut self,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
-        match self.compositor.take_cursor_timer_update() {
+        match self.take_cursor_timer_update() {
             CursorTimerUpdate::Unchanged => return Ok(()),
             CursorTimerUpdate::Cancel => {
                 if let Some(token) = self.cursor_timer.take() {
@@ -717,7 +799,7 @@ impl RuntimeState {
                 let token = loop_handle
                     .insert_source(Timer::from_duration(delay), move |_, _, state| {
                         state.cursor_timer = None;
-                        state.compositor.handle_cursor_timer(revision);
+                        state.handle_cursor_timer(revision);
                         TimeoutAction::Drop
                     })
                     .map_err(calloop::Error::from)
@@ -730,11 +812,11 @@ impl RuntimeState {
 
     fn update_resize_transaction_timer(
         &mut self,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         use crate::shell::ResizeTransactionTimerUpdate;
 
-        match self.compositor.take_resize_transaction_timer_update() {
+        match self.take_resize_transaction_timer_update() {
             ResizeTransactionTimerUpdate::Unchanged => return Ok(()),
             ResizeTransactionTimerUpdate::Cancel => {
                 if let Some(token) = self.resize_transaction_timer.take() {
@@ -748,9 +830,7 @@ impl RuntimeState {
                 let token = loop_handle
                     .insert_source(Timer::from_duration(delay), move |_, _, state| {
                         state.resize_transaction_timer = None;
-                        state
-                            .compositor
-                            .handle_resize_transaction_timeout(generation);
+                        state.handle_resize_transaction_timeout(generation);
                         TimeoutAction::Drop
                     })
                     .map_err(calloop::Error::from)
@@ -761,8 +841,8 @@ impl RuntimeState {
         Ok(())
     }
 
-    fn update_frame_timers(&mut self, loop_handle: &calloop::LoopHandle<'static, RuntimeState>) {
-        let active_names = self.compositor.frame_output_names();
+    fn update_frame_timers(&mut self, loop_handle: &calloop::LoopHandle<'static, State>) {
+        let active_names = self.frame_output_names();
         let retired = self
             .frame_timers
             .keys()
@@ -775,7 +855,7 @@ impl RuntimeState {
             }
         }
 
-        for update in self.compositor.take_frame_timer_updates() {
+        for update in self.take_frame_timer_updates() {
             match update {
                 crate::protocol::FrameTimerUpdate::Cancel { output_name } => {
                     if let Some(token) = self.frame_timers.remove(&output_name) {
@@ -796,11 +876,7 @@ impl RuntimeState {
                         move |_, _, state| {
                             state.frame_timers.remove(&timer_output);
                             let callback_time = state.backend.elapsed();
-                            state.compositor.handle_frame_timer(
-                                &timer_output,
-                                generation,
-                                callback_time,
-                            );
+                            state.handle_frame_timer(&timer_output, generation, callback_time);
                             TimeoutAction::Drop
                         },
                     ) {
@@ -810,7 +886,7 @@ impl RuntimeState {
                         Err(error) => {
                             warn!(output = output_name, %error, "could not register estimated-vblank frame timer");
                             let callback_time = self.backend.elapsed();
-                            self.compositor.handle_frame_timer_failure(
+                            self.handle_frame_timer_failure(
                                 &output_name,
                                 generation,
                                 callback_time,
@@ -822,11 +898,8 @@ impl RuntimeState {
         }
     }
 
-    fn update_commit_timing_timer(
-        &mut self,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
-    ) {
-        let next_deadline = self.compositor.next_commit_timing_deadline();
+    fn update_commit_timing_timer(&mut self, loop_handle: &calloop::LoopHandle<'static, State>) {
+        let next_deadline = self.next_commit_timing_deadline();
         if self
             .commit_timing_timer
             .as_ref()
@@ -841,18 +914,16 @@ impl RuntimeState {
             return;
         };
         let now = crate::frame::monotonic_now();
-        let delay = self.compositor.commit_timing_wakeup(deadline, now);
+        let delay = self.commit_timing_wakeup(deadline, now);
         match loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
             state.commit_timing_timer = None;
-            state
-                .compositor
-                .handle_commit_timing_wakeup(crate::frame::monotonic_now());
+            state.handle_commit_timing_wakeup(crate::frame::monotonic_now());
             TimeoutAction::Drop
         }) {
             Ok(token) => self.commit_timing_timer = Some((token, deadline)),
             Err(error) => {
                 warn!(%error, "could not register commit-timing deadline");
-                self.compositor.handle_commit_timing_wakeup(now);
+                self.handle_commit_timing_wakeup(now);
             }
         }
     }

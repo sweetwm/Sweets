@@ -2,6 +2,7 @@ mod config;
 
 use std::{
     iter::zip,
+    os::fd::OwnedFd,
     path::{Path, PathBuf},
 };
 
@@ -266,6 +267,12 @@ impl NativeDrmDevice {
             output.pause();
         }
         self.drm.pause();
+    }
+
+    pub(super) fn release(self) -> Result<OwnedFd, DeviceFd> {
+        let device_fd = self.drm.device_fd().device_fd();
+        drop(self);
+        device_fd.try_into()
     }
 
     pub(super) fn activate(&mut self) -> Result<(), NativeBackendError> {

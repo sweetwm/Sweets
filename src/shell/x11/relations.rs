@@ -165,7 +165,7 @@ impl ShellState {
             return;
         }
         let floating = surface.is_transient_for().is_some()
-            || surface.is_popup()
+            || surface.is_modal()
             || surface
                 .window_type()
                 .is_some_and(|kind| kind != WmWindowType::Normal);

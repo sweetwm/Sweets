@@ -2,7 +2,7 @@
 name = "sweets"
 version = "0.1.0-alpha.1"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.87"
 authors = ["Nauris Steins"]
 description = "A dynamic Wayland compositor"
 license = "GPL-3.0-or-later"
@@ -56,13 +56,13 @@ workspace = true
 
 [dependencies]
 calloop.workspace = true
-glam = "0.32.1"
+glam = "0.33.3"
 nix.workspace = true
 pangocairo = "0.21.5"
 rand.workspace = true
 rustix.workspace = true
 serde_json.workspace = true
-smithay = { git = "https://github.com/Smithay/smithay.git", rev = "ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef", default-features = false, features = [
+smithay = { git = "https://github.com/Smithay/smithay.git", rev = "5fb12b87407b3680135c45d94214c5f1b1d0fbea", default-features = false, features = [
     "backend_drm",
     "backend_egl",
     "backend_gbm",
@@ -83,3 +83,4 @@ sweets-session.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 xcursor.workspace = true
+xkbcommon.workspace = true

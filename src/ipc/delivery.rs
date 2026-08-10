@@ -6,11 +6,11 @@ use sweets_ipc::{
 };
 use tracing::{debug, warn};
 
-use crate::compositor::RuntimeState;
+use crate::compositor::State;
 
 use super::{IpcConnection, ObservedState, server::IpcServer};
 
-type ClientDispatcher = Dispatcher<'static, Generic<IpcConnection, io::Error>, RuntimeState>;
+type ClientDispatcher = Dispatcher<'static, Generic<IpcConnection, io::Error>, State>;
 
 pub(super) struct Client {
     token: RegistrationToken,
@@ -49,7 +49,7 @@ impl Client {
         self.dispatcher.as_source_ref().get_ref().take_deadline()
     }
 
-    fn set_write_interest(&mut self, enabled: bool, handle: &LoopHandle<'static, RuntimeState>) {
+    fn set_write_interest(&mut self, enabled: bool, handle: &LoopHandle<'static, State>) {
         if self.write_interest == enabled {
             return;
         }
@@ -79,11 +79,7 @@ impl IpcServer {
         self.replay.begin(self.events.sequence());
     }
 
-    pub(crate) fn publish(
-        &mut self,
-        observed: ObservedState,
-        handle: &LoopHandle<'static, RuntimeState>,
-    ) {
+    pub(crate) fn publish(&mut self, observed: ObservedState, handle: &LoopHandle<'static, State>) {
         let had_subscribers = self.has_subscribers();
         for event in self.events.observe(observed) {
             self.broadcast(&event, handle);
@@ -106,7 +102,7 @@ impl IpcServer {
         self.replay.resume(query, self.events.sequence())
     }
 
-    pub(crate) fn refresh_interests(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+    pub(crate) fn refresh_interests(&mut self, handle: &LoopHandle<'static, State>) {
         for id in &self.subscribers {
             if let Some(client) = self.clients.get_mut(id) {
                 client.set_write_interest(client.has_pending_output(), handle);
@@ -114,7 +110,7 @@ impl IpcServer {
         }
     }
 
-    pub(crate) fn shutdown(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+    pub(crate) fn shutdown(&mut self, handle: &LoopHandle<'static, State>) {
         if let Some(event) = self.events.shutdown_event() {
             self.broadcast(&event, handle);
         }
@@ -132,7 +128,7 @@ impl IpcServer {
         self.socket.take();
     }
 
-    fn broadcast(&mut self, event: &Event, handle: &LoopHandle<'static, RuntimeState>) {
+    fn broadcast(&mut self, event: &Event, handle: &LoopHandle<'static, State>) {
         let frame: Arc<[u8]> = match encode_event(event) {
             Ok(frame) => Arc::from(frame),
             Err(error) => {

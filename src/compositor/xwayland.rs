@@ -4,7 +4,7 @@ use calloop::{LoopHandle, RegistrationToken, timer::Timer};
 use smithay::reexports::wayland_server::{Client, DisplayHandle};
 use tracing::{info, warn};
 
-use super::RuntimeState;
+use super::State;
 
 mod diagnostics;
 mod handlers;
@@ -12,7 +12,6 @@ mod lifecycle;
 mod selection;
 mod spawn;
 mod supervisor;
-mod xdnd;
 
 use supervisor::{RestartPolicy, STABLE_GENERATION_AGE};
 
@@ -110,7 +109,7 @@ impl XWaylandRuntime {
         Some((self.xwm_socket.take()?, self.client.clone()?))
     }
 
-    fn xwm_started(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+    fn xwm_started(&mut self, handle: &LoopHandle<'static, State>) {
         self.lifecycle = sweets_ipc::XWaylandRuntimeState::Ready;
         if let Some(token) = self.stable_token.take() {
             handle.remove(token);
@@ -165,7 +164,7 @@ impl XWaylandRuntime {
     pub(super) fn begin_failure(
         &mut self,
         generation: u64,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) -> Option<Client> {
         if generation != self.generation
             || !matches!(
@@ -186,13 +185,13 @@ impl XWaylandRuntime {
         self.client.clone()
     }
 
-    pub(super) fn finish_failure(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+    pub(super) fn finish_failure(&mut self, handle: &LoopHandle<'static, State>) {
         self.xwm_socket = None;
         self.client = None;
         self.remove_generation_sources(handle);
     }
 
-    pub(super) fn stop(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+    pub(super) fn stop(&mut self, handle: &LoopHandle<'static, State>) {
         if !self.enabled_at_start || self.lifecycle == sweets_ipc::XWaylandRuntimeState::Stopping {
             return;
         }
@@ -216,7 +215,7 @@ impl XWaylandRuntime {
         }
     }
 
-    fn remove_generation_sources(&mut self, handle: &LoopHandle<'static, RuntimeState>) {
+    fn remove_generation_sources(&mut self, handle: &LoopHandle<'static, State>) {
         if let Some(token) = self.source_token.take() {
             handle.remove(token);
         }

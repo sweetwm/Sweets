@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_xdg_system_bell,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     wayland::xdg_system_bell::XdgSystemBellHandler,
 };
@@ -30,5 +29,3 @@ impl XdgSystemBellHandler for State {
         }
     }
 }
-
-delegate_xdg_system_bell!(State);

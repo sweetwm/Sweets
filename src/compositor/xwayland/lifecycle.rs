@@ -2,13 +2,13 @@ use calloop::LoopHandle;
 use smithay::xwayland::XWaylandEvent;
 use tracing::{info, warn};
 
-use super::{FailureCause, RestartAttempt, RuntimeState};
+use super::{FailureCause, RestartAttempt, State};
 
-impl RuntimeState {
+impl State {
     pub(super) fn handle_xwayland_process_exit(
         &mut self,
         generation: u64,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) {
         if generation == self.xwayland.generation {
             self.xwayland.process_token = None;
@@ -20,7 +20,7 @@ impl RuntimeState {
         &mut self,
         event: XWaylandEvent,
         generation: u64,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) {
         if generation != self.xwayland.generation
             || self.xwayland.lifecycle != sweets_ipc::XWaylandRuntimeState::Starting
@@ -41,15 +41,15 @@ impl RuntimeState {
                     self.handle_xwayland_failure(FailureCause::Startup, generation, handle);
                     return;
                 };
-                self.compositor.prepare_x11_client(&client);
+                self.prepare_x11_client(&client);
                 match smithay::xwayland::X11Wm::start_wm(
                     handle.clone(),
-                    &self.display.handle(),
+                    &self.display_handle,
                     socket,
                     client,
                 ) {
                     Ok(xwm) => {
-                        self.compositor.install_xwm(xwm);
+                        self.install_xwm(xwm);
                         self.xwayland.xwm_started(handle);
                         info!(
                             display = %format_args!(":{display_number}"),
@@ -72,7 +72,7 @@ impl RuntimeState {
     pub(super) fn handle_xwayland_restart_timer(
         &mut self,
         generation: u64,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) {
         if generation != self.xwayland.generation
             || self.xwayland.lifecycle != sweets_ipc::XWaylandRuntimeState::Backoff
@@ -89,19 +89,20 @@ impl RuntimeState {
             self.apply_xwayland_restart_attempt(attempt, handle);
             return;
         }
-        let attempt = self.xwayland.attempt_spawn(&self.display.handle(), handle);
+        let display = self.display_handle.clone();
+        let attempt = self.xwayland.attempt_spawn(&display, handle);
         self.apply_xwayland_restart_attempt(attempt, handle);
     }
 
     pub(in crate::compositor) fn handle_pending_xwayland_failure(
         &mut self,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) {
         if let Some((generation, cause)) = self.xwayland.take_failure_pending() {
             self.handle_xwayland_failure(cause, generation, handle);
             return;
         }
-        if self.xwayland.lost_wayland_client(&self.display.handle()) {
+        if self.xwayland.lost_wayland_client(&self.display_handle) {
             let generation = self.xwayland.generation;
             self.handle_xwayland_failure(FailureCause::WaylandDisconnect, generation, handle);
         }
@@ -111,7 +112,7 @@ impl RuntimeState {
         &mut self,
         cause: FailureCause,
         generation: u64,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) {
         let Some(client) = self.xwayland.begin_failure(generation, handle) else {
             return;
@@ -121,10 +122,9 @@ impl RuntimeState {
             cause = cause.label(),
             "XWayland generation failed; removing X11 state"
         );
-        self.cancel_xdnd_pointer_bridge();
-        self.compositor.x11_runtime_failed(&client);
-        self.compositor.replace_xwayland_client(None);
-        self.compositor.release_resize_transaction_blockers();
+        self.x11_runtime_failed(&client);
+        self.replace_xwayland_client(None);
+        self.release_resize_transaction_blockers();
         self.xwayland.finish_failure(handle);
         let attempt = self.xwayland.record_failure(handle, cause);
         self.apply_xwayland_restart_attempt(attempt, handle);
@@ -133,7 +133,7 @@ impl RuntimeState {
     fn apply_xwayland_restart_attempt(
         &mut self,
         attempt: RestartAttempt,
-        handle: &LoopHandle<'static, RuntimeState>,
+        handle: &LoopHandle<'static, State>,
     ) {
         match attempt {
             RestartAttempt::Started {
@@ -141,12 +141,14 @@ impl RuntimeState {
                 display: display_number,
                 client,
             } => {
-                self.compositor.replace_xwayland_client(Some(client));
+                self.replace_xwayland_client(Some(client));
                 self.processes
                     .replace_x11_display(Some(format!(":{display_number}").into()));
                 if previous_display != Some(display_number) {
-                    self.session
-                        .refresh_activation_environment(&mut self.processes);
+                    let runtime = &mut **self;
+                    runtime
+                        .session
+                        .refresh_activation_environment(&mut runtime.processes);
                     self.ensure_session_timer(handle);
                     if let Some(previous) = previous_display {
                         warn!(
@@ -160,8 +162,10 @@ impl RuntimeState {
             RestartAttempt::Scheduled => {}
             RestartAttempt::Exhausted => {
                 self.processes.replace_x11_display(None);
-                self.session
-                    .refresh_activation_environment(&mut self.processes);
+                let runtime = &mut **self;
+                runtime
+                    .session
+                    .refresh_activation_environment(&mut runtime.processes);
                 self.ensure_session_timer(handle);
             }
         }

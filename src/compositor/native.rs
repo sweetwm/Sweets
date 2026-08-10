@@ -22,58 +22,168 @@ use crate::{
     input,
 };
 
-use super::{ResultContext, RuntimeError, RuntimeState};
+use super::{ResultContext, RuntimeError, State};
+
+pub(super) struct NativeSourceTokens {
+    session: Option<RegistrationToken>,
+    udev: Option<RegistrationToken>,
+    input: Option<RegistrationToken>,
+}
+
+impl NativeSourceTokens {
+    fn new(session: RegistrationToken) -> Self {
+        Self {
+            session: Some(session),
+            udev: None,
+            input: None,
+        }
+    }
+
+    pub(super) fn remove_data_sources(
+        &mut self,
+        loop_handle: &LoopHandle<'static, State>,
+        backend: &mut NativeBackend,
+    ) {
+        info!("native shutdown phase: removing libinput event source");
+        if let Some(token) = self.input.take() {
+            loop_handle.remove(token);
+        }
+        info!("native shutdown phase complete: removed libinput event source");
+
+        info!("native shutdown phase: removing udev event source");
+        if let Some(token) = self.udev.take() {
+            loop_handle.remove(token);
+        }
+        info!("native shutdown phase complete: removed udev event source");
+
+        let registrations = backend.take_drm_registrations();
+        info!(
+            drm_sources = registrations.len(),
+            "native shutdown phase: removing DRM event sources"
+        );
+        for (device_id, token) in registrations {
+            info!(device_id, "removing native DRM event source");
+            loop_handle.remove(token);
+            info!(device_id, "removed native DRM event source");
+        }
+        info!("native shutdown phase complete: removed DRM event sources");
+    }
+
+    pub(super) fn remove_session_source(&mut self, loop_handle: &LoopHandle<'static, State>) {
+        info!("native shutdown phase: removing libseat session source");
+        if let Some(token) = self.session.take() {
+            loop_handle.remove(token);
+        }
+        info!("native shutdown phase complete: removed libseat session source");
+    }
+}
 
 pub(super) fn install_sources(
-    event_loop: &mut EventLoop<'static, RuntimeState>,
+    event_loop: &mut EventLoop<'static, State>,
     backend: &mut NativeBackend,
     sources: NativeSources,
-) -> Result<(), RuntimeError> {
+) -> Result<NativeSourceTokens, RuntimeError> {
+    let NativeSources {
+        session,
+        udev,
+        input,
+        drm,
+    } = sources;
     let loop_handle = event_loop.handle();
     let session_loop_handle = loop_handle.clone();
-    loop_handle
-        .insert_source(sources.session, move |event, _, state| {
-            state.handle_native_session_event(event, &session_loop_handle);
-        })
-        .map_err(calloop::Error::from)
-        .context("registering the native session source")?;
+    let session = match loop_handle.insert_source(session, move |event, _, state| {
+        state.handle_native_session_event(event, &session_loop_handle);
+    }) {
+        Ok(token) => token,
+        Err(error) => {
+            drop(input);
+            drop(udev);
+            drop(drm);
+            backend.shutdown();
+            return Err(calloop::Error::from(error))
+                .context("registering the native session source");
+        }
+    };
+    let mut tokens = NativeSourceTokens::new(session);
 
     let udev_loop_handle = loop_handle.clone();
-    loop_handle
-        .insert_source(sources.udev, move |event, _, state| {
-            state.handle_native_udev_event(event, &udev_loop_handle);
-        })
-        .map_err(calloop::Error::from)
-        .context("registering the udev source")?;
+    tokens.udev = match loop_handle.insert_source(udev, move |event, _, state| {
+        state.handle_native_udev_event(event, &udev_loop_handle);
+    }) {
+        Ok(token) => Some(token),
+        Err(error) => {
+            let error = calloop::Error::from(error);
+            drop(input);
+            drop(drm);
+            backend.shutdown();
+            tokens.remove_session_source(&loop_handle);
+            return Err(error).context("registering the udev source");
+        }
+    };
 
-    loop_handle
-        .insert_source(sources.input, |event, _, state| {
-            state.handle_native_input_event(event);
-        })
-        .map_err(calloop::Error::from)
-        .context("registering the libinput source")?;
+    tokens.input = match loop_handle.insert_source(input, |event, _, state| {
+        state.handle_native_input_event(event);
+    }) {
+        Ok(token) => Some(token),
+        Err(error) => {
+            let error = calloop::Error::from(error);
+            drop(drm);
+            tokens.remove_data_sources(&loop_handle, backend);
+            backend.shutdown();
+            tokens.remove_session_source(&loop_handle);
+            return Err(error).context("registering the libinput source");
+        }
+    };
 
-    for source in sources.drm {
+    let mut drm_sources = drm.into_iter();
+    while let Some(source) = drm_sources.next() {
         let device_id = source.device_id;
         match install_drm_source(&loop_handle, source) {
             Ok(token) => backend.record_drm_token(device_id, token),
             Err(error) => {
-                backend.discard_drm_device(device_id);
+                drop(drm_sources);
+                tokens.remove_data_sources(&loop_handle, backend);
+                backend.shutdown();
+                tokens.remove_session_source(&loop_handle);
                 return Err(error);
             }
         }
     }
-    Ok(())
+    Ok(tokens)
 }
 
-impl RuntimeState {
+impl State {
+    pub(super) fn shutdown_native_backend(&mut self, loop_handle: &LoopHandle<'static, State>) {
+        let Some(mut sources) = self.native_sources.take() else {
+            return;
+        };
+
+        info!("native shutdown phase: stopping native scheduling and protocol imports");
+        self.cancel_native_queue_retry(loop_handle);
+        self.cancel_native_recovery(loop_handle);
+        self.shutdown_explicit_sync(loop_handle);
+        info!("native shutdown phase complete: stopped native scheduling and protocol imports");
+
+        let Some(backend) = self.backend.native_mut() else {
+            warn!("native source registrations exist without a native backend");
+            sources.remove_session_source(loop_handle);
+            return;
+        };
+        sources.remove_data_sources(loop_handle, backend);
+        backend.shutdown();
+        sources.remove_session_source(loop_handle);
+        info!("native shutdown complete");
+    }
+}
+
+impl State {
     fn handle_native_input_event(&mut self, event: InputEvent<LibinputInputBackend>) {
         match event {
             event @ (InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }) => {
                 if matches!(&event, InputEvent::DeviceRemoved { .. }) {
-                    self.compositor.pointer_device_removed();
+                    self.pointer_device_removed();
                 }
-                let leds = self.compositor.keyboard_led_state();
+                let leds = self.keyboard_led_state();
                 if let Some(backend) = self.backend.native_mut() {
                     backend.handle_input_event(event, leds);
                 }
@@ -98,17 +208,16 @@ impl RuntimeState {
                 }
             }
             event => {
-                if let Some(action) = input::handle_event(&mut self.compositor, event) {
+                if let Some(action) = input::handle_event(self, event) {
                     self.queue_action(action);
                 }
-                self.sync_xdnd_pointer_bridge();
                 self.sync_native_keyboard_leds();
             }
         }
     }
 
     fn sync_native_keyboard_leds(&mut self) {
-        if let Some(leds) = self.compositor.take_pending_keyboard_leds() {
+        if let Some(leds) = self.take_pending_keyboard_leds() {
             self.backend.update_keyboard_leds(leds);
         }
     }
@@ -116,14 +225,12 @@ impl RuntimeState {
     fn handle_native_session_event(
         &mut self,
         event: SessionEvent,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         let activated = matches!(event, SessionEvent::ActivateSession);
         if !activated {
             self.cancel_native_queue_retry(loop_handle);
             self.cancel_native_recovery(loop_handle);
-            self.compositor.fail_all_gamma_controls();
-            self.backend.restore_all_gamma();
             self.suspend_native_session_policy();
         }
         let sources = match self
@@ -147,12 +254,16 @@ impl RuntimeState {
         }
         self.sync_native_outputs();
         if !activated {
-            self.compositor.set_all_output_frames_active(false);
-            self.compositor.release_all_timing();
+            // Output synchronization still snapshots the retained scanout
+            // objects while paused. Withdraw gamma availability afterwards so
+            // clients cannot reacquire controls until activation completes.
+            self.suspend_gamma_controls();
+            self.set_all_output_frames_active(false);
+            self.release_all_timing();
             return;
         }
-        self.backend
-            .update_keyboard_leds(self.compositor.keyboard_led_state());
+        let leds = self.keyboard_led_state();
+        self.backend.update_keyboard_leds(leds);
         if self
             .backend
             .native_mut()
@@ -164,18 +275,18 @@ impl RuntimeState {
             ));
             return;
         }
-        self.compositor.resume_capture();
-        self.compositor.resume_native_input_method();
-        self.compositor.resume_native_pointer_interactions();
-        self.capture.invalidate();
+        self.resume_capture();
+        self.resume_native_input_method();
+        self.resume_native_pointer_interactions();
+        self.capture_engine.invalidate();
         self.render_native_resume_outputs(loop_handle);
     }
 
-    fn render_native_resume_outputs(&mut self, loop_handle: &LoopHandle<'static, RuntimeState>) {
+    fn render_native_resume_outputs(&mut self, loop_handle: &LoopHandle<'static, State>) {
         // Output synchronization requests a normal deferred redraw. Consume it
         // here because reset_state requires the first post-resume render to
         // queue a real frame before the VT can be considered recovered.
-        let _ = self.compositor.take_redraw_requested();
+        let _ = self.take_redraw_requested();
         let recovery_outputs = self
             .backend
             .output_power_states()
@@ -232,7 +343,7 @@ impl RuntimeState {
     fn handle_native_udev_event(
         &mut self,
         event: UdevEvent,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         if let UdevEvent::Removed { device_id } = &event
             && let Some(token) = self
@@ -256,7 +367,7 @@ impl RuntimeState {
 
     fn install_dynamic_drm_source(
         &mut self,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
         source: NativeDrmSource,
     ) {
         let device_id = source.device_id;
@@ -295,23 +406,22 @@ impl RuntimeState {
             }
         }
         let outputs = self.backend.outputs();
-        self.compositor
-            .sync_outputs(&self.display.handle(), outputs);
-        self.compositor
-            .sync_output_power_modes(&self.backend.output_power_states());
-        self.capture.invalidate();
-        self.compositor
-            .update_capture_dma_configs(self.backend.capture_dma_configs());
+        let display = self.display_handle.clone();
+        let power_states = self.backend.output_power_states();
+        let dma_configs = self.backend.capture_dma_configs();
+        self.sync_outputs(&display, outputs);
+        self.sync_output_power_modes(&power_states);
+        self.capture_engine.invalidate();
+        self.update_capture_dma_configs(dma_configs);
         let explicit_sync_device = self.backend.explicit_sync_device();
-        self.compositor
-            .sync_explicit_sync_device(explicit_sync_device);
+        self.sync_explicit_sync_device(explicit_sync_device);
         self.sync_output_administration();
         if let Some(feedback) = self
             .backend
             .native_mut()
             .and_then(|backend| backend.dmabuf_feedback())
         {
-            self.compositor.update_dmabuf_feedback(&feedback);
+            self.update_dmabuf_feedback(&feedback);
         }
     }
 
@@ -320,7 +430,7 @@ impl RuntimeState {
         device_id: u64,
         event: &DrmEvent,
         metadata: Option<&DrmEventMetadata>,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) {
         let DrmEvent::VBlank(crtc) = event else {
             return;
@@ -360,7 +470,7 @@ impl RuntimeState {
         });
         let time = known_time.unwrap_or_else(crate::frame::monotonic_now);
         if completion.submitted {
-            self.compositor.output_frame_presented(
+            self.output_frame_presented(
                 &output,
                 time,
                 metadata.map(|metadata| metadata.sequence as u64),
@@ -368,7 +478,7 @@ impl RuntimeState {
             self.confirm_native_recovery_presentation(&output.name(), loop_handle);
         }
         if completion.secure {
-            self.compositor.session_lock_output_presented(&output);
+            self.session_lock_output_presented(&output);
         }
         if let Some(mut feedback) = completion.presentation_feedback {
             let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
@@ -399,7 +509,7 @@ impl RuntimeState {
 
     pub(super) fn render_native_outputs_with_queue_recovery(
         &mut self,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) -> Result<crate::backend::NativeRenderStatus, RuntimeError> {
         let status = self.render_native_outputs()?;
         self.update_native_queue_retry(&status, loop_handle)?;
@@ -409,7 +519,7 @@ impl RuntimeState {
     fn update_native_queue_retry(
         &mut self,
         status: &crate::backend::NativeRenderStatus,
-        loop_handle: &LoopHandle<'static, RuntimeState>,
+        loop_handle: &LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         if status.session_deactivated || status.queue_retry_outputs.is_empty() {
             self.cancel_native_queue_retry(loop_handle);
@@ -459,7 +569,7 @@ impl RuntimeState {
         Ok(())
     }
 
-    fn cancel_native_queue_retry(&mut self, loop_handle: &LoopHandle<'static, RuntimeState>) {
+    fn cancel_native_queue_retry(&mut self, loop_handle: &LoopHandle<'static, State>) {
         if let Some(token) = self.native_queue_retry_timer.take() {
             loop_handle.remove(token);
         }
@@ -467,7 +577,7 @@ impl RuntimeState {
 }
 
 fn install_drm_source(
-    loop_handle: &LoopHandle<'static, RuntimeState>,
+    loop_handle: &LoopHandle<'static, State>,
     source: NativeDrmSource,
 ) -> Result<RegistrationToken, RuntimeError> {
     let device_id = source.device_id;

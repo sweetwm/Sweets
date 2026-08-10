@@ -1,4 +1,9 @@
-use std::{collections::HashMap, os::fd::AsFd, sync::Arc};
+use std::{
+    collections::HashMap,
+    ops::{Deref, DerefMut},
+    os::fd::AsFd,
+    sync::Arc,
+};
 
 use calloop::{
     Interest, Mode, PostAction,
@@ -21,7 +26,63 @@ use crate::{
     session::{ProcessLauncher, SessionManager},
 };
 
-use super::{ResultContext, Runtime, RuntimeState, native, xwayland::XWaylandRuntime};
+use super::{ResultContext, Runtime, RuntimeData, native, xwayland::XWaylandRuntime};
+
+struct StartupBackend {
+    backend: Option<Backend>,
+    native_sources: Option<native::NativeSourceTokens>,
+    loop_handle: calloop::LoopHandle<'static, State>,
+}
+
+impl StartupBackend {
+    fn new(
+        backend: Backend,
+        native_sources: Option<native::NativeSourceTokens>,
+        loop_handle: calloop::LoopHandle<'static, State>,
+    ) -> Self {
+        Self {
+            backend: Some(backend),
+            native_sources,
+            loop_handle,
+        }
+    }
+
+    fn into_parts(mut self) -> (Backend, Option<native::NativeSourceTokens>) {
+        let backend = self.backend.take().expect("startup backend is present");
+        let native_sources = self.native_sources.take();
+        (backend, native_sources)
+    }
+}
+
+impl Deref for StartupBackend {
+    type Target = Backend;
+
+    fn deref(&self) -> &Self::Target {
+        self.backend.as_ref().expect("startup backend is present")
+    }
+}
+
+impl DerefMut for StartupBackend {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.backend.as_mut().expect("startup backend is present")
+    }
+}
+
+impl Drop for StartupBackend {
+    fn drop(&mut self) {
+        let (Some(mut sources), Some(backend)) =
+            (self.native_sources.take(), self.backend.as_mut())
+        else {
+            return;
+        };
+        let Some(backend) = backend.native_mut() else {
+            return;
+        };
+        sources.remove_data_sources(&self.loop_handle, backend);
+        backend.shutdown();
+        sources.remove_session_source(&self.loop_handle);
+    }
+}
 
 impl Runtime {
     pub(super) fn new(startup: &crate::config::StartupConfig) -> Result<Self, super::RuntimeError> {
@@ -62,10 +123,8 @@ impl Runtime {
         compositor.set_explicit_sync_event_loop(
             move |source, client, wait_id| {
                 explicit_sync_handle
-                    .insert_source(source, move |_, _, state: &mut RuntimeState| {
-                        state
-                            .compositor
-                            .explicit_sync_acquire_ready(wait_id, &client);
+                    .insert_source(source, move |_, _, state: &mut State| {
+                        state.explicit_sync_acquire_ready(wait_id, &client);
                         Ok(())
                     })
                     .map_err(|error| error.to_string())
@@ -79,7 +138,8 @@ impl Runtime {
             .try_clone_to_owned()
             .context("cloning the Wayland display poll descriptor")?;
 
-        let mut backend = match mode {
+        let mut native_sources = None;
+        let backend = match mode {
             BackendMode::Nested => {
                 let (backend, events) =
                     NestedBackend::new(&display.handle(), config.general().background().as_f32())
@@ -99,7 +159,7 @@ impl Runtime {
                 backend.request_redraw();
                 event_loop
                     .handle()
-                    .insert_source(events, |event, _, state: &mut RuntimeState| {
+                    .insert_source(events, |event, _, state: &mut State| {
                         state.handle_winit_event(event);
                     })
                     .map_err(calloop::Error::from)
@@ -119,19 +179,22 @@ impl Runtime {
                 backend.apply_output_placements(&placements);
                 compositor.sync_outputs(&display.handle(), backend.outputs());
                 compositor.sync_output_power_modes(&backend.output_power_states());
-                native::install_sources(&mut event_loop, &mut backend, sources)?;
+                native_sources = Some(native::install_sources(
+                    &mut event_loop,
+                    &mut backend,
+                    sources,
+                )?);
                 Backend::Native(Box::new(backend))
             }
         };
+        let mut backend = StartupBackend::new(backend, native_sources, event_loop.handle());
         if let Some(feedback) = backend.dmabuf_feedback() {
             compositor.install_dmabuf_global(&feedback);
             info!("advertising DMA-BUF formats accepted by the active renderer");
         } else {
             warn!("DMA-BUF unavailable; clients can continue with shared-memory buffers");
         }
-        let explicit_sync_device = backend.explicit_sync_device();
-        compositor.sync_explicit_sync_device(explicit_sync_device);
-        if matches!(backend, Backend::Nested(_)) {
+        if matches!(&*backend, Backend::Nested(_)) {
             info!("Linux DRM timeline explicit sync is disabled for the nested backend");
         }
         compositor.update_capture_dma_configs(backend.capture_dma_configs());
@@ -146,7 +209,7 @@ impl Runtime {
             .handle()
             .insert_source(
                 Generic::new(display_fd, Interest::READ, Mode::Level),
-                |_, _, _state: &mut RuntimeState| Ok(PostAction::Continue),
+                |_, _, _state: &mut State| Ok(PostAction::Continue),
             )
             .map_err(calloop::Error::from)
             .context("registering the Wayland display with the event loop")?;
@@ -157,10 +220,9 @@ impl Runtime {
         let wayland_socket_token = event_loop
             .handle()
             .insert_source(socket, |stream, _, state| {
-                let connection_data = state.compositor.new_connection_data();
+                let connection_data = state.new_connection_data();
                 match state
-                    .display
-                    .handle()
+                    .display_handle
                     .insert_client(stream, Arc::new(connection_data))
                 {
                     Ok(_) => debug!("accepted Wayland client"),
@@ -245,7 +307,7 @@ impl Runtime {
             .handle()
             .insert_source(cursor_results, |event, _, state| match event {
                 calloop::channel::Event::Msg(result) => {
-                    state.compositor.apply_cursor_load_result(result);
+                    state.apply_cursor_load_result(result);
                 }
                 calloop::channel::Event::Closed => {
                     warn!("cursor theme worker result channel closed");
@@ -257,7 +319,7 @@ impl Runtime {
             .handle()
             .insert_source(config_error_bar_results, |event, _, state| match event {
                 calloop::channel::Event::Msg(result) => {
-                    state.compositor.apply_config_error_bar_result(result);
+                    state.apply_config_error_bar_result(result);
                 }
                 calloop::channel::Event::Closed => {
                     warn!("config-error bar worker result channel closed");
@@ -279,44 +341,41 @@ impl Runtime {
             x11_display,
         );
         processes.retain_managed_environment(session.tracked_environment());
-        let mut xwm_seat_state = smithay::input::SeatState::new();
-        let mut xwm_dnd_seat = xwm_seat_state.new_seat("sweets-xdnd");
-        let xwm_dnd_pointer = xwm_dnd_seat.add_pointer();
+        let explicit_sync_device = backend.explicit_sync_device();
+        compositor.sync_explicit_sync_device(explicit_sync_device);
+        let (backend, native_sources) = backend.into_parts();
+        compositor.install_runtime(RuntimeData {
+            backend,
+            capture_engine: CaptureEngine::default(),
+            processes,
+            _cursor_worker: cursor_worker,
+            _config_error_bar_worker: config_error_bar_worker,
+            config_error_bar_loader,
+            session,
+            xwayland,
+            active_config: ActiveConfig::from_startup(startup),
+            config_watcher,
+            config_reloader,
+            pending_config_result: None,
+            pending_actions: Default::default(),
+            ipc,
+            idle_timer: None,
+            cursor_timer: None,
+            resize_transaction_timer: None,
+            frame_timers: HashMap::new(),
+            commit_timing_timer: None,
+            session_timer: Some(session_timer),
+            native_recovery: Default::default(),
+            native_queue_retry_timer: None,
+            native_sources,
+            shutdown_requested: false,
+            fatal_error: None,
+        });
         Ok(Self {
-            state: RuntimeState {
-                display,
-                compositor,
-                backend,
-                capture: CaptureEngine::default(),
-                processes,
-                _cursor_worker: cursor_worker,
-                _config_error_bar_worker: config_error_bar_worker,
-                config_error_bar_loader,
-                session,
-                xwayland,
-                xwm_seat_state,
-                xwm_dnd_pointer,
-                xwm_pressed_buttons: Vec::new(),
-                xwm_buttons_blocked: false,
-                active_config: ActiveConfig::from_startup(startup),
-                config_watcher,
-                config_reloader,
-                pending_config_result: None,
-                pending_actions: Default::default(),
-                ipc,
-                idle_timer: None,
-                cursor_timer: None,
-                resize_transaction_timer: None,
-                frame_timers: HashMap::new(),
-                commit_timing_timer: None,
-                session_timer: Some(session_timer),
-                native_recovery: Default::default(),
-                native_queue_retry_timer: None,
-                shutdown_requested: false,
-                fatal_error: None,
-            },
-            event_loop,
-            wayland_socket_token,
+            state: Some(compositor),
+            display: Some(display),
+            event_loop: Some(event_loop),
+            wayland_socket_token: Some(wayland_socket_token),
             socket_name,
         })
     }

@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_xdg_shell,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupManager, PopupPointerGrab, find_popup_root_surface,
     },
@@ -251,5 +250,3 @@ impl XdgDialogHandler for State {
         }
     }
 }
-
-delegate_xdg_shell!(State);

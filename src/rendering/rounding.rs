@@ -657,7 +657,7 @@ fn input_to_shape<E: Element>(
         other => other,
     };
     let transform = Mat3::from_translation(Vec2::splat(0.5))
-        * Mat3::from_cols_array(transform.matrix().as_ref())
+        * Mat3::from(transform.matrix())
         * Mat3::from_translation(Vec2::splat(-0.5));
     let y_invert = if mapping.y_inverted {
         Mat3::from_scale(Vec2::new(1.0, -1.0))

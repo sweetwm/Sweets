@@ -1,5 +1,4 @@
 use smithay::{
-    delegate_input_method_manager, delegate_text_input_manager,
     reexports::wayland_server::DisplayHandle,
     wayland::{
         input_method::{InputMethodKeyboardGrab, InputMethodManagerState},
@@ -36,6 +35,3 @@ impl InputMethodState {
         }
     }
 }
-
-delegate_input_method_manager!(State);
-delegate_text_input_manager!(State);

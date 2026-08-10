@@ -9,12 +9,12 @@ use tracing::warn;
 
 use crate::capture::{CaptureMode, CaptureOutcome, MAX_PENDING_CAPTURES};
 
-use super::{ResultContext, RuntimeError, RuntimeState};
+use super::{ResultContext, RuntimeError, State};
 
-impl RuntimeState {
+impl State {
     pub(super) fn process_pending_captures(
         &mut self,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         let output_names = self
             .backend
@@ -22,21 +22,21 @@ impl RuntimeState {
             .into_iter()
             .map(|(output, _)| output.name())
             .collect::<Vec<_>>();
-        self.capture.retain_outputs(&output_names);
-        self.capture
-            .retain_streams(&self.compositor.active_capture_damage_streams());
+        let active_streams = self.active_capture_damage_streams();
+        self.capture_engine.retain_outputs(&output_names);
+        self.capture_engine.retain_streams(&active_streams);
 
-        let requests = self.compositor.take_pending_captures();
+        let requests = self.take_pending_captures();
         if requests.is_empty() {
             return Ok(());
         }
-        let cursor = self.compositor.cursor_snapshot();
+        let cursor = self.cursor_snapshot();
         for request in requests {
-            if self.capture.in_flight() == MAX_PENDING_CAPTURES {
-                self.compositor.requeue_capture(request);
+            if self.capture_engine.in_flight() == MAX_PENDING_CAPTURES {
+                self.requeue_capture(request);
                 continue;
             }
-            let Some(scene) = self.compositor.capture_scene_for_target(&request.target) else {
+            let Some(scene) = self.capture_scene_for_target(&request.target) else {
                 request.fail(true);
                 continue;
             };
@@ -55,8 +55,9 @@ impl RuntimeState {
                     None,
                 ),
                 CaptureMode::Damage(stream) => {
-                    let tracker = self.capture.tracker(stream, &request.target);
-                    self.backend.capture(
+                    let runtime = &mut **self;
+                    let tracker = runtime.capture_engine.tracker(stream, &request.target);
+                    runtime.backend.capture(
                         &scene.elements,
                         &capture_cursor,
                         &request.target,
@@ -67,7 +68,7 @@ impl RuntimeState {
             };
             match outcome {
                 Ok(Some(CaptureOutcome::NoDamage)) => {
-                    self.compositor.requeue_capture(request);
+                    self.requeue_capture(request);
                 }
                 Ok(Some(CaptureOutcome::Captured { sync, readback })) => {
                     self.complete_capture_after_sync(request, sync, readback, loop_handle)?;
@@ -91,7 +92,7 @@ impl RuntimeState {
         request: crate::protocol::CaptureRequest,
         sync: Option<smithay::backend::renderer::sync::SyncPoint>,
         readback: Option<smithay::backend::renderer::gles::GlesMapping>,
-        loop_handle: &calloop::LoopHandle<'static, RuntimeState>,
+        loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         let Some(sync) = sync else {
             self.finish_capture_request(request, readback);
@@ -102,8 +103,8 @@ impl RuntimeState {
             return Ok(());
         }
 
-        let generation = self.capture.generation();
-        self.capture.begin_sync();
+        let generation = self.capture_engine.generation();
+        self.capture_engine.begin_sync();
         let mut request = Some(request);
         let mut readback = readback;
         let Some(sync_fd) = sync.export() else {
@@ -147,16 +148,16 @@ impl RuntimeState {
         readback: Option<smithay::backend::renderer::gles::GlesMapping>,
         generation: u64,
     ) {
-        self.capture.finish_sync();
-        if self.capture.generation() == generation
-            && self.compositor.capture_authorized()
-            && self.compositor.capture_target_available(&request.target)
+        self.capture_engine.finish_sync();
+        if self.capture_engine.generation() == generation
+            && self.capture_authorized()
+            && self.capture_target_available(&request.target)
         {
             self.finish_capture_request(request, readback);
         } else {
             request.fail(true);
         }
-        if let Err(error) = self.display.flush_clients() {
+        if let Err(error) = self.display_handle.clone().flush_clients() {
             warn!(%error, "failed to flush completed screen capture");
         }
     }

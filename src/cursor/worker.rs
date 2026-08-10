@@ -1,14 +1,15 @@
 use std::{
     io,
     sync::{
-        Arc,
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread::{self, JoinHandle},
 };
 
 use calloop::channel;
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::{
     asset::{CursorAsset, CursorCacheKey},
@@ -19,13 +20,14 @@ const REQUEST_CAPACITY: usize = 64;
 const RESULT_CAPACITY: usize = 64;
 
 pub(crate) struct CursorWorker {
-    requests: Option<SyncSender<CursorLoadRequest>>,
+    requests: Arc<Mutex<Option<SyncSender<CursorLoadRequest>>>>,
+    stopped: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 #[derive(Clone)]
 pub(crate) struct CursorLoader {
-    requests: SyncSender<CursorLoadRequest>,
+    requests: Arc<Mutex<Option<SyncSender<CursorLoadRequest>>>>,
 }
 
 pub(crate) struct CursorLoadResult {
@@ -50,34 +52,52 @@ struct CursorLoadRequest {
 impl CursorWorker {
     pub(crate) fn start() -> io::Result<(Self, CursorLoader, channel::Channel<CursorLoadResult>)> {
         let (requests, request_rx) = mpsc::sync_channel(REQUEST_CAPACITY);
+        let requests = Arc::new(Mutex::new(Some(requests)));
         let loader = CursorLoader {
-            requests: requests.clone(),
+            requests: Arc::clone(&requests),
         };
         let (results, result_rx) = channel::sync_channel(RESULT_CAPACITY);
+        let stopped = Arc::new(AtomicBool::new(false));
+        let worker_stopped = Arc::clone(&stopped);
         let thread = thread::Builder::new()
             .name("sweets-cursor".to_owned())
-            .spawn(move || worker_loop(request_rx, results))?;
+            .spawn(move || worker_loop(request_rx, results, worker_stopped))?;
         Ok((
             Self {
-                requests: Some(requests),
+                requests,
+                stopped,
                 thread: Some(thread),
             },
             loader,
             result_rx,
         ))
     }
+
+    pub(crate) fn shutdown(&mut self) {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
+
+        info!("late runtime teardown phase: stopping cursor worker");
+        self.stopped.store(true, Ordering::Release);
+        match self.requests.lock() {
+            Ok(mut requests) => {
+                requests.take();
+            }
+            Err(poisoned) => {
+                poisoned.into_inner().take();
+            }
+        }
+        if thread.join().is_err() {
+            warn!("cursor worker stopped after a panic");
+        }
+        info!("late runtime teardown phase complete: stopped cursor worker");
+    }
 }
 
 impl Drop for CursorWorker {
     fn drop(&mut self) {
-        self.requests.take();
-        if self
-            .thread
-            .take()
-            .is_some_and(|thread| thread.join().is_err())
-        {
-            warn!("cursor worker stopped after a panic");
-        }
+        self.shutdown();
     }
 }
 
@@ -95,7 +115,18 @@ impl CursorLoader {
             size,
             key,
         };
-        match self.requests.try_send(request) {
+        let requests = match self.requests.lock() {
+            Ok(requests) => requests,
+            Err(_) => {
+                warn!("cursor worker request state is unavailable");
+                return false;
+            }
+        };
+        let Some(requests) = requests.as_ref() else {
+            warn!("cursor worker is unavailable");
+            return false;
+        };
+        match requests.try_send(request) {
             Ok(()) => true,
             Err(TrySendError::Full(_)) => {
                 warn!("cursor request queue reached its bounded capacity");
@@ -112,13 +143,20 @@ impl CursorLoader {
 fn worker_loop(
     requests: Receiver<CursorLoadRequest>,
     results: channel::SyncSender<CursorLoadResult>,
+    stopped: Arc<AtomicBool>,
 ) {
     while let Ok(request) = requests.recv() {
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
         let result = CursorLoadResult {
             generation: request.generation,
             key: request.key,
             outcome: load_cursor(&request),
         };
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
         match results.try_send(result) {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
@@ -148,5 +186,31 @@ fn load_cursor(request: &CursorLoadRequest) -> CursorLoadOutcome {
     ) {
         Ok(asset) => CursorLoadOutcome::Loaded(asset),
         Err(error) => CursorLoadOutcome::Rejected(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::input::pointer::CursorIcon;
+
+    use super::*;
+
+    #[test]
+    fn worker_shutdown_disconnects_a_live_loader() {
+        let (mut worker, loader, _results) =
+            CursorWorker::start().expect("cursor worker should start");
+
+        worker.shutdown();
+
+        assert!(!loader.request(
+            1,
+            Arc::from("default"),
+            24,
+            CursorCacheKey {
+                icon: CursorIcon::Default,
+                scale: 1,
+                requested_size: None,
+            },
+        ));
     }
 }

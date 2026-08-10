@@ -57,6 +57,14 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn install_runtime(&mut self, runtime: crate::compositor::RuntimeData) {
+        assert!(
+            self.runtime.is_none(),
+            "runtime data installed more than once"
+        );
+        self.runtime = Some(Box::new(runtime));
+    }
+
     pub(crate) fn seat(&self) -> &smithay::input::Seat<Self> {
         &self.seat
     }
@@ -116,6 +124,8 @@ impl State {
         modifiers.num_lock = configured_keyboard.numlock();
         keyboard.set_modifier_state(modifiers);
         let pointer = seat.add_pointer();
+        let virtual_keyboard =
+            virtual_keyboard::VirtualKeyboardState::new(display, configured_keyboard)?;
 
         let primary_selection = PrimarySelectionState::new::<Self>(display);
         let wlr_data_control = WlrDataControlState::new::<Self, _>(
@@ -132,6 +142,7 @@ impl State {
         let foreign_toplevel = foreign_toplevel::ForeignToplevelManagerState::new(display);
 
         Ok(Self {
+            runtime: None,
             compositor: SmithayCompositorState::new::<Self>(display),
             shm: ShmState::new::<Self>(display, []),
             xdg_shell: XdgShellState::new_with_capabilities::<Self>(
@@ -203,7 +214,7 @@ impl State {
             dnd: dnd::DndState::default(),
             selection_bridge: super::input::selection::SelectionBridgeState::default(),
             input_method: input_method::InputMethodState::new(display),
-            virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
+            virtual_keyboard,
             virtual_pointer: virtual_pointer::VirtualPointerState::new(display),
             pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
@@ -243,7 +254,7 @@ impl State {
         self.finish_dnd_pointer_repair(0);
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab_for_dead_surface();
-            self.cancel_dnd_grab();
+            self.cancel_dnd_grab_for_dead_owner();
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
             if layer_removed {

@@ -13,11 +13,11 @@ use crate::{
     },
 };
 
-use super::{RuntimeState, bounded, validate_output_id};
+use super::{State, bounded, validate_output_id};
 
-impl RuntimeState {
+impl State {
     pub(super) fn ipc_action(&mut self, action: Action) -> Result<ActionResult, IpcError> {
-        if self.compositor.is_session_locked() && !matches!(action, Action::Quit) {
+        if self.is_session_locked() && !matches!(action, Action::Quit) {
             return Err(IpcError::new(
                 ErrorCode::Locked,
                 "action is suppressed while the secure session lock is active",
@@ -35,8 +35,7 @@ impl RuntimeState {
                     };
                     IpcError::new(code, bounded(&error.to_string()))
                 })?;
-            self.compositor
-                .output_power_applied(&request.output.0, request.powered);
+            self.output_power_applied(&request.output.0, request.powered);
             self.sync_output_administration();
             return Ok(action_result(changed, "output power request applied"));
         }
@@ -45,136 +44,128 @@ impl RuntimeState {
         let special = match action {
             Action::Close => {
                 let focused = before.focused;
-                self.compositor.close_focused_window();
+                self.close_focused_window();
                 Some((focused, "close request sent"))
             }
             Action::CloseView(view) => {
                 let view = self.mapped_view_id(view)?;
-                let accepted = self.compositor.close_view(view);
+                let accepted = self.close_view(view);
                 Some((accepted, "close request sent"))
             }
             Action::Focus(direction) => {
-                self.compositor.focus_direction(direction.into());
+                self.focus_direction(direction.into());
                 None
             }
             Action::FocusView(view) => {
                 let view = self.mapped_view_id(view)?;
-                self.compositor.focus_view(view);
+                self.focus_view(view);
                 None
             }
             Action::FocusOutput(direction) => {
-                self.compositor.focus_output(direction.into());
+                self.focus_output(direction.into());
                 None
             }
             Action::Move(direction) => {
-                self.compositor.move_focused(direction.into());
+                self.move_focused(direction.into());
                 None
             }
             Action::MoveToOutput(direction) => {
-                self.compositor.move_focused_to_output(direction.into());
+                self.move_focused_to_output(direction.into());
                 None
             }
             Action::MoveViewToOutput(ViewDirection { view, direction }) => {
                 let view = self.mapped_view_id(view)?;
-                let changed = self.compositor.move_view_to_output(view, direction.into());
+                let changed = self.move_view_to_output(view, direction.into());
                 Some((changed, action_message(changed)))
             }
             Action::MoveViewToOutputId(ViewOutput { view, output }) => {
                 validate_output_id(&output.0)?;
                 let view = self.mapped_view_id(view)?;
                 let changed = self
-                    .compositor
                     .move_view_to_output_id(view, &output.0)
                     .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))?;
                 Some((changed, action_message(changed)))
             }
             Action::SwitchWorkspace(workspace) => {
-                self.compositor.switch_workspace(workspace_id(workspace)?);
+                self.switch_workspace(workspace_id(workspace)?);
                 None
             }
             Action::MoveToWorkspace(workspace) => {
-                self.compositor
-                    .move_focused_to_workspace(workspace_id(workspace)?);
+                self.move_focused_to_workspace(workspace_id(workspace)?);
                 None
             }
             Action::MoveViewToWorkspace(ViewWorkspace { view, workspace }) => {
                 let view = self.mapped_view_id(view)?;
-                let changed = self
-                    .compositor
-                    .move_view_to_workspace(view, workspace_id(workspace)?);
+                let changed = self.move_view_to_workspace(view, workspace_id(workspace)?);
                 Some((changed, action_message(changed)))
             }
             Action::ToggleSpecialWorkspace => {
-                self.compositor.toggle_special_workspace();
+                self.toggle_special_workspace();
                 None
             }
             Action::MoveToSpecialWorkspace => {
-                self.compositor.move_focused_to_special_workspace();
+                self.move_focused_to_special_workspace();
                 None
             }
             Action::ToggleFloating => {
-                self.compositor.toggle_focused_floating();
+                self.toggle_focused_floating();
                 None
             }
             Action::SetViewFloating(request) => {
                 let view = self.mapped_view_id(request.view)?;
-                let changed = self.compositor.set_view_floating(view, request.floating);
+                let changed = self.set_view_floating(view, request.floating);
                 Some((changed, action_message(changed)))
             }
             Action::SetViewMinimized(request) => {
                 let view = self.mapped_view_id(request.view)?;
-                let changed = self.compositor.set_view_minimized(view, request.minimized);
+                let changed = self.set_view_minimized(view, request.minimized);
                 Some((changed, action_message(changed)))
             }
             Action::SetViewMaximized(request) => {
                 let view = self.mapped_view_id(request.view)?;
-                let changed = self.compositor.set_view_maximized(view, request.maximized);
+                let changed = self.set_view_maximized(view, request.maximized);
                 Some((changed, action_message(changed)))
             }
             Action::SetViewFullscreen(request) => {
                 let view = self.mapped_view_id(request.view)?;
-                let changed = self
-                    .compositor
-                    .set_view_fullscreen(view, request.fullscreen);
+                let changed = self.set_view_fullscreen(view, request.fullscreen);
                 Some((changed, action_message(changed)))
             }
             Action::ToggleFullscreen => {
-                self.compositor.toggle_focused_fullscreen();
+                self.toggle_focused_fullscreen();
                 None
             }
             Action::ToggleMaximize => {
-                self.compositor.toggle_focused_maximized();
+                self.toggle_focused_maximized();
                 None
             }
             Action::Minimize => {
-                self.compositor.minimize_focused();
+                self.minimize_focused();
                 None
             }
             Action::RestoreMinimized => {
-                self.compositor.restore_last_minimized();
+                self.restore_last_minimized();
                 None
             }
             Action::SetLayout(layout) => {
-                let changed = self.compositor.set_layout(layout_kind(layout));
+                let changed = self.set_layout(layout_kind(layout));
                 Some((changed, action_message(changed)))
             }
             Action::CycleLayout(direction) => {
-                let changed = self.compositor.cycle_layout(cycle_direction(direction));
+                let changed = self.cycle_layout(cycle_direction(direction));
                 Some((changed, action_message(changed)))
             }
             Action::ResetLayout(scope) => {
-                let changed = self.compositor.reset_layout(layout_reset_scope(scope));
+                let changed = self.reset_layout(layout_reset_scope(scope));
                 Some((changed, action_message(changed)))
             }
             Action::CycleMasterPosition(direction) => {
-                let changed = self
-                    .compositor
-                    .cycle_master_position(cycle_direction(direction));
+                let changed = self.cycle_master_position(cycle_direction(direction));
                 Some((changed, action_message(changed)))
             }
             Action::ResizeFocused(resize) => {
                 let (axis, direction) = focused_resize(resize);
-                let changed = self.compositor.resize_focused(axis, direction);
+                let changed = self.resize_focused(axis, direction);
                 Some((changed, action_message(changed)))
             }
             Action::Reload => {
@@ -207,14 +198,12 @@ impl RuntimeState {
     }
 
     fn action_fingerprint(&self) -> ActionFingerprint {
-        let views = self.compositor.ipc_view_snapshots();
+        let views = self.ipc_view_snapshots();
         ActionFingerprint {
             focused: views.iter().any(|view| view.active),
             special: (
-                self.compositor.special_workspace_visible(),
-                self.compositor
-                    .special_workspace_output_name()
-                    .map(str::to_owned),
+                self.special_workspace_visible(),
+                self.special_workspace_output_name().map(str::to_owned),
             ),
             views: views
                 .into_iter()
@@ -234,7 +223,6 @@ impl RuntimeState {
                 })
                 .collect(),
             workspaces: self
-                .compositor
                 .ipc_workspace_snapshots()
                 .into_iter()
                 .map(|workspace| WorkspaceFingerprint {
@@ -249,8 +237,7 @@ impl RuntimeState {
     }
 
     fn mapped_view_id(&self, view: ViewId) -> Result<crate::desktop::ViewId, IpcError> {
-        self.compositor
-            .ipc_mapped_view_id(view.0)
+        self.ipc_mapped_view_id(view.0)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))
     }
 }

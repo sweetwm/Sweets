@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use smithay::{
-    delegate_session_lock,
     output::Output,
     reexports::wayland_server::protocol::{wl_output::WlOutput, wl_surface::WlSurface},
     utils::{Logical, Point, SERIAL_COUNTER},
@@ -136,6 +135,7 @@ impl State {
         self.cancel_active_grabs();
         self.suspend_session_lock_input_method();
         self.suspend_capture_for_lock();
+        self.restore_physical_keyboard_after_virtual("session-lock");
         let keyboard = self.keyboard.clone();
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
         self.update_keyboard_focus();
@@ -223,5 +223,3 @@ impl SessionLockHandler for State {
         self.redraw_requested = true;
     }
 }
-
-delegate_session_lock!(State);

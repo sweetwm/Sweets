@@ -60,6 +60,7 @@ pub(crate) struct NativeBackend {
     input_config: sweets_config::InputConfig,
     power_states: HashMap<String, bool>,
     session_access: NativeSessionAccess,
+    shutdown_complete: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -116,6 +117,7 @@ impl NativeBackend {
             input_config: input_config.clone(),
             power_states: HashMap::new(),
             session_access,
+            shutdown_complete: false,
         };
         let drm = if backend.session.is_active() {
             backend.open_missing_drm_devices()
@@ -205,12 +207,17 @@ impl NativeBackend {
                 let sources = self.open_missing_drm_devices();
                 self.reconfigure_connected_outputs(true)?;
                 self.session_access = NativeSessionAccess::Active;
+                self.restore_all_gamma();
                 Ok(sources)
             }
         }
     }
 
     pub(crate) fn change_vt(&mut self, vt: i32) -> Result<(), libseat::Error> {
+        // Smithay's libseat notifier disables access before it delivers the
+        // pause event. Restore while this explicit switch still owns DRM; an
+        // external deactivation is instead repaired immediately after resume.
+        self.restore_all_gamma();
         self.session.change_vt(vt)
     }
 
@@ -281,6 +288,105 @@ impl NativeBackend {
         self.devices
             .get_mut(&device_id)
             .and_then(NativeDrmDevice::take_registration)
+    }
+
+    pub(crate) fn take_drm_registrations(&mut self) -> Vec<(u64, RegistrationToken)> {
+        let mut registrations = self
+            .devices
+            .values_mut()
+            .filter_map(|device| {
+                device
+                    .take_registration()
+                    .map(|registration| (device.id(), registration))
+            })
+            .collect::<Vec<_>>();
+        registrations.sort_by_key(|(device_id, _)| *device_id);
+        registrations
+    }
+
+    pub(crate) fn shutdown(&mut self) {
+        if self.shutdown_complete {
+            debug!("native backend resources are already released");
+            return;
+        }
+
+        info!("native shutdown phase: restoring gamma tables");
+        self.restore_all_gamma();
+        info!("native shutdown phase complete: restored gamma tables");
+
+        info!("native shutdown phase: suspending libinput");
+        self.libinput.suspend();
+        self.session_access = NativeSessionAccess::Paused;
+        info!("native shutdown phase complete: suspended libinput");
+
+        info!(
+            input_devices = self.input_devices.len(),
+            "native shutdown phase: releasing input device state"
+        );
+        self.input_devices.clear();
+        info!("native shutdown phase complete: released input device state");
+
+        let mut device_ids = self.devices.keys().copied().collect::<Vec<_>>();
+        device_ids.sort_unstable();
+        for device_id in device_ids {
+            let Some(mut device) = self.devices.remove(&device_id) else {
+                continue;
+            };
+            let path = device.path().to_owned();
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase: pausing DRM device"
+            );
+            device.pause();
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase complete: paused DRM device"
+            );
+
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase: destroying DRM renderer and outputs"
+            );
+            let device_fd = device.release();
+            info!(
+                device_id,
+                ?path,
+                "native shutdown phase complete: destroyed DRM renderer and outputs"
+            );
+            match device_fd {
+                Ok(fd) => {
+                    info!(
+                        device_id,
+                        ?path,
+                        "native shutdown phase: closing DRM session device"
+                    );
+                    if let Err(error) = self.session.close(fd) {
+                        warn!(
+                            device_id,
+                            ?path,
+                            %error,
+                            "failed to close DRM device through the native session"
+                        );
+                    }
+                    info!(
+                        device_id,
+                        ?path,
+                        "native shutdown phase complete: closed DRM session device"
+                    );
+                }
+                Err(_fd) => warn!(
+                    device_id,
+                    ?path,
+                    "could not close DRM session device explicitly because file descriptor references remain"
+                ),
+            }
+        }
+
+        self.shutdown_complete = true;
+        info!("native shutdown phase complete: released backend resources");
     }
 
     pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
@@ -416,7 +522,15 @@ impl NativeBackend {
     }
 
     pub(crate) fn restore_all_gamma(&mut self) {
-        for output_name in std::mem::take(&mut self.gamma_outputs) {
+        let rendering_active = self.rendering_active();
+        let output_names = take_gamma_restore_targets(&mut self.gamma_outputs, rendering_active);
+        if !rendering_active && !self.gamma_outputs.is_empty() {
+            debug!(
+                outputs = self.gamma_outputs.len(),
+                "deferring identity gamma restore until native session resume"
+            );
+        }
+        for output_name in output_names {
             let result = self.devices.values().find_map(|device| {
                 match device.set_gamma(&output_name, None) {
                     Ok(true) => Some(Ok(())),
@@ -426,6 +540,7 @@ impl NativeBackend {
             });
             if let Some(Err(error)) = result {
                 warn!(output = output_name, %error, "failed to restore identity gamma table");
+                self.gamma_outputs.insert(output_name);
             }
         }
     }
@@ -470,18 +585,58 @@ impl NativeBackend {
     }
 }
 
+fn take_gamma_restore_targets(
+    gamma_outputs: &mut HashSet<String>,
+    rendering_active: bool,
+) -> Vec<String> {
+    if !rendering_active {
+        return Vec::new();
+    }
+    let mut outputs = std::mem::take(gamma_outputs)
+        .into_iter()
+        .collect::<Vec<_>>();
+    outputs.sort();
+    outputs
+}
+
 impl Drop for NativeBackend {
     fn drop(&mut self) {
-        self.restore_all_gamma();
-        info!(
-            drm_devices = self.devices.len(),
-            input_devices = self.input_devices.len(),
-            "releasing native backend resources"
-        );
-        self.libinput.suspend();
-        for device in self.devices.values_mut() {
-            device.pause();
+        if !self.shutdown_complete {
+            warn!(
+                drm_devices = self.devices.len(),
+                input_devices = self.input_devices.len(),
+                "native backend reached Drop without explicit source teardown"
+            );
+            self.shutdown();
         }
-        self.devices.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::take_gamma_restore_targets;
+
+    #[test]
+    fn revoked_session_defers_gamma_restore_without_losing_ownership() {
+        let mut outputs = HashSet::from(["DP-1".to_owned(), "DP-2".to_owned()]);
+
+        let targets = take_gamma_restore_targets(&mut outputs, false);
+
+        assert!(targets.is_empty());
+        assert_eq!(outputs.len(), 2);
+        assert!(outputs.contains("DP-1"));
+        assert!(outputs.contains("DP-2"));
+    }
+
+    #[test]
+    fn active_session_drains_gamma_restore_targets_deterministically() {
+        let mut outputs = HashSet::from(["DP-2".to_owned(), "DP-1".to_owned()]);
+
+        let targets = take_gamma_restore_targets(&mut outputs, true);
+
+        assert_eq!(targets, ["DP-1", "DP-2"]);
+        assert!(outputs.is_empty());
     }
 }

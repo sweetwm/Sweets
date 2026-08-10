@@ -15,7 +15,7 @@ use smithay::{
     reexports::{
         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
         wayland_server::DisplayHandle,
-        winit::{dpi::LogicalSize, window::Window},
+        winit::{dpi::LogicalSize, window::WindowAttributes},
     },
     utils::{Clock, Logical, Monotonic, Size, Transform},
     wayland::{
@@ -59,8 +59,8 @@ impl NestedBackend {
         display: &DisplayHandle,
         clear_color: [f32; 4],
     ) -> Result<(Self, WinitEventLoop), Error> {
-        let attributes = Window::default_attributes()
-            .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        let attributes = WindowAttributes::default()
+            .with_surface_size(LogicalSize::new(1280.0, 800.0))
             .with_title("Sweets");
         let (mut graphics, event_source) = winit::init_from_attributes::<GlesRenderer>(attributes)
             .context("initializing the nested winit backend")?;
@@ -420,6 +420,7 @@ impl NestedBackend {
             status.submitted = true;
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(self.presentation_sequence);
+            status.states = Some(result.states);
             trace!(rectangles = damage.len(), "submitted nested output frame");
         } else {
             trace!("skipped nested output frame without damage");
@@ -436,6 +437,7 @@ pub(crate) struct NestedRenderStatus {
     pub(crate) secure_presented: bool,
     pub(crate) presented_at: Option<std::time::Duration>,
     pub(crate) presentation_sequence: Option<u64>,
+    pub(crate) states: Option<smithay::backend::renderer::element::RenderElementStates>,
 }
 
 fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {

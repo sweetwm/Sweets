@@ -8,11 +8,11 @@ use sweets_ipc::{
     Transform, ViewId, ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
 };
 
-use super::{RuntimeState, bounded, bounded_count, validate_input_id, validate_output_id};
+use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
 
-impl RuntimeState {
+impl State {
     pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
-        let outputs = self.compositor.output_management_snapshot();
+        let outputs = self.output_management_snapshot();
         bounded_count(outputs.len(), sweets_ipc::MAX_OUTPUTS, "outputs")?;
         outputs.iter().map(output_snapshot).collect()
     }
@@ -20,7 +20,6 @@ impl RuntimeState {
     pub(super) fn ipc_output(&self, output: OutputId) -> Result<OutputSnapshot, IpcError> {
         validate_output_id(&output.0)?;
         let snapshot = self
-            .compositor
             .output_management_snapshot()
             .iter()
             .find(|snapshot| snapshot.name == output.0)
@@ -29,7 +28,7 @@ impl RuntimeState {
     }
 
     pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
-        let snapshots = self.compositor.ipc_workspace_snapshots();
+        let snapshots = self.ipc_workspace_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_WORKSPACES, "workspaces")?;
         Ok(snapshots.into_iter().map(workspace_snapshot).collect())
     }
@@ -47,28 +46,27 @@ impl RuntimeState {
         if let Some(output) = selector.output.as_ref() {
             validate_output_id(&output.0)?;
         }
-        self.compositor
-            .ipc_workspace_snapshot(
-                selector.number.0,
-                selector.output.as_ref().map(|output| output.0.as_str()),
-            )
-            .map_err(|error| match error {
-                crate::desktop::WorkspaceSnapshotError::Ambiguous => IpcError::new(
-                    ErrorCode::Ambiguous,
-                    "workspace number is ambiguous; provide an output ID",
-                ),
-                crate::desktop::WorkspaceSnapshotError::OutputNotFound => {
-                    IpcError::new(ErrorCode::NotFound, "output ID was not found")
-                }
-            })?
-            .map(workspace_snapshot)
-            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "workspace target was not found"))
+        self.ipc_workspace_snapshot(
+            selector.number.0,
+            selector.output.as_ref().map(|output| output.0.as_str()),
+        )
+        .map_err(|error| match error {
+            crate::desktop::WorkspaceSnapshotError::Ambiguous => IpcError::new(
+                ErrorCode::Ambiguous,
+                "workspace number is ambiguous; provide an output ID",
+            ),
+            crate::desktop::WorkspaceSnapshotError::OutputNotFound => {
+                IpcError::new(ErrorCode::NotFound, "output ID was not found")
+            }
+        })?
+        .map(workspace_snapshot)
+        .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "workspace target was not found"))
     }
 
     pub(super) fn ipc_batch(
         &mut self,
         batch: BatchQuery,
-        handle: &calloop::LoopHandle<'static, RuntimeState>,
+        handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<BatchResult, IpcError> {
         validate_batch(&batch)?;
         let sequence = self.synchronize_ipc_sequence(handle)?;
@@ -107,29 +105,27 @@ impl RuntimeState {
     }
 
     pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
-        let snapshots = self.compositor.ipc_view_snapshots();
+        let snapshots = self.ipc_view_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_VIEWS, "views")?;
         Ok(snapshots.into_iter().map(view_snapshot).collect())
     }
 
     pub(super) fn ipc_view(&self, view: ViewId) -> Result<ViewSnapshot, IpcError> {
-        self.compositor
-            .ipc_view_snapshot(view.0)
+        self.ipc_view_snapshot(view.0)
             .map(view_snapshot)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))
     }
 
     pub(super) fn ipc_special_workspace(&self) -> Result<SpecialWorkspaceSnapshot, IpcError> {
-        let views = self.compositor.special_workspace_views();
+        let views = self.special_workspace_views();
         bounded_count(
             views.len(),
             sweets_ipc::MAX_VIEWS,
             "special workspace views",
         )?;
         Ok(SpecialWorkspaceSnapshot {
-            visible: self.compositor.special_workspace_visible(),
+            visible: self.special_workspace_visible(),
             output: self
-                .compositor
                 .special_workspace_output_name()
                 .map(|name| OutputId(bounded(name))),
             views: views
@@ -141,7 +137,6 @@ impl RuntimeState {
 
     pub(super) fn ipc_rule(&self, view: ViewId) -> Result<RuleSnapshot, IpcError> {
         let snapshot = self
-            .compositor
             .ipc_rule_snapshot(view.0)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))?;
         let identity = snapshot.identity;
@@ -211,8 +206,7 @@ impl RuntimeState {
         now: std::time::Duration,
     ) -> Result<sweets_ipc::FrameClockSnapshot, IpcError> {
         validate_output_id(&output.0)?;
-        self.compositor
-            .frame_clock_snapshot(&output.0, now)
+        self.frame_clock_snapshot(&output.0, now)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))
     }
 }

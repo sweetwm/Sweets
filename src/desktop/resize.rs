@@ -480,7 +480,7 @@ fn centered_split(position: usize, edges: ResizeEdge, axis: ResizeAxis) -> Optio
         } else {
             None
         }
-    } else if (position - 1) % 2 == 0 {
+    } else if (position - 1).is_multiple_of(2) {
         axis.low_requested(edges).then_some((true, false))
     } else {
         axis.high_requested(edges).then_some((false, true))
