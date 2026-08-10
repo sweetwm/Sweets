@@ -252,7 +252,7 @@ impl State {
         self.finish_dnd_pointer_repair(0);
         if self.disconnect_pending.swap(false, Ordering::AcqRel) {
             self.cancel_window_grab_for_dead_surface();
-            self.cancel_dnd_grab();
+            self.cancel_dnd_grab_for_dead_owner();
             let shell_removed = self.shell.prune_dead();
             let layer_removed = self.layers.prune_dead();
             if layer_removed {

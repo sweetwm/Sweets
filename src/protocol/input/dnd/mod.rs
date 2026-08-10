@@ -1,3 +1,5 @@
+use std::any::Any;
+
 use smithay::{
     input::{
         Seat,
@@ -6,9 +8,12 @@ use smithay::{
     },
     reexports::wayland_server::{
         Resource,
-        protocol::{wl_data_device_manager::DndAction as WlDndAction, wl_surface::WlSurface},
+        protocol::{
+            wl_data_device_manager::DndAction as WlDndAction, wl_data_source::WlDataSource,
+            wl_surface::WlSurface,
+        },
     },
-    utils::{Logical, Point, SERIAL_COUNTER, Serial},
+    utils::{IsAlive, Logical, Point, SERIAL_COUNTER, Serial},
 };
 use tracing::{debug, trace};
 
@@ -19,6 +24,7 @@ mod icon;
 
 pub(in crate::protocol) struct DndState {
     active: bool,
+    owner: Option<DndOwner>,
     icon: Option<DndIcon>,
     serial: Option<Serial>,
     chosen_action: WlDndAction,
@@ -29,10 +35,42 @@ impl Default for DndState {
     fn default() -> Self {
         Self {
             active: false,
+            owner: None,
             icon: None,
             serial: None,
             chosen_action: WlDndAction::None,
             pointer_repair_pending: false,
+        }
+    }
+}
+
+enum DndOwner {
+    DataSource(WlDataSource),
+    Surface(WlSurface),
+    External,
+}
+
+impl DndOwner {
+    fn from_source<S: Source>(source: &S) -> Self {
+        let source = source as &dyn Any;
+        source
+            .downcast_ref::<WlDataSource>()
+            .cloned()
+            .map(Self::DataSource)
+            .or_else(|| {
+                source
+                    .downcast_ref::<WlSurface>()
+                    .cloned()
+                    .map(Self::Surface)
+            })
+            .unwrap_or(Self::External)
+    }
+
+    fn disconnected(&self) -> bool {
+        match self {
+            Self::DataSource(source) => !IsAlive::alive(source),
+            Self::Surface(surface) => !IsAlive::alive(surface),
+            Self::External => false,
         }
     }
 }
@@ -90,10 +128,12 @@ impl State {
             return;
         };
 
+        let owner = DndOwner::from_source(&source);
         self.cancel_dnd_grab();
         self.suspend_pointer_interactions(PointerSuspension::Grab, 0);
         self.dnd = DndState {
             active: true,
+            owner: Some(owner),
             icon: icon.map(|surface| DndIcon {
                 surface,
                 offset: Point::from((0, 0)),
@@ -158,6 +198,18 @@ impl State {
             self.finish_dnd(None, self.input.pointer_location, "cancelled", None);
         }
         self.finish_dnd_pointer_repair(0);
+    }
+
+    pub(crate) fn cancel_dnd_grab_for_dead_owner(&mut self) {
+        let owner_dead =
+            self.dnd.active && self.dnd.owner.as_ref().is_some_and(DndOwner::disconnected);
+        if owner_dead {
+            debug!(
+                serial = ?self.dnd.serial,
+                "cancelled drag-and-drop after its source client disconnected"
+            );
+            self.cancel_dnd_grab();
+        }
     }
 
     pub(in crate::protocol) fn finish_dnd_pointer_repair(&mut self, time: u32) {
