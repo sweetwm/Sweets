@@ -346,6 +346,7 @@ impl Runtime {
         let (backend, native_sources) = backend.into_parts();
         compositor.install_runtime(RuntimeData {
             backend,
+            capture_fences: Default::default(),
             capture_engine: CaptureEngine::default(),
             processes,
             _cursor_worker: cursor_worker,

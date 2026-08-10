@@ -187,6 +187,7 @@ impl CaptureProtocolState {
 struct CaptureAuthorization {
     session_active: bool,
     lock_active: bool,
+    renderer_healthy: bool,
 }
 
 impl Default for CaptureAuthorization {
@@ -194,13 +195,14 @@ impl Default for CaptureAuthorization {
         Self {
             session_active: true,
             lock_active: false,
+            renderer_healthy: true,
         }
     }
 }
 
 impl CaptureAuthorization {
     fn allowed(&self) -> bool {
-        self.session_active && !self.lock_active
+        self.session_active && !self.lock_active && self.renderer_healthy
     }
 }
 

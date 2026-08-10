@@ -70,6 +70,14 @@ impl State {
         self.capture.authorized()
     }
 
+    pub(crate) fn stop_capture_after_renderer_stall(&mut self) {
+        self.capture.authorization.renderer_healthy = false;
+        self.capture.generation = self.capture.generation.wrapping_add(1);
+        for request in self.capture.take_pending() {
+            request.fail(false);
+        }
+    }
+
     pub(in crate::protocol) fn suspend_capture_for_lock(&mut self) {
         self.capture.authorization.lock_active = true;
         self.capture.generation = self.capture.generation.wrapping_add(1);
@@ -180,7 +188,7 @@ mod tests {
     use super::super::CaptureAuthorization;
 
     #[test]
-    fn lock_and_session_pause_reasons_compose_without_reauthorizing_capture() {
+    fn lock_session_and_renderer_failures_compose_without_reauthorizing_capture() {
         let mut authorization = CaptureAuthorization::default();
         assert!(authorization.allowed());
 
@@ -193,5 +201,11 @@ mod tests {
 
         authorization.session_active = true;
         assert!(authorization.allowed());
+
+        authorization.renderer_healthy = false;
+        assert!(!authorization.allowed());
+        authorization.session_active = false;
+        authorization.renderer_healthy = true;
+        assert!(!authorization.allowed());
     }
 }
