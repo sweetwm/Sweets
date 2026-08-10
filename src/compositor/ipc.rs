@@ -41,14 +41,12 @@ impl State {
                 || (readiness.readable
                     && !matches!(connection.read_request(), ConnectionRead::Pending))
             {
-                self.ipc.close_client(connection.id());
-                return Ok(PostAction::Remove);
+                return Ok(self.remove_ipc_connection(connection, handle));
             }
             return Ok(PostAction::Continue);
         }
         if readiness.error {
-            self.ipc.close_client(connection.id());
-            return Ok(PostAction::Remove);
+            return Ok(self.remove_ipc_connection(connection, handle));
         }
         let response = match connection.read_request() {
             ConnectionRead::Pending => return Ok(PostAction::Continue),
@@ -77,8 +75,7 @@ impl State {
                 self.ipc_response(request, handle)
             }
             ConnectionRead::Closed => {
-                self.ipc.close_client(connection.id());
-                return Ok(PostAction::Remove);
+                return Ok(self.remove_ipc_connection(connection, handle));
             }
             ConnectionRead::Invalid(message) => {
                 Response::error(0, IpcError::new(ErrorCode::InvalidFrame, message))
@@ -87,14 +84,11 @@ impl State {
                 Response::error(0, IpcError::new(ErrorCode::InvalidFrame, bounded(&message)))
             }
         };
-        if let Some(token) = connection.take_deadline() {
-            handle.remove(token);
-        }
-        self.ipc.close_client(connection.id());
+        let action = self.remove_ipc_connection(connection, handle);
         if let Err(error) = connection.send_response(&response) {
             debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
         }
-        Ok(PostAction::Remove)
+        Ok(action)
     }
 
     fn subscribe(
@@ -124,14 +118,11 @@ impl State {
             }
             Err(error) => Response::error(request_id, error),
         };
-        if let Some(token) = connection.take_deadline() {
-            handle.remove(token);
-        }
-        self.ipc.close_client(connection.id());
+        let action = self.remove_ipc_connection(connection, handle);
         if let Err(error) = connection.send_response(&response) {
             debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
         }
-        Ok(PostAction::Remove)
+        Ok(action)
     }
 
     fn resume_events(
@@ -156,14 +147,11 @@ impl State {
             }
             Err(error) => Response::error(request_id, error),
         };
-        if let Some(token) = connection.take_deadline() {
-            handle.remove(token);
-        }
-        self.ipc.close_client(connection.id());
+        let action = self.remove_ipc_connection(connection, handle);
         if let Err(error) = connection.send_response(&response) {
             debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
         }
-        Ok(PostAction::Remove)
+        Ok(action)
     }
 
     fn establish_event_stream(
@@ -178,17 +166,30 @@ impl State {
         self.ipc.mark_subscribed(connection.id());
         if let Err(error) = connection.send_response(&response) {
             debug!(client_id = connection.id(), %error, resumed, "closed unreadable IPC subscriber");
-            self.ipc.close_client(connection.id());
-            return Ok(PostAction::Remove);
+            return Ok(self.remove_ipc_connection(connection, handle));
         }
-        if let Some(token) = connection.take_deadline() {
-            handle.remove(token);
-        }
+        Self::cancel_ipc_idle_deadline(connection, handle);
         debug!(
             client_id = connection.id(),
             resumed, "registered IPC subscriber"
         );
         Ok(PostAction::Continue)
+    }
+
+    fn remove_ipc_connection(
+        &mut self,
+        connection: &IpcConnection,
+        handle: &LoopHandle<'static, State>,
+    ) -> PostAction {
+        Self::cancel_ipc_idle_deadline(connection, handle);
+        self.ipc.close_client(connection.id());
+        PostAction::Remove
+    }
+
+    fn cancel_ipc_idle_deadline(connection: &IpcConnection, handle: &LoopHandle<'static, State>) {
+        if let Some(token) = connection.take_deadline() {
+            handle.remove(token);
+        }
     }
 
     fn ipc_response(&mut self, request: Request, handle: &LoopHandle<'static, State>) -> Response {
