@@ -30,6 +30,8 @@ impl State {
         let keyboard = self.keyboard.clone();
         let previous_modifiers = keyboard.modifier_state();
         if keymap_changed {
+            let physical_keymap = self.virtual_keyboard.prepare_physical_keymap(config)?;
+            self.restore_physical_keyboard_after_virtual("physical-keymap-replaced");
             let xkb_config = XkbConfig {
                 rules: config.rules(),
                 model: config.model(),
@@ -38,6 +40,8 @@ impl State {
                 options: (!config.options().is_empty()).then(|| config.options().to_owned()),
             };
             keyboard.set_xkb_config(self, xkb_config)?;
+            self.virtual_keyboard
+                .commit_physical_keymap(physical_keymap);
         }
         if keymap_changed || numlock_changed {
             let mut modifiers = previous_modifiers;

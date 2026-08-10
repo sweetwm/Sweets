@@ -229,6 +229,7 @@ impl State {
                     target = "session-lock",
                     "updated keyboard focus"
                 );
+                self.restore_physical_keyboard_after_virtual("keyboard-focus-change");
                 keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
                 self.redraw_requested = true;
             }
@@ -263,6 +264,7 @@ impl State {
             ?target,
             "updated keyboard focus"
         );
+        self.restore_physical_keyboard_after_virtual("keyboard-focus-change");
         keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         self.redraw_requested = true;
         self.sync_foreign_toplevel_protocol();

@@ -332,6 +332,7 @@ fn handle_keyboard_event<I: InputBackend>(
     state: &mut State,
     event: I::KeyboardKeyEvent,
 ) -> Option<Action> {
+    state.restore_physical_keyboard_after_virtual("physical-input");
     let keycode = event.key_code();
     let key_state = event.state();
     let time = event.time_msec();

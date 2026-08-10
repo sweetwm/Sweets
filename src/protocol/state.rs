@@ -124,6 +124,8 @@ impl State {
         modifiers.num_lock = configured_keyboard.numlock();
         keyboard.set_modifier_state(modifiers);
         let pointer = seat.add_pointer();
+        let virtual_keyboard =
+            virtual_keyboard::VirtualKeyboardState::new(display, configured_keyboard)?;
 
         let primary_selection = PrimarySelectionState::new::<Self>(display);
         let wlr_data_control = WlrDataControlState::new::<Self, _>(
@@ -212,7 +214,7 @@ impl State {
             dnd: dnd::DndState::default(),
             selection_bridge: super::input::selection::SelectionBridgeState::default(),
             input_method: input_method::InputMethodState::new(display),
-            virtual_keyboard: virtual_keyboard::VirtualKeyboardState::new(display),
+            virtual_keyboard,
             virtual_pointer: virtual_pointer::VirtualPointerState::new(display),
             pointer_extensions: pointer_extensions::PointerExtensionState::default(),
             window_grab_ended: false,
