@@ -168,6 +168,9 @@ impl Drop for Runtime {
 pub(crate) struct RuntimeData {
     // Native backend devices are released explicitly before protocol state.
     backend: Backend,
+    // Keep submitted capture jobs after the backend so Rust's declaration-order
+    // field drop releases the renderer before any timed-out client buffer.
+    capture_fences: capture::CaptureFenceJobs,
     capture_engine: CaptureEngine,
     _cursor_worker: CursorWorker,
     _config_error_bar_worker: ConfigErrorBarWorker,
