@@ -1,6 +1,6 @@
-use tracing::warn;
+use tracing::{info, warn};
 
-use crate::ipc::{ObservedState, ObservedView};
+use crate::ipc::{ObservationFailureTransition, ObservedState, ObservedView};
 
 use super::{State, bounded_count};
 
@@ -9,19 +9,14 @@ impl State {
         if !self.ipc.has_subscribers() {
             return;
         }
-        let observed = match self.ipc_observed_state() {
+        let observed = match self.try_ipc_observed_state() {
             Ok(observed) => observed,
-            Err(error) => {
-                warn!(
-                    code = error.code.as_str(),
-                    message = error.message,
-                    "skipped IPC event observation"
-                );
+            Err(_) => {
                 self.ipc.refresh_interests(handle);
                 return;
             }
         };
-        self.ipc.publish(observed, handle);
+        self.publish_observed_ipc_state(observed, handle);
     }
 
     pub(super) fn synchronize_ipc_sequence(
@@ -29,10 +24,40 @@ impl State {
         handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<u64, sweets_ipc::IpcError> {
         if self.ipc.has_subscribers() {
-            let observed = self.ipc_observed_state()?;
-            self.ipc.publish(observed, handle);
+            let observed = self.try_ipc_observed_state()?;
+            self.publish_observed_ipc_state(observed, handle);
         }
         Ok(self.ipc.sequence())
+    }
+
+    fn try_ipc_observed_state(&mut self) -> Result<ObservedState, sweets_ipc::IpcError> {
+        match self.ipc_observed_state() {
+            Ok(observed) => Ok(observed),
+            Err(error) => {
+                if self.ipc.note_observation_failure() == ObservationFailureTransition::Entered {
+                    warn!(
+                        code = error.code.as_str(),
+                        message = error.message,
+                        "IPC event observation suspended"
+                    );
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn publish_observed_ipc_state(
+        &mut self,
+        observed: ObservedState,
+        handle: &calloop::LoopHandle<'static, State>,
+    ) {
+        if let Some(failed_attempts) = self.ipc.finish_observation_recovery() {
+            info!(
+                failed_attempts = failed_attempts.get(),
+                "IPC event observation resumed"
+            );
+        }
+        self.ipc.publish(observed, handle);
     }
 
     pub(super) fn ipc_replay_events(
