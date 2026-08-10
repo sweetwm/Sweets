@@ -304,14 +304,22 @@ impl State {
             }
             match queued.action {
                 input::Action::ChangeVt(vt) => {
-                    let Some(backend) = self.backend.native_mut() else {
+                    if self.backend.native_mut().is_none() {
                         debug!(
                             vt = vt.number(),
                             "ignoring VT switch outside the native backend"
                         );
                         continue;
-                    };
-                    match backend.change_vt(vt.number()) {
+                    }
+                    // Retire protocol owners and queued requests before the
+                    // backend restores hardware gamma and hands DRM away.
+                    self.suspend_gamma_controls();
+                    let result = self
+                        .backend
+                        .native_mut()
+                        .expect("native backend presence was checked")
+                        .change_vt(vt.number());
+                    match result {
                         Ok(()) => {
                             self.input_state().clear_suppressed_keys();
                             info!(vt = vt.number(), "requested native VT switch");
@@ -322,6 +330,9 @@ impl State {
                                 %error,
                                 "failed to request native VT switch"
                             );
+                            // The seat is still active. Republish availability
+                            // so failed owners may obtain fresh controls.
+                            self.sync_output_administration();
                         }
                     }
                 }
@@ -695,6 +706,10 @@ impl State {
     }
 
     fn process_gamma_requests(&mut self) {
+        if !self.backend.rendering_active() {
+            self.discard_pending_gamma_requests();
+            return;
+        }
         for request in self.take_gamma_requests() {
             let output_name = request.output_name.clone();
             let is_set = request.is_set();

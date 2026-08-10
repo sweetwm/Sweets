@@ -207,12 +207,17 @@ impl NativeBackend {
                 let sources = self.open_missing_drm_devices();
                 self.reconfigure_connected_outputs(true)?;
                 self.session_access = NativeSessionAccess::Active;
+                self.restore_all_gamma();
                 Ok(sources)
             }
         }
     }
 
     pub(crate) fn change_vt(&mut self, vt: i32) -> Result<(), libseat::Error> {
+        // Smithay's libseat notifier disables access before it delivers the
+        // pause event. Restore while this explicit switch still owns DRM; an
+        // external deactivation is instead repaired immediately after resume.
+        self.restore_all_gamma();
         self.session.change_vt(vt)
     }
 
@@ -517,7 +522,15 @@ impl NativeBackend {
     }
 
     pub(crate) fn restore_all_gamma(&mut self) {
-        for output_name in std::mem::take(&mut self.gamma_outputs) {
+        let rendering_active = self.rendering_active();
+        let output_names = take_gamma_restore_targets(&mut self.gamma_outputs, rendering_active);
+        if !rendering_active && !self.gamma_outputs.is_empty() {
+            debug!(
+                outputs = self.gamma_outputs.len(),
+                "deferring identity gamma restore until native session resume"
+            );
+        }
+        for output_name in output_names {
             let result = self.devices.values().find_map(|device| {
                 match device.set_gamma(&output_name, None) {
                     Ok(true) => Some(Ok(())),
@@ -527,6 +540,7 @@ impl NativeBackend {
             });
             if let Some(Err(error)) = result {
                 warn!(output = output_name, %error, "failed to restore identity gamma table");
+                self.gamma_outputs.insert(output_name);
             }
         }
     }
@@ -571,6 +585,20 @@ impl NativeBackend {
     }
 }
 
+fn take_gamma_restore_targets(
+    gamma_outputs: &mut HashSet<String>,
+    rendering_active: bool,
+) -> Vec<String> {
+    if !rendering_active {
+        return Vec::new();
+    }
+    let mut outputs = std::mem::take(gamma_outputs)
+        .into_iter()
+        .collect::<Vec<_>>();
+    outputs.sort();
+    outputs
+}
+
 impl Drop for NativeBackend {
     fn drop(&mut self) {
         if !self.shutdown_complete {
@@ -581,5 +609,34 @@ impl Drop for NativeBackend {
             );
             self.shutdown();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::take_gamma_restore_targets;
+
+    #[test]
+    fn revoked_session_defers_gamma_restore_without_losing_ownership() {
+        let mut outputs = HashSet::from(["DP-1".to_owned(), "DP-2".to_owned()]);
+
+        let targets = take_gamma_restore_targets(&mut outputs, false);
+
+        assert!(targets.is_empty());
+        assert_eq!(outputs.len(), 2);
+        assert!(outputs.contains("DP-1"));
+        assert!(outputs.contains("DP-2"));
+    }
+
+    #[test]
+    fn active_session_drains_gamma_restore_targets_deterministically() {
+        let mut outputs = HashSet::from(["DP-2".to_owned(), "DP-1".to_owned()]);
+
+        let targets = take_gamma_restore_targets(&mut outputs, true);
+
+        assert_eq!(targets, ["DP-1", "DP-2"]);
+        assert!(outputs.is_empty());
     }
 }

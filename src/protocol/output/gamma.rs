@@ -67,6 +67,21 @@ impl GammaControlState {
             pending: Vec::new(),
         }
     }
+
+    fn suspend(&mut self) {
+        self.sizes.clear();
+        self.pending.clear();
+        for (_, control) in std::mem::take(&mut self.controls) {
+            control.failed();
+        }
+    }
+
+    fn discard_pending(&mut self) {
+        for request in std::mem::take(&mut self.pending) {
+            self.controls.remove(&request.output_name);
+            request.failed();
+        }
+    }
 }
 
 impl State {
@@ -98,12 +113,12 @@ impl State {
         self.gamma_control.sizes = sizes;
     }
 
-    pub(crate) fn fail_all_gamma_controls(&mut self) {
-        let controls = std::mem::take(&mut self.gamma_control.controls);
-        for (output_name, control) in controls {
-            control.failed();
-            queue_gamma(&mut self.gamma_control, output_name, None, None);
-        }
+    pub(crate) fn suspend_gamma_controls(&mut self) {
+        self.gamma_control.suspend();
+    }
+
+    pub(crate) fn discard_pending_gamma_requests(&mut self) {
+        self.gamma_control.discard_pending();
     }
 
     pub(crate) fn retire_gamma_controls(&mut self, output_names: &[String]) {
@@ -212,6 +227,14 @@ impl Dispatch<Control, ControlData> for State {
     ) {
         match request {
             zwlr_gamma_control_v1::Request::SetGamma { fd } => {
+                let is_current = state
+                    .gamma_control
+                    .controls
+                    .get(&data.output_name)
+                    .is_some_and(|current| current == control);
+                if !is_current {
+                    return;
+                }
                 match read_gamma(File::from(fd), data.gamma_size) {
                     Ok(ramp) => {
                         queue_gamma(
@@ -322,4 +345,44 @@ fn read_gamma(mut file: File, gamma_size: u32) -> std::io::Result<Vec<u16>> {
         .chunks_exact(2)
         .map(|bytes| u16::from_ne_bytes([bytes[0], bytes[1]]))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::{GammaControlState, GammaRequest};
+
+    fn state_with_pending_request() -> GammaControlState {
+        GammaControlState {
+            controls: HashMap::new(),
+            sizes: HashMap::from([("DP-1".to_owned(), 256)]),
+            pending: vec![GammaRequest {
+                output_name: "DP-1".to_owned(),
+                ramp: Some(vec![0; 256 * 3]),
+                response: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn session_suspend_withdraws_outputs_and_discards_pending_requests() {
+        let mut state = state_with_pending_request();
+
+        state.suspend();
+
+        assert!(state.controls.is_empty());
+        assert!(state.sizes.is_empty());
+        assert!(state.pending.is_empty());
+    }
+
+    #[test]
+    fn inactive_request_cleanup_drops_queued_backend_work() {
+        let mut state = state_with_pending_request();
+
+        state.discard_pending();
+
+        assert!(state.pending.is_empty());
+        assert_eq!(state.sizes.get("DP-1"), Some(&256));
+    }
 }

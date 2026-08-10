@@ -231,8 +231,6 @@ impl State {
         if !activated {
             self.cancel_native_queue_retry(loop_handle);
             self.cancel_native_recovery(loop_handle);
-            self.fail_all_gamma_controls();
-            self.backend.restore_all_gamma();
             self.suspend_native_session_policy();
         }
         let sources = match self
@@ -256,6 +254,10 @@ impl State {
         }
         self.sync_native_outputs();
         if !activated {
+            // Output synchronization still snapshots the retained scanout
+            // objects while paused. Withdraw gamma availability afterwards so
+            // clients cannot reacquire controls until activation completes.
+            self.suspend_gamma_controls();
             self.set_all_output_frames_active(false);
             self.release_all_timing();
             return;

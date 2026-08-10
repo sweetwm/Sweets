@@ -366,12 +366,6 @@ impl Backend {
         }
     }
 
-    pub(crate) fn restore_all_gamma(&mut self) {
-        if let Self::Native(backend) = self {
-            backend.restore_all_gamma();
-        }
-    }
-
     pub(crate) fn take_retired_gamma_controls(&mut self) -> Vec<String> {
         match self {
             Self::Nested(_) => Vec::new(),
