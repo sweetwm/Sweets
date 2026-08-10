@@ -22,10 +22,11 @@ use nix::{
 };
 use tracing::{debug, info, warn};
 
-use self::targets::{FileStamps, WatchSet};
+use self::targets::{FileStamps, WatchCoverage, WatchSet};
 
 const DEBOUNCE: Duration = Duration::from_millis(100);
-const FALLBACK_POLL: Duration = Duration::from_secs(5);
+const DEGRADED_FALLBACK_POLL: Duration = Duration::from_secs(5);
+const COMPLETE_FALLBACK_POLL: Duration = Duration::from_secs(30);
 const EVENT_CAPACITY: usize = 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -164,11 +165,13 @@ fn watch_loop(
     let mut stamps = FileStamps::read(&targets.paths);
     let mut watcher = create_watch_set(&targets.paths, true);
     let mut debounce_deadline = None;
-    let mut poll_deadline = Instant::now() + FALLBACK_POLL;
+    let mut poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
     let _ = ready.send(());
 
     info!(
         paths = targets.paths.len(),
+        coverage = watch_coverage_name(watcher.as_ref()),
+        fallback_poll_seconds = fallback_poll_interval(watcher.as_ref()).as_secs(),
         "watching Lua configuration for hot reload"
     );
     retry_if_source_appeared(&targets, &events);
@@ -191,9 +194,11 @@ fn watch_loop(
                 stamps = FileStamps::read(&targets.paths);
                 watcher = create_watch_set(&targets.paths, true);
                 debounce_deadline = None;
-                poll_deadline = Instant::now() + FALLBACK_POLL;
+                poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
                 info!(
                     paths = targets.paths.len(),
+                    coverage = watch_coverage_name(watcher.as_ref()),
+                    fallback_poll_seconds = fallback_poll_interval(watcher.as_ref()).as_secs(),
                     "updated Lua configuration source watches"
                 );
                 retry_if_source_appeared(&targets, &events);
@@ -211,8 +216,8 @@ fn watch_loop(
                     .is_some_and(|watcher| watcher.drain_relevant());
             if relevant {
                 debounce_deadline = Some(now + DEBOUNCE);
-                poll_deadline = now + FALLBACK_POLL;
                 watcher = create_watch_set(&targets.paths, true);
+                poll_deadline = now + fallback_poll_interval(watcher.as_ref());
             }
         }
 
@@ -231,8 +236,27 @@ fn watch_loop(
             } else if watcher.is_none() {
                 watcher = create_watch_set(&targets.paths, false);
             }
-            poll_deadline = now + FALLBACK_POLL;
+            poll_deadline = now + fallback_poll_interval(watcher.as_ref());
         }
+    }
+}
+
+fn fallback_poll_interval(watcher: Option<&WatchSet>) -> Duration {
+    fallback_poll_interval_for(watcher.map(WatchSet::coverage))
+}
+
+fn fallback_poll_interval_for(coverage: Option<WatchCoverage>) -> Duration {
+    match coverage {
+        Some(WatchCoverage::Complete) => COMPLETE_FALLBACK_POLL,
+        Some(WatchCoverage::Partial) | None => DEGRADED_FALLBACK_POLL,
+    }
+}
+
+fn watch_coverage_name(watcher: Option<&WatchSet>) -> &'static str {
+    match watcher.map(WatchSet::coverage) {
+        Some(WatchCoverage::Complete) => "complete",
+        Some(WatchCoverage::Partial) => "partial",
+        None => "unavailable",
     }
 }
 
@@ -259,33 +283,43 @@ fn poll_sources(
     watcher: Option<&WatchSet>,
     timeout: Duration,
 ) -> (bool, bool, bool, bool) {
-    let mut descriptors = vec![PollFd::new(wake.as_fd(), PollFlags::POLLIN)];
-    if let Some(watcher) = watcher {
-        descriptors.push(PollFd::new(
-            watcher.as_fd(),
-            PollFlags::POLLIN | PollFlags::POLLERR | PollFlags::POLLHUP,
-        ));
-    }
     let timeout =
         PollTimeout::try_from(timeout.max(Duration::from_millis(1))).unwrap_or(PollTimeout::MAX);
-    let failed = match poll(&mut descriptors, timeout) {
+    let wake_descriptor = PollFd::new(wake.as_fd(), PollFlags::POLLIN);
+    let Some(watcher) = watcher else {
+        let mut descriptors = [wake_descriptor];
+        let failed = poll_descriptors(&mut descriptors, timeout);
+        let wake_ready = descriptor_ready(&descriptors[0]);
+        return (wake_ready, false, false, failed);
+    };
+    let watch_descriptor = PollFd::new(
+        watcher.as_fd(),
+        PollFlags::POLLIN | PollFlags::POLLERR | PollFlags::POLLHUP,
+    );
+    let mut descriptors = [wake_descriptor, watch_descriptor];
+    let failed = poll_descriptors(&mut descriptors, timeout);
+    let wake_ready = descriptor_ready(&descriptors[0]);
+    let watch_flags = descriptors[1].revents();
+    let watch_ready = watch_flags.is_some_and(|flags| !flags.is_empty());
+    let watch_fault = watch_flags.is_some_and(|flags| {
+        flags.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL)
+    });
+    (wake_ready, watch_ready, watch_fault, failed)
+}
+
+fn poll_descriptors(descriptors: &mut [PollFd<'_>], timeout: PollTimeout) -> bool {
+    match poll(descriptors, timeout) {
         Ok(_) => false,
         Err(Errno::EINTR) => false,
         Err(error) => {
             warn!(%error, "config watcher poll failed");
             true
         }
-    };
-    let wake_ready = descriptors
-        .first()
-        .and_then(PollFd::revents)
-        .is_some_and(|flags| !flags.is_empty());
-    let watch_flags = descriptors.get(1).and_then(PollFd::revents);
-    let watch_ready = watch_flags.is_some_and(|flags| !flags.is_empty());
-    let watch_fault = watch_flags.is_some_and(|flags| {
-        flags.intersects(PollFlags::POLLERR | PollFlags::POLLHUP | PollFlags::POLLNVAL)
-    });
-    (wake_ready, watch_ready, watch_fault, failed)
+    }
+}
+
+fn descriptor_ready(descriptor: &PollFd<'_>) -> bool {
+    descriptor.revents().is_some_and(|flags| !flags.is_empty())
 }
 
 fn drain_wake(wake: &OwnedFd) {
@@ -334,7 +368,40 @@ fn retry_if_source_appeared(
 mod tests {
     use std::{error::Error, fs, process, sync::mpsc, thread, time::SystemTime};
 
-    use super::{ConfigWatchEvent, ConfigWatcher, DEBOUNCE};
+    use super::{
+        COMPLETE_FALLBACK_POLL, ConfigWatchEvent, ConfigWatcher, DEBOUNCE, DEGRADED_FALLBACK_POLL,
+        fallback_poll_interval, fallback_poll_interval_for,
+    };
+    use crate::config::watch::targets::{WatchCoverage, WatchSet};
+
+    #[test]
+    fn fallback_poll_is_slow_only_with_complete_watch_coverage() -> Result<(), Box<dyn Error>> {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "sweets-hot-reload-coverage-{}-{nanos}",
+            process::id()
+        ));
+        fs::create_dir(&directory)?;
+        let path = directory.join("sweets.lua");
+        fs::write(&path, "config")?;
+        let watcher = WatchSet::new(std::slice::from_ref(&path))?;
+
+        assert_eq!(watcher.coverage(), WatchCoverage::Complete);
+        assert_eq!(
+            fallback_poll_interval(Some(&watcher)),
+            COMPLETE_FALLBACK_POLL
+        );
+        assert_eq!(
+            fallback_poll_interval_for(Some(WatchCoverage::Partial)),
+            DEGRADED_FALLBACK_POLL
+        );
+        assert_eq!(fallback_poll_interval(None), DEGRADED_FALLBACK_POLL);
+
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
 
     #[test]
     fn save_bursts_emit_one_trailing_debounced_event() -> Result<(), Box<dyn Error>> {

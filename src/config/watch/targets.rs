@@ -14,10 +14,21 @@ use tracing::debug;
 pub(super) struct WatchSet {
     inotify: Inotify,
     directories: Vec<WatchDirectory>,
+    coverage: WatchCoverage,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WatchCoverage {
+    Complete,
+    Partial,
 }
 
 struct WatchDirectory {
     descriptor: WatchDescriptor,
+    names: Vec<OsString>,
+}
+
+struct WatchRequest {
     path: PathBuf,
     names: Vec<OsString>,
 }
@@ -25,52 +36,73 @@ struct WatchDirectory {
 impl WatchSet {
     pub(super) fn new(paths: &[PathBuf]) -> nix::Result<Self> {
         let inotify = Inotify::init(InitFlags::IN_NONBLOCK | InitFlags::IN_CLOEXEC)?;
-        let mut targets = paths
-            .iter()
-            .filter_map(|path| watch_target(path))
-            .collect::<Vec<_>>();
+        let mut targets = Vec::new();
+        let mut every_path_resolved = true;
         for path in paths {
+            match watch_target(path) {
+                Some(target) => push_unique_target(&mut targets, target),
+                None => every_path_resolved = false,
+            }
             if let Ok(canonical) = path.canonicalize()
                 && canonical != *path
-                && let Some(target) = watch_target(&canonical)
-                && !targets.contains(&target)
             {
-                targets.push(target);
+                match watch_target(&canonical) {
+                    Some(target) => push_unique_target(&mut targets, target),
+                    None => every_path_resolved = false,
+                }
+            }
+        }
+
+        let mut requested_directories: Vec<WatchRequest> = Vec::new();
+        for target in targets {
+            if let Some(request) = requested_directories
+                .iter_mut()
+                .find(|request| request.path == target.directory)
+            {
+                if !request.names.contains(&target.name) {
+                    request.names.push(target.name);
+                }
+            } else {
+                requested_directories.push(WatchRequest {
+                    path: target.directory,
+                    names: vec![target.name],
+                });
             }
         }
 
         let mut directories: Vec<WatchDirectory> = Vec::new();
-        for target in targets {
-            if let Some(directory) = directories
-                .iter_mut()
-                .find(|directory| directory.path == target.directory)
-            {
-                if !directory.names.contains(&target.name) {
-                    directory.names.push(target.name);
-                }
-                continue;
-            }
-            match inotify.add_watch(&target.directory, watch_mask()) {
+        let requested_directory_count = requested_directories.len();
+        for request in requested_directories {
+            match inotify.add_watch(&request.path, watch_mask()) {
                 Ok(descriptor) => directories.push(WatchDirectory {
                     descriptor,
-                    path: target.directory,
-                    names: vec![target.name],
+                    names: request.names,
                 }),
                 Err(error) => debug!(
-                    path = %target.directory.display(),
+                    path = %request.path.display(),
                     %error,
                     "could not watch config directory"
                 ),
             }
         }
+        let coverage = watch_coverage(
+            every_path_resolved,
+            requested_directory_count,
+            directories.len(),
+        );
         Ok(Self {
             inotify,
             directories,
+            coverage,
         })
     }
 
     pub(super) fn is_active(&self) -> bool {
         !self.directories.is_empty()
+    }
+
+    pub(super) fn coverage(&self) -> WatchCoverage {
+        self.coverage
     }
 
     pub(super) fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
@@ -113,6 +145,24 @@ impl WatchSet {
                 }
             }
         }
+    }
+}
+
+fn push_unique_target(targets: &mut Vec<WatchTarget>, target: WatchTarget) {
+    if !targets.contains(&target) {
+        targets.push(target);
+    }
+}
+
+fn watch_coverage(
+    every_path_resolved: bool,
+    requested_directories: usize,
+    watched_directories: usize,
+) -> WatchCoverage {
+    if every_path_resolved && requested_directories == watched_directories {
+        WatchCoverage::Complete
+    } else {
+        WatchCoverage::Partial
     }
 }
 
@@ -202,7 +252,14 @@ impl FileStamp {
 mod tests {
     use std::{error::Error, fs, process, time::SystemTime};
 
-    use super::{FileStamps, WatchSet};
+    use super::{FileStamps, WatchCoverage, WatchSet, watch_coverage};
+
+    #[test]
+    fn coverage_requires_every_resolved_target_directory() {
+        assert_eq!(watch_coverage(true, 2, 2), WatchCoverage::Complete);
+        assert_eq!(watch_coverage(true, 2, 1), WatchCoverage::Partial);
+        assert_eq!(watch_coverage(false, 1, 1), WatchCoverage::Partial);
+    }
 
     #[test]
     fn watches_direct_writes_atomic_replacements_and_deletions() -> Result<(), Box<dyn Error>> {
