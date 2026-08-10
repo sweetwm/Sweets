@@ -459,6 +459,9 @@ impl State {
             self.session_lock_output_presented(&output);
         }
         if status.submitted {
+            if let Some(states) = status.states.as_ref() {
+                self.record_output_render_submission(&output, states);
+            }
             self.output_frame_submitted(&output, now);
             self.output_frame_presented(
                 &output,
@@ -495,11 +498,13 @@ impl State {
             return Ok(status);
         }
         for frame in &status.frame_states {
+            let submitted = status.queued_outputs.contains(&frame.output);
             self.apply_output_render_state(
                 &frame.output,
                 &frame.states,
                 &frame.dmabuf_feedback.render,
                 &frame.dmabuf_feedback.scanout,
+                submitted,
             );
         }
         self.refresh_on_demand_adaptive_sync();

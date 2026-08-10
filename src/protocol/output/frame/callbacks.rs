@@ -5,7 +5,7 @@ use std::{
 
 use smithay::{
     desktop::utils::{send_frames_surface_tree, surface_primary_scanout_output},
-    output::Output,
+    output::{Output, WeakOutput},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     wayland::compositor::{
         SurfaceAttributes, SurfaceData, TraversalAction, with_surface_tree_downward,
@@ -18,7 +18,7 @@ const FRAME_CALLBACK_OVERDUE: Duration = Duration::from_millis(995);
 
 #[derive(Default)]
 struct SurfaceFrameCycle {
-    last_sent: RefCell<Option<(Output, u64)>>,
+    last_sent: RefCell<Option<(WeakOutput, u64)>>,
 }
 
 impl State {
@@ -179,7 +179,7 @@ fn paced_primary_output(
     {
         return None;
     }
-    *last_sent = Some((output.clone(), sequence));
+    *last_sent = Some((output.downgrade(), sequence));
     *sent = sent.saturating_add(pending);
     Some(output.clone())
 }
@@ -212,7 +212,31 @@ fn surface_tree_has_callbacks(root: &WlSurface) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::frame_output_is_eligible;
+    use smithay::output::{Output, PhysicalProperties, Subpixel};
+
+    use super::{SurfaceFrameCycle, frame_output_is_eligible};
+
+    #[test]
+    fn frame_pacing_does_not_keep_a_retired_output_alive() {
+        let output = Output::new(
+            "DP-4".to_owned(),
+            PhysicalProperties {
+                size: (600, 340).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Sweets".to_owned(),
+                model: "Test".to_owned(),
+                serial_number: "Test".to_owned(),
+            },
+        );
+        let weak = output.downgrade();
+        let cycle = SurfaceFrameCycle::default();
+        cycle.last_sent.replace(Some((output.downgrade(), 1)));
+
+        drop(output);
+
+        assert!(!weak.is_alive());
+        assert!(cycle.last_sent.borrow().as_ref().is_some());
+    }
 
     #[test]
     fn held_transaction_output_overrides_stale_primary_attribution() {

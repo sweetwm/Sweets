@@ -199,6 +199,8 @@ impl State {
             .find(|registered| registered.output == *output)
         {
             registered.frame.presented(at, sequence);
+            self.frame_diagnostics
+                .record_output_presentation(&output.name());
         }
     }
 

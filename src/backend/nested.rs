@@ -420,6 +420,7 @@ impl NestedBackend {
             status.submitted = true;
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(self.presentation_sequence);
+            status.states = Some(result.states);
             trace!(rectangles = damage.len(), "submitted nested output frame");
         } else {
             trace!("skipped nested output frame without damage");
@@ -436,6 +437,7 @@ pub(crate) struct NestedRenderStatus {
     pub(crate) secure_presented: bool,
     pub(crate) presented_at: Option<std::time::Duration>,
     pub(crate) presentation_sequence: Option<u64>,
+    pub(crate) states: Option<smithay::backend::renderer::element::RenderElementStates>,
 }
 
 fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {
