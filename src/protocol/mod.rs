@@ -12,6 +12,7 @@ use smithay::{
         Client, DisplayHandle, Weak, backend::GlobalId, protocol::wl_surface::WlSurface,
     },
     wayland::{
+        alpha_modifier::AlphaModifierState,
         commit_timing::CommitTimingManagerState,
         compositor::CompositorState as SmithayCompositorState,
         cursor_shape::CursorShapeManagerState,
@@ -101,6 +102,7 @@ pub(crate) struct State {
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
     _single_pixel_buffer: SinglePixelBufferState,
+    _alpha_modifier: AlphaModifierState,
     _system_bell: XdgSystemBellState,
     _pointer_constraints: PointerConstraintsState,
     _pointer_gestures: PointerGesturesState,

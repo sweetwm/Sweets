@@ -25,6 +25,7 @@ use smithay::{
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
 mod capture;
+mod constant_alpha;
 mod cursor_scale;
 mod damage;
 mod feedback;
@@ -38,6 +39,7 @@ pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
+pub(crate) use constant_alpha::surface_tree_constant_alpha_is_opaque;
 use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;

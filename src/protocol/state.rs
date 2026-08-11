@@ -15,6 +15,7 @@ use smithay::{
     },
     utils::{ClockSource, SERIAL_COUNTER},
     wayland::{
+        alpha_modifier::AlphaModifierState,
         commit_timing::CommitTimingManagerState,
         compositor::CompositorState as SmithayCompositorState,
         cursor_shape::CursorShapeManagerState,
@@ -174,6 +175,7 @@ impl State {
             _viewporter: ViewporterState::new::<Self>(display),
             _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
             _single_pixel_buffer: SinglePixelBufferState::new::<Self>(display),
+            _alpha_modifier: AlphaModifierState::new::<Self>(display),
             _system_bell: XdgSystemBellState::new::<Self>(display),
             _pointer_constraints: PointerConstraintsState::new::<Self>(display),
             _pointer_gestures: PointerGesturesState::new::<Self>(display),

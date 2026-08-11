@@ -3,7 +3,7 @@ use smithay::{
     utils::{Logical, Rectangle, Transform},
 };
 
-use crate::shell::SceneElement;
+use crate::{rendering::surface_tree_constant_alpha_is_opaque, shell::SceneElement};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PlanePolicy {
@@ -27,9 +27,12 @@ impl PlanePolicy {
         let first = output_elements.next();
         let single_surface =
             matches!(first, Some(SceneElement::Surface(_))) && output_elements.next().is_none();
-        let compositor_opaque = first.is_some_and(
-            |element| !matches!(element, SceneElement::Surface(surface) if surface.opacity < 1.0),
-        );
+        let compositor_opaque = first.is_some_and(|element| match element {
+            SceneElement::Surface(surface) => {
+                surface.opacity >= 1.0 && surface_tree_constant_alpha_is_opaque(&surface.surface)
+            }
+            _ => true,
+        });
         Self::from_inputs(PlanePolicyInputs {
             fullscreen,
             single_surface,

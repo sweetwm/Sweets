@@ -93,6 +93,21 @@ fn opacity_change_damages_the_complete_element_without_a_surface_commit() {
         .damage_output(1, std::slice::from_ref(&element))
         .expect("the static output mode is valid");
     assert!(stable.is_none());
+
+    // The same final-alpha path carries a committed alpha-modifier change.
+    // Returning to unit alpha must damage once as well, then become idle.
+    element.set_alpha(1.0);
+    let (restored, _) = tracker
+        .damage_output(1, std::slice::from_ref(&element))
+        .expect("the static output mode is valid");
+    assert_eq!(
+        restored.expect("restoring unit alpha must damage").to_vec(),
+        [Rectangle::from_size((64, 64).into())]
+    );
+    let (restored_idle, _) = tracker
+        .damage_output(1, std::slice::from_ref(&element))
+        .expect("the static output mode is valid");
+    assert!(restored_idle.is_none());
 }
 
 #[test]
