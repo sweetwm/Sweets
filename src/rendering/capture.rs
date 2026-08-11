@@ -36,12 +36,8 @@ pub(crate) fn capture_display_frame(
     target: &CaptureTarget,
     buffer: &CaptureBuffer,
 ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
-    let full_normal_shm = matches!(target.source, crate::capture::CaptureSource::Output)
-        && target.transform == Transform::Normal
-        && target.region_location == (0, 0).into()
-        && (target.buffer_size.w, target.buffer_size.h) == (source.size().w, source.size().h)
-        && !target.include_cursor
-        && buffer.dmabuf().is_none();
+    let full_normal_shm =
+        display_frame_reuse_eligible(target, source.size(), buffer.dmabuf().is_some());
     if !full_normal_shm {
         return Ok(None);
     }
@@ -69,6 +65,19 @@ pub(crate) fn capture_display_frame(
         sync: Some(sync),
         readback: Some(mapping),
     }))
+}
+
+fn display_frame_reuse_eligible(
+    target: &CaptureTarget,
+    source_size: Size<i32, Buffer>,
+    target_is_dmabuf: bool,
+) -> bool {
+    matches!(target.source, crate::capture::CaptureSource::Output)
+        && target.transform == Transform::Normal
+        && target.region_location == (0, 0).into()
+        && (target.buffer_size.w, target.buffer_size.h) == (source_size.w, source_size.h)
+        && !target.include_cursor
+        && !target_is_dmabuf
 }
 
 pub(crate) fn render_capture(
@@ -201,5 +210,62 @@ where
             operation,
             source: Box::new(source),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{
+        output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+        utils::{Buffer, Size, Transform},
+    };
+
+    use super::display_frame_reuse_eligible;
+    use crate::capture::CaptureTarget;
+
+    fn output() -> Output {
+        let output = Output::new(
+            "capture-reuse".to_owned(),
+            PhysicalProperties {
+                size: (600, 340).into(),
+                subpixel: Subpixel::Unknown,
+                make: "Sweets".to_owned(),
+                model: "Test".to_owned(),
+                serial_number: "Test".to_owned(),
+            },
+        );
+        output.change_current_state(
+            Some(Mode {
+                size: (1920, 1080).into(),
+                refresh: 60_000,
+            }),
+            Some(Transform::Normal),
+            Some(Scale::Fractional(1.0)),
+            Some((0, 0).into()),
+        );
+        output
+    }
+
+    #[test]
+    fn displayed_frame_reuse_requires_exact_cursorless_shm_semantics() {
+        let mut target = CaptureTarget::full(&output(), false).expect("test output has a mode");
+        let source_size = Size::<i32, Buffer>::from((1920, 1080));
+        assert!(display_frame_reuse_eligible(&target, source_size, false));
+
+        target.include_cursor = true;
+        assert!(!display_frame_reuse_eligible(&target, source_size, false));
+        target.include_cursor = false;
+        target.transform = Transform::_90;
+        assert!(!display_frame_reuse_eligible(&target, source_size, false));
+        target.transform = Transform::Normal;
+        target.region_location = (1, 0).into();
+        assert!(!display_frame_reuse_eligible(&target, source_size, false));
+        target.region_location = (0, 0).into();
+        assert!(!display_frame_reuse_eligible(&target, source_size, true));
+        assert!(!display_frame_reuse_eligible(
+            &target,
+            Size::<i32, Buffer>::from((1919, 1080)),
+            false,
+        ));
     }
 }

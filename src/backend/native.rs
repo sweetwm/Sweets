@@ -473,6 +473,16 @@ impl NativeBackend {
             .any(|device| device.outputs().next().is_some())
     }
 
+    pub(crate) fn invalidate_scene_resources(&mut self) {
+        for output in self
+            .devices
+            .values_mut()
+            .flat_map(NativeDrmDevice::outputs_mut)
+        {
+            output.invalidate_scene_resources();
+        }
+    }
+
     pub(crate) fn set_output_power(
         &mut self,
         output_name: &str,

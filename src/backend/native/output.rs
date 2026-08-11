@@ -362,6 +362,15 @@ impl NativeOutput {
         self.reset_plane_tracking();
     }
 
+    pub(super) fn invalidate_scene_resources(&mut self) {
+        self.cursor_renderer.release_optimized_blur();
+        self.display_frame_capture = None;
+        self.compositor.reset_buffer_ages();
+        self.last_plane_policy_inputs = None;
+        self.last_primary_scanout = None;
+        self.last_hardware_cursor = None;
+    }
+
     pub(super) fn resume(&mut self) -> Result<(), ScanoutError> {
         self.page_flip.clear();
         self.redraw_pending = self.powered;

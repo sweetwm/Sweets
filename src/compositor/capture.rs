@@ -351,10 +351,12 @@ impl State {
             ..
         } = job.payload;
         self.capture_engine.finish_sync();
-        if self.capture_engine.generation() == generation
-            && self.capture_authorized()
-            && self.capture_target_available(&request.target)
-        {
+        if capture_completion_is_current(
+            self.capture_engine.generation(),
+            generation,
+            self.capture_authorized(),
+            self.capture_target_available(&request.target),
+        ) {
             self.finish_capture_request(request, readback);
         } else {
             request.fail(true);
@@ -425,6 +427,15 @@ impl State {
     }
 }
 
+fn capture_completion_is_current(
+    current_generation: u64,
+    submitted_generation: u64,
+    authorized: bool,
+    target_available: bool,
+) -> bool {
+    current_generation == submitted_generation && authorized && target_available
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -439,7 +450,30 @@ mod tests {
 
     use smithay::backend::renderer::sync::{Fence, Interrupted, SyncPoint};
 
-    use super::{CaptureFenceLedger, CaptureFenceWait, capture_fence_wait};
+    use super::{
+        CaptureFenceLedger, CaptureFenceWait, capture_completion_is_current, capture_fence_wait,
+    };
+
+    #[test]
+    fn lock_generation_rejects_a_capture_even_after_authorization_returns() {
+        let submitted_generation = 8;
+        assert!(capture_completion_is_current(
+            8,
+            submitted_generation,
+            true,
+            true
+        ));
+        assert!(!capture_completion_is_current(
+            9,
+            submitted_generation,
+            false,
+            true
+        ));
+        assert!(
+            !capture_completion_is_current(9, submitted_generation, true, true),
+            "unlocking must not reauthorize a pre-lock fence"
+        );
+    }
 
     #[derive(Debug)]
     struct NeverFence {

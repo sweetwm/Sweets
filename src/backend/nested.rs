@@ -218,6 +218,12 @@ impl NestedBackend {
         self.powered
     }
 
+    pub(crate) fn invalidate_scene_resources(&mut self) {
+        self.cursor_renderer.release_optimized_blur();
+        self.damage_tracker = OutputDamageTracker::from_output(&self.output);
+        self.presented_secure = false;
+    }
+
     pub(crate) fn output_head_snapshot(&self) -> crate::backend::OutputHeadSnapshot {
         let mode = self.output.current_mode().unwrap_or(Mode {
             size: self.physical_size(),

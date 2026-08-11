@@ -551,6 +551,15 @@ impl State {
         self.cancel_active_grabs();
     }
 
+    pub(crate) fn invalidate_capture_generation(&mut self) {
+        self.capture_engine.invalidate();
+    }
+
+    pub(crate) fn invalidate_capture_and_scene_resources(&mut self) {
+        self.capture_engine.invalidate();
+        self.backend.invalidate_scene_resources();
+    }
+
     fn dispatch_and_flush(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,

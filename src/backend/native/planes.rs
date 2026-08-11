@@ -31,16 +31,21 @@ impl PlanePolicy {
             single_surface = false;
             has_effect |= element.has_framebuffer_effect();
         }
-        let compositor_opaque = first.is_some_and(|element| match element {
+        let compositor_opacity_opaque = first.is_some_and(|element| match element {
+            SceneElement::Surface(surface) => surface.opacity >= 1.0,
+            _ => true,
+        });
+        let constant_alpha_opaque = first.is_some_and(|element| match element {
             SceneElement::Surface(surface) => {
-                surface.opacity >= 1.0 && surface_tree_constant_alpha_is_opaque(&surface.surface)
+                surface_tree_constant_alpha_is_opaque(&surface.surface)
             }
             _ => true,
         });
         Self::from_inputs(PlanePolicyInputs {
             fullscreen,
             single_surface,
-            compositor_opaque,
+            compositor_opacity_opaque,
+            constant_alpha_opaque,
             has_effect,
             secure_scene,
             normal_transform: transform == Transform::Normal,
@@ -51,7 +56,8 @@ impl PlanePolicy {
         Self {
             primary: inputs.fullscreen
                 && inputs.single_surface
-                && inputs.compositor_opaque
+                && inputs.compositor_opacity_opaque
+                && inputs.constant_alpha_opaque
                 && !inputs.has_effect
                 && !inputs.secure_scene
                 && inputs.normal_transform,
@@ -84,7 +90,8 @@ impl PlanePolicy {
 pub(super) struct PlanePolicyInputs {
     pub(super) fullscreen: bool,
     pub(super) single_surface: bool,
-    pub(super) compositor_opaque: bool,
+    pub(super) compositor_opacity_opaque: bool,
+    pub(super) constant_alpha_opaque: bool,
     pub(super) has_effect: bool,
     pub(super) secure_scene: bool,
     pub(super) normal_transform: bool,
@@ -99,7 +106,8 @@ mod tests {
     const ELIGIBLE: PlanePolicyInputs = PlanePolicyInputs {
         fullscreen: true,
         single_surface: true,
-        compositor_opaque: true,
+        compositor_opacity_opaque: true,
+        constant_alpha_opaque: true,
         has_effect: false,
         secure_scene: false,
         normal_transform: true,
@@ -130,7 +138,7 @@ mod tests {
                 ..ELIGIBLE
             },
             PlanePolicyInputs {
-                compositor_opaque: false,
+                compositor_opacity_opaque: false,
                 ..ELIGIBLE
             },
             PlanePolicyInputs {
@@ -170,7 +178,7 @@ mod tests {
     #[test]
     fn compositor_opacity_disables_only_primary_scanout() {
         let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
-            compositor_opaque: false,
+            compositor_opacity_opaque: false,
             ..ELIGIBLE
         });
         assert!(!policy.primary);
@@ -180,6 +188,16 @@ mod tests {
                 .frame_flags()
                 .contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT)
         );
+    }
+
+    #[test]
+    fn protocol_alpha_disables_only_primary_scanout() {
+        let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
+            constant_alpha_opaque: false,
+            ..ELIGIBLE
+        });
+        assert!(!policy.primary);
+        assert!(policy.cursor);
     }
 
     #[test]

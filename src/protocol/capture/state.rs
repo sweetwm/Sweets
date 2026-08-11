@@ -82,9 +82,11 @@ impl State {
         self.capture.authorization.lock_active = true;
         self.capture.generation = self.capture.generation.wrapping_add(1);
         self.capture.cancel();
+        self.invalidate_capture_and_scene_resources();
     }
 
     pub(in crate::protocol) fn resume_capture_after_unlock(&mut self) {
+        self.invalidate_capture_and_scene_resources();
         self.capture.authorization.lock_active = false;
     }
 
