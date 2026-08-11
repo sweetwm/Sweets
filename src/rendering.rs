@@ -28,6 +28,8 @@ mod capture;
 mod cursor_scale;
 mod damage;
 mod feedback;
+#[cfg(test)]
+mod framebuffer_effect_contract;
 mod geometry;
 mod rounding;
 mod snapshot;
@@ -316,7 +318,7 @@ impl CursorRenderer {
                         &surface.surface,
                         location.to_physical_precise_round(output.scale),
                         output.scale,
-                        1.0,
+                        surface.opacity,
                         Kind::Unspecified,
                     );
                     snapshot_refresh.cache_surface(
@@ -387,7 +389,7 @@ impl CursorRenderer {
                                         inner,
                                         element.id().clone(),
                                         element.current_commit(),
-                                        *color,
+                                        *color * element.alpha(),
                                         shape,
                                         radius,
                                         output.scale,

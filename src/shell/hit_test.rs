@@ -33,6 +33,7 @@ pub(crate) struct SceneSurface {
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) damage_policy: SurfaceDamagePolicy,
     pub(crate) rounding: Option<SceneRounding>,
+    pub(crate) opacity: f32,
     pub(crate) special: bool,
 }
 
@@ -218,6 +219,7 @@ impl ShellState {
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
                             rounding: None,
+                            opacity: 1.0,
                             special: self.presented_is_special(id),
                         })
                         .collect::<Vec<_>>();
@@ -234,6 +236,7 @@ impl ShellState {
                             SurfaceDamagePolicy::Tracked
                         },
                         rounding: self.scene_rounding(radius, content),
+                        opacity: view.opacity(),
                         special: self.presented_is_special(id),
                     });
                     Some(surfaces)
@@ -312,6 +315,7 @@ impl ShellState {
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
                             rounding: None,
+                            opacity: 1.0,
                             special: self.presented_is_special(id),
                         })
                     }),
@@ -329,6 +333,7 @@ impl ShellState {
                     SurfaceDamagePolicy::Tracked
                 },
                 rounding: self.scene_rounding(radius, content),
+                opacity: self.views[index].opacity(),
                 special: self.presented_is_special(id),
             }));
             let color = self.border_color(id, visually_focused).as_f32().into();

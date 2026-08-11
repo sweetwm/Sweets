@@ -54,6 +54,7 @@ impl ShellState {
                     radius,
                 })
             },
+            opacity: view.opacity(),
             special: false,
         };
         Some(ViewCaptureScene {

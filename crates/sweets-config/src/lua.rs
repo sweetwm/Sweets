@@ -3,10 +3,11 @@ use std::{cell::RefCell, path::Path, rc::Rc};
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
-    binding_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader, layout_style_lua, limits,
-    notify_lua, output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua,
-    session::SessionBuilder, session_lua, switch_lua, window_lua,
+    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba,
+    appearance::AppearanceRuleBuilder, appearance_lua, binding::BindingBuilder, binding_lua,
+    border_lua, cursor_lua, gaps_lua, include::SourceLoader, layout_style_lua, limits, notify_lua,
+    output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua, session::SessionBuilder,
+    session_lua, switch_lua, window_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -33,6 +34,7 @@ pub(crate) struct Candidate {
     session_builder: SessionBuilder,
     output_builder: OutputBuilder,
     rule_builder: WindowRuleBuilder,
+    appearance_rule_builder: AppearanceRuleBuilder,
 }
 
 impl Candidate {
@@ -60,6 +62,10 @@ impl Candidate {
 
     pub(crate) fn rule_builder_mut(&mut self) -> &mut WindowRuleBuilder {
         &mut self.rule_builder
+    }
+
+    pub(crate) fn appearance_rule_builder_mut(&mut self) -> &mut AppearanceRuleBuilder {
+        &mut self.appearance_rule_builder
     }
 
     pub(crate) fn mark_layout_style_seen(&mut self, layout: crate::LayoutKind) -> mlua::Result<()> {
@@ -242,6 +248,10 @@ fn finish_candidate<'a>(
         .set_output_rules(monitor_rules, workspace_rules);
     let rules = std::mem::take(&mut candidate.rule_builder);
     candidate.config.set_window_rules(rules.finish());
+    let appearance_rules = std::mem::take(&mut candidate.appearance_rule_builder);
+    candidate
+        .config
+        .set_appearance_rules(appearance_rules.finish());
     Ok(candidate.config.clone())
 }
 
@@ -345,6 +355,7 @@ fn install_api(
     switch_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     session_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     rule_lua::install(lua, &sweets, Rc::clone(&candidate))?;
+    appearance_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     output_lua::install(lua, &sweets, candidate)?;
     lua.globals().set("sweets", sweets)
 }

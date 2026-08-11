@@ -265,6 +265,23 @@ sweets.keyboard({
 -- })
 -- sweets.rule({ app_id = "mpv", fullscreen = true })
 
+-- Live appearance rules use the same exact initial-identity matchers, but are
+-- independent from opening rules and re-resolve existing managed windows after
+-- every valid reload. Opacity affects the complete window content tree, not its
+-- compositor border or independent popups. Client alpha still participates:
+-- Foot background alpha 0.70 with opacity 0.75 produces effective alpha 0.525.
+--
+-- sweets.appearance_rule({
+--     backend = "xdg",
+--     app_id = "foot",
+--     opacity = 0.88,
+-- })
+-- sweets.appearance_rule({
+--     backend = "xwayland",
+--     app_id = "XTerm", -- X11 class, not instance
+--     opacity = 0.92,
+-- })
+
 -- Maximize the focused window, minimize it, or restore the most recently
 -- minimized window on its original workspace.
 sweets.bind("MOD+Shift+F", "toggle_maximize")

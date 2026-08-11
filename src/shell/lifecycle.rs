@@ -81,7 +81,9 @@ impl ShellState {
         {
             let (mut decision, error) = self.opening_rules.resolve(identity);
             self.apply_opening_decision(id, &mut decision, error);
+            let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
+            self.views[index].set_appearance_decision(appearance);
         }
         if !was_mapped {
             let explicit_floating = self.views[index]

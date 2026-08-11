@@ -24,11 +24,16 @@ impl PlanePolicy {
         let mut output_elements = scene
             .iter()
             .filter(|element| element.visible_on_output(output_name, output_geometry));
-        let single_surface = matches!(output_elements.next(), Some(SceneElement::Surface(_)))
-            && output_elements.next().is_none();
+        let first = output_elements.next();
+        let single_surface =
+            matches!(first, Some(SceneElement::Surface(_))) && output_elements.next().is_none();
+        let compositor_opaque = first.is_some_and(
+            |element| !matches!(element, SceneElement::Surface(surface) if surface.opacity < 1.0),
+        );
         Self::from_inputs(PlanePolicyInputs {
             fullscreen,
             single_surface,
+            compositor_opaque,
             secure_scene,
             normal_transform: transform == Transform::Normal,
         })
@@ -38,6 +43,7 @@ impl PlanePolicy {
         Self {
             primary: inputs.fullscreen
                 && inputs.single_surface
+                && inputs.compositor_opaque
                 && !inputs.secure_scene
                 && inputs.normal_transform,
             cursor: !inputs.secure_scene,
@@ -69,6 +75,7 @@ impl PlanePolicy {
 pub(super) struct PlanePolicyInputs {
     pub(super) fullscreen: bool,
     pub(super) single_surface: bool,
+    pub(super) compositor_opaque: bool,
     pub(super) secure_scene: bool,
     pub(super) normal_transform: bool,
 }
@@ -82,6 +89,7 @@ mod tests {
     const ELIGIBLE: PlanePolicyInputs = PlanePolicyInputs {
         fullscreen: true,
         single_surface: true,
+        compositor_opaque: true,
         secure_scene: false,
         normal_transform: true,
     };
@@ -111,6 +119,10 @@ mod tests {
                 ..ELIGIBLE
             },
             PlanePolicyInputs {
+                compositor_opaque: false,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
                 secure_scene: true,
                 ..ELIGIBLE
             },
@@ -137,6 +149,21 @@ mod tests {
                 ..ELIGIBLE
             })
             .cursor
+        );
+    }
+
+    #[test]
+    fn compositor_opacity_disables_only_primary_scanout() {
+        let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
+            compositor_opaque: false,
+            ..ELIGIBLE
+        });
+        assert!(!policy.primary);
+        assert!(policy.cursor);
+        assert!(
+            policy
+                .frame_flags()
+                .contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT)
         );
     }
 }

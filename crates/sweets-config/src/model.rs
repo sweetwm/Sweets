@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use crate::{
-    BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig, InputConfig,
-    KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy,
-    PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding, ViewIdentity, WindowConfig,
-    WindowRule, WorkspaceRule, binding_emergency::emergency_bindings, rule::resolve_opening_policy,
+    AppearanceRule, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig,
+    InputConfig, KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy,
+    PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity,
+    WindowConfig, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
+    resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -36,6 +37,7 @@ pub struct Config {
     monitor_rules: Arc<[MonitorRule]>,
     workspace_rules: Arc<[WorkspaceRule]>,
     window_rules: Arc<[WindowRule]>,
+    appearance_rules: Arc<[AppearanceRule]>,
 }
 
 impl Config {
@@ -139,6 +141,16 @@ impl Config {
         &self.window_rules
     }
 
+    /// Ordered live appearance rules for managed views.
+    pub fn appearance_rules(&self) -> &[AppearanceRule] {
+        &self.appearance_rules
+    }
+
+    /// Resolves live compositor appearance for one immutable opening identity.
+    pub fn resolve_view_appearance(&self, identity: &ViewIdentity) -> ViewAppearance {
+        resolve_view_appearance(&self.appearance_rules, identity)
+    }
+
     /// Resolves opening properties for one bounded identity without side effects.
     pub fn resolve_opening_policy(
         &self,
@@ -228,6 +240,10 @@ impl Config {
     pub(crate) fn set_window_rules(&mut self, window_rules: Arc<[WindowRule]>) {
         self.window_rules = window_rules;
     }
+
+    pub(crate) fn set_appearance_rules(&mut self, appearance_rules: Arc<[AppearanceRule]>) {
+        self.appearance_rules = appearance_rules;
+    }
 }
 
 impl Default for Config {
@@ -255,6 +271,7 @@ impl Default for Config {
             monitor_rules: Arc::from([]),
             workspace_rules: Arc::from([]),
             window_rules: Arc::from([]),
+            appearance_rules: Arc::from([]),
         }
     }
 }

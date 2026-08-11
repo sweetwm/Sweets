@@ -15,6 +15,7 @@ use crate::{
     layout::LayoutRect,
 };
 
+pub(crate) mod appearance;
 mod border;
 mod capture;
 mod config;
@@ -50,6 +51,7 @@ pub(crate) struct WorkspaceActionOutcome {
     pub(crate) switched: bool,
 }
 
+use appearance::AppearanceRuleSet;
 pub(crate) use layer::LayerScene;
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
@@ -104,6 +106,7 @@ pub(crate) struct ShellState {
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     opening_rules: OpeningRuleSet,
+    appearance_rules: AppearanceRuleSet,
 }
 
 struct FloatingResize {
@@ -166,6 +169,7 @@ impl ShellState {
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
+            appearance_rules: AppearanceRuleSet::new(0, config.appearance_rules()),
         }
     }
 

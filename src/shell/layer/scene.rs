@@ -72,6 +72,7 @@ impl LayerScene {
                         snapshot_owner: None,
                         damage_policy: Default::default(),
                         rounding: None,
+                        opacity: 1.0,
                         special: false,
                     });
                 }
@@ -152,6 +153,7 @@ fn layer_popup_surfaces(
             snapshot_owner: None,
             damage_policy: Default::default(),
             rounding: None,
+            opacity: 1.0,
             special: false,
         })
         .collect()

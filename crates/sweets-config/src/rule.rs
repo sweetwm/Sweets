@@ -91,7 +91,7 @@ impl RuleMatcher {
                 .is_none_or(|transient| transient == identity.transient())
     }
 
-    fn owned_bytes(&self) -> usize {
+    pub(crate) fn owned_bytes(&self) -> usize {
         self.app_id.as_ref().map_or(0, String::len) + self.title.as_ref().map_or(0, String::len)
     }
 }

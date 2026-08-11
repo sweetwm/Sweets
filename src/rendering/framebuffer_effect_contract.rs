@@ -1,0 +1,152 @@
+use smithay::{
+    backend::renderer::{
+        damage::OutputDamageTracker,
+        element::{Element, Id},
+        utils::CommitCounter,
+    },
+    utils::{Buffer, Physical, Rectangle, Scale, Transform},
+};
+
+struct ProbeElement {
+    id: Id,
+    commit: CommitCounter,
+    framebuffer_effect: bool,
+    alpha: f32,
+}
+
+impl ProbeElement {
+    fn new(framebuffer_effect: bool) -> Self {
+        Self {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            framebuffer_effect,
+            alpha: 1.0,
+        }
+    }
+
+    fn damage(&mut self) {
+        self.commit.increment();
+    }
+
+    fn set_alpha(&mut self, alpha: f32) {
+        self.alpha = alpha;
+    }
+}
+
+impl Element for ProbeElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        Rectangle::from_size((64.0, 64.0).into())
+    }
+
+    fn transform(&self) -> Transform {
+        Transform::Normal
+    }
+
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        Rectangle::from_size((64, 64).into())
+    }
+
+    fn is_framebuffer_effect(&self) -> bool {
+        self.framebuffer_effect
+    }
+
+    fn alpha(&self) -> f32 {
+        self.alpha
+    }
+}
+
+#[test]
+fn opacity_change_damages_the_complete_element_without_a_surface_commit() {
+    let mut element = ProbeElement::new(false);
+    let mut tracker = OutputDamageTracker::new((64, 64), 1.0, Transform::Normal);
+
+    let (initial, _) = tracker
+        .damage_output(1, std::slice::from_ref(&element))
+        .expect("the static output mode is valid");
+    assert_eq!(
+        initial.expect("the first frame must be damaged").to_vec(),
+        [Rectangle::from_size((64, 64).into())]
+    );
+    let (idle, _) = tracker
+        .damage_output(1, std::slice::from_ref(&element))
+        .expect("the static output mode is valid");
+    assert!(idle.is_none());
+
+    element.set_alpha(0.5);
+    let (changed, _) = tracker
+        .damage_output(1, std::slice::from_ref(&element))
+        .expect("the static output mode is valid");
+    assert_eq!(
+        changed.expect("an alpha change must damage").to_vec(),
+        [Rectangle::from_size((64, 64).into())]
+    );
+
+    let (stable, _) = tracker
+        .damage_output(1, std::slice::from_ref(&element))
+        .expect("the static output mode is valid");
+    assert!(stable.is_none());
+}
+
+#[test]
+fn framebuffer_effect_recaptures_for_initial_and_lower_damage_not_upper() {
+    // Smithay accepts elements in front-to-back order. This probe protects the
+    // assumption that an effect observes damage behind it, but not damage from
+    // an unrelated element above it.
+    let mut elements = [
+        ProbeElement::new(false),
+        ProbeElement::new(true),
+        ProbeElement::new(false),
+    ];
+    let effect_id = elements[1].id.clone();
+    let mut tracker = OutputDamageTracker::new((64, 64), 1.0, Transform::Normal);
+
+    let (initial_damage, initial_states) = tracker
+        .damage_output(1, &elements)
+        .expect("the static output mode is valid");
+    assert!(initial_damage.is_some());
+    assert!(
+        initial_states
+            .element_render_state(effect_id.clone())
+            .is_some_and(|state| state.needs_capture)
+    );
+
+    let (idle_damage, idle_states) = tracker
+        .damage_output(1, &elements)
+        .expect("the static output mode is valid");
+    assert!(idle_damage.is_none());
+    assert!(
+        idle_states
+            .element_render_state(effect_id.clone())
+            .is_some_and(|state| !state.needs_capture)
+    );
+
+    elements[0].damage();
+    let (above_damage, above_states) = tracker
+        .damage_output(1, &elements)
+        .expect("the static output mode is valid");
+    assert!(above_damage.is_some());
+    assert!(
+        above_states
+            .element_render_state(effect_id.clone())
+            .is_some_and(|state| !state.needs_capture)
+    );
+
+    elements[2].damage();
+    let (lower_damage, lower_states) = tracker
+        .damage_output(1, &elements)
+        .expect("the static output mode is valid");
+    assert!(lower_damage.is_some());
+    assert!(
+        lower_states
+            .element_render_state(effect_id)
+            .is_some_and(|state| state.needs_capture)
+    );
+}

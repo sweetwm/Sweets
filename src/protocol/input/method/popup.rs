@@ -77,6 +77,7 @@ impl State {
             snapshot_owner: None,
             damage_policy: Default::default(),
             rounding: None,
+            opacity: 1.0,
             special: false,
         })
     }

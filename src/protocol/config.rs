@@ -93,6 +93,14 @@ impl State {
         self.shell.replace_opening_rules(generation, rules);
     }
 
+    pub(crate) fn replace_appearance_rules(
+        &mut self,
+        generation: u64,
+        rules: &[sweets_config::AppearanceRule],
+    ) -> crate::shell::appearance::AppearanceUpdate {
+        self.shell.replace_appearance_rules(generation, rules)
+    }
+
     pub(crate) fn replace_workspace_count(&mut self, count: u8) -> bool {
         if !self.shell.replace_workspace_count(count) {
             return false;

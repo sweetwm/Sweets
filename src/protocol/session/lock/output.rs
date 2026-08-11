@@ -77,6 +77,7 @@ impl LockOutput {
             snapshot_owner: None,
             damage_policy: Default::default(),
             rounding: None,
+            opacity: 1.0,
             special: false,
         })
     }

@@ -22,6 +22,7 @@ fn nested_includes_execute_inline_and_report_the_source_graph() -> Result<(), Bo
             sweets.include("parts/layout.lua")
             sweets.include("rules.lua")
             sweets.rule({ app_id = "foot", workspace = 3 })
+            sweets.appearance_rule({ app_id = "foot", opacity = 0.7 })
         "#,
     )?;
     fixture.write(
@@ -34,7 +35,10 @@ fn nested_includes_execute_inline_and_report_the_source_graph() -> Result<(), Bo
     fixture.write("parts/bindings.lua", r#"sweets.bind("MOD+F12", "close")"#)?;
     fixture.write(
         "rules.lua",
-        r#"sweets.rule({ app_id = "foot", floating = true })"#,
+        r#"
+            sweets.rule({ app_id = "foot", floating = true })
+            sweets.appearance_rule({ backend = "xdg", opacity = 0.8 })
+        "#,
     )?;
 
     let attempt = load_explicit_attempt(fixture.path("sweets.lua"))?;
@@ -58,6 +62,16 @@ fn nested_includes_execute_inline_and_report_the_source_graph() -> Result<(), Bo
     let loaded = attempt.into_result()?;
     assert_eq!(loaded.config().layout().master_percent(), 62);
     assert_eq!(loaded.config().window_rules().len(), 2);
+    assert_eq!(loaded.config().appearance_rules().len(), 2);
+    let identity = sweets_config::ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    assert_eq!(
+        loaded
+            .config()
+            .resolve_view_appearance(&identity)
+            .opacity()
+            .value(),
+        0.7
+    );
     Ok(())
 }
 

@@ -123,6 +123,8 @@ impl State {
             ?origin,
             changed = report.changed(),
             window_rules_changed = report.window_rules_changed,
+            appearance_rules_changed = report.appearance_rules_changed,
+            appearance_effect_changed = report.appearance_effect_changed,
             visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
             switch_bindings_changed = report.switch_bindings_changed,
@@ -171,6 +173,9 @@ impl State {
         let previous = self.active_config.current().clone();
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         if candidate == &previous && !runtime_output_override {
+            let appearance_update =
+                self.replace_appearance_rules(generation, candidate.appearance_rules());
+            debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
             return Ok(ConfigApplyReport::default());
         }
@@ -219,6 +224,7 @@ impl State {
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let window_rules_changed = candidate.window_rules() != previous.window_rules();
+        let appearance_rules_changed = candidate.appearance_rules() != previous.appearance_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
         let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
@@ -358,6 +364,14 @@ impl State {
         if window_rules_changed {
             self.replace_opening_rules(generation, candidate.window_rules());
         }
+        let appearance_update =
+            self.replace_appearance_rules(generation, candidate.appearance_rules());
+        if appearance_update.effective_changed {
+            self.capture_engine.invalidate();
+        }
+        if appearance_update.visible_changed {
+            self.request_redraw();
+        }
         self.cancel_pending_shortcut_sequence();
 
         Ok(ConfigApplyReport {
@@ -394,6 +408,9 @@ impl State {
             workspace_rules_changed,
             workspace_placement_changed,
             window_rules_changed,
+            appearance_rules_changed,
+            appearance_effect_changed: appearance_update.effective_changed,
+            visible_appearance_changed: appearance_update.visible_changed,
             environment_changed,
             startup_changed,
             xwayland_restart_required,
@@ -436,6 +453,9 @@ struct ConfigApplyReport {
     workspace_rules_changed: bool,
     workspace_placement_changed: bool,
     window_rules_changed: bool,
+    appearance_rules_changed: bool,
+    appearance_effect_changed: bool,
+    visible_appearance_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
@@ -473,6 +493,7 @@ impl ConfigApplyReport {
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed
+            || self.appearance_rules_changed
             || self.environment_changed
             || self.startup_changed
             || self.xwayland_restart_required
@@ -487,6 +508,7 @@ impl ConfigApplyReport {
             || self.workspace_count_changed
             || self.cursor_changed
             || self.window_changed
+            || self.visible_appearance_changed
     }
 }
 

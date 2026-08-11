@@ -13,7 +13,7 @@ use crate::{
     shell::hit_test::{SceneBorder, SceneDamage},
 };
 
-use super::{OpeningDecision, visual::ViewVisual};
+use super::{OpeningDecision, appearance::AppearanceDecision, visual::ViewVisual};
 
 mod backend;
 mod fence;
@@ -42,6 +42,7 @@ pub(super) struct View {
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
     opening: Option<OpeningDecision>,
+    appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
 }
@@ -59,6 +60,7 @@ impl View {
             pointer_position: None,
             mapped_once: false,
             opening: None,
+            appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
         }
@@ -70,6 +72,7 @@ impl View {
         root_surface: WlSurface,
         coordinates: super::x11::X11CoordinateSpace,
         opening: OpeningDecision,
+        appearance: AppearanceDecision,
     ) -> Self {
         Self {
             id,
@@ -81,6 +84,7 @@ impl View {
             pointer_position: None,
             mapped_once: false,
             opening: Some(opening),
+            appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
         }
@@ -138,6 +142,18 @@ impl View {
         if self.opening.is_none() {
             self.opening = Some(opening);
         }
+    }
+
+    pub(super) fn set_appearance_decision(&mut self, appearance: AppearanceDecision) {
+        self.appearance = appearance;
+    }
+
+    pub(super) fn appearance_decision(&self) -> AppearanceDecision {
+        self.appearance
+    }
+
+    pub(super) fn opacity(&self) -> f32 {
+        self.appearance.opacity()
     }
 
     pub(super) fn set_size_hint_floating_reason(&mut self, reason: SizeHintFloatingReason) {
