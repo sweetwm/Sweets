@@ -24,6 +24,7 @@ use smithay::{
 
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
+mod blur;
 mod capture;
 mod constant_alpha;
 mod cursor_scale;
@@ -35,6 +36,7 @@ mod geometry;
 mod rounding;
 mod snapshot;
 
+use blur::SceneBlurRenderElement;
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
@@ -58,6 +60,7 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Blur=SceneBlurRenderElement,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     RoundedSurface=RoundedSurfaceRenderElement,
@@ -154,6 +157,13 @@ impl CursorRenderer {
                 continue;
             }
             match element {
+                SceneElement::Blur(effect) => {
+                    if let Some(element) =
+                        blur::render_element(renderer, effect, output.geometry, output.scale)
+                    {
+                        elements.push(element.into());
+                    }
+                }
                 SceneElement::Snapshot(snapshot) => {
                     snapshot_refresh.retain(snapshot.view_id);
                     elements.extend(self.close_snapshots.render(

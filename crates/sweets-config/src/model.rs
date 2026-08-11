@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use crate::{
-    AppearanceRule, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig,
-    InputConfig, KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy,
-    PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity,
-    WindowConfig, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
-    resolve_view_appearance, rule::resolve_opening_policy,
+    AppearanceRule, BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable,
+    GapsConfig, InputConfig, KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig,
+    OpeningPolicy, PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding,
+    ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
+    binding_emergency::emergency_bindings, resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -23,6 +23,7 @@ pub struct Config {
     layout_styles: LayoutStylesConfig,
     gaps: GapsConfig,
     border: BorderConfig,
+    blur: BlurConfig,
     window: WindowConfig,
     notify: NotifyConfig,
     special: SpecialConfig,
@@ -69,6 +70,11 @@ impl Config {
     /// Compositor-side window border policy
     pub fn border(&self) -> &BorderConfig {
         &self.border
+    }
+
+    /// Global backdrop-blur policy.
+    pub fn blur(&self) -> BlurConfig {
+        self.blur
     }
 
     /// Managed-window compositor appearance.
@@ -183,6 +189,10 @@ impl Config {
         &mut self.border
     }
 
+    pub(crate) fn blur_mut(&mut self) -> &mut BlurConfig {
+        &mut self.blur
+    }
+
     pub(crate) fn window_mut(&mut self) -> &mut WindowConfig {
         &mut self.window
     }
@@ -257,6 +267,7 @@ impl Default for Config {
             layout_styles: LayoutStylesConfig::default(),
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
+            blur: BlurConfig::default(),
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),
             special: SpecialConfig::default(),

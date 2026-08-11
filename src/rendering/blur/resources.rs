@@ -1,0 +1,135 @@
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            ContextId, Offscreen, Renderer, Texture,
+            gles::{GlesError, GlesRenderer, GlesTexture, ffi},
+        },
+    },
+    utils::{Buffer, Physical, Rectangle, Size, Transform},
+};
+
+#[derive(Debug, Default)]
+pub(super) struct BlurResources {
+    context: Option<ContextId<GlesTexture>>,
+    size: Size<i32, Buffer>,
+    textures: Option<[GlesTexture; 2]>,
+    ready: bool,
+    failure: Option<FailureKey>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct FailureKey {
+    context: ContextId<GlesTexture>,
+    size: Size<i32, Buffer>,
+    commit: smithay::backend::renderer::utils::CommitCounter,
+    transform: Transform,
+    destination: Rectangle<i32, Physical>,
+}
+
+impl BlurResources {
+    pub(super) fn prepare(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Buffer>,
+    ) -> Result<(), GlesError> {
+        let context = renderer.context_id();
+        let reusable = self.context.as_ref() == Some(&context)
+            && self.size == size
+            && self
+                .textures
+                .as_ref()
+                .is_some_and(|textures| textures.iter().all(|texture| texture.size() == size));
+        if reusable {
+            return Ok(());
+        }
+        let primary = renderer.create_buffer(Fourcc::Abgr8888, size)?;
+        let scratch = renderer.create_buffer(Fourcc::Abgr8888, size)?;
+        configure_clamp(renderer, [&primary, &scratch])?;
+        self.context = Some(context);
+        self.size = size;
+        self.textures = Some([primary, scratch]);
+        self.ready = false;
+        self.failure = None;
+        Ok(())
+    }
+
+    pub(super) fn textures_mut(&mut self) -> Option<&mut [GlesTexture; 2]> {
+        self.textures.as_mut()
+    }
+
+    pub(super) fn texture(&self) -> Option<&GlesTexture> {
+        self.ready
+            .then(|| self.textures.as_ref().map(|textures| &textures[0]))
+            .flatten()
+    }
+
+    pub(super) fn skip_failed(
+        &self,
+        context: &ContextId<GlesTexture>,
+        size: Size<i32, Buffer>,
+        commit: smithay::backend::renderer::utils::CommitCounter,
+        transform: Transform,
+        destination: Rectangle<i32, Physical>,
+    ) -> bool {
+        self.failure.as_ref().is_some_and(|failure| {
+            &failure.context == context
+                && failure.size == size
+                && failure.commit == commit
+                && failure.transform == transform
+                && failure.destination == destination
+        })
+    }
+
+    pub(super) fn mark_ready(&mut self) {
+        self.ready = true;
+        self.failure = None;
+    }
+
+    pub(super) fn mark_failed(
+        &mut self,
+        context: ContextId<GlesTexture>,
+        size: Size<i32, Buffer>,
+        commit: smithay::backend::renderer::utils::CommitCounter,
+        transform: Transform,
+        destination: Rectangle<i32, Physical>,
+    ) -> bool {
+        let failure = FailureKey {
+            context,
+            size,
+            commit,
+            transform,
+            destination,
+        };
+        let first = self.failure.as_ref() != Some(&failure);
+        self.ready = false;
+        self.failure = Some(failure);
+        first
+    }
+}
+
+#[allow(unsafe_code)]
+fn configure_clamp(
+    renderer: &mut GlesRenderer,
+    textures: [&GlesTexture; 2],
+) -> Result<(), GlesError> {
+    renderer.with_context(|gl| {
+        for texture in textures {
+            // SAFETY: every name comes from this current renderer context and
+            // remains alive for the duration of the calls.
+            unsafe {
+                gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+                gl.TexParameteri(
+                    ffi::TEXTURE_2D,
+                    ffi::TEXTURE_WRAP_S,
+                    ffi::CLAMP_TO_EDGE as i32,
+                );
+                gl.TexParameteri(
+                    ffi::TEXTURE_2D,
+                    ffi::TEXTURE_WRAP_T,
+                    ffi::CLAMP_TO_EDGE as i32,
+                );
+            }
+        }
+    })
+}

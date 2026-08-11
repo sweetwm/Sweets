@@ -8,6 +8,10 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn replace_blur_config(&mut self, config: sweets_config::BlurConfig) -> bool {
+        self.shell.replace_blur_config(config)
+    }
+
     pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
         self.shell.replace_new_window(placement);
     }

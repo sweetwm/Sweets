@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use sweets_config::{
-    APPEARANCE_RULE_AGGREGATE_BYTES, APPEARANCE_RULE_LIMIT, ConfigErrorKind, ViewAppearance,
-    ViewIdentity, ViewOpacity, load_source,
+    APPEARANCE_RULE_AGGREGATE_BYTES, APPEARANCE_RULE_LIMIT, BlurMode, ConfigErrorKind,
+    ViewAppearance, ViewIdentity, ViewOpacity, load_source,
 };
 
 fn source() -> &'static Path {
@@ -15,8 +15,8 @@ fn appearance_rules_match_immutable_identity_and_overlay_in_order()
     let config = load_source(
         source(),
         br#"
-            sweets.appearance_rule({ backend = "xdg", app_id = "foot", opacity = 0.8 })
-            sweets.appearance_rule({ app_id = "foot", dialog = false, opacity = 0.65 })
+            sweets.appearance_rule({ backend = "xdg", app_id = "foot", opacity = 0.8, blur = true })
+            sweets.appearance_rule({ app_id = "foot", dialog = false, opacity = 0.65, blur_mode = "scene" })
             sweets.appearance_rule({ backend = "xwayland", app_id = "XTerm", opacity = 0.4 })
         "#,
     )?;
@@ -26,6 +26,11 @@ fn appearance_rules_match_immutable_identity_and_overlay_in_order()
     assert_eq!(
         config.resolve_view_appearance(&foot).opacity(),
         ViewOpacity::new(0.65).expect("test opacity is valid")
+    );
+    assert_eq!(config.resolve_view_appearance(&foot).blur(), Some(true));
+    assert_eq!(
+        config.resolve_view_appearance(&foot).blur_mode(),
+        Some(BlurMode::Scene)
     );
     let dialog = ViewIdentity::xdg(Some("foot".to_owned()), None, true, false);
     assert_eq!(
@@ -60,7 +65,8 @@ fn appearance_rules_reject_invalid_shapes_and_values() {
         r#"sweets.appearance_rule({ app_id = "foot", opacity = 1.01 })"#,
         r#"sweets.appearance_rule({ app_id = "foot", opacity = 0/0 })"#,
         r#"sweets.appearance_rule({ app_id = "foot", opacity = "dim" })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", blur = true, opacity = 0.5 })"#,
+        r#"sweets.appearance_rule({ app_id = "foot", blur_mode = "optimized" })"#,
+        r#"sweets.appearance_rule({ app_id = "foot", blur_mode = "fast" })"#,
         r#"sweets.appearance_rule({}, {})"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())

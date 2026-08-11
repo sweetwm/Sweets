@@ -43,6 +43,18 @@ pub(crate) struct SceneRounding {
     pub(crate) radius: sweets_config::CornerRadius,
 }
 
+#[derive(Clone)]
+pub(crate) struct SceneBlur {
+    pub(crate) id: Id,
+    pub(crate) commit: CommitCounter,
+    pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) radius: sweets_config::CornerRadius,
+    pub(crate) strength: sweets_config::BlurStrength,
+    pub(crate) noise: sweets_config::BlurNoise,
+    pub(crate) output_name: String,
+    pub(crate) special: bool,
+}
+
 impl SceneSurface {
     pub(crate) fn visible_on_output(
         &self,
@@ -106,6 +118,7 @@ pub(crate) struct SceneSnapshot {
 #[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
+    Blur(SceneBlur),
     Border(SceneBorder),
     Solid(SceneSolid),
     Memory(SceneMemory),
@@ -117,6 +130,7 @@ impl SceneElement {
     pub(crate) fn output_name(&self) -> &str {
         match self {
             Self::Surface(surface) => &surface.output_name,
+            Self::Blur(blur) => &blur.output_name,
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
@@ -132,6 +146,7 @@ impl SceneElement {
     ) -> bool {
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
+            Self::Blur(blur) => blur.geometry.overlaps(output_geometry),
             Self::Border(border) => {
                 let geometry = if border.primary && !border.content_radius.is_zero() {
                     border.shape
@@ -150,6 +165,7 @@ impl SceneElement {
     pub(crate) fn is_special(&self) -> bool {
         match self {
             Self::Surface(surface) => surface.special,
+            Self::Blur(blur) => blur.special,
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
             Self::Memory(_) => false,
@@ -255,25 +271,22 @@ impl ShellState {
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
-        elements.extend(
-            self.closing_presentations
-                .iter()
-                .map(|closing| {
-                    SceneElement::Snapshot(SceneSnapshot {
-                        view_id: closing.view_id,
-                        output_name: closing.output_name.clone(),
-                        border_color: super::border::resolved_border_color(
-                            self.border,
-                            visually_focused == Some(closing.view_id),
-                            closing.urgent,
-                        )
-                        .as_f32()
-                        .into(),
-                        special: self.presented_is_special(closing.view_id),
-                    })
-                })
-                .collect::<Vec<_>>(),
-        );
+        elements.extend(self.closing_presentations.iter().flat_map(|closing| {
+            let mut elements = vec![SceneElement::Snapshot(SceneSnapshot {
+                view_id: closing.view_id,
+                output_name: closing.output_name.clone(),
+                border_color: super::border::resolved_border_color(
+                    self.border,
+                    visually_focused == Some(closing.view_id),
+                    closing.urgent,
+                )
+                .as_f32()
+                .into(),
+                special: self.presented_is_special(closing.view_id),
+            })];
+            elements.extend(closing.blur.clone().map(SceneElement::Blur));
+            elements
+        }));
         for id in ids {
             // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
             // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
@@ -336,6 +349,9 @@ impl ShellState {
                 opacity: self.views[index].opacity(),
                 special: self.presented_is_special(id),
             }));
+            if let Some(blur) = self.scene_blur_for_view(index, content, radius, &output_name) {
+                elements.push(SceneElement::Blur(blur));
+            }
             let color = self.border_color(id, visually_focused).as_f32().into();
             let special = self.presented_is_special(id);
             elements.extend(
@@ -356,6 +372,32 @@ impl ShellState {
             }
         }
         elements
+    }
+
+    pub(super) fn scene_blur_for_view(
+        &mut self,
+        index: usize,
+        content: LayoutRect,
+        radius: sweets_config::CornerRadius,
+        output_name: &str,
+    ) -> Option<SceneBlur> {
+        let appearance = self.views.get(index)?;
+        let enabled = self.blur.enabled() && appearance.blur() == Some(true);
+        let mode = appearance.blur_mode().unwrap_or(self.blur.mode());
+        if !enabled || mode != sweets_config::BlurMode::Scene {
+            self.views[index].disable_blur();
+            return None;
+        }
+        let id = self.views[index].id();
+        let special = self.presented_is_special(id);
+        Some(self.views[index].blur_element(
+            content,
+            radius,
+            self.blur.strength(),
+            self.blur.noise(),
+            output_name,
+            special,
+        ))
     }
 
     pub(super) fn effective_corner_radius(

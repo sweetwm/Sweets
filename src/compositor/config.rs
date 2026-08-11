@@ -143,6 +143,7 @@ impl State {
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
             window_changed = report.window_changed,
+            blur_changed = report.blur_changed,
             notify_changed = report.notify_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
@@ -204,6 +205,7 @@ impl State {
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
+        let blur_changed = candidate.blur() != previous.blur();
         let notify_changed = candidate.notify() != previous.notify();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -366,10 +368,11 @@ impl State {
         }
         let appearance_update =
             self.replace_appearance_rules(generation, candidate.appearance_rules());
-        if appearance_update.effective_changed {
+        let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
+        if appearance_update.effective_changed || visible_blur_changed {
             self.capture_engine.invalidate();
         }
-        if appearance_update.visible_changed {
+        if appearance_update.visible_changed || visible_blur_changed {
             self.request_redraw();
         }
         self.cancel_pending_shortcut_sequence();
@@ -392,6 +395,7 @@ impl State {
             gaps_changed,
             border_changed,
             window_changed,
+            blur_changed,
             notify_changed,
             special_changed,
             cursor_changed,
@@ -411,6 +415,7 @@ impl State {
             appearance_rules_changed,
             appearance_effect_changed: appearance_update.effective_changed,
             visible_appearance_changed: appearance_update.visible_changed,
+            visible_blur_changed,
             environment_changed,
             startup_changed,
             xwayland_restart_required,
@@ -437,6 +442,7 @@ struct ConfigApplyReport {
     gaps_changed: bool,
     border_changed: bool,
     window_changed: bool,
+    blur_changed: bool,
     notify_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
@@ -456,6 +462,7 @@ struct ConfigApplyReport {
     appearance_rules_changed: bool,
     appearance_effect_changed: bool,
     visible_appearance_changed: bool,
+    visible_blur_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
@@ -480,6 +487,7 @@ impl ConfigApplyReport {
             || self.gaps_changed
             || self.border_changed
             || self.window_changed
+            || self.blur_changed
             || self.notify_changed
             || self.special_changed
             || self.cursor_changed
@@ -509,6 +517,7 @@ impl ConfigApplyReport {
             || self.cursor_changed
             || self.window_changed
             || self.visible_appearance_changed
+            || self.visible_blur_changed
     }
 }
 

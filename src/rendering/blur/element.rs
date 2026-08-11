@@ -1,0 +1,265 @@
+use std::cell::RefCell;
+
+use smithay::{
+    backend::renderer::{
+        Frame, FrameContext, Renderer,
+        element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
+        gles::{GlesError, GlesFrame, GlesRenderer, Uniform},
+        utils::{CommitCounter, DamageSet, OpaqueRegions},
+    },
+    utils::{Buffer, Physical, Rectangle, Scale, Transform, user_data::UserDataMap},
+};
+
+use crate::shell::SceneBlur;
+
+use super::{
+    capture::capture_and_blur, geometry::BlurGeometry, parameters::BlurParameters,
+    resources::BlurResources, shaders::BlurShaders,
+};
+
+#[derive(Debug)]
+pub(crate) struct SceneBlurRenderElement {
+    id: Id,
+    commit: CommitCounter,
+    geometry: BlurGeometry,
+    parameters: BlurParameters,
+    noise: f32,
+    shaders: BlurShaders,
+    output_name: String,
+}
+
+struct FailureScope {
+    context: smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>,
+    size: smithay::utils::Size<i32, Buffer>,
+    transform: Transform,
+    destination: Rectangle<i32, Physical>,
+}
+
+impl SceneBlurRenderElement {
+    pub(super) fn new(
+        blur: &SceneBlur,
+        geometry: BlurGeometry,
+        parameters: BlurParameters,
+        shaders: BlurShaders,
+    ) -> Self {
+        Self {
+            id: blur.id.clone(),
+            commit: blur.commit,
+            geometry,
+            parameters,
+            noise: blur.noise.value(),
+            shaders,
+            output_name: blur.output_name.clone(),
+        }
+    }
+
+    fn local_damage(&self, damage: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>> {
+        damage
+            .iter()
+            .filter_map(|damage| damage.intersection(self.geometry.mask))
+            .collect()
+    }
+
+    fn record_failure(
+        &self,
+        resources: &mut BlurResources,
+        scope: &FailureScope,
+        error: &GlesError,
+        stage: &str,
+    ) {
+        if resources.mark_failed(
+            scope.context.clone(),
+            scope.size,
+            self.commit,
+            scope.transform,
+            scope.destination,
+        ) {
+            tracing::warn!(
+                output = self.output_name,
+                %error,
+                stage,
+                "disabled one scene-blur effect until its visual state changes"
+            );
+        }
+    }
+}
+
+impl Element for SceneBlurRenderElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        Rectangle::from_size(smithay::utils::Size::<f64, Buffer>::from((
+            f64::from(self.geometry.capture.size.w),
+            f64::from(self.geometry.capture.size.h),
+        )))
+    }
+
+    fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.geometry.capture
+    }
+
+    fn transform(&self) -> Transform {
+        Transform::Normal
+    }
+
+    fn damage_since(
+        &self,
+        _scale: Scale<f64>,
+        commit: Option<CommitCounter>,
+    ) -> DamageSet<i32, Physical> {
+        if commit == Some(self.commit) {
+            DamageSet::default()
+        } else {
+            DamageSet::from_slice(&[self.geometry.mask])
+        }
+    }
+
+    fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::default()
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Unspecified
+    }
+
+    fn is_framebuffer_effect(&self) -> bool {
+        true
+    }
+}
+
+impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
+    fn capture_framebuffer(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        cache: &UserDataMap,
+    ) -> Result<(), GlesError> {
+        let resources = cache.get_or_insert(RefCell::<BlurResources>::default);
+        let Ok(mut resources) = resources.try_borrow_mut() else {
+            return Ok(());
+        };
+        let size = smithay::utils::Size::<i32, Buffer>::from((
+            self.geometry.capture.size.w,
+            self.geometry.capture.size.h,
+        ));
+        let context = {
+            let renderer = frame.renderer();
+            renderer.as_ref().context_id()
+        };
+        let scope = FailureScope {
+            context,
+            size,
+            transform: frame.transformation(),
+            destination: dst,
+        };
+        if resources.skip_failed(
+            &scope.context,
+            scope.size,
+            self.commit,
+            scope.transform,
+            scope.destination,
+        ) {
+            return Ok(());
+        }
+        let prepare = {
+            let mut renderer = frame.renderer();
+            resources.prepare(renderer.as_mut(), size)
+        };
+        if let Err(error) = prepare {
+            self.record_failure(&mut resources, &scope, &error, "allocation");
+            return Ok(());
+        }
+        let result = resources.textures_mut().map_or(Ok(()), |textures| {
+            capture_and_blur(frame, src, dst, textures, &self.shaders, self.parameters)
+        });
+        match result {
+            Ok(()) => resources.mark_ready(),
+            Err(error) => self.record_failure(&mut resources, &scope, &error, "capture-or-blur"),
+        }
+        Ok(())
+    }
+
+    fn draw(
+        &self,
+        frame: &mut GlesFrame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), GlesError> {
+        let Some(resources) = cache.and_then(|cache| cache.get::<RefCell<BlurResources>>()) else {
+            return Ok(());
+        };
+        let Ok(mut resources) = resources.try_borrow_mut() else {
+            return Ok(());
+        };
+        let damage = self.local_damage(damage);
+        if damage.is_empty() {
+            return Ok(());
+        }
+        let Some(texture) = resources.texture().cloned() else {
+            return Ok(());
+        };
+        let mask = self.geometry.mask;
+        let uniforms = [
+            Uniform::new(
+                "element_size",
+                (
+                    self.geometry.capture.size.w as f32,
+                    self.geometry.capture.size.h as f32,
+                ),
+            ),
+            Uniform::new("shape_offset", (mask.loc.x as f32, mask.loc.y as f32)),
+            Uniform::new("shape_size", (mask.size.w as f32, mask.size.h as f32)),
+            Uniform::new(
+                "corner_radius",
+                self.geometry.radius.map(|value| value as f32),
+            ),
+            Uniform::new("sweets_scale", 1.0_f32),
+            Uniform::new("noise", self.noise),
+        ];
+        frame.override_default_tex_program(self.shaders.finish.clone(), uniforms.to_vec());
+        let result = frame.render_texture_from_to(
+            &texture,
+            src,
+            dst,
+            &damage,
+            opaque_regions,
+            Transform::Normal,
+            1.0,
+            None,
+            &[],
+        );
+        frame.clear_tex_program_override();
+        if let Err(error) = result {
+            let size = smithay::utils::Size::<i32, Buffer>::from((
+                self.geometry.capture.size.w,
+                self.geometry.capture.size.h,
+            ));
+            let context = {
+                let renderer = frame.renderer();
+                renderer.as_ref().context_id()
+            };
+            let scope = FailureScope {
+                context,
+                size,
+                transform: frame.transformation(),
+                destination: dst,
+            };
+            self.record_failure(&mut resources, &scope, &error, "final-draw");
+        }
+        Ok(())
+    }
+
+    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}

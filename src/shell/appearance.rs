@@ -38,6 +38,14 @@ impl AppearanceDecision {
         self.appearance.opacity().value()
     }
 
+    pub(super) fn blur(self) -> Option<bool> {
+        self.appearance.blur()
+    }
+
+    pub(super) fn blur_mode(self) -> Option<sweets_config::BlurMode> {
+        self.appearance.blur_mode()
+    }
+
     fn same_effective_appearance(self, other: Self) -> bool {
         self.appearance == other.appearance
     }
@@ -50,6 +58,20 @@ pub(crate) struct AppearanceUpdate {
 }
 
 impl ShellState {
+    pub(crate) fn replace_blur_config(&mut self, config: sweets_config::BlurConfig) -> bool {
+        if self.blur == config {
+            return false;
+        }
+        let old = self.blur;
+        let visible_changed = self.views.iter().any(|view| {
+            self.presented_target(view.id()).is_some()
+                && effective_scene_blur(old, view.appearance_decision())
+                    != effective_scene_blur(config, view.appearance_decision())
+        });
+        self.blur = config;
+        visible_changed
+    }
+
     pub(crate) fn replace_appearance_rules(
         &mut self,
         generation: u64,
@@ -96,6 +118,17 @@ impl ShellState {
         }
         update
     }
+}
+
+fn effective_scene_blur(
+    global: sweets_config::BlurConfig,
+    appearance: AppearanceDecision,
+) -> Option<(sweets_config::BlurStrength, sweets_config::BlurNoise)> {
+    if !global.enabled() || appearance.blur() != Some(true) {
+        return None;
+    }
+    let mode = appearance.blur_mode().unwrap_or(global.mode());
+    (mode == sweets_config::BlurMode::Scene).then_some((global.strength(), global.noise()))
 }
 
 #[cfg(test)]

@@ -25,8 +25,12 @@ impl PlanePolicy {
             .iter()
             .filter(|element| element.visible_on_output(output_name, output_geometry));
         let first = output_elements.next();
-        let single_surface =
-            matches!(first, Some(SceneElement::Surface(_))) && output_elements.next().is_none();
+        let mut single_surface = matches!(first, Some(SceneElement::Surface(_)));
+        let mut has_effect = matches!(first, Some(SceneElement::Blur(_)));
+        for element in output_elements {
+            single_surface = false;
+            has_effect |= matches!(element, SceneElement::Blur(_));
+        }
         let compositor_opaque = first.is_some_and(|element| match element {
             SceneElement::Surface(surface) => {
                 surface.opacity >= 1.0 && surface_tree_constant_alpha_is_opaque(&surface.surface)
@@ -37,6 +41,7 @@ impl PlanePolicy {
             fullscreen,
             single_surface,
             compositor_opaque,
+            has_effect,
             secure_scene,
             normal_transform: transform == Transform::Normal,
         })
@@ -47,6 +52,7 @@ impl PlanePolicy {
             primary: inputs.fullscreen
                 && inputs.single_surface
                 && inputs.compositor_opaque
+                && !inputs.has_effect
                 && !inputs.secure_scene
                 && inputs.normal_transform,
             cursor: !inputs.secure_scene,
@@ -79,6 +85,7 @@ pub(super) struct PlanePolicyInputs {
     pub(super) fullscreen: bool,
     pub(super) single_surface: bool,
     pub(super) compositor_opaque: bool,
+    pub(super) has_effect: bool,
     pub(super) secure_scene: bool,
     pub(super) normal_transform: bool,
 }
@@ -93,6 +100,7 @@ mod tests {
         fullscreen: true,
         single_surface: true,
         compositor_opaque: true,
+        has_effect: false,
         secure_scene: false,
         normal_transform: true,
     };
@@ -123,6 +131,10 @@ mod tests {
             },
             PlanePolicyInputs {
                 compositor_opaque: false,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                has_effect: true,
                 ..ELIGIBLE
             },
             PlanePolicyInputs {
@@ -168,5 +180,15 @@ mod tests {
                 .frame_flags()
                 .contains(FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT)
         );
+    }
+
+    #[test]
+    fn blur_effect_disables_only_primary_scanout() {
+        let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
+            has_effect: true,
+            ..ELIGIBLE
+        });
+        assert!(!policy.primary);
+        assert!(policy.cursor);
     }
 }

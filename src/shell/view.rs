@@ -156,6 +156,14 @@ impl View {
         self.appearance.opacity()
     }
 
+    pub(super) fn blur(&self) -> Option<bool> {
+        self.appearance.blur()
+    }
+
+    pub(super) fn blur_mode(&self) -> Option<sweets_config::BlurMode> {
+        self.appearance.blur_mode()
+    }
+
     pub(super) fn set_size_hint_floating_reason(&mut self, reason: SizeHintFloatingReason) {
         self.size_hint_floating_reason.get_or_insert(reason);
     }
@@ -345,6 +353,23 @@ impl View {
     ) -> Option<SceneDamage> {
         self.visual
             .rounding_damage(radius, geometry, output_name, special)
+    }
+
+    pub(super) fn blur_element(
+        &mut self,
+        geometry: LayoutRect,
+        radius: sweets_config::CornerRadius,
+        strength: sweets_config::BlurStrength,
+        noise: sweets_config::BlurNoise,
+        output_name: &str,
+        special: bool,
+    ) -> crate::shell::SceneBlur {
+        self.visual
+            .blur_element(geometry, radius, strength, noise, output_name, special)
+    }
+
+    pub(super) fn disable_blur(&mut self) {
+        self.visual.disable_blur();
     }
 
     pub(super) fn metadata(&self) -> ViewMetadata {

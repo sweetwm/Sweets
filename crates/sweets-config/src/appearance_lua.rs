@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table};
 
 use crate::{
-    AppearancePolicy, AppearanceRule, ViewOpacity,
-    lua::{Candidate, for_each_field, number_value, schema_error},
+    AppearancePolicy, AppearanceRule, BlurMode, ViewOpacity,
+    lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule_lua::{MatcherBuilder, table_value},
 };
 
@@ -40,6 +40,8 @@ pub(crate) fn install(
 fn parse_rule(table: Table) -> mlua::Result<AppearanceRule> {
     let mut matcher = MatcherBuilder::default();
     let mut opacity = None;
+    let mut blur = None;
+    let mut blur_mode = None;
 
     for_each_field(table, "appearance rule", |key, value| {
         if matcher.parse_field(&key, &value, "appearance rule")? {
@@ -53,6 +55,23 @@ fn parse_rule(table: Table) -> mlua::Result<AppearanceRule> {
                 })?);
                 Ok(())
             }
+            "blur" => {
+                blur = Some(boolean_value(value, "appearance rule blur")?);
+                Ok(())
+            }
+            "blur_mode" => {
+                let value = string_value(value, "appearance rule blur_mode")?;
+                let mode = BlurMode::parse(&value).ok_or_else(|| {
+                    schema_error("appearance rule blur_mode must be optimized or scene")
+                })?;
+                if mode == BlurMode::Optimized {
+                    return Err(schema_error(
+                        "appearance rule blur_mode optimized is not available yet; use scene",
+                    ));
+                }
+                blur_mode = Some(mode);
+                Ok(())
+            }
             _ => Err(schema_error(format!(
                 "unknown appearance rule field `{key}`"
             ))),
@@ -60,10 +79,13 @@ fn parse_rule(table: Table) -> mlua::Result<AppearanceRule> {
     })?;
 
     let matcher = matcher.finish("appearance rule")?;
-    if opacity.is_none() {
+    if opacity.is_none() && blur.is_none() && blur_mode.is_none() {
         return Err(schema_error(
             "appearance rule requires at least one appearance property",
         ));
     }
-    Ok(AppearanceRule::new(matcher, AppearancePolicy::new(opacity)))
+    Ok(AppearanceRule::new(
+        matcher,
+        AppearancePolicy::new(opacity, blur, blur_mode),
+    ))
 }

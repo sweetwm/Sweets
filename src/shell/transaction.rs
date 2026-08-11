@@ -109,6 +109,11 @@ impl ShellState {
         let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
         let held_focus = self.desktop.focused() == Some(view_id);
         let urgent = self.desktop.is_urgent(view_id);
+        let blur = self.presented_target(view_id).and_then(|(outer, content)| {
+            let radius = self.effective_corner_radius(view_id, outer);
+            let index = self.views.iter().position(|view| view.id() == view_id)?;
+            self.scene_blur_for_view(index, content, radius, &output_name)
+        });
 
         self.capture_resize_presentation();
         if !self.desktop.begin_close_reflow(view_id) {
@@ -140,6 +145,7 @@ impl ShellState {
             barrier: barrier.clone(),
             held_focus,
             urgent,
+            blur,
         });
         trace!(
             ?view_id,

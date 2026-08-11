@@ -1,0 +1,50 @@
+#version 100
+
+//_DEFINES_
+
+precision highp float;
+uniform sampler2D tex;
+uniform float alpha;
+varying vec2 v_coords;
+
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+
+uniform vec2 element_size;
+uniform vec2 shape_offset;
+uniform vec2 shape_size;
+uniform vec4 corner_radius;
+uniform float sweets_scale;
+uniform float noise;
+
+float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+
+float sweets_noise(vec2 point) {
+    vec3 value = fract(vec3(point.xyx) * 0.1031);
+    value += dot(value, value.yzx + 33.33);
+    return fract((value.x + value.y) * value.z);
+}
+
+void main() {
+    vec2 point = v_coords * element_size;
+    vec2 local = point - shape_offset;
+    if (local.x < 0.0 || local.y < 0.0 || local.x > shape_size.x || local.y > shape_size.y) {
+        gl_FragColor = vec4(0.0);
+        return;
+    }
+
+    vec4 color = texture2D(tex, v_coords);
+    float mask = sweets_rounding_alpha(local, shape_size, corner_radius);
+    if (noise > 0.0 && color.a > 0.0) {
+        float delta = (sweets_noise(point) - 0.5) * noise * color.a;
+        color.rgb = clamp(color.rgb + vec3(delta), vec3(0.0), vec3(color.a));
+    }
+    color *= mask * alpha;
+
+#if defined(DEBUG_FLAGS)
+    if (tint == 1.0)
+        color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
+#endif
+    gl_FragColor = color;
+}

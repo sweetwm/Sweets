@@ -6,6 +6,8 @@ mod binding;
 mod binding_emergency;
 mod binding_key;
 mod binding_lua;
+mod blur;
+mod blur_lua;
 mod border;
 mod border_lua;
 mod cursor;
@@ -48,6 +50,7 @@ pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
     KeyBinding, LayoutResetScope, ModKey, ResizeAxis, ResizeDirection,
 };
+pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
 pub use border::BorderConfig;
 pub use cursor::CursorConfig;
 pub use error::{ConfigError, ConfigErrorKind};

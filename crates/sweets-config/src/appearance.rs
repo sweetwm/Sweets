@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{RuleMatcher, ViewIdentity};
+use crate::{BlurMode, RuleMatcher, ViewIdentity};
 
 /// Maximum number of live appearance rules retained by one configuration.
 pub const APPEARANCE_RULE_LIMIT: usize = 128;
@@ -41,6 +41,8 @@ impl Default for ViewOpacity {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ViewAppearance {
     opacity: ViewOpacity,
+    blur: Option<bool>,
+    blur_mode: Option<BlurMode>,
 }
 
 impl ViewAppearance {
@@ -48,22 +50,52 @@ impl ViewAppearance {
     pub fn opacity(self) -> ViewOpacity {
         self.opacity
     }
+
+    /// Optional compositor force/veto selected by matching rules.
+    pub fn blur(self) -> Option<bool> {
+        self.blur
+    }
+
+    /// Optional per-view mode override.
+    pub fn blur_mode(self) -> Option<BlurMode> {
+        self.blur_mode
+    }
 }
 
 /// Properties contributed by one matching live appearance rule.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AppearancePolicy {
     opacity: Option<ViewOpacity>,
+    blur: Option<bool>,
+    blur_mode: Option<BlurMode>,
 }
 
 impl AppearancePolicy {
-    pub(crate) fn new(opacity: Option<ViewOpacity>) -> Self {
-        Self { opacity }
+    pub(crate) fn new(
+        opacity: Option<ViewOpacity>,
+        blur: Option<bool>,
+        blur_mode: Option<BlurMode>,
+    ) -> Self {
+        Self {
+            opacity,
+            blur,
+            blur_mode,
+        }
     }
 
     /// Optional whole-content opacity contributed by this rule.
     pub fn opacity(self) -> Option<ViewOpacity> {
         self.opacity
+    }
+
+    /// Optional compositor force/veto contributed by this rule.
+    pub fn blur(self) -> Option<bool> {
+        self.blur
+    }
+
+    /// Optional per-view blur mode contributed by this rule.
+    pub fn blur_mode(self) -> Option<BlurMode> {
+        self.blur_mode
     }
 }
 
@@ -133,10 +165,16 @@ pub fn resolve_view_appearance(
 ) -> ViewAppearance {
     let mut resolved = ViewAppearance::default();
     for rule in rules {
-        if rule.matcher.matches(identity)
-            && let Some(opacity) = rule.policy.opacity
-        {
-            resolved.opacity = opacity;
+        if rule.matcher.matches(identity) {
+            if let Some(opacity) = rule.policy.opacity {
+                resolved.opacity = opacity;
+            }
+            if let Some(blur) = rule.policy.blur {
+                resolved.blur = Some(blur);
+            }
+            if let Some(mode) = rule.policy.blur_mode {
+                resolved.blur_mode = Some(mode);
+            }
         }
     }
     resolved

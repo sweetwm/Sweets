@@ -29,6 +29,7 @@ pub(crate) fn take_presentation_feedback(
             Some(surface)
         }
         SceneElement::Surface(_)
+        | SceneElement::Blur(_)
         | SceneElement::Border(_)
         | SceneElement::Solid(_)
         | SceneElement::Memory(_)
