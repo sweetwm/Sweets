@@ -40,6 +40,7 @@ mod rounding;
 mod snapshot;
 mod surface_tree;
 
+pub(crate) use blur::OptimizedBlurStats;
 use blur::{BlurRenderElement, OptimizedBlurCache};
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
@@ -460,6 +461,10 @@ impl CursorRenderer {
 
     pub(crate) fn release_optimized_blur(&self) {
         self.optimized_blur.borrow_mut().release();
+    }
+
+    pub(crate) fn optimized_blur_stats(&self) -> OptimizedBlurStats {
+        self.optimized_blur.borrow().stats()
     }
 }
 

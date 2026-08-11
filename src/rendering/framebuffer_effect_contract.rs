@@ -12,6 +12,7 @@ struct ProbeElement {
     commit: CommitCounter,
     framebuffer_effect: bool,
     alpha: f32,
+    geometry: Rectangle<i32, Physical>,
 }
 
 impl ProbeElement {
@@ -21,6 +22,7 @@ impl ProbeElement {
             commit: CommitCounter::default(),
             framebuffer_effect,
             alpha: 1.0,
+            geometry: Rectangle::from_size((64, 64).into()),
         }
     }
 
@@ -30,6 +32,10 @@ impl ProbeElement {
 
     fn set_alpha(&mut self, alpha: f32) {
         self.alpha = alpha;
+    }
+
+    fn set_geometry(&mut self, geometry: Rectangle<i32, Physical>) {
+        self.geometry = geometry;
     }
 }
 
@@ -51,7 +57,7 @@ impl Element for ProbeElement {
     }
 
     fn geometry(&self, _scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        Rectangle::from_size((64, 64).into())
+        self.geometry
     }
 
     fn is_framebuffer_effect(&self) -> bool {
@@ -163,5 +169,32 @@ fn framebuffer_effect_recaptures_for_initial_and_lower_damage_not_upper() {
         lower_states
             .element_render_state(effect_id)
             .is_some_and(|state| state.needs_capture)
+    );
+}
+
+#[test]
+fn moving_an_expanded_effect_damages_its_old_and_new_capture_geometry() {
+    let mut effect = ProbeElement::new(true);
+    effect.set_geometry(Rectangle::new((0, 0).into(), (50, 64).into()));
+    let mut tracker = OutputDamageTracker::new((128, 64), 1.0, Transform::Normal);
+
+    tracker
+        .damage_output(1, std::slice::from_ref(&effect))
+        .expect("the static output mode is valid");
+    let (idle, _) = tracker
+        .damage_output(1, std::slice::from_ref(&effect))
+        .expect("the static output mode is valid");
+    assert!(idle.is_none());
+
+    effect.set_geometry(Rectangle::new((78, 0).into(), (50, 64).into()));
+    let (moved, _) = tracker
+        .damage_output(1, std::slice::from_ref(&effect))
+        .expect("the static output mode is valid");
+    assert_eq!(
+        moved.expect("moving the effect must damage").to_vec(),
+        [
+            Rectangle::new((0, 0).into(), (50, 64).into()),
+            Rectangle::new((78, 0).into(), (50, 64).into()),
+        ]
     );
 }

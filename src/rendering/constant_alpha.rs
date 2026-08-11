@@ -35,14 +35,18 @@ pub(crate) fn surface_tree_constant_alpha_is_opaque(root: &WlSurface) -> bool {
             if !surface_has_render_view(states) {
                 return;
             }
-            let mut modifier = states.cached_state.get::<AlphaModifierSurfaceCachedState>();
-            if !constant_alpha_is_opaque(modifier.current().multiplier()) {
+            if !surface_constant_alpha_is_opaque(states) {
                 opaque.set(false);
             }
         },
         |_, _, &()| opaque.get(),
     );
     opaque.get()
+}
+
+pub(super) fn surface_constant_alpha_is_opaque(states: &SurfaceData) -> bool {
+    let mut modifier = states.cached_state.get::<AlphaModifierSurfaceCachedState>();
+    constant_alpha_is_opaque(modifier.current().multiplier())
 }
 
 fn surface_has_render_view(states: &SurfaceData) -> bool {

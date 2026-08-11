@@ -97,6 +97,7 @@ impl NativeOutput {
                 target: RenderTarget::Display,
             },
         );
+        let optimized_blur = self.cursor_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
             geometry,
@@ -155,6 +156,7 @@ impl NativeOutput {
             sync_time,
             damage_rectangles,
             damage_pixels,
+            optimized_blur,
         };
         if frame.is_empty {
             self.profiler.record(profile_sample);

@@ -15,8 +15,11 @@ use crate::shell::SceneBlur;
 use super::{geometry::BlurGeometry, shaders::BlurShaders};
 
 mod cache;
+mod state;
+mod stats;
 
 pub(crate) use cache::{OptimizedBlurCache, PreparedOptimizedBlur};
+pub(crate) use stats::OptimizedBlurStats;
 
 #[derive(Debug)]
 pub(crate) struct OptimizedBlurRenderElement {

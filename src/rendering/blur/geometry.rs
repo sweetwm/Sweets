@@ -221,4 +221,48 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn fractional_capture_expansion_clips_independently_at_every_output_edge() {
+        let output = Rectangle::new((200, 100).into(), (120, 80).into());
+        for (effect_geometry, expected) in [
+            (
+                Rectangle::new((200, 120).into(), (10, 20).into()),
+                Rectangle::new((0, 18).into(), (27, 54).into()),
+            ),
+            (
+                Rectangle::new((310, 120).into(), (10, 20).into()),
+                Rectangle::new((153, 18).into(), (27, 54).into()),
+            ),
+            (
+                Rectangle::new((220, 100).into(), (20, 10).into()),
+                Rectangle::new((18, 0).into(), (54, 27).into()),
+            ),
+            (
+                Rectangle::new((220, 170).into(), (20, 10).into()),
+                Rectangle::new((18, 93).into(), (54, 27).into()),
+            ),
+        ] {
+            let effect = crate::shell::SceneBlur {
+                id: smithay::backend::renderer::element::Id::new(),
+                commit: Default::default(),
+                geometry: effect_geometry,
+                radius: sweets_config::CornerRadius::default(),
+                regions: None,
+                clip: None,
+                mode: sweets_config::BlurMode::Scene,
+                strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+                noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
+                alpha: 1.0,
+                output_name: "test".to_owned(),
+                special: false,
+            };
+            assert_eq!(
+                BlurGeometry::for_output(&effect, output, 1.5, 12)
+                    .expect("edge effect intersects")
+                    .capture,
+                expected
+            );
+        }
+    }
 }

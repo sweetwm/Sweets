@@ -4,7 +4,7 @@ use smithay::{
         renderer::{
             Bind, Color32F, ContextId, Frame, Offscreen, Renderer,
             damage::OutputDamageTracker,
-            element::{Element, surface::WaylandSurfaceRenderElement},
+            element::surface::WaylandSurfaceRenderElement,
             gles::{GlesError, GlesRenderer, GlesTexture},
         },
     },
@@ -42,6 +42,10 @@ use super::super::{
     capture::render_passes, parameters::BlurParameters, resources::configure_clamp,
     shaders::BlurShaders,
 };
+use super::{
+    state::{SourceChange, SourceState, update_source_state},
+    stats::OptimizedBlurStats,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct PreparedOptimizedBlur {
@@ -53,11 +57,14 @@ pub(crate) struct PreparedOptimizedBlur {
 #[derive(Debug, Default)]
 pub(crate) struct OptimizedBlurCache {
     resources: Option<Resources>,
+    requested_resource: Option<ResourceKey>,
     generation: usize,
+    retry_generation: usize,
     source_state: Vec<SourceState>,
     clear: Option<[u32; 4]>,
     strength: Option<sweets_config::BlurStrength>,
     failure_generation: Option<usize>,
+    stats: OptimizedBlurStats,
 }
 
 #[derive(Debug)]
@@ -78,15 +85,6 @@ struct ResourceKey {
     transform: Transform,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct SourceState {
-    id: smithay::backend::renderer::element::Id,
-    commit: smithay::backend::renderer::utils::CommitCounter,
-    geometry: Rectangle<i32, Physical>,
-    transform: Transform,
-    alpha_bits: u32,
-}
-
 impl OptimizedBlurCache {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
@@ -105,34 +103,58 @@ impl OptimizedBlurCache {
             self.release();
             return None;
         }
-        let key = ResourceKey {
-            output_name: output_name.to_owned(),
-            context: renderer.context_id(),
-            size,
-            scale_bits: scale.to_bits(),
-            transform,
-        };
-        let state = source_state(elements, scale);
+        let context = renderer.context_id();
+        let requested_resource_changed = self.requested_resource.as_ref().is_none_or(|key| {
+            key.output_name != output_name
+                || key.context != context
+                || key.size != size
+                || key.scale_bits != scale.to_bits()
+                || key.transform != transform
+        });
+        if requested_resource_changed {
+            self.requested_resource = Some(ResourceKey {
+                output_name: output_name.to_owned(),
+                context,
+                size,
+                scale_bits: scale.to_bits(),
+                transform,
+            });
+        }
+        let resource_changed =
+            self.resources.as_ref().map(|value| &value.key) != self.requested_resource.as_ref();
+        let source_change = update_source_state(&mut self.source_state, elements, scale);
+        let source_changed = source_change != SourceChange::None;
         let clear = clear.map(f32::to_bits);
-        let resource_changed = self.resources.as_ref().map(|value| &value.key) != Some(&key);
-        let source_changed = self.source_state != state;
         let clear_changed = self.clear != Some(clear);
         let strength_changed = self.strength != Some(strength);
-        if resource_changed || source_changed || clear_changed || strength_changed {
+        if requested_resource_changed || source_changed || clear_changed || strength_changed {
             self.generation = self.generation.wrapping_add(1);
+        }
+        if requested_resource_changed
+            || source_change == SourceChange::Topology
+            || clear_changed
+            || strength_changed
+        {
+            self.retry_generation = self.retry_generation.wrapping_add(1);
             self.failure_generation = None;
         }
-        self.source_state = state;
         self.clear = Some(clear);
         self.strength = Some(strength);
 
-        if self.failure_generation == Some(self.generation) {
+        if self.failure_generation == Some(self.retry_generation) {
             return None;
         }
         let shaders = super::super::shaders::get(renderer)?;
-        if resource_changed && let Err(error) = self.replace_resources(renderer, key, scale) {
-            self.fail(output_name, &error, "allocation");
-            return None;
+        if resource_changed {
+            let key = self
+                .requested_resource
+                .as_ref()
+                .expect("a valid request has a resource key")
+                .clone();
+            if let Err(error) = self.replace_resources(renderer, &key, scale) {
+                self.fail(output_name, &error, "allocation");
+                return None;
+            }
         }
         let source_dirty = resource_changed || source_changed || clear_changed;
         let source_rendered = if source_dirty {
@@ -165,17 +187,28 @@ impl OptimizedBlurCache {
     }
 
     pub(crate) fn release(&mut self) {
-        self.resources = None;
-        self.source_state.clear();
+        if self.resources.take().is_some() {
+            self.stats.releases = self.stats.releases.saturating_add(1);
+        }
+        self.requested_resource = None;
+        self.source_state = Vec::new();
         self.clear = None;
         self.strength = None;
         self.failure_generation = None;
     }
 
+    pub(crate) fn note_occlusion_cull(&mut self) {
+        self.stats.occlusion_culls = self.stats.occlusion_culls.saturating_add(1);
+    }
+
+    pub(crate) fn stats(&self) -> OptimizedBlurStats {
+        self.stats
+    }
+
     fn replace_resources(
         &mut self,
         renderer: &mut GlesRenderer,
-        key: ResourceKey,
+        key: &ResourceKey,
         scale: f64,
     ) -> Result<(), CacheError> {
         let source = renderer.create_buffer(Fourcc::Abgr8888, key.size)?;
@@ -183,13 +216,17 @@ impl OptimizedBlurCache {
         let scratch = renderer.create_buffer(Fourcc::Abgr8888, key.size)?;
         configure_clamp(renderer, &[&source, &primary, &scratch])?;
         let physical = Size::<i32, Physical>::from((key.size.w, key.size.h));
+        if self.resources.take().is_some() {
+            self.stats.releases = self.stats.releases.saturating_add(1);
+        }
         self.resources = Some(Resources {
-            key,
+            key: key.clone(),
             source,
             blur: [primary, scratch],
             damage: OutputDamageTracker::new(physical, Scale::from(scale), Transform::Normal),
             ready: false,
         });
+        self.stats.resource_sets = self.stats.resource_sets.saturating_add(1);
         Ok(())
     }
 
@@ -212,6 +249,7 @@ impl OptimizedBlurCache {
         renderer.wait(&result.sync)?;
         if rendered {
             resources.ready = false;
+            self.stats.source_renders = self.stats.source_renders.saturating_add(1);
         }
         Ok(rendered)
     }
@@ -247,39 +285,24 @@ impl OptimizedBlurCache {
             BlurParameters::for_strength(strength),
         )?;
         resources.ready = true;
+        self.stats.blur_renders = self.stats.blur_renders.saturating_add(1);
         Ok(())
     }
 
     fn fail(&mut self, output_name: &str, error: &CacheError, stage: &str) {
-        if self.failure_generation != Some(self.generation) {
+        if self.failure_generation != Some(self.retry_generation) {
             tracing::warn!(
                 output = output_name,
                 generation = self.generation,
                 %error,
                 stage,
-                "disabled optimized blur on one output until its source or renderer state changes"
+                "disabled optimized blur on one output until its source topology, visual, or renderer state changes"
             );
+            self.stats.failures = self.stats.failures.saturating_add(1);
         }
-        self.failure_generation = Some(self.generation);
+        self.failure_generation = Some(self.retry_generation);
         if let Some(resources) = &mut self.resources {
             resources.ready = false;
         }
     }
-}
-
-fn source_state(
-    elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
-    scale: f64,
-) -> Vec<SourceState> {
-    let scale = Scale::from(scale);
-    elements
-        .iter()
-        .map(|element| SourceState {
-            id: element.id().clone(),
-            commit: element.current_commit(),
-            geometry: element.geometry(scale),
-            transform: element.transform(),
-            alpha_bits: element.alpha().to_bits(),
-        })
-        .collect()
 }

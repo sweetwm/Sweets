@@ -1,8 +1,31 @@
-use smithay::backend::renderer::gles::GlesRenderer;
+use std::cell::Cell;
 
-use crate::shell::SceneElement;
+use smithay::{
+    backend::renderer::{gles::GlesRenderer, utils::RendererSurfaceStateUserData},
+    utils::{Physical, Rectangle},
+    wayland::compositor::{TraversalAction, with_surface_tree_downward},
+};
 
-use super::{CursorRenderer, SceneOutput, blur::PreparedOptimizedBlur, surface_tree};
+use crate::shell::{SceneBlur, SceneElement, SceneSurface};
+
+use super::{
+    CursorRenderer, SceneOutput,
+    blur::{PreparedOptimizedBlur, visible_masks},
+    constant_alpha::surface_constant_alpha_is_opaque,
+    geometry::physical_rect_from_rounded_edges,
+    surface_tree,
+};
+
+const OPAQUE_CULL_RECT_LIMIT: usize = 256;
+const OPAQUE_CULL_FRAGMENT_LIMIT: usize = 512;
+const OPAQUE_CULL_SUBTRACTION_LIMIT: usize = 4096;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum OptimizedDemand {
+    None,
+    Occluded,
+    Visible(sweets_config::BlurStrength),
+}
 
 impl CursorRenderer {
     pub(super) fn prepare_optimized_blur(
@@ -11,10 +34,19 @@ impl CursorRenderer {
         scene: &[SceneElement],
         output: SceneOutput<'_>,
     ) -> Option<PreparedOptimizedBlur> {
-        if !has_demand(scene, output) {
-            self.optimized_blur.borrow_mut().release();
-            return None;
-        }
+        let strength = match optimized_demand(scene, output) {
+            OptimizedDemand::None => {
+                self.optimized_blur.borrow_mut().release();
+                return None;
+            }
+            OptimizedDemand::Occluded => {
+                let mut cache = self.optimized_blur.borrow_mut();
+                cache.note_occlusion_cull();
+                cache.release();
+                return None;
+            }
+            OptimizedDemand::Visible(strength) => strength,
+        };
         let sources = scene
             .iter()
             .filter_map(|element| match element {
@@ -45,44 +77,228 @@ impl CursorRenderer {
             output.scale,
             output.transform,
             output.clear_color,
-            optimized_strength(scene, output)?,
+            strength,
             &sources,
         )
     }
 }
 
-fn has_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> bool {
-    scene.iter().any(|element| {
-        element.visible_on_output(output.name, output.geometry)
-            && match element {
-                SceneElement::Blur(effect) => effect.mode == sweets_config::BlurMode::Optimized,
-                SceneElement::Surface(surface) => {
-                    surface
-                        .protocol_blur
-                        .is_some_and(|blur| blur.mode == sweets_config::BlurMode::Optimized)
-                        && surface.has_protocol_blur()
-                }
-                _ => false,
-            }
-    })
-}
-
-fn optimized_strength(
-    scene: &[SceneElement],
-    output: SceneOutput<'_>,
-) -> Option<sweets_config::BlurStrength> {
-    scene.iter().find_map(|element| {
+fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> OptimizedDemand {
+    // Scene and Smithay render elements are front-to-back. Keep this pass
+    // conservative: an uncertain cover merely misses an optimization and can
+    // never suppress pixels that Smithay would have drawn.
+    let mut opaque = Vec::new();
+    let mut saw_demand = false;
+    for element in scene {
         if !element.visible_on_output(output.name, output.geometry) {
-            return None;
+            continue;
         }
         match element {
-            SceneElement::Blur(effect) if effect.mode == sweets_config::BlurMode::Optimized => {
-                Some(effect.strength)
+            SceneElement::Surface(surface) => {
+                let (surface_demand, strength) = surface_demand(surface, output, &mut opaque);
+                saw_demand |= surface_demand;
+                if let Some(strength) = strength {
+                    return OptimizedDemand::Visible(strength);
+                }
             }
-            SceneElement::Surface(surface) => surface.protocol_blur.and_then(|blur| {
-                (blur.mode == sweets_config::BlurMode::Optimized).then_some(blur.strength)
-            }),
-            _ => None,
+            SceneElement::Blur(effect) if effect.mode == sweets_config::BlurMode::Optimized => {
+                saw_demand = true;
+                if effect_is_uncovered(effect, output, &opaque) {
+                    return OptimizedDemand::Visible(effect.strength);
+                }
+            }
+            _ => {}
         }
-    })
+    }
+    if saw_demand {
+        OptimizedDemand::Occluded
+    } else {
+        OptimizedDemand::None
+    }
+}
+
+fn surface_demand(
+    scene: &SceneSurface,
+    output: SceneOutput<'_>,
+    opaque: &mut Vec<Rectangle<i32, Physical>>,
+) -> (bool, Option<sweets_config::BlurStrength>) {
+    let saw_demand = Cell::new(false);
+    let visible = Cell::new(None);
+    with_surface_tree_downward(
+        &scene.surface,
+        scene.location,
+        |_, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return TraversalAction::SkipChildren;
+            };
+            let guard = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(view) = guard.view() else {
+                return TraversalAction::SkipChildren;
+            };
+            TraversalAction::DoChildren(*location + view.offset)
+        },
+        |_, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let guard = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(view) = guard.view() else {
+                return;
+            };
+            let origin = *location + view.offset;
+            if scene.opacity >= 1.0
+                && scene.rounding.is_none()
+                && surface_constant_alpha_is_opaque(states)
+                && opaque.len() < OPAQUE_CULL_RECT_LIMIT
+                && let Some(regions) = guard.opaque_regions()
+            {
+                for region in regions {
+                    if opaque.len() == OPAQUE_CULL_RECT_LIMIT {
+                        break;
+                    }
+                    let mut region = *region;
+                    region.loc += origin;
+                    let Some(region) = scene
+                        .clip
+                        .map_or(Some(region), |clip| region.intersection(clip))
+                        .and_then(|region| region.intersection(output.geometry))
+                    else {
+                        continue;
+                    };
+                    let region =
+                        physical_rect_from_rounded_edges(region, output.geometry, output.scale);
+                    if !region.is_empty() {
+                        opaque.push(region);
+                    }
+                }
+            }
+            drop(guard);
+            let Some(config) = scene.protocol_blur else {
+                return;
+            };
+            if config.mode != sweets_config::BlurMode::Optimized {
+                return;
+            }
+            let Some(effect) = scene.protocol_blur_at(states, origin, view.dst) else {
+                return;
+            };
+            saw_demand.set(true);
+            if effect_is_uncovered(&effect, output, opaque) {
+                visible.set(Some(config.strength));
+            }
+        },
+        |_, _, _| visible.get().is_none(),
+    );
+    (saw_demand.get(), visible.get())
+}
+
+fn effect_is_uncovered(
+    effect: &SceneBlur,
+    output: SceneOutput<'_>,
+    opaque: &[Rectangle<i32, Physical>],
+) -> bool {
+    let Some(masks) = visible_masks(effect, output.geometry, output.scale) else {
+        return false;
+    };
+    let mut remaining_subtractions = OPAQUE_CULL_SUBTRACTION_LIMIT;
+    masks
+        .into_iter()
+        .any(|mask| mask_is_uncovered(mask, opaque, &mut remaining_subtractions))
+}
+
+fn mask_is_uncovered(
+    mask: Rectangle<i32, Physical>,
+    opaque: &[Rectangle<i32, Physical>],
+    remaining_subtractions: &mut usize,
+) -> bool {
+    let mut uncovered = vec![mask];
+    for cover in opaque {
+        if uncovered.len() > *remaining_subtractions {
+            return true;
+        }
+        *remaining_subtractions -= uncovered.len();
+        uncovered = Rectangle::subtract_rects_many_in_place(uncovered, [*cover]);
+        if uncovered.is_empty() {
+            return false;
+        }
+        if uncovered.len() > OPAQUE_CULL_FRAGMENT_LIMIT {
+            return true;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use smithay::{
+        backend::renderer::element::Id,
+        utils::{Rectangle, Transform},
+    };
+
+    use crate::shell::SceneBlur;
+
+    use super::{SceneOutput, effect_is_uncovered};
+
+    fn output<'a>(name: &'a str, scale: f64) -> SceneOutput<'a> {
+        SceneOutput {
+            geometry: Rectangle::new((100, 50).into(), (100, 80).into()),
+            name,
+            scale,
+            transform: Transform::Normal,
+            clear_color: [0.0; 4],
+            target: super::super::RenderTarget::Display,
+        }
+    }
+
+    fn effect(regions: Option<Vec<Rectangle<i32, smithay::utils::Logical>>>) -> SceneBlur {
+        SceneBlur {
+            id: Id::new(),
+            commit: Default::default(),
+            geometry: Rectangle::new((110, 60).into(), (40, 30).into()),
+            radius: sweets_config::CornerRadius::default(),
+            regions: regions.map(Arc::new),
+            clip: None,
+            mode: sweets_config::BlurMode::Optimized,
+            strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+            noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
+            alpha: 1.0,
+            output_name: "test".to_owned(),
+            special: false,
+        }
+    }
+
+    #[test]
+    fn exact_fractional_physical_coverage_culls_the_effect() {
+        let output = output("test", 1.5);
+        let effect = effect(None);
+        let exact_cover = Rectangle::new((15, 15).into(), (60, 45).into());
+        assert!(!effect_is_uncovered(&effect, output, &[exact_cover]));
+    }
+
+    #[test]
+    fn a_single_physical_pixel_gap_keeps_the_effect_visible() {
+        let output = output("test", 1.5);
+        let effect = effect(None);
+        let incomplete_cover = Rectangle::new((15, 15).into(), (59, 45).into());
+        assert!(effect_is_uncovered(&effect, output, &[incomplete_cover]));
+    }
+
+    #[test]
+    fn every_disjoint_protocol_mask_must_be_covered() {
+        let output = output("test", 1.0);
+        let effect = effect(Some(vec![
+            Rectangle::new((110, 60).into(), (10, 10).into()),
+            Rectangle::new((140, 80).into(), (10, 10).into()),
+        ]));
+        let first = Rectangle::new((10, 10).into(), (10, 10).into());
+        let second = Rectangle::new((40, 30).into(), (10, 10).into());
+        assert!(effect_is_uncovered(&effect, output, &[first]));
+        assert!(!effect_is_uncovered(&effect, output, &[first, second]));
+    }
 }
