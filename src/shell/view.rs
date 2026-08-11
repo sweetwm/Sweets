@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     OpeningDecision,
-    appearance::AppearanceDecision,
+    appearance::{AppearanceDecision, PresentedAppearance},
     visual::{ViewBlurParameters, ViewVisual},
 };
 
@@ -43,6 +43,7 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
+    presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
     opening: Option<OpeningDecision>,
@@ -61,6 +62,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
             opening: None,
@@ -85,6 +87,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
             opening: Some(opening),
@@ -150,22 +153,13 @@ impl View {
 
     pub(super) fn set_appearance_decision(&mut self, appearance: AppearanceDecision) {
         self.appearance = appearance;
+        if let Some(presented) = &mut self.presented_appearance {
+            presented.replace_decision(appearance);
+        }
     }
 
     pub(super) fn appearance_decision(&self) -> AppearanceDecision {
         self.appearance
-    }
-
-    pub(super) fn opacity(&self) -> f32 {
-        self.appearance.opacity()
-    }
-
-    pub(super) fn blur(&self) -> Option<bool> {
-        self.appearance.blur()
-    }
-
-    pub(super) fn blur_mode(&self) -> Option<sweets_config::BlurMode> {
-        self.appearance.blur_mode()
     }
 
     pub(super) fn set_size_hint_floating_reason(&mut self, reason: SizeHintFloatingReason) {
@@ -310,14 +304,31 @@ impl View {
         outer: LayoutRect,
         content: LayoutRect,
         output_name: String,
+        appearance: PresentedAppearance,
     ) {
         self.presented_target = Some((outer, content));
         self.presented_output_name = Some(output_name);
+        self.presented_appearance = Some(appearance);
+    }
+
+    pub(super) fn presented_appearance(&self) -> Option<PresentedAppearance> {
+        self.presented_appearance
+    }
+
+    pub(super) fn replace_presented_blur(
+        &mut self,
+        blur: sweets_config::BlurConfig,
+        blur_epoch: u64,
+    ) {
+        if let Some(presented) = &mut self.presented_appearance {
+            presented.replace_blur(blur, blur_epoch);
+        }
     }
 
     pub(super) fn clear_presented_target(&mut self) {
         self.presented_target = None;
         self.presented_output_name = None;
+        self.presented_appearance = None;
     }
 
     pub(super) fn send_close(&self) {

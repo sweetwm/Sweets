@@ -3,7 +3,8 @@ use std::sync::Arc;
 use sweets_config::{AppearanceRule, ViewAppearance, ViewIdentity, resolve_view_appearance};
 use tracing::debug;
 
-use super::ShellState;
+use super::{ShellState, View};
+use crate::{desktop::ViewId, layout::LayoutRect};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct AppearanceRuleSet {
@@ -31,6 +32,76 @@ impl AppearanceRuleSet {
 pub(super) struct AppearanceDecision {
     generation: u64,
     appearance: ViewAppearance,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct PresentedAppearance {
+    decision: AppearanceDecision,
+    blur: sweets_config::BlurConfig,
+    blur_epoch: u64,
+    corner_radius: sweets_config::CornerRadius,
+}
+
+impl PresentedAppearance {
+    pub(super) fn new(
+        decision: AppearanceDecision,
+        blur: sweets_config::BlurConfig,
+        blur_epoch: u64,
+        corner_radius: sweets_config::CornerRadius,
+    ) -> Self {
+        Self {
+            decision,
+            blur,
+            blur_epoch,
+            corner_radius,
+        }
+    }
+
+    pub(super) fn replace_decision(&mut self, decision: AppearanceDecision) {
+        self.decision = decision;
+    }
+
+    pub(super) fn replace_blur(&mut self, blur: sweets_config::BlurConfig, blur_epoch: u64) {
+        self.blur = blur;
+        self.blur_epoch = blur_epoch;
+    }
+
+    pub(super) fn opacity(self) -> f32 {
+        self.decision.opacity()
+    }
+
+    pub(super) fn blur_enabled(self) -> bool {
+        self.blur.enabled()
+    }
+
+    pub(super) fn blur_vetoed(self) -> bool {
+        self.decision.blur() == Some(false)
+    }
+
+    pub(super) fn forced_blur(self) -> bool {
+        self.blur.enabled() && self.decision.blur() == Some(true)
+    }
+
+    pub(super) fn blur_mode(self) -> sweets_config::BlurMode {
+        self.decision.blur_mode().unwrap_or(self.blur.mode())
+    }
+
+    pub(super) fn blur_strength(self) -> sweets_config::BlurStrength {
+        self.blur.strength()
+    }
+
+    pub(super) fn blur_noise(self) -> sweets_config::BlurNoise {
+        self.blur.noise()
+    }
+
+    pub(super) fn visual_epoch(self) -> u64 {
+        self.blur_epoch
+            .wrapping_add(self.decision.generation().rotate_left(32))
+    }
+
+    pub(super) fn corner_radius(self) -> sweets_config::CornerRadius {
+        self.corner_radius
+    }
 }
 
 impl AppearanceDecision {
@@ -62,6 +133,36 @@ pub(crate) struct AppearanceUpdate {
 }
 
 impl ShellState {
+    pub(super) fn current_presented_appearance(
+        &self,
+        view_id: ViewId,
+        outer: LayoutRect,
+    ) -> Option<PresentedAppearance> {
+        let view = self.views.iter().find(|view| view.id() == view_id)?;
+        Some(PresentedAppearance::new(
+            view.appearance_decision(),
+            self.blur,
+            self.blur_epoch,
+            self.effective_corner_radius(view_id, outer),
+        ))
+    }
+
+    pub(super) fn presented_appearance(&self, view: &View) -> PresentedAppearance {
+        view.presented_appearance().unwrap_or_else(|| {
+            let radius = self
+                .desktop
+                .target(view.id())
+                .map(|outer| self.effective_corner_radius(view.id(), outer))
+                .unwrap_or_default();
+            PresentedAppearance::new(
+                view.appearance_decision(),
+                self.blur,
+                self.blur_epoch,
+                radius,
+            )
+        })
+    }
+
     pub(crate) fn global_protocol_blur(&self) -> Option<super::SceneProtocolBlur> {
         self.blur.enabled().then_some(super::SceneProtocolBlur {
             mode: self.blur.mode(),
@@ -83,6 +184,9 @@ impl ShellState {
         });
         self.blur = config;
         self.blur_epoch = self.blur_epoch.wrapping_add(1);
+        for view in &mut self.views {
+            view.replace_presented_blur(config, self.blur_epoch);
+        }
         visible_changed
     }
 
@@ -155,7 +259,7 @@ mod tests {
 
     use sweets_config::{ViewIdentity, load_source};
 
-    use super::AppearanceRuleSet;
+    use super::{AppearanceRuleSet, PresentedAppearance};
 
     #[test]
     fn replacement_generation_does_not_change_an_equal_effective_value() {
@@ -182,6 +286,45 @@ mod tests {
         assert_ne!(
             first, second,
             "the accepted generation remains observable internally"
+        );
+    }
+
+    #[test]
+    fn held_geometry_mask_survives_live_appearance_and_blur_replacement() {
+        let initial = load_source(
+            Path::new("/test/initial.lua"),
+            br#"
+                sweets.blur({ enabled = true, strength = 8 })
+                sweets.appearance_rule({ app_id = "foot", opacity = 0.75, blur = true })
+            "#,
+        )
+        .expect("initial appearance config should load");
+        let replacement = load_source(
+            Path::new("/test/replacement.lua"),
+            br#"
+                sweets.blur({ enabled = true, strength = 14, noise = 0.2 })
+                sweets.appearance_rule({ app_id = "foot", opacity = 0.5, blur = true })
+            "#,
+        )
+        .expect("replacement appearance config should load");
+        let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+        let mut held = PresentedAppearance::new(
+            AppearanceRuleSet::new(1, initial.appearance_rules()).resolve(&identity),
+            initial.blur(),
+            4,
+            sweets_config::CornerRadius::uniform(12),
+        );
+
+        held.replace_decision(
+            AppearanceRuleSet::new(2, replacement.appearance_rules()).resolve(&identity),
+        );
+        held.replace_blur(replacement.blur(), 5);
+
+        assert_eq!(held.opacity(), 0.5);
+        assert_eq!(held.blur_strength().value(), 14);
+        assert_eq!(
+            held.corner_radius(),
+            sweets_config::CornerRadius::uniform(12)
         );
     }
 }

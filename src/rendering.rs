@@ -55,7 +55,7 @@ use rounding::{
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
     shaders, will_clip,
 };
-use snapshot::{CloseSnapshotCache, SnapshotRefresh};
+use snapshot::{CloseSnapshotCache, SnapshotRefresh, SnapshotSurfacePresentation};
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -183,6 +183,7 @@ impl CursorRenderer {
                     elements.extend(self.close_snapshots.render(
                         renderer,
                         snapshot.view_id,
+                        snapshot.opacity,
                         output.scale,
                         snapshot.border_color,
                         &self.white,
@@ -347,16 +348,19 @@ impl CursorRenderer {
                         renderer,
                         surface_nodes.iter().map(|node| &node.surface),
                         output.scale,
-                        local_clip,
-                        surface.rounding.map(|rounding| {
-                            (
-                                Rectangle::new(
-                                    (rounding.geometry.loc - output.geometry.loc).to_f64(),
-                                    rounding.geometry.size.to_f64(),
-                                ),
-                                fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
-                            )
-                        }),
+                        SnapshotSurfacePresentation {
+                            clip: local_clip,
+                            rounding: surface.rounding.map(|rounding| {
+                                (
+                                    Rectangle::new(
+                                        (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                                        rounding.geometry.size.to_f64(),
+                                    ),
+                                    fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
+                                )
+                            }),
+                            opacity: surface.opacity,
+                        },
                     );
                     let full_commit_damage =
                         requires_full_commit_damage(surface.damage_policy, output.scale);

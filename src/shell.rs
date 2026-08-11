@@ -21,6 +21,7 @@ mod capture;
 mod config;
 mod configure;
 mod dialog;
+mod effect;
 mod fullscreen;
 mod grab;
 mod hit_test;
@@ -121,7 +122,8 @@ struct ClosingPresentation {
     barrier: Barrier,
     held_focus: bool,
     urgent: bool,
-    blur: Option<SceneBlur>,
+    opacity: f32,
+    effects: Vec<SceneBlur>,
 }
 
 impl Default for ShellState {

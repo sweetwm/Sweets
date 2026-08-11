@@ -124,8 +124,9 @@ impl ShellState {
                     self.desktop.target(id),
                     self.desktop.content_target(id),
                     self.desktop.output_name_for_view(id).map(str::to_owned),
-                ) {
-                    self.views[index].set_presented_target(outer, content, output_name);
+                ) && let Some(appearance) = self.current_presented_appearance(id, outer)
+                {
+                    self.views[index].set_presented_target(outer, content, output_name, appearance);
                 }
                 self.stage_resize_transaction();
                 self.sync_toplevel_configures();
