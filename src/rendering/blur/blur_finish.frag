@@ -15,6 +15,9 @@ uniform vec2 element_size;
 uniform vec2 shape_offset;
 uniform vec2 shape_size;
 uniform vec4 corner_radius;
+uniform vec2 clip_offset;
+uniform vec2 clip_size;
+uniform vec4 clip_radius;
 uniform float sweets_scale;
 uniform float noise;
 
@@ -36,6 +39,12 @@ void main() {
 
     vec4 color = texture2D(tex, v_coords);
     float mask = sweets_rounding_alpha(local, shape_size, corner_radius);
+    vec2 clip_local = point - clip_offset;
+    if (clip_local.x < 0.0 || clip_local.y < 0.0 || clip_local.x > clip_size.x || clip_local.y > clip_size.y) {
+        gl_FragColor = vec4(0.0);
+        return;
+    }
+    mask *= sweets_rounding_alpha(clip_local, clip_size, clip_radius);
     if (noise > 0.0 && color.a > 0.0) {
         float delta = (sweets_noise(point) - 0.5) * noise * color.a;
         color.rgb = clamp(color.rgb + vec3(delta), vec3(0.0), vec3(color.a));

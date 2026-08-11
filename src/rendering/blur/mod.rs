@@ -19,11 +19,10 @@ pub(super) fn render_element(
 ) -> Option<SceneBlurRenderElement> {
     let parameters = parameters::BlurParameters::for_strength(blur.strength);
     let geometry = geometry::BlurGeometry::for_output(
-        blur.geometry,
+        blur,
         output_geometry,
         output_scale,
         parameters.expanded_radius,
-        blur.radius,
     )?;
     let shaders = shaders::get(renderer)?;
     Some(SceneBlurRenderElement::new(

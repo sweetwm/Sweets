@@ -176,6 +176,9 @@ impl State {
             _fractional_scale: FractionalScaleManagerState::new::<Self>(display),
             _single_pixel_buffer: SinglePixelBufferState::new::<Self>(display),
             _alpha_modifier: AlphaModifierState::new::<Self>(display),
+            _background_effect: super::surface::background_effect::BackgroundEffectState::new(
+                display,
+            ),
             _system_bell: XdgSystemBellState::new::<Self>(display),
             _pointer_constraints: PointerConstraintsState::new::<Self>(display),
             _pointer_gestures: PointerGesturesState::new::<Self>(display),

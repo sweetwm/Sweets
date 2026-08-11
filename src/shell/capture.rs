@@ -55,6 +55,7 @@ impl ShellState {
                 })
             },
             opacity: view.opacity(),
+            protocol_blur: None,
             special: false,
         };
         Some(ViewCaptureScene {

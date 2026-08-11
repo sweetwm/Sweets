@@ -24,6 +24,7 @@ pub(crate) struct SceneBlurRenderElement {
     geometry: BlurGeometry,
     parameters: BlurParameters,
     noise: f32,
+    alpha: f32,
     shaders: BlurShaders,
     output_name: String,
 }
@@ -48,6 +49,7 @@ impl SceneBlurRenderElement {
             geometry,
             parameters,
             noise: blur.noise.value(),
+            alpha: blur.alpha,
             shaders,
             output_name: blur.output_name.clone(),
         }
@@ -56,7 +58,9 @@ impl SceneBlurRenderElement {
     fn local_damage(&self, damage: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>> {
         damage
             .iter()
-            .filter_map(|damage| damage.intersection(self.geometry.mask))
+            .filter_map(|damage| {
+                damage.intersection(Rectangle::from_size(self.geometry.capture.size))
+            })
             .collect()
     }
 
@@ -116,7 +120,7 @@ impl Element for SceneBlurRenderElement {
         if commit == Some(self.commit) {
             DamageSet::default()
         } else {
-            DamageSet::from_slice(&[self.geometry.mask])
+            DamageSet::from_slice(&[Rectangle::from_size(self.geometry.capture.size)])
         }
     }
 
@@ -208,38 +212,64 @@ impl RenderElement<GlesRenderer> for SceneBlurRenderElement {
         let Some(texture) = resources.texture().cloned() else {
             return Ok(());
         };
-        let mask = self.geometry.mask;
-        let uniforms = [
-            Uniform::new(
-                "element_size",
-                (
-                    self.geometry.capture.size.w as f32,
-                    self.geometry.capture.size.h as f32,
+        let mut failure = None;
+        for mask in &self.geometry.masks {
+            let mask_damage = damage
+                .iter()
+                .filter_map(|damage| damage.intersection(*mask))
+                .collect::<Vec<_>>();
+            if mask_damage.is_empty() {
+                continue;
+            }
+            let clip = self.geometry.clip.unwrap_or(super::geometry::BlurClip {
+                rect: Rectangle::from_size(self.geometry.capture.size),
+                radius: [0; 4],
+            });
+            let uniforms = [
+                Uniform::new(
+                    "element_size",
+                    (
+                        self.geometry.capture.size.w as f32,
+                        self.geometry.capture.size.h as f32,
+                    ),
                 ),
-            ),
-            Uniform::new("shape_offset", (mask.loc.x as f32, mask.loc.y as f32)),
-            Uniform::new("shape_size", (mask.size.w as f32, mask.size.h as f32)),
-            Uniform::new(
-                "corner_radius",
-                self.geometry.radius.map(|value| value as f32),
-            ),
-            Uniform::new("sweets_scale", 1.0_f32),
-            Uniform::new("noise", self.noise),
-        ];
-        frame.override_default_tex_program(self.shaders.finish.clone(), uniforms.to_vec());
-        let result = frame.render_texture_from_to(
-            &texture,
-            src,
-            dst,
-            &damage,
-            opaque_regions,
-            Transform::Normal,
-            1.0,
-            None,
-            &[],
-        );
-        frame.clear_tex_program_override();
-        if let Err(error) = result {
+                Uniform::new("shape_offset", (mask.loc.x as f32, mask.loc.y as f32)),
+                Uniform::new("shape_size", (mask.size.w as f32, mask.size.h as f32)),
+                Uniform::new(
+                    "corner_radius",
+                    self.geometry.mask_radius.map(|value| value as f32),
+                ),
+                Uniform::new(
+                    "clip_offset",
+                    (clip.rect.loc.x as f32, clip.rect.loc.y as f32),
+                ),
+                Uniform::new(
+                    "clip_size",
+                    (clip.rect.size.w as f32, clip.rect.size.h as f32),
+                ),
+                Uniform::new("clip_radius", clip.radius.map(|value| value as f32)),
+                Uniform::new("sweets_scale", 1.0_f32),
+                Uniform::new("noise", self.noise),
+            ];
+            frame.override_default_tex_program(self.shaders.finish.clone(), uniforms.to_vec());
+            let result = frame.render_texture_from_to(
+                &texture,
+                src,
+                dst,
+                &mask_damage,
+                opaque_regions,
+                Transform::Normal,
+                self.alpha,
+                None,
+                &[],
+            );
+            frame.clear_tex_program_override();
+            if let Err(error) = result {
+                failure = Some(error);
+                break;
+            }
+        }
+        if let Some(error) = failure {
             let size = smithay::utils::Size::<i32, Buffer>::from((
                 self.geometry.capture.size.w,
                 self.geometry.capture.size.h,

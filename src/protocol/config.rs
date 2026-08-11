@@ -9,7 +9,11 @@ impl State {
     }
 
     pub(crate) fn replace_blur_config(&mut self, config: sweets_config::BlurConfig) -> bool {
-        self.shell.replace_blur_config(config)
+        let visible_protocol_request = self
+            .scene_surfaces()
+            .iter()
+            .any(|surface| super::surface_tree_has_blur(&surface.surface));
+        self.shell.replace_blur_config(config) || visible_protocol_request
     }
 
     pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {

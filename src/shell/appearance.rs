@@ -34,6 +34,10 @@ pub(super) struct AppearanceDecision {
 }
 
 impl AppearanceDecision {
+    pub(super) fn generation(self) -> u64 {
+        self.generation
+    }
+
     pub(super) fn opacity(self) -> f32 {
         self.appearance.opacity().value()
     }
@@ -58,6 +62,16 @@ pub(crate) struct AppearanceUpdate {
 }
 
 impl ShellState {
+    pub(crate) fn global_protocol_blur(&self) -> Option<super::SceneProtocolBlur> {
+        (self.blur.enabled() && self.blur.mode() == sweets_config::BlurMode::Scene).then_some(
+            super::SceneProtocolBlur {
+                strength: self.blur.strength(),
+                noise: self.blur.noise(),
+                visual_epoch: self.blur_epoch,
+            },
+        )
+    }
+
     pub(crate) fn replace_blur_config(&mut self, config: sweets_config::BlurConfig) -> bool {
         if self.blur == config {
             return false;
@@ -69,6 +83,7 @@ impl ShellState {
                     != effective_scene_blur(config, view.appearance_decision())
         });
         self.blur = config;
+        self.blur_epoch = self.blur_epoch.wrapping_add(1);
         visible_changed
     }
 

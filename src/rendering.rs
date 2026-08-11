@@ -35,6 +35,7 @@ mod framebuffer_effect_contract;
 mod geometry;
 mod rounding;
 mod snapshot;
+mod surface_tree;
 
 use blur::SceneBlurRenderElement;
 pub(crate) use capture::{
@@ -312,7 +313,6 @@ impl CursorRenderer {
                     }
                 }
                 SceneElement::Surface(surface) => {
-                    let location = surface.location - output.geometry.loc;
                     let clip = surface
                         .clip
                         .unwrap_or(output.geometry)
@@ -322,21 +322,12 @@ impl CursorRenderer {
                     };
                     let local_clip =
                         physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
-                    let surface_elements = render_elements_from_surface_tree::<
-                        GlesRenderer,
-                        WaylandSurfaceRenderElement<GlesRenderer>,
-                    >(
-                        renderer,
-                        &surface.surface,
-                        location.to_physical_precise_round(output.scale),
-                        output.scale,
-                        surface.opacity,
-                        Kind::Unspecified,
-                    );
+                    let surface_nodes =
+                        surface_tree::render(renderer, surface, output.geometry, output.scale);
                     snapshot_refresh.cache_surface(
                         surface.snapshot_owner,
                         renderer,
-                        &surface_elements,
+                        surface_nodes.iter().map(|node| &node.surface),
                         output.scale,
                         local_clip,
                         surface.rounding.map(|rounding| {
@@ -363,11 +354,13 @@ impl CursorRenderer {
                     } else {
                         (None, None, None)
                     };
-                    elements.extend(surface_elements.into_iter().filter_map(|element| {
-                        if let Some((shape, radius)) = rounding
-                            && will_clip(&element, output.scale, shape, radius)
-                        {
-                            match element.texture() {
+                    for node in surface_nodes {
+                        let element = node.surface;
+                        let rendered = (|| {
+                            if let Some((shape, radius)) = rounding
+                                && will_clip(&element, output.scale, shape, radius)
+                            {
+                                match element.texture() {
                                 smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_)
                                     if surface_shader.is_some() =>
                                 {
@@ -411,15 +404,22 @@ impl CursorRenderer {
                                 }
                                 _ => {}
                             }
+                            }
+                            let element =
+                                CropRenderElement::from_element(element, output.scale, local_clip)?;
+                            Some(if full_commit_damage {
+                                FullCommitDamage::new(element).into()
+                            } else {
+                                element.into()
+                            })
+                        })();
+                        if let Some(rendered) = rendered {
+                            elements.push(rendered);
                         }
-                        let element =
-                            CropRenderElement::from_element(element, output.scale, local_clip)?;
-                        Some(if full_commit_damage {
-                            FullCommitDamage::new(element).into()
-                        } else {
-                            element.into()
-                        })
-                    }));
+                        if let Some(effect) = node.blur {
+                            elements.push(effect.into());
+                        }
+                    }
                 }
                 SceneElement::Damage(damage) => {
                     let geometry = physical_rect_from_rounded_edges(

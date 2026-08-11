@@ -144,8 +144,11 @@ impl ViewVisual {
             commit: self.blur.commit,
             geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
             radius,
+            regions: None,
+            clip: None,
             strength,
             noise,
+            alpha: 1.0,
             output_name: output_name.to_owned(),
             special,
         }

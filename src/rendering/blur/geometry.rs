@@ -1,40 +1,91 @@
 use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 
 use super::super::{geometry::physical_rect_from_rounded_edges, rounding::fitted_radius};
+use crate::shell::SceneBlur;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct BlurClip {
+    pub(super) rect: Rectangle<i32, Physical>,
+    pub(super) radius: [i32; 4],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct BlurGeometry {
     pub(super) capture: Rectangle<i32, Physical>,
-    pub(super) mask: Rectangle<i32, Physical>,
-    pub(super) radius: [i32; 4],
+    pub(super) masks: Vec<Rectangle<i32, Physical>>,
+    pub(super) mask_radius: [i32; 4],
+    pub(super) clip: Option<BlurClip>,
 }
 
 impl BlurGeometry {
     pub(super) fn for_output(
-        effect: Rectangle<i32, Logical>,
+        effect: &SceneBlur,
         output: Rectangle<i32, Logical>,
         scale: f64,
         expansion: i32,
-        radius: sweets_config::CornerRadius,
     ) -> Option<Self> {
-        let mask = physical_rect_from_rounded_edges(effect, output, scale).intersection(
-            Rectangle::from_size(output.size.to_physical_precise_round(scale)),
-        )?;
-        if mask.is_empty() {
-            return None;
-        }
         let output_bounds = Rectangle::from_size(output.size.to_physical_precise_round(scale));
-        let capture = expanded_clamped(mask, expansion, output_bounds)?;
-        let mut local_mask = mask;
-        local_mask.loc -= capture.loc;
-        let logical_radius = fitted_radius(radius, effect.size.to_f64());
+        let source = effect
+            .regions
+            .as_deref()
+            .map_or_else(|| vec![effect.geometry], Clone::clone);
+        let masks = source
+            .into_iter()
+            .filter_map(|rect| {
+                physical_rect_from_rounded_edges(rect, output, scale).intersection(output_bounds)
+            })
+            .filter(|rect| !rect.is_empty())
+            .collect::<Vec<_>>();
+        let mask_bounds = bounds(&masks)?;
+        let capture = expanded_clamped(mask_bounds, expansion, output_bounds)?;
+        let masks = masks
+            .into_iter()
+            .map(|mut mask| {
+                mask.loc -= capture.loc;
+                mask
+            })
+            .collect();
+        let logical_radius = fitted_radius(effect.radius, effect.geometry.size.to_f64());
         let physical_radius = logical_radius.map(|value| (value * scale as f32).round() as i32);
+        let clip = effect.clip.and_then(|clip| {
+            let mut rect = physical_rect_from_rounded_edges(clip.geometry, output, scale)
+                .intersection(output_bounds)?;
+            rect.loc -= capture.loc;
+            let radius = fitted_radius(clip.radius, clip.geometry.size.to_f64())
+                .map(|value| (value * scale as f32).round() as i32);
+            Some(BlurClip { rect, radius })
+        });
         Some(Self {
             capture,
-            mask: local_mask,
-            radius: physical_radius,
+            masks,
+            mask_radius: physical_radius,
+            clip,
         })
     }
+}
+
+fn bounds(rects: &[Rectangle<i32, Physical>]) -> Option<Rectangle<i32, Physical>> {
+    let first = *rects.first()?;
+    let (left, top, right, bottom) = rects.iter().skip(1).fold(
+        (
+            first.loc.x,
+            first.loc.y,
+            first.loc.x.saturating_add(first.size.w),
+            first.loc.y.saturating_add(first.size.h),
+        ),
+        |(left, top, right, bottom), rect| {
+            (
+                left.min(rect.loc.x),
+                top.min(rect.loc.y),
+                right.max(rect.loc.x.saturating_add(rect.size.w)),
+                bottom.max(rect.loc.y.saturating_add(rect.size.h)),
+            )
+        },
+    );
+    Some(Rectangle::new(
+        (left, top).into(),
+        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+    ))
 }
 
 fn expanded_clamped(
@@ -56,18 +107,32 @@ fn expanded_clamped(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use smithay::utils::Rectangle;
 
     use super::BlurGeometry;
 
     #[test]
     fn capture_expansion_is_clipped_to_the_output_and_mask_stays_local() {
+        let effect = crate::shell::SceneBlur {
+            id: smithay::backend::renderer::element::Id::new(),
+            commit: Default::default(),
+            geometry: Rectangle::new((90, 40).into(), (30, 30).into()),
+            radius: sweets_config::CornerRadius::uniform(12),
+            regions: None,
+            clip: None,
+            strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+            noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
+            alpha: 1.0,
+            output_name: "test".to_owned(),
+            special: false,
+        };
         let geometry = BlurGeometry::for_output(
-            Rectangle::new((90, 40).into(), (30, 30).into()),
+            &effect,
             Rectangle::new((0, 0).into(), (100, 80).into()),
             1.0,
             20,
-            sweets_config::CornerRadius::uniform(12),
         )
         .expect("the effect intersects the output");
         assert_eq!(
@@ -75,23 +140,82 @@ mod tests {
             Rectangle::new((70, 20).into(), (30, 60).into())
         );
         assert_eq!(
-            geometry.mask,
+            geometry.masks[0],
             Rectangle::new((20, 20).into(), (10, 30).into())
         );
-        assert_eq!(geometry.radius, [12; 4]);
+        assert_eq!(geometry.mask_radius, [12; 4]);
     }
 
     #[test]
     fn off_output_effect_has_no_resource_geometry() {
         assert!(
             BlurGeometry::for_output(
-                Rectangle::new((120, 10).into(), (20, 20).into()),
+                &crate::shell::SceneBlur {
+                    id: smithay::backend::renderer::element::Id::new(),
+                    commit: Default::default(),
+                    geometry: Rectangle::new((120, 10).into(), (20, 20).into()),
+                    radius: sweets_config::CornerRadius::default(),
+                    regions: None,
+                    clip: None,
+                    strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+                    noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
+                    alpha: 1.0,
+                    output_name: "test".to_owned(),
+                    special: false,
+                },
                 Rectangle::new((0, 0).into(), (100, 80).into()),
                 1.0,
                 20,
-                sweets_config::CornerRadius::default(),
             )
             .is_none()
+        );
+    }
+
+    #[test]
+    fn exact_regions_share_one_capture_and_keep_the_compositor_clip() {
+        let effect = crate::shell::SceneBlur {
+            id: smithay::backend::renderer::element::Id::new(),
+            commit: Default::default(),
+            geometry: Rectangle::new((10, 20).into(), (80, 60).into()),
+            radius: sweets_config::CornerRadius::default(),
+            regions: Some(Arc::new(vec![
+                Rectangle::new((10, 20).into(), (20, 20).into()),
+                Rectangle::new((70, 60).into(), (20, 20).into()),
+            ])),
+            clip: Some(crate::shell::SceneRounding {
+                geometry: Rectangle::new((5, 15).into(), (90, 70).into()),
+                radius: sweets_config::CornerRadius::uniform(8),
+            }),
+            strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+            noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
+            alpha: 0.75,
+            output_name: "test".to_owned(),
+            special: false,
+        };
+        let geometry = BlurGeometry::for_output(
+            &effect,
+            Rectangle::new((0, 0).into(), (100, 100).into()),
+            1.0,
+            5,
+        )
+        .expect("the disjoint masks intersect the output");
+        assert_eq!(
+            geometry.capture,
+            Rectangle::new((5, 15).into(), (90, 70).into())
+        );
+        assert_eq!(
+            geometry.masks,
+            vec![
+                Rectangle::new((5, 5).into(), (20, 20).into()),
+                Rectangle::new((65, 45).into(), (20, 20).into()),
+            ]
+        );
+        assert_eq!(
+            geometry.clip,
+            Some(super::BlurClip {
+                rect: Rectangle::new((0, 0).into(), (90, 70).into()),
+                radius: [8; 4],
+            })
         );
     }
 }

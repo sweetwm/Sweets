@@ -73,6 +73,7 @@ impl LayerScene {
                         damage_policy: Default::default(),
                         rounding: None,
                         opacity: 1.0,
+                        protocol_blur: None,
                         special: false,
                     });
                 }
@@ -154,6 +155,7 @@ fn layer_popup_surfaces(
             damage_policy: Default::default(),
             rounding: None,
             opacity: 1.0,
+            protocol_blur: None,
             special: false,
         })
         .collect()

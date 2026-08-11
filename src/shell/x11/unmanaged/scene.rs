@@ -118,6 +118,7 @@ impl ShellState {
             damage_policy: SurfaceDamagePolicy::FullOnFractionalScale,
             rounding: None,
             opacity: 1.0,
+            protocol_blur: None,
             special: false,
         })
     }

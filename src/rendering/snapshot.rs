@@ -154,11 +154,11 @@ impl SnapshotRefresh {
             });
     }
 
-    pub(super) fn cache_surface(
+    pub(super) fn cache_surface<'a>(
         &mut self,
         owner: Option<ViewId>,
         renderer: &GlesRenderer,
-        elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+        elements: impl Iterator<Item = &'a WaylandSurfaceRenderElement<GlesRenderer>>,
         output_scale: f64,
         clip: Rectangle<i32, Physical>,
         rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
@@ -170,7 +170,7 @@ impl SnapshotRefresh {
         self.entries
             .entry(owner)
             .or_default()
-            .extend(elements.iter().filter_map(|element| {
+            .extend(elements.filter_map(|element| {
                 CachedRenderElement::from_surface(renderer, element, output_scale, clip, rounding)
             }));
     }

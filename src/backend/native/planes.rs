@@ -26,10 +26,10 @@ impl PlanePolicy {
             .filter(|element| element.visible_on_output(output_name, output_geometry));
         let first = output_elements.next();
         let mut single_surface = matches!(first, Some(SceneElement::Surface(_)));
-        let mut has_effect = matches!(first, Some(SceneElement::Blur(_)));
+        let mut has_effect = first.is_some_and(SceneElement::has_framebuffer_effect);
         for element in output_elements {
             single_surface = false;
-            has_effect |= matches!(element, SceneElement::Blur(_));
+            has_effect |= element.has_framebuffer_effect();
         }
         let compositor_opaque = first.is_some_and(|element| match element {
             SceneElement::Surface(surface) => {
