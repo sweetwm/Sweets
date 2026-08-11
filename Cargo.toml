@@ -16,6 +16,15 @@ members = [
     "crates/sweets-session",
 ]
 
+[profile.release]
+panic = "unwind"
+overflow-checks = true
+lto = "thin"
+
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+
 [workspace.dependencies]
 calloop = { version = "0.14.4", features = ["signals"] }
 mlua = { version = "=0.11.6", default-features = false, features = ["lua54", "vendored"] }
