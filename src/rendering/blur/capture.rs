@@ -108,7 +108,7 @@ fn capture_transformed(
         .and_then(|sync| renderer.as_mut().wait(&sync))
 }
 
-fn render_passes(
+pub(super) fn render_passes(
     renderer: &mut GlesRenderer,
     textures: &mut [GlesTexture; 2],
     shaders: &BlurShaders,

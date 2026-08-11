@@ -204,6 +204,9 @@ impl NestedBackend {
         }
         self.powered = powered;
         self.presented_secure = false;
+        if !powered {
+            self.cursor_renderer.release_optimized_blur();
+        }
         if powered {
             self.damage_tracker = OutputDamageTracker::from_output(&self.output);
             self.request_redraw();
@@ -322,6 +325,7 @@ impl NestedBackend {
                 scene,
                 cursor,
                 output_geometry: geometry,
+                output_transform: self.output.current_transform(),
                 clear_color: self.clear_color,
             },
             target,
@@ -385,6 +389,8 @@ impl NestedBackend {
                     geometry,
                     name: &output_name,
                     scale: self.scale.as_f64(),
+                    transform: self.output.current_transform(),
+                    clear_color: self.clear_color,
                     target: RenderTarget::Display,
                 },
             );

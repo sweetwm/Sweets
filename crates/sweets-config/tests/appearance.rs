@@ -65,7 +65,6 @@ fn appearance_rules_reject_invalid_shapes_and_values() {
         r#"sweets.appearance_rule({ app_id = "foot", opacity = 1.01 })"#,
         r#"sweets.appearance_rule({ app_id = "foot", opacity = 0/0 })"#,
         r#"sweets.appearance_rule({ app_id = "foot", opacity = "dim" })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", blur_mode = "optimized" })"#,
         r#"sweets.appearance_rule({ app_id = "foot", blur_mode = "fast" })"#,
         r#"sweets.appearance_rule({}, {})"#,
     ] {

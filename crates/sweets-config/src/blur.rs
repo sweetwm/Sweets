@@ -59,7 +59,7 @@ impl Default for BlurConfig {
 /// Backdrop source selected for an active blur effect.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BlurMode {
-    /// Reusable output background cache, implemented in Phase 8 Slice 5.
+    /// Reusable output background cache.
     #[default]
     Optimized,
     /// Exact scene pixels already rendered below this effect.

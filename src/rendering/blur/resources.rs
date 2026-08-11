@@ -45,7 +45,7 @@ impl BlurResources {
         }
         let primary = renderer.create_buffer(Fourcc::Abgr8888, size)?;
         let scratch = renderer.create_buffer(Fourcc::Abgr8888, size)?;
-        configure_clamp(renderer, [&primary, &scratch])?;
+        configure_clamp(renderer, &[&primary, &scratch])?;
         self.context = Some(context);
         self.size = size;
         self.textures = Some([primary, scratch]);
@@ -109,9 +109,9 @@ impl BlurResources {
 }
 
 #[allow(unsafe_code)]
-fn configure_clamp(
+pub(super) fn configure_clamp(
     renderer: &mut GlesRenderer,
-    textures: [&GlesTexture; 2],
+    textures: &[&GlesTexture],
 ) -> Result<(), GlesError> {
     renderer.with_context(|gl| {
         for texture in textures {

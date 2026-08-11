@@ -271,12 +271,12 @@ sweets.keyboard({
 -- compositor border or independent popups. Client alpha still participates:
 -- Foot background alpha 0.70 with opacity 0.75 produces effective alpha 0.525.
 -- Blur is independent from transparency and must be enabled globally as well
--- as for a matching window. The currently supported mode is "scene", which
--- includes wallpaper, layers, and ordinary windows below the blurred window.
+-- as for a matching window. "optimized" is the low-cost default and samples
+-- only the output background; "scene" also includes ordinary lower windows.
 --
 -- sweets.blur({
 --     enabled = true,
---     mode = "scene",
+--     mode = "optimized",
 --     strength = 8, -- 1 through 15
 --     noise = 0.02, -- 0.0 through 0.25
 -- })
@@ -286,7 +286,7 @@ sweets.keyboard({
 --     app_id = "foot",
 --     opacity = 0.88,
 --     blur = true,
---     blur_mode = "scene",
+--     blur_mode = "optimized",
 -- })
 -- sweets.appearance_rule({
 --     backend = "xwayland",

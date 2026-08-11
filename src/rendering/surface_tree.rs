@@ -19,7 +19,7 @@ use super::blur;
 
 pub(super) struct SurfaceTreeNode {
     pub(super) surface: WaylandSurfaceRenderElement<GlesRenderer>,
-    pub(super) blur: Option<blur::SceneBlurRenderElement>,
+    pub(super) blur: Option<blur::BlurRenderElement>,
 }
 
 #[derive(Clone, Copy)]
@@ -33,6 +33,7 @@ pub(super) fn render(
     scene: &SceneSurface,
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
+    optimized: Option<&blur::PreparedOptimizedBlur>,
 ) -> Vec<SurfaceTreeNode> {
     let logical = scene.location - output_geometry.loc;
     let physical: Point<i32, Physical> = logical.to_physical_precise_round(output_scale);
@@ -96,7 +97,7 @@ pub(super) fn render(
                 element.view().dst,
             )
             .and_then(|effect| {
-                blur::render_element(renderer, &effect, output_geometry, output_scale)
+                blur::render_element(renderer, &effect, output_geometry, output_scale, optimized)
             });
             nodes.push(SurfaceTreeNode {
                 surface: element,
@@ -143,6 +144,7 @@ fn protocol_blur(
         radius: sweets_config::CornerRadius::default(),
         regions: Some(Arc::new(rects)),
         clip: scene.rounding,
+        mode: config.mode,
         strength: config.strength,
         noise: config.noise,
         alpha: scene.opacity,
@@ -160,6 +162,10 @@ fn visual_key(scene: &SceneSurface) -> u64 {
     if let Some(config) = scene.protocol_blur {
         mix(u64::from(config.strength.value()));
         mix(u64::from(config.noise.value().to_bits()));
+        mix(match config.mode {
+            sweets_config::BlurMode::Optimized => 0,
+            sweets_config::BlurMode::Scene => 1,
+        });
         mix(config.visual_epoch);
     }
     mix(u64::from(scene.opacity.to_bits()));

@@ -13,7 +13,11 @@ use crate::{
     shell::hit_test::{SceneBorder, SceneDamage},
 };
 
-use super::{OpeningDecision, appearance::AppearanceDecision, visual::ViewVisual};
+use super::{
+    OpeningDecision,
+    appearance::AppearanceDecision,
+    visual::{ViewBlurParameters, ViewVisual},
+};
 
 mod backend;
 mod fence;
@@ -358,14 +362,12 @@ impl View {
     pub(super) fn blur_element(
         &mut self,
         geometry: LayoutRect,
-        radius: sweets_config::CornerRadius,
-        strength: sweets_config::BlurStrength,
-        noise: sweets_config::BlurNoise,
+        parameters: ViewBlurParameters,
         output_name: &str,
         special: bool,
     ) -> crate::shell::SceneBlur {
         self.visual
-            .blur_element(geometry, radius, strength, noise, output_name, special)
+            .blur_element(geometry, parameters, output_name, special)
     }
 
     pub(super) fn disable_blur(&mut self) {

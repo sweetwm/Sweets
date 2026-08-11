@@ -1,11 +1,20 @@
 mod capture;
 mod element;
 mod geometry;
+mod optimized;
 mod parameters;
 mod resources;
 mod shaders;
 
-pub(crate) use element::SceneBlurRenderElement;
+use smithay::backend::renderer::{element::render_elements, gles::GlesRenderer};
+
+pub(crate) use optimized::{OptimizedBlurCache, PreparedOptimizedBlur};
+
+render_elements! {
+    pub(crate) BlurRenderElement<=GlesRenderer>;
+    Scene=element::SceneBlurRenderElement,
+    Optimized=optimized::OptimizedBlurRenderElement,
+}
 
 use smithay::utils::{Logical, Rectangle};
 
@@ -16,7 +25,8 @@ pub(super) fn render_element(
     blur: &SceneBlur,
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
-) -> Option<SceneBlurRenderElement> {
+    optimized: Option<&PreparedOptimizedBlur>,
+) -> Option<BlurRenderElement> {
     let parameters = parameters::BlurParameters::for_strength(blur.strength);
     let geometry = geometry::BlurGeometry::for_output(
         blur,
@@ -25,7 +35,12 @@ pub(super) fn render_element(
         parameters.expanded_radius,
     )?;
     let shaders = shaders::get(renderer)?;
-    Some(SceneBlurRenderElement::new(
-        blur, geometry, parameters, shaders,
-    ))
+    Some(match blur.mode {
+        sweets_config::BlurMode::Scene => {
+            element::SceneBlurRenderElement::new(blur, geometry, parameters, shaders).into()
+        }
+        sweets_config::BlurMode::Optimized => {
+            optimized::OptimizedBlurRenderElement::new(blur, geometry, shaders, optimized?).into()
+        }
+    })
 }

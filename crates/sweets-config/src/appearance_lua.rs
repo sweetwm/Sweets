@@ -64,11 +64,6 @@ fn parse_rule(table: Table) -> mlua::Result<AppearanceRule> {
                 let mode = BlurMode::parse(&value).ok_or_else(|| {
                     schema_error("appearance rule blur_mode must be optimized or scene")
                 })?;
-                if mode == BlurMode::Optimized {
-                    return Err(schema_error(
-                        "appearance rule blur_mode optimized is not available yet; use scene",
-                    ));
-                }
                 blur_mode = Some(mode);
                 Ok(())
             }

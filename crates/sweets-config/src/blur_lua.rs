@@ -39,11 +39,6 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             let value = string_value(value, "blur.mode")?;
             let mode = BlurMode::parse(&value)
                 .ok_or_else(|| schema_error("blur.mode must be optimized or scene"))?;
-            if mode == BlurMode::Optimized {
-                return Err(schema_error(
-                    "blur.mode optimized is not available yet; use scene",
-                ));
-            }
             next.set_mode(mode);
             Ok(())
         }
@@ -69,11 +64,6 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         }
         _ => Err(schema_error(format!("unknown blur field `{key}`"))),
     })?;
-    if next.enabled() && next.mode() == BlurMode::Optimized {
-        return Err(schema_error(
-            "enabled blur requires mode = \"scene\" until optimized mode is available",
-        ));
-    }
     *config.blur_mut() = next;
     Ok(())
 }

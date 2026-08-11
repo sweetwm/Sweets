@@ -74,6 +74,7 @@ impl LayerScene {
                         rounding: None,
                         opacity: 1.0,
                         protocol_blur: None,
+                        optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom),
                         special: false,
                     });
                 }
@@ -156,6 +157,7 @@ fn layer_popup_surfaces(
             rounding: None,
             opacity: 1.0,
             protocol_blur: None,
+            optimized_blur_source: false,
             special: false,
         })
         .collect()

@@ -63,13 +63,12 @@ pub(crate) struct AppearanceUpdate {
 
 impl ShellState {
     pub(crate) fn global_protocol_blur(&self) -> Option<super::SceneProtocolBlur> {
-        (self.blur.enabled() && self.blur.mode() == sweets_config::BlurMode::Scene).then_some(
-            super::SceneProtocolBlur {
-                strength: self.blur.strength(),
-                noise: self.blur.noise(),
-                visual_epoch: self.blur_epoch,
-            },
-        )
+        self.blur.enabled().then_some(super::SceneProtocolBlur {
+            mode: self.blur.mode(),
+            strength: self.blur.strength(),
+            noise: self.blur.noise(),
+            visual_epoch: self.blur_epoch,
+        })
     }
 
     pub(crate) fn replace_blur_config(&mut self, config: sweets_config::BlurConfig) -> bool {
@@ -79,8 +78,8 @@ impl ShellState {
         let old = self.blur;
         let visible_changed = self.views.iter().any(|view| {
             self.presented_target(view.id()).is_some()
-                && effective_scene_blur(old, view.appearance_decision())
-                    != effective_scene_blur(config, view.appearance_decision())
+                && effective_blur(old, view.appearance_decision())
+                    != effective_blur(config, view.appearance_decision())
         });
         self.blur = config;
         self.blur_epoch = self.blur_epoch.wrapping_add(1);
@@ -135,15 +134,19 @@ impl ShellState {
     }
 }
 
-fn effective_scene_blur(
+fn effective_blur(
     global: sweets_config::BlurConfig,
     appearance: AppearanceDecision,
-) -> Option<(sweets_config::BlurStrength, sweets_config::BlurNoise)> {
+) -> Option<(
+    sweets_config::BlurMode,
+    sweets_config::BlurStrength,
+    sweets_config::BlurNoise,
+)> {
     if !global.enabled() || appearance.blur() != Some(true) {
         return None;
     }
     let mode = appearance.blur_mode().unwrap_or(global.mode());
-    (mode == sweets_config::BlurMode::Scene).then_some((global.strength(), global.noise()))
+    Some((mode, global.strength(), global.noise()))
 }
 
 #[cfg(test)]

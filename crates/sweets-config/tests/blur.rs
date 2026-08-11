@@ -26,10 +26,12 @@ fn scene_blur_uses_typed_bounded_values() -> Result<(), sweets_config::ConfigErr
 }
 
 #[test]
-fn optimized_mode_is_rejected_until_its_renderer_slice_lands() {
+fn optimized_mode_is_the_enabled_default_and_invalid_values_are_rejected() {
+    let optimized = load_source(source(), br#"sweets.blur({ enabled = true })"#)
+        .expect("optimized mode should be available");
+    assert_eq!(optimized.blur().mode(), BlurMode::Optimized);
+
     for invalid in [
-        r#"sweets.blur({ enabled = true })"#,
-        r#"sweets.blur({ mode = "optimized" })"#,
         r#"sweets.blur({ enabled = true, mode = "fast" })"#,
         r#"sweets.blur({ enabled = true, mode = "scene", strength = 0 })"#,
         r#"sweets.blur({ enabled = true, mode = "scene", strength = 16 })"#,

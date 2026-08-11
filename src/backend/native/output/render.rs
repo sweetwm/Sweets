@@ -92,6 +92,8 @@ impl NativeOutput {
                 geometry,
                 name: &output_name,
                 scale: self.scale.as_f64(),
+                transform: self.output.current_transform(),
+                clear_color: self.clear_color,
                 target: RenderTarget::Display,
             },
         );
@@ -218,6 +220,7 @@ impl NativeOutput {
                 scene: surfaces,
                 cursor,
                 output_geometry: geometry,
+                output_transform: self.output.current_transform(),
                 clear_color: self.clear_color,
             },
             target,

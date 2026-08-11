@@ -12,7 +12,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 
-use super::ShellState;
+use super::{ShellState, visual::ViewBlurParameters};
 use crate::{desktop::ViewId, layout::LayoutRect};
 
 mod output;
@@ -37,11 +37,13 @@ pub(crate) struct SceneSurface {
     pub(crate) rounding: Option<SceneRounding>,
     pub(crate) opacity: f32,
     pub(crate) protocol_blur: Option<SceneProtocolBlur>,
+    pub(crate) optimized_blur_source: bool,
     pub(crate) special: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SceneProtocolBlur {
+    pub(crate) mode: sweets_config::BlurMode,
     pub(crate) strength: sweets_config::BlurStrength,
     pub(crate) noise: sweets_config::BlurNoise,
     pub(crate) visual_epoch: u64,
@@ -61,6 +63,7 @@ pub(crate) struct SceneBlur {
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) regions: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
     pub(crate) clip: Option<SceneRounding>,
+    pub(crate) mode: sweets_config::BlurMode,
     pub(crate) strength: sweets_config::BlurStrength,
     pub(crate) noise: sweets_config::BlurNoise,
     pub(crate) alpha: f32,
@@ -262,6 +265,7 @@ impl ShellState {
                             rounding: None,
                             opacity: 1.0,
                             protocol_blur: self.protocol_blur_for_view(view),
+                            optimized_blur_source: false,
                             special: self.presented_is_special(id),
                         })
                         .collect::<Vec<_>>();
@@ -280,6 +284,7 @@ impl ShellState {
                         rounding: self.scene_rounding(radius, content),
                         opacity: view.opacity(),
                         protocol_blur: self.protocol_blur_for_view(view),
+                        optimized_blur_source: false,
                         special: self.presented_is_special(id),
                     });
                     Some(surfaces)
@@ -357,6 +362,7 @@ impl ShellState {
                             rounding: None,
                             opacity: 1.0,
                             protocol_blur: self.protocol_blur_for_view(&self.views[index]),
+                            optimized_blur_source: false,
                             special: self.presented_is_special(id),
                         })
                     }),
@@ -376,6 +382,7 @@ impl ShellState {
                 rounding: self.scene_rounding(radius, content),
                 opacity: self.views[index].opacity(),
                 protocol_blur: self.protocol_blur_for_view(&self.views[index]),
+                optimized_blur_source: false,
                 special: self.presented_is_special(id),
             }));
             if let Some(blur) = self.scene_blur_for_view(index, content, radius, &output_name) {
@@ -415,7 +422,7 @@ impl ShellState {
             && appearance.blur() == Some(true)
             && !crate::protocol::surface_tree_has_blur(appearance.root_surface());
         let mode = appearance.blur_mode().unwrap_or(self.blur.mode());
-        if !enabled || mode != sweets_config::BlurMode::Scene {
+        if !enabled {
             self.views[index].disable_blur();
             return None;
         }
@@ -423,9 +430,12 @@ impl ShellState {
         let special = self.presented_is_special(id);
         Some(self.views[index].blur_element(
             content,
-            radius,
-            self.blur.strength(),
-            self.blur.noise(),
+            ViewBlurParameters {
+                radius,
+                mode,
+                strength: self.blur.strength(),
+                noise: self.blur.noise(),
+            },
             output_name,
             special,
         ))
@@ -433,16 +443,14 @@ impl ShellState {
 
     fn protocol_blur_for_view(&self, view: &super::View) -> Option<SceneProtocolBlur> {
         let mode = view.blur_mode().unwrap_or(self.blur.mode());
-        (self.blur.enabled()
-            && view.blur() != Some(false)
-            && mode == sweets_config::BlurMode::Scene)
-            .then_some(SceneProtocolBlur {
-                strength: self.blur.strength(),
-                noise: self.blur.noise(),
-                visual_epoch: self
-                    .blur_epoch
-                    .wrapping_add(view.appearance_decision().generation().rotate_left(32)),
-            })
+        (self.blur.enabled() && view.blur() != Some(false)).then_some(SceneProtocolBlur {
+            mode,
+            strength: self.blur.strength(),
+            noise: self.blur.noise(),
+            visual_epoch: self
+                .blur_epoch
+                .wrapping_add(view.appearance_decision().generation().rotate_left(32)),
+        })
     }
 
     pub(super) fn effective_corner_radius(

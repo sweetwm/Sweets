@@ -79,6 +79,7 @@ impl LockOutput {
             rounding: None,
             opacity: 1.0,
             protocol_blur: None,
+            optimized_blur_source: false,
             special: false,
         })
     }

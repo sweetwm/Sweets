@@ -25,6 +25,7 @@ pub(crate) struct CaptureRenderContext<'a> {
     pub(crate) scene: &'a [SceneElement],
     pub(crate) cursor: &'a CursorSnapshot,
     pub(crate) output_geometry: Rectangle<i32, Logical>,
+    pub(crate) output_transform: Transform,
     pub(crate) clear_color: [f32; 4],
 }
 
@@ -85,6 +86,8 @@ pub(crate) fn render_capture(
             geometry: context.output_geometry,
             name: &target.output_name,
             scale: target.scale(),
+            transform: context.output_transform,
+            clear_color: context.clear_color,
             target: RenderTarget::Capture {
                 include_cursor: target.include_cursor,
             },

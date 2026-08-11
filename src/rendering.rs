@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -33,11 +35,12 @@ mod feedback;
 #[cfg(test)]
 mod framebuffer_effect_contract;
 mod geometry;
+mod optimized_source;
 mod rounding;
 mod snapshot;
 mod surface_tree;
 
-use blur::SceneBlurRenderElement;
+use blur::{BlurRenderElement, OptimizedBlurCache};
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
@@ -61,7 +64,7 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
-    Blur=SceneBlurRenderElement,
+    Blur=BlurRenderElement,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     RoundedSurface=RoundedSurfaceRenderElement,
@@ -96,6 +99,7 @@ pub(crate) struct CursorRenderer {
     fill: SolidColorBuffer,
     close_snapshots: CloseSnapshotCache,
     white: MemoryRenderBuffer,
+    optimized_blur: RefCell<OptimizedBlurCache>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,10 +108,13 @@ pub(crate) enum RenderTarget {
     Capture { include_cursor: bool },
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct SceneOutput<'a> {
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) name: &'a str,
     pub(crate) scale: f64,
+    pub(crate) transform: Transform,
+    pub(crate) clear_color: [f32; 4],
     pub(crate) target: RenderTarget,
 }
 
@@ -131,6 +138,7 @@ impl CursorRenderer {
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
             close_snapshots: CloseSnapshotCache::new(),
             white: white_pixel_buffer(),
+            optimized_blur: RefCell::new(OptimizedBlurCache::default()),
         }
     }
 
@@ -141,6 +149,7 @@ impl CursorRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
+        let optimized = self.prepare_optimized_blur(renderer, scene, output);
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -159,9 +168,13 @@ impl CursorRenderer {
             }
             match element {
                 SceneElement::Blur(effect) => {
-                    if let Some(element) =
-                        blur::render_element(renderer, effect, output.geometry, output.scale)
-                    {
+                    if let Some(element) = blur::render_element(
+                        renderer,
+                        effect,
+                        output.geometry,
+                        output.scale,
+                        optimized.as_ref(),
+                    ) {
                         elements.push(element.into());
                     }
                 }
@@ -322,8 +335,13 @@ impl CursorRenderer {
                     };
                     let local_clip =
                         physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
-                    let surface_nodes =
-                        surface_tree::render(renderer, surface, output.geometry, output.scale);
+                    let surface_nodes = surface_tree::render(
+                        renderer,
+                        surface,
+                        output.geometry,
+                        output.scale,
+                        optimized.as_ref(),
+                    );
                     snapshot_refresh.cache_surface(
                         surface.snapshot_owner,
                         renderer,
@@ -434,6 +452,10 @@ impl CursorRenderer {
         }
         self.close_snapshots.finish_refresh(snapshot_refresh);
         elements
+    }
+
+    pub(crate) fn release_optimized_blur(&self) {
+        self.optimized_blur.borrow_mut().release();
     }
 }
 

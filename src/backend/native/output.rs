@@ -354,6 +354,7 @@ impl NativeOutput {
     }
 
     pub(super) fn pause(&mut self) {
+        self.cursor_renderer.release_optimized_blur();
         self.resume_requires_frame_discard |= self.page_flip.take_pending();
         self.redraw_pending = self.powered;
         self.queue_recovery.reset();
@@ -397,6 +398,9 @@ impl NativeOutput {
             self.compositor.clear().map_err(ScanoutError::Power)?;
         }
         self.powered = powered;
+        if !powered {
+            self.cursor_renderer.release_optimized_blur();
+        }
         self.page_flip.clear();
         self.redraw_pending = powered;
         self.queue_recovery.reset();
