@@ -184,19 +184,26 @@ fn layer_popup_surfaces(
 ) -> Vec<SceneSurface> {
     PopupManager::popups_for_surface(record.surface.wl_surface())
         .filter(|(popup, _)| surface_is_mapped(popup.wl_surface()))
-        .map(|(popup, offset)| SceneSurface {
-            surface: popup.wl_surface().clone(),
-            location: root_location + offset - popup.geometry().loc,
-            clip: Some(clip),
-            visibility: None,
-            output_name: output_name.to_owned(),
-            snapshot_owner: None,
-            damage_policy: Default::default(),
-            rounding: None,
-            opacity: 1.0,
-            protocol_blur: global_blur,
-            optimized_blur_source: false,
-            special: false,
+        .map(|(popup, offset)| {
+            let opacity = if matches!(&popup, PopupKind::Xdg(_)) {
+                record.appearance.popups().opacity().value()
+            } else {
+                1.0
+            };
+            SceneSurface {
+                surface: popup.wl_surface().clone(),
+                location: root_location + offset - popup.geometry().loc,
+                clip: Some(clip),
+                visibility: None,
+                output_name: output_name.to_owned(),
+                snapshot_owner: None,
+                damage_policy: Default::default(),
+                rounding: None,
+                opacity,
+                protocol_blur: global_blur,
+                optimized_blur_source: false,
+                special: false,
+            }
         })
         .collect()
 }

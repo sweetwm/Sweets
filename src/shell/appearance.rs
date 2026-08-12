@@ -70,6 +70,10 @@ impl PresentedAppearance {
         self.decision.opacity()
     }
 
+    pub(super) fn popup_opacity(self) -> f32 {
+        self.decision.popup_opacity()
+    }
+
     pub(super) fn blur_enabled(self) -> bool {
         self.blur.enabled()
     }
@@ -119,6 +123,10 @@ impl AppearanceDecision {
 
     pub(super) fn blur_mode(self) -> Option<sweets_config::BlurMode> {
         self.appearance.blur_mode()
+    }
+
+    pub(super) fn popup_opacity(self) -> f32 {
+        self.appearance.popups().opacity().value()
     }
 
     fn same_effective_appearance(self, other: Self) -> bool {
@@ -229,6 +237,7 @@ impl ShellState {
                     view = ?view.id(),
                     appearance_generation = decision.generation,
                     opacity = decision.opacity(),
+                    popup_opacity = decision.popup_opacity(),
                     "updated live view appearance"
                 );
             }
@@ -295,7 +304,7 @@ mod tests {
             Path::new("/test/initial.lua"),
             br#"
                 sweets.blur({ enabled = true, strength = 8 })
-                sweets.window_rule({ app_id = "foot", opacity = 0.75, blur = true })
+                sweets.window_rule({ app_id = "foot", opacity = 0.75, blur = true, popups = { opacity = 0.9 } })
             "#,
         )
         .expect("initial appearance config should load");
@@ -303,7 +312,7 @@ mod tests {
             Path::new("/test/replacement.lua"),
             br#"
                 sweets.blur({ enabled = true, strength = 14, noise = 0.2 })
-                sweets.window_rule({ app_id = "foot", opacity = 0.5, blur = true })
+                sweets.window_rule({ app_id = "foot", opacity = 0.5, blur = true, popups = { opacity = 0.6 } })
             "#,
         )
         .expect("replacement appearance config should load");
@@ -321,6 +330,7 @@ mod tests {
         held.replace_blur(replacement.blur(), 5);
 
         assert_eq!(held.opacity(), 0.5);
+        assert_eq!(held.popup_opacity(), 0.6);
         assert_eq!(held.blur_strength().value(), 14);
         assert_eq!(
             held.corner_radius(),

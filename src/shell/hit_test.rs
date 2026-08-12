@@ -7,7 +7,7 @@ use smithay::{
         element::{Id, solid::SolidColorBuffer},
         utils::CommitCounter,
     },
-    desktop::{PopupManager, WindowSurfaceType, utils::under_from_surface_tree},
+    desktop::{PopupKind, PopupManager, WindowSurfaceType, utils::under_from_surface_tree},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle},
 };
@@ -261,22 +261,30 @@ impl ShellState {
                     let root = view.root_surface().clone();
                     let mut surfaces = PopupManager::popups_for_surface(&root)
                         .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                        .map(|(popup, offset)| SceneSurface {
-                            surface: popup.wl_surface().clone(),
-                            location: Point::from(content.location) + offset - popup.geometry().loc,
-                            clip: None,
-                            visibility: Some(Rectangle::new(
-                                Point::from(content.location) + offset,
-                                popup.geometry().size,
-                            )),
-                            output_name: output_name.clone(),
-                            snapshot_owner: None,
-                            damage_policy: SurfaceDamagePolicy::Tracked,
-                            rounding: None,
-                            opacity: 1.0,
-                            protocol_blur: self.protocol_blur_for_appearance(appearance),
-                            optimized_blur_source: false,
-                            special: self.presented_is_special(id),
+                        .map(|(popup, offset)| {
+                            let opacity = if matches!(&popup, PopupKind::Xdg(_)) {
+                                appearance.popup_opacity()
+                            } else {
+                                1.0
+                            };
+                            SceneSurface {
+                                surface: popup.wl_surface().clone(),
+                                location: Point::from(content.location) + offset
+                                    - popup.geometry().loc,
+                                clip: None,
+                                visibility: Some(Rectangle::new(
+                                    Point::from(content.location) + offset,
+                                    popup.geometry().size,
+                                )),
+                                output_name: output_name.clone(),
+                                snapshot_owner: None,
+                                damage_policy: SurfaceDamagePolicy::Tracked,
+                                rounding: None,
+                                opacity,
+                                protocol_blur: self.protocol_blur_for_appearance(appearance),
+                                optimized_blur_source: false,
+                                special: self.presented_is_special(id),
+                            }
                         })
                         .collect::<Vec<_>>();
                     surfaces.push(SceneSurface {
@@ -360,6 +368,11 @@ impl ShellState {
                 PopupManager::popups_for_surface(&root)
                     .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
                     .map(|(popup, offset)| {
+                        let opacity = if matches!(&popup, PopupKind::Xdg(_)) {
+                            appearance.popup_opacity()
+                        } else {
+                            1.0
+                        };
                         SceneElement::Surface(SceneSurface {
                             surface: popup.wl_surface().clone(),
                             location: Point::from(content.location) + offset - popup.geometry().loc,
@@ -372,7 +385,7 @@ impl ShellState {
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
                             rounding: None,
-                            opacity: 1.0,
+                            opacity,
                             protocol_blur: self.protocol_blur_for_appearance(appearance),
                             optimized_blur_source: false,
                             special: self.presented_is_special(id),
