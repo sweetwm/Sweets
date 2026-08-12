@@ -1,8 +1,8 @@
 use sweets_ipc::{
     Action, ActionResult, CycleDirection as IpcCycleDirection, Direction, ErrorCode, FocusedResize,
     IpcError, LayoutKind as IpcLayoutKind, LayoutResetScope as IpcLayoutResetScope,
-    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, ViewDirection, ViewId,
-    ViewOutput, ViewWorkspace, WorkspaceId,
+    ResizeAxis as IpcResizeAxis, ResizeDirection as IpcResizeDirection, WindowDirection, WindowId,
+    WindowOutput, WindowWorkspace, WorkspaceId,
 };
 
 use crate::{
@@ -47,7 +47,7 @@ impl State {
                 self.close_focused_window();
                 Some((focused, "close request sent"))
             }
-            Action::CloseView(view) => {
+            Action::CloseWindow(view) => {
                 let view = self.mapped_view_id(view)?;
                 let accepted = self.close_view(view);
                 Some((accepted, "close request sent"))
@@ -56,7 +56,7 @@ impl State {
                 self.focus_direction(direction.into());
                 None
             }
-            Action::FocusView(view) => {
+            Action::FocusWindow(view) => {
                 let view = self.mapped_view_id(view)?;
                 self.focus_view(view);
                 None
@@ -73,14 +73,14 @@ impl State {
                 self.move_focused_to_output(direction.into());
                 None
             }
-            Action::MoveViewToOutput(ViewDirection { view, direction }) => {
-                let view = self.mapped_view_id(view)?;
+            Action::MoveWindowToOutput(WindowDirection { window, direction }) => {
+                let view = self.mapped_view_id(window)?;
                 let changed = self.move_view_to_output(view, direction.into());
                 Some((changed, action_message(changed)))
             }
-            Action::MoveViewToOutputId(ViewOutput { view, output }) => {
+            Action::MoveWindowToOutputId(WindowOutput { window, output }) => {
                 validate_output_id(&output.0)?;
-                let view = self.mapped_view_id(view)?;
+                let view = self.mapped_view_id(window)?;
                 let changed = self
                     .move_view_to_output_id(view, &output.0)
                     .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))?;
@@ -94,8 +94,8 @@ impl State {
                 self.move_focused_to_workspace(workspace_id(workspace)?);
                 None
             }
-            Action::MoveViewToWorkspace(ViewWorkspace { view, workspace }) => {
-                let view = self.mapped_view_id(view)?;
+            Action::MoveWindowToWorkspace(WindowWorkspace { window, workspace }) => {
+                let view = self.mapped_view_id(window)?;
                 let changed = self.move_view_to_workspace(view, workspace_id(workspace)?);
                 Some((changed, action_message(changed)))
             }
@@ -111,23 +111,23 @@ impl State {
                 self.toggle_focused_floating();
                 None
             }
-            Action::SetViewFloating(request) => {
-                let view = self.mapped_view_id(request.view)?;
+            Action::SetWindowFloating(request) => {
+                let view = self.mapped_view_id(request.window)?;
                 let changed = self.set_view_floating(view, request.floating);
                 Some((changed, action_message(changed)))
             }
-            Action::SetViewMinimized(request) => {
-                let view = self.mapped_view_id(request.view)?;
+            Action::SetWindowMinimized(request) => {
+                let view = self.mapped_view_id(request.window)?;
                 let changed = self.set_view_minimized(view, request.minimized);
                 Some((changed, action_message(changed)))
             }
-            Action::SetViewMaximized(request) => {
-                let view = self.mapped_view_id(request.view)?;
+            Action::SetWindowMaximized(request) => {
+                let view = self.mapped_view_id(request.window)?;
                 let changed = self.set_view_maximized(view, request.maximized);
                 Some((changed, action_message(changed)))
             }
-            Action::SetViewFullscreen(request) => {
-                let view = self.mapped_view_id(request.view)?;
+            Action::SetWindowFullscreen(request) => {
+                let view = self.mapped_view_id(request.window)?;
                 let changed = self.set_view_fullscreen(view, request.fullscreen);
                 Some((changed, action_message(changed)))
             }
@@ -207,7 +207,7 @@ impl State {
             ),
             views: views
                 .into_iter()
-                .map(|view| ViewFingerprint {
+                .map(|view| WindowFingerprint {
                     id: view.id.number(),
                     workspace: match view.workspace {
                         WorkspaceRef::Numbered(workspace) => Some(workspace.number()),
@@ -236,9 +236,9 @@ impl State {
         }
     }
 
-    fn mapped_view_id(&self, view: ViewId) -> Result<crate::desktop::ViewId, IpcError> {
-        self.ipc_mapped_view_id(view.0)
-            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))
+    fn mapped_view_id(&self, window: WindowId) -> Result<crate::desktop::ViewId, IpcError> {
+        self.ipc_mapped_view_id(window.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
 }
 
@@ -246,7 +246,7 @@ impl State {
 struct ActionFingerprint {
     focused: bool,
     special: (bool, Option<String>),
-    views: Vec<ViewFingerprint>,
+    views: Vec<WindowFingerprint>,
     workspaces: Vec<WorkspaceFingerprint>,
 }
 
@@ -260,7 +260,7 @@ struct WorkspaceFingerprint {
 }
 
 #[derive(PartialEq)]
-struct ViewFingerprint {
+struct WindowFingerprint {
     id: u64,
     workspace: Option<u8>,
     output: Option<String>,

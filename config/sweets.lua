@@ -237,7 +237,7 @@ sweets.keyboard({
 -- windows after a reload. Live appearance properties re-resolve existing
 -- managed windows after every valid reload without moving, resizing, or
 -- refocusing them. One rule may contain either property group or both. Use
--- `sweets msg views` and `sweets msg rule VIEW_ID` to inspect retained identity
+-- `sweets msg windows` and `sweets msg window-rule WINDOW_ID` to inspect retained identity
 -- and opening policy.
 --
 -- sweets.window_rule({

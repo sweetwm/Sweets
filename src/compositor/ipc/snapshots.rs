@@ -6,8 +6,8 @@ use sweets_ipc::{
     LayerKind, LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, OpeningPolicySnapshot,
     OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
-    ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+    RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, WindowId, WindowKind,
+    WindowRuleSnapshot, WindowSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
 };
 
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
@@ -78,7 +78,9 @@ impl State {
             .into_iter()
             .map(|query| {
                 let result = match &query {
-                    BatchQueryItem::View(view) => self.ipc_view(*view).map(BatchItemData::View),
+                    BatchQueryItem::Window(window) => {
+                        self.ipc_window(*window).map(BatchItemData::Window)
+                    }
                     BatchQueryItem::Output(output) => {
                         self.ipc_output(output.clone()).map(BatchItemData::Output)
                     }
@@ -106,10 +108,10 @@ impl State {
         Ok(BatchResult { sequence, items })
     }
 
-    pub(super) fn ipc_views(&self) -> Result<Vec<ViewSnapshot>, IpcError> {
+    pub(super) fn ipc_windows(&self) -> Result<Vec<WindowSnapshot>, IpcError> {
         let snapshots = self.ipc_view_snapshots();
-        bounded_count(snapshots.len(), sweets_ipc::MAX_VIEWS, "views")?;
-        Ok(snapshots.into_iter().map(view_snapshot).collect())
+        bounded_count(snapshots.len(), sweets_ipc::MAX_WINDOWS, "windows")?;
+        Ok(snapshots.into_iter().map(window_snapshot).collect())
     }
 
     pub(super) fn ipc_layers(&self) -> Result<Vec<LayerSnapshot>, IpcError> {
@@ -123,35 +125,35 @@ impl State {
             .collect())
     }
 
-    pub(super) fn ipc_view(&self, view: ViewId) -> Result<ViewSnapshot, IpcError> {
-        self.ipc_view_snapshot(view.0)
-            .map(view_snapshot)
-            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))
+    pub(super) fn ipc_window(&self, window: WindowId) -> Result<WindowSnapshot, IpcError> {
+        self.ipc_view_snapshot(window.0)
+            .map(window_snapshot)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))
     }
 
     pub(super) fn ipc_special_workspace(&self) -> Result<SpecialWorkspaceSnapshot, IpcError> {
         let views = self.special_workspace_views();
         bounded_count(
             views.len(),
-            sweets_ipc::MAX_VIEWS,
-            "special workspace views",
+            sweets_ipc::MAX_WINDOWS,
+            "special workspace windows",
         )?;
         Ok(SpecialWorkspaceSnapshot {
             visible: self.special_workspace_visible(),
             output: self
                 .special_workspace_output_name()
                 .map(|name| OutputId(bounded(name))),
-            views: views
+            windows: views
                 .into_iter()
-                .map(|view| ViewId(view.number()))
+                .map(|view| WindowId(view.number()))
                 .collect(),
         })
     }
 
-    pub(super) fn ipc_rule(&self, view: ViewId) -> Result<RuleSnapshot, IpcError> {
+    pub(super) fn ipc_window_rule(&self, window: WindowId) -> Result<WindowRuleSnapshot, IpcError> {
         let snapshot = self
-            .ipc_rule_snapshot(view.0)
-            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped view ID was not found"))?;
+            .ipc_rule_snapshot(window.0)
+            .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))?;
         let identity = snapshot.identity;
         let mut diagnostics = Vec::with_capacity(3);
         if let Some(error) = snapshot.resolution_error {
@@ -173,8 +175,8 @@ impl State {
         if snapshot.geometry_deferred {
             diagnostics.push(RuleDiagnostic::GeometryDeferred);
         }
-        Ok(RuleSnapshot {
-            view: ViewId(snapshot.id.number()),
+        Ok(WindowRuleSnapshot {
+            window: WindowId(snapshot.id.number()),
             generation: snapshot.generation,
             identity: RuleIdentitySnapshot {
                 backend: match identity.backend() {
@@ -237,10 +239,10 @@ pub(super) fn capabilities() -> Capabilities {
             "batch",
             "replay_events",
             "special_workspace",
-            "views",
+            "windows",
             "layers",
-            "view",
-            "rule",
+            "window",
+            "window_rule",
             "inputs",
             "input",
             "frames",
@@ -254,24 +256,24 @@ pub(super) fn capabilities() -> Capabilities {
         .collect(),
         actions: [
             "close",
-            "close_view",
+            "close_window",
             "focus",
-            "focus_view",
+            "focus_window",
             "focus_output",
             "move",
             "move_to_output",
-            "move_view_to_output",
-            "move_view_to_output_id",
+            "move_window_to_output",
+            "move_window_to_output_id",
             "switch_workspace",
             "move_to_workspace",
-            "move_view_to_workspace",
+            "move_window_to_workspace",
             "toggle_special_workspace",
             "move_to_special_workspace",
             "toggle_floating",
-            "set_view_floating",
-            "set_view_minimized",
-            "set_view_maximized",
-            "set_view_fullscreen",
+            "set_window_floating",
+            "set_window_minimized",
+            "set_window_maximized",
+            "set_window_fullscreen",
             "toggle_fullscreen",
             "toggle_maximize",
             "minimize",
@@ -305,7 +307,7 @@ pub(super) fn capabilities() -> Capabilities {
         max_batch_items: sweets_ipc::MAX_BATCH_ITEMS as u16,
         max_batch_cost: sweets_ipc::MAX_BATCH_COST as u16,
         batch_workspace_cost: sweets_ipc::BATCH_WORKSPACE_COST as u16,
-        batch_view_cost: sweets_ipc::BATCH_VIEW_COST as u16,
+        batch_window_cost: sweets_ipc::BATCH_WINDOW_COST as u16,
         batch_output_cost: sweets_ipc::BATCH_OUTPUT_COST as u16,
         batch_input_cost: sweets_ipc::BATCH_INPUT_COST as u16,
         batch_frame_cost: sweets_ipc::BATCH_FRAME_COST as u16,
@@ -348,12 +350,12 @@ fn workspace_snapshot(snapshot: crate::desktop::WorkspaceSnapshot) -> WorkspaceS
     }
 }
 
-fn view_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> ViewSnapshot {
-    ViewSnapshot {
-        id: ViewId(snapshot.id.number()),
+fn window_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> WindowSnapshot {
+    WindowSnapshot {
+        id: WindowId(snapshot.id.number()),
         kind: match snapshot.kind {
-            crate::shell::ViewKind::Xdg => ViewKind::Xdg,
-            crate::shell::ViewKind::X11 => ViewKind::X11,
+            crate::shell::ViewKind::Xdg => WindowKind::Xdg,
+            crate::shell::ViewKind::X11 => WindowKind::X11,
         },
         title: snapshot.title.as_deref().map(bounded),
         app_id: snapshot.app_id.as_deref().map(bounded),
@@ -574,7 +576,7 @@ mod tests {
 
     use sweets_ipc::{
         BatchQuery, BatchQueryItem, ErrorCode, InputId, LayerBlurMode, LayerBlurPolicy, LayerKind,
-        OutputId, ViewId, WorkspaceId, WorkspaceSelector,
+        OutputId, WindowId, WorkspaceId, WorkspaceSelector,
     };
 
     use super::{capabilities, layer_snapshot, opening_policy_snapshot, validate_batch};
@@ -757,8 +759,8 @@ mod tests {
         validate_batch(&budgeted_frames).expect("32 frame snapshots must fit the budget");
 
         let over_budget = BatchQuery {
-            items: (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_VIEW_COST))
-                .map(|index| BatchQueryItem::View(ViewId(index as u64 + 1)))
+            items: (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_WINDOW_COST))
+                .map(|index| BatchQueryItem::Window(WindowId(index as u64 + 1)))
                 .collect(),
         };
         let error = validate_batch(&over_budget).expect_err("response-cost overflow must fail");
