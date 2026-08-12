@@ -268,6 +268,7 @@ mod tests {
             strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
             noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
             alpha: 1.0,
+            alpha_mask: None,
             output_name: "test".to_owned(),
             special: false,
         }

@@ -83,6 +83,7 @@ impl SceneSurface {
             strength: config.strength,
             noise: config.noise,
             alpha: self.opacity,
+            alpha_mask: None,
             output_name: self.output_name.clone(),
             special: self.special,
         })

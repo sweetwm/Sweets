@@ -191,6 +191,7 @@ pub struct LayerAppearanceSnapshot {
     pub blur_policy: LayerBlurPolicy,
     pub blur_mode: LayerBlurMode,
     pub blur_mode_overridden: bool,
+    pub blur_ignore_alpha: Option<f32>,
     pub global_blur_enabled: bool,
     pub client_blur_requested: bool,
     pub blur_effect_requested: bool,

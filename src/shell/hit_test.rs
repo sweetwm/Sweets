@@ -67,8 +67,16 @@ pub(crate) struct SceneBlur {
     pub(crate) strength: sweets_config::BlurStrength,
     pub(crate) noise: sweets_config::BlurNoise,
     pub(crate) alpha: f32,
+    pub(crate) alpha_mask: Option<SceneBlurAlphaMask>,
     pub(crate) output_name: String,
     pub(crate) special: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct SceneBlurAlphaMask {
+    pub(crate) surface: WlSurface,
+    pub(crate) location: Point<i32, Logical>,
+    pub(crate) threshold: sweets_config::BlurIgnoreAlpha,
 }
 
 impl SceneSurface {

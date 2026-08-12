@@ -16,7 +16,8 @@ use super::{LayerRecord, LayerScene, lifecycle::surface_is_mapped};
 use crate::{
     layout::LayoutRect,
     shell::{
-        PointerTarget, PopupConstraint, SceneBlur, SceneElement, SceneProtocolBlur, SceneSurface,
+        PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
+        SceneProtocolBlur, SceneSurface,
     },
 };
 
@@ -236,6 +237,7 @@ fn layer_blur_element(
         return None;
     };
     let geometry = record.geometry?;
+    let output = record.resolved_output.as_ref()?;
     if let Some(mode) = record.appearance.blur_mode() {
         blur.mode = mode;
     }
@@ -244,11 +246,20 @@ fn layer_blur_element(
         strength: blur.strength,
         noise: blur.noise,
         opacity: record.appearance.opacity(),
+        blur_ignore_alpha: record.appearance.blur_ignore_alpha(),
     };
     if record.blur_parameters != Some(parameters) {
         record.blur_parameters = Some(parameters);
         record.blur_commit.increment();
     }
+    let alpha_mask = parameters.blur_ignore_alpha.and_then(|threshold| {
+        let arranged = layer_map_for_output(output).layer_geometry(&record.surface)?;
+        Some(SceneBlurAlphaMask {
+            surface: record.surface.wl_surface().clone(),
+            location: layer_root_location(output, &record.surface, arranged),
+            threshold,
+        })
+    });
     Some(SceneBlur {
         id: record.blur_id.clone(),
         commit: record.blur_commit,
@@ -260,7 +271,8 @@ fn layer_blur_element(
         strength: parameters.strength,
         noise: parameters.noise,
         alpha: parameters.opacity.value(),
-        output_name: record.resolved_output.as_ref()?.name(),
+        alpha_mask,
+        output_name: output.name(),
         special: false,
     })
 }

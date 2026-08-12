@@ -58,8 +58,8 @@ pub use input::{
     ResolvedInputConfig,
 };
 pub use layer_rule::{
-    LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity, LayerKind,
-    LayerRule, LayerRuleMatcher, resolve_layer_appearance,
+    BlurIgnoreAlpha, LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
+    LayerKind, LayerRule, LayerRuleMatcher, resolve_layer_appearance,
 };
 pub use layout_style::{
     LayoutBorderStyleConfig, LayoutGapsStyleConfig, LayoutStyleConfig, LayoutStylesConfig,

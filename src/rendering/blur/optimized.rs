@@ -13,6 +13,7 @@ use smithay::{
 use crate::shell::SceneBlur;
 
 use super::{
+    alpha_mask::{PreparedAlphaMask, bind_texture},
     geometry::BlurGeometry,
     shaders::{BlurShaders, FinishSourceMapping},
 };
@@ -35,6 +36,7 @@ pub(crate) struct OptimizedBlurRenderElement {
     texture: GlesTexture,
     context: smithay::backend::renderer::ContextId<GlesTexture>,
     output_name: String,
+    alpha_mask: Option<PreparedAlphaMask>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,6 +52,7 @@ impl OptimizedBlurRenderElement {
         geometry: BlurGeometry,
         shaders: BlurShaders,
         prepared: &PreparedOptimizedBlur,
+        alpha_mask: Option<PreparedAlphaMask>,
     ) -> Self {
         let visual = blur
             .commit
@@ -66,6 +69,7 @@ impl OptimizedBlurRenderElement {
             texture: prepared.texture.clone(),
             context: prepared.context.clone(),
             output_name: blur.output_name.clone(),
+            alpha_mask,
         }
     }
 
@@ -201,8 +205,32 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                 Uniform::new("clip_radius", clip.radius.map(|value| value as f32)),
                 Uniform::new("sweets_scale", 1.0_f32),
                 Uniform::new("noise", self.noise),
+                Uniform::new("alpha_mask", 1_i32),
+                Uniform::new(
+                    "alpha_mask_enabled",
+                    if self.alpha_mask.is_some() {
+                        1.0_f32
+                    } else {
+                        0.0_f32
+                    },
+                ),
+                Uniform::new(
+                    "alpha_mask_size",
+                    self.alpha_mask.as_ref().map_or((1.0_f32, 1.0_f32), |mask| {
+                        let size = mask.texture.size();
+                        (size.w as f32, size.h as f32)
+                    }),
+                ),
+                Uniform::new(
+                    "blur_ignore_alpha",
+                    self.alpha_mask.as_ref().map_or(0.0, |mask| mask.threshold),
+                ),
             ]);
             frame.override_default_tex_program(self.shaders.finish.clone(), uniforms);
+            if let Err(error) = bind_texture(frame, self.alpha_mask.as_ref()) {
+                frame.clear_tex_program_override();
+                return Err(error);
+            }
             let result = frame.render_texture_from_to(
                 &self.texture,
                 src,
@@ -214,7 +242,9 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                 None,
                 &[],
             );
+            let unbind = bind_texture(frame, None);
             frame.clear_tex_program_override();
+            unbind?;
             if let Err(error) = result {
                 let first = failures.is_none_or(|failures| {
                     failures

@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table};
 
 use crate::{
-    AppearancePolicy, BlurMode, LayerKind, LayerRule, LayerRuleMatcher, ViewOpacity,
+    AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
+    ViewOpacity,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule_lua::table_value,
 };
@@ -43,6 +44,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut opacity = None;
     let mut blur = None;
     let mut blur_mode = None;
+    let mut blur_ignore_alpha = None;
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
         "namespace" => {
@@ -79,15 +81,22 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
                 })?);
             Ok(())
         }
+        "blur_ignore_alpha" => {
+            let value = number_value(value, "layer rule blur_ignore_alpha")?;
+            blur_ignore_alpha = Some(BlurIgnoreAlpha::new(value).ok_or_else(|| {
+                schema_error("layer rule blur_ignore_alpha must be finite and between 0.0 and 1.0")
+            })?);
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown layer rule field `{key}`"))),
     })?;
 
     let matcher = LayerRuleMatcher::new(namespace, layer).map_err(schema_error)?;
     let policy = AppearancePolicy::new(opacity, blur, blur_mode);
-    if policy.is_empty() {
+    if policy.is_empty() && blur_ignore_alpha.is_none() {
         return Err(schema_error(
             "sweets.layer_rule requires at least one appearance property",
         ));
     }
-    Ok(LayerRule::new(matcher, policy))
+    Ok(LayerRule::new(matcher, policy, blur_ignore_alpha))
 }

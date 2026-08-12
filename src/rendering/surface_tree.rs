@@ -98,6 +98,7 @@ pub(super) fn render(
                         output_geometry,
                         output_scale,
                         optimized,
+                        None,
                     )
                 });
             nodes.push(SurfaceTreeNode {

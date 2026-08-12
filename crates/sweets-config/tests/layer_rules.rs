@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use sweets_config::{
-    BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity, LayerKind,
-    ViewOpacity, load_source,
+    BlurIgnoreAlpha, BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity,
+    LayerKind, ViewOpacity, load_source,
 };
 
 fn source() -> &'static Path {
@@ -16,8 +16,8 @@ fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_
         source(),
         br#"
             sweets.layer_rule({ namespace = "waybar", opacity = 0.9 })
-            sweets.layer_rule({ layer = "top", blur = true, blur_mode = "scene" })
-            sweets.layer_rule({ namespace = "waybar", layer = "top", opacity = 0.7, blur = false })
+            sweets.layer_rule({ layer = "top", blur = true, blur_mode = "scene", blur_ignore_alpha = 0.2 })
+            sweets.layer_rule({ namespace = "waybar", layer = "top", opacity = 0.7, blur = false, blur_ignore_alpha = 0.35 })
         "#,
     )?;
 
@@ -37,6 +37,7 @@ fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_
     );
     assert_eq!(appearance.blur(), Some(false));
     assert_eq!(appearance.blur_mode(), Some(BlurMode::Scene));
+    assert_eq!(appearance.blur_ignore_alpha(), BlurIgnoreAlpha::new(0.35));
 
     let case_mismatch = LayerIdentity::new("Waybar".to_owned(), LayerKind::Bottom);
     assert_eq!(
@@ -60,6 +61,10 @@ fn layer_rule_rejects_invalid_shapes_and_values() {
         r#"sweets.layer_rule({ layer = "top", opacity = 0/0 })"#,
         r#"sweets.layer_rule({ layer = "top", blur = "yes" })"#,
         r#"sweets.layer_rule({ layer = "top", blur_mode = "fast" })"#,
+        r#"sweets.layer_rule({ layer = "top", blur_ignore_alpha = -0.01 })"#,
+        r#"sweets.layer_rule({ layer = "top", blur_ignore_alpha = 1.01 })"#,
+        r#"sweets.layer_rule({ layer = "top", blur_ignore_alpha = 0/0 })"#,
+        r#"sweets.layer_rule({ layer = "top", blur_ignore_alpha = "zero" })"#,
         r#"sweets.layer_rule({ layer = "top", opacity = 0.5, app_id = "foot" })"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())
