@@ -8,6 +8,14 @@ impl State {
         self.redraw_requested = true;
     }
 
+    pub(crate) fn replace_blur_config(&mut self, config: sweets_config::BlurConfig) -> bool {
+        let visible_protocol_request = self
+            .scene_surfaces()
+            .iter()
+            .any(|surface| super::surface_tree_has_blur(&surface.surface));
+        self.shell.replace_blur_config(config) || visible_protocol_request
+    }
+
     pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
         self.shell.replace_new_window(placement);
     }
@@ -91,6 +99,14 @@ impl State {
         rules: &[sweets_config::WindowRule],
     ) {
         self.shell.replace_opening_rules(generation, rules);
+    }
+
+    pub(crate) fn replace_appearance_rules(
+        &mut self,
+        generation: u64,
+        rules: &[sweets_config::AppearanceRule],
+    ) -> crate::shell::appearance::AppearanceUpdate {
+        self.shell.replace_appearance_rules(generation, rules)
     }
 
     pub(crate) fn replace_workspace_count(&mut self, count: u8) -> bool {

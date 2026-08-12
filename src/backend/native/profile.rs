@@ -6,6 +6,8 @@ use smithay::{
 };
 use tracing::info;
 
+use crate::rendering::OptimizedBlurStats;
+
 const REPORT_INTERVAL: Duration = Duration::from_secs(5);
 
 pub(super) struct RenderProfiler {
@@ -25,6 +27,8 @@ pub(super) struct RenderProfiler {
     damage_rectangles: u64,
     damage_pixels: u64,
     last_primary: Option<(Id, CommitCounter)>,
+    blur_interval_start: OptimizedBlurStats,
+    blur_latest: OptimizedBlurStats,
 }
 
 pub(super) struct RenderProfileSample {
@@ -37,6 +41,7 @@ pub(super) struct RenderProfileSample {
     pub(super) sync_time: Duration,
     pub(super) damage_rectangles: usize,
     pub(super) damage_pixels: u64,
+    pub(super) optimized_blur: OptimizedBlurStats,
 }
 
 impl RenderProfiler {
@@ -67,6 +72,8 @@ impl RenderProfiler {
             damage_rectangles: 0,
             damage_pixels: 0,
             last_primary: None,
+            blur_interval_start: OptimizedBlurStats::default(),
+            blur_latest: OptimizedBlurStats::default(),
         }
     }
 
@@ -91,6 +98,7 @@ impl RenderProfiler {
         self.sync_micros += sample.sync_time.as_micros();
         self.damage_rectangles += sample.damage_rectangles as u64;
         self.damage_pixels += sample.damage_pixels;
+        self.blur_latest = sample.optimized_blur;
 
         if let Some(primary) = sample.direct_primary {
             self.direct_scanout += 1;
@@ -119,6 +127,7 @@ impl RenderProfiler {
     }
 
     fn report(&mut self) {
+        let optimized = self.blur_latest.saturating_delta(self.blur_interval_start);
         let average_render_micros = if self.frames == 0 {
             0
         } else {
@@ -137,8 +146,15 @@ impl RenderProfiler {
             sync_micros = self.sync_micros,
             age1_damage_rectangles = self.damage_rectangles,
             age1_damage_pixels = self.damage_pixels,
+            optimized_resource_sets = optimized.resource_sets,
+            optimized_source_renders = optimized.source_renders,
+            optimized_blur_renders = optimized.blur_renders,
+            optimized_releases = optimized.releases,
+            optimized_failures = optimized.failures,
+            optimized_occlusion_culls = optimized.occlusion_culls,
             "native render profile"
         );
+        self.blur_interval_start = self.blur_latest;
         self.interval_started = Instant::now();
         self.frames = 0;
         self.queued = 0;

@@ -109,12 +109,12 @@ impl OutputPowerState {
         self.pending.drain(..).collect()
     }
 
-    fn apply(&mut self, output_name: &str, powered: bool) {
+    fn apply(&mut self, output_name: &str, powered: bool) -> bool {
         let Some(mode) = self.modes.get_mut(output_name) else {
-            return;
+            return false;
         };
         if *mode == powered {
-            return;
+            return false;
         }
         *mode = powered;
         self.controls.retain(|control| {
@@ -129,6 +129,7 @@ impl OutputPowerState {
             }
             true
         });
+        true
     }
 
     fn fail(&mut self, output_name: &str) {
@@ -175,7 +176,10 @@ impl State {
     }
 
     pub(crate) fn output_power_applied(&mut self, output_name: &str, powered: bool) {
-        self.output_power.apply(output_name, powered);
+        let changed = self.output_power.apply(output_name, powered);
+        if changed {
+            self.invalidate_capture_generation();
+        }
         self.set_output_frame_active(output_name, powered);
         self.session_lock_output_power_changed(output_name, powered);
         if powered {
@@ -215,7 +219,8 @@ mod tests {
 
         assert!(state.queue(name.clone(), false));
         let request = state.take_requests().pop().expect("queued request");
-        state.apply(&request.output_name, request.powered);
+        assert!(state.apply(&request.output_name, request.powered));
+        assert!(!state.apply(&request.output_name, request.powered));
         assert_eq!(state.mode(&name), Some(false));
 
         assert!(state.queue(name.clone(), true));

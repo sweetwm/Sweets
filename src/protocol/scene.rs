@@ -71,9 +71,7 @@ impl State {
             .partition(SceneElement::is_special);
         let mut elements = self.config_error_bars.scene_elements();
         elements.extend(self.input_method_scene_elements());
-        elements.extend(layer_elements(
-            self.layers.scene_surfaces(&[Layer::Overlay]),
-        ));
+        elements.extend(layer_elements(self.layer_scene_surfaces(&[Layer::Overlay])));
         elements.extend(special);
         elements.extend(self.shell.special_dim_element());
         elements.extend(
@@ -83,7 +81,7 @@ impl State {
                 .cloned(),
         );
         elements.extend(
-            layer_elements(self.layers.scene_surfaces(&[Layer::Top]))
+            layer_elements(self.layer_scene_surfaces(&[Layer::Top]))
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
@@ -93,12 +91,9 @@ impl State {
                 .filter(|element| !on_fullscreen_output(element)),
         );
         elements.extend(
-            layer_elements(
-                self.layers
-                    .scene_surfaces(&[Layer::Bottom, Layer::Background]),
-            )
-            .into_iter()
-            .filter(|element| !on_fullscreen_output(element)),
+            layer_elements(self.layer_scene_surfaces(&[Layer::Bottom, Layer::Background]))
+                .into_iter()
+                .filter(|element| !on_fullscreen_output(element)),
         );
         elements
     }
@@ -119,7 +114,7 @@ impl State {
             .input_method_scene_surface()
             .into_iter()
             .collect::<Vec<_>>();
-        surfaces.extend(self.layers.scene_surfaces(&[Layer::Overlay]));
+        surfaces.extend(self.layer_scene_surfaces(&[Layer::Overlay]));
         surfaces.extend(special);
         surfaces.extend(
             shell
@@ -128,8 +123,7 @@ impl State {
                 .cloned(),
         );
         surfaces.extend(
-            self.layers
-                .scene_surfaces(&[Layer::Top])
+            self.layer_scene_surfaces(&[Layer::Top])
                 .into_iter()
                 .filter(|surface| !on_fullscreen_output(surface)),
         );
@@ -139,11 +133,19 @@ impl State {
                 .filter(|surface| !on_fullscreen_output(surface)),
         );
         surfaces.extend(
-            self.layers
-                .scene_surfaces(&[Layer::Bottom, Layer::Background])
+            self.layer_scene_surfaces(&[Layer::Bottom, Layer::Background])
                 .into_iter()
                 .filter(|surface| !on_fullscreen_output(surface)),
         );
+        surfaces
+    }
+
+    fn layer_scene_surfaces(&self, layers: &[Layer]) -> Vec<SceneSurface> {
+        let blur = self.shell.global_protocol_blur();
+        let mut surfaces = self.layers.scene_surfaces(layers);
+        for surface in &mut surfaces {
+            surface.protocol_blur = blur;
+        }
         surfaces
     }
 

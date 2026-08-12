@@ -306,6 +306,7 @@ fn empty_sections_preserve_emergency_defaults() -> Result<(), sweets_config::Con
         FollowFocusBehavior::Center
     );
     assert!(loaded.window_rules().is_empty());
+    assert!(loaded.appearance_rules().is_empty());
     assert_eq!(loaded.keyboard().repeat_delay(), 200);
     assert_eq!(loaded.keyboard().repeat_rate(), 25);
     assert!(loaded.keyboard().numlock());

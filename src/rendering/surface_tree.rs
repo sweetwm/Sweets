@@ -1,0 +1,111 @@
+use smithay::{
+    backend::renderer::{
+        element::{Kind, surface::WaylandSurfaceRenderElement},
+        gles::GlesRenderer,
+        utils::RendererSurfaceStateUserData,
+    },
+    utils::{Logical, Physical, Point, Rectangle, Scale},
+    wayland::compositor::{TraversalAction, with_surface_tree_downward},
+};
+
+use crate::shell::SceneSurface;
+
+use super::blur;
+
+pub(super) struct SurfaceTreeNode {
+    pub(super) surface: WaylandSurfaceRenderElement<GlesRenderer>,
+    pub(super) blur: Option<blur::BlurRenderElement>,
+}
+
+#[derive(Clone, Copy)]
+struct TreeLocation {
+    physical: Point<f64, Physical>,
+    logical: Point<i32, Logical>,
+}
+
+pub(super) fn render(
+    renderer: &mut GlesRenderer,
+    scene: &SceneSurface,
+    output_geometry: Rectangle<i32, Logical>,
+    output_scale: f64,
+    optimized: Option<&blur::PreparedOptimizedBlur>,
+) -> Vec<SurfaceTreeNode> {
+    let logical = scene.location - output_geometry.loc;
+    let physical: Point<i32, Physical> = logical.to_physical_precise_round(output_scale);
+    let initial = TreeLocation {
+        physical: physical.to_f64(),
+        logical,
+    };
+    let scale = Scale::from(output_scale);
+    let mut nodes = Vec::new();
+    with_surface_tree_downward(
+        &scene.surface,
+        initial,
+        |_, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return TraversalAction::SkipChildren;
+            };
+            let guard = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(view) = guard.view() else {
+                return TraversalAction::SkipChildren;
+            };
+            let mut next = *location;
+            next.physical += view.offset.to_f64().to_physical(scale);
+            next.logical += view.offset;
+            TraversalAction::DoChildren(next)
+        },
+        |surface, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let guard = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(view) = guard.view() else {
+                return;
+            };
+            let mut location = *location;
+            location.physical += view.offset.to_f64().to_physical(scale);
+            location.logical += view.offset;
+            drop(guard);
+            let element = match WaylandSurfaceRenderElement::from_surface(
+                renderer,
+                surface,
+                states,
+                location.physical,
+                scene.opacity,
+                Kind::Unspecified,
+            ) {
+                Ok(Some(element)) => element,
+                Ok(None) => return,
+                Err(error) => {
+                    tracing::warn!(%error, "failed to import a surface-tree buffer");
+                    return;
+                }
+            };
+            let effect = scene
+                .protocol_blur_at(
+                    states,
+                    location.logical + output_geometry.loc,
+                    element.view().dst,
+                )
+                .and_then(|effect| {
+                    blur::render_element(
+                        renderer,
+                        &effect,
+                        output_geometry,
+                        output_scale,
+                        optimized,
+                    )
+                });
+            nodes.push(SurfaceTreeNode {
+                surface: element,
+                blur: effect,
+            });
+        },
+        |_, _, _| true,
+    );
+    nodes
+}

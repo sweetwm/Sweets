@@ -15,11 +15,13 @@ use crate::{
     layout::LayoutRect,
 };
 
+pub(crate) mod appearance;
 mod border;
 mod capture;
 mod config;
 mod configure;
 mod dialog;
+mod effect;
 mod fullscreen;
 mod grab;
 mod hit_test;
@@ -36,8 +38,8 @@ mod x11;
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
-    PointerTarget, SceneBorder, SceneElement, SceneMemory, SceneRounding, SceneSolid, SceneSurface,
-    SurfaceDamagePolicy, SurfaceOutputAssignment,
+    PointerTarget, SceneBlur, SceneBorder, SceneElement, SceneMemory, SceneProtocolBlur,
+    SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
 
 pub(crate) struct WindowGrabFinish {
@@ -50,6 +52,7 @@ pub(crate) struct WorkspaceActionOutcome {
     pub(crate) switched: bool,
 }
 
+use appearance::AppearanceRuleSet;
 pub(crate) use layer::LayerScene;
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
@@ -96,6 +99,8 @@ pub(crate) struct ShellState {
     x11_coordinates: x11::X11CoordinateSpace,
     border: sweets_config::BorderConfig,
     window: sweets_config::WindowConfig,
+    blur: sweets_config::BlurConfig,
+    blur_epoch: u64,
     special_dim: Color32F,
     special_dim_id: Id,
     special_dim_commit: CommitCounter,
@@ -104,6 +109,7 @@ pub(crate) struct ShellState {
     move_cross_monitor: bool,
     drag_center_cursor: bool,
     opening_rules: OpeningRuleSet,
+    appearance_rules: AppearanceRuleSet,
 }
 
 struct FloatingResize {
@@ -116,6 +122,8 @@ struct ClosingPresentation {
     barrier: Barrier,
     held_focus: bool,
     urgent: bool,
+    opacity: f32,
+    effects: Vec<SceneBlur>,
 }
 
 impl Default for ShellState {
@@ -158,6 +166,8 @@ impl ShellState {
             x11_coordinates: Default::default(),
             border,
             window: config.window(),
+            blur: config.blur(),
+            blur_epoch: 0,
             special_dim: config.special().dim().as_f32().into(),
             special_dim_id: Id::new(),
             special_dim_commit: CommitCounter::default(),
@@ -166,6 +176,7 @@ impl ShellState {
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
+            appearance_rules: AppearanceRuleSet::new(0, config.appearance_rules()),
         }
     }
 

@@ -30,19 +30,32 @@ use super::{
 };
 
 pub(super) struct CloseSnapshotCache {
-    snapshots: RefCell<HashMap<ViewId, Vec<CachedRenderElement>>>,
+    snapshots: RefCell<HashMap<ViewId, CachedSnapshot>>,
 }
 
 pub(super) struct SnapshotRefresh {
     enabled: bool,
-    entries: HashMap<ViewId, Vec<CachedRenderElement>>,
+    entries: HashMap<ViewId, CachedSnapshot>,
     retained: HashSet<ViewId>,
+}
+
+pub(super) struct SnapshotSurfacePresentation {
+    pub(super) clip: Rectangle<i32, Physical>,
+    pub(super) rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
+    pub(super) opacity: f32,
+}
+
+#[derive(Default)]
+struct CachedSnapshot {
+    elements: Vec<CachedRenderElement>,
+    opacity: Option<f32>,
 }
 
 enum CachedRenderElement {
     Texture {
         buffer: TextureBuffer<GlesTexture>,
         location: Point<f64, Physical>,
+        alpha: f32,
         src: Rectangle<f64, Logical>,
         size: Size<i32, Logical>,
         clip: Rectangle<i32, Physical>,
@@ -61,6 +74,7 @@ enum CachedRenderElement {
         id: Id,
         commit: CommitCounter,
         color: Color32F,
+        alpha: f32,
         geometry: Rectangle<i32, Physical>,
         logical_size: Size<i32, Logical>,
         rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
@@ -78,16 +92,23 @@ impl CloseSnapshotCache {
         &self,
         renderer: &mut GlesRenderer,
         view_id: ViewId,
+        opacity: f32,
         output_scale: f64,
         border_color: Color32F,
         white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
     ) -> Vec<SceneRenderElement> {
-        self.snapshots
-            .borrow()
-            .get(&view_id)
-            .into_iter()
-            .flatten()
-            .filter_map(|element| element.render(renderer, output_scale, border_color, white))
+        let snapshots = self.snapshots.borrow();
+        let Some(snapshot) = snapshots.get(&view_id) else {
+            return Vec::new();
+        };
+        let captured = snapshot.opacity.unwrap_or(opacity);
+        let alpha_scale = compositor_alpha_scale(captured, opacity);
+        snapshot
+            .elements
+            .iter()
+            .filter_map(|element| {
+                element.render(renderer, output_scale, border_color, white, alpha_scale)
+            })
             .collect()
     }
 
@@ -96,9 +117,9 @@ impl CloseSnapshotCache {
             return;
         }
         let mut snapshots = self.snapshots.borrow_mut();
-        for (owner, elements) in refresh.entries {
-            if !elements.is_empty() {
-                snapshots.insert(owner, elements);
+        for (owner, snapshot) in refresh.entries {
+            if !snapshot.elements.is_empty() && snapshot.opacity.is_some() {
+                snapshots.insert(owner, snapshot);
             }
         }
         snapshots.retain(|owner, _| refresh.retained.contains(owner));
@@ -141,6 +162,7 @@ impl SnapshotRefresh {
         self.entries
             .entry(owner)
             .or_default()
+            .elements
             .push(CachedRenderElement::Border {
                 id: border.id,
                 commit: border.commit,
@@ -152,25 +174,29 @@ impl SnapshotRefresh {
             });
     }
 
-    pub(super) fn cache_surface(
+    pub(super) fn cache_surface<'a>(
         &mut self,
         owner: Option<ViewId>,
         renderer: &GlesRenderer,
-        elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+        elements: impl Iterator<Item = &'a WaylandSurfaceRenderElement<GlesRenderer>>,
         output_scale: f64,
-        clip: Rectangle<i32, Physical>,
-        rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
+        presentation: SnapshotSurfacePresentation,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
             return;
         };
         self.retained.insert(owner);
-        self.entries
-            .entry(owner)
-            .or_default()
-            .extend(elements.iter().filter_map(|element| {
-                CachedRenderElement::from_surface(renderer, element, output_scale, clip, rounding)
-            }));
+        let entry = self.entries.entry(owner).or_default();
+        entry.opacity = Some(presentation.opacity);
+        entry.elements.extend(elements.filter_map(|element| {
+            CachedRenderElement::from_surface(
+                renderer,
+                element,
+                output_scale,
+                presentation.clip,
+                presentation.rounding,
+            )
+        }));
     }
 }
 
@@ -193,6 +219,7 @@ impl CachedRenderElement {
                     None,
                 ),
                 location: geometry.loc.to_f64(),
+                alpha: element.alpha(),
                 src: element.view().src,
                 size: element.view().dst,
                 clip,
@@ -204,6 +231,7 @@ impl CachedRenderElement {
                 id: element.id().clone(),
                 commit: element.current_commit(),
                 color: *color,
+                alpha: element.alpha(),
                 geometry,
                 logical_size: element.view().dst,
                 rounding,
@@ -217,11 +245,13 @@ impl CachedRenderElement {
         output_scale: f64,
         border_color: Color32F,
         white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
+        compositor_alpha_scale: f32,
     ) -> Option<SceneRenderElement> {
         match self {
             Self::Texture {
                 buffer,
                 location,
+                alpha,
                 src,
                 size,
                 clip,
@@ -230,7 +260,7 @@ impl CachedRenderElement {
                 let element = TextureRenderElement::from_texture_buffer(
                     *location,
                     buffer,
-                    None,
+                    Some(*alpha * compositor_alpha_scale),
                     Some(*src),
                     Some(*size),
                     Kind::Unspecified,
@@ -330,6 +360,7 @@ impl CachedRenderElement {
                 id,
                 commit,
                 color,
+                alpha,
                 geometry,
                 logical_size,
                 rounding,
@@ -350,7 +381,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        *color,
+                        *color * *alpha * compositor_alpha_scale,
                         *shape,
                         *radius,
                         output_scale,
@@ -362,13 +393,21 @@ impl CachedRenderElement {
                         id.clone(),
                         *geometry,
                         *commit,
-                        *color,
+                        *color * *alpha * compositor_alpha_scale,
                         Kind::Unspecified,
                     )
                     .into(),
                 )
             }
         }
+    }
+}
+
+fn compositor_alpha_scale(captured: f32, presented: f32) -> f32 {
+    if captured > 0.0 {
+        presented / captured
+    } else {
+        1.0
     }
 }
 
@@ -381,4 +420,17 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
         buffer.w.checked_div(logical.w)
     };
     scale.unwrap_or(1).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compositor_alpha_scale;
+
+    #[test]
+    fn close_snapshot_replaces_captured_policy_alpha_once() {
+        assert_eq!(compositor_alpha_scale(0.5, 0.5), 1.0);
+        assert_eq!(0.4 * compositor_alpha_scale(0.5, 0.25), 0.2);
+        assert_eq!(0.4 * compositor_alpha_scale(0.5, 1.0), 0.8);
+        assert_eq!(compositor_alpha_scale(0.0, 0.0), 1.0);
+    }
 }

@@ -342,6 +342,7 @@ impl State {
         }
         self.xwm = None;
         self.remove_all_x11_windows();
+        self.invalidate_capture_and_scene_resources();
     }
 
     pub(crate) fn x11_runtime_failed(

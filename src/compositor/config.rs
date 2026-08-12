@@ -123,6 +123,8 @@ impl State {
             ?origin,
             changed = report.changed(),
             window_rules_changed = report.window_rules_changed,
+            appearance_rules_changed = report.appearance_rules_changed,
+            appearance_effect_changed = report.appearance_effect_changed,
             visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
             switch_bindings_changed = report.switch_bindings_changed,
@@ -141,6 +143,7 @@ impl State {
             gaps_changed = report.gaps_changed,
             border_changed = report.border_changed,
             window_changed = report.window_changed,
+            blur_changed = report.blur_changed,
             notify_changed = report.notify_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
@@ -171,6 +174,9 @@ impl State {
         let previous = self.active_config.current().clone();
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         if candidate == &previous && !runtime_output_override {
+            let appearance_update =
+                self.replace_appearance_rules(generation, candidate.appearance_rules());
+            debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
             return Ok(ConfigApplyReport::default());
         }
@@ -199,6 +205,7 @@ impl State {
         let gaps_changed = candidate.gaps() != previous.gaps();
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
+        let blur_changed = candidate.blur() != previous.blur();
         let notify_changed = candidate.notify() != previous.notify();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -219,6 +226,7 @@ impl State {
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let window_rules_changed = candidate.window_rules() != previous.window_rules();
+        let appearance_rules_changed = candidate.appearance_rules() != previous.appearance_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
         let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
@@ -358,6 +366,15 @@ impl State {
         if window_rules_changed {
             self.replace_opening_rules(generation, candidate.window_rules());
         }
+        let appearance_update =
+            self.replace_appearance_rules(generation, candidate.appearance_rules());
+        let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
+        if appearance_update.effective_changed || visible_blur_changed {
+            self.capture_engine.invalidate();
+        }
+        if appearance_update.visible_changed || visible_blur_changed {
+            self.request_redraw();
+        }
         self.cancel_pending_shortcut_sequence();
 
         Ok(ConfigApplyReport {
@@ -378,6 +395,7 @@ impl State {
             gaps_changed,
             border_changed,
             window_changed,
+            blur_changed,
             notify_changed,
             special_changed,
             cursor_changed,
@@ -394,6 +412,10 @@ impl State {
             workspace_rules_changed,
             workspace_placement_changed,
             window_rules_changed,
+            appearance_rules_changed,
+            appearance_effect_changed: appearance_update.effective_changed,
+            visible_appearance_changed: appearance_update.visible_changed,
+            visible_blur_changed,
             environment_changed,
             startup_changed,
             xwayland_restart_required,
@@ -420,6 +442,7 @@ struct ConfigApplyReport {
     gaps_changed: bool,
     border_changed: bool,
     window_changed: bool,
+    blur_changed: bool,
     notify_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
@@ -436,6 +459,10 @@ struct ConfigApplyReport {
     workspace_rules_changed: bool,
     workspace_placement_changed: bool,
     window_rules_changed: bool,
+    appearance_rules_changed: bool,
+    appearance_effect_changed: bool,
+    visible_appearance_changed: bool,
+    visible_blur_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
@@ -460,6 +487,7 @@ impl ConfigApplyReport {
             || self.gaps_changed
             || self.border_changed
             || self.window_changed
+            || self.blur_changed
             || self.notify_changed
             || self.special_changed
             || self.cursor_changed
@@ -473,6 +501,7 @@ impl ConfigApplyReport {
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed
+            || self.appearance_rules_changed
             || self.environment_changed
             || self.startup_changed
             || self.xwayland_restart_required
@@ -487,6 +516,8 @@ impl ConfigApplyReport {
             || self.workspace_count_changed
             || self.cursor_changed
             || self.window_changed
+            || self.visible_appearance_changed
+            || self.visible_blur_changed
     }
 }
 

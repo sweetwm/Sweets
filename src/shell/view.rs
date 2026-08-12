@@ -13,7 +13,11 @@ use crate::{
     shell::hit_test::{SceneBorder, SceneDamage},
 };
 
-use super::{OpeningDecision, visual::ViewVisual};
+use super::{
+    OpeningDecision,
+    appearance::{AppearanceDecision, PresentedAppearance},
+    visual::{ViewBlurParameters, ViewVisual},
+};
 
 mod backend;
 mod fence;
@@ -39,9 +43,11 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
+    presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
     opening: Option<OpeningDecision>,
+    appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
 }
@@ -56,9 +62,11 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
             opening: None,
+            appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
         }
@@ -70,6 +78,7 @@ impl View {
         root_surface: WlSurface,
         coordinates: super::x11::X11CoordinateSpace,
         opening: OpeningDecision,
+        appearance: AppearanceDecision,
     ) -> Self {
         Self {
             id,
@@ -78,9 +87,11 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
             opening: Some(opening),
+            appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
         }
@@ -138,6 +149,17 @@ impl View {
         if self.opening.is_none() {
             self.opening = Some(opening);
         }
+    }
+
+    pub(super) fn set_appearance_decision(&mut self, appearance: AppearanceDecision) {
+        self.appearance = appearance;
+        if let Some(presented) = &mut self.presented_appearance {
+            presented.replace_decision(appearance);
+        }
+    }
+
+    pub(super) fn appearance_decision(&self) -> AppearanceDecision {
+        self.appearance
     }
 
     pub(super) fn set_size_hint_floating_reason(&mut self, reason: SizeHintFloatingReason) {
@@ -282,14 +304,31 @@ impl View {
         outer: LayoutRect,
         content: LayoutRect,
         output_name: String,
+        appearance: PresentedAppearance,
     ) {
         self.presented_target = Some((outer, content));
         self.presented_output_name = Some(output_name);
+        self.presented_appearance = Some(appearance);
+    }
+
+    pub(super) fn presented_appearance(&self) -> Option<PresentedAppearance> {
+        self.presented_appearance
+    }
+
+    pub(super) fn replace_presented_blur(
+        &mut self,
+        blur: sweets_config::BlurConfig,
+        blur_epoch: u64,
+    ) {
+        if let Some(presented) = &mut self.presented_appearance {
+            presented.replace_blur(blur, blur_epoch);
+        }
     }
 
     pub(super) fn clear_presented_target(&mut self) {
         self.presented_target = None;
         self.presented_output_name = None;
+        self.presented_appearance = None;
     }
 
     pub(super) fn send_close(&self) {
@@ -329,6 +368,21 @@ impl View {
     ) -> Option<SceneDamage> {
         self.visual
             .rounding_damage(radius, geometry, output_name, special)
+    }
+
+    pub(super) fn blur_element(
+        &mut self,
+        geometry: LayoutRect,
+        parameters: ViewBlurParameters,
+        output_name: &str,
+        special: bool,
+    ) -> crate::shell::SceneBlur {
+        self.visual
+            .blur_element(geometry, parameters, output_name, special)
+    }
+
+    pub(super) fn disable_blur(&mut self) {
+        self.visual.disable_blur();
     }
 
     pub(super) fn metadata(&self) -> ViewMetadata {

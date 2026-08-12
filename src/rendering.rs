@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -24,18 +26,27 @@ use smithay::{
 
 use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
 
+mod blur;
 mod capture;
+mod constant_alpha;
 mod cursor_scale;
 mod damage;
 mod feedback;
+#[cfg(test)]
+mod framebuffer_effect_contract;
 mod geometry;
+mod optimized_source;
 mod rounding;
 mod snapshot;
+mod surface_tree;
 
+pub(crate) use blur::OptimizedBlurStats;
+use blur::{BlurRenderElement, OptimizedBlurCache};
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
+pub(crate) use constant_alpha::surface_tree_constant_alpha_is_opaque;
 use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
@@ -45,7 +56,7 @@ use rounding::{
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
     shaders, will_clip,
 };
-use snapshot::{CloseSnapshotCache, SnapshotRefresh};
+use snapshot::{CloseSnapshotCache, SnapshotRefresh, SnapshotSurfacePresentation};
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -54,6 +65,7 @@ const CURSOR_FILL_OFFSET: (i32, i32) = (2, 2);
 render_elements! {
     pub(crate) SceneRenderElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    Blur=BlurRenderElement,
     ClippedSurface=CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     RoundedSurface=RoundedSurfaceRenderElement,
@@ -88,6 +100,7 @@ pub(crate) struct CursorRenderer {
     fill: SolidColorBuffer,
     close_snapshots: CloseSnapshotCache,
     white: MemoryRenderBuffer,
+    optimized_blur: RefCell<OptimizedBlurCache>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -96,10 +109,13 @@ pub(crate) enum RenderTarget {
     Capture { include_cursor: bool },
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct SceneOutput<'a> {
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) name: &'a str,
     pub(crate) scale: f64,
+    pub(crate) transform: Transform,
+    pub(crate) clear_color: [f32; 4],
     pub(crate) target: RenderTarget,
 }
 
@@ -123,6 +139,7 @@ impl CursorRenderer {
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
             close_snapshots: CloseSnapshotCache::new(),
             white: white_pixel_buffer(),
+            optimized_blur: RefCell::new(OptimizedBlurCache::default()),
         }
     }
 
@@ -133,6 +150,7 @@ impl CursorRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
+        let optimized = self.prepare_optimized_blur(renderer, scene, output);
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -150,11 +168,23 @@ impl CursorRenderer {
                 continue;
             }
             match element {
+                SceneElement::Blur(effect) => {
+                    if let Some(element) = blur::render_element(
+                        renderer,
+                        effect,
+                        output.geometry,
+                        output.scale,
+                        optimized.as_ref(),
+                    ) {
+                        elements.push(element.into());
+                    }
+                }
                 SceneElement::Snapshot(snapshot) => {
                     snapshot_refresh.retain(snapshot.view_id);
                     elements.extend(self.close_snapshots.render(
                         renderer,
                         snapshot.view_id,
+                        snapshot.opacity,
                         output.scale,
                         snapshot.border_color,
                         &self.white,
@@ -298,7 +328,6 @@ impl CursorRenderer {
                     }
                 }
                 SceneElement::Surface(surface) => {
-                    let location = surface.location - output.geometry.loc;
                     let clip = surface
                         .clip
                         .unwrap_or(output.geometry)
@@ -308,32 +337,31 @@ impl CursorRenderer {
                     };
                     let local_clip =
                         physical_rect_from_rounded_edges(clip, output.geometry, output.scale);
-                    let surface_elements = render_elements_from_surface_tree::<
-                        GlesRenderer,
-                        WaylandSurfaceRenderElement<GlesRenderer>,
-                    >(
+                    let surface_nodes = surface_tree::render(
                         renderer,
-                        &surface.surface,
-                        location.to_physical_precise_round(output.scale),
+                        surface,
+                        output.geometry,
                         output.scale,
-                        1.0,
-                        Kind::Unspecified,
+                        optimized.as_ref(),
                     );
                     snapshot_refresh.cache_surface(
                         surface.snapshot_owner,
                         renderer,
-                        &surface_elements,
+                        surface_nodes.iter().map(|node| &node.surface),
                         output.scale,
-                        local_clip,
-                        surface.rounding.map(|rounding| {
-                            (
-                                Rectangle::new(
-                                    (rounding.geometry.loc - output.geometry.loc).to_f64(),
-                                    rounding.geometry.size.to_f64(),
-                                ),
-                                fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
-                            )
-                        }),
+                        SnapshotSurfacePresentation {
+                            clip: local_clip,
+                            rounding: surface.rounding.map(|rounding| {
+                                (
+                                    Rectangle::new(
+                                        (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                                        rounding.geometry.size.to_f64(),
+                                    ),
+                                    fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
+                                )
+                            }),
+                            opacity: surface.opacity,
+                        },
                     );
                     let full_commit_damage =
                         requires_full_commit_damage(surface.damage_policy, output.scale);
@@ -349,11 +377,13 @@ impl CursorRenderer {
                     } else {
                         (None, None, None)
                     };
-                    elements.extend(surface_elements.into_iter().filter_map(|element| {
-                        if let Some((shape, radius)) = rounding
-                            && will_clip(&element, output.scale, shape, radius)
-                        {
-                            match element.texture() {
+                    for node in surface_nodes {
+                        let element = node.surface;
+                        let rendered = (|| {
+                            if let Some((shape, radius)) = rounding
+                                && will_clip(&element, output.scale, shape, radius)
+                            {
+                                match element.texture() {
                                 smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_)
                                     if surface_shader.is_some() =>
                                 {
@@ -387,7 +417,7 @@ impl CursorRenderer {
                                         inner,
                                         element.id().clone(),
                                         element.current_commit(),
-                                        *color,
+                                        *color * element.alpha(),
                                         shape,
                                         radius,
                                         output.scale,
@@ -397,15 +427,22 @@ impl CursorRenderer {
                                 }
                                 _ => {}
                             }
+                            }
+                            let element =
+                                CropRenderElement::from_element(element, output.scale, local_clip)?;
+                            Some(if full_commit_damage {
+                                FullCommitDamage::new(element).into()
+                            } else {
+                                element.into()
+                            })
+                        })();
+                        if let Some(rendered) = rendered {
+                            elements.push(rendered);
                         }
-                        let element =
-                            CropRenderElement::from_element(element, output.scale, local_clip)?;
-                        Some(if full_commit_damage {
-                            FullCommitDamage::new(element).into()
-                        } else {
-                            element.into()
-                        })
-                    }));
+                        if let Some(effect) = node.blur {
+                            elements.push(effect.into());
+                        }
+                    }
                 }
                 SceneElement::Damage(damage) => {
                     let geometry = physical_rect_from_rounded_edges(
@@ -420,6 +457,14 @@ impl CursorRenderer {
         }
         self.close_snapshots.finish_refresh(snapshot_refresh);
         elements
+    }
+
+    pub(crate) fn release_optimized_blur(&self) {
+        self.optimized_blur.borrow_mut().release();
+    }
+
+    pub(crate) fn optimized_blur_stats(&self) -> OptimizedBlurStats {
+        self.optimized_blur.borrow().stats()
     }
 }
 

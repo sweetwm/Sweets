@@ -185,6 +185,13 @@ impl Backend {
         }
     }
 
+    pub(crate) fn invalidate_scene_resources(&mut self) {
+        match self {
+            Self::Nested(backend) => backend.invalidate_scene_resources(),
+            Self::Native(backend) => backend.invalidate_scene_resources(),
+        }
+    }
+
     pub(crate) fn set_output_power(
         &mut self,
         output_name: &str,

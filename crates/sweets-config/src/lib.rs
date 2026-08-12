@@ -1,9 +1,13 @@
 //! Bounded loading and owned configuration types for Sweets
 
+mod appearance;
+mod appearance_lua;
 mod binding;
 mod binding_emergency;
 mod binding_key;
 mod binding_lua;
+mod blur;
+mod blur_lua;
 mod border;
 mod border_lua;
 mod cursor;
@@ -38,10 +42,15 @@ mod switch_lua;
 mod window;
 mod window_lua;
 
+pub use appearance::{
+    APPEARANCE_RULE_AGGREGATE_BYTES, APPEARANCE_RULE_LIMIT, AppearancePolicy, AppearanceRule,
+    ViewAppearance, ViewOpacity, resolve_view_appearance,
+};
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
     KeyBinding, LayoutResetScope, ModKey, ResizeAxis, ResizeDirection,
 };
+pub use blur::{BlurConfig, BlurMode, BlurNoise, BlurStrength};
 pub use border::BorderConfig;
 pub use cursor::CursorConfig;
 pub use error::{ConfigError, ConfigErrorKind};

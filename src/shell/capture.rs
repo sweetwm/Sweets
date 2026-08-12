@@ -28,11 +28,12 @@ impl ShellState {
             return None;
         }
 
-        let (outer, content) = self.presented_target(view_id)?;
+        let (_, content) = self.presented_target(view_id)?;
         if content.size.0 <= 0 || content.size.1 <= 0 {
             return None;
         }
         let output_name = self.presented_output_name(view_id)?.to_owned();
+        let appearance = self.presented_appearance(view);
         let capture_origin = Point::<i32, Logical>::from(content.location);
         let logical_size = Size::<i32, Logical>::from(content.size);
         let surface = SceneSurface {
@@ -48,12 +49,15 @@ impl ShellState {
                 SurfaceDamagePolicy::Tracked
             },
             rounding: {
-                let radius = self.effective_corner_radius(view_id, outer);
+                let radius = appearance.corner_radius();
                 (!radius.is_zero()).then_some(SceneRounding {
                     geometry: Rectangle::from_size(logical_size),
                     radius,
                 })
             },
+            opacity: appearance.opacity(),
+            protocol_blur: None,
+            optimized_blur_source: false,
             special: false,
         };
         Some(ViewCaptureScene {

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use smithay::{
     backend::renderer::{
         Color32F,
@@ -10,7 +12,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 
-use super::ShellState;
+use super::{ShellState, appearance::PresentedAppearance, visual::ViewBlurParameters};
 use crate::{desktop::ViewId, layout::LayoutRect};
 
 mod output;
@@ -33,13 +35,40 @@ pub(crate) struct SceneSurface {
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) damage_policy: SurfaceDamagePolicy,
     pub(crate) rounding: Option<SceneRounding>,
+    pub(crate) opacity: f32,
+    pub(crate) protocol_blur: Option<SceneProtocolBlur>,
+    pub(crate) optimized_blur_source: bool,
     pub(crate) special: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SceneProtocolBlur {
+    pub(crate) mode: sweets_config::BlurMode,
+    pub(crate) strength: sweets_config::BlurStrength,
+    pub(crate) noise: sweets_config::BlurNoise,
+    pub(crate) visual_epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SceneRounding {
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) radius: sweets_config::CornerRadius,
+}
+
+#[derive(Clone)]
+pub(crate) struct SceneBlur {
+    pub(crate) id: Id,
+    pub(crate) commit: CommitCounter,
+    pub(crate) geometry: Rectangle<i32, Logical>,
+    pub(crate) radius: sweets_config::CornerRadius,
+    pub(crate) regions: Option<Arc<Vec<Rectangle<i32, Logical>>>>,
+    pub(crate) clip: Option<SceneRounding>,
+    pub(crate) mode: sweets_config::BlurMode,
+    pub(crate) strength: sweets_config::BlurStrength,
+    pub(crate) noise: sweets_config::BlurNoise,
+    pub(crate) alpha: f32,
+    pub(crate) output_name: String,
+    pub(crate) special: bool,
 }
 
 impl SceneSurface {
@@ -53,6 +82,10 @@ impl SceneSurface {
             .map_or(self.output_name == output_name, |geometry| {
                 geometry.overlaps(output_geometry)
             })
+    }
+
+    pub(crate) fn has_protocol_blur(&self) -> bool {
+        self.protocol_blur.is_some() && crate::protocol::surface_tree_has_blur(&self.surface)
     }
 }
 
@@ -99,12 +132,14 @@ pub(crate) struct SceneSnapshot {
     pub(crate) view_id: crate::desktop::ViewId,
     pub(crate) output_name: String,
     pub(crate) border_color: Color32F,
+    pub(crate) opacity: f32,
     pub(crate) special: bool,
 }
 
 #[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
+    Blur(SceneBlur),
     Border(SceneBorder),
     Solid(SceneSolid),
     Memory(SceneMemory),
@@ -116,6 +151,7 @@ impl SceneElement {
     pub(crate) fn output_name(&self) -> &str {
         match self {
             Self::Surface(surface) => &surface.output_name,
+            Self::Blur(blur) => &blur.output_name,
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
@@ -131,6 +167,7 @@ impl SceneElement {
     ) -> bool {
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
+            Self::Blur(blur) => blur.geometry.overlaps(output_geometry),
             Self::Border(border) => {
                 let geometry = if border.primary && !border.content_radius.is_zero() {
                     border.shape
@@ -149,11 +186,20 @@ impl SceneElement {
     pub(crate) fn is_special(&self) -> bool {
         match self {
             Self::Surface(surface) => surface.special,
+            Self::Blur(blur) => blur.special,
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
             Self::Memory(_) => false,
             Self::Snapshot(snapshot) => snapshot.special,
             Self::Damage(damage) => damage.special,
+        }
+    }
+
+    pub(crate) fn has_framebuffer_effect(&self) -> bool {
+        match self {
+            Self::Blur(_) => true,
+            Self::Surface(surface) => surface.has_protocol_blur(),
+            _ => false,
         }
     }
 }
@@ -200,8 +246,9 @@ impl ShellState {
             self.presentation_order()
                 .filter_map(|id| {
                     let view = self.views.iter().find(|view| view.id() == id)?;
-                    let (outer, content) = self.presented_target(id)?;
-                    let radius = self.effective_corner_radius(id, outer);
+                    let (_, content) = self.presented_target(id)?;
+                    let appearance = self.presented_appearance(view);
+                    let radius = appearance.corner_radius();
                     let output_name = self.presented_output_name(id)?.to_owned();
                     let root = view.root_surface().clone();
                     let mut surfaces = PopupManager::popups_for_surface(&root)
@@ -218,6 +265,9 @@ impl ShellState {
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
                             rounding: None,
+                            opacity: 1.0,
+                            protocol_blur: self.protocol_blur_for_appearance(appearance),
+                            optimized_blur_source: false,
                             special: self.presented_is_special(id),
                         })
                         .collect::<Vec<_>>();
@@ -234,6 +284,9 @@ impl ShellState {
                             SurfaceDamagePolicy::Tracked
                         },
                         rounding: self.scene_rounding(radius, content),
+                        opacity: appearance.opacity(),
+                        protocol_blur: self.protocol_blur_for_appearance(appearance),
+                        optimized_blur_source: false,
                         special: self.presented_is_special(id),
                     });
                     Some(surfaces)
@@ -252,25 +305,23 @@ impl ShellState {
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
-        elements.extend(
-            self.closing_presentations
-                .iter()
-                .map(|closing| {
-                    SceneElement::Snapshot(SceneSnapshot {
-                        view_id: closing.view_id,
-                        output_name: closing.output_name.clone(),
-                        border_color: super::border::resolved_border_color(
-                            self.border,
-                            visually_focused == Some(closing.view_id),
-                            closing.urgent,
-                        )
-                        .as_f32()
-                        .into(),
-                        special: self.presented_is_special(closing.view_id),
-                    })
-                })
-                .collect::<Vec<_>>(),
-        );
+        elements.extend(self.closing_presentations.iter().flat_map(|closing| {
+            let mut elements = vec![SceneElement::Snapshot(SceneSnapshot {
+                view_id: closing.view_id,
+                output_name: closing.output_name.clone(),
+                border_color: super::border::resolved_border_color(
+                    self.border,
+                    visually_focused == Some(closing.view_id),
+                    closing.urgent,
+                )
+                .as_f32()
+                .into(),
+                opacity: closing.opacity,
+                special: self.presented_is_special(closing.view_id),
+            })];
+            elements.extend(closing.effects.iter().cloned().map(SceneElement::Blur));
+            elements
+        }));
         for id in ids {
             // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
             // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
@@ -291,7 +342,8 @@ impl ShellState {
             let Some(output_name) = self.presented_output_name(id).map(str::to_owned) else {
                 continue;
             };
-            let radius = self.effective_corner_radius(id, outer);
+            let appearance = self.presented_appearance(&self.views[index]);
+            let radius = appearance.corner_radius();
             let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
                 && self.desktop.output_contains(&output_name, outer))
             .then_some(id);
@@ -312,6 +364,9 @@ impl ShellState {
                             snapshot_owner: None,
                             damage_policy: SurfaceDamagePolicy::Tracked,
                             rounding: None,
+                            opacity: 1.0,
+                            protocol_blur: self.protocol_blur_for_appearance(appearance),
+                            optimized_blur_source: false,
                             special: self.presented_is_special(id),
                         })
                     }),
@@ -329,8 +384,14 @@ impl ShellState {
                     SurfaceDamagePolicy::Tracked
                 },
                 rounding: self.scene_rounding(radius, content),
+                opacity: appearance.opacity(),
+                protocol_blur: self.protocol_blur_for_appearance(appearance),
+                optimized_blur_source: false,
                 special: self.presented_is_special(id),
             }));
+            if let Some(blur) = self.scene_blur_for_view(index, content, appearance, &output_name) {
+                elements.push(SceneElement::Blur(blur));
+            }
             let color = self.border_color(id, visually_focused).as_f32().into();
             let special = self.presented_is_special(id);
             elements.extend(
@@ -351,6 +412,46 @@ impl ShellState {
             }
         }
         elements
+    }
+
+    pub(super) fn scene_blur_for_view(
+        &mut self,
+        index: usize,
+        content: LayoutRect,
+        appearance: PresentedAppearance,
+        output_name: &str,
+    ) -> Option<SceneBlur> {
+        let enabled = appearance.forced_blur()
+            && !crate::protocol::surface_tree_has_blur(self.views.get(index)?.root_surface());
+        if !enabled {
+            self.views[index].disable_blur();
+            return None;
+        }
+        let id = self.views[index].id();
+        let special = self.presented_is_special(id);
+        Some(self.views[index].blur_element(
+            content,
+            ViewBlurParameters {
+                radius: appearance.corner_radius(),
+                mode: appearance.blur_mode(),
+                strength: appearance.blur_strength(),
+                noise: appearance.blur_noise(),
+            },
+            output_name,
+            special,
+        ))
+    }
+
+    pub(super) fn protocol_blur_for_appearance(
+        &self,
+        appearance: PresentedAppearance,
+    ) -> Option<SceneProtocolBlur> {
+        (appearance.blur_enabled() && !appearance.blur_vetoed()).then_some(SceneProtocolBlur {
+            mode: appearance.blur_mode(),
+            strength: appearance.blur_strength(),
+            noise: appearance.blur_noise(),
+            visual_epoch: appearance.visual_epoch(),
+        })
     }
 
     pub(super) fn effective_corner_radius(

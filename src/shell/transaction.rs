@@ -2,13 +2,14 @@ use std::time::Duration;
 
 use smithay::{
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
+    utils::Rectangle,
     wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
 use tracing::{debug, trace};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
-use super::ShellState;
+use super::{SceneSurface, ShellState, SurfaceDamagePolicy};
 
 mod readiness;
 mod state;
@@ -45,17 +46,19 @@ impl ShellState {
             .iter()
             .filter_map(|view| {
                 let id = view.id();
+                let outer = self.desktop.target(id)?;
                 Some((
                     id,
-                    self.desktop.target(id)?,
+                    outer,
                     self.desktop.content_target(id)?,
                     self.desktop.output_name_for_view(id)?.to_owned(),
+                    self.current_presented_appearance(id, outer)?,
                 ))
             })
             .collect::<Vec<_>>();
-        for (id, outer, content, output_name) in targets {
+        for (id, outer, content, output_name, appearance) in targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.set_presented_target(outer, content, output_name);
+                view.set_presented_target(outer, content, output_name, appearance);
             }
         }
     }
@@ -106,11 +109,15 @@ impl ShellState {
         {
             return None;
         }
-        let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
-        let held_focus = self.desktop.focused() == Some(view_id);
-        let urgent = self.desktop.is_urgent(view_id);
-
         self.capture_resize_presentation();
+        let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
+        let held_focus = self
+            .presented_focus()
+            .unwrap_or_else(|| self.desktop.focused())
+            == Some(view_id);
+        let urgent = self.desktop.is_urgent(view_id);
+        let (opacity, effects) = self.capture_closing_visuals(view_id, &output_name)?;
+
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();
             return None;
@@ -140,12 +147,49 @@ impl ShellState {
             barrier: barrier.clone(),
             held_focus,
             urgent,
+            opacity,
+            effects,
         });
         trace!(
             ?view_id,
             "holding closing presentation for workspace reflow"
         );
         Some(barrier)
+    }
+
+    fn capture_closing_visuals(
+        &mut self,
+        view_id: ViewId,
+        output_name: &str,
+    ) -> Option<(f32, Vec<super::SceneBlur>)> {
+        let (_, content) = self.presented_target(view_id)?;
+        let index = self.views.iter().position(|view| view.id() == view_id)?;
+        let appearance = self.presented_appearance(&self.views[index]);
+        let root_scene = SceneSurface {
+            surface: self.views[index].root_surface().clone(),
+            location: self.views[index].surface_location(content),
+            clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+            visibility: None,
+            output_name: output_name.to_owned(),
+            snapshot_owner: Some(view_id),
+            damage_policy: if self.views[index].is_x11() {
+                SurfaceDamagePolicy::FullOnFractionalScale
+            } else {
+                SurfaceDamagePolicy::Tracked
+            },
+            rounding: self.scene_rounding(appearance.corner_radius(), content),
+            opacity: appearance.opacity(),
+            protocol_blur: self.protocol_blur_for_appearance(appearance),
+            optimized_blur_source: false,
+            special: self.presented_is_special(view_id),
+        };
+        let mut effects = root_scene.retained_protocol_blurs();
+        if effects.is_empty()
+            && let Some(effect) = self.scene_blur_for_view(index, content, appearance, output_name)
+        {
+            effects.push(effect);
+        }
+        Some((appearance.opacity(), effects))
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -523,8 +567,16 @@ impl ShellState {
         self.resize_transactions.presented_special = Some(active.special);
         self.resize_transactions.presented_special_overlay = Some(active.special_overlay);
         for (view_id, target) in active.targets {
+            let appearance = self.current_presented_appearance(view_id, target.outer);
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
-                view.set_presented_target(target.outer, target.content, target.output_name);
+                if let Some(appearance) = appearance {
+                    view.set_presented_target(
+                        target.outer,
+                        target.content,
+                        target.output_name,
+                        appearance,
+                    );
+                }
             }
         }
         self.reconfigure_popups_for_output();

@@ -208,12 +208,14 @@ impl ShellState {
         let pending = self.pending_x11.remove(index);
         let root = pending.root?;
         let opening = pending.opening?;
+        let appearance = self.appearance_rules.resolve(opening.identity());
         let view = View::new_x11(
             pending.id,
             pending.surface.clone(),
             root.clone(),
             self.x11_coordinates,
             opening,
+            appearance,
         );
         let metadata = super::properties::X11Metadata::capture(&pending.surface);
         info!(

@@ -92,9 +92,12 @@ impl NativeOutput {
                 geometry,
                 name: &output_name,
                 scale: self.scale.as_f64(),
+                transform: self.output.current_transform(),
+                clear_color: self.clear_color,
                 target: RenderTarget::Display,
             },
         );
+        let optimized_blur = self.cursor_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
             geometry,
@@ -153,6 +156,7 @@ impl NativeOutput {
             sync_time,
             damage_rectangles,
             damage_pixels,
+            optimized_blur,
         };
         if frame.is_empty {
             self.profiler.record(profile_sample);
@@ -218,6 +222,7 @@ impl NativeOutput {
                 scene: surfaces,
                 cursor,
                 output_geometry: geometry,
+                output_transform: self.output.current_transform(),
                 clear_color: self.clear_color,
             },
             target,
@@ -283,6 +288,9 @@ impl NativeOutput {
                 output = self.name,
                 fullscreen = inputs.fullscreen,
                 single_surface = inputs.single_surface,
+                compositor_opacity_opaque = inputs.compositor_opacity_opaque,
+                constant_alpha_opaque = inputs.constant_alpha_opaque,
+                framebuffer_effect = inputs.has_effect,
                 secure_scene = inputs.secure_scene,
                 normal_transform = inputs.normal_transform,
                 primary_enabled = policy.primary_enabled(),

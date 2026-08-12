@@ -12,6 +12,7 @@ use smithay::{
         Client, DisplayHandle, Weak, backend::GlobalId, protocol::wl_surface::WlSurface,
     },
     wayland::{
+        alpha_modifier::AlphaModifierState,
         commit_timing::CommitTimingManagerState,
         compositor::CompositorState as SmithayCompositorState,
         cursor_shape::CursorShapeManagerState,
@@ -66,6 +67,9 @@ mod xwayland;
 
 pub(crate) use output::frame::FrameTimerUpdate;
 pub(crate) use session::IdleTimerUpdate;
+pub(crate) use surface::background_effect::{
+    committed_blur_region_for_render, surface_tree_has_blur,
+};
 
 use self::{
     desktop::{toplevel as foreign_toplevel, workspace},
@@ -101,6 +105,8 @@ pub(crate) struct State {
     _viewporter: ViewporterState,
     _fractional_scale: FractionalScaleManagerState,
     _single_pixel_buffer: SinglePixelBufferState,
+    _alpha_modifier: AlphaModifierState,
+    _background_effect: surface::background_effect::BackgroundEffectState,
     _system_bell: XdgSystemBellState,
     _pointer_constraints: PointerConstraintsState,
     _pointer_gestures: PointerGesturesState,

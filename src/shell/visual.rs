@@ -5,7 +5,7 @@ use smithay::{
 
 use crate::{
     layout::LayoutRect,
-    shell::hit_test::{SceneBorder, SceneDamage},
+    shell::hit_test::{SceneBlur, SceneBorder, SceneDamage},
 };
 
 pub(super) struct ViewVisual {
@@ -13,6 +13,21 @@ pub(super) struct ViewVisual {
     rounding_radius: sweets_config::CornerRadius,
     rounding_id: Id,
     rounding_commit: CommitCounter,
+    blur: BlurVisual,
+}
+
+struct BlurVisual {
+    id: Id,
+    commit: CommitCounter,
+    parameters: Option<ViewBlurParameters>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ViewBlurParameters {
+    pub(super) radius: sweets_config::CornerRadius,
+    pub(super) mode: sweets_config::BlurMode,
+    pub(super) strength: sweets_config::BlurStrength,
+    pub(super) noise: sweets_config::BlurNoise,
 }
 
 struct BorderStrip {
@@ -36,6 +51,11 @@ impl ViewVisual {
             rounding_radius: sweets_config::CornerRadius::default(),
             rounding_id: Id::new(),
             rounding_commit: CommitCounter::default(),
+            blur: BlurVisual {
+                id: Id::new(),
+                commit: CommitCounter::default(),
+                parameters: None,
+            },
         }
     }
 
@@ -101,6 +121,39 @@ impl ViewVisual {
             special,
         })
     }
+
+    pub(super) fn blur_element(
+        &mut self,
+        geometry: LayoutRect,
+        parameters: ViewBlurParameters,
+        output_name: &str,
+        special: bool,
+    ) -> SceneBlur {
+        if self.blur.parameters != Some(parameters) {
+            self.blur.parameters = Some(parameters);
+            self.blur.commit.increment();
+        }
+        SceneBlur {
+            id: self.blur.id.clone(),
+            commit: self.blur.commit,
+            geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
+            radius: parameters.radius,
+            regions: None,
+            clip: None,
+            mode: parameters.mode,
+            strength: parameters.strength,
+            noise: parameters.noise,
+            alpha: 1.0,
+            output_name: output_name.to_owned(),
+            special,
+        }
+    }
+
+    pub(super) fn disable_blur(&mut self) {
+        if self.blur.parameters.take().is_some() {
+            self.blur.commit.increment();
+        }
+    }
 }
 
 fn strip_geometries(outer: LayoutRect, content: LayoutRect, width: i32) -> [LayoutRect; 4] {
@@ -131,7 +184,7 @@ fn strip_geometries(outer: LayoutRect, content: LayoutRect, width: i32) -> [Layo
 mod tests {
     use smithay::backend::renderer::Color32F;
 
-    use super::ViewVisual;
+    use super::{ViewBlurParameters, ViewVisual};
     use crate::layout::LayoutRect;
 
     #[test]
@@ -204,5 +257,42 @@ mod tests {
                 .rounding_damage(Default::default(), geometry, "test", false)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn blur_identity_is_stable_and_visual_transitions_advance_commit() {
+        let mut visual = ViewVisual::new();
+        let geometry = LayoutRect::new((10, 20), (300, 200));
+        let radius = sweets_config::CornerRadius::uniform(12);
+        let strength = sweets_config::BlurStrength::new(8).expect("valid strength");
+        let noise = sweets_config::BlurNoise::new(0.02).expect("valid noise");
+        let scene = ViewBlurParameters {
+            radius,
+            mode: sweets_config::BlurMode::Scene,
+            strength,
+            noise,
+        };
+
+        let first = visual.blur_element(geometry, scene, "test", false);
+        let stable =
+            visual.blur_element(LayoutRect::new((30, 40), (300, 200)), scene, "test", false);
+        assert_eq!(stable.id, first.id);
+        assert_eq!(stable.commit, first.commit);
+
+        let optimized = visual.blur_element(
+            geometry,
+            ViewBlurParameters {
+                mode: sweets_config::BlurMode::Optimized,
+                ..scene
+            },
+            "test",
+            false,
+        );
+        assert_ne!(optimized.commit, stable.commit);
+
+        visual.disable_blur();
+        let restored = visual.blur_element(geometry, scene, "test", false);
+        assert_eq!(restored.id, first.id);
+        assert_ne!(restored.commit, first.commit);
     }
 }

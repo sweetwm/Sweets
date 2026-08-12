@@ -37,11 +37,7 @@ pub(crate) fn install(
 }
 
 fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
-    let mut backend = None;
-    let mut app_id = None;
-    let mut title = None;
-    let mut dialog = None;
-    let mut transient = None;
+    let mut matcher = MatcherBuilder::default();
     let mut workspace = None;
     let mut monitor = None;
     let mut floating = None;
@@ -54,80 +50,64 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
     let mut stacking = None;
     let mut corner_radius = None;
 
-    for_each_field(table, "window rule", |key, value| match key.as_str() {
-        "backend" => {
-            backend = Some(parse_backend(value)?);
-            Ok(())
+    for_each_field(table, "window rule", |key, value| {
+        if matcher.parse_field(&key, &value, "window rule")? {
+            return Ok(());
         }
-        "app_id" => {
-            app_id = Some(nonempty_string(value, "window rule app_id")?);
-            Ok(())
+        match key.as_str() {
+            "workspace" => {
+                workspace = Some(
+                    integer_value(value, "window rule workspace", 1, 10)?
+                        .try_into()
+                        .map_err(|_| schema_error("window rule workspace is outside 1..=10"))?,
+                );
+                Ok(())
+            }
+            "monitor" => {
+                monitor = Some(nonempty_string(value, "window rule monitor")?);
+                Ok(())
+            }
+            "floating" => {
+                floating = Some(boolean_value(value, "window rule floating")?);
+                Ok(())
+            }
+            "focus" => {
+                focus = Some(boolean_value(value, "window rule focus")?);
+                Ok(())
+            }
+            "size" => {
+                size = Some(parse_size(value)?);
+                Ok(())
+            }
+            "position" => {
+                position = Some(parse_position(value)?);
+                Ok(())
+            }
+            "maximized" => {
+                maximized = Some(boolean_value(value, "window rule maximized")?);
+                Ok(())
+            }
+            "fullscreen" => {
+                fullscreen = Some(boolean_value(value, "window rule fullscreen")?);
+                Ok(())
+            }
+            "adaptive_sync" => {
+                adaptive_sync = Some(boolean_value(value, "window rule adaptive_sync")?);
+                Ok(())
+            }
+            "stacking" => {
+                stacking = Some(parse_stacking(value)?);
+                Ok(())
+            }
+            "corner_radius" => {
+                corner_radius = Some(parse_corner_radius(value, "window rule corner_radius")?);
+                Ok(())
+            }
+            _ => Err(schema_error(format!("unknown window rule field `{key}`"))),
         }
-        "title" => {
-            title = Some(nonempty_string(value, "window rule title")?);
-            Ok(())
-        }
-        "dialog" => {
-            dialog = Some(boolean_value(value, "window rule dialog")?);
-            Ok(())
-        }
-        "transient" => {
-            transient = Some(boolean_value(value, "window rule transient")?);
-            Ok(())
-        }
-        "workspace" => {
-            workspace = Some(
-                integer_value(value, "window rule workspace", 1, 10)?
-                    .try_into()
-                    .map_err(|_| schema_error("window rule workspace is outside 1..=10"))?,
-            );
-            Ok(())
-        }
-        "monitor" => {
-            monitor = Some(nonempty_string(value, "window rule monitor")?);
-            Ok(())
-        }
-        "floating" => {
-            floating = Some(boolean_value(value, "window rule floating")?);
-            Ok(())
-        }
-        "focus" => {
-            focus = Some(boolean_value(value, "window rule focus")?);
-            Ok(())
-        }
-        "size" => {
-            size = Some(parse_size(value)?);
-            Ok(())
-        }
-        "position" => {
-            position = Some(parse_position(value)?);
-            Ok(())
-        }
-        "maximized" => {
-            maximized = Some(boolean_value(value, "window rule maximized")?);
-            Ok(())
-        }
-        "fullscreen" => {
-            fullscreen = Some(boolean_value(value, "window rule fullscreen")?);
-            Ok(())
-        }
-        "adaptive_sync" => {
-            adaptive_sync = Some(boolean_value(value, "window rule adaptive_sync")?);
-            Ok(())
-        }
-        "stacking" => {
-            stacking = Some(parse_stacking(value)?);
-            Ok(())
-        }
-        "corner_radius" => {
-            corner_radius = Some(parse_corner_radius(value, "window rule corner_radius")?);
-            Ok(())
-        }
-        _ => Err(schema_error(format!("unknown window rule field `{key}`"))),
     })?;
 
-    let matcher =
-        RuleMatcher::new(backend, app_id, title, dialog, transient).map_err(schema_error)?;
+    let matcher = matcher.finish("window rule")?;
     let policy = OpeningPolicy {
         workspace,
         monitor,
@@ -146,12 +126,67 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
     Ok(WindowRule::new(matcher, policy))
 }
 
-fn parse_backend(value: Value) -> mlua::Result<ViewBackend> {
-    let value = string_value(value, "window rule backend")?;
+fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {
+    let value = string_value(value, &format!("{context} backend"))?;
     match value.as_str() {
         "xdg" => Ok(ViewBackend::Xdg),
         "xwayland" => Ok(ViewBackend::XWayland),
-        _ => Err(schema_error("window rule backend must be xdg or xwayland")),
+        _ => Err(schema_error(format!(
+            "{context} backend must be xdg or xwayland"
+        ))),
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct MatcherBuilder {
+    backend: Option<ViewBackend>,
+    app_id: Option<String>,
+    title: Option<String>,
+    dialog: Option<bool>,
+    transient: Option<bool>,
+}
+
+impl MatcherBuilder {
+    pub(crate) fn parse_field(
+        &mut self,
+        key: &str,
+        value: &Value,
+        context: &str,
+    ) -> mlua::Result<bool> {
+        match key {
+            "backend" => self.backend = Some(parse_backend(value.clone(), context)?),
+            "app_id" => {
+                self.app_id = Some(nonempty_string(
+                    value.clone(),
+                    &format!("{context} app_id"),
+                )?)
+            }
+            "title" => {
+                self.title = Some(nonempty_string(value.clone(), &format!("{context} title"))?)
+            }
+            "dialog" => {
+                self.dialog = Some(boolean_value(value.clone(), &format!("{context} dialog"))?)
+            }
+            "transient" => {
+                self.transient = Some(boolean_value(
+                    value.clone(),
+                    &format!("{context} transient"),
+                )?)
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn finish(self, context: &str) -> mlua::Result<RuleMatcher> {
+        RuleMatcher::new(
+            self.backend,
+            self.app_id,
+            self.title,
+            self.dialog,
+            self.transient,
+        )
+        .map_err(|_| schema_error(format!("{context} requires at least one matcher")))
     }
 }
 
@@ -238,7 +273,7 @@ fn nonempty_string(value: Value, field: &str) -> mlua::Result<String> {
     Ok(value)
 }
 
-fn table_value(value: Value, field: &str) -> mlua::Result<Table> {
+pub(crate) fn table_value(value: Value, field: &str) -> mlua::Result<Table> {
     let Value::Table(table) = value else {
         return Err(schema_error(format!(
             "{field} must be a table, got {}",
