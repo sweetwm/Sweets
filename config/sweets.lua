@@ -274,9 +274,14 @@ sweets.keyboard({
 -- Blur is independent from transparency and must be enabled globally as well
 -- as for a matching window. "optimized" is the low-cost default and samples
 -- only the output background; "scene" also includes ordinary lower windows.
--- A nested `popups` table applies its own absolute opacity to every XDG popup
--- owned by the matched window, including nested menus. It does not multiply
--- the window opacity or affect input-method and client-emulated popups.
+-- A nested `popups` table applies its own absolute opacity and blur policy to
+-- every XDG popup owned by the matched window, including nested menus. Popup
+-- blur still requires the global master. `blur = true` supplies whole-popup
+-- blur only without a non-empty client region; `false` vetoes client blur.
+-- Popup opacity affects client content, not the backdrop effect beneath it.
+-- `corner_radius` clips only that backdrop effect to the visual popup shape;
+-- use one integer or a four-corner table like `window.corner_radius`.
+-- Popup policy does not affect input-method or client-emulated popups.
 --
 -- sweets.blur({
 --     enabled = true,
@@ -300,7 +305,12 @@ sweets.keyboard({
 -- })
 -- sweets.window_rule({
 --     app_id = "org.gnome.Nautilus",
---     popups = { opacity = 0.9 },
+--     popups = {
+--         opacity = 0.9,
+--         blur = true,
+--         blur_mode = "optimized",
+--         corner_radius = 18,
+--     },
 -- })
 
 -- Layer rules match the client-chosen layer-shell namespace and/or its current
@@ -311,9 +321,10 @@ sweets.keyboard({
 --
 -- Blur still requires sweets.blur({ enabled = true }). `blur = true` supplies
 -- compositor blur when the root tree has no non-empty client-requested region;
--- `blur = false` vetoes client blur in that root tree. Popup blur is unaffected.
--- Use `popups = { opacity = VALUE }` to style the layer root's XDG popups
--- independently from the root opacity.
+-- `blur = false` vetoes client blur in that root tree. Use a nested `popups`
+-- table to style XDG popup opacity, blur force/veto, mode, and backdrop corner
+-- radius separately.
+-- Exact non-empty client popup regions remain authoritative.
 --
 -- sweets.layer_rule({
 --     namespace = "rofi",
@@ -325,7 +336,7 @@ sweets.keyboard({
 -- })
 -- sweets.layer_rule({
 --     namespace = "waybar",
---     popups = { opacity = 0.85 },
+--     popups = { opacity = 0.85, blur = true, blur_mode = "scene", corner_radius = 12 },
 -- })
 
 -- Maximize the focused window, minimize it, or restore the most recently

@@ -71,7 +71,38 @@ impl PresentedAppearance {
     }
 
     pub(super) fn popup_opacity(self) -> f32 {
-        self.decision.popup_opacity()
+        self.popup_opacity_value().value()
+    }
+
+    pub(super) fn popup_opacity_value(self) -> sweets_config::ViewOpacity {
+        self.decision.popup_opacity_value()
+    }
+
+    pub(super) fn popup_blur(self) -> Option<bool> {
+        self.decision.popup_blur()
+    }
+
+    pub(super) fn popup_protocol_blur_enabled(self) -> bool {
+        self.blur.enabled()
+            && match self.popup_blur() {
+                Some(enabled) => enabled,
+                None => !self.blur_vetoed(),
+            }
+    }
+
+    pub(super) fn forced_popup_blur(self) -> bool {
+        self.blur.enabled() && self.popup_blur() == Some(true)
+    }
+
+    pub(super) fn popup_blur_mode(self) -> sweets_config::BlurMode {
+        self.decision
+            .popup_blur_mode()
+            .or_else(|| self.decision.blur_mode())
+            .unwrap_or(self.blur.mode())
+    }
+
+    pub(super) fn popup_corner_radius(self) -> sweets_config::CornerRadius {
+        self.decision.popup_corner_radius().unwrap_or_default()
     }
 
     pub(super) fn blur_enabled(self) -> bool {
@@ -126,7 +157,23 @@ impl AppearanceDecision {
     }
 
     pub(super) fn popup_opacity(self) -> f32 {
-        self.appearance.popups().opacity().value()
+        self.popup_opacity_value().value()
+    }
+
+    pub(super) fn popup_opacity_value(self) -> sweets_config::ViewOpacity {
+        self.appearance.popups().opacity()
+    }
+
+    pub(super) fn popup_blur(self) -> Option<bool> {
+        self.appearance.popups().blur()
+    }
+
+    pub(super) fn popup_blur_mode(self) -> Option<sweets_config::BlurMode> {
+        self.appearance.popups().blur_mode()
+    }
+
+    pub(super) fn popup_corner_radius(self) -> Option<sweets_config::CornerRadius> {
+        self.appearance.popups().corner_radius()
     }
 
     fn same_effective_appearance(self, other: Self) -> bool {
@@ -176,6 +223,8 @@ impl ShellState {
             mode: self.blur.mode(),
             strength: self.blur.strength(),
             noise: self.blur.noise(),
+            alpha: 1.0,
+            radius: Default::default(),
             visual_epoch: self.blur_epoch,
         })
     }
@@ -187,8 +236,10 @@ impl ShellState {
         let old = self.blur;
         let visible_changed = self.views.iter().any(|view| {
             self.presented_target(view.id()).is_some()
-                && effective_blur(old, view.appearance_decision())
+                && (effective_blur(old, view.appearance_decision())
                     != effective_blur(config, view.appearance_decision())
+                    || effective_popup_blur(old, view.appearance_decision())
+                        != effective_popup_blur(config, view.appearance_decision()))
         });
         self.blur = config;
         self.blur_epoch = self.blur_epoch.wrapping_add(1);
@@ -238,6 +289,9 @@ impl ShellState {
                     appearance_generation = decision.generation,
                     opacity = decision.opacity(),
                     popup_opacity = decision.popup_opacity(),
+                    popup_blur = ?decision.popup_blur(),
+                    popup_blur_mode = ?decision.popup_blur_mode(),
+                    popup_corner_radius = ?decision.popup_corner_radius(),
                     "updated live view appearance"
                 );
             }
@@ -262,11 +316,29 @@ fn effective_blur(
     Some((mode, global.strength(), global.noise()))
 }
 
+fn effective_popup_blur(
+    global: sweets_config::BlurConfig,
+    appearance: AppearanceDecision,
+) -> Option<(
+    sweets_config::BlurMode,
+    sweets_config::BlurStrength,
+    sweets_config::BlurNoise,
+)> {
+    if !global.enabled() || appearance.popup_blur() != Some(true) {
+        return None;
+    }
+    let mode = appearance
+        .popup_blur_mode()
+        .or_else(|| appearance.blur_mode())
+        .unwrap_or(global.mode());
+    Some((mode, global.strength(), global.noise()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use sweets_config::{ViewIdentity, load_source};
+    use sweets_config::{BlurMode, ViewIdentity, load_source};
 
     use super::{AppearanceRuleSet, PresentedAppearance};
 
@@ -336,5 +408,65 @@ mod tests {
             held.corner_radius(),
             sweets_config::CornerRadius::uniform(12)
         );
+    }
+
+    #[test]
+    fn explicit_popup_blur_overrides_window_veto_and_has_its_own_mode() {
+        let config = load_source(
+            Path::new("/test/popup-blur.lua"),
+            br#"
+                sweets.blur({ enabled = true, mode = "scene" })
+                sweets.window_rule({
+                    app_id = "foot",
+                    blur = false,
+                    popups = {
+                        blur = true,
+                        blur_mode = "optimized",
+                        corner_radius = {
+                            top_left = 2,
+                            top_right = 4,
+                            bottom_right = 6,
+                            bottom_left = 8,
+                        },
+                    },
+                })
+            "#,
+        )
+        .expect("popup blur config should load");
+        let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+        let appearance = PresentedAppearance::new(
+            AppearanceRuleSet::new(1, config.window_rules()).resolve(&identity),
+            config.blur(),
+            1,
+            Default::default(),
+        );
+
+        assert!(appearance.blur_vetoed());
+        assert!(appearance.popup_protocol_blur_enabled());
+        assert!(appearance.forced_popup_blur());
+        assert_eq!(appearance.popup_blur_mode(), BlurMode::Optimized);
+        assert_eq!(appearance.popup_corner_radius().corners(), [2, 4, 6, 8]);
+    }
+
+    #[test]
+    fn omitted_popup_blur_preserves_the_window_protocol_veto() {
+        let config = load_source(
+            Path::new("/test/popup-blur-inherit.lua"),
+            br#"
+                sweets.blur({ enabled = true })
+                sweets.window_rule({ app_id = "foot", blur = false, popups = { opacity = 0.8 } })
+            "#,
+        )
+        .expect("inherited popup blur config should load");
+        let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+        let appearance = PresentedAppearance::new(
+            AppearanceRuleSet::new(1, config.window_rules()).resolve(&identity),
+            config.blur(),
+            1,
+            Default::default(),
+        );
+
+        assert!(!appearance.popup_protocol_blur_enabled());
+        assert!(!appearance.forced_popup_blur());
     }
 }

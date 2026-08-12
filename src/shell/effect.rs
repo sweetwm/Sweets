@@ -1,12 +1,107 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use smithay::{
-    backend::renderer::utils::RendererSurfaceStateUserData,
+    backend::renderer::{
+        element::Id,
+        utils::{CommitCounter, RendererSurfaceStateUserData},
+    },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point, Rectangle, Size},
-    wayland::compositor::{SurfaceData, TraversalAction, with_surface_tree_downward},
+    wayland::compositor::{SurfaceData, TraversalAction, with_states, with_surface_tree_downward},
 };
 
-use super::{SceneBlur, SceneSurface};
+use super::{SceneBlur, SceneProtocolBlur, SceneSurface};
+
+pub(super) const fn popup_blur_alpha(_content_opacity: sweets_config::ViewOpacity) -> f32 {
+    // Backdrop blur filters the scene below the popup. Attenuating it with the
+    // popup content multiplier would mix the original sharp scene back in.
+    1.0
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct PopupBlurParameters {
+    mode: sweets_config::BlurMode,
+    strength: sweets_config::BlurStrength,
+    noise: sweets_config::BlurNoise,
+    alpha_bits: u32,
+    radius: sweets_config::CornerRadius,
+}
+
+#[derive(Debug)]
+struct PopupBlurVisual(Mutex<PopupBlurVisualInner>);
+
+#[derive(Debug)]
+struct PopupBlurVisualInner {
+    id: Id,
+    commit: CommitCounter,
+    parameters: Option<PopupBlurParameters>,
+}
+
+impl Default for PopupBlurVisual {
+    fn default() -> Self {
+        Self(Mutex::new(PopupBlurVisualInner {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            parameters: None,
+        }))
+    }
+}
+
+pub(super) fn popup_blur_element(
+    surface: &WlSurface,
+    config: Option<SceneProtocolBlur>,
+    geometry: Rectangle<i32, Logical>,
+    output_name: &str,
+    special: bool,
+) -> Option<SceneBlur> {
+    with_states(surface, |states| {
+        let Some(config) = config else {
+            if let Some(visual) = states.data_map.get::<PopupBlurVisual>() {
+                let mut inner = visual
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if inner.parameters.take().is_some() {
+                    inner.commit.increment();
+                }
+            }
+            return None;
+        };
+        let parameters = PopupBlurParameters {
+            mode: config.mode,
+            strength: config.strength,
+            noise: config.noise,
+            alpha_bits: config.alpha.to_bits(),
+            radius: config.radius,
+        };
+        let visual = states
+            .data_map
+            .get_or_insert_threadsafe(PopupBlurVisual::default);
+        let mut inner = visual
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if inner.parameters != Some(parameters) {
+            inner.parameters = Some(parameters);
+            inner.commit.increment();
+        }
+        Some(SceneBlur {
+            id: inner.id.clone(),
+            commit: inner.commit,
+            geometry,
+            radius: parameters.radius,
+            regions: None,
+            clip: None,
+            mode: parameters.mode,
+            strength: parameters.strength,
+            noise: parameters.noise,
+            alpha: f32::from_bits(parameters.alpha_bits),
+            alpha_mask: None,
+            output_name: output_name.to_owned(),
+            special,
+        })
+    })
+}
 
 impl SceneSurface {
     pub(crate) fn retained_protocol_blurs(&self) -> Vec<SceneBlur> {
@@ -78,11 +173,18 @@ impl SceneSurface {
             geometry,
             radius: sweets_config::CornerRadius::default(),
             regions: Some(Arc::new(rects)),
-            clip: self.rounding,
+            clip: self.rounding.or_else(|| {
+                self.visibility
+                    .filter(|_| !config.radius.is_zero())
+                    .map(|geometry| super::SceneRounding {
+                        geometry,
+                        radius: config.radius,
+                    })
+            }),
             mode: config.mode,
             strength: config.strength,
             noise: config.noise,
-            alpha: self.opacity,
+            alpha: config.alpha,
             alpha_mask: None,
             output_name: self.output_name.clone(),
             special: self.special,
@@ -103,8 +205,11 @@ impl SceneSurface {
                 sweets_config::BlurMode::Scene => 1,
             });
             mix(config.visual_epoch);
+            mix(u64::from(config.alpha.to_bits()));
+            for radius in config.radius.corners() {
+                mix(u64::from(radius));
+            }
         }
-        mix(u64::from(self.opacity.to_bits()));
         if let Some(clip) = self.clip {
             mix(1);
             mix_blur_rect(&mut mix, clip);
@@ -141,4 +246,17 @@ fn blur_region_bounds(rects: &[Rectangle<i32, Logical>]) -> Option<Rectangle<i32
         (left, top).into(),
         (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::popup_blur_alpha;
+
+    #[test]
+    fn popup_content_opacity_does_not_attenuate_backdrop_blur() {
+        for opacity in [0.0, 0.8, 1.0] {
+            let opacity = sweets_config::ViewOpacity::new(opacity).expect("valid opacity");
+            assert_eq!(popup_blur_alpha(opacity), 1.0);
+        }
+    }
 }

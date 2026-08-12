@@ -1,4 +1,4 @@
-use crate::{BlurMode, ViewIdentity, WindowRule};
+use crate::{BlurMode, CornerRadius, ViewIdentity, WindowRule};
 
 /// Finite whole-content opacity selected by Sweets policy.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,6 +34,9 @@ impl Default for ViewOpacity {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PopupAppearance {
     opacity: ViewOpacity,
+    blur: Option<bool>,
+    blur_mode: Option<BlurMode>,
+    corner_radius: Option<CornerRadius>,
 }
 
 impl PopupAppearance {
@@ -42,9 +45,33 @@ impl PopupAppearance {
         self.opacity
     }
 
+    /// Optional compositor force or veto selected for XDG popups.
+    pub fn blur(self) -> Option<bool> {
+        self.blur
+    }
+
+    /// Optional popup-specific blur mode override.
+    pub fn blur_mode(self) -> Option<BlurMode> {
+        self.blur_mode
+    }
+
+    /// Optional corner radius used to clip popup backdrop effects.
+    pub fn corner_radius(self) -> Option<CornerRadius> {
+        self.corner_radius
+    }
+
     pub(crate) fn overlay(&mut self, policy: PopupAppearancePolicy) {
         if let Some(opacity) = policy.opacity {
             self.opacity = opacity;
+        }
+        if let Some(blur) = policy.blur {
+            self.blur = Some(blur);
+        }
+        if let Some(mode) = policy.blur_mode {
+            self.blur_mode = Some(mode);
+        }
+        if let Some(radius) = policy.corner_radius {
+            self.corner_radius = Some(radius);
         }
     }
 }
@@ -53,11 +80,24 @@ impl PopupAppearance {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PopupAppearancePolicy {
     opacity: Option<ViewOpacity>,
+    blur: Option<bool>,
+    blur_mode: Option<BlurMode>,
+    corner_radius: Option<CornerRadius>,
 }
 
 impl PopupAppearancePolicy {
-    pub(crate) fn new(opacity: Option<ViewOpacity>) -> Self {
-        Self { opacity }
+    pub(crate) fn new(
+        opacity: Option<ViewOpacity>,
+        blur: Option<bool>,
+        blur_mode: Option<BlurMode>,
+        corner_radius: Option<CornerRadius>,
+    ) -> Self {
+        Self {
+            opacity,
+            blur,
+            blur_mode,
+            corner_radius,
+        }
     }
 
     /// Optional whole-popup opacity contributed by this rule.
@@ -65,8 +105,26 @@ impl PopupAppearancePolicy {
         self.opacity
     }
 
+    /// Optional popup blur force or veto contributed by this rule.
+    pub fn blur(self) -> Option<bool> {
+        self.blur
+    }
+
+    /// Optional popup blur mode contributed by this rule.
+    pub fn blur_mode(self) -> Option<BlurMode> {
+        self.blur_mode
+    }
+
+    /// Optional popup backdrop-effect corner radius contributed by this rule.
+    pub fn corner_radius(self) -> Option<CornerRadius> {
+        self.corner_radius
+    }
+
     pub(crate) fn is_empty(self) -> bool {
         self.opacity.is_none()
+            && self.blur.is_none()
+            && self.blur_mode.is_none()
+            && self.corner_radius.is_none()
     }
 }
 

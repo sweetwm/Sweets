@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use sweets_config::{
-    ConfigErrorKind, RulePosition, RuleResolutionError, ViewBackend, ViewIdentity,
+    BlurMode, ConfigErrorKind, RulePosition, RuleResolutionError, ViewBackend, ViewIdentity,
     WINDOW_RULE_LIMIT, WindowAnchor, WindowStacking, load_source,
 };
 
@@ -13,18 +13,18 @@ fn source() -> &'static Path {
 fn popup_only_window_rule_is_valid() -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
         source(),
-        br#"sweets.window_rule({ app_id = "org.gnome.Nautilus", popups = { opacity = 0.9 } })"#,
+        br#"sweets.window_rule({ app_id = "org.gnome.Nautilus", popups = { opacity = 0.9, blur = true, blur_mode = "scene", corner_radius = 18 } })"#,
     )?;
     let identity = ViewIdentity::xdg(Some("org.gnome.Nautilus".to_owned()), None, false, false);
 
     assert_eq!(config.window_rules().len(), 1);
+    let popups = config.resolve_view_appearance(&identity).popups();
+    assert_eq!(popups.opacity().value(), 0.9);
+    assert_eq!(popups.blur(), Some(true));
+    assert_eq!(popups.blur_mode(), Some(BlurMode::Scene));
     assert_eq!(
-        config
-            .resolve_view_appearance(&identity)
-            .popups()
-            .opacity()
-            .value(),
-        0.9
+        popups.corner_radius().map(|radius| radius.corners()),
+        Some([18; 4])
     );
     Ok(())
 }
@@ -39,7 +39,17 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 focus = false,
                 adaptive_sync = false,
                 corner_radius = 3,
-                popups = { opacity = 0.8 },
+                popups = {
+                    opacity = 0.8,
+                    blur = true,
+                    blur_mode = "optimized",
+                    corner_radius = {
+                        top_left = 2,
+                        top_right = 4,
+                        bottom_right = 6,
+                        bottom_left = 8,
+                    },
+                },
             })
             sweets.window_rule({
                 app_id = "dev.zed.Zed",
@@ -49,7 +59,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 stacking = "above",
                 adaptive_sync = true,
                 corner_radius = 18,
-                popups = { opacity = 0.6 },
+                popups = { opacity = 0.6, blur_mode = "scene", corner_radius = 16 },
             })
             sweets.window_rule({
                 title = "Project",
@@ -111,13 +121,13 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     );
     assert_eq!(policy.stacking(), Some(WindowStacking::Above));
     assert_eq!(policy.adaptive_sync(), Some(true));
+    let popups = config.resolve_view_appearance(&identity).popups();
+    assert_eq!(popups.opacity().value(), 0.6);
+    assert_eq!(popups.blur(), Some(true));
+    assert_eq!(popups.blur_mode(), Some(BlurMode::Scene));
     assert_eq!(
-        config
-            .resolve_view_appearance(&identity)
-            .popups()
-            .opacity()
-            .value(),
-        0.6
+        popups.corner_radius().map(|radius| radius.corners()),
+        Some([16; 4])
     );
     assert_eq!(
         policy.corner_radius().map(|radius| radius.corners()),
@@ -141,13 +151,13 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     );
     assert_eq!(policy.workspace(), None);
     assert_eq!(policy.size(), None);
+    let popups = config.resolve_view_appearance(&case_mismatch).popups();
+    assert_eq!(popups.opacity().value(), 0.8);
+    assert_eq!(popups.blur(), Some(true));
+    assert_eq!(popups.blur_mode(), Some(BlurMode::Optimized));
     assert_eq!(
-        config
-            .resolve_view_appearance(&case_mismatch)
-            .popups()
-            .opacity()
-            .value(),
-        0.8
+        popups.corner_radius().map(|radius| radius.corners()),
+        Some([2, 4, 6, 8])
     );
 
     let x11 = ViewIdentity::xwayland(
@@ -210,7 +220,12 @@ fn parser_rejects_invalid_and_unbounded_rules() {
         r#"sweets.window_rule({ app_id = "mpv", popups = { opacity = -0.01 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", popups = { opacity = 1.01 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", popups = { opacity = 0/0 } })"#.to_owned(),
-        r#"sweets.window_rule({ app_id = "mpv", popups = { blur = true } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", popups = { blur = "yes" } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", popups = { blur_mode = "fast" } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", popups = { corner_radius = -1 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", popups = { corner_radius = 1025 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", popups = { corner_radius = {} } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", popups = { corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } } })"#.to_owned(),
         r#"sweets.rule({ app_id = "mpv", popups = { opacity = 0.5 } })"#.to_owned(),
         r#"sweets.window_rule({ app_id = "mpv", callback = function() end })"#.to_owned(),
         format!("sweets.window_rule({{ app_id = {:?} }})", "a".repeat(257)),

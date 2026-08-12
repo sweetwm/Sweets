@@ -12,7 +12,12 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 
-use super::{ShellState, appearance::PresentedAppearance, visual::ViewBlurParameters};
+use super::{
+    ShellState,
+    appearance::PresentedAppearance,
+    effect::{popup_blur_alpha, popup_blur_element},
+    visual::ViewBlurParameters,
+};
 use crate::{desktop::ViewId, layout::LayoutRect};
 
 mod output;
@@ -46,6 +51,8 @@ pub(crate) struct SceneProtocolBlur {
     pub(crate) mode: sweets_config::BlurMode,
     pub(crate) strength: sweets_config::BlurStrength,
     pub(crate) noise: sweets_config::BlurNoise,
+    pub(crate) alpha: f32,
+    pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) visual_epoch: u64,
 }
 
@@ -262,10 +269,12 @@ impl ShellState {
                     let mut surfaces = PopupManager::popups_for_surface(&root)
                         .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
                         .map(|(popup, offset)| {
-                            let opacity = if matches!(&popup, PopupKind::Xdg(_)) {
-                                appearance.popup_opacity()
-                            } else {
-                                1.0
+                            let (opacity, protocol_blur) = match &popup {
+                                PopupKind::Xdg(_) => (
+                                    appearance.popup_opacity(),
+                                    self.protocol_blur_for_popup(appearance),
+                                ),
+                                _ => (1.0, self.protocol_blur_for_appearance(appearance)),
                             };
                             SceneSurface {
                                 surface: popup.wl_surface().clone(),
@@ -281,7 +290,7 @@ impl ShellState {
                                 damage_policy: SurfaceDamagePolicy::Tracked,
                                 rounding: None,
                                 opacity,
-                                protocol_blur: self.protocol_blur_for_appearance(appearance),
+                                protocol_blur,
                                 optimized_blur_source: false,
                                 special: self.presented_is_special(id),
                             }
@@ -364,34 +373,54 @@ impl ShellState {
                 && self.desktop.output_contains(&output_name, outer))
             .then_some(id);
             let root = self.views[index].root_surface().clone();
-            elements.extend(
-                PopupManager::popups_for_surface(&root)
-                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                    .map(|(popup, offset)| {
-                        let opacity = if matches!(&popup, PopupKind::Xdg(_)) {
-                            appearance.popup_opacity()
-                        } else {
-                            1.0
-                        };
-                        SceneElement::Surface(SceneSurface {
-                            surface: popup.wl_surface().clone(),
-                            location: Point::from(content.location) + offset - popup.geometry().loc,
-                            clip: None,
-                            visibility: Some(Rectangle::new(
-                                Point::from(content.location) + offset,
-                                popup.geometry().size,
-                            )),
-                            output_name: output_name.clone(),
-                            snapshot_owner: None,
-                            damage_policy: SurfaceDamagePolicy::Tracked,
-                            rounding: None,
-                            opacity,
-                            protocol_blur: self.protocol_blur_for_appearance(appearance),
-                            optimized_blur_source: false,
-                            special: self.presented_is_special(id),
-                        })
-                    }),
-            );
+            let special = self.presented_is_special(id);
+            for (popup, offset) in PopupManager::popups_for_surface(&root)
+                .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+            {
+                let is_xdg = matches!(&popup, PopupKind::Xdg(_));
+                let (opacity, protocol_blur) = if is_xdg {
+                    (
+                        appearance.popup_opacity(),
+                        self.protocol_blur_for_popup(appearance),
+                    )
+                } else {
+                    (1.0, self.protocol_blur_for_appearance(appearance))
+                };
+                let geometry = Rectangle::new(
+                    Point::from(content.location) + offset,
+                    popup.geometry().size,
+                );
+                elements.push(SceneElement::Surface(SceneSurface {
+                    surface: popup.wl_surface().clone(),
+                    location: Point::from(content.location) + offset - popup.geometry().loc,
+                    clip: None,
+                    visibility: Some(geometry),
+                    output_name: output_name.clone(),
+                    snapshot_owner: None,
+                    damage_policy: SurfaceDamagePolicy::Tracked,
+                    rounding: None,
+                    opacity,
+                    protocol_blur,
+                    optimized_blur_source: false,
+                    special,
+                }));
+                if is_xdg {
+                    let forced = appearance.forced_popup_blur()
+                        && !crate::protocol::surface_tree_has_blur(popup.wl_surface());
+                    let blur = popup_blur_element(
+                        popup.wl_surface(),
+                        forced
+                            .then(|| self.protocol_blur_for_popup(appearance))
+                            .flatten(),
+                        geometry,
+                        &output_name,
+                        special,
+                    );
+                    if let Some(blur) = blur {
+                        elements.push(SceneElement::Blur(blur));
+                    }
+                }
+            }
             elements.push(SceneElement::Surface(SceneSurface {
                 surface: root,
                 location: self.views[index].surface_location(content),
@@ -414,7 +443,6 @@ impl ShellState {
                 elements.push(SceneElement::Blur(blur));
             }
             let color = self.border_color(id, visually_focused).as_f32().into();
-            let special = self.presented_is_special(id);
             elements.extend(
                 self.views[index]
                     .border_elements(outer, content, color, &output_name, radius)
@@ -471,8 +499,26 @@ impl ShellState {
             mode: appearance.blur_mode(),
             strength: appearance.blur_strength(),
             noise: appearance.blur_noise(),
+            alpha: appearance.opacity(),
+            radius: Default::default(),
             visual_epoch: appearance.visual_epoch(),
         })
+    }
+
+    pub(super) fn protocol_blur_for_popup(
+        &self,
+        appearance: PresentedAppearance,
+    ) -> Option<SceneProtocolBlur> {
+        appearance
+            .popup_protocol_blur_enabled()
+            .then_some(SceneProtocolBlur {
+                mode: appearance.popup_blur_mode(),
+                strength: appearance.blur_strength(),
+                noise: appearance.blur_noise(),
+                alpha: popup_blur_alpha(appearance.popup_opacity_value()),
+                radius: appearance.popup_corner_radius(),
+                visual_epoch: appearance.visual_epoch(),
+            })
     }
 
     pub(super) fn effective_corner_radius(
