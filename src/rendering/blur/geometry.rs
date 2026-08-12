@@ -18,6 +18,21 @@ pub(super) struct BlurGeometry {
 }
 
 impl BlurGeometry {
+    pub(super) fn for_render(
+        effect: &SceneBlur,
+        output: Rectangle<i32, Logical>,
+        scale: f64,
+        expanded_radius: i32,
+    ) -> Option<Self> {
+        // Scene capture stops at the effect owner and relies on texture-edge
+        // extension; optimized consumers retain their established draw extent.
+        let expansion = match effect.mode {
+            sweets_config::BlurMode::Scene => 0,
+            sweets_config::BlurMode::Optimized => expanded_radius,
+        };
+        Self::for_output(effect, output, scale, expansion)
+    }
+
     pub(super) fn for_output(
         effect: &SceneBlur,
         output: Rectangle<i32, Logical>,
@@ -112,6 +127,48 @@ mod tests {
     use smithay::utils::Rectangle;
 
     use super::BlurGeometry;
+
+    fn effect(mode: sweets_config::BlurMode) -> crate::shell::SceneBlur {
+        crate::shell::SceneBlur {
+            id: smithay::backend::renderer::element::Id::new(),
+            commit: Default::default(),
+            geometry: Rectangle::new((30, 20).into(), (40, 30).into()),
+            radius: sweets_config::CornerRadius::uniform(12),
+            regions: None,
+            clip: None,
+            mode,
+            strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+            noise: sweets_config::BlurNoise::new(0.02).expect("valid noise"),
+            alpha: 1.0,
+            output_name: "test".to_owned(),
+            special: false,
+        }
+    }
+
+    #[test]
+    fn scene_capture_is_owner_bounded_while_optimized_geometry_stays_expanded() {
+        let output = Rectangle::new((0, 0).into(), (100, 80).into());
+        let scene =
+            BlurGeometry::for_render(&effect(sweets_config::BlurMode::Scene), output, 1.0, 12)
+                .expect("scene effect intersects the output");
+        let optimized =
+            BlurGeometry::for_render(&effect(sweets_config::BlurMode::Optimized), output, 1.0, 12)
+                .expect("optimized effect intersects the output");
+
+        assert_eq!(
+            scene.capture,
+            Rectangle::new((30, 20).into(), (40, 30).into())
+        );
+        assert_eq!(scene.masks[0], Rectangle::from_size((40, 30).into()));
+        assert_eq!(
+            optimized.capture,
+            Rectangle::new((18, 8).into(), (64, 54).into())
+        );
+        assert_eq!(
+            optimized.masks[0],
+            Rectangle::new((12, 12).into(), (40, 30).into())
+        );
+    }
 
     #[test]
     fn capture_expansion_is_clipped_to_the_output_and_mask_stays_local() {
