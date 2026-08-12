@@ -38,8 +38,9 @@ mod x11;
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
-    PointerTarget, SceneBlur, SceneBorder, SceneElement, SceneMemory, SceneProtocolBlur,
-    SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy, SurfaceOutputAssignment,
+    PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneElement, SceneMemory,
+    SceneProtocolBlur, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    SurfaceOutputAssignment,
 };
 
 pub(crate) struct WindowGrabFinish {

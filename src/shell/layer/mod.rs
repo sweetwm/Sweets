@@ -65,6 +65,7 @@ struct LayerBlurParameters {
     strength: sweets_config::BlurStrength,
     noise: sweets_config::BlurNoise,
     opacity: sweets_config::ViewOpacity,
+    blur_ignore_alpha: Option<sweets_config::BlurIgnoreAlpha>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -134,6 +135,7 @@ impl LayerScene {
                 opacity = appearance.opacity().value(),
                 blur = ?appearance.blur(),
                 blur_mode = ?appearance.blur_mode(),
+                blur_ignore_alpha = ?appearance.blur_ignore_alpha().map(|value| value.value()),
                 "updated live layer appearance"
             );
         }
@@ -182,6 +184,7 @@ impl LayerScene {
             opacity = next.opacity().value(),
             blur = ?next.blur(),
             blur_mode = ?next.blur_mode(),
+            blur_ignore_alpha = ?next.blur_ignore_alpha().map(|value| value.value()),
             "re-resolved layer appearance after identity change"
         );
         true

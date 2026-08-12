@@ -144,6 +144,7 @@ impl ViewVisual {
             strength: parameters.strength,
             noise: parameters.noise,
             alpha: 1.0,
+            alpha_mask: None,
             output_name: output_name.to_owned(),
             special,
         }

@@ -9,6 +9,25 @@ pub const LAYER_RULE_LIMIT: usize = 128;
 /// Maximum total UTF-8 bytes retained by one layer-rule set.
 pub const LAYER_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
 
+/// Client-alpha threshold below which forced layer blur is suppressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlurIgnoreAlpha(f32);
+
+impl BlurIgnoreAlpha {
+    /// Validates a finite value in the inclusive `0.0..=1.0` range.
+    pub fn new(value: f64) -> Option<Self> {
+        (value.is_finite() && (0.0..=1.0).contains(&value)).then_some(Self(value as f32))
+    }
+
+    /// Renderer threshold compared with the client-composited alpha mask.
+    pub fn value(self) -> f32 {
+        self.0
+    }
+}
+
+// BlurIgnoreAlpha can contain only finite values, so its equality is reflexive.
+impl Eq for BlurIgnoreAlpha {}
+
 /// Stable layer-shell layer used by matching and diagnostics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LayerKind {
@@ -124,6 +143,7 @@ pub struct LayerAppearance {
     opacity: ViewOpacity,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
+    blur_ignore_alpha: Option<BlurIgnoreAlpha>,
 }
 
 impl LayerAppearance {
@@ -141,6 +161,11 @@ impl LayerAppearance {
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
+
+    /// Optional client-alpha threshold for forced blur.
+    pub fn blur_ignore_alpha(self) -> Option<BlurIgnoreAlpha> {
+        self.blur_ignore_alpha
+    }
 }
 
 impl Default for LayerAppearance {
@@ -149,6 +174,7 @@ impl Default for LayerAppearance {
             opacity: ViewOpacity::OPAQUE,
             blur: None,
             blur_mode: None,
+            blur_ignore_alpha: None,
         }
     }
 }
@@ -158,11 +184,20 @@ impl Default for LayerAppearance {
 pub struct LayerRule {
     matcher: LayerRuleMatcher,
     policy: AppearancePolicy,
+    blur_ignore_alpha: Option<BlurIgnoreAlpha>,
 }
 
 impl LayerRule {
-    pub(crate) fn new(matcher: LayerRuleMatcher, policy: AppearancePolicy) -> Self {
-        Self { matcher, policy }
+    pub(crate) fn new(
+        matcher: LayerRuleMatcher,
+        policy: AppearancePolicy,
+        blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    ) -> Self {
+        Self {
+            matcher,
+            policy,
+            blur_ignore_alpha,
+        }
     }
 
     /// Exact predicates used by this rule.
@@ -226,6 +261,9 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         }
         if let Some(mode) = policy.blur_mode() {
             resolved.blur_mode = Some(mode);
+        }
+        if let Some(threshold) = rule.blur_ignore_alpha {
+            resolved.blur_ignore_alpha = Some(threshold);
         }
     }
     resolved

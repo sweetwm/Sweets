@@ -307,11 +307,12 @@ sweets.keyboard({
 -- `blur = false` vetoes client blur in that root tree. Popup blur is unaffected.
 --
 -- sweets.layer_rule({
---     namespace = "waybar",
---     layer = "top", -- "background", "bottom", "top", or "overlay"
+--     namespace = "rofi",
+--     layer = "overlay", -- "background", "bottom", "top", or "overlay"
 --     opacity = 0.92,
 --     blur = true,
 --     blur_mode = "optimized",
+--     blur_ignore_alpha = 0.35, -- do not blur through transparent launcher pixels
 -- })
 
 -- Maximize the focused window, minimize it, or restore the most recently

@@ -428,6 +428,10 @@ fn layer_snapshot(
                 sweets_config::BlurMode::Scene => LayerBlurMode::Scene,
             },
             blur_mode_overridden,
+            blur_ignore_alpha: snapshot
+                .appearance
+                .blur_ignore_alpha()
+                .map(|value| value.value()),
             global_blur_enabled: global_blur.enabled(),
             client_blur_requested: snapshot.client_blur_requested,
             blur_effect_requested,
@@ -593,6 +597,7 @@ mod tests {
                     opacity = 0.92,
                     blur = true,
                     blur_mode = "scene",
+                    blur_ignore_alpha = 0.35,
                 })
             "#,
         )
@@ -631,6 +636,7 @@ mod tests {
         assert_eq!(snapshot.appearance.blur_policy, LayerBlurPolicy::Force);
         assert_eq!(snapshot.appearance.blur_mode, LayerBlurMode::Scene);
         assert!(snapshot.appearance.blur_mode_overridden);
+        assert_eq!(snapshot.appearance.blur_ignore_alpha, Some(0.35));
         assert!(!snapshot.appearance.global_blur_enabled);
         assert!(!snapshot.appearance.blur_effect_requested);
     }

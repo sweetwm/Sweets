@@ -188,6 +188,7 @@ mod tests {
                 blur_policy: LayerBlurPolicy::Force,
                 blur_mode: LayerBlurMode::Optimized,
                 blur_mode_overridden: true,
+                blur_ignore_alpha: Some(0.35),
                 global_blur_enabled: true,
                 client_blur_requested: false,
                 blur_effect_requested: true,
@@ -434,6 +435,11 @@ mod tests {
             std::str::from_utf8(&encoded)
                 .expect("layer response must be UTF-8")
                 .contains("\"blur_policy\":\"force\"")
+        );
+        assert!(
+            std::str::from_utf8(&encoded)
+                .expect("layer response must be UTF-8")
+                .contains("\"blur_ignore_alpha\":0.35")
         );
     }
 

@@ -22,6 +22,10 @@ uniform vec2 clip_size;
 uniform vec4 clip_radius;
 uniform float sweets_scale;
 uniform float noise;
+uniform sampler2D alpha_mask;
+uniform float alpha_mask_enabled;
+uniform vec2 alpha_mask_size;
+uniform float blur_ignore_alpha;
 
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
 
@@ -40,6 +44,13 @@ void main() {
     }
 
     vec4 color = texture2D(tex, v_coords);
+    if (alpha_mask_enabled == 1.0) {
+        float owner_alpha = texture2D(alpha_mask, point / alpha_mask_size).a;
+        if (owner_alpha <= blur_ignore_alpha) {
+            gl_FragColor = vec4(0.0);
+            return;
+        }
+    }
     float mask = sweets_rounding_alpha(local, shape_size, corner_radius);
     vec2 clip_local = point - clip_offset;
     if (clip_local.x < 0.0 || clip_local.y < 0.0 || clip_local.x > clip_size.x || clip_local.y > clip_size.y) {

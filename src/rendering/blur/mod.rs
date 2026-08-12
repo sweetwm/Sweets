@@ -1,3 +1,4 @@
+mod alpha_mask;
 mod capture;
 mod element;
 mod geometry;
@@ -8,6 +9,7 @@ mod shaders;
 
 use smithay::backend::renderer::{element::render_elements, gles::GlesRenderer};
 
+pub(crate) use alpha_mask::AlphaMaskCache;
 pub(crate) use optimized::{OptimizedBlurCache, OptimizedBlurStats, PreparedOptimizedBlur};
 
 render_elements! {
@@ -44,6 +46,7 @@ pub(super) fn render_element(
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
     optimized: Option<&PreparedOptimizedBlur>,
+    alpha_masks: Option<&mut AlphaMaskCache>,
 ) -> Option<BlurRenderElement> {
     let parameters = parameters::BlurParameters::for_strength(blur.strength);
     let geometry = geometry::BlurGeometry::for_render(
@@ -53,12 +56,19 @@ pub(super) fn render_element(
         parameters.expanded_radius,
     )?;
     let shaders = shaders::get(renderer)?;
+    let alpha_mask = if blur.alpha_mask.is_some() {
+        Some(alpha_masks?.prepare(renderer, blur, &geometry, output_geometry, output_scale)?)
+    } else {
+        None
+    };
     Some(match blur.mode {
         sweets_config::BlurMode::Scene => {
-            element::SceneBlurRenderElement::new(blur, geometry, parameters, shaders).into()
+            element::SceneBlurRenderElement::new(blur, geometry, parameters, shaders, alpha_mask)
+                .into()
         }
-        sweets_config::BlurMode::Optimized => {
-            optimized::OptimizedBlurRenderElement::new(blur, geometry, shaders, optimized?).into()
-        }
+        sweets_config::BlurMode::Optimized => optimized::OptimizedBlurRenderElement::new(
+            blur, geometry, shaders, optimized?, alpha_mask,
+        )
+        .into(),
     })
 }
