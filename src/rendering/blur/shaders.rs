@@ -37,6 +37,7 @@ fn compile(
     let pass_uniforms = [
         UniformName::new("half_pixel", UniformType::_2f),
         UniformName::new("offset", UniformType::_1f),
+        UniformName::new("sample_bounds", UniformType::_4f),
     ];
     let down = renderer
         .compile_custom_texture_shader(include_str!("blur_downsample.frag"), &pass_uniforms)?;

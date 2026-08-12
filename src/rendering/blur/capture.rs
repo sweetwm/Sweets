@@ -169,6 +169,9 @@ fn render_pass(
         0.5 / source_size.w.max(1) as f32,
         0.5 / source_size.h.max(1) as f32,
     );
+    // Reduced passes occupy only the allocation's top-left subrectangle, so
+    // sampler edge clamping cannot protect their internal right/bottom edges.
+    let sample_bounds = active_sample_bounds(full_size, source_size);
     let target_size = Size::<i32, Physical>::from((target_size.w, target_size.h));
     frame.render_texture_from_to(
         source,
@@ -182,6 +185,7 @@ fn render_pass(
         &[
             Uniform::new("half_pixel", half_pixel),
             Uniform::new("offset", offset),
+            Uniform::new("sample_bounds", sample_bounds),
         ],
     )?;
     let sync = frame.finish()?;
@@ -204,4 +208,41 @@ fn texture_pair(
 
 fn downscaled(size: Size<i32, Buffer>, divisor: i32) -> Size<i32, Buffer> {
     Size::from(((size.w / divisor).max(1), (size.h / divisor).max(1)))
+}
+
+fn active_sample_bounds(full_size: Size<i32, Buffer>, active_size: Size<i32, Buffer>) -> [f32; 4] {
+    let full_width = full_size.w.max(1) as f32;
+    let full_height = full_size.h.max(1) as f32;
+    let active_width = active_size.w.clamp(1, full_size.w.max(1)) as f32;
+    let active_height = active_size.h.clamp(1, full_size.h.max(1)) as f32;
+    [
+        0.5 / full_width,
+        0.5 / full_height,
+        (active_width - 0.5) / full_width,
+        (active_height - 0.5) / full_height,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::utils::{Buffer, Size};
+
+    use super::{active_sample_bounds, downscaled};
+
+    #[test]
+    fn reduced_pass_bounds_end_at_active_texel_centers() {
+        let full = Size::<i32, Buffer>::from((3839, 2159));
+
+        for divisor in [1, 2, 4, 8, 16] {
+            let active = downscaled(full, divisor);
+            let bounds = active_sample_bounds(full, active);
+
+            assert_eq!(bounds[0], 0.5 / full.w as f32);
+            assert_eq!(bounds[1], 0.5 / full.h as f32);
+            assert_eq!(bounds[2], (active.w as f32 - 0.5) / full.w as f32);
+            assert_eq!(bounds[3], (active.h as f32 - 0.5) / full.h as f32);
+            assert!(bounds[2] < active.w as f32 / full.w as f32);
+            assert!(bounds[3] < active.h as f32 / full.h as f32);
+        }
+    }
 }
