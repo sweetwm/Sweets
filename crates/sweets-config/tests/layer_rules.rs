@@ -1,0 +1,97 @@
+use std::path::Path;
+
+use sweets_config::{
+    BlurMode, ConfigErrorKind, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity, LayerKind,
+    ViewOpacity, load_source,
+};
+
+fn source() -> &'static Path {
+    Path::new("/test/layer-rules.lua")
+}
+
+#[test]
+fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_config::ConfigError>
+{
+    let config = load_source(
+        source(),
+        br#"
+            sweets.layer_rule({ namespace = "waybar", opacity = 0.9 })
+            sweets.layer_rule({ layer = "top", blur = true, blur_mode = "scene" })
+            sweets.layer_rule({ namespace = "waybar", layer = "top", opacity = 0.7, blur = false })
+        "#,
+    )?;
+
+    assert_eq!(config.layer_rules().len(), 3);
+    let mut waybar = LayerIdentity::new("waybar".to_owned(), LayerKind::Bottom);
+    assert_eq!(
+        config.resolve_layer_appearance(&waybar).opacity(),
+        ViewOpacity::new(0.9).expect("test opacity is valid")
+    );
+    assert_eq!(config.resolve_layer_appearance(&waybar).blur(), None);
+
+    waybar.set_layer(LayerKind::Top);
+    let appearance = config.resolve_layer_appearance(&waybar);
+    assert_eq!(
+        appearance.opacity(),
+        ViewOpacity::new(0.7).expect("test opacity is valid")
+    );
+    assert_eq!(appearance.blur(), Some(false));
+    assert_eq!(appearance.blur_mode(), Some(BlurMode::Scene));
+
+    let case_mismatch = LayerIdentity::new("Waybar".to_owned(), LayerKind::Bottom);
+    assert_eq!(
+        config.resolve_layer_appearance(&case_mismatch),
+        LayerAppearance::default()
+    );
+    Ok(())
+}
+
+#[test]
+fn layer_rule_rejects_invalid_shapes_and_values() {
+    for invalid in [
+        r#"sweets.layer_rule()"#,
+        r#"sweets.layer_rule({}, {})"#,
+        r#"sweets.layer_rule({ opacity = 0.5 })"#,
+        r#"sweets.layer_rule({ namespace = "waybar" })"#,
+        r#"sweets.layer_rule({ namespace = "", opacity = 0.5 })"#,
+        r#"sweets.layer_rule({ layer = "TOP", opacity = 0.5 })"#,
+        r#"sweets.layer_rule({ layer = "top", opacity = -0.01 })"#,
+        r#"sweets.layer_rule({ layer = "top", opacity = 1.01 })"#,
+        r#"sweets.layer_rule({ layer = "top", opacity = 0/0 })"#,
+        r#"sweets.layer_rule({ layer = "top", blur = "yes" })"#,
+        r#"sweets.layer_rule({ layer = "top", blur_mode = "fast" })"#,
+        r#"sweets.layer_rule({ layer = "top", opacity = 0.5, app_id = "foot" })"#,
+    ] {
+        let error = load_source(source(), invalid.as_bytes())
+            .expect_err("invalid layer rule must reject the complete candidate");
+        assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
+    }
+}
+
+#[test]
+fn layer_rule_count_is_independently_bounded() {
+    let mut source_text = String::new();
+    for _ in 0..LAYER_RULE_LIMIT {
+        source_text.push_str("sweets.layer_rule({ layer = \"top\", opacity = 0.5 })\n");
+    }
+    let config = load_source(source(), source_text.as_bytes())
+        .expect("the exact layer-rule limit should load");
+    assert_eq!(config.layer_rules().len(), LAYER_RULE_LIMIT);
+
+    source_text.push_str("sweets.layer_rule({ layer = \"top\", opacity = 0.5 })\n");
+    let error = load_source(source(), source_text.as_bytes())
+        .expect_err("layer rule count must be bounded");
+    assert_eq!(error.kind(), ConfigErrorKind::Invalid);
+}
+
+#[test]
+fn layer_identity_bounds_untrusted_namespace_without_splitting_utf8() {
+    let identity = LayerIdentity::new("é".repeat(300), LayerKind::Overlay);
+    assert!(identity.namespace().len() <= 512);
+    assert!(
+        identity
+            .namespace()
+            .is_char_boundary(identity.namespace().len())
+    );
+    assert_eq!(identity.layer(), LayerKind::Overlay);
+}

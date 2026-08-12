@@ -204,7 +204,7 @@ impl State {
             pending_security_contexts: Vec::new(),
             security_context_count: 0,
             shell: ShellState::new(config),
-            layers: LayerScene::default(),
+            layers: LayerScene::new(config.layer_rules()),
             disconnect_pending: Arc::new(AtomicBool::new(false)),
             display_handle: display.clone(),
             data_device: DataDeviceState::new::<Self>(display),

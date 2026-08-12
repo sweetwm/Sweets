@@ -13,7 +13,11 @@ impl State {
             .scene_surfaces()
             .iter()
             .any(|surface| super::surface_tree_has_blur(&surface.surface));
-        self.shell.replace_blur_config(config) || visible_protocol_request
+        let visible_layer_forced_blur =
+            !self.is_session_locked() && self.layers.has_visible_forced_blur();
+        self.shell.replace_blur_config(config)
+            || visible_protocol_request
+            || visible_layer_forced_blur
     }
 
     pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
@@ -107,6 +111,13 @@ impl State {
         rules: &[sweets_config::WindowRule],
     ) -> crate::shell::appearance::AppearanceUpdate {
         self.shell.replace_appearance_rules(generation, rules)
+    }
+
+    pub(crate) fn replace_layer_rules(
+        &mut self,
+        rules: &[sweets_config::LayerRule],
+    ) -> crate::shell::LayerAppearanceUpdate {
+        self.layers.replace_rules(rules)
     }
 
     pub(crate) fn replace_workspace_count(&mut self, count: u8) -> bool {

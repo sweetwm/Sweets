@@ -296,6 +296,24 @@ sweets.keyboard({
 --     opacity = 0.92,
 -- })
 
+-- Layer rules match the client-chosen layer-shell namespace and/or its current
+-- committed layer. Both matchers are exact and case-sensitive. Appearance is
+-- live: a valid reload restyles mapped layer roots, and a client layer change
+-- re-resolves the same ordered rules. Opacity applies to the root and ordinary
+-- subsurfaces; independent XDG popups keep their own appearance.
+--
+-- Blur still requires sweets.blur({ enabled = true }). `blur = true` supplies
+-- compositor blur when the root tree has no non-empty client-requested region;
+-- `blur = false` vetoes client blur in that root tree. Popup blur is unaffected.
+--
+-- sweets.layer_rule({
+--     namespace = "waybar",
+--     layer = "top", -- "background", "bottom", "top", or "overlay"
+--     opacity = 0.92,
+--     blur = true,
+--     blur_mode = "optimized",
+-- })
+
 -- Maximize the focused window, minimize it, or restore the most recently
 -- minimized window on its original workspace.
 sweets.bind("MOD+Shift+F", "toggle_maximize")

@@ -2,10 +2,11 @@ use std::sync::Arc;
 
 use crate::{
     BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig,
-    InputConfig, KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy,
-    PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity,
-    WindowConfig, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
-    resolve_view_appearance, rule::resolve_opening_policy,
+    InputConfig, KeyBinding, LayerAppearance, LayerIdentity, LayerRule, LayoutStylesConfig, ModKey,
+    MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig, RuleResolutionError, SpecialConfig,
+    SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
+    binding_emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
+    rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -38,6 +39,7 @@ pub struct Config {
     monitor_rules: Arc<[MonitorRule]>,
     workspace_rules: Arc<[WorkspaceRule]>,
     window_rules: Arc<[WindowRule]>,
+    layer_rules: Arc<[LayerRule]>,
     window_rule_deprecation: WindowRuleDeprecation,
 }
 
@@ -168,6 +170,11 @@ impl Config {
         &self.window_rules
     }
 
+    /// Ordered live appearance rules for layer-shell roots.
+    pub fn layer_rules(&self) -> &[LayerRule] {
+        &self.layer_rules
+    }
+
     /// Deprecated Lua entry points encountered while constructing this config.
     pub fn window_rule_deprecation(&self) -> WindowRuleDeprecation {
         self.window_rule_deprecation
@@ -176,6 +183,11 @@ impl Config {
     /// Resolves live compositor appearance for one immutable opening identity.
     pub fn resolve_view_appearance(&self, identity: &ViewIdentity) -> ViewAppearance {
         resolve_view_appearance(&self.window_rules, identity)
+    }
+
+    /// Resolves live compositor appearance for one layer-shell identity.
+    pub fn resolve_layer_appearance(&self, identity: &LayerIdentity) -> LayerAppearance {
+        resolve_layer_appearance(&self.layer_rules, identity)
     }
 
     /// Resolves opening properties for one bounded identity without side effects.
@@ -272,6 +284,10 @@ impl Config {
         self.window_rules = window_rules;
     }
 
+    pub(crate) fn set_layer_rules(&mut self, layer_rules: Arc<[LayerRule]>) {
+        self.layer_rules = layer_rules;
+    }
+
     pub(crate) fn mark_deprecated_rule_api(&mut self) {
         self.window_rule_deprecation.rule = true;
     }
@@ -307,6 +323,7 @@ impl Default for Config {
             monitor_rules: Arc::from([]),
             workspace_rules: Arc::from([]),
             window_rules: Arc::from([]),
+            layer_rules: Arc::from([]),
             window_rule_deprecation: WindowRuleDeprecation::default(),
         }
     }

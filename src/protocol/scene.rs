@@ -71,7 +71,7 @@ impl State {
             .partition(SceneElement::is_special);
         let mut elements = self.config_error_bars.scene_elements();
         elements.extend(self.input_method_scene_elements());
-        elements.extend(layer_elements(self.layer_scene_surfaces(&[Layer::Overlay])));
+        elements.extend(self.layer_scene_elements(&[Layer::Overlay]));
         elements.extend(special);
         elements.extend(self.shell.special_dim_element());
         elements.extend(
@@ -81,7 +81,7 @@ impl State {
                 .cloned(),
         );
         elements.extend(
-            layer_elements(self.layer_scene_surfaces(&[Layer::Top]))
+            self.layer_scene_elements(&[Layer::Top])
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
@@ -91,7 +91,7 @@ impl State {
                 .filter(|element| !on_fullscreen_output(element)),
         );
         elements.extend(
-            layer_elements(self.layer_scene_surfaces(&[Layer::Bottom, Layer::Background]))
+            self.layer_scene_elements(&[Layer::Bottom, Layer::Background])
                 .into_iter()
                 .filter(|element| !on_fullscreen_output(element)),
         );
@@ -142,11 +142,12 @@ impl State {
 
     fn layer_scene_surfaces(&self, layers: &[Layer]) -> Vec<SceneSurface> {
         let blur = self.shell.global_protocol_blur();
-        let mut surfaces = self.layers.scene_surfaces(layers);
-        for surface in &mut surfaces {
-            surface.protocol_blur = blur;
-        }
-        surfaces
+        self.layers.scene_surfaces(layers, blur)
+    }
+
+    fn layer_scene_elements(&mut self, layers: &[Layer]) -> Vec<SceneElement> {
+        let blur = self.shell.global_protocol_blur();
+        self.layers.scene_elements(layers, blur)
     }
 
     pub(in crate::protocol) fn repair_keyboard_focus(&mut self) {
@@ -277,8 +278,4 @@ fn single_output_assignment(
     (surface, preferred): (WlSurface, Option<String>),
 ) -> SurfaceOutputAssignment {
     SurfaceOutputAssignment::new(surface, preferred.clone().into_iter().collect(), preferred)
-}
-
-fn layer_elements(surfaces: Vec<SceneSurface>) -> Vec<SceneElement> {
-    surfaces.into_iter().map(SceneElement::Surface).collect()
 }
