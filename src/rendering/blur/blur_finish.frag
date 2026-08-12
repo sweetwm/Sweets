@@ -11,7 +11,9 @@ varying vec2 v_coords;
 uniform float tint;
 #endif
 
-uniform vec2 element_size;
+uniform vec2 source_texture_size;
+uniform vec2 source_origin;
+uniform vec2 source_to_element_scale;
 uniform vec2 shape_offset;
 uniform vec2 shape_size;
 uniform vec4 corner_radius;
@@ -30,7 +32,7 @@ float sweets_noise(vec2 point) {
 }
 
 void main() {
-    vec2 point = v_coords * element_size;
+    vec2 point = (v_coords * source_texture_size - source_origin) * source_to_element_scale;
     vec2 local = point - shape_offset;
     if (local.x < 0.0 || local.y < 0.0 || local.x > shape_size.x || local.y > shape_size.y) {
         gl_FragColor = vec4(0.0);

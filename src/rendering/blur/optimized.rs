@@ -2,7 +2,7 @@ use std::cell::RefCell;
 
 use smithay::{
     backend::renderer::{
-        FrameContext, Renderer,
+        FrameContext, Renderer, Texture,
         element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
         gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture, Uniform},
         utils::{CommitCounter, DamageSet, OpaqueRegions},
@@ -12,7 +12,10 @@ use smithay::{
 
 use crate::shell::SceneBlur;
 
-use super::{geometry::BlurGeometry, shaders::BlurShaders};
+use super::{
+    geometry::BlurGeometry,
+    shaders::{BlurShaders, FinishSourceMapping},
+};
 
 mod cache;
 mod state;
@@ -162,6 +165,11 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
         if damage.is_empty() {
             return Ok(());
         }
+        let Some(source_mapping) =
+            FinishSourceMapping::for_draw(self.texture.size(), src, self.geometry.capture.size)
+        else {
+            return Ok(());
+        };
         for mask in &self.geometry.masks {
             let mask_damage = damage
                 .iter()
@@ -174,14 +182,8 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                 rect: Rectangle::from_size(self.geometry.capture.size),
                 radius: [0; 4],
             });
-            let uniforms = [
-                Uniform::new(
-                    "element_size",
-                    (
-                        self.geometry.capture.size.w as f32,
-                        self.geometry.capture.size.h as f32,
-                    ),
-                ),
+            let mut uniforms = source_mapping.uniforms().to_vec();
+            uniforms.extend([
                 Uniform::new("shape_offset", (mask.loc.x as f32, mask.loc.y as f32)),
                 Uniform::new("shape_size", (mask.size.w as f32, mask.size.h as f32)),
                 Uniform::new(
@@ -199,8 +201,8 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                 Uniform::new("clip_radius", clip.radius.map(|value| value as f32)),
                 Uniform::new("sweets_scale", 1.0_f32),
                 Uniform::new("noise", self.noise),
-            ];
-            frame.override_default_tex_program(self.shaders.finish.clone(), uniforms.to_vec());
+            ]);
+            frame.override_default_tex_program(self.shaders.finish.clone(), uniforms);
             let result = frame.render_texture_from_to(
                 &self.texture,
                 src,
