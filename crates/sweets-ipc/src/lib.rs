@@ -14,11 +14,12 @@ pub use event::{
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
     CornerRadiusSnapshot, ExplicitSyncSnapshot, FrameClockSnapshot, InputCapabilities,
-    InputSettings, InputSnapshot, LockSnapshot, ModeSnapshot, OpeningPolicySnapshot,
-    OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic, RuleIdentitySnapshot,
-    RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot, RuleSizeSnapshot, RuleSnapshot,
-    RuleStacking, SpecialWorkspaceSnapshot, SwitchKind, SwitchSnapshot, SwitchState, Transform,
-    ViewKind, ViewSnapshot, WorkspaceSnapshot,
+    InputSettings, InputSnapshot, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
+    LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot,
+    ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
+    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind,
+    SwitchSnapshot, SwitchState, Transform, ViewKind, ViewSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -27,7 +28,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 21;
+pub const PROTOCOL_VERSION: u16 = 22;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -45,6 +46,7 @@ pub const BATCH_FRAME_COST: usize = 1;
 pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
 pub const MAX_VIEWS: usize = 256;
+pub const MAX_LAYERS: usize = 64;
 pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_VIEWS;
 pub const MAX_INPUTS: usize = 64;
 
@@ -69,6 +71,7 @@ pub enum RequestKind {
     ResumeEvents(EventReplayQuery),
     SpecialWorkspace,
     Views,
+    Layers,
     View(ViewId),
     Rule(ViewId),
     Inputs,
@@ -326,6 +329,7 @@ pub enum ResponseData {
     Resumed(EventResumeAck),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
     Views(Vec<ViewSnapshot>),
+    Layers(Vec<LayerSnapshot>),
     View(ViewSnapshot),
     Rule(Box<RuleSnapshot>),
     Inputs(Vec<InputSnapshot>),
@@ -497,3 +501,7 @@ pub enum WorkspaceLocation {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct ViewId(pub u64);
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct LayerId(pub u64);

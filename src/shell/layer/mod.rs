@@ -26,6 +26,12 @@ use sweets_config::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct LayerId(u64);
 
+impl LayerId {
+    const fn number(self) -> u64 {
+        self.0
+    }
+}
+
 struct LayerRecord {
     id: LayerId,
     surface: LayerSurface,
@@ -65,6 +71,21 @@ struct LayerBlurParameters {
 pub(crate) struct LayerAppearanceUpdate {
     pub(crate) effective_changed: bool,
     pub(crate) visible_changed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct LayerShellSnapshot {
+    pub(crate) id: u64,
+    pub(crate) namespace: String,
+    pub(crate) layer: LayerKind,
+    pub(crate) mapped: bool,
+    pub(crate) requested_output: String,
+    pub(crate) explicit_output: bool,
+    pub(crate) output: Option<String>,
+    pub(crate) geometry: Option<Rectangle<i32, Logical>>,
+    pub(crate) keyboard_interactivity: KeyboardInteractivity,
+    pub(crate) appearance: LayerAppearance,
+    pub(crate) client_blur_requested: bool,
 }
 
 #[derive(Default)]
@@ -124,6 +145,27 @@ impl LayerScene {
         self.records
             .iter()
             .any(|record| record.mapped && record.appearance.blur() == Some(true))
+    }
+
+    pub(crate) fn snapshots(&self) -> Vec<LayerShellSnapshot> {
+        self.records
+            .iter()
+            .map(|record| LayerShellSnapshot {
+                id: record.id.number(),
+                namespace: record.identity.namespace().to_owned(),
+                layer: record.identity.layer(),
+                mapped: record.mapped,
+                requested_output: record.requested_output.clone(),
+                explicit_output: record.explicit_output,
+                output: record.resolved_output.as_ref().map(Output::name),
+                geometry: record.geometry,
+                keyboard_interactivity: record.keyboard_interactivity,
+                appearance: record.appearance,
+                client_blur_requested: crate::protocol::surface_tree_has_blur(
+                    record.surface.wl_surface(),
+                ),
+            })
+            .collect()
     }
 
     fn resolve_record_appearance(&mut self, index: usize) -> bool {
