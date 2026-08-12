@@ -3,9 +3,9 @@ use std::{collections::HashSet, ffi::OsString};
 use sweets_ipc::{
     Action, BatchQuery, BatchQueryItem, CycleDirection, Direction, EventFilter, EventReplayQuery,
     FocusedResize, InputId, LayoutKind, LayoutResetScope, OutputId, OutputPower, PROTOCOL_VERSION,
-    Request, RequestKind, ResizeAxis, ResizeDirection, Subscription, ViewDirection, ViewFloating,
-    ViewFullscreen, ViewId, ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
-    WorkspaceSelector,
+    Request, RequestKind, ResizeAxis, ResizeDirection, Subscription, WindowDirection,
+    WindowFloating, WindowFullscreen, WindowId, WindowMaximized, WindowMinimized, WindowOutput,
+    WindowWorkspace, WorkspaceId, WorkspaceSelector,
 };
 
 use super::Error;
@@ -62,10 +62,10 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
             RequestKind::ResumeEvents(parse_event_cursor(after, filters, "event resume")?)
         }
         ["special-workspace"] => RequestKind::SpecialWorkspace,
-        ["views"] => RequestKind::Views,
+        ["windows"] => RequestKind::Windows,
         ["layers"] => RequestKind::Layers,
-        ["view", view] => RequestKind::View(parse_view(view)?),
-        ["rule", view] => RequestKind::Rule(parse_view(view)?),
+        ["window", window] => RequestKind::Window(parse_window(window)?),
+        ["window-rule", window] => RequestKind::WindowRule(parse_window(window)?),
         ["inputs"] => RequestKind::Inputs,
         ["input", input] => RequestKind::Input(InputId(bounded(input, "input ID")?)),
         ["frames"] => RequestKind::Frames,
@@ -75,54 +75,56 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         ["xwayland"] => RequestKind::Xwayland,
         ["subscribe", filters @ ..] => RequestKind::Subscribe(parse_subscription(filters)?),
         ["close"] => action(Action::Close),
-        ["close-view", view] => action(Action::CloseView(parse_view(view)?)),
+        ["close-window", window] => action(Action::CloseWindow(parse_window(window)?)),
         ["focus", direction] => action(Action::Focus(parse_direction(direction)?)),
-        ["focus-view", view] => action(Action::FocusView(parse_view(view)?)),
+        ["focus-window", window] => action(Action::FocusWindow(parse_window(window)?)),
         ["focus-output", direction] => action(Action::FocusOutput(parse_direction(direction)?)),
         ["move", direction] => action(Action::Move(parse_direction(direction)?)),
         ["move-to-output", direction] => action(Action::MoveToOutput(parse_direction(direction)?)),
-        ["move-view-to-output", view, direction] => {
-            action(Action::MoveViewToOutput(ViewDirection {
-                view: parse_view(view)?,
+        ["move-window-to-output", window, direction] => {
+            action(Action::MoveWindowToOutput(WindowDirection {
+                window: parse_window(window)?,
                 direction: parse_direction(direction)?,
             }))
         }
-        ["move-view-to-output-id", view, output] => {
-            action(Action::MoveViewToOutputId(ViewOutput {
-                view: parse_view(view)?,
+        ["move-window-to-output-id", window, output] => {
+            action(Action::MoveWindowToOutputId(WindowOutput {
+                window: parse_window(window)?,
                 output: OutputId(bounded(output, "output ID")?),
             }))
         }
         ["switch-workspace", number] => action(Action::SwitchWorkspace(parse_workspace(number)?)),
         ["move-to-workspace", number] => action(Action::MoveToWorkspace(parse_workspace(number)?)),
-        ["move-view-to-workspace", view, number] => {
-            action(Action::MoveViewToWorkspace(ViewWorkspace {
-                view: parse_view(view)?,
+        ["move-window-to-workspace", window, number] => {
+            action(Action::MoveWindowToWorkspace(WindowWorkspace {
+                window: parse_window(window)?,
                 workspace: parse_workspace(number)?,
             }))
         }
         ["special-toggle"] => action(Action::ToggleSpecialWorkspace),
         ["special-move"] => action(Action::MoveToSpecialWorkspace),
         ["toggle-floating"] => action(Action::ToggleFloating),
-        ["set-view-floating", view, floating] => action(Action::SetViewFloating(ViewFloating {
-            view: parse_view(view)?,
-            floating: parse_on_off(floating, "floating state")?,
-        })),
-        ["set-view-minimized", view, minimized] => {
-            action(Action::SetViewMinimized(ViewMinimized {
-                view: parse_view(view)?,
+        ["set-window-floating", window, floating] => {
+            action(Action::SetWindowFloating(WindowFloating {
+                window: parse_window(window)?,
+                floating: parse_on_off(floating, "floating state")?,
+            }))
+        }
+        ["set-window-minimized", window, minimized] => {
+            action(Action::SetWindowMinimized(WindowMinimized {
+                window: parse_window(window)?,
                 minimized: parse_on_off(minimized, "minimized state")?,
             }))
         }
-        ["set-view-maximized", view, maximized] => {
-            action(Action::SetViewMaximized(ViewMaximized {
-                view: parse_view(view)?,
+        ["set-window-maximized", window, maximized] => {
+            action(Action::SetWindowMaximized(WindowMaximized {
+                window: parse_window(window)?,
                 maximized: parse_on_off(maximized, "maximized state")?,
             }))
         }
-        ["set-view-fullscreen", view, fullscreen] => {
-            action(Action::SetViewFullscreen(ViewFullscreen {
-                view: parse_view(view)?,
+        ["set-window-fullscreen", window, fullscreen] => {
+            action(Action::SetWindowFullscreen(WindowFullscreen {
+                window: parse_window(window)?,
                 fullscreen: parse_on_off(fullscreen, "fullscreen state")?,
             }))
         }
@@ -171,8 +173,8 @@ fn parse_batch(values: &[&str]) -> Result<BatchQuery, Error> {
     let mut index = 0;
     while index < values.len() {
         let (item, consumed) = match values[index] {
-            "--view" if index + 1 < values.len() => {
-                (BatchQueryItem::View(parse_view(values[index + 1])?), 2)
+            "--window" if index + 1 < values.len() => {
+                (BatchQueryItem::Window(parse_window(values[index + 1])?), 2)
             }
             "--output" if index + 1 < values.len() => (
                 BatchQueryItem::Output(OutputId(bounded(values[index + 1], "output ID")?)),
@@ -200,12 +202,12 @@ fn parse_batch(values: &[&str]) -> Result<BatchQuery, Error> {
                 }),
                 3,
             ),
-            "--view" | "--output" | "--input" | "--frame" | "--workspace" | "--workspace-at" => {
+            "--window" | "--output" | "--input" | "--frame" | "--workspace" | "--workspace-at" => {
                 return Err(usage("batch selector is missing an argument"));
             }
             _ => {
                 return Err(usage(
-                    "batch selectors must be --view, --output, --input, --frame, --workspace, or --workspace-at",
+                    "batch selectors must be --window, --output, --input, --frame, --workspace, or --workspace-at",
                 ));
             }
         };
@@ -273,7 +275,7 @@ fn parse_filter(value: &str) -> Result<EventFilter, Error> {
         .find(|filter| filter.as_str() == value)
         .ok_or_else(|| {
             usage(
-                "event filter must be focus, view, workspace, output, input, config, lock, or shutdown",
+                "event filter must be focus, window, workspace, output, input, config, lock, or shutdown",
             )
         })
 }
@@ -364,14 +366,14 @@ fn parse_workspace(value: &str) -> Result<WorkspaceId, Error> {
     Ok(WorkspaceId(number))
 }
 
-fn parse_view(value: &str) -> Result<ViewId, Error> {
+fn parse_window(value: &str) -> Result<WindowId, Error> {
     let number = value
         .parse::<u64>()
-        .map_err(|_| usage("view ID must be a positive integer"))?;
+        .map_err(|_| usage("window ID must be a positive integer"))?;
     if number == 0 {
-        return Err(usage("view ID must be a positive integer"));
+        return Err(usage("window ID must be a positive integer"));
     }
-    Ok(ViewId(number))
+    Ok(WindowId(number))
 }
 
 fn bounded(value: &str, name: &str) -> Result<String, Error> {
@@ -394,8 +396,8 @@ pub(super) fn help() -> &'static str {
      Queries:\n\
        version | outputs | output OUTPUT_ID\n\
        workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
-       views | view VIEW_ID | rule VIEW_ID | layers\n\
-       batch [--view ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
+       windows | window WINDOW_ID | window-rule WINDOW_ID | layers\n\
+       batch [--window ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
              [--workspace NUMBER]\n\
              [--workspace-at NUMBER OUTPUT_ID] ...\n\
        replay-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n\
@@ -406,19 +408,19 @@ pub(super) fn help() -> &'static str {
        subscribe FILTER [FILTER ...]\n\
        resume-events AFTER_SEQUENCE all|FILTER [FILTER ...]\n\
      Actions:\n\
-       close | close-view VIEW_ID\n\
+       close | close-window WINDOW_ID\n\
        focus DIRECTION | focus-output DIRECTION\n\
-       focus-view VIEW_ID\n\
+       focus-window WINDOW_ID\n\
        move DIRECTION | move-to-output DIRECTION\n\
-       move-view-to-output VIEW_ID DIRECTION\n\
-       move-view-to-output-id VIEW_ID OUTPUT_ID\n\
+       move-window-to-output WINDOW_ID DIRECTION\n\
+       move-window-to-output-id WINDOW_ID OUTPUT_ID\n\
        switch-workspace NUMBER | move-to-workspace NUMBER\n\
-       move-view-to-workspace VIEW_ID NUMBER\n\
+       move-window-to-workspace WINDOW_ID NUMBER\n\
        special-toggle | special-move\n\
-       toggle-floating | set-view-floating VIEW_ID on|off\n\
-       set-view-minimized VIEW_ID on|off\n\
-       set-view-maximized VIEW_ID on|off\n\
-       set-view-fullscreen VIEW_ID on|off\n\
+       toggle-floating | set-window-floating WINDOW_ID on|off\n\
+       set-window-minimized WINDOW_ID on|off\n\
+       set-window-maximized WINDOW_ID on|off\n\
+       set-window-fullscreen WINDOW_ID on|off\n\
        toggle-fullscreen | toggle-maximize\n\
        minimize | restore-minimized | reload | quit\n\
        layout LAYOUT | cycle-layout [next|previous]\n\
@@ -437,9 +439,9 @@ mod tests {
     use std::ffi::OsString;
     use sweets_ipc::{
         Action, BatchQueryItem, CycleDirection, FocusedResize, LayoutKind, LayoutResetScope,
-        RequestKind, ResizeAxis, ResizeDirection, ViewDirection, ViewFloating, ViewFullscreen,
-        ViewId, ViewMaximized, ViewMinimized, ViewOutput, ViewWorkspace, WorkspaceId,
-        WorkspaceSelector,
+        RequestKind, ResizeAxis, ResizeDirection, WindowDirection, WindowFloating,
+        WindowFullscreen, WindowId, WindowMaximized, WindowMinimized, WindowOutput,
+        WindowWorkspace, WorkspaceId, WorkspaceSelector,
     };
 
     #[test]
@@ -455,11 +457,11 @@ mod tests {
             output.request.request,
             RequestKind::Output(sweets_ipc::OutputId(ref output)) if output == "DP-2"
         ));
-        let view = parse([OsString::from("view"), OsString::from("42")].into_iter())
-            .expect("targeted view query should parse");
+        let window = parse([OsString::from("window"), OsString::from("42")].into_iter())
+            .expect("targeted window query should parse");
         assert!(matches!(
-            view.request.request,
-            RequestKind::View(sweets_ipc::ViewId(42))
+            window.request.request,
+            RequestKind::Window(sweets_ipc::WindowId(42))
         ));
         let layers =
             parse([OsString::from("layers")].into_iter()).expect("layer-shell query should parse");
@@ -512,13 +514,13 @@ mod tests {
             frame.request.request,
             RequestKind::Frame(sweets_ipc::OutputId(ref output)) if output == "DP-2"
         ));
-        let rule = parse([OsString::from("rule"), OsString::from("42")].into_iter());
+        let rule = parse([OsString::from("window-rule"), OsString::from("42")].into_iter());
         let Ok(rule) = rule else {
             panic!("rule command should parse");
         };
         assert!(matches!(
             rule.request.request,
-            RequestKind::Rule(sweets_ipc::ViewId(42))
+            RequestKind::WindowRule(sweets_ipc::WindowId(42))
         ));
         assert!(help().starts_with("Usage: sweets msg "));
         let special = parse([OsString::from("special-workspace")].into_iter())
@@ -533,6 +535,18 @@ mod tests {
             toggle.request.request,
             RequestKind::Action(Action::ToggleSpecialWorkspace)
         ));
+        for removed in [
+            ["views", ""],
+            ["view", "42"],
+            ["rule", "42"],
+            ["focus-view", "42"],
+        ] {
+            let arguments = removed
+                .into_iter()
+                .filter(|word| !word.is_empty())
+                .map(OsString::from);
+            assert!(parse(arguments).is_err());
+        }
     }
 
     #[test]
@@ -540,7 +554,7 @@ mod tests {
         let batch = parse(
             [
                 "batch",
-                "--view",
+                "--window",
                 "42",
                 "--output",
                 "DP-2",
@@ -564,7 +578,7 @@ mod tests {
         assert_eq!(
             batch.items,
             [
-                BatchQueryItem::View(ViewId(42)),
+                BatchQueryItem::Window(WindowId(42)),
                 BatchQueryItem::Output(sweets_ipc::OutputId("DP-2".to_owned())),
                 BatchQueryItem::Input(sweets_ipc::InputId("event7".to_owned())),
                 BatchQueryItem::Frame(sweets_ipc::OutputId("DP-2".to_owned())),
@@ -586,8 +600,8 @@ mod tests {
         );
         assert!(parse(oversized).is_err());
         let over_budget = std::iter::once(OsString::from("batch")).chain(
-            (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_VIEW_COST))
-                .flat_map(|_| [OsString::from("--view"), OsString::from("1")]),
+            (0..=(sweets_ipc::MAX_BATCH_COST / sweets_ipc::BATCH_WINDOW_COST))
+                .flat_map(|_| [OsString::from("--window"), OsString::from("1")]),
         );
         assert!(parse(over_budget).is_err());
     }
@@ -595,7 +609,7 @@ mod tests {
     #[test]
     fn event_replay_requires_a_sequence_and_unique_filters() {
         let replay = parse(
-            ["replay-events", "37", "workspace", "view"]
+            ["replay-events", "37", "workspace", "window"]
                 .into_iter()
                 .map(OsString::from),
         )
@@ -605,7 +619,7 @@ mod tests {
             RequestKind::ReplayEvents(sweets_ipc::EventReplayQuery {
                 after: 37,
                 filters,
-            }) if filters == [sweets_ipc::EventFilter::Workspace, sweets_ipc::EventFilter::View]
+            }) if filters == [sweets_ipc::EventFilter::Workspace, sweets_ipc::EventFilter::Window]
         ));
 
         assert!(
@@ -626,7 +640,7 @@ mod tests {
         );
 
         let resume = parse(
-            ["resume-events", "37", "workspace", "view"]
+            ["resume-events", "37", "workspace", "window"]
                 .into_iter()
                 .map(OsString::from),
         )
@@ -637,7 +651,7 @@ mod tests {
             RequestKind::ResumeEvents(sweets_ipc::EventReplayQuery {
                 after: 37,
                 filters,
-            }) if filters == [sweets_ipc::EventFilter::Workspace, sweets_ipc::EventFilter::View]
+            }) if filters == [sweets_ipc::EventFilter::Workspace, sweets_ipc::EventFilter::Window]
         ));
     }
 
@@ -683,17 +697,17 @@ mod tests {
     }
 
     #[test]
-    fn targeted_view_actions_require_stable_ids_and_explicit_state() {
-        let focus = parse([OsString::from("focus-view"), OsString::from("42")].into_iter())
+    fn targeted_window_actions_require_stable_ids_and_explicit_state() {
+        let focus = parse([OsString::from("focus-window"), OsString::from("42")].into_iter())
             .expect("targeted focus should parse");
         assert!(matches!(
             focus.request.request,
-            RequestKind::Action(Action::FocusView(ViewId(42)))
+            RequestKind::Action(Action::FocusWindow(WindowId(42)))
         ));
 
         let moved = parse(
             [
-                OsString::from("move-view-to-workspace"),
+                OsString::from("move-window-to-workspace"),
                 OsString::from("42"),
                 OsString::from("3"),
             ]
@@ -702,15 +716,15 @@ mod tests {
         .expect("targeted workspace move should parse");
         assert!(matches!(
             moved.request.request,
-            RequestKind::Action(Action::MoveViewToWorkspace(ViewWorkspace {
-                view: ViewId(42),
+            RequestKind::Action(Action::MoveWindowToWorkspace(WindowWorkspace {
+                window: WindowId(42),
                 workspace: WorkspaceId(3),
             }))
         ));
 
         let moved_exact = parse(
             [
-                OsString::from("move-view-to-output-id"),
+                OsString::from("move-window-to-output-id"),
                 OsString::from("42"),
                 OsString::from("DP-2"),
             ]
@@ -719,15 +733,15 @@ mod tests {
         .expect("targeted output ID move should parse");
         assert!(matches!(
             moved_exact.request.request,
-            RequestKind::Action(Action::MoveViewToOutputId(ViewOutput {
-                view: ViewId(42),
+            RequestKind::Action(Action::MoveWindowToOutputId(WindowOutput {
+                window: WindowId(42),
                 output: sweets_ipc::OutputId(ref output),
             })) if output == "DP-2"
         ));
 
         let floating = parse(
             [
-                OsString::from("set-view-floating"),
+                OsString::from("set-window-floating"),
                 OsString::from("42"),
                 OsString::from("off"),
             ]
@@ -736,20 +750,20 @@ mod tests {
         .expect("targeted floating state should parse");
         assert!(matches!(
             floating.request.request,
-            RequestKind::Action(Action::SetViewFloating(ViewFloating {
-                view: ViewId(42),
+            RequestKind::Action(Action::SetWindowFloating(WindowFloating {
+                window: WindowId(42),
                 floating: false,
             }))
         ));
 
-        assert!(parse([OsString::from("close-view"), OsString::from("0")].into_iter()).is_err());
+        assert!(parse([OsString::from("close-window"), OsString::from("0")].into_iter()).is_err());
     }
 
     #[test]
-    fn targeted_view_presentation_and_output_actions_are_explicit() {
+    fn targeted_window_presentation_and_output_actions_are_explicit() {
         let moved = parse(
             [
-                OsString::from("move-view-to-output"),
+                OsString::from("move-window-to-output"),
                 OsString::from("42"),
                 OsString::from("right"),
             ]
@@ -758,15 +772,15 @@ mod tests {
         .expect("targeted output move should parse");
         assert!(matches!(
             moved.request.request,
-            RequestKind::Action(Action::MoveViewToOutput(ViewDirection {
-                view: ViewId(42),
+            RequestKind::Action(Action::MoveWindowToOutput(WindowDirection {
+                window: WindowId(42),
                 direction: sweets_ipc::Direction::Right,
             }))
         ));
 
         let minimized = parse(
             [
-                OsString::from("set-view-minimized"),
+                OsString::from("set-window-minimized"),
                 OsString::from("42"),
                 OsString::from("on"),
             ]
@@ -775,15 +789,15 @@ mod tests {
         .expect("targeted minimize should parse");
         assert!(matches!(
             minimized.request.request,
-            RequestKind::Action(Action::SetViewMinimized(ViewMinimized {
-                view: ViewId(42),
+            RequestKind::Action(Action::SetWindowMinimized(WindowMinimized {
+                window: WindowId(42),
                 minimized: true,
             }))
         ));
 
         let maximized = parse(
             [
-                OsString::from("set-view-maximized"),
+                OsString::from("set-window-maximized"),
                 OsString::from("42"),
                 OsString::from("off"),
             ]
@@ -792,15 +806,15 @@ mod tests {
         .expect("targeted maximize should parse");
         assert!(matches!(
             maximized.request.request,
-            RequestKind::Action(Action::SetViewMaximized(ViewMaximized {
-                view: ViewId(42),
+            RequestKind::Action(Action::SetWindowMaximized(WindowMaximized {
+                window: WindowId(42),
                 maximized: false,
             }))
         ));
 
         let fullscreen = parse(
             [
-                OsString::from("set-view-fullscreen"),
+                OsString::from("set-window-fullscreen"),
                 OsString::from("42"),
                 OsString::from("on"),
             ]
@@ -809,8 +823,8 @@ mod tests {
         .expect("targeted fullscreen should parse");
         assert!(matches!(
             fullscreen.request.request,
-            RequestKind::Action(Action::SetViewFullscreen(ViewFullscreen {
-                view: ViewId(42),
+            RequestKind::Action(Action::SetWindowFullscreen(WindowFullscreen {
+                window: WindowId(42),
                 fullscreen: true,
             }))
         ));

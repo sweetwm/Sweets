@@ -131,7 +131,7 @@ impl ReplayLog {
 mod tests {
     use sweets_ipc::{
         ErrorCode, Event, EventFilter, EventKind, EventReplayQuery, EventResumeStatus, FocusEvent,
-        OutputEvent, OutputId, PROTOCOL_VERSION, Response, ResponseData, ViewId, encode_event,
+        OutputEvent, OutputId, PROTOCOL_VERSION, Response, ResponseData, WindowId, encode_event,
         encode_response,
     };
 
@@ -269,7 +269,7 @@ mod tests {
             version: PROTOCOL_VERSION,
             sequence,
             event: EventKind::Focus(FocusEvent {
-                focused: Some(ViewId(sequence)),
+                focused: Some(WindowId(sequence)),
             }),
         }
     }

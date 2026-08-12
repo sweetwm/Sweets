@@ -1,6 +1,6 @@
 use tracing::{info, warn};
 
-use crate::ipc::{ObservationFailureTransition, ObservedState, ObservedView};
+use crate::ipc::{ObservationFailureTransition, ObservedState, ObservedWindow};
 
 use super::{State, bounded_count};
 
@@ -84,17 +84,17 @@ impl State {
         let view_snapshots = self.ipc_view_snapshots();
         bounded_count(
             view_snapshots.len(),
-            sweets_ipc::MAX_VIEWS,
-            "view event observation",
+            sweets_ipc::MAX_WINDOWS,
+            "window event observation",
         )?;
         let focus = view_snapshots
             .iter()
             .find(|view| view.active)
-            .map(|view| sweets_ipc::ViewId(view.id.number()));
-        let views = view_snapshots
+            .map(|view| sweets_ipc::WindowId(view.id.number()));
+        let windows = view_snapshots
             .into_iter()
-            .map(|view| ObservedView {
-                id: sweets_ipc::ViewId(view.id.number()),
+            .map(|view| ObservedWindow {
+                id: sweets_ipc::WindowId(view.id.number()),
                 workspace: super::ipc_workspace_location(view.workspace),
                 output: view
                     .output_name
@@ -109,7 +109,7 @@ impl State {
             .collect();
         Ok(ObservedState {
             focus,
-            views,
+            windows,
             workspaces: self.ipc_workspaces()?,
             outputs: self.ipc_outputs()?,
             inputs: self.ipc_inputs()?,

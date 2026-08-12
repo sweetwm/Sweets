@@ -169,7 +169,7 @@ impl FrameReader {
 mod tests {
     use sweets_ipc::{
         Event, EventFilter, EventKind, EventReplayQuery, EventResumeAck, EventResumeStatus,
-        FocusEvent, PROTOCOL_VERSION, RequestKind, ResponseData, ViewId,
+        FocusEvent, PROTOCOL_VERSION, RequestKind, ResponseData, WindowId,
     };
 
     use super::stream_boundary;
@@ -250,7 +250,7 @@ mod tests {
             version: PROTOCOL_VERSION,
             sequence,
             event: EventKind::Focus(FocusEvent {
-                focused: Some(ViewId(sequence)),
+                focused: Some(WindowId(sequence)),
             }),
         }
     }

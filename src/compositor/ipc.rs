@@ -224,10 +224,13 @@ impl State {
             RequestKind::SpecialWorkspace => self
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),
-            RequestKind::Views => self.ipc_views().map(ResponseData::Views),
+            RequestKind::Windows => self.ipc_windows().map(ResponseData::Windows),
             RequestKind::Layers => self.ipc_layers().map(ResponseData::Layers),
-            RequestKind::View(view) => self.ipc_view(view).map(ResponseData::View),
-            RequestKind::Rule(view) => self.ipc_rule(view).map(Box::new).map(ResponseData::Rule),
+            RequestKind::Window(window) => self.ipc_window(window).map(ResponseData::Window),
+            RequestKind::WindowRule(window) => self
+                .ipc_window_rule(window)
+                .map(Box::new)
+                .map(ResponseData::WindowRule),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),
             RequestKind::Input(input) => self.ipc_input(input).map(ResponseData::Input),
             RequestKind::Frames => Ok(ResponseData::Frames(

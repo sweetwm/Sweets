@@ -119,7 +119,7 @@ mod tests {
         LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId,
         LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LayoutKind, MasterPosition,
         ModeSnapshot, Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind,
-        ResizeAxis, ResizeDirection, Response, ResponseData, Transform, ViewId, ViewOutput,
+        ResizeAxis, ResizeDirection, Response, ResponseData, Transform, WindowId, WindowOutput,
         WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
     };
 
@@ -274,7 +274,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":21,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
+        let malformed = br#"{"version":23,"id":9,"request":{"action":{"resize_focused":{"axis":"vertical","direction":"shrink","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -289,8 +289,8 @@ mod tests {
         let request = Request {
             version: PROTOCOL_VERSION,
             id: 10,
-            request: RequestKind::Action(Action::MoveViewToOutputId(ViewOutput {
-                view: ViewId(42),
+            request: RequestKind::Action(Action::MoveWindowToOutputId(WindowOutput {
+                window: WindowId(42),
                 output: OutputId("DP-2".to_owned()),
             })),
         };
@@ -304,7 +304,7 @@ mod tests {
             Some(request)
         );
 
-        let malformed = br#"{"version":21,"id":10,"request":{"action":{"move_view_to_output_id":{"view":42,"output":"DP-2","unexpected":true}}}}"#;
+        let malformed = br#"{"version":23,"id":10,"request":{"action":{"move_window_to_output_id":{"window":42,"output":"DP-2","unexpected":true}}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -319,13 +319,18 @@ mod tests {
         for request in [
             Request {
                 version: PROTOCOL_VERSION,
+                id: 10,
+                request: RequestKind::Windows,
+            },
+            Request {
+                version: PROTOCOL_VERSION,
                 id: 11,
                 request: RequestKind::Output(OutputId("DP-2".to_owned())),
             },
             Request {
                 version: PROTOCOL_VERSION,
                 id: 12,
-                request: RequestKind::View(ViewId(42)),
+                request: RequestKind::Window(WindowId(42)),
             },
             Request {
                 version: PROTOCOL_VERSION,
@@ -345,6 +350,11 @@ mod tests {
                 id: 15,
                 request: RequestKind::Frame(OutputId("DP-2".to_owned())),
             },
+            Request {
+                version: PROTOCOL_VERSION,
+                id: 16,
+                request: RequestKind::WindowRule(WindowId(42)),
+            },
         ] {
             let encoded = encode_request(&request)
                 .unwrap_or_else(|error| panic!("targeted query must serialize: {error}"));
@@ -355,6 +365,27 @@ mod tests {
                     .unwrap_or_else(|error| panic!("targeted query must decode: {error}")),
                 Some(request)
             );
+        }
+    }
+
+    #[test]
+    fn v23_rejects_removed_view_vocabulary() {
+        for raw in [
+            br#"{"version":23,"id":1,"request":"views"}"#.as_slice(),
+            br#"{"version":23,"id":1,"request":{"view":42}}"#.as_slice(),
+            br#"{"version":23,"id":1,"request":{"rule":42}}"#.as_slice(),
+            br#"{"version":23,"id":1,"request":{"batch":{"items":[{"type":"view","target":42}]}}}"#
+                .as_slice(),
+            br#"{"version":23,"id":1,"request":{"subscribe":{"filters":["view"]}}}"#.as_slice(),
+            br#"{"version":23,"id":1,"request":{"action":{"focus_view":42}}}"#.as_slice(),
+        ] {
+            let mut framed = raw.to_vec();
+            framed.push(b'\n');
+            let mut decoder = FrameDecoder::new();
+            assert!(matches!(
+                decoder.push(&framed),
+                Err(FrameError::InvalidJson(_))
+            ));
         }
     }
 
@@ -453,7 +484,7 @@ mod tests {
                     version: PROTOCOL_VERSION,
                     sequence: 37,
                     event: EventKind::Focus(FocusEvent {
-                        focused: Some(ViewId(42)),
+                        focused: Some(WindowId(42)),
                     }),
                 }],
             }),
@@ -496,7 +527,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("event resume request must decode: {error}")),
             Some(resume)
         );
-        let malformed = br#"{"version":21,"id":20,"request":{"resume_events":{"after":36,"filters":["focus"],"unexpected":true}}}"#;
+        let malformed = br#"{"version":23,"id":20,"request":{"resume_events":{"after":36,"filters":["focus"],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -512,7 +543,7 @@ mod tests {
                     version: PROTOCOL_VERSION,
                     sequence: 37,
                     event: EventKind::Focus(FocusEvent {
-                        focused: Some(ViewId(42)),
+                        focused: Some(WindowId(42)),
                     }),
                 }],
             ),
@@ -536,7 +567,7 @@ mod tests {
                 response
             );
         }
-        let malformed_status = br#"{"version":21,"id":20,"outcome":{"status":"success","value":{"type":"resumed","data":{"after":36,"sequence":37,"filters":["focus"],"status":"too_old","events":[],"unexpected":true}}}}"#;
+        let malformed_status = br#"{"version":23,"id":20,"outcome":{"status":"success","value":{"type":"resumed","data":{"after":36,"sequence":37,"filters":["focus"],"status":"too_old","events":[],"unexpected":true}}}}"#;
         assert!(matches!(
             decode_response(malformed_status),
             Err(FrameError::InvalidJson(_))
@@ -554,7 +585,7 @@ mod tests {
             id: 14,
             request: RequestKind::Batch(BatchQuery {
                 items: vec![
-                    BatchQueryItem::View(ViewId(42)),
+                    BatchQueryItem::Window(WindowId(42)),
                     BatchQueryItem::Output(OutputId("DP-2".to_owned())),
                     BatchQueryItem::Workspace(workspace.clone()),
                     BatchQueryItem::Input(InputId("event7".to_owned())),
@@ -590,10 +621,10 @@ mod tests {
                         )),
                     },
                     BatchItemResult {
-                        query: BatchQueryItem::View(ViewId(999)),
+                        query: BatchQueryItem::Window(WindowId(999)),
                         outcome: BatchItemOutcome::Error(IpcError::new(
                             ErrorCode::NotFound,
-                            "mapped view ID was not found",
+                            "mapped window ID was not found",
                         )),
                     },
                     BatchItemResult {
@@ -625,14 +656,14 @@ mod tests {
         );
         assert!(matches!(response.outcome, Outcome::Success(_)));
 
-        let missing_sequence = br#"{"version":21,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
+        let missing_sequence = br#"{"version":23,"id":14,"outcome":{"status":"success","value":{"type":"batch","data":{"items":[]}}}}"#;
         assert!(matches!(
             decode_response(missing_sequence),
             Err(FrameError::InvalidJson(_))
         ));
 
         let malformed =
-            br#"{"version":21,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
+            br#"{"version":23,"id":14,"request":{"batch":{"items":[],"unexpected":true}}}"#;
         let mut framed = malformed.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();
@@ -641,7 +672,7 @@ mod tests {
             Err(FrameError::InvalidJson(_))
         ));
 
-        let malformed_item = br#"{"version":21,"id":14,"request":{"batch":{"items":[{"type":"view","target":42,"unexpected":true}]}}}"#;
+        let malformed_item = br#"{"version":23,"id":14,"request":{"batch":{"items":[{"type":"window","target":42,"unexpected":true}]}}}"#;
         let mut framed = malformed_item.to_vec();
         framed.push(b'\n');
         let mut decoder = FrameDecoder::new();

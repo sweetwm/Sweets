@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{InputId, OutputId, ViewId, WorkspaceId};
+use crate::{InputId, OutputId, WindowId, WorkspaceId};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -12,7 +12,7 @@ pub struct Subscription {
 #[serde(rename_all = "snake_case")]
 pub enum EventFilter {
     Focus,
-    View,
+    Window,
     Workspace,
     Output,
     Input,
@@ -24,7 +24,7 @@ pub enum EventFilter {
 impl EventFilter {
     pub const ALL: [Self; 8] = [
         Self::Focus,
-        Self::View,
+        Self::Window,
         Self::Workspace,
         Self::Output,
         Self::Input,
@@ -36,7 +36,7 @@ impl EventFilter {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Focus => "focus",
-            Self::View => "view",
+            Self::Window => "window",
             Self::Workspace => "workspace",
             Self::Output => "output",
             Self::Input => "input",
@@ -103,7 +103,7 @@ pub struct Event {
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
 pub enum EventKind {
     Focus(FocusEvent),
-    View(ViewEvent),
+    Window(WindowEvent),
     Workspace(WorkspaceEvent),
     Output(OutputEvent),
     Input(InputEvent),
@@ -116,7 +116,7 @@ impl EventKind {
     pub fn filter(&self) -> EventFilter {
         match self {
             Self::Focus(_) => EventFilter::Focus,
-            Self::View(_) => EventFilter::View,
+            Self::Window(_) => EventFilter::Window,
             Self::Workspace(_) => EventFilter::Workspace,
             Self::Output(_) => EventFilter::Output,
             Self::Input(_) => EventFilter::Input,
@@ -130,13 +130,13 @@ impl EventKind {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FocusEvent {
-    pub focused: Option<ViewId>,
+    pub focused: Option<WindowId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewEvent {
-    pub views: Vec<ViewId>,
+pub struct WindowEvent {
+    pub windows: Vec<WindowId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

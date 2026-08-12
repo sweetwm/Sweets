@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use sweets_ipc::{
     ConfigEvent, ConfigSnapshot, Event, EventKind, FocusEvent, InputEvent, InputId, InputSnapshot,
-    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, ViewEvent, ViewId,
+    LockEvent, OutputEvent, OutputId, OutputSnapshot, PROTOCOL_VERSION, WindowEvent, WindowId,
     WorkspaceEvent, WorkspaceLocation, WorkspaceSnapshot,
 };
 
@@ -10,8 +10,8 @@ use crate::layout::LayoutRect;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObservedState {
-    pub(crate) focus: Option<ViewId>,
-    pub(crate) views: Vec<ObservedView>,
+    pub(crate) focus: Option<WindowId>,
+    pub(crate) windows: Vec<ObservedWindow>,
     pub(crate) workspaces: Vec<WorkspaceSnapshot>,
     pub(crate) outputs: Vec<OutputSnapshot>,
     pub(crate) inputs: Vec<InputSnapshot>,
@@ -21,8 +21,8 @@ pub(crate) struct ObservedState {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ObservedView {
-    pub(crate) id: ViewId,
+pub(crate) struct ObservedWindow {
+    pub(crate) id: WindowId,
     pub(crate) workspace: WorkspaceLocation,
     pub(crate) output: Option<OutputId>,
     pub(crate) floating: bool,
@@ -94,9 +94,9 @@ impl EventTracker {
                 focused: current.focus,
             }));
         }
-        if previous.views != current.views {
-            kinds.push(EventKind::View(ViewEvent {
-                views: current.views.iter().map(|view| view.id).collect(),
+        if previous.windows != current.windows {
+            kinds.push(EventKind::Window(WindowEvent {
+                windows: current.windows.iter().map(|window| window.id).collect(),
             }));
         }
         if previous.workspaces != current.workspaces {
@@ -171,11 +171,11 @@ fn config_event(config: &ConfigSnapshot) -> EventKind {
 #[cfg(test)]
 mod tests {
     use sweets_ipc::{
-        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition, ViewId, WorkspaceId,
+        ConfigOrigin, ConfigSnapshot, EventKind, LayoutKind, MasterPosition, WindowId, WorkspaceId,
         WorkspaceLocation, WorkspaceSnapshot,
     };
 
-    use super::{EventTracker, ObservationFailureTransition, ObservedState, ObservedView};
+    use super::{EventTracker, ObservationFailureTransition, ObservedState, ObservedWindow};
 
     #[test]
     fn observation_coalesces_categories_and_ignores_unobserved_metadata() {
@@ -184,30 +184,30 @@ mod tests {
         assert!(tracker.observe(baseline.clone()).is_empty());
 
         let mut changed = baseline;
-        changed.focus = Some(ViewId(2));
-        changed.views[0].maximized = true;
+        changed.focus = Some(WindowId(2));
+        changed.windows[0].maximized = true;
         changed.workspaces[0].active = false;
         changed.workspaces[1].active = true;
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 3);
         assert!(matches!(events[0].event, EventKind::Focus(_)));
-        assert!(matches!(events[1].event, EventKind::View(_)));
+        assert!(matches!(events[1].event, EventKind::Window(_)));
         assert!(matches!(events[2].event, EventKind::Workspace(_)));
         assert_eq!(events[0].sequence, 1);
         assert_eq!(events[2].sequence, 3);
     }
 
     #[test]
-    fn tiled_target_change_emits_one_view_event() {
+    fn tiled_target_change_emits_one_window_event() {
         let mut tracker = EventTracker::default();
         let baseline = observed();
         tracker.seed(baseline.clone());
 
         let mut changed = baseline;
-        changed.views[0].target = Some(crate::layout::LayoutRect::new((100, 0), (100, 100)));
+        changed.windows[0].target = Some(crate::layout::LayoutRect::new((100, 0), (100, 100)));
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 1);
-        assert!(matches!(events[0].event, EventKind::View(_)));
+        assert!(matches!(events[0].event, EventKind::Window(_)));
     }
 
     #[test]
@@ -234,7 +234,7 @@ mod tests {
         assert!(tracker.observe(baseline.clone()).is_empty());
 
         let mut changed = baseline;
-        changed.focus = Some(ViewId(2));
+        changed.focus = Some(WindowId(2));
         let events = tracker.observe(changed);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].sequence, 2);
@@ -271,9 +271,9 @@ mod tests {
 
     fn observed() -> ObservedState {
         ObservedState {
-            focus: Some(ViewId(1)),
-            views: vec![ObservedView {
-                id: ViewId(1),
+            focus: Some(WindowId(1)),
+            windows: vec![ObservedWindow {
+                id: WindowId(1),
                 workspace: WorkspaceLocation::Numbered(WorkspaceId(1)),
                 output: None,
                 floating: false,

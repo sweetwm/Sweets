@@ -9,7 +9,7 @@ mod wire;
 pub use event::{
     ConfigEvent, Event, EventFilter, EventKind, EventReplay, EventReplayQuery, EventResumeAck,
     EventResumeStatus, FocusEvent, InputEvent, LockEvent, OutputEvent, Subscription,
-    SubscriptionAck, ViewEvent, WorkspaceEvent,
+    SubscriptionAck, WindowEvent, WorkspaceEvent,
 };
 pub use snapshot::{
     AccelProfile, AdaptiveSyncMode, BackendSnapshot, Capabilities, ConfigOrigin, ConfigSnapshot,
@@ -18,8 +18,8 @@ pub use snapshot::{
     LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot,
     ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, RuleAnchor, RuleBackend, RuleDiagnostic,
     RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
-    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind,
-    SwitchSnapshot, SwitchState, Transform, ViewKind, ViewSnapshot, WorkspaceSnapshot,
+    RuleSizeSnapshot, RuleStacking, SpecialWorkspaceSnapshot, SwitchKind, SwitchSnapshot,
+    SwitchState, Transform, WindowKind, WindowRuleSnapshot, WindowSnapshot, WorkspaceSnapshot,
 };
 pub use wire::{
     FrameDecoder, FrameError, decode_event, decode_response, encode_event, encode_request,
@@ -28,7 +28,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 22;
+pub const PROTOCOL_VERSION: u16 = 23;
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 256 * 1024;
 pub const MAX_EVENT_BYTES: usize = 64 * 1024;
@@ -39,15 +39,15 @@ pub const MAX_STRING_BYTES: usize = 512;
 pub const MAX_BATCH_ITEMS: usize = 32;
 pub const MAX_BATCH_COST: usize = 32;
 pub const BATCH_WORKSPACE_COST: usize = 1;
-pub const BATCH_VIEW_COST: usize = 4;
+pub const BATCH_WINDOW_COST: usize = 4;
 pub const BATCH_OUTPUT_COST: usize = 4;
 pub const BATCH_INPUT_COST: usize = 16;
 pub const BATCH_FRAME_COST: usize = 1;
 pub const MAX_OUTPUTS: usize = 32;
 pub const MAX_MODES_PER_OUTPUT: usize = 64;
-pub const MAX_VIEWS: usize = 256;
+pub const MAX_WINDOWS: usize = 256;
 pub const MAX_LAYERS: usize = 64;
-pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_VIEWS;
+pub const MAX_WORKSPACES: usize = MAX_OUTPUTS * 10 + MAX_WINDOWS;
 pub const MAX_INPUTS: usize = 64;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -70,10 +70,10 @@ pub enum RequestKind {
     ReplayEvents(EventReplayQuery),
     ResumeEvents(EventReplayQuery),
     SpecialWorkspace,
-    Views,
+    Windows,
     Layers,
-    View(ViewId),
-    Rule(ViewId),
+    Window(WindowId),
+    WindowRule(WindowId),
     Inputs,
     Input(InputId),
     Frames,
@@ -99,7 +99,7 @@ pub struct BatchQuery {
     rename_all = "snake_case"
 )]
 pub enum BatchQueryItem {
-    View(ViewId),
+    Window(WindowId),
     Output(OutputId),
     Workspace(WorkspaceSelector),
     Input(InputId),
@@ -110,7 +110,7 @@ impl BatchQueryItem {
     pub const fn cost(&self) -> usize {
         match self {
             Self::Workspace(_) => BATCH_WORKSPACE_COST,
-            Self::View(_) => BATCH_VIEW_COST,
+            Self::Window(_) => BATCH_WINDOW_COST,
             Self::Output(_) => BATCH_OUTPUT_COST,
             Self::Input(_) => BATCH_INPUT_COST,
             Self::Frame(_) => BATCH_FRAME_COST,
@@ -122,24 +122,24 @@ impl BatchQueryItem {
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Close,
-    CloseView(ViewId),
+    CloseWindow(WindowId),
     Focus(Direction),
-    FocusView(ViewId),
+    FocusWindow(WindowId),
     FocusOutput(Direction),
     Move(Direction),
     MoveToOutput(Direction),
-    MoveViewToOutput(ViewDirection),
-    MoveViewToOutputId(ViewOutput),
+    MoveWindowToOutput(WindowDirection),
+    MoveWindowToOutputId(WindowOutput),
     SwitchWorkspace(WorkspaceId),
     MoveToWorkspace(WorkspaceId),
-    MoveViewToWorkspace(ViewWorkspace),
+    MoveWindowToWorkspace(WindowWorkspace),
     ToggleSpecialWorkspace,
     MoveToSpecialWorkspace,
     ToggleFloating,
-    SetViewFloating(ViewFloating),
-    SetViewMinimized(ViewMinimized),
-    SetViewMaximized(ViewMaximized),
-    SetViewFullscreen(ViewFullscreen),
+    SetWindowFloating(WindowFloating),
+    SetWindowMinimized(WindowMinimized),
+    SetWindowMaximized(WindowMaximized),
+    SetWindowFullscreen(WindowFullscreen),
     ToggleFullscreen,
     ToggleMaximize,
     Minimize,
@@ -164,50 +164,50 @@ pub struct WorkspaceSelector {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewWorkspace {
-    pub view: ViewId,
+pub struct WindowWorkspace {
+    pub window: WindowId,
     pub workspace: WorkspaceId,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewFloating {
-    pub view: ViewId,
+pub struct WindowFloating {
+    pub window: WindowId,
     pub floating: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewMinimized {
-    pub view: ViewId,
+pub struct WindowMinimized {
+    pub window: WindowId,
     pub minimized: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewMaximized {
-    pub view: ViewId,
+pub struct WindowMaximized {
+    pub window: WindowId,
     pub maximized: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewFullscreen {
-    pub view: ViewId,
+pub struct WindowFullscreen {
+    pub window: WindowId,
     pub fullscreen: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewDirection {
-    pub view: ViewId,
+pub struct WindowDirection {
+    pub window: WindowId,
     pub direction: Direction,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewOutput {
-    pub view: ViewId,
+pub struct WindowOutput {
+    pub window: WindowId,
     pub output: OutputId,
 }
 
@@ -328,10 +328,10 @@ pub enum ResponseData {
     ReplayedEvents(EventReplay),
     Resumed(EventResumeAck),
     SpecialWorkspace(SpecialWorkspaceSnapshot),
-    Views(Vec<ViewSnapshot>),
+    Windows(Vec<WindowSnapshot>),
     Layers(Vec<LayerSnapshot>),
-    View(ViewSnapshot),
-    Rule(Box<RuleSnapshot>),
+    Window(WindowSnapshot),
+    WindowRule(Box<WindowRuleSnapshot>),
     Inputs(Vec<InputSnapshot>),
     Input(InputSnapshot),
     Frames(Vec<FrameClockSnapshot>),
@@ -378,7 +378,7 @@ pub enum BatchItemOutcome {
     rename_all = "snake_case"
 )]
 pub enum BatchItemData {
-    View(ViewSnapshot),
+    Window(WindowSnapshot),
     Output(OutputSnapshot),
     Workspace(WorkspaceSnapshot),
     Input(InputSnapshot),
@@ -500,7 +500,7 @@ pub enum WorkspaceLocation {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
-pub struct ViewId(pub u64);
+pub struct WindowId(pub u64);
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
