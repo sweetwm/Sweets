@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    InputId, LayerId, LayoutKind, MasterPosition, OutputId, ViewId, WorkspaceId, WorkspaceLocation,
+    InputId, LayerId, LayoutKind, MasterPosition, OutputId, WindowId, WorkspaceId,
+    WorkspaceLocation,
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -22,7 +23,7 @@ pub struct Capabilities {
     pub max_batch_items: u16,
     pub max_batch_cost: u16,
     pub batch_workspace_cost: u16,
-    pub batch_view_cost: u16,
+    pub batch_window_cost: u16,
     pub batch_output_cost: u16,
     pub batch_input_cost: u16,
     pub batch_frame_cost: u16,
@@ -114,14 +115,14 @@ pub struct WorkspaceSnapshot {
 pub struct SpecialWorkspaceSnapshot {
     pub visible: bool,
     pub output: Option<OutputId>,
-    pub views: Vec<ViewId>,
+    pub windows: Vec<WindowId>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ViewSnapshot {
-    pub id: ViewId,
-    pub kind: ViewKind,
+pub struct WindowSnapshot {
+    pub id: WindowId,
+    pub kind: WindowKind,
     pub title: Option<String>,
     pub app_id: Option<String>,
     pub class: Option<String>,
@@ -138,7 +139,7 @@ pub struct ViewSnapshot {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ViewKind {
+pub enum WindowKind {
     Xdg,
     X11,
 }
@@ -212,8 +213,8 @@ pub enum LayerBlurMode {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct RuleSnapshot {
-    pub view: ViewId,
+pub struct WindowRuleSnapshot {
+    pub window: WindowId,
     pub generation: u64,
     pub identity: RuleIdentitySnapshot,
     pub policy: OpeningPolicySnapshot,
