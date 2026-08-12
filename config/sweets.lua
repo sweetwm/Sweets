@@ -1,35 +1,33 @@
 -- Sweets default configuration
 --
--- Do not customize the installed copy of this file. It is managed by Sweets
--- and may be overwritten by the next install or update.
+-- Do not edit the installed copy. Updates may overwrite it.
 --
--- Put personal changes in:
+-- Put your changes in:
 --   ${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua
 --
--- Sweets loads this default first, then applies the user file on top. Your user
--- file can contain only the settings you want to override. To use this entire
--- file as a starting point after a default local install, run:
+-- Sweets loads this file first, then your user file. Add only the settings you
+-- want to override. To start with a full copy, run:
 --
 --   mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/sweets"
 --   cp /usr/local/share/sweets/sweets.lua \
 --      "${XDG_CONFIG_HOME:-$HOME/.config}/sweets/sweets.lua"
 --
--- If Sweets was installed with a different prefix, adjust the source path.
--- Saving the user file reloads it automatically. MOD+Shift+R and
--- `sweets msg reload` remain available for a manual retry. The configuration
--- guide documents the built-in values and emergency bindings.
+-- Adjust the source path if Sweets uses a different install prefix.
+-- Saving your file reloads it. Use MOD+Shift+R or `sweets msg reload` to retry.
+-- See the configuration guide for defaults and emergency bindings.
 --
--- Large user configurations may be split into files below the same config
--- root. Includes run inline, resolve relative to the including file, and are
--- watched for automatic reload:
+-- You can split your config into files under the same config root.
+-- Includes use paths relative to the current file and reload automatically:
 --
 --   sweets.include("rules.lua")
 --   sweets.include("parts/monitors.lua")
 --
--- Reads of undeclared variables are errors. Use true/false for booleans, quote
--- strings, and declare local or shared variables before using them.
+-- Undeclared variables are errors. Use true/false, quote strings, and declare
+-- variables before use.
 
--- Color palette, colors are #RRGGBB[AA]
+-- === Palette ===
+
+-- Colors use #RRGGBB[AA].
 local colors = {
     magenta = "#C27AFF",
     gray = "#333338",
@@ -38,73 +36,74 @@ local colors = {
     dim = "#000000A6",
 }
 
--- Startup commands run once after Sweets is ready. Use direct argv only!
--- sweets.exec_once({ "mako" })
--- sweets.exec_once({ "waybar" })
--- sweets.exec_once({ "veilad" })
+-- === Startup ===
 
--- Start Sweets' private rootless XWayland compatibility server. This requires
--- Xwayland 24.1.0 or newer; 24.1.13 is the accepted release. A missing or
--- failed server never prevents native Wayland applications from running.
+-- Active defaults
+
+-- Start the private rootless XWayland server. Requires Xwayland 24.1.0+.
+-- Native Wayland apps still work if XWayland fails.
 sweets.xwayland({
     enabled = true,
 })
 
+-- Optional examples
+
+-- Set environment variables for future commands.
+-- sweets.env("MOZ_ENABLE_WAYLAND", "1")
+
+-- Run commands once after startup. Use direct argv only.
+-- sweets.exec_once({ "mako" })
+-- sweets.exec_once({ "waybar" })
+-- sweets.exec_once({ "veilad" })
+
+-- === General ===
+
 sweets.general({
     background = colors.background,
-    -- MOD in every binding below resolves to this modifier.
+    -- Modifier used by every MOD binding.
     mod_key = "SUPER", -- SUPER | ALT | CTRL | SHIFT
-    -- "shared" uses one global numbered set. "per_monitor" gives every
-    -- monitor its own dwm-style numbered set. Missing config defaults to shared.
+    -- "shared" is global. "per_monitor" gives each monitor its own set.
     workspace_mode = "shared",
-    -- Number of usable workspaces, from 1 through 10. Workspace actions above
-    -- this count are ignored; shorten the binding loop below to match.
+    -- Usable workspaces (1-10). Update the binding loop below to match.
     workspace_count = 10,
-    -- Follow a window to its new workspace after a workspace_move action.
-    -- false keeps focus on the current workspace.
+    -- Follow windows moved to another workspace.
     workspace_move_follow = false,
-    -- Let directional focus continue onto an adjacent monitor when the current
-    -- monitor has no window in that direction.
+    -- Continue directional focus onto adjacent monitors.
     focus_cross_monitor = true,
-    -- Let directional movement carry a window onto an adjacent monitor when it
-    -- reaches the edge of the current monitor.
+    -- Move windows across monitor edges.
     move_cross_monitor = true,
-    -- Center a tiled window under the cursor when MOD+left-drag starts.
-    -- Floating windows and client-requested moves preserve their grab point.
+    -- Center tiled windows when a MOD+left drag starts.
     drag_center_cursor = true,
 })
 
+-- === Layout ===
+
 sweets.layout({
     master = 50,
-    -- New workspaces start in "tile", "monocle", "centered", "grid",
-    -- "columns", "deck", or "dwindle".
+    -- Initial layout for new workspaces.
     default = "tile",
-    -- Side occupied by the master area. Tile, columns, deck, and dwindle use
-    -- all four values; centered uses left/right as the vertical axis and
-    -- top/bottom as the horizontal axis. Grid and monocle ignore it.
+    -- Side occupied by the master area.
     master_position = "left", -- left | right | top | bottom
-    -- "master" makes a new tiled window the master; "stack" keeps the
-    -- existing master and appends the new window to the stack.
+    -- Insert new tiled windows into the master or stack.
     new_window = "master",
-    -- Fraction of a neighboring tile the dragged window's leading edge crosses
-    -- before a MOD+left-drag drop reorders past it. Lower reorders sooner.
+    -- Drag threshold for reordering. Lower values reorder sooner.
     reorder_ratio = 0.3, -- 0.1 through 0.9
-    -- Ordered layouts visited by the forward and reverse cycle actions. Omit
-    -- this field to use the complete registry order shown here. Entries must
-    -- be unique.
+    -- Layout cycle order. Entries must be unique.
     cycle = { "tile", "monocle", "centered", "grid", "columns", "deck", "dwindle" },
 })
 
--- Gaps use logical pixels. Smart gaps remove the outer margin when exactly one
--- tiled window is visible; floating windows do not affect that count.
+-- === Appearance ===
+
+-- Active defaults
+
+-- Gaps use logical pixels. Smart gaps hide outer gaps for one tiled window.
 sweets.gaps({
     inner = 8,
     outer = 8,
     smart = true,
 })
 
--- Borders wrap the client content in logical pixels. Smart borders hide only
--- for a sole tiled window; floating windows retain their border.
+-- Borders use logical pixels. Smart borders hide for one tiled window.
 sweets.border({
     width = 4,
     smart = false,
@@ -113,26 +112,29 @@ sweets.border({
     urgent = colors.red,
 })
 
--- A layout style partially overrides global appearance for tiled windows while
--- that layout is active. Floating windows continue to use sweets.border and
--- sweets.window.
--- Omitted layouts and fields inherit the corresponding global configuration.
+-- Managed window corner radius in logical pixels.
+-- Fullscreen and smart-gap single windows stay square.
+sweets.window({
+    corner_radius = 12,
+})
+
+-- Dim color behind the special workspace overlay.
+sweets.special({
+    dim = colors.dim,
+})
+
+-- Optional examples
+
+-- Override tiled appearance for one layout. Omitted fields inherit globals.
+-- Floating windows always use sweets.border and sweets.window.
 -- sweets.layout_style("monocle", {
 --     border = { width = 0 },
 --     gaps = { inner = 0, outer = 0, smart = false },
 --     window = { corner_radius = 0 },
 -- })
 
--- Managed windows use compositor-owned antialiased corners. The radius is in
--- logical pixels. Fullscreen windows and tiled windows whose outer margin is
--- removed by smart gaps remain square.
-sweets.window({
-    corner_radius = 12,
-})
-
--- A rejected configuration is shown in a compositor-owned bar on every
--- monitor. These fields are optional; omit this section for the default red
--- style. Colors are #RRGGBB[AA], and font is a Pango font description.
+-- Style the config error bar. Omit this block for the default style.
+-- Colors use #RRGGBB[AA]. Font uses a Pango description.
 -- sweets.notify({
 --     background = "#420F0F",
 --     text = "#FFFFFF",
@@ -140,47 +142,47 @@ sweets.window({
 --     font = "Monospace 10",
 -- })
 
--- The private special workspace appears as a modal overlay on its host monitor.
--- Other monitors remain interactive, and its windows keep their own layout and
--- floating state while hidden.
-sweets.special({
-    dim = colors.dim,
-})
+-- === Input ===
 
--- Named cursor-shape requests and compositor move/resize grabs use this
--- XCursor size. Omit theme to follow XCURSOR_THEME or the system default.
+-- Active defaults
+
+-- Cursor theme and size. Omit theme to use XCURSOR_THEME or the system default.
 sweets.cursor({
     size = 24,
     -- theme = "Adwaita",
 })
 
--- Keep the pointer aligned with explicit focus and workspace changes, plus newly
--- focused managed windows. Remembered positions scale with the window when it
--- moves or resizes. Every master follow switch defaults to false.
+-- Follow explicit focus, workspace changes, and newly focused windows.
 sweets.pointer({
     follow_focus = true,
-    follow_focus_restore = true, -- restore the last pointer spot (false = center)
-    follow_workspace = true, -- follow explicit workspace switches
-    follow_new_window = true, -- follow newly focused managed windows
-    follow_new_window_dialogs = false, -- keep pointer position for dialogs
-    hide_when_following = false, -- keep the cursor visible after following
+    -- Restore the last position. false centers the pointer.
+    follow_focus_restore = true,
+    -- Follow workspace switches.
+    follow_workspace = true,
+    -- Follow newly focused windows.
+    follow_new_window = true,
+    -- Keep the pointer in place for dialogs.
+    follow_new_window_dialogs = false,
+    -- Keep the cursor visible after following.
+    hide_when_following = false,
 })
 
 sweets.keyboard({
--- Empty XKB names inherit the XKB/environment defaults
---  rules = "",
---  model = "",
---  layout = "",
---  variant = "",
---  options = "",
+    -- Empty XKB names inherit the XKB/environment defaults.
+    -- rules = "",
+    -- model = "",
+    -- layout = "",
+    -- variant = "",
+    -- options = "",
     repeat_delay = 200,
     repeat_rate = 25,
     numlock = true,
 })
 
--- Physical libinput pointer settings are optional. Sweets restores each
--- supported property to that device's libinput default, applies this global
--- block, then applies every matching selector block in declaration order.
+-- Optional examples
+
+-- Optional libinput settings. The global block applies before matching device
+-- blocks. Matching blocks apply in declaration order.
 --
 -- sweets.input({
 --     natural_scroll = false,
@@ -200,21 +202,23 @@ sweets.keyboard({
 --     accel_speed = -0.25,
 -- })
 
--- Native lid and convertible-mode switches do nothing unless explicitly
--- bound. Commands are direct argv, run once per real transition, and remain
--- available while the session is locked so open/power or suspend policy works.
--- Prefer one locker/policy command that sequences secure lock and power state.
+-- Lid and tablet switches require explicit bindings.
+-- Commands use direct argv and also run while locked.
 --
 -- sweets.bind_switch("lid:closed", "spawn", { "veila", "lock" })
 -- sweets.bind_switch("lid:open", "spawn", { "notify-send", "Lid opened" })
 -- sweets.bind_switch("tablet_mode:on", "spawn", { "wvkbd-mobintl" })
 -- sweets.bind_switch("tablet_mode:off", "spawn", { "pkill", "wvkbd-mobintl" })
 
--- Monitor names are connector names from the Sweets log. Positions are logical
--- coordinates; modes are physical pixels. Scale uses exact 1/120 increments.
--- Refresh is matched to the closest advertised rate within 0.5 Hz. Every field
--- is optional, but a rule must set at least one. Unlisted monitors use backend
--- defaults and automatic placement.
+-- === Outputs and workspaces ===
+
+-- Optional examples
+
+-- Monitors
+
+-- Use connector names from the Sweets log.
+-- Positions are logical; modes are physical. Each rule needs one field.
+-- Unlisted monitors use backend defaults and automatic placement.
 --
 -- sweets.monitor("DP-1", {
 --     position = { -2560, 0 },
@@ -223,22 +227,27 @@ sweets.keyboard({
 --     scale = 1.5,
 --     transform = "normal",
 --     enabled = true,
---     adaptive_sync = "on_demand", -- fixed desktop! VRR for opted-in fullscreen rules
+--     -- Fixed desktop. VRR only for opted-in fullscreen rules.
+--     adaptive_sync = "on_demand",
 -- })
 
--- A pinned workspace returns to this connector after reconnect. If the
--- connector is absent, the workspace remains usable on a surviving monitor.
+-- Workspaces
+
+-- Pin a workspace to a connector. It returns there after reconnect.
 --
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
--- Window rules match exact initial metadata in declaration order. Opening
--- properties resolve once before the first configure/map and affect only future
--- windows after a reload. Live appearance properties re-resolve existing
--- managed windows after every valid reload without moving, resizing, or
--- refocusing them. One rule may contain either property group or both. Use
--- `sweets msg windows` and `sweets msg window-rule WINDOW_ID` to inspect retained identity
--- and opening policy.
+-- === Rules and effects ===
+
+-- Optional examples
+
+-- Window rules
+
+-- Match exact opening metadata in declaration order.
+-- Opening properties affect future windows. Appearance updates live.
+-- Inspect matches with `sweets msg windows` and
+-- `sweets msg window-rule WINDOW_ID`.
 --
 -- sweets.window_rule({
 --     backend = "xdg",
@@ -252,7 +261,8 @@ sweets.keyboard({
 --     size = { 960, 540 },
 --     position = "top-right",
 --     stacking = "above",
---     corner_radius = { -- override individual corners for this future window
+--     -- Override individual corners for this future window.
+--     corner_radius = {
 --         top_left = 18,
 --         top_right = 18,
 --         bottom_right = 8,
@@ -261,27 +271,19 @@ sweets.keyboard({
 -- })
 -- sweets.window_rule({
 --     backend = "xwayland",
---     app_id = "steam", -- X11 class, not instance
+--     -- X11 class, not instance.
+--     app_id = "steam",
 --     monitor = "DP-1",
 --     adaptive_sync = true,
 -- })
 -- sweets.window_rule({ app_id = "mpv", fullscreen = true })
 
--- Live appearance properties use that same retained initial identity. Opacity
--- affects the complete window content tree, not its compositor border or
--- independent popups. Client alpha still participates:
--- Foot background alpha 0.70 with opacity 0.75 produces effective alpha 0.525.
--- Blur is independent from transparency and must be enabled globally as well
--- as for a matching window. "optimized" is the low-cost default and samples
--- only the output background; "scene" also includes ordinary lower windows.
--- A nested `popups` table applies its own absolute opacity and blur policy to
--- every XDG popup owned by the matched window, including nested menus. Popup
--- blur still requires the global master. `blur = true` supplies whole-popup
--- blur only without a non-empty client region; `false` vetoes client blur.
--- Popup opacity affects client content, not the backdrop effect beneath it.
--- `corner_radius` clips only that backdrop effect to the visual popup shape;
--- use one integer or a four-corner table like `window.corner_radius`.
--- Popup policy does not affect input-method or client-emulated popups.
+-- Window appearance
+
+-- Opacity affects window content, not borders or popups.
+-- Blur also requires sweets.blur({ enabled = true }).
+-- "optimized" samples the background. "scene" includes lower windows.
+-- Use `popups` to style owned XDG popups separately.
 --
 -- sweets.blur({
 --     enabled = true,
@@ -293,14 +295,16 @@ sweets.keyboard({
 -- sweets.window_rule({
 --     backend = "xdg",
 --     app_id = "foot",
---     workspace = 2, -- opening property; applies after relaunch
+--     -- Opening property. Applies after relaunch.
+--     workspace = 2,
 --     opacity = 0.88,
 --     blur = true,
 --     blur_mode = "optimized",
 -- })
 -- sweets.window_rule({
 --     backend = "xwayland",
---     app_id = "XTerm", -- X11 class, not instance
+--     -- X11 class, not instance.
+--     app_id = "XTerm",
 --     opacity = 0.92,
 -- })
 -- sweets.window_rule({
@@ -313,18 +317,12 @@ sweets.keyboard({
 --     },
 -- })
 
--- Layer rules match the client-chosen layer-shell namespace and/or its current
--- committed layer. Both matchers are exact and case-sensitive. Appearance is
--- live: a valid reload restyles mapped layer roots, and a client layer change
--- re-resolves the same ordered rules. Opacity applies to the root and ordinary
--- subsurfaces; independent XDG popups keep their own appearance.
---
--- Blur still requires sweets.blur({ enabled = true }). `blur = true` supplies
--- compositor blur when the root tree has no non-empty client-requested region;
--- `blur = false` vetoes client blur in that root tree. Use a nested `popups`
--- table to style XDG popup opacity, blur force/veto, mode, and backdrop corner
--- radius separately.
--- Exact non-empty client popup regions remain authoritative.
+-- Layer rules
+
+-- Match exact, case-sensitive namespaces and layers.
+-- Appearance updates live. Opacity covers roots and regular subsurfaces.
+-- Blur also requires sweets.blur({ enabled = true }).
+-- Use `popups` to style owned XDG popups separately.
 --
 -- sweets.layer_rule({
 --     namespace = "rofi",
@@ -332,20 +330,32 @@ sweets.keyboard({
 --     opacity = 0.92,
 --     blur = true,
 --     blur_mode = "optimized",
---     blur_ignore_alpha = 0.35, -- do not blur through transparent launcher pixels
+--     -- Ignore transparent launcher pixels.
+--     blur_ignore_alpha = 0.35,
 -- })
 -- sweets.layer_rule({
 --     namespace = "waybar",
---     popups = { opacity = 0.85, blur = true, blur_mode = "scene", corner_radius = 12 },
+--     popups = {
+--         opacity = 0.85,
+--         blur = true,
+--         blur_mode = "scene",
+--         corner_radius = 12,
+--     },
 -- })
 
--- Maximize the focused window, minimize it, or restore the most recently
--- minimized window on its original workspace.
+-- === Key bindings ===
+
+-- Active defaults
+
+-- Window state
+
 sweets.bind("MOD+Shift+F", "toggle_maximize")
 sweets.bind("MOD+M", "minimize")
 sweets.bind("MOD+Shift+M", "restore_minimized")
 
--- Spatial focus. MOD+J/K already provide emergency next/previous cycling.
+-- Focus and movement
+
+-- MOD+J/K are emergency next/previous bindings.
 sweets.bind("MOD+H", "focus_left")
 sweets.bind("MOD+L", "focus_right")
 sweets.bind("MOD+Left", "focus_left")
@@ -353,13 +363,15 @@ sweets.bind("MOD+Right", "focus_right")
 sweets.bind("MOD+Up", "focus_up")
 sweets.bind("MOD+Down", "focus_down")
 
--- Shifted H/J/K/L already provide emergency movement.
+-- Shifted H/J/K/L are emergency movement bindings.
 sweets.bind("MOD+Shift+Left", "move_left")
 sweets.bind("MOD+Shift+Right", "move_right")
 sweets.bind("MOD+Shift+Up", "move_up")
 sweets.bind("MOD+Shift+Down", "move_down")
 
--- Select adjacent outputs, or add Shift to move the focused window there.
+-- Outputs and workspaces
+
+-- Select adjacent outputs. Add Shift to move the focused window.
 for _, binding in ipairs({
     { "H", "left" },
     { "L", "right" },
@@ -375,8 +387,8 @@ for _, binding in ipairs({
     sweets.bind("MOD+Ctrl+Shift+" .. key, "move_output_" .. direction)
 end
 
--- Switch workspaces, or add Shift to move the focused window. Whether the move
--- follows the window is controlled by general.workspace_move_follow.
+-- Switch workspaces. Add Shift to move the focused window.
+-- general.workspace_move_follow controls whether focus follows.
 for number = 1, 9 do
     sweets.bind("MOD+" .. number, "workspace", number)
     sweets.bind("MOD+Shift+" .. number, "workspace_move", number)
@@ -384,13 +396,13 @@ end
 sweets.bind("MOD+0", "workspace", 10)
 sweets.bind("MOD+Shift+0", "workspace_move", 10)
 
--- Show or hide the private special workspace, or move the focused window into
--- it without revealing it.
+-- Toggle the special workspace or move the focused window into it.
 sweets.bind("MOD+S", "special_toggle")
 sweets.bind("MOD+Shift+S", "special_move")
 
--- Resize the focused tiled window along the physical horizontal or vertical
--- axis
+-- Layout
+
+-- Resize the focused tiled window.
 sweets.bind("MOD+Shift+equal", "resize_grow_vertical")
 sweets.bind("MOD+Shift+minus", "resize_shrink_vertical")
 sweets.bind("MOD+KP_Add", "resize_grow")
@@ -398,68 +410,84 @@ sweets.bind("MOD+KP_Subtract", "resize_shrink")
 sweets.bind("MOD+Shift+KP_Add", "resize_grow_vertical")
 sweets.bind("MOD+Shift+KP_Subtract", "resize_shrink_vertical")
 
--- Rotate the active layout around the workspace
-sweets.bind("MOD+I", "cycle_master_position") -- clockwise
-sweets.bind("MOD+Shift+I", "cycle_master_position_reverse") -- counterclockwise
+-- Rotate the active layout.
+sweets.bind("MOD+I", "cycle_master_position")
+sweets.bind("MOD+Shift+I", "cycle_master_position_reverse")
 
--- Cycle through tile, monocle, centered, grid, columns, deck, and dwindle
-sweets.bind("MOD+W", "cycle_layout") -- cycle forward
-sweets.bind("MOD+Shift+W", "cycle_layout_reverse") -- cycle backward
+-- Cycle through the configured layouts.
+sweets.bind("MOD+W", "cycle_layout")
+sweets.bind("MOD+Shift+W", "cycle_layout_reverse")
 
--- Restore the active layout's configured proportions and orientation without
--- changing window order
-sweets.bind("MOD+U", "reset_layout") -- reset current layout
-sweets.bind("MOD+Shift+U", "reset_all_layouts") -- reset all layouts
+-- Restore configured layout sizes and orientation.
+sweets.bind("MOD+U", "reset_layout")
+sweets.bind("MOD+Shift+U", "reset_all_layouts")
 
--- Toggle the shortcuts inhibit state
+-- Shortcut control
+
 sweets.bind("MOD+Escape", "toggle_shortcuts_inhibit")
 
--- Select a layout directly instead of cycling
--- sweets.bind("MOD+Ctrl+M", "layout", "monocle")
+-- Commands and media
 
--- Environment applies to future binding spawns and startup commands
--- sweets.env("MOZ_ENABLE_WAYLAND", "1")
-
--- Media keys. These bind the laptop/keyboard XF86 multimedia keys to external
--- helper commands via "spawn", so the matching tool must be installed:
+-- Media keys require these external tools:
 --   volume/mute -> wpctl (PipeWire/WirePlumber); on PulseAudio use pactl instead
 --   brightness  -> brightnessctl
 --   playback    -> playerctl
--- Volume: step 5%, capped at 100% so apps cannot be boosted past unity.
-sweets.bind("XF86AudioRaiseVolume", "spawn",
-    { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+" }) -- increase volume
-sweets.bind("XF86AudioLowerVolume", "spawn",
-    { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-" }) -- decrease volume
-sweets.bind("XF86AudioMute", "spawn",
-    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" }) -- toggle mute
-sweets.bind("XF86AudioMicMute", "spawn",
-    { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle" })           -- toggle mic mute
+-- Volume changes by 5% and is capped at 100%.
+sweets.bind("XF86AudioRaiseVolume", "spawn", {
+    "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+",
+})
+sweets.bind("XF86AudioLowerVolume", "spawn", {
+    "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-",
+})
+sweets.bind("XF86AudioMute", "spawn", {
+    "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle",
+})
+sweets.bind("XF86AudioMicMute", "spawn", {
+    "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle",
+})
 
--- PulseAudio equivalents if you do not run PipeWire:
+-- Backlight brightness: step 5%.
+sweets.bind("XF86MonBrightnessUp", "spawn", {
+    "brightnessctl", "set", "5%+",
+})
+sweets.bind("XF86MonBrightnessDown", "spawn", {
+    "brightnessctl", "set", "5%-",
+})
+
+-- Media playback control.
+sweets.bind("XF86AudioPlay", "spawn", {
+    "playerctl", "play-pause",
+})
+sweets.bind("XF86AudioPause", "spawn", {
+    "playerctl", "play-pause",
+})
+sweets.bind("XF86AudioNext", "spawn", {
+    "playerctl", "next",
+})
+sweets.bind("XF86AudioPrev", "spawn", {
+    "playerctl", "previous",
+})
+sweets.bind("XF86AudioStop", "spawn", {
+    "playerctl", "stop",
+})
+
+-- Optional examples
+
+-- Select a layout directly.
+-- sweets.bind("MOD+Ctrl+M", "layout", "monocle")
+
+-- PulseAudio commands for systems without PipeWire:
 --   pactl set-sink-volume @DEFAULT_SINK@ +5%
 --   pactl set-sink-volume @DEFAULT_SINK@ -5%
 --   pactl set-sink-mute @DEFAULT_SINK@ toggle
 --   pactl set-source-mute @DEFAULT_SOURCE@ toggle
 
--- Backlight brightness: step 5%.
-sweets.bind("XF86MonBrightnessUp", "spawn", { "brightnessctl", "set", "5%+" }) -- increase brightness
-sweets.bind("XF86MonBrightnessDown", "spawn", { "brightnessctl", "set", "5%-" }) -- decrease brightness
-
--- Media playback control.
-sweets.bind("XF86AudioPlay", "spawn", { "playerctl", "play-pause" }) -- play/pause
-sweets.bind("XF86AudioPause", "spawn", { "playerctl", "play-pause" }) -- play/pause
-sweets.bind("XF86AudioNext", "spawn", { "playerctl", "next" }) -- next track
-sweets.bind("XF86AudioPrev", "spawn", { "playerctl", "previous" }) -- previous track
-sweets.bind("XF86AudioStop", "spawn", { "playerctl", "stop" }) -- stop
-
--- Examples:
--- Key sequences wait one second after each accepted step. Release MOD+B before
--- pressing the unmodified final key in these browser chords.
+-- Sequences allow one second between keys.
+-- Release MOD+B before pressing the final key.
 -- sweets.bind("MOD+B f", "spawn", { "firefox" })
 -- sweets.bind("MOD+B c", "spawn", { "chromium" })
 -- sweets.bind("MOD+E", "spawn", { "foot", "nvim" })
 -- sweets.bind("MOD+D", "spawn", { "fuzzel" })
 --
--- Emergency bindings may be replaced with sweets.bind or removed with
--- sweets.unbind when they are not also declared elsewhere in this file.
+-- Override emergency bindings with sweets.bind or remove them with unbind.
 -- sweets.unbind("MOD+Space")
