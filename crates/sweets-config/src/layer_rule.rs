@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use crate::{AppearancePolicy, BlurMode, ViewOpacity};
+use crate::{AppearancePolicy, BlurMode, PopupAppearance, PopupAppearancePolicy, ViewOpacity};
 
 const LAYER_IDENTITY_NAMESPACE_BYTES: usize = 512;
 
@@ -144,6 +144,7 @@ pub struct LayerAppearance {
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    popups: PopupAppearance,
 }
 
 impl LayerAppearance {
@@ -166,6 +167,11 @@ impl LayerAppearance {
     pub fn blur_ignore_alpha(self) -> Option<BlurIgnoreAlpha> {
         self.blur_ignore_alpha
     }
+
+    /// Effective appearance inherited by this layer root's XDG popups.
+    pub fn popups(self) -> PopupAppearance {
+        self.popups
+    }
 }
 
 impl Default for LayerAppearance {
@@ -175,6 +181,7 @@ impl Default for LayerAppearance {
             blur: None,
             blur_mode: None,
             blur_ignore_alpha: None,
+            popups: PopupAppearance::default(),
         }
     }
 }
@@ -185,6 +192,7 @@ pub struct LayerRule {
     matcher: LayerRuleMatcher,
     policy: AppearancePolicy,
     blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+    popup_policy: PopupAppearancePolicy,
 }
 
 impl LayerRule {
@@ -192,11 +200,13 @@ impl LayerRule {
         matcher: LayerRuleMatcher,
         policy: AppearancePolicy,
         blur_ignore_alpha: Option<BlurIgnoreAlpha>,
+        popup_policy: PopupAppearancePolicy,
     ) -> Self {
         Self {
             matcher,
             policy,
             blur_ignore_alpha,
+            popup_policy,
         }
     }
 
@@ -208,6 +218,11 @@ impl LayerRule {
     /// Live appearance properties contributed by this rule.
     pub fn policy(&self) -> AppearancePolicy {
         self.policy
+    }
+
+    /// Live popup appearance properties contributed when this rule matches.
+    pub fn popup_policy(&self) -> PopupAppearancePolicy {
+        self.popup_policy
     }
 
     fn owned_bytes(&self) -> usize {
@@ -265,6 +280,7 @@ pub fn resolve_layer_appearance(rules: &[LayerRule], identity: &LayerIdentity) -
         if let Some(threshold) = rule.blur_ignore_alpha {
             resolved.blur_ignore_alpha = Some(threshold);
         }
+        resolved.popups.overlay(rule.popup_policy);
     }
     resolved
 }

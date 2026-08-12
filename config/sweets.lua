@@ -274,6 +274,9 @@ sweets.keyboard({
 -- Blur is independent from transparency and must be enabled globally as well
 -- as for a matching window. "optimized" is the low-cost default and samples
 -- only the output background; "scene" also includes ordinary lower windows.
+-- A nested `popups` table applies its own absolute opacity to every XDG popup
+-- owned by the matched window, including nested menus. It does not multiply
+-- the window opacity or affect input-method and client-emulated popups.
 --
 -- sweets.blur({
 --     enabled = true,
@@ -295,6 +298,10 @@ sweets.keyboard({
 --     app_id = "XTerm", -- X11 class, not instance
 --     opacity = 0.92,
 -- })
+-- sweets.window_rule({
+--     app_id = "org.gnome.Nautilus",
+--     popups = { opacity = 0.9 },
+-- })
 
 -- Layer rules match the client-chosen layer-shell namespace and/or its current
 -- committed layer. Both matchers are exact and case-sensitive. Appearance is
@@ -305,6 +312,8 @@ sweets.keyboard({
 -- Blur still requires sweets.blur({ enabled = true }). `blur = true` supplies
 -- compositor blur when the root tree has no non-empty client-requested region;
 -- `blur = false` vetoes client blur in that root tree. Popup blur is unaffected.
+-- Use `popups = { opacity = VALUE }` to style the layer root's XDG popups
+-- independently from the root opacity.
 --
 -- sweets.layer_rule({
 --     namespace = "rofi",
@@ -313,6 +322,10 @@ sweets.keyboard({
 --     blur = true,
 --     blur_mode = "optimized",
 --     blur_ignore_alpha = 0.35, -- do not blur through transparent launcher pixels
+-- })
+-- sweets.layer_rule({
+--     namespace = "waybar",
+--     popups = { opacity = 0.85 },
 -- })
 
 -- Maximize the focused window, minimize it, or restore the most recently

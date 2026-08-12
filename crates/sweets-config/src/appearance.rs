@@ -30,12 +30,53 @@ impl Default for ViewOpacity {
     }
 }
 
+/// Effective compositor appearance for XDG popups owned by one matched root.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PopupAppearance {
+    opacity: ViewOpacity,
+}
+
+impl PopupAppearance {
+    /// Whole-popup surface-tree opacity, independent from the owning root.
+    pub fn opacity(self) -> ViewOpacity {
+        self.opacity
+    }
+
+    pub(crate) fn overlay(&mut self, policy: PopupAppearancePolicy) {
+        if let Some(opacity) = policy.opacity {
+            self.opacity = opacity;
+        }
+    }
+}
+
+/// Properties contributed by one matching popup appearance rule block.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PopupAppearancePolicy {
+    opacity: Option<ViewOpacity>,
+}
+
+impl PopupAppearancePolicy {
+    pub(crate) fn new(opacity: Option<ViewOpacity>) -> Self {
+        Self { opacity }
+    }
+
+    /// Optional whole-popup opacity contributed by this rule.
+    pub fn opacity(self) -> Option<ViewOpacity> {
+        self.opacity
+    }
+
+    pub(crate) fn is_empty(self) -> bool {
+        self.opacity.is_none()
+    }
+}
+
 /// Effective live compositor appearance for one managed view.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ViewAppearance {
     opacity: ViewOpacity,
     blur: Option<bool>,
     blur_mode: Option<BlurMode>,
+    popups: PopupAppearance,
 }
 
 impl ViewAppearance {
@@ -52,6 +93,11 @@ impl ViewAppearance {
     /// Optional per-view mode override.
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
+    }
+
+    /// Effective appearance inherited by this view's XDG popups.
+    pub fn popups(self) -> PopupAppearance {
+        self.popups
     }
 }
 
@@ -111,6 +157,7 @@ pub fn resolve_view_appearance(rules: &[WindowRule], identity: &ViewIdentity) ->
             if let Some(mode) = policy.blur_mode {
                 resolved.blur_mode = Some(mode);
             }
+            resolved.popups.overlay(rule.popup_policy);
         }
     }
     resolved

@@ -31,6 +31,7 @@ mod output;
 mod output_lua;
 mod pointer;
 mod pointer_lua;
+mod popup_lua;
 mod rule;
 mod rule_lua;
 mod session;
@@ -43,7 +44,10 @@ mod switch_lua;
 mod window;
 mod window_lua;
 
-pub use appearance::{AppearancePolicy, ViewAppearance, ViewOpacity, resolve_view_appearance};
+pub use appearance::{
+    AppearancePolicy, PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewOpacity,
+    resolve_view_appearance,
+};
 pub use binding::{
     BindingAction, BindingKey, BindingModifiers, CycleDirection, DirectCommand, Direction,
     KeyBinding, LayoutResetScope, ModKey, ResizeAxis, ResizeDirection,

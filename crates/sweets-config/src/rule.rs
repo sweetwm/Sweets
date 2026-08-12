@@ -3,7 +3,7 @@ mod policy;
 
 use std::sync::Arc;
 
-use crate::AppearancePolicy;
+use crate::{AppearancePolicy, PopupAppearancePolicy};
 
 pub use identity::{ViewBackend, ViewIdentity};
 pub use policy::{
@@ -104,6 +104,7 @@ pub struct WindowRule {
     pub(crate) matcher: RuleMatcher,
     opening_policy: OpeningPolicy,
     pub(crate) appearance_policy: AppearancePolicy,
+    pub(crate) popup_policy: PopupAppearancePolicy,
 }
 
 impl WindowRule {
@@ -111,11 +112,13 @@ impl WindowRule {
         matcher: RuleMatcher,
         opening_policy: OpeningPolicy,
         appearance_policy: AppearancePolicy,
+        popup_policy: PopupAppearancePolicy,
     ) -> Self {
         Self {
             matcher,
             opening_policy,
             appearance_policy,
+            popup_policy,
         }
     }
 
@@ -132,6 +135,11 @@ impl WindowRule {
     /// Live appearance properties contributed when this rule matches.
     pub fn appearance_policy(&self) -> AppearancePolicy {
         self.appearance_policy
+    }
+
+    /// Live popup appearance properties contributed when this rule matches.
+    pub fn popup_policy(&self) -> PopupAppearancePolicy {
+        self.popup_policy
     }
 
     fn owned_bytes(&self) -> usize {

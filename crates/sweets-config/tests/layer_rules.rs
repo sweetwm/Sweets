@@ -10,14 +10,34 @@ fn source() -> &'static Path {
 }
 
 #[test]
+fn popup_only_layer_rule_is_valid() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"sweets.layer_rule({ namespace = "waybar", popups = { opacity = 0.85 } })"#,
+    )?;
+    let identity = LayerIdentity::new("waybar".to_owned(), LayerKind::Top);
+
+    assert_eq!(config.layer_rules().len(), 1);
+    assert_eq!(
+        config
+            .resolve_layer_appearance(&identity)
+            .popups()
+            .opacity()
+            .value(),
+        0.85
+    );
+    Ok(())
+}
+
+#[test]
 fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_config::ConfigError>
 {
     let config = load_source(
         source(),
         br#"
-            sweets.layer_rule({ namespace = "waybar", opacity = 0.9 })
-            sweets.layer_rule({ layer = "top", blur = true, blur_mode = "scene", blur_ignore_alpha = 0.2 })
-            sweets.layer_rule({ namespace = "waybar", layer = "top", opacity = 0.7, blur = false, blur_ignore_alpha = 0.35 })
+            sweets.layer_rule({ namespace = "waybar", opacity = 0.9, popups = { opacity = 0.8 } })
+            sweets.layer_rule({ layer = "top", blur = true, blur_mode = "scene", blur_ignore_alpha = 0.2, popups = { opacity = 0.6 } })
+            sweets.layer_rule({ namespace = "waybar", layer = "top", opacity = 0.7, blur = false, blur_ignore_alpha = 0.35, popups = { opacity = 0.7 } })
         "#,
     )?;
 
@@ -28,6 +48,14 @@ fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_
         ViewOpacity::new(0.9).expect("test opacity is valid")
     );
     assert_eq!(config.resolve_layer_appearance(&waybar).blur(), None);
+    assert_eq!(
+        config
+            .resolve_layer_appearance(&waybar)
+            .popups()
+            .opacity()
+            .value(),
+        0.8
+    );
 
     waybar.set_layer(LayerKind::Top);
     let appearance = config.resolve_layer_appearance(&waybar);
@@ -38,6 +66,7 @@ fn layer_rules_match_exact_identity_and_overlay_in_order() -> Result<(), sweets_
     assert_eq!(appearance.blur(), Some(false));
     assert_eq!(appearance.blur_mode(), Some(BlurMode::Scene));
     assert_eq!(appearance.blur_ignore_alpha(), BlurIgnoreAlpha::new(0.35));
+    assert_eq!(appearance.popups().opacity().value(), 0.7);
 
     let case_mismatch = LayerIdentity::new("Waybar".to_owned(), LayerKind::Bottom);
     assert_eq!(
@@ -66,6 +95,12 @@ fn layer_rule_rejects_invalid_shapes_and_values() {
         r#"sweets.layer_rule({ layer = "top", blur_ignore_alpha = 0/0 })"#,
         r#"sweets.layer_rule({ layer = "top", blur_ignore_alpha = "zero" })"#,
         r#"sweets.layer_rule({ layer = "top", opacity = 0.5, app_id = "foot" })"#,
+        r#"sweets.layer_rule({ layer = "top", popups = true })"#,
+        r#"sweets.layer_rule({ layer = "top", popups = {} })"#,
+        r#"sweets.layer_rule({ layer = "top", popups = { opacity = -0.01 } })"#,
+        r#"sweets.layer_rule({ layer = "top", popups = { opacity = 1.01 } })"#,
+        r#"sweets.layer_rule({ layer = "top", popups = { opacity = 0/0 } })"#,
+        r#"sweets.layer_rule({ layer = "top", popups = { blur = true } })"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())
             .expect_err("invalid layer rule must reject the complete candidate");

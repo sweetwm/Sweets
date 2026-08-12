@@ -3,8 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    AppearancePolicy, BlurMode, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize,
-    ViewBackend, ViewOpacity, WindowAnchor, WindowRule, WindowStacking,
+    AppearancePolicy, BlurMode, OpeningPolicy, PopupAppearancePolicy, RuleLength, RuleMatcher,
+    RulePosition, RuleSize, ViewBackend, ViewOpacity, WindowAnchor, WindowRule, WindowStacking,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
@@ -108,6 +108,7 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut opacity = None;
     let mut blur = None;
     let mut blur_mode = None;
+    let mut popup_policy = PopupAppearancePolicy::default();
     let mut opening_property = false;
     let mut appearance_property = false;
 
@@ -202,6 +203,11 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
                 })?);
                 Ok(())
             }
+            "popups" if api.accepts_appearance() => {
+                appearance_property = true;
+                popup_policy = crate::popup_lua::parse_popup_policy(value, "window rule popups")?;
+                Ok(())
+            }
             _ => Err(schema_error(format!(
                 "unknown {} field `{key}`",
                 api.context()
@@ -237,8 +243,16 @@ fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
     let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode);
-    debug_assert_eq!(appearance_property, !appearance_policy.is_empty());
-    Ok(WindowRule::new(matcher, opening_policy, appearance_policy))
+    debug_assert_eq!(
+        appearance_property,
+        !appearance_policy.is_empty() || !popup_policy.is_empty()
+    );
+    Ok(WindowRule::new(
+        matcher,
+        opening_policy,
+        appearance_policy,
+        popup_policy,
+    ))
 }
 
 fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {

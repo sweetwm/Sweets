@@ -4,7 +4,7 @@ use mlua::{Lua, MultiValue, Table};
 
 use crate::{
     AppearancePolicy, BlurIgnoreAlpha, BlurMode, LayerKind, LayerRule, LayerRuleMatcher,
-    ViewOpacity,
+    PopupAppearancePolicy, ViewOpacity,
     lua::{Candidate, boolean_value, for_each_field, number_value, schema_error, string_value},
     rule_lua::table_value,
 };
@@ -45,6 +45,7 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
     let mut blur = None;
     let mut blur_mode = None;
     let mut blur_ignore_alpha = None;
+    let mut popup_policy = PopupAppearancePolicy::default();
 
     for_each_field(table, "layer rule", |key, value| match key.as_str() {
         "namespace" => {
@@ -88,15 +89,24 @@ fn parse_rule(table: Table) -> mlua::Result<LayerRule> {
             })?);
             Ok(())
         }
+        "popups" => {
+            popup_policy = crate::popup_lua::parse_popup_policy(value, "layer rule popups")?;
+            Ok(())
+        }
         _ => Err(schema_error(format!("unknown layer rule field `{key}`"))),
     })?;
 
     let matcher = LayerRuleMatcher::new(namespace, layer).map_err(schema_error)?;
     let policy = AppearancePolicy::new(opacity, blur, blur_mode);
-    if policy.is_empty() && blur_ignore_alpha.is_none() {
+    if policy.is_empty() && blur_ignore_alpha.is_none() && popup_policy.is_empty() {
         return Err(schema_error(
             "sweets.layer_rule requires at least one appearance property",
         ));
     }
-    Ok(LayerRule::new(matcher, policy, blur_ignore_alpha))
+    Ok(LayerRule::new(
+        matcher,
+        policy,
+        blur_ignore_alpha,
+        popup_policy,
+    ))
 }
