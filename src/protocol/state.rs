@@ -87,6 +87,10 @@ impl State {
         self.shell.toplevel_snapshots()
     }
 
+    pub(crate) fn ipc_layer_snapshots(&self) -> Vec<crate::shell::LayerShellSnapshot> {
+        self.layers.snapshots()
+    }
+
     pub(crate) fn ipc_view_snapshot(&self, number: u64) -> Option<crate::shell::ToplevelSnapshot> {
         self.shell.toplevel_snapshot(number)
     }

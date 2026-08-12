@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    InputId, LayoutKind, MasterPosition, OutputId, ViewId, WorkspaceId, WorkspaceLocation,
+    InputId, LayerId, LayoutKind, MasterPosition, OutputId, ViewId, WorkspaceId, WorkspaceLocation,
 };
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -141,6 +141,73 @@ pub struct ViewSnapshot {
 pub enum ViewKind {
     Xdg,
     X11,
+}
+
+/// One live layer-shell root. Popups are intentionally independent and absent.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerSnapshot {
+    pub id: LayerId,
+    pub namespace: String,
+    pub layer: LayerKind,
+    pub mapped: bool,
+    pub requested_output: OutputId,
+    pub explicit_output: bool,
+    pub output: Option<OutputId>,
+    pub geometry: Option<LayerGeometrySnapshot>,
+    pub keyboard_interactivity: LayerKeyboardInteractivity,
+    pub appearance: LayerAppearanceSnapshot,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerKind {
+    Background,
+    Bottom,
+    Top,
+    Overlay,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerKeyboardInteractivity {
+    None,
+    Exclusive,
+    OnDemand,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerGeometrySnapshot {
+    pub position: (i32, i32),
+    pub size: (i32, i32),
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerAppearanceSnapshot {
+    pub opacity: f32,
+    pub blur_policy: LayerBlurPolicy,
+    pub blur_mode: LayerBlurMode,
+    pub blur_mode_overridden: bool,
+    pub global_blur_enabled: bool,
+    pub client_blur_requested: bool,
+    pub blur_effect_requested: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerBlurPolicy {
+    Inherit,
+    Force,
+    Veto,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerBlurMode {
+    Optimized,
+    Scene,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

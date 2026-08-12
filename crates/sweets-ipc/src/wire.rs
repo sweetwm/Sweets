@@ -116,10 +116,11 @@ mod tests {
         BatchQueryItem, BatchResult, ErrorCode, Event, EventFilter, EventKind, EventReplay,
         EventReplayQuery, EventResumeAck, EventResumeStatus, FocusEvent, FocusedResize,
         FrameClockSnapshot, InputCapabilities, InputId, InputSettings, InputSnapshot, IpcError,
-        LayoutKind, MasterPosition, ModeSnapshot, Outcome, OutputId, OutputSnapshot,
-        PROTOCOL_VERSION, Request, RequestKind, ResizeAxis, ResizeDirection, Response,
-        ResponseData, Transform, ViewId, ViewOutput, WorkspaceId, WorkspaceSelector,
-        WorkspaceSnapshot,
+        LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId,
+        LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LayoutKind, MasterPosition,
+        ModeSnapshot, Outcome, OutputId, OutputSnapshot, PROTOCOL_VERSION, Request, RequestKind,
+        ResizeAxis, ResizeDirection, Response, ResponseData, Transform, ViewId, ViewOutput,
+        WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
     };
 
     use super::{FrameDecoder, FrameError, decode_response, encode_request, encode_response};
@@ -165,6 +166,32 @@ mod tests {
             callbacks_sent: 0,
             fifo_barriers_signaled: 0,
             commit_timers_signaled: 0,
+        }
+    }
+
+    fn layer_snapshot(namespace: &str) -> LayerSnapshot {
+        LayerSnapshot {
+            id: LayerId(7),
+            namespace: namespace.to_owned(),
+            layer: LayerKind::Bottom,
+            mapped: true,
+            requested_output: OutputId("DP-2".to_owned()),
+            explicit_output: false,
+            output: Some(OutputId("DP-2".to_owned())),
+            geometry: Some(LayerGeometrySnapshot {
+                position: (0, 0),
+                size: (2560, 34),
+            }),
+            keyboard_interactivity: LayerKeyboardInteractivity::None,
+            appearance: LayerAppearanceSnapshot {
+                opacity: 0.92,
+                blur_policy: LayerBlurPolicy::Force,
+                blur_mode: LayerBlurMode::Optimized,
+                blur_mode_overridden: true,
+                global_blur_enabled: true,
+                client_blur_requested: false,
+                blur_effect_requested: true,
+            },
         }
     }
 
@@ -345,6 +372,55 @@ mod tests {
                 response
             );
         }
+    }
+
+    #[test]
+    fn layer_query_and_typed_snapshot_round_trip() {
+        let request = Request {
+            version: PROTOCOL_VERSION,
+            id: 22,
+            request: RequestKind::Layers,
+        };
+        let encoded = encode_request(&request)
+            .unwrap_or_else(|error| panic!("layer query must serialize: {error}"));
+        let mut decoder = FrameDecoder::new();
+        assert_eq!(
+            decoder
+                .push(&encoded)
+                .unwrap_or_else(|error| panic!("layer query must decode: {error}")),
+            Some(request)
+        );
+
+        let response = Response::success(22, ResponseData::Layers(vec![layer_snapshot("waybar")]));
+        let encoded = encode_response(&response)
+            .unwrap_or_else(|error| panic!("layer response must serialize: {error}"));
+        assert_eq!(
+            decode_response(&encoded)
+                .unwrap_or_else(|error| panic!("layer response must decode: {error}")),
+            response
+        );
+        assert!(
+            std::str::from_utf8(&encoded)
+                .expect("layer response must be UTF-8")
+                .contains("\"blur_policy\":\"force\"")
+        );
+    }
+
+    #[test]
+    fn maximum_layer_snapshot_set_stays_inside_response_limit() {
+        let namespace = "\\\"".repeat(crate::MAX_STRING_BYTES / 2);
+        let layers = (0..crate::MAX_LAYERS)
+            .map(|index| {
+                let mut layer = layer_snapshot(&namespace);
+                layer.id = LayerId(index as u64 + 1);
+                layer.requested_output = OutputId(namespace.clone());
+                layer.output = Some(OutputId(namespace.clone()));
+                layer
+            })
+            .collect();
+        let encoded = encode_response(&Response::success(23, ResponseData::Layers(layers)))
+            .expect("maximum escaped layer response must serialize");
+        assert!(encoded.len() <= crate::MAX_RESPONSE_BYTES);
     }
 
     #[test]

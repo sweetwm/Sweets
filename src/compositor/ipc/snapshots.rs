@@ -1,11 +1,13 @@
 use crate::backend::OutputHeadSnapshot;
 use sweets_ipc::{
     BatchItemData, BatchItemOutcome, BatchItemResult, BatchQuery, BatchQueryItem, BatchResult,
-    Capabilities, CornerRadiusSnapshot, ErrorCode, InputId, IpcError, LayoutKind, MasterPosition,
-    ModeSnapshot, OpeningPolicySnapshot, OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor,
-    RuleBackend, RuleDiagnostic, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit,
-    RulePositionSnapshot, RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot,
-    Transform, ViewId, ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
+    Capabilities, CornerRadiusSnapshot, ErrorCode, InputId, IpcError, LayerAppearanceSnapshot,
+    LayerBlurMode, LayerBlurPolicy, LayerGeometrySnapshot, LayerId, LayerKeyboardInteractivity,
+    LayerKind, LayerSnapshot, LayoutKind, MasterPosition, ModeSnapshot, OpeningPolicySnapshot,
+    OutputId, OutputSnapshot, PROTOCOL_VERSION, RuleAnchor, RuleBackend, RuleDiagnostic,
+    RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit, RulePositionSnapshot,
+    RuleSizeSnapshot, RuleSnapshot, RuleStacking, SpecialWorkspaceSnapshot, Transform, ViewId,
+    ViewKind, ViewSnapshot, WorkspaceId, WorkspaceSelector, WorkspaceSnapshot,
 };
 
 use super::{State, bounded, bounded_count, validate_input_id, validate_output_id};
@@ -108,6 +110,17 @@ impl State {
         let snapshots = self.ipc_view_snapshots();
         bounded_count(snapshots.len(), sweets_ipc::MAX_VIEWS, "views")?;
         Ok(snapshots.into_iter().map(view_snapshot).collect())
+    }
+
+    pub(super) fn ipc_layers(&self) -> Result<Vec<LayerSnapshot>, IpcError> {
+        let mut snapshots = self.ipc_layer_snapshots();
+        bounded_count(snapshots.len(), sweets_ipc::MAX_LAYERS, "layers")?;
+        snapshots.sort_by_key(|snapshot| snapshot.id);
+        let blur = self.active_config.current().blur();
+        Ok(snapshots
+            .into_iter()
+            .map(|snapshot| layer_snapshot(snapshot, blur))
+            .collect())
     }
 
     pub(super) fn ipc_view(&self, view: ViewId) -> Result<ViewSnapshot, IpcError> {
@@ -225,6 +238,7 @@ pub(super) fn capabilities() -> Capabilities {
             "replay_events",
             "special_workspace",
             "views",
+            "layers",
             "view",
             "rule",
             "inputs",
@@ -353,6 +367,69 @@ fn view_snapshot(snapshot: crate::shell::ToplevelSnapshot) -> ViewSnapshot {
         minimized: snapshot.minimized,
         fullscreen: snapshot.fullscreen,
         urgent: snapshot.urgent,
+    }
+}
+
+fn layer_snapshot(
+    snapshot: crate::shell::LayerShellSnapshot,
+    global_blur: sweets_config::BlurConfig,
+) -> LayerSnapshot {
+    let blur_policy = match snapshot.appearance.blur() {
+        None => LayerBlurPolicy::Inherit,
+        Some(true) => LayerBlurPolicy::Force,
+        Some(false) => LayerBlurPolicy::Veto,
+    };
+    let blur_effect_requested = snapshot.mapped
+        && snapshot.output.is_some()
+        && snapshot.geometry.is_some()
+        && global_blur.enabled()
+        && blur_policy != LayerBlurPolicy::Veto
+        && (snapshot.client_blur_requested || blur_policy == LayerBlurPolicy::Force);
+    let blur_mode_overridden = snapshot.appearance.blur_mode().is_some();
+    let blur_mode = snapshot
+        .appearance
+        .blur_mode()
+        .unwrap_or_else(|| global_blur.mode());
+    LayerSnapshot {
+        id: LayerId(snapshot.id),
+        namespace: bounded(&snapshot.namespace),
+        layer: match snapshot.layer {
+            sweets_config::LayerKind::Background => LayerKind::Background,
+            sweets_config::LayerKind::Bottom => LayerKind::Bottom,
+            sweets_config::LayerKind::Top => LayerKind::Top,
+            sweets_config::LayerKind::Overlay => LayerKind::Overlay,
+        },
+        mapped: snapshot.mapped,
+        requested_output: OutputId(bounded(&snapshot.requested_output)),
+        explicit_output: snapshot.explicit_output,
+        output: snapshot.output.as_deref().map(bounded).map(OutputId),
+        geometry: snapshot.geometry.map(|geometry| LayerGeometrySnapshot {
+            position: (geometry.loc.x, geometry.loc.y),
+            size: (geometry.size.w, geometry.size.h),
+        }),
+        keyboard_interactivity: match snapshot.keyboard_interactivity {
+            smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None => {
+                LayerKeyboardInteractivity::None
+            }
+            smithay::wayland::shell::wlr_layer::KeyboardInteractivity::Exclusive => {
+                LayerKeyboardInteractivity::Exclusive
+            }
+            smithay::wayland::shell::wlr_layer::KeyboardInteractivity::OnDemand => {
+                LayerKeyboardInteractivity::OnDemand
+            }
+        },
+        appearance: LayerAppearanceSnapshot {
+            opacity: snapshot.appearance.opacity().value(),
+            blur_policy,
+            blur_mode: match blur_mode {
+                sweets_config::BlurMode::Optimized => LayerBlurMode::Optimized,
+                sweets_config::BlurMode::Scene => LayerBlurMode::Scene,
+            },
+            blur_mode_overridden,
+            global_blur_enabled: global_blur.enabled(),
+            client_blur_requested: snapshot.client_blur_requested,
+            blur_effect_requested,
+        },
     }
 }
 
@@ -496,11 +573,65 @@ mod tests {
     use std::path::Path;
 
     use sweets_ipc::{
-        BatchQuery, BatchQueryItem, ErrorCode, InputId, OutputId, ViewId, WorkspaceId,
-        WorkspaceSelector,
+        BatchQuery, BatchQueryItem, ErrorCode, InputId, LayerBlurMode, LayerBlurPolicy, LayerKind,
+        OutputId, ViewId, WorkspaceId, WorkspaceSelector,
     };
 
-    use super::{capabilities, opening_policy_snapshot, validate_batch};
+    use super::{capabilities, layer_snapshot, opening_policy_snapshot, validate_batch};
+
+    #[test]
+    fn layer_snapshot_explains_resolved_rule_and_blur_gate() {
+        let config = sweets_config::load_source(
+            Path::new("/test/layer-ipc.lua"),
+            br#"
+                sweets.blur({ enabled = false, mode = "optimized" })
+                sweets.layer_rule({
+                    namespace = "waybar",
+                    layer = "bottom",
+                    opacity = 0.92,
+                    blur = true,
+                    blur_mode = "scene",
+                })
+            "#,
+        )
+        .unwrap_or_else(|error| panic!("layer configuration should load: {error}"));
+        let appearance = config.resolve_layer_appearance(&sweets_config::LayerIdentity::new(
+            "waybar".to_owned(),
+            sweets_config::LayerKind::Bottom,
+        ));
+        let snapshot = layer_snapshot(
+            crate::shell::LayerShellSnapshot {
+                id: 3,
+                namespace: "waybar".to_owned(),
+                layer: sweets_config::LayerKind::Bottom,
+                mapped: true,
+                requested_output: "DP-2".to_owned(),
+                explicit_output: false,
+                output: Some("DP-2".to_owned()),
+                geometry: Some(smithay::utils::Rectangle::new(
+                    (0, 0).into(),
+                    (2560, 34).into(),
+                )),
+                keyboard_interactivity:
+                    smithay::wayland::shell::wlr_layer::KeyboardInteractivity::None,
+                appearance,
+                client_blur_requested: false,
+            },
+            config.blur(),
+        );
+
+        assert_eq!(snapshot.layer, LayerKind::Bottom);
+        assert_eq!(
+            snapshot.geometry.map(|geometry| geometry.size),
+            Some((2560, 34))
+        );
+        assert_eq!(snapshot.appearance.opacity, 0.92);
+        assert_eq!(snapshot.appearance.blur_policy, LayerBlurPolicy::Force);
+        assert_eq!(snapshot.appearance.blur_mode, LayerBlurMode::Scene);
+        assert!(snapshot.appearance.blur_mode_overridden);
+        assert!(!snapshot.appearance.global_blur_enabled);
+        assert!(!snapshot.appearance.blur_effect_requested);
+    }
 
     #[test]
     fn rule_snapshot_reports_the_resolved_corner_radius() {
@@ -545,6 +676,7 @@ mod tests {
     fn batch_validation_bounds_item_count_and_weighted_response_cost() {
         let capabilities = capabilities();
         assert!(capabilities.queries.iter().any(|query| query == "batch"));
+        assert!(capabilities.queries.iter().any(|query| query == "layers"));
         assert!(
             capabilities
                 .queries

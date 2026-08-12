@@ -225,6 +225,7 @@ impl State {
                 .ipc_special_workspace()
                 .map(ResponseData::SpecialWorkspace),
             RequestKind::Views => self.ipc_views().map(ResponseData::Views),
+            RequestKind::Layers => self.ipc_layers().map(ResponseData::Layers),
             RequestKind::View(view) => self.ipc_view(view).map(ResponseData::View),
             RequestKind::Rule(view) => self.ipc_rule(view).map(Box::new).map(ResponseData::Rule),
             RequestKind::Inputs => self.ipc_inputs().map(ResponseData::Inputs),

@@ -63,6 +63,7 @@ pub(super) fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Command
         }
         ["special-workspace"] => RequestKind::SpecialWorkspace,
         ["views"] => RequestKind::Views,
+        ["layers"] => RequestKind::Layers,
         ["view", view] => RequestKind::View(parse_view(view)?),
         ["rule", view] => RequestKind::Rule(parse_view(view)?),
         ["inputs"] => RequestKind::Inputs,
@@ -393,7 +394,7 @@ pub(super) fn help() -> &'static str {
      Queries:\n\
        version | outputs | output OUTPUT_ID\n\
        workspaces | workspace NUMBER [OUTPUT_ID] | special-workspace\n\
-       views | view VIEW_ID | rule VIEW_ID\n\
+       views | view VIEW_ID | rule VIEW_ID | layers\n\
        batch [--view ID] [--output ID] [--input ID] [--frame OUTPUT_ID]\n\
              [--workspace NUMBER]\n\
              [--workspace-at NUMBER OUTPUT_ID] ...\n\
@@ -460,6 +461,9 @@ mod tests {
             view.request.request,
             RequestKind::View(sweets_ipc::ViewId(42))
         ));
+        let layers =
+            parse([OsString::from("layers")].into_iter()).expect("layer-shell query should parse");
+        assert!(matches!(layers.request.request, RequestKind::Layers));
         let workspace = parse([OsString::from("workspace"), OsString::from("3")].into_iter())
             .expect("targeted workspace query should parse");
         assert!(matches!(
