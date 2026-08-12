@@ -208,7 +208,7 @@ mod tests {
         let identity = ViewIdentity::xdg(Some("dialog".to_owned()), None, true, true);
         let generic = load_source(
             Path::new("/test/generic.lua"),
-            br#"sweets.rule({ app_id = "dialog", workspace = 2 })"#,
+            br#"sweets.window_rule({ app_id = "dialog", workspace = 2 })"#,
         )
         .unwrap_or_else(|error| panic!("generic rule should load: {error}"));
         let (generic, error) =
@@ -218,7 +218,7 @@ mod tests {
 
         let explicit = load_source(
             Path::new("/test/explicit.lua"),
-            br#"sweets.rule({ transient = true, workspace = 2 })"#,
+            br#"sweets.window_rule({ transient = true, workspace = 2 })"#,
         )
         .unwrap_or_else(|error| panic!("explicit transient rule should load: {error}"));
         let (explicit, error) = OpeningDecision::resolve(0, explicit.window_rules(), identity);
@@ -231,13 +231,13 @@ mod tests {
         let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
         let first = load_source(
             Path::new("/test/first.lua"),
-            br#"sweets.rule({ app_id = "app", workspace = 2, corner_radius = 4 })"#,
+            br#"sweets.window_rule({ app_id = "app", workspace = 2, corner_radius = 4 })"#,
         )
         .unwrap_or_else(|error| panic!("first rule should load: {error}"));
         let second = load_source(
             Path::new("/test/second.lua"),
             br#"
-                sweets.rule({
+                sweets.window_rule({
                     app_id = "app",
                     workspace = 3,
                     corner_radius = {

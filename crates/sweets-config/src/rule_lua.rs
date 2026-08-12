@@ -3,32 +3,88 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, MultiValue, Table, Value};
 
 use crate::{
-    OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize, ViewBackend, WindowAnchor,
-    WindowRule, WindowStacking,
-    lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
+    AppearancePolicy, BlurMode, OpeningPolicy, RuleLength, RuleMatcher, RulePosition, RuleSize,
+    ViewBackend, ViewOpacity, WindowAnchor, WindowRule, WindowStacking,
+    lua::{
+        Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
+        string_value,
+    },
     window_lua::parse_corner_radius,
 };
+
+#[derive(Clone, Copy)]
+enum RuleApi {
+    Canonical,
+    OpeningAdapter,
+    AppearanceAdapter,
+}
+
+impl RuleApi {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Canonical => "window_rule",
+            Self::OpeningAdapter => "rule",
+            Self::AppearanceAdapter => "appearance_rule",
+        }
+    }
+
+    fn context(self) -> &'static str {
+        match self {
+            Self::AppearanceAdapter => "appearance rule",
+            Self::Canonical | Self::OpeningAdapter => "window rule",
+        }
+    }
+
+    fn accepts_opening(self) -> bool {
+        !matches!(self, Self::AppearanceAdapter)
+    }
+
+    fn accepts_appearance(self) -> bool {
+        !matches!(self, Self::OpeningAdapter)
+    }
+}
 
 pub(crate) fn install(
     lua: &Lua,
     sweets: &Table,
     candidate: Rc<RefCell<Candidate>>,
 ) -> mlua::Result<()> {
+    install_api(lua, sweets, Rc::clone(&candidate), RuleApi::Canonical)?;
+    install_api(lua, sweets, Rc::clone(&candidate), RuleApi::OpeningAdapter)?;
+    install_api(lua, sweets, candidate, RuleApi::AppearanceAdapter)
+}
+
+fn install_api(
+    lua: &Lua,
+    sweets: &Table,
+    candidate: Rc<RefCell<Candidate>>,
+    api: RuleApi,
+) -> mlua::Result<()> {
+    let name = api.name();
     sweets.set(
-        "rule",
+        name,
         lua.create_function(move |_, mut arguments: MultiValue| {
             if arguments.len() != 1 {
-                return Err(schema_error("sweets.rule expects exactly one rule table"));
+                return Err(schema_error(format!(
+                    "sweets.{name} expects exactly one rule table"
+                )));
             }
             let table = table_value(
                 arguments
                     .pop_front()
-                    .ok_or_else(|| schema_error("sweets.rule requires a rule table"))?,
-                "window rule",
+                    .ok_or_else(|| schema_error(format!("sweets.{name} requires a rule table")))?,
+                api.context(),
             )?;
-            let rule = parse_rule(table)?;
+            let rule = parse_rule(table, api)?;
+            let mut candidate = candidate.borrow_mut();
+            match api {
+                RuleApi::Canonical => {}
+                RuleApi::OpeningAdapter => candidate.mark_deprecated_rule_api(),
+                RuleApi::AppearanceAdapter => {
+                    candidate.mark_deprecated_appearance_rule_api();
+                }
+            }
             candidate
-                .borrow_mut()
                 .rule_builder_mut()
                 .push(rule)
                 .map_err(schema_error)
@@ -36,7 +92,7 @@ pub(crate) fn install(
     )
 }
 
-fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
+fn parse_rule(table: Table, api: RuleApi) -> mlua::Result<WindowRule> {
     let mut matcher = MatcherBuilder::default();
     let mut workspace = None;
     let mut monitor = None;
@@ -49,13 +105,19 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
     let mut adaptive_sync = None;
     let mut stacking = None;
     let mut corner_radius = None;
+    let mut opacity = None;
+    let mut blur = None;
+    let mut blur_mode = None;
+    let mut opening_property = false;
+    let mut appearance_property = false;
 
-    for_each_field(table, "window rule", |key, value| {
-        if matcher.parse_field(&key, &value, "window rule")? {
+    for_each_field(table, api.context(), |key, value| {
+        if matcher.parse_field(&key, &value, api.context())? {
             return Ok(());
         }
         match key.as_str() {
-            "workspace" => {
+            "workspace" if api.accepts_opening() => {
+                opening_property = true;
                 workspace = Some(
                     integer_value(value, "window rule workspace", 1, 10)?
                         .try_into()
@@ -63,52 +125,103 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
                 );
                 Ok(())
             }
-            "monitor" => {
+            "monitor" if api.accepts_opening() => {
+                opening_property = true;
                 monitor = Some(nonempty_string(value, "window rule monitor")?);
                 Ok(())
             }
-            "floating" => {
+            "floating" if api.accepts_opening() => {
+                opening_property = true;
                 floating = Some(boolean_value(value, "window rule floating")?);
                 Ok(())
             }
-            "focus" => {
+            "focus" if api.accepts_opening() => {
+                opening_property = true;
                 focus = Some(boolean_value(value, "window rule focus")?);
                 Ok(())
             }
-            "size" => {
+            "size" if api.accepts_opening() => {
+                opening_property = true;
                 size = Some(parse_size(value)?);
                 Ok(())
             }
-            "position" => {
+            "position" if api.accepts_opening() => {
+                opening_property = true;
                 position = Some(parse_position(value)?);
                 Ok(())
             }
-            "maximized" => {
+            "maximized" if api.accepts_opening() => {
+                opening_property = true;
                 maximized = Some(boolean_value(value, "window rule maximized")?);
                 Ok(())
             }
-            "fullscreen" => {
+            "fullscreen" if api.accepts_opening() => {
+                opening_property = true;
                 fullscreen = Some(boolean_value(value, "window rule fullscreen")?);
                 Ok(())
             }
-            "adaptive_sync" => {
+            "adaptive_sync" if api.accepts_opening() => {
+                opening_property = true;
                 adaptive_sync = Some(boolean_value(value, "window rule adaptive_sync")?);
                 Ok(())
             }
-            "stacking" => {
+            "stacking" if api.accepts_opening() => {
+                opening_property = true;
                 stacking = Some(parse_stacking(value)?);
                 Ok(())
             }
-            "corner_radius" => {
+            "corner_radius" if api.accepts_opening() => {
+                opening_property = true;
                 corner_radius = Some(parse_corner_radius(value, "window rule corner_radius")?);
                 Ok(())
             }
-            _ => Err(schema_error(format!("unknown window rule field `{key}`"))),
+            "opacity" if api.accepts_appearance() => {
+                appearance_property = true;
+                let value = number_value(value, &format!("{} opacity", api.context()))?;
+                opacity = Some(ViewOpacity::new(value).ok_or_else(|| {
+                    schema_error(format!(
+                        "{} opacity must be finite and between 0.0 and 1.0",
+                        api.context()
+                    ))
+                })?);
+                Ok(())
+            }
+            "blur" if api.accepts_appearance() => {
+                appearance_property = true;
+                blur = Some(boolean_value(value, &format!("{} blur", api.context()))?);
+                Ok(())
+            }
+            "blur_mode" if api.accepts_appearance() => {
+                appearance_property = true;
+                let value = string_value(value, &format!("{} blur_mode", api.context()))?;
+                blur_mode = Some(BlurMode::parse(&value).ok_or_else(|| {
+                    schema_error(format!(
+                        "{} blur_mode must be optimized or scene",
+                        api.context()
+                    ))
+                })?);
+                Ok(())
+            }
+            _ => Err(schema_error(format!(
+                "unknown {} field `{key}`",
+                api.context()
+            ))),
         }
     })?;
 
-    let matcher = matcher.finish("window rule")?;
-    let policy = OpeningPolicy {
+    if matches!(api, RuleApi::Canonical) && !opening_property && !appearance_property {
+        return Err(schema_error(
+            "sweets.window_rule requires at least one opening or appearance property",
+        ));
+    }
+    if matches!(api, RuleApi::AppearanceAdapter) && !appearance_property {
+        return Err(schema_error(
+            "sweets.appearance_rule requires at least one appearance property",
+        ));
+    }
+
+    let matcher = matcher.finish(api.context())?;
+    let opening_policy = OpeningPolicy {
         workspace,
         monitor,
         floating,
@@ -123,7 +236,9 @@ fn parse_rule(table: Table) -> mlua::Result<WindowRule> {
     }
     .validated()
     .map_err(|error| schema_error(error.to_string()))?;
-    Ok(WindowRule::new(matcher, policy))
+    let appearance_policy = AppearancePolicy::new(opacity, blur, blur_mode);
+    debug_assert_eq!(appearance_property, !appearance_policy.is_empty());
+    Ok(WindowRule::new(matcher, opening_policy, appearance_policy))
 }
 
 fn parse_backend(value: Value, context: &str) -> mlua::Result<ViewBackend> {

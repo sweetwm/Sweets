@@ -1,11 +1,4 @@
-use std::sync::Arc;
-
-use crate::{BlurMode, RuleMatcher, ViewIdentity};
-
-/// Maximum number of live appearance rules retained by one configuration.
-pub const APPEARANCE_RULE_LIMIT: usize = 128;
-/// Maximum total UTF-8 bytes retained by one appearance-rule set.
-pub const APPEARANCE_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
+use crate::{BlurMode, ViewIdentity, WindowRule};
 
 /// Finite whole-content opacity selected by Sweets policy.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -97,82 +90,25 @@ impl AppearancePolicy {
     pub fn blur_mode(self) -> Option<BlurMode> {
         self.blur_mode
     }
-}
 
-/// One validated live appearance rule.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AppearanceRule {
-    matcher: RuleMatcher,
-    policy: AppearancePolicy,
-}
-
-impl AppearanceRule {
-    pub(crate) fn new(matcher: RuleMatcher, policy: AppearancePolicy) -> Self {
-        Self { matcher, policy }
-    }
-
-    /// Exact predicates used by this rule.
-    pub fn matcher(&self) -> &RuleMatcher {
-        &self.matcher
-    }
-
-    /// Appearance properties contributed when this rule matches.
-    pub fn policy(&self) -> AppearancePolicy {
-        self.policy
-    }
-
-    fn owned_bytes(&self) -> usize {
-        self.matcher.owned_bytes()
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct AppearanceRuleBuilder {
-    rules: Vec<AppearanceRule>,
-    owned_bytes: usize,
-}
-
-impl AppearanceRuleBuilder {
-    pub(crate) fn push(&mut self, rule: AppearanceRule) -> Result<(), String> {
-        if self.rules.len() == APPEARANCE_RULE_LIMIT {
-            return Err(format!(
-                "appearance rule count exceeds {APPEARANCE_RULE_LIMIT}"
-            ));
-        }
-        let owned_bytes = self
-            .owned_bytes
-            .checked_add(rule.owned_bytes())
-            .ok_or_else(|| "appearance rule byte count overflowed".to_owned())?;
-        if owned_bytes > APPEARANCE_RULE_AGGREGATE_BYTES {
-            return Err(format!(
-                "appearance rules exceed the {APPEARANCE_RULE_AGGREGATE_BYTES}-byte aggregate limit"
-            ));
-        }
-        self.owned_bytes = owned_bytes;
-        self.rules.push(rule);
-        Ok(())
-    }
-
-    pub(crate) fn finish(self) -> Arc<[AppearanceRule]> {
-        self.rules.into()
+    pub(crate) fn is_empty(self) -> bool {
+        self.opacity.is_none() && self.blur.is_none() && self.blur_mode.is_none()
     }
 }
 
 /// Resolves effective appearance from ordered validated rules.
-pub fn resolve_view_appearance(
-    rules: &[AppearanceRule],
-    identity: &ViewIdentity,
-) -> ViewAppearance {
+pub fn resolve_view_appearance(rules: &[WindowRule], identity: &ViewIdentity) -> ViewAppearance {
     let mut resolved = ViewAppearance::default();
     for rule in rules {
         if rule.matcher.matches(identity) {
-            if let Some(opacity) = rule.policy.opacity {
+            let policy = rule.appearance_policy;
+            if let Some(opacity) = policy.opacity {
                 resolved.opacity = opacity;
             }
-            if let Some(blur) = rule.policy.blur {
+            if let Some(blur) = policy.blur {
                 resolved.blur = Some(blur);
             }
-            if let Some(mode) = rule.policy.blur_mode {
+            if let Some(mode) = policy.blur_mode {
                 resolved.blur_mode = Some(mode);
             }
         }

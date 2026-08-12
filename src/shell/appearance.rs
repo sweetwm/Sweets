@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sweets_config::{AppearanceRule, ViewAppearance, ViewIdentity, resolve_view_appearance};
+use sweets_config::{ViewAppearance, ViewIdentity, WindowRule, resolve_view_appearance};
 use tracing::debug;
 
 use super::{ShellState, View};
@@ -9,11 +9,11 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct AppearanceRuleSet {
     generation: u64,
-    rules: Arc<[AppearanceRule]>,
+    rules: Arc<[WindowRule]>,
 }
 
 impl AppearanceRuleSet {
-    pub(super) fn new(generation: u64, rules: &[AppearanceRule]) -> Self {
+    pub(super) fn new(generation: u64, rules: &[WindowRule]) -> Self {
         Self {
             generation,
             rules: rules.into(),
@@ -193,7 +193,7 @@ impl ShellState {
     pub(crate) fn replace_appearance_rules(
         &mut self,
         generation: u64,
-        rules: &[AppearanceRule],
+        rules: &[WindowRule],
     ) -> AppearanceUpdate {
         let next = AppearanceRuleSet::new(generation, rules);
         let resolved = self
@@ -265,21 +265,21 @@ mod tests {
     fn replacement_generation_does_not_change_an_equal_effective_value() {
         let first = load_source(
             Path::new("/test/first.lua"),
-            br#"sweets.appearance_rule({ app_id = "foot", opacity = 0.75 })"#,
+            br#"sweets.window_rule({ app_id = "foot", opacity = 0.75 })"#,
         )
         .expect("first appearance config should load");
         let second = load_source(
             Path::new("/test/second.lua"),
             br#"
-                sweets.appearance_rule({ backend = "xdg", opacity = 0.5 })
-                sweets.appearance_rule({ app_id = "foot", opacity = 0.75 })
+                sweets.window_rule({ backend = "xdg", opacity = 0.5 })
+                sweets.window_rule({ app_id = "foot", opacity = 0.75 })
             "#,
         )
         .expect("second appearance config should load");
         let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
 
-        let first = AppearanceRuleSet::new(3, first.appearance_rules()).resolve(&identity);
-        let second = AppearanceRuleSet::new(4, second.appearance_rules()).resolve(&identity);
+        let first = AppearanceRuleSet::new(3, first.window_rules()).resolve(&identity);
+        let second = AppearanceRuleSet::new(4, second.window_rules()).resolve(&identity);
         assert_eq!(first.opacity(), 0.75);
         assert_eq!(second.opacity(), 0.75);
         assert!(first.same_effective_appearance(second));
@@ -295,7 +295,7 @@ mod tests {
             Path::new("/test/initial.lua"),
             br#"
                 sweets.blur({ enabled = true, strength = 8 })
-                sweets.appearance_rule({ app_id = "foot", opacity = 0.75, blur = true })
+                sweets.window_rule({ app_id = "foot", opacity = 0.75, blur = true })
             "#,
         )
         .expect("initial appearance config should load");
@@ -303,20 +303,20 @@ mod tests {
             Path::new("/test/replacement.lua"),
             br#"
                 sweets.blur({ enabled = true, strength = 14, noise = 0.2 })
-                sweets.appearance_rule({ app_id = "foot", opacity = 0.5, blur = true })
+                sweets.window_rule({ app_id = "foot", opacity = 0.5, blur = true })
             "#,
         )
         .expect("replacement appearance config should load");
         let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
         let mut held = PresentedAppearance::new(
-            AppearanceRuleSet::new(1, initial.appearance_rules()).resolve(&identity),
+            AppearanceRuleSet::new(1, initial.window_rules()).resolve(&identity),
             initial.blur(),
             4,
             sweets_config::CornerRadius::uniform(12),
         );
 
         held.replace_decision(
-            AppearanceRuleSet::new(2, replacement.appearance_rules()).resolve(&identity),
+            AppearanceRuleSet::new(2, replacement.window_rules()).resolve(&identity),
         );
         held.replace_blur(replacement.blur(), 5);
 

@@ -303,7 +303,7 @@ mod tests {
         let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
         let policy = policy(
             r#"
-                sweets.rule({
+                sweets.window_rule({
                     app_id = "app",
                     monitor = "right",
                     focus = false,
@@ -354,7 +354,7 @@ mod tests {
         ] {
             let policy = policy(
                 &format!(
-                    r#"sweets.rule({{
+                    r#"sweets.window_rule({{
                         app_id = "app",
                         size = {{ 280, 180 }},
                         position = "{anchor}",
@@ -385,7 +385,7 @@ mod tests {
         let identity = ViewIdentity::xdg(Some("dialog".to_owned()), None, true, true);
         let policy = policy(
             r#"
-                sweets.rule({
+                sweets.window_rule({
                     app_id = "dialog",
                     monitor = "missing",
                     floating = false,
@@ -473,7 +473,7 @@ mod tests {
         desktop.remove_view(fitting);
 
         let tiled = policy(
-            r#"sweets.rule({ app_id = "app", floating = false })"#,
+            r#"sweets.window_rule({ app_id = "app", floating = false })"#,
             &identity,
         );
         let forced_tiled = desktop.create_view(false).unwrap_or(ViewId(0));
@@ -498,7 +498,7 @@ mod tests {
         let identity = ViewIdentity::xdg(Some("app".to_owned()), None, false, false);
         let floating = policy(
             r#"
-                sweets.rule({
+                sweets.window_rule({
                     app_id = "app",
                     workspace = 2,
                     size = { 300, 200 },
@@ -519,7 +519,7 @@ mod tests {
 
         let fullscreen = policy(
             r#"
-                sweets.rule({
+                sweets.window_rule({
                     app_id = "app",
                     workspace = 2,
                     fullscreen = true,
@@ -547,7 +547,7 @@ mod tests {
         assert_eq!(desktop.focused(), Some(existing));
 
         let quiet = policy(
-            r#"sweets.rule({ app_id = "quiet", focus = false })"#,
+            r#"sweets.window_rule({ app_id = "quiet", focus = false })"#,
             &identity,
         );
         let quiet_id = desktop.create_view(false).unwrap_or(ViewId(0));
@@ -556,7 +556,7 @@ mod tests {
         assert_eq!(desktop.focused(), Some(existing));
 
         let eager = policy(
-            r#"sweets.rule({ app_id = "quiet", focus = true })"#,
+            r#"sweets.window_rule({ app_id = "quiet", focus = true })"#,
             &identity,
         );
         let eager_id = desktop.create_view(false).unwrap_or(ViewId(0));

@@ -459,7 +459,10 @@ mod tests {
         fs::write(&root, "sweets.include(\"rules.lua\")")?;
         let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&root), &[])?;
 
-        fs::write(&leaf, "sweets.rule({ app_id = \"foot\", workspace = 2 })")?;
+        fs::write(
+            &leaf,
+            "sweets.window_rule({ app_id = \"foot\", workspace = 2 })",
+        )?;
         watcher.replace_paths(vec![root, leaf.clone()], vec![leaf]);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let event = loop {
