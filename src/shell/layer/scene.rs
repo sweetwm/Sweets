@@ -18,6 +18,7 @@ use crate::{
     shell::{
         PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
         SceneProtocolBlur, SceneSurface,
+        effect::{popup_blur_alpha, popup_blur_element},
     },
 };
 
@@ -107,12 +108,36 @@ impl LayerScene {
             let root_index = self.records.iter().position(|record| {
                 record.mapped && record.surface.wl_surface() == &surface.surface
             });
+            let popup_index = root_index
+                .is_none()
+                .then(|| self.record_index_for_surface(&surface.surface))
+                .flatten()
+                .filter(|index| xdg_popup_matches(&self.records[*index], &surface.surface));
+            let popup_surface = surface.surface.clone();
+            let popup_geometry = surface.visibility;
+            let output_name = surface.output_name.clone();
             elements.push(SceneElement::Surface(surface));
-            let Some(index) = root_index else {
-                continue;
-            };
-            if let Some(blur) = layer_blur_element(&mut self.records[index], global_blur) {
-                elements.push(SceneElement::Blur(blur));
+            if let Some(index) = root_index {
+                if let Some(blur) = layer_blur_element(&mut self.records[index], global_blur) {
+                    elements.push(SceneElement::Blur(blur));
+                }
+            } else if let Some(index) = popup_index {
+                let record = &self.records[index];
+                let forced = layer_popup_forced_blur_enabled(record, &popup_surface, global_blur);
+                let blur = popup_geometry.and_then(|geometry| {
+                    popup_blur_element(
+                        &popup_surface,
+                        forced
+                            .then(|| layer_popup_protocol_blur(record, global_blur))
+                            .flatten(),
+                        geometry,
+                        &output_name,
+                        false,
+                    )
+                });
+                if let Some(blur) = blur {
+                    elements.push(SceneElement::Blur(blur));
+                }
             }
         }
         elements
@@ -185,27 +210,69 @@ fn layer_popup_surfaces(
     PopupManager::popups_for_surface(record.surface.wl_surface())
         .filter(|(popup, _)| surface_is_mapped(popup.wl_surface()))
         .map(|(popup, offset)| {
-            let opacity = if matches!(&popup, PopupKind::Xdg(_)) {
-                record.appearance.popups().opacity().value()
-            } else {
-                1.0
+            let geometry = Rectangle::new(root_location + offset, popup.geometry().size);
+            let (opacity, protocol_blur) = match &popup {
+                PopupKind::Xdg(_) => (
+                    record.appearance.popups().opacity().value(),
+                    layer_popup_protocol_blur(record, global_blur),
+                ),
+                _ => (1.0, global_blur),
             };
             SceneSurface {
                 surface: popup.wl_surface().clone(),
                 location: root_location + offset - popup.geometry().loc,
                 clip: Some(clip),
-                visibility: None,
+                visibility: Some(geometry),
                 output_name: output_name.to_owned(),
                 snapshot_owner: None,
                 damage_policy: Default::default(),
                 rounding: None,
                 opacity,
-                protocol_blur: global_blur,
+                protocol_blur,
                 optimized_blur_source: false,
                 special: false,
             }
         })
         .collect()
+}
+
+fn xdg_popup_matches(record: &LayerRecord, surface: &WlSurface) -> bool {
+    PopupManager::popups_for_surface(record.surface.wl_surface())
+        .any(|(popup, _)| matches!(popup, PopupKind::Xdg(_)) && popup.wl_surface() == surface)
+}
+
+fn layer_popup_protocol_blur(
+    record: &LayerRecord,
+    global_blur: Option<SceneProtocolBlur>,
+) -> Option<SceneProtocolBlur> {
+    if record.appearance.popups().blur() == Some(false) {
+        return None;
+    }
+    global_blur.map(|mut blur| {
+        blur.alpha = popup_blur_alpha(record.appearance.popups().opacity());
+        blur.radius = record
+            .appearance
+            .popups()
+            .corner_radius()
+            .unwrap_or_default();
+        if let Some(mode) = record.appearance.popups().blur_mode() {
+            blur.mode = mode;
+        }
+        blur.visual_epoch = blur
+            .visual_epoch
+            .wrapping_add(record.appearance_epoch.rotate_left(32));
+        blur
+    })
+}
+
+fn layer_popup_forced_blur_enabled(
+    record: &LayerRecord,
+    surface: &WlSurface,
+    global_blur: Option<SceneProtocolBlur>,
+) -> bool {
+    global_blur.is_some()
+        && record.appearance.popups().blur() == Some(true)
+        && !crate::protocol::surface_tree_has_blur(surface)
 }
 
 fn layer_protocol_blur(
@@ -216,6 +283,7 @@ fn layer_protocol_blur(
         return None;
     }
     global_blur.map(|mut blur| {
+        blur.alpha = record.appearance.opacity().value();
         if let Some(mode) = record.appearance.blur_mode() {
             blur.mode = mode;
         }

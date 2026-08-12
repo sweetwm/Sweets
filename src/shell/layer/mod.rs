@@ -134,6 +134,9 @@ impl LayerScene {
                 current_layer = record.identity.layer().name(),
                 opacity = appearance.opacity().value(),
                 popup_opacity = appearance.popups().opacity().value(),
+                popup_blur = ?appearance.popups().blur(),
+                popup_blur_mode = ?appearance.popups().blur_mode(),
+                popup_corner_radius = ?appearance.popups().corner_radius(),
                 blur = ?appearance.blur(),
                 blur_mode = ?appearance.blur_mode(),
                 blur_ignore_alpha = ?appearance.blur_ignore_alpha().map(|value| value.value()),
@@ -145,9 +148,11 @@ impl LayerScene {
     }
 
     pub(crate) fn has_visible_forced_blur(&self) -> bool {
-        self.records
-            .iter()
-            .any(|record| record.mapped && record.appearance.blur() == Some(true))
+        self.records.iter().any(|record| {
+            record.mapped
+                && (record.appearance.blur() == Some(true)
+                    || record.appearance.popups().blur() == Some(true))
+        })
     }
 
     pub(crate) fn snapshots(&self) -> Vec<LayerShellSnapshot> {
@@ -184,6 +189,9 @@ impl LayerScene {
             current_layer = self.records[index].identity.layer().name(),
             opacity = next.opacity().value(),
             popup_opacity = next.popups().opacity().value(),
+            popup_blur = ?next.popups().blur(),
+            popup_blur_mode = ?next.popups().blur_mode(),
+            popup_corner_radius = ?next.popups().corner_radius(),
             blur = ?next.blur(),
             blur_mode = ?next.blur_mode(),
             blur_ignore_alpha = ?next.blur_ignore_alpha().map(|value| value.value()),
