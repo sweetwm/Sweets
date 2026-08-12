@@ -84,6 +84,7 @@ impl State {
     ) {
         let path = candidate.path().to_path_buf();
         let origin = candidate.origin();
+        let window_rule_deprecation = candidate.config().window_rule_deprecation();
         let report = match self.apply_config_candidate(generation, candidate.config()) {
             Ok(report) => report,
             Err(error) => {
@@ -117,13 +118,19 @@ impl State {
         self.clear_config_error();
         self.config_watcher
             .replace_paths(self.active_config.watch_paths(), Vec::new());
+        if let Some(summary) = window_rule_deprecation.summary() {
+            warn!(
+                generation,
+                %summary,
+                "configuration uses a deprecated window-rule API"
+            );
+        }
         info!(
             generation,
             path = %path.display(),
             ?origin,
             changed = report.changed(),
             window_rules_changed = report.window_rules_changed,
-            appearance_rules_changed = report.appearance_rules_changed,
             appearance_effect_changed = report.appearance_effect_changed,
             visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
@@ -175,7 +182,7 @@ impl State {
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         if candidate == &previous && !runtime_output_override {
             let appearance_update =
-                self.replace_appearance_rules(generation, candidate.appearance_rules());
+                self.replace_appearance_rules(generation, candidate.window_rules());
             debug_assert!(!appearance_update.effective_changed);
             self.cancel_pending_shortcut_sequence();
             return Ok(ConfigApplyReport::default());
@@ -226,7 +233,6 @@ impl State {
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let window_rules_changed = candidate.window_rules() != previous.window_rules();
-        let appearance_rules_changed = candidate.appearance_rules() != previous.appearance_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
         let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
@@ -366,8 +372,7 @@ impl State {
         if window_rules_changed {
             self.replace_opening_rules(generation, candidate.window_rules());
         }
-        let appearance_update =
-            self.replace_appearance_rules(generation, candidate.appearance_rules());
+        let appearance_update = self.replace_appearance_rules(generation, candidate.window_rules());
         let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
         if appearance_update.effective_changed || visible_blur_changed {
             self.capture_engine.invalidate();
@@ -412,7 +417,6 @@ impl State {
             workspace_rules_changed,
             workspace_placement_changed,
             window_rules_changed,
-            appearance_rules_changed,
             appearance_effect_changed: appearance_update.effective_changed,
             visible_appearance_changed: appearance_update.visible_changed,
             visible_blur_changed,
@@ -459,7 +463,6 @@ struct ConfigApplyReport {
     workspace_rules_changed: bool,
     workspace_placement_changed: bool,
     window_rules_changed: bool,
-    appearance_rules_changed: bool,
     appearance_effect_changed: bool,
     visible_appearance_changed: bool,
     visible_blur_changed: bool,
@@ -501,7 +504,6 @@ impl ConfigApplyReport {
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed
-            || self.appearance_rules_changed
             || self.environment_changed
             || self.startup_changed
             || self.xwayland_restart_required

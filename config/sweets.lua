@@ -232,18 +232,20 @@ sweets.keyboard({
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
--- Opening rules match exact initial metadata in declaration order. Later
--- matching fields override earlier fields. Sweets resolves one immutable
--- decision before the first configure/map; later title changes and rule reloads
--- do not rerule an existing window. A valid reload applies to windows opened
--- afterward. Use `sweets msg views` and `sweets msg rule VIEW_ID` to inspect it.
+-- Window rules match exact initial metadata in declaration order. Opening
+-- properties resolve once before the first configure/map and affect only future
+-- windows after a reload. Live appearance properties re-resolve existing
+-- managed windows after every valid reload without moving, resizing, or
+-- refocusing them. One rule may contain either property group or both. Use
+-- `sweets msg views` and `sweets msg rule VIEW_ID` to inspect retained identity
+-- and opening policy.
 --
--- sweets.rule({
+-- sweets.window_rule({
 --     backend = "xdg",
 --     app_id = "org.mozilla.firefox",
 --     workspace = 2,
 -- })
--- sweets.rule({
+-- sweets.window_rule({
 --     title = "Picture-in-Picture",
 --     floating = true,
 --     focus = false,
@@ -257,18 +259,17 @@ sweets.keyboard({
 --         bottom_left = 8,
 --     },
 -- })
--- sweets.rule({
+-- sweets.window_rule({
 --     backend = "xwayland",
 --     app_id = "steam", -- X11 class, not instance
 --     monitor = "DP-1",
 --     adaptive_sync = true,
 -- })
--- sweets.rule({ app_id = "mpv", fullscreen = true })
+-- sweets.window_rule({ app_id = "mpv", fullscreen = true })
 
--- Live appearance rules use the same exact initial-identity matchers, but are
--- independent from opening rules and re-resolve existing managed windows after
--- every valid reload. Opacity affects the complete window content tree, not its
--- compositor border or independent popups. Client alpha still participates:
+-- Live appearance properties use that same retained initial identity. Opacity
+-- affects the complete window content tree, not its compositor border or
+-- independent popups. Client alpha still participates:
 -- Foot background alpha 0.70 with opacity 0.75 produces effective alpha 0.525.
 -- Blur is independent from transparency and must be enabled globally as well
 -- as for a matching window. "optimized" is the low-cost default and samples
@@ -281,14 +282,15 @@ sweets.keyboard({
 --     noise = 0.02, -- 0.0 through 0.25
 -- })
 --
--- sweets.appearance_rule({
+-- sweets.window_rule({
 --     backend = "xdg",
 --     app_id = "foot",
+--     workspace = 2, -- opening property; applies after relaunch
 --     opacity = 0.88,
 --     blur = true,
 --     blur_mode = "optimized",
 -- })
--- sweets.appearance_rule({
+-- sweets.window_rule({
 --     backend = "xwayland",
 --     app_id = "XTerm", -- X11 class, not instance
 --     opacity = 0.92,

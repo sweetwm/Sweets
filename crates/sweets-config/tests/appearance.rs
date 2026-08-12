@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use sweets_config::{
-    APPEARANCE_RULE_AGGREGATE_BYTES, APPEARANCE_RULE_LIMIT, BlurMode, ConfigErrorKind,
-    ViewAppearance, ViewIdentity, ViewOpacity, load_source,
+    BlurMode, ConfigErrorKind, ViewAppearance, ViewIdentity, ViewOpacity,
+    WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_LIMIT, load_source,
 };
 
 fn source() -> &'static Path {
@@ -10,18 +10,18 @@ fn source() -> &'static Path {
 }
 
 #[test]
-fn appearance_rules_match_immutable_identity_and_overlay_in_order()
+fn window_rule_appearance_matches_immutable_identity_and_overlays_in_order()
 -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
         source(),
         br#"
-            sweets.appearance_rule({ backend = "xdg", app_id = "foot", opacity = 0.8, blur = true })
-            sweets.appearance_rule({ app_id = "foot", dialog = false, opacity = 0.65, blur_mode = "scene" })
-            sweets.appearance_rule({ backend = "xwayland", app_id = "XTerm", opacity = 0.4 })
+            sweets.window_rule({ backend = "xdg", app_id = "foot", opacity = 0.8, blur = true })
+            sweets.window_rule({ app_id = "foot", dialog = false, opacity = 0.65, blur_mode = "scene" })
+            sweets.window_rule({ backend = "xwayland", app_id = "XTerm", opacity = 0.4 })
         "#,
     )?;
 
-    assert_eq!(config.appearance_rules().len(), 3);
+    assert_eq!(config.window_rules().len(), 3);
     let foot = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
     assert_eq!(
         config.resolve_view_appearance(&foot).opacity(),
@@ -57,52 +57,83 @@ fn appearance_rules_match_immutable_identity_and_overlay_in_order()
 }
 
 #[test]
-fn appearance_rules_reject_invalid_shapes_and_values() {
+fn one_window_rule_can_contribute_opening_and_live_properties()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.window_rule({
+                app_id = "foot",
+                workspace = 3,
+                opacity = 0.75,
+                blur = true,
+            })
+        "#,
+    )?;
+    let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+
+    assert_eq!(config.window_rules().len(), 1);
+    assert_eq!(
+        config
+            .resolve_opening_policy(&identity)
+            .expect("mixed rule opening policy resolves")
+            .workspace(),
+        Some(3)
+    );
+    assert_eq!(
+        config.resolve_view_appearance(&identity).opacity(),
+        ViewOpacity::new(0.75).expect("test opacity is valid")
+    );
+    assert_eq!(config.resolve_view_appearance(&identity).blur(), Some(true));
+    Ok(())
+}
+
+#[test]
+fn window_rule_appearance_rejects_invalid_shapes_and_values() {
     for invalid in [
-        r#"sweets.appearance_rule({ opacity = 0.5 })"#,
-        r#"sweets.appearance_rule({ app_id = "foot" })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", opacity = -0.01 })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", opacity = 1.01 })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", opacity = 0/0 })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", opacity = "dim" })"#,
-        r#"sweets.appearance_rule({ app_id = "foot", blur_mode = "fast" })"#,
-        r#"sweets.appearance_rule({}, {})"#,
+        r#"sweets.window_rule({ opacity = 0.5 })"#,
+        r#"sweets.window_rule({ app_id = "foot" })"#,
+        r#"sweets.window_rule({ app_id = "foot", opacity = -0.01 })"#,
+        r#"sweets.window_rule({ app_id = "foot", opacity = 1.01 })"#,
+        r#"sweets.window_rule({ app_id = "foot", opacity = 0/0 })"#,
+        r#"sweets.window_rule({ app_id = "foot", opacity = "dim" })"#,
+        r#"sweets.window_rule({ app_id = "foot", blur_mode = "fast" })"#,
+        r#"sweets.window_rule({}, {})"#,
     ] {
         let error = load_source(source(), invalid.as_bytes())
-            .expect_err("invalid appearance rule must reject the complete candidate");
+            .expect_err("invalid window rule must reject the complete candidate");
         assert_eq!(error.kind(), ConfigErrorKind::Invalid, "{invalid}");
     }
 }
 
 #[test]
-fn appearance_rule_count_is_bounded_independently() {
+fn appearance_only_window_rules_share_the_window_rule_count_bound() {
     let mut source_text = String::new();
-    for index in 0..APPEARANCE_RULE_LIMIT {
+    for index in 0..WINDOW_RULE_LIMIT {
         source_text.push_str(&format!(
-            "sweets.appearance_rule({{ title = \"window-{index}\", opacity = 0.5 }})\n"
+            "sweets.window_rule({{ title = \"window-{index}\", opacity = 0.5 }})\n"
         ));
     }
     let config = load_source(source(), source_text.as_bytes())
         .expect("the exact appearance-rule limit should load");
-    assert_eq!(config.appearance_rules().len(), APPEARANCE_RULE_LIMIT);
-    assert!(config.window_rules().is_empty());
+    assert_eq!(config.window_rules().len(), WINDOW_RULE_LIMIT);
 
-    source_text.push_str("sweets.appearance_rule({ title = \"one-too-many\", opacity = 0.5 })\n");
+    source_text.push_str("sweets.window_rule({ title = \"one-too-many\", opacity = 0.5 })\n");
     let error = load_source(source(), source_text.as_bytes())
         .expect_err("appearance rule count must be bounded");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
 }
 
 #[test]
-fn appearance_rule_matcher_storage_is_bounded_independently() {
+fn appearance_only_window_rules_share_the_window_rule_storage_bound() {
     let value = "a".repeat(256);
     let bytes_per_rule = value.len() * 2;
-    let count = APPEARANCE_RULE_AGGREGATE_BYTES / bytes_per_rule + 1;
-    assert!(count < APPEARANCE_RULE_LIMIT);
+    let count = WINDOW_RULE_AGGREGATE_BYTES / bytes_per_rule + 1;
+    assert!(count < WINDOW_RULE_LIMIT);
     let source_text = (0..count)
         .map(|_| {
             format!(
-                "sweets.appearance_rule({{ app_id = \"{value}\", title = \"{value}\", opacity = 0.5 }})"
+                "sweets.window_rule({{ app_id = \"{value}\", title = \"{value}\", opacity = 0.5 }})"
             )
         })
         .collect::<Vec<_>>()
@@ -111,5 +142,5 @@ fn appearance_rule_matcher_storage_is_bounded_independently() {
     let error = load_source(source(), source_text.as_bytes())
         .expect_err("appearance matcher storage must be bounded");
     assert_eq!(error.kind(), ConfigErrorKind::Invalid);
-    assert!(error.to_string().contains("appearance rules exceed"));
+    assert!(error.to_string().contains("window rules exceed"));
 }

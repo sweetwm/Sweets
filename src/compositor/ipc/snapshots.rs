@@ -507,7 +507,7 @@ mod tests {
         let config = sweets_config::load_source(
             Path::new("/test/rule-ipc.lua"),
             br#"
-                sweets.rule({
+                sweets.window_rule({
                     app_id = "app",
                     corner_radius = {
                         top_left = 1,

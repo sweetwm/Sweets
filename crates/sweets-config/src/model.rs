@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use crate::{
-    AppearanceRule, BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable,
-    GapsConfig, InputConfig, KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig,
-    OpeningPolicy, PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding,
-    ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
-    binding_emergency::emergency_bindings, resolve_view_appearance, rule::resolve_opening_policy,
+    BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig,
+    InputConfig, KeyBinding, LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy,
+    PointerConfig, RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity,
+    WindowConfig, WindowRule, WorkspaceRule, binding_emergency::emergency_bindings,
+    resolve_view_appearance, rule::resolve_opening_policy,
 };
 
 /// Maximum numbered workspace supported by Sweets actions and protocols.
@@ -38,7 +38,28 @@ pub struct Config {
     monitor_rules: Arc<[MonitorRule]>,
     workspace_rules: Arc<[WorkspaceRule]>,
     window_rules: Arc<[WindowRule]>,
-    appearance_rules: Arc<[AppearanceRule]>,
+    window_rule_deprecation: WindowRuleDeprecation,
+}
+
+/// Deprecated Lua window-rule entry points used while loading one configuration.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WindowRuleDeprecation {
+    rule: bool,
+    appearance_rule: bool,
+}
+
+impl WindowRuleDeprecation {
+    /// One bounded migration summary, or `None` when only the canonical API was used.
+    pub const fn summary(self) -> Option<&'static str> {
+        match (self.rule, self.appearance_rule) {
+            (false, false) => None,
+            (true, false) => Some("sweets.rule is deprecated; use sweets.window_rule"),
+            (false, true) => Some("sweets.appearance_rule is deprecated; use sweets.window_rule"),
+            (true, true) => Some(
+                "sweets.rule and sweets.appearance_rule are deprecated; use sweets.window_rule",
+            ),
+        }
+    }
 }
 
 impl Config {
@@ -142,19 +163,19 @@ impl Config {
         &self.workspace_rules
     }
 
-    /// Ordered one-shot rules for future opening views.
+    /// Ordered rules carrying one-shot opening and live appearance properties.
     pub fn window_rules(&self) -> &[WindowRule] {
         &self.window_rules
     }
 
-    /// Ordered live appearance rules for managed views.
-    pub fn appearance_rules(&self) -> &[AppearanceRule] {
-        &self.appearance_rules
+    /// Deprecated Lua entry points encountered while constructing this config.
+    pub fn window_rule_deprecation(&self) -> WindowRuleDeprecation {
+        self.window_rule_deprecation
     }
 
     /// Resolves live compositor appearance for one immutable opening identity.
     pub fn resolve_view_appearance(&self, identity: &ViewIdentity) -> ViewAppearance {
-        resolve_view_appearance(&self.appearance_rules, identity)
+        resolve_view_appearance(&self.window_rules, identity)
     }
 
     /// Resolves opening properties for one bounded identity without side effects.
@@ -251,8 +272,12 @@ impl Config {
         self.window_rules = window_rules;
     }
 
-    pub(crate) fn set_appearance_rules(&mut self, appearance_rules: Arc<[AppearanceRule]>) {
-        self.appearance_rules = appearance_rules;
+    pub(crate) fn mark_deprecated_rule_api(&mut self) {
+        self.window_rule_deprecation.rule = true;
+    }
+
+    pub(crate) fn mark_deprecated_appearance_rule_api(&mut self) {
+        self.window_rule_deprecation.appearance_rule = true;
     }
 }
 
@@ -282,7 +307,7 @@ impl Default for Config {
             monitor_rules: Arc::from([]),
             workspace_rules: Arc::from([]),
             window_rules: Arc::from([]),
-            appearance_rules: Arc::from([]),
+            window_rule_deprecation: WindowRuleDeprecation::default(),
         }
     }
 }

@@ -14,13 +14,13 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
     let config = load_source(
         source(),
         br#"
-            sweets.rule({
+            sweets.window_rule({
                 backend = "xdg",
                 focus = false,
                 adaptive_sync = false,
                 corner_radius = 3,
             })
-            sweets.rule({
+            sweets.window_rule({
                 app_id = "dev.zed.Zed",
                 workspace = 2,
                 size = { 0.5, 600 },
@@ -29,7 +29,7 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                 adaptive_sync = true,
                 corner_radius = 18,
             })
-            sweets.rule({
+            sweets.window_rule({
                 title = "Project",
                 focus = true,
                 size = { 960, 540 },
@@ -40,18 +40,18 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
                     bottom_left = 8,
                 },
             })
-            sweets.rule({
+            sweets.window_rule({
                 backend = "xwayland",
                 app_id = "steam",
                 monitor = "DP-1",
                 corner_radius = 0,
             })
-            sweets.rule({
+            sweets.window_rule({
                 backend = "xdg",
                 app_id = "steam",
                 workspace = 4,
             })
-            sweets.rule({
+            sweets.window_rule({
                 dialog = true,
                 transient = true,
                 floating = true,
@@ -146,29 +146,29 @@ fn rules_resolve_exactly_in_declaration_order() -> Result<(), sweets_config::Con
 #[test]
 fn parser_rejects_invalid_and_unbounded_rules() {
     for invalid in [
-        r#"sweets.rule()"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv" }, {})"#.to_owned(),
-        r#"sweets.rule({ workspace = 2 })"#.to_owned(),
-        r#"sweets.rule({ app_id = "" })"#.to_owned(),
-        r#"sweets.rule({ backend = "XDG" })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", workspace = 2, monitor = "DP-1" })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", floating = false, size = { 10, 10 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", maximized = true, fullscreen = true })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", size = { 0, 10 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", position = { 1, 16385 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", position = "middle" })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", stacking = "overlay" })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", adaptive_sync = "yes" })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = -1 })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = 1025 })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = 1.5 })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = {} })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, typo = 5 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = { 1, 2, 3, 4 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 1025 } })"#.to_owned(),
-        r#"sweets.rule({ app_id = "mpv", callback = function() end })"#.to_owned(),
-        format!("sweets.rule({{ app_id = {:?} }})", "a".repeat(257)),
+        r#"sweets.window_rule()"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv" }, {})"#.to_owned(),
+        r#"sweets.window_rule({ workspace = 2 })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "" })"#.to_owned(),
+        r#"sweets.window_rule({ backend = "XDG" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", workspace = 2, monitor = "DP-1" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", floating = false, size = { 10, 10 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", maximized = true, fullscreen = true })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", size = { 0, 10 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", position = { 1, 16385 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", position = "middle" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", stacking = "overlay" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", adaptive_sync = "yes" })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = -1 })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = 1025 })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = 1.5 })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = {} })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 4, typo = 5 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = { 1, 2, 3, 4 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", corner_radius = { top_left = 1, top_right = 2, bottom_right = 3, bottom_left = 1025 } })"#.to_owned(),
+        r#"sweets.window_rule({ app_id = "mpv", callback = function() end })"#.to_owned(),
+        format!("sweets.window_rule({{ app_id = {:?} }})", "a".repeat(257)),
     ] {
         let error = load_source(source(), invalid.as_bytes())
             .expect_err("invalid window rule must be rejected");
@@ -176,7 +176,7 @@ fn parser_rejects_invalid_and_unbounded_rules() {
     }
 
     let excessive_count = (0..=WINDOW_RULE_LIMIT)
-        .map(|index| format!("sweets.rule({{ app_id = \"app-{index}\" }})"))
+        .map(|index| format!("sweets.window_rule({{ app_id = \"app-{index}\", focus = true }})"))
         .collect::<Vec<_>>()
         .join("\n");
     let error =
@@ -186,7 +186,7 @@ fn parser_rejects_invalid_and_unbounded_rules() {
     let excessive_bytes = (0..WINDOW_RULE_LIMIT)
         .map(|index| {
             format!(
-                "sweets.rule({{ app_id = {:?}, monitor = {:?} }})",
+                "sweets.window_rule({{ app_id = {:?}, monitor = {:?} }})",
                 format!("{index:03}{}", "a".repeat(253)),
                 "m".repeat(256)
             )
@@ -199,12 +199,43 @@ fn parser_rejects_invalid_and_unbounded_rules() {
 }
 
 #[test]
+fn deprecated_rule_entry_points_feed_one_ordered_window_rule_set()
+-> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.rule({ app_id = "foot", workspace = 2 })
+            sweets.appearance_rule({ app_id = "foot", opacity = 0.75 })
+        "#,
+    )?;
+
+    assert_eq!(config.window_rules().len(), 2);
+    assert_eq!(
+        config.window_rule_deprecation().summary(),
+        Some("sweets.rule and sweets.appearance_rule are deprecated; use sweets.window_rule")
+    );
+    let identity = ViewIdentity::xdg(Some("foot".to_owned()), None, false, false);
+    assert_eq!(
+        config
+            .resolve_opening_policy(&identity)
+            .expect("opening compatibility rule resolves")
+            .workspace(),
+        Some(2)
+    );
+    assert_eq!(
+        config.resolve_view_appearance(&identity).opacity().value(),
+        0.75
+    );
+    Ok(())
+}
+
+#[test]
 fn maximum_rule_set_stays_within_the_config_worker_contract()
 -> Result<(), sweets_config::ConfigError> {
     let source_text = (0..WINDOW_RULE_LIMIT)
         .map(|index| {
             format!(
-                "sweets.rule({{ app_id = \"app-{index}\", workspace = {} }})",
+                "sweets.window_rule({{ app_id = \"app-{index}\", workspace = {} }})",
                 index % 10 + 1
             )
         })
@@ -221,22 +252,22 @@ fn conflicting_effective_properties_fail_during_pure_resolution()
     for (source_text, expected) in [
         (
             r#"
-                sweets.rule({ app_id = "app", size = { 800, 600 } })
-                sweets.rule({ title = "Window", floating = false })
+                sweets.window_rule({ app_id = "app", size = { 800, 600 } })
+                sweets.window_rule({ title = "Window", floating = false })
             "#,
             RuleResolutionError::TiledGeometryConflict,
         ),
         (
             r#"
-                sweets.rule({ app_id = "app", workspace = 2 })
-                sweets.rule({ title = "Window", monitor = "DP-1" })
+                sweets.window_rule({ app_id = "app", workspace = 2 })
+                sweets.window_rule({ title = "Window", monitor = "DP-1" })
             "#,
             RuleResolutionError::WorkspaceMonitorConflict,
         ),
         (
             r#"
-                sweets.rule({ app_id = "app", maximized = true })
-                sweets.rule({ title = "Window", fullscreen = true })
+                sweets.window_rule({ app_id = "app", maximized = true })
+                sweets.window_rule({ title = "Window", fullscreen = true })
             "#,
             RuleResolutionError::MaximizedFullscreenConflict,
         ),

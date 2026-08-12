@@ -104,7 +104,7 @@ impl State {
     pub(crate) fn replace_appearance_rules(
         &mut self,
         generation: u64,
-        rules: &[sweets_config::AppearanceRule],
+        rules: &[sweets_config::WindowRule],
     ) -> crate::shell::appearance::AppearanceUpdate {
         self.shell.replace_appearance_rules(generation, rules)
     }

@@ -3,17 +3,19 @@ mod policy;
 
 use std::sync::Arc;
 
+use crate::AppearancePolicy;
+
 pub use identity::{ViewBackend, ViewIdentity};
 pub use policy::{
     OpeningPolicy, RuleLength, RulePosition, RuleResolutionError, RuleSize,
     WINDOW_RULE_GEOMETRY_MAX, WindowAnchor, WindowStacking,
 };
 
-/// Maximum number of opening rules retained by one resolved configuration.
+/// Maximum number of window rules retained by one resolved configuration.
 pub const WINDOW_RULE_LIMIT: usize = 128;
-/// Maximum total UTF-8 bytes retained by one opening-rule set.
+/// Maximum total UTF-8 bytes retained by one window-rule set.
 pub const WINDOW_RULE_AGGREGATE_BYTES: usize = 32 * 1024;
-/// Exact, case-sensitive predicates for one opening rule.
+/// Exact, case-sensitive predicates for one window rule.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RuleMatcher {
     backend: Option<ViewBackend>,
@@ -96,16 +98,25 @@ impl RuleMatcher {
     }
 }
 
-/// One validated opening rule.
+/// One validated rule with independently applied opening and live properties.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WindowRule {
-    matcher: RuleMatcher,
-    policy: OpeningPolicy,
+    pub(crate) matcher: RuleMatcher,
+    opening_policy: OpeningPolicy,
+    pub(crate) appearance_policy: AppearancePolicy,
 }
 
 impl WindowRule {
-    pub(crate) fn new(matcher: RuleMatcher, policy: OpeningPolicy) -> Self {
-        Self { matcher, policy }
+    pub(crate) fn new(
+        matcher: RuleMatcher,
+        opening_policy: OpeningPolicy,
+        appearance_policy: AppearancePolicy,
+    ) -> Self {
+        Self {
+            matcher,
+            opening_policy,
+            appearance_policy,
+        }
     }
 
     /// Exact predicates used by this rule.
@@ -113,13 +124,18 @@ impl WindowRule {
         &self.matcher
     }
 
-    /// Properties contributed when this rule matches.
+    /// Opening properties contributed when this rule matches.
     pub fn policy(&self) -> &OpeningPolicy {
-        &self.policy
+        &self.opening_policy
+    }
+
+    /// Live appearance properties contributed when this rule matches.
+    pub fn appearance_policy(&self) -> AppearancePolicy {
+        self.appearance_policy
     }
 
     fn owned_bytes(&self) -> usize {
-        self.matcher.owned_bytes() + self.policy.owned_bytes()
+        self.matcher.owned_bytes() + self.opening_policy.owned_bytes()
     }
 }
 
@@ -161,7 +177,7 @@ pub fn resolve_opening_policy(
     let mut resolved = OpeningPolicy::default();
     for rule in rules {
         if rule.matcher.matches(identity) {
-            resolved.overlay(&rule.policy);
+            resolved.overlay(&rule.opening_policy);
         }
     }
     resolved.finish()

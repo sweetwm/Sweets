@@ -63,21 +63,28 @@ fn main() -> ExitCode {
 
 fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
     let result = match path {
-        Some(path) => sweets_config::load_explicit(&path).map(|_| (path, false)),
+        Some(path) => sweets_config::load_explicit(&path)
+            .map(|config| (path, false, config.window_rule_deprecation())),
         None => sweets_config::load_user().map(|loaded| {
             let missing = loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults;
-            (loaded.path().to_path_buf(), missing)
+            (
+                loaded.path().to_path_buf(),
+                missing,
+                loaded.config().window_rule_deprecation(),
+            )
         }),
     };
     match result {
-        Ok((path, true)) => {
+        Ok((path, true, deprecation)) => {
+            print_config_deprecation(deprecation);
             println!(
                 "configuration valid: {} (missing; defaults apply)",
                 path.display()
             );
             ExitCode::SUCCESS
         }
-        Ok((path, false)) => {
+        Ok((path, false, deprecation)) => {
+            print_config_deprecation(deprecation);
             println!("configuration valid: {}", path.display());
             ExitCode::SUCCESS
         }
@@ -85,6 +92,18 @@ fn check_config(path: Option<std::path::PathBuf>) -> ExitCode {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn print_config_deprecation(deprecation: sweets_config::WindowRuleDeprecation) {
+    if let Some(summary) = deprecation.summary() {
+        eprintln!("configuration warning: {summary}");
+    }
+}
+
+fn log_config_deprecation(config: &sweets_config::Config) {
+    if let Some(summary) = config.window_rule_deprecation().summary() {
+        tracing::warn!(%summary, "configuration uses a deprecated window-rule API");
     }
 }
 
@@ -111,6 +130,7 @@ fn startup_config() -> config::StartupConfig {
             config::StartupConfig::loaded(loaded)
         }
         Ok(loaded) => {
+            log_config_deprecation(loaded.config());
             tracing::info!(
                 path = %loaded.path().display(),
                 "loaded configuration"
