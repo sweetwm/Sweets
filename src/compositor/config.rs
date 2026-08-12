@@ -131,7 +131,9 @@ impl State {
             ?origin,
             changed = report.changed(),
             window_rules_changed = report.window_rules_changed,
+            layer_rules_changed = report.layer_rules_changed,
             appearance_effect_changed = report.appearance_effect_changed,
+            layer_appearance_effect_changed = report.layer_appearance_effect_changed,
             visible_desktop_changed = report.visible_desktop_changed(),
             bindings_changed = report.bindings_changed,
             switch_bindings_changed = report.switch_bindings_changed,
@@ -233,6 +235,7 @@ impl State {
             candidate.monitor_rules() != previous.monitor_rules() || runtime_output_override;
         let workspace_rules_changed = candidate.workspace_rules() != previous.workspace_rules();
         let window_rules_changed = candidate.window_rules() != previous.window_rules();
+        let layer_rules_changed = candidate.layer_rules() != previous.layer_rules();
         let environment_changed = candidate.environment() != previous.environment();
         let startup_changed = candidate.startup_commands() != previous.startup_commands();
         let xwayland_restart_required = candidate.xwayland() != previous.xwayland();
@@ -373,11 +376,22 @@ impl State {
             self.replace_opening_rules(generation, candidate.window_rules());
         }
         let appearance_update = self.replace_appearance_rules(generation, candidate.window_rules());
+        let layer_appearance_update = if layer_rules_changed {
+            self.replace_layer_rules(candidate.layer_rules())
+        } else {
+            Default::default()
+        };
         let visible_blur_changed = blur_changed && self.replace_blur_config(candidate.blur());
-        if appearance_update.effective_changed || visible_blur_changed {
+        if appearance_update.effective_changed
+            || layer_appearance_update.effective_changed
+            || visible_blur_changed
+        {
             self.capture_engine.invalidate();
         }
-        if appearance_update.visible_changed || visible_blur_changed {
+        if appearance_update.visible_changed
+            || layer_appearance_update.visible_changed
+            || visible_blur_changed
+        {
             self.request_redraw();
         }
         self.cancel_pending_shortcut_sequence();
@@ -417,8 +431,11 @@ impl State {
             workspace_rules_changed,
             workspace_placement_changed,
             window_rules_changed,
+            layer_rules_changed,
             appearance_effect_changed: appearance_update.effective_changed,
             visible_appearance_changed: appearance_update.visible_changed,
+            layer_appearance_effect_changed: layer_appearance_update.effective_changed,
+            visible_layer_appearance_changed: layer_appearance_update.visible_changed,
             visible_blur_changed,
             environment_changed,
             startup_changed,
@@ -463,8 +480,11 @@ struct ConfigApplyReport {
     workspace_rules_changed: bool,
     workspace_placement_changed: bool,
     window_rules_changed: bool,
+    layer_rules_changed: bool,
     appearance_effect_changed: bool,
     visible_appearance_changed: bool,
+    layer_appearance_effect_changed: bool,
+    visible_layer_appearance_changed: bool,
     visible_blur_changed: bool,
     environment_changed: bool,
     startup_changed: bool,
@@ -504,6 +524,7 @@ impl ConfigApplyReport {
             || self.monitor_rules_changed
             || self.workspace_rules_changed
             || self.window_rules_changed
+            || self.layer_rules_changed
             || self.environment_changed
             || self.startup_changed
             || self.xwayland_restart_required
@@ -519,6 +540,7 @@ impl ConfigApplyReport {
             || self.cursor_changed
             || self.window_changed
             || self.visible_appearance_changed
+            || self.visible_layer_appearance_changed
             || self.visible_blur_changed
     }
 }

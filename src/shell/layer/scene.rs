@@ -15,7 +15,9 @@ use smithay::{
 use super::{LayerRecord, LayerScene, lifecycle::surface_is_mapped};
 use crate::{
     layout::LayoutRect,
-    shell::{PointerTarget, PopupConstraint, SceneSurface},
+    shell::{
+        PointerTarget, PopupConstraint, SceneBlur, SceneElement, SceneProtocolBlur, SceneSurface,
+    },
 };
 
 impl LayerScene {
@@ -39,7 +41,11 @@ impl LayerScene {
         ))
     }
 
-    pub(crate) fn scene_surfaces(&self, layers: &[Layer]) -> Vec<SceneSurface> {
+    pub(crate) fn scene_surfaces(
+        &self,
+        layers: &[Layer],
+        global_blur: Option<SceneProtocolBlur>,
+    ) -> Vec<SceneSurface> {
         let mut surfaces = Vec::new();
         for layer in layers {
             for output in self.active_outputs() {
@@ -62,7 +68,12 @@ impl LayerScene {
                         root_location,
                         output_bounds,
                         &output.name(),
+                        global_blur,
                     ));
+                    let protocol_blur = layer_protocol_blur(record, global_blur);
+                    let consumes_blur = (protocol_blur.is_some()
+                        && crate::protocol::surface_tree_has_blur(surface.wl_surface()))
+                        || layer_forced_blur_enabled(record, global_blur);
                     surfaces.push(SceneSurface {
                         surface: surface.wl_surface().clone(),
                         location: root_location,
@@ -72,9 +83,10 @@ impl LayerScene {
                         snapshot_owner: None,
                         damage_policy: Default::default(),
                         rounding: None,
-                        opacity: 1.0,
-                        protocol_blur: None,
-                        optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom),
+                        opacity: record.appearance.opacity().value(),
+                        protocol_blur,
+                        optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom)
+                            && !consumes_blur,
                         special: false,
                     });
                 }
@@ -83,31 +95,55 @@ impl LayerScene {
         surfaces
     }
 
+    pub(crate) fn scene_elements(
+        &mut self,
+        layers: &[Layer],
+        global_blur: Option<SceneProtocolBlur>,
+    ) -> Vec<SceneElement> {
+        let surfaces = self.scene_surfaces(layers, global_blur);
+        let mut elements = Vec::with_capacity(surfaces.len());
+        for surface in surfaces {
+            let root_index = self.records.iter().position(|record| {
+                record.mapped && record.surface.wl_surface() == &surface.surface
+            });
+            elements.push(SceneElement::Surface(surface));
+            let Some(index) = root_index else {
+                continue;
+            };
+            if let Some(blur) = layer_blur_element(&mut self.records[index], global_blur) {
+                elements.push(SceneElement::Blur(blur));
+            }
+        }
+        elements
+    }
+
     pub(crate) fn surface_under(
         &self,
         point: Point<f64, Logical>,
         layers: &[Layer],
     ) -> Option<PointerTarget> {
-        self.scene_surfaces(layers).into_iter().find_map(|scene| {
-            if scene
-                .clip
-                .is_some_and(|clip| !clip.to_f64().contains(point))
-            {
-                return None;
-            }
-            let root = self.layer_root_for_surface(&scene.surface)?;
-            under_from_surface_tree(
-                &scene.surface,
-                point,
-                scene.location,
-                WindowSurfaceType::ALL,
-            )
-            .map(|(surface, location)| PointerTarget {
-                surface: Some(surface),
-                location: location.to_f64(),
-                focus_surface: root,
+        self.scene_surfaces(layers, None)
+            .into_iter()
+            .find_map(|scene| {
+                if scene
+                    .clip
+                    .is_some_and(|clip| !clip.to_f64().contains(point))
+                {
+                    return None;
+                }
+                let root = self.layer_root_for_surface(&scene.surface)?;
+                under_from_surface_tree(
+                    &scene.surface,
+                    point,
+                    scene.location,
+                    WindowSurfaceType::ALL,
+                )
+                .map(|(surface, location)| PointerTarget {
+                    surface: Some(surface),
+                    location: location.to_f64(),
+                    focus_surface: root,
+                })
             })
-        })
     }
 
     pub(crate) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
@@ -143,6 +179,7 @@ fn layer_popup_surfaces(
     root_location: Point<i32, Logical>,
     clip: Rectangle<i32, Logical>,
     output_name: &str,
+    global_blur: Option<SceneProtocolBlur>,
 ) -> Vec<SceneSurface> {
     PopupManager::popups_for_surface(record.surface.wl_surface())
         .filter(|(popup, _)| surface_is_mapped(popup.wl_surface()))
@@ -156,11 +193,76 @@ fn layer_popup_surfaces(
             damage_policy: Default::default(),
             rounding: None,
             opacity: 1.0,
-            protocol_blur: None,
+            protocol_blur: global_blur,
             optimized_blur_source: false,
             special: false,
         })
         .collect()
+}
+
+fn layer_protocol_blur(
+    record: &LayerRecord,
+    global_blur: Option<SceneProtocolBlur>,
+) -> Option<SceneProtocolBlur> {
+    if record.appearance.blur() == Some(false) {
+        return None;
+    }
+    global_blur.map(|mut blur| {
+        if let Some(mode) = record.appearance.blur_mode() {
+            blur.mode = mode;
+        }
+        blur.visual_epoch = blur
+            .visual_epoch
+            .wrapping_add(record.appearance_epoch.rotate_left(32));
+        blur
+    })
+}
+
+fn layer_forced_blur_enabled(record: &LayerRecord, global_blur: Option<SceneProtocolBlur>) -> bool {
+    global_blur.is_some()
+        && record.appearance.blur() == Some(true)
+        && !crate::protocol::surface_tree_has_blur(record.surface.wl_surface())
+}
+
+fn layer_blur_element(
+    record: &mut LayerRecord,
+    global_blur: Option<SceneProtocolBlur>,
+) -> Option<SceneBlur> {
+    let Some(mut blur) = global_blur.filter(|_| layer_forced_blur_enabled(record, global_blur))
+    else {
+        if record.blur_parameters.take().is_some() {
+            record.blur_commit.increment();
+        }
+        return None;
+    };
+    let geometry = record.geometry?;
+    if let Some(mode) = record.appearance.blur_mode() {
+        blur.mode = mode;
+    }
+    let parameters = super::LayerBlurParameters {
+        mode: blur.mode,
+        strength: blur.strength,
+        noise: blur.noise,
+        opacity: record.appearance.opacity(),
+    };
+    if record.blur_parameters != Some(parameters) {
+        record.blur_parameters = Some(parameters);
+        record.blur_commit.increment();
+    }
+    Some(SceneBlur {
+        id: record.blur_id.clone(),
+        commit: record.blur_commit,
+        geometry,
+        radius: Default::default(),
+        regions: None,
+        clip: None,
+        mode: parameters.mode,
+        strength: parameters.strength,
+        noise: parameters.noise,
+        alpha: parameters.opacity.value(),
+        output_name: record.resolved_output.as_ref()?.name(),
+        special: false,
+    })
 }
 
 fn layer_root_location(

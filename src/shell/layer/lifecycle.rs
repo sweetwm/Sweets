@@ -11,7 +11,7 @@ use smithay::{
 };
 use tracing::{info, trace};
 
-use super::{LayerCommit, LayerId, LayerRecord, LayerScene};
+use super::{LayerCommit, LayerId, LayerRecord, LayerScene, config_layer};
 
 impl LayerScene {
     pub(crate) fn add(
@@ -26,6 +26,11 @@ impl LayerScene {
         self.next_id = self.next_id.saturating_add(1);
         let layer = LayerSurface::new(surface, namespace);
         let state = layer.cached_state();
+        let identity = sweets_config::LayerIdentity::new(
+            layer.namespace().to_owned(),
+            config_layer(state.layer),
+        );
+        let appearance = sweets_config::resolve_layer_appearance(&self.rules, &identity);
         info!(
             ?id,
             surface = ?layer.wl_surface().id(),
@@ -48,6 +53,12 @@ impl LayerScene {
             layer: state.layer,
             keyboard_interactivity: state.keyboard_interactivity,
             geometry: None,
+            identity,
+            appearance,
+            appearance_epoch: 0,
+            blur_id: smithay::backend::renderer::element::Id::new(),
+            blur_commit: Default::default(),
+            blur_parameters: None,
         });
     }
 
@@ -69,7 +80,8 @@ impl LayerScene {
         let membership_changed = previous.mapped != record.mapped;
         let state_changed = previous.layer != record.layer
             || previous.interactivity != record.keyboard_interactivity
-            || previous.geometry != record.geometry;
+            || previous.geometry != record.geometry
+            || previous.appearance != record.appearance;
 
         if membership_changed {
             info!(
@@ -190,6 +202,7 @@ impl LayerScene {
             layer: self.records[index].layer,
             interactivity: self.records[index].keyboard_interactivity,
             geometry: self.records[index].geometry,
+            appearance: self.records[index].appearance,
         };
         let mapped = surface_is_mapped(surface);
         if !self.records[index].in_map && self.map_record(index).is_err() {
@@ -213,6 +226,10 @@ impl LayerScene {
 
         let state = self.records[index].surface.cached_state();
         self.records[index].layer = state.layer;
+        self.records[index]
+            .identity
+            .set_layer(config_layer(state.layer));
+        self.resolve_record_appearance(index);
         self.records[index].keyboard_interactivity = state.keyboard_interactivity;
         self.records[index].mapped = mapped;
         if !mapped {
@@ -250,6 +267,7 @@ struct PreviousState {
     layer: smithay::wayland::shell::wlr_layer::Layer,
     interactivity: smithay::wayland::shell::wlr_layer::KeyboardInteractivity,
     geometry: Option<Rectangle<i32, Logical>>,
+    appearance: sweets_config::LayerAppearance,
 }
 
 fn resolve_output(

@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use smithay::{
+    backend::renderer::{element::Id, utils::CommitCounter},
     desktop::{LayerSurface, PopupKind, PopupManager},
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -16,6 +19,9 @@ mod lifecycle;
 mod scene;
 
 use crate::shell::PopupConstraint;
+use sweets_config::{
+    LayerAppearance, LayerIdentity, LayerKind, LayerRule, resolve_layer_appearance,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct LayerId(u64);
@@ -32,12 +38,33 @@ struct LayerRecord {
     layer: Layer,
     keyboard_interactivity: KeyboardInteractivity,
     geometry: Option<Rectangle<i32, Logical>>,
+    identity: LayerIdentity,
+    appearance: LayerAppearance,
+    appearance_epoch: u64,
+    blur_id: Id,
+    blur_commit: CommitCounter,
+    blur_parameters: Option<LayerBlurParameters>,
 }
 
 pub(crate) struct LayerScene {
     records: Vec<LayerRecord>,
     next_id: u64,
     on_demand_focus: Option<LayerId>,
+    rules: Arc<[LayerRule]>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct LayerBlurParameters {
+    mode: sweets_config::BlurMode,
+    strength: sweets_config::BlurStrength,
+    noise: sweets_config::BlurNoise,
+    opacity: sweets_config::ViewOpacity,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct LayerAppearanceUpdate {
+    pub(crate) effective_changed: bool,
+    pub(crate) visible_changed: bool,
 }
 
 #[derive(Default)]
@@ -54,11 +81,70 @@ impl Default for LayerScene {
             records: Vec::new(),
             next_id: 1,
             on_demand_focus: None,
+            rules: Arc::from([]),
         }
     }
 }
 
 impl LayerScene {
+    pub(crate) fn new(rules: &[LayerRule]) -> Self {
+        Self {
+            rules: rules.into(),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn replace_rules(&mut self, rules: &[LayerRule]) -> LayerAppearanceUpdate {
+        let next: Arc<[LayerRule]> = rules.into();
+        let mut update = LayerAppearanceUpdate::default();
+        for record in &mut self.records {
+            let appearance = resolve_layer_appearance(&next, &record.identity);
+            if appearance == record.appearance {
+                continue;
+            }
+            update.effective_changed = true;
+            update.visible_changed |= record.mapped;
+            record.appearance = appearance;
+            record.appearance_epoch = record.appearance_epoch.wrapping_add(1);
+            debug!(
+                layer = ?record.id,
+                namespace = record.identity.namespace(),
+                current_layer = record.identity.layer().name(),
+                opacity = appearance.opacity().value(),
+                blur = ?appearance.blur(),
+                blur_mode = ?appearance.blur_mode(),
+                "updated live layer appearance"
+            );
+        }
+        self.rules = next;
+        update
+    }
+
+    pub(crate) fn has_visible_forced_blur(&self) -> bool {
+        self.records
+            .iter()
+            .any(|record| record.mapped && record.appearance.blur() == Some(true))
+    }
+
+    fn resolve_record_appearance(&mut self, index: usize) -> bool {
+        let next = resolve_layer_appearance(&self.rules, &self.records[index].identity);
+        if next == self.records[index].appearance {
+            return false;
+        }
+        self.records[index].appearance = next;
+        self.records[index].appearance_epoch = self.records[index].appearance_epoch.wrapping_add(1);
+        trace!(
+            layer = ?self.records[index].id,
+            namespace = self.records[index].identity.namespace(),
+            current_layer = self.records[index].identity.layer().name(),
+            opacity = next.opacity().value(),
+            blur = ?next.blur(),
+            blur_mode = ?next.blur_mode(),
+            "re-resolved layer appearance after identity change"
+        );
+        true
+    }
+
     pub(crate) fn add_popup(&mut self, parent: &WlrLayerSurface, popup: &PopupSurface) {
         let Some(record) = self
             .records
@@ -174,5 +260,14 @@ impl LayerScene {
             }
         }
         outputs
+    }
+}
+
+fn config_layer(layer: Layer) -> LayerKind {
+    match layer {
+        Layer::Background => LayerKind::Background,
+        Layer::Bottom => LayerKind::Bottom,
+        Layer::Top => LayerKind::Top,
+        Layer::Overlay => LayerKind::Overlay,
     }
 }

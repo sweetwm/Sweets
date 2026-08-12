@@ -17,6 +17,8 @@ mod gaps_lua;
 mod include;
 mod input;
 mod input_lua;
+mod layer_rule;
+mod layer_rule_lua;
 mod layout_style;
 mod layout_style_lua;
 mod limits;
@@ -54,6 +56,10 @@ pub use gaps::GapsConfig;
 pub use input::{
     AccelProfile, AccelSpeed, InputConfig, InputRule, InputSelector, InputSettings,
     ResolvedInputConfig,
+};
+pub use layer_rule::{
+    LAYER_RULE_AGGREGATE_BYTES, LAYER_RULE_LIMIT, LayerAppearance, LayerIdentity, LayerKind,
+    LayerRule, LayerRuleMatcher, resolve_layer_appearance,
 };
 pub use layout_style::{
     LayoutBorderStyleConfig, LayoutGapsStyleConfig, LayoutStyleConfig, LayoutStylesConfig,
