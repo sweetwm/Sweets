@@ -81,6 +81,104 @@ pub(crate) struct PixelRect {
     pub(crate) size: PixelSize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AxisAnchor {
+    Start,
+    Center,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct NaturalPixelAnchor {
+    pub(crate) horizontal: AxisAnchor,
+    pub(crate) vertical: AxisAnchor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NaturalPixelPlacement {
+    pub(crate) geometry: GeometryRect,
+    pub(crate) clip: GeometryRect,
+}
+
+impl NaturalPixelAnchor {
+    pub(crate) fn between(source: GeometryRect, destination: GeometryRect) -> Self {
+        Self {
+            horizontal: shared_axis_anchor(
+                source.location.x,
+                source.size.width,
+                destination.location.x,
+                destination.size.width,
+            ),
+            vertical: shared_axis_anchor(
+                source.location.y,
+                source.size.height,
+                destination.location.y,
+                destination.size.height,
+            ),
+        }
+    }
+
+    pub(crate) fn place(
+        self,
+        natural_size: GeometrySize,
+        container: GeometryRect,
+    ) -> Result<NaturalPixelPlacement, GeometryError> {
+        let x = anchored_location(
+            container.location.x,
+            container.size.width,
+            natural_size.width,
+            self.horizontal,
+        )?;
+        let y = anchored_location(
+            container.location.y,
+            container.size.height,
+            natural_size.height,
+            self.vertical,
+        )?;
+        Ok(NaturalPixelPlacement {
+            geometry: GeometryRect::new(GeometryPoint::new(x, y)?, natural_size),
+            clip: container,
+        })
+    }
+}
+
+/// Splits one intermediate clip into disjoint source and target regions.
+///
+/// This provides a deterministic natural-pixel fallback when source and target
+/// client pixels cannot be combined by a single premultiplied shader. The two
+/// ordinary elements never overlap, so translucent clients are not darkened by
+/// double composition.
+pub(crate) fn disjoint_reveal(
+    clip: GeometryRect,
+    progress: f64,
+    anchor: AxisAnchor,
+) -> Result<(Option<GeometryRect>, Option<GeometryRect>), GeometryError> {
+    finite([progress])?;
+    let progress = progress.clamp(0.0, 1.0);
+    if progress == 0.0 {
+        return Ok((Some(clip), None));
+    }
+    if progress == 1.0 {
+        return Ok((None, Some(clip)));
+    }
+    let target_width = clip.size.width * progress;
+    let source_width = clip.size.width - target_width;
+    let (source_x, target_x) = match anchor {
+        AxisAnchor::End => (clip.location.x, clip.location.x + source_width),
+        AxisAnchor::Start | AxisAnchor::Center => (clip.location.x + target_width, clip.location.x),
+    };
+    Ok((
+        Some(GeometryRect::new(
+            GeometryPoint::new(source_x, clip.location.y)?,
+            GeometrySize::new(source_width, clip.size.height)?,
+        )),
+        Some(GeometryRect::new(
+            GeometryPoint::new(target_x, clip.location.y)?,
+            GeometrySize::new(target_width, clip.size.height)?,
+        )),
+    ))
+}
+
 pub(crate) fn interpolate_rect(
     source: GeometryRect,
     target: GeometryRect,
@@ -119,6 +217,36 @@ fn interpolate(source: f64, target: f64, progress: f64) -> Result<f64, GeometryE
     Ok(value)
 }
 
+fn shared_axis_anchor(
+    source_location: f64,
+    source_size: f64,
+    destination_location: f64,
+    destination_size: f64,
+) -> AxisAnchor {
+    if source_location == destination_location {
+        AxisAnchor::Start
+    } else if source_location + source_size == destination_location + destination_size {
+        AxisAnchor::End
+    } else {
+        AxisAnchor::Center
+    }
+}
+
+fn anchored_location(
+    container_location: f64,
+    container_size: f64,
+    natural_size: f64,
+    anchor: AxisAnchor,
+) -> Result<f64, GeometryError> {
+    let location = match anchor {
+        AxisAnchor::Start => container_location,
+        AxisAnchor::Center => container_location + (container_size - natural_size) / 2.0,
+        AxisAnchor::End => container_location + container_size - natural_size,
+    };
+    finite([location])?;
+    Ok(location)
+}
+
 fn round_i32(value: f64) -> Result<i32, GeometryError> {
     finite([value])?;
     let rounded = value.round();
@@ -139,8 +267,8 @@ fn finite<const N: usize>(values: [f64; N]) -> Result<(), GeometryError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        GeometryError, GeometryPoint, GeometryRect, GeometrySize, PixelPoint, PixelRect, PixelSize,
-        interpolate_rect, round_rect,
+        AxisAnchor, GeometryError, GeometryPoint, GeometryRect, GeometrySize, NaturalPixelAnchor,
+        PixelPoint, PixelRect, PixelSize, disjoint_reveal, interpolate_rect, round_rect,
     };
 
     fn rectangle(x: f64, y: f64, width: f64, height: f64) -> GeometryRect {
@@ -201,6 +329,63 @@ mod tests {
                 -2.0,
             ),
             Err(GeometryError::NegativeSize)
+        );
+    }
+
+    #[test]
+    fn natural_pixels_keep_shared_edges_or_normalized_center() {
+        let source = rectangle(-100.0, 20.0, 300.0, 200.0);
+        let same_left = rectangle(-100.0, 20.0, 500.0, 400.0);
+        let anchor = NaturalPixelAnchor::between(source, same_left);
+        assert_eq!(anchor.horizontal, AxisAnchor::Start);
+        assert_eq!(anchor.vertical, AxisAnchor::Start);
+        assert_eq!(
+            anchor
+                .place(source.size, rectangle(-100.0, 20.0, 400.0, 300.0))
+                .expect("valid placement")
+                .geometry,
+            source
+        );
+
+        let centered = NaturalPixelAnchor::between(
+            rectangle(-100.0, 20.0, 300.0, 200.0),
+            rectangle(500.0, 300.0, 600.0, 500.0),
+        );
+        assert_eq!(centered.horizontal, AxisAnchor::Center);
+        assert_eq!(centered.vertical, AxisAnchor::Center);
+        assert_eq!(
+            centered
+                .place(
+                    GeometrySize::new(300.0, 200.0).expect("valid size"),
+                    rectangle(0.0, 0.0, 500.0, 400.0),
+                )
+                .expect("valid placement")
+                .geometry,
+            rectangle(100.0, 100.0, 300.0, 200.0)
+        );
+    }
+
+    #[test]
+    fn reveal_regions_are_disjoint_and_cover_the_intermediate_clip() {
+        let clip = rectangle(-50.0, 25.0, 401.0, 199.0);
+        for anchor in [AxisAnchor::Start, AxisAnchor::Center, AxisAnchor::End] {
+            let (source, target) = disjoint_reveal(clip, 0.375, anchor).expect("valid reveal");
+            let source = source.expect("source remains");
+            let target = target.expect("target is visible");
+            assert_eq!(source.size.width + target.size.width, clip.size.width);
+            assert_eq!(source.size.height, clip.size.height);
+            assert_eq!(target.size.height, clip.size.height);
+            let source_right = source.location.x + source.size.width;
+            let target_right = target.location.x + target.size.width;
+            assert!(source_right == target.location.x || target_right == source.location.x);
+        }
+        assert_eq!(
+            disjoint_reveal(clip, 0.0, AxisAnchor::Start),
+            Ok((Some(clip), None))
+        );
+        assert_eq!(
+            disjoint_reveal(clip, 1.0, AxisAnchor::End),
+            Ok((None, Some(clip)))
         );
     }
 }

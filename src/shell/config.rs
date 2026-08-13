@@ -37,14 +37,33 @@ impl ShellState {
         &mut self,
         config: sweets_config::AnimationsConfig,
     ) -> bool {
-        let move_was_enabled = self.animation_config.enabled()
+        let master_was_enabled = self.animation_config.enabled();
+        let master_is_enabled = config.enabled();
+        let move_was_enabled = master_was_enabled
             && self.animation_config.window_move().enabled()
             && !self.animation_config.window_move().duration().is_zero();
-        let move_is_enabled = config.enabled()
+        let move_is_enabled = master_is_enabled
             && config.window_move().enabled()
             && !config.window_move().duration().is_zero();
+        let resize_was_enabled = master_was_enabled
+            && self.animation_config.window_resize().enabled()
+            && !self.animation_config.window_resize().duration().is_zero();
+        let resize_is_enabled = master_is_enabled
+            && config.window_resize().enabled()
+            && !config.window_resize().duration().is_zero();
         self.animation_config = config;
-        move_was_enabled && !move_is_enabled && self.animations.settle_all()
+        let mut settled = false;
+        if move_was_enabled && !move_is_enabled {
+            settled |= self
+                .animations
+                .settle_family(crate::animation::AnimationFamily::Move);
+        }
+        if resize_was_enabled && !resize_is_enabled {
+            settled |= self
+                .animations
+                .settle_family(crate::animation::AnimationFamily::Resize);
+        }
+        settled
     }
 
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {

@@ -39,7 +39,7 @@ pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneElement, SceneMemory,
-    SceneProtocolBlur, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    SceneProtocolBlur, SceneRounding, SceneSnapshot, SceneSolid, SceneSurface, SurfaceDamagePolicy,
     SurfaceOutputAssignment,
 };
 
@@ -245,6 +245,11 @@ impl ShellState {
 
     pub(crate) fn record_animation_render_failure(&mut self, output_name: &str) {
         self.animations.record_render_failure(output_name);
+        // Renderer-owned transition textures and the submitted projection are
+        // no longer trustworthy after a failed frame. The logical target is
+        // already authoritative, so settle every live projection and retain
+        // only the bounded cleanup damage.
+        self.animations.settle_all();
     }
 
     pub(crate) fn cancel_animations(&mut self) {
