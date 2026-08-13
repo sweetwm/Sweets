@@ -48,8 +48,8 @@ pub(crate) use geometry::{
 )]
 pub(crate) use state::{
     AnimationContinuation, AnimationDemand, AnimationError, AnimationFrameEvent,
-    AnimationInteraction, AnimationLifecycleStats, AnimationProjection, AnimationState,
-    AnimationTarget, AnimationTransitionDescriptor, TransitionId, TransitionOutput,
+    AnimationInteraction, AnimationLifecycleStats, AnimationOwnership, AnimationProjection,
+    AnimationState, AnimationTarget, AnimationTransitionDescriptor, TransitionId, TransitionOutput,
     animation_continuation,
 };
 pub(crate) use timeline::{Timeline, TimelineError};

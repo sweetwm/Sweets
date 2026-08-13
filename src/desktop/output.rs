@@ -15,6 +15,13 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
+    pub(crate) fn output_bounds(&self, output_name: &str) -> Option<LayoutRect> {
+        self.outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .map(|output| output.bounds)
+    }
+
     pub(crate) fn output_names_intersecting(&self, geometry: LayoutRect) -> Vec<String> {
         self.outputs
             .iter()

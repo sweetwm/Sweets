@@ -1,13 +1,21 @@
 use std::time::Duration;
 
 use smithay::{
+    desktop::PopupManager,
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     utils::Rectangle,
     wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
 use tracing::{debug, trace};
 
-use crate::{desktop::ViewId, layout::LayoutRect};
+use crate::{
+    animation::{
+        AnimationInteraction, AnimationOwnership, AnimationTarget, AnimationTransitionDescriptor,
+        GeometryPoint, GeometryRect, GeometrySize, TransitionOutput,
+    },
+    desktop::ViewId,
+    layout::LayoutRect,
+};
 
 use super::{SceneSurface, ShellState, SurfaceDamagePolicy};
 
@@ -16,10 +24,49 @@ mod state;
 
 use readiness::{ConfigureParticipant, entering_requires_resend, paces_presented_output};
 pub(super) use state::ResizeTransactions;
-use state::{ActiveResizeTransaction, PresentedTarget, SpecialPresentation};
+use state::{
+    ActiveResizeTransaction, HeldAnimationProjection, PresentedTarget, SpecialPresentation,
+};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
+const MAX_MOVE_BLUR_SPREAD: i32 = 150;
+
+#[derive(Debug)]
+struct ViewMoveHandoff {
+    view_id: ViewId,
+    source_outer: LayoutRect,
+    source_content: LayoutRect,
+    source_output: String,
+    destination_outer: LayoutRect,
+    destination_content: LayoutRect,
+    destination_output: String,
+    source_order: usize,
+    destination_order: usize,
+    source_special: bool,
+    destination_special: bool,
+    held_outputs: Vec<(String, crate::animation::AnimationProjection)>,
+}
+
+impl ViewMoveHandoff {
+    fn eligible(&self) -> bool {
+        let outer_delta = (
+            i64::from(self.destination_outer.location.0) - i64::from(self.source_outer.location.0),
+            i64::from(self.destination_outer.location.1) - i64::from(self.source_outer.location.1),
+        );
+        let content_delta = (
+            i64::from(self.destination_content.location.0)
+                - i64::from(self.source_content.location.0),
+            i64::from(self.destination_content.location.1)
+                - i64::from(self.source_content.location.1),
+        );
+        self.source_outer.size == self.destination_outer.size
+            && self.source_content.size == self.destination_content.size
+            && outer_delta == content_delta
+            && outer_delta != (0, 0)
+            && self.source_special == self.destination_special
+    }
+}
 
 impl ShellState {
     pub(crate) fn presentation_transaction_is_active(&self) -> bool {
@@ -37,6 +84,18 @@ impl ShellState {
     pub(super) fn capture_resize_presentation(&mut self) {
         if self.resize_transactions.is_active() {
             return;
+        }
+        self.resize_transactions.animation_holds.clear();
+        for view in &self.views {
+            let view_id = view.id();
+            let outputs = self
+                .animations
+                .submitted_projections(AnimationTarget::View(view_id));
+            if !outputs.is_empty() {
+                self.resize_transactions
+                    .animation_holds
+                    .push(HeldAnimationProjection { view_id, outputs });
+            }
         }
         self.resize_transactions.presented_order =
             Some(self.desktop.stacking_top_to_bottom().collect::<Vec<_>>());
@@ -346,6 +405,11 @@ impl ShellState {
     }
 
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
+        self.animations
+            .settle_target(AnimationTarget::View(view_id));
+        self.resize_transactions
+            .animation_holds
+            .retain(|hold| hold.view_id != view_id);
         let current_focus = self.desktop.focused();
         if let Some(order) = self.resize_transactions.presented_order.as_mut() {
             order.retain(|candidate| *candidate != view_id);
@@ -458,9 +522,11 @@ impl ShellState {
                 let presented_output = view
                     .presented_output_name()
                     .unwrap_or(target.output_name.as_str());
+                let has_animation_hold = self.resize_transactions.animation_hold(id).is_some();
                 (presented != (target.outer, target.content)
                     || presented_output != target.output_name
-                    || entering_presentation)
+                    || entering_presentation
+                    || has_animation_hold)
                     .then_some((id, target, presented, entering_presentation))
             })
             .collect::<Vec<_>>();
@@ -476,6 +542,17 @@ impl ShellState {
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
             return;
+        }
+
+        let held_views = self
+            .resize_transactions
+            .animation_holds
+            .iter()
+            .map(|hold| hold.view_id)
+            .collect::<Vec<_>>();
+        for view_id in held_views {
+            self.animations
+                .take_submitted_projections(AnimationTarget::View(view_id));
         }
 
         let mut waiting = Vec::new();
@@ -519,6 +596,10 @@ impl ShellState {
         }
 
         let generation = self.resize_transactions.next_generation();
+        let entering = targets
+            .iter()
+            .filter_map(|(view_id, _, _, entering)| entering.then_some(*view_id))
+            .collect();
         let active = ActiveResizeTransaction {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
@@ -536,6 +617,7 @@ impl ShellState {
             special_overlay: self.current_special_presentation(),
             waiting,
             blocked_clients: queued_blocked_clients,
+            entering,
         };
         let waiting = active.waiting.len();
         self.resize_transactions.active = Some(active);
@@ -570,6 +652,88 @@ impl ShellState {
         active.barrier.signal();
         self.closing_presentations
             .retain(|closing| closing.barrier != active.barrier);
+        let queued = self.resize_transactions.queued;
+
+        let source_order = self
+            .resize_transactions
+            .presented_order
+            .clone()
+            .unwrap_or_else(|| self.desktop.stacking_top_to_bottom().collect());
+        let source_special = self
+            .resize_transactions
+            .presented_special
+            .clone()
+            .unwrap_or_default();
+        let allow_move_handoffs = !queued
+            && self.desktop.move_overlay().is_none()
+            && self.tiled_resize.is_none()
+            && self.floating_resize.is_none();
+        let mut handoffs = Vec::new();
+        for (view_id, target) in &active.targets {
+            if !allow_move_handoffs || active.entering.contains(view_id) {
+                continue;
+            }
+            let Some(view) = self.views.iter().find(|view| view.id() == *view_id) else {
+                continue;
+            };
+            let Some((source_outer, source_content)) = view.presented_target() else {
+                continue;
+            };
+            let Some(source_output) = view.presented_output_name().map(str::to_owned) else {
+                continue;
+            };
+            let Some(source_order) = source_order.iter().position(|id| id == view_id) else {
+                continue;
+            };
+            let Some(destination_order) = active.order.iter().position(|id| id == view_id) else {
+                continue;
+            };
+            let held_outputs = self.resize_transactions.take_animation_hold(*view_id);
+            let (source_outer, source_content) = held_outputs
+                .iter()
+                .find(|(name, _)| name == &source_output)
+                .or_else(|| held_outputs.first())
+                .and_then(|(_, projection)| animation_layout_rect(projection.geometry))
+                .map_or((source_outer, source_content), |held_outer| {
+                    let delta = (
+                        held_outer
+                            .location
+                            .0
+                            .saturating_sub(source_outer.location.0),
+                        held_outer
+                            .location
+                            .1
+                            .saturating_sub(source_outer.location.1),
+                    );
+                    (
+                        held_outer,
+                        LayoutRect::new(
+                            (
+                                source_content.location.0.saturating_add(delta.0),
+                                source_content.location.1.saturating_add(delta.1),
+                            ),
+                            source_content.size,
+                        ),
+                    )
+                });
+            let handoff = ViewMoveHandoff {
+                view_id: *view_id,
+                source_outer,
+                source_content,
+                source_output,
+                destination_outer: target.outer,
+                destination_content: target.content,
+                destination_output: target.output_name.clone(),
+                source_order,
+                destination_order,
+                source_special: source_special.contains(view_id),
+                destination_special: active.special.contains(view_id),
+                held_outputs,
+            };
+            if handoff.eligible() {
+                handoffs.push(handoff);
+            }
+        }
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);
@@ -592,13 +756,17 @@ impl ShellState {
             .release_clients(active.blocked_clients);
         self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
 
-        if self.resize_transactions.queued {
+        self.resize_transactions.animation_holds.clear();
+        if queued {
             self.resize_transactions.queued = false;
             self.begin_resize_transaction();
-        } else {
-            self.finish_resize_transactions();
-            self.flush_deferred_x11_configures();
+            return;
         }
+        for handoff in handoffs {
+            self.start_view_move_transition(handoff);
+        }
+        self.finish_resize_transactions();
+        self.flush_deferred_x11_configures();
     }
 
     fn log_resize_transaction_timeout(&self, active: &ActiveResizeTransaction) {
@@ -648,7 +816,145 @@ impl ShellState {
         self.resize_transactions.presented_focus = None;
         self.resize_transactions.presented_special = None;
         self.resize_transactions.presented_special_overlay = None;
+        self.resize_transactions.animation_holds.clear();
     }
+
+    fn start_view_move_transition(&mut self, handoff: ViewMoveHandoff) {
+        let spec = self.animation_config.window_move();
+        if !self.animation_config.enabled() || !spec.enabled() || spec.duration().is_zero() {
+            return;
+        }
+        let spread = self.view_move_blur_spread(handoff.view_id);
+        let expanded_source = expand_layout_rect(handoff.source_outer, spread as i32);
+        let expanded_destination = expand_layout_rect(handoff.destination_outer, spread as i32);
+        let mut output_names = self.desktop.output_names_intersecting(expanded_source);
+        for name in self
+            .desktop
+            .output_names_intersecting(expanded_destination)
+            .into_iter()
+            .chain(std::iter::once(handoff.source_output.clone()))
+            .chain(std::iter::once(handoff.destination_output.clone()))
+            .chain(handoff.held_outputs.iter().map(|(name, _)| name.clone()))
+        {
+            if !output_names.contains(&name) {
+                output_names.push(name);
+            }
+        }
+        let Some(destination) = animation_rect(handoff.destination_outer) else {
+            tracing::warn!(view = ?handoff.view_id, "could not represent move animation destination");
+            return;
+        };
+        let Some(default_source) = animation_rect(handoff.source_outer) else {
+            tracing::warn!(view = ?handoff.view_id, "could not represent move animation source");
+            return;
+        };
+        let outputs = output_names
+            .into_iter()
+            .filter_map(|name| {
+                let bounds = animation_rect(self.desktop.output_bounds(&name)?)?;
+                let source = handoff
+                    .held_outputs
+                    .iter()
+                    .find_map(|(known, projection)| (known == &name).then_some(projection.geometry))
+                    .unwrap_or(default_source);
+                Some(TransitionOutput {
+                    name,
+                    bounds,
+                    source,
+                    source_opacity: 1.0,
+                })
+            })
+            .collect::<Vec<_>>();
+        let descriptor = AnimationTransitionDescriptor {
+            target: AnimationTarget::View(handoff.view_id),
+            destination,
+            destination_opacity: 1.0,
+            clip: None,
+            blur_spread: spread,
+            interaction: AnimationInteraction::Interactive,
+            outputs,
+            spec,
+            ownership: Some(AnimationOwnership {
+                source_output: handoff.source_output.clone(),
+                destination_output: handoff.destination_output.clone(),
+                source_order: handoff.source_order,
+                destination_order: handoff.destination_order,
+                source_special: handoff.source_special,
+                destination_special: handoff.destination_special,
+            }),
+        };
+        match self.animations.start_on_next_frame(descriptor) {
+            Ok(Some(transition)) => trace!(
+                transition = transition.value(),
+                view = ?handoff.view_id,
+                source_output = handoff.source_output,
+                destination_output = handoff.destination_output,
+                source_order = handoff.source_order,
+                destination_order = handoff.destination_order,
+                "handed ready window translation to animation state"
+            ),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(
+                %error,
+                view = ?handoff.view_id,
+                "move animation handoff fell back to the stable target"
+            ),
+        }
+    }
+
+    fn view_move_blur_spread(&self, view_id: ViewId) -> f64 {
+        let Some(view) = self.views.iter().find(|view| view.id() == view_id) else {
+            return 0.0;
+        };
+        let appearance = self.presented_appearance(view);
+        let root_effect = appearance.forced_blur()
+            || (appearance.blur_enabled()
+                && !appearance.blur_vetoed()
+                && crate::protocol::surface_tree_has_blur(view.root_surface()));
+        let popup_effect =
+            PopupManager::popups_for_surface(view.root_surface()).any(|(popup, _)| {
+                self.popup_is_mapped(popup.wl_surface())
+                    && (appearance.forced_popup_blur()
+                        || crate::protocol::surface_tree_has_blur(popup.wl_surface()))
+            });
+        if root_effect || popup_effect {
+            f64::from(MAX_MOVE_BLUR_SPREAD)
+        } else {
+            0.0
+        }
+    }
+}
+
+fn animation_rect(rectangle: LayoutRect) -> Option<GeometryRect> {
+    Some(GeometryRect::new(
+        GeometryPoint::new(
+            f64::from(rectangle.location.0),
+            f64::from(rectangle.location.1),
+        )
+        .ok()?,
+        GeometrySize::new(f64::from(rectangle.size.0), f64::from(rectangle.size.1)).ok()?,
+    ))
+}
+
+fn animation_layout_rect(rectangle: GeometryRect) -> Option<LayoutRect> {
+    let rectangle = crate::animation::round_rect(rectangle).ok()?;
+    Some(LayoutRect::new(
+        (rectangle.location.x, rectangle.location.y),
+        (rectangle.size.width, rectangle.size.height),
+    ))
+}
+
+fn expand_layout_rect(rectangle: LayoutRect, spread: i32) -> LayoutRect {
+    LayoutRect::new(
+        (
+            rectangle.location.0.saturating_sub(spread),
+            rectangle.location.1.saturating_sub(spread),
+        ),
+        (
+            rectangle.size.0.saturating_add(spread.saturating_mul(2)),
+            rectangle.size.1.saturating_add(spread.saturating_mul(2)),
+        ),
+    )
 }
 
 fn move_overlay_order(
@@ -685,7 +991,8 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, move_overlay_order, x11_covering_target,
+        ActiveResizeTransaction, SpecialPresentation, ViewMoveHandoff, move_overlay_order,
+        x11_covering_target,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
@@ -748,6 +1055,37 @@ mod tests {
     }
 
     #[test]
+    fn move_handoff_accepts_only_one_rigid_translation() {
+        let base = ViewMoveHandoff {
+            view_id: crate::desktop::ViewId::test(1),
+            source_outer: LayoutRect::new((0, 0), (400, 300)),
+            source_content: LayoutRect::new((2, 2), (396, 296)),
+            source_output: "A".to_owned(),
+            destination_outer: LayoutRect::new((500, 20), (400, 300)),
+            destination_content: LayoutRect::new((502, 22), (396, 296)),
+            destination_output: "B".to_owned(),
+            source_order: 2,
+            destination_order: 0,
+            source_special: false,
+            destination_special: false,
+            held_outputs: Vec::new(),
+        };
+        assert!(base.eligible());
+
+        let mut resized = ViewMoveHandoff {
+            destination_outer: LayoutRect::new((500, 20), (401, 300)),
+            ..base
+        };
+        assert!(!resized.eligible());
+        resized.destination_outer = LayoutRect::new((500, 20), (400, 300));
+        resized.destination_content = LayoutRect::new((503, 22), (396, 296));
+        assert!(!resized.eligible());
+        resized.destination_content = LayoutRect::new((502, 22), (396, 296));
+        resized.destination_special = true;
+        assert!(!resized.eligible());
+    }
+
+    #[test]
     fn popup_reconfiguration_waits_for_an_active_transaction() {
         let mut shell = ShellState::default();
         assert!(shell.reconfigure_popups_if_transaction_idle());
@@ -762,6 +1100,7 @@ mod tests {
             special_overlay: None,
             waiting: Vec::new(),
             blocked_clients: Default::default(),
+            entering: Vec::new(),
         });
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());

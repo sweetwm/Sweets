@@ -295,6 +295,17 @@ impl SceneElement {
             }
             Self::Blur(blur) => {
                 blur.geometry.loc += offset;
+                if let Some(regions) = &mut blur.regions {
+                    let translated = regions
+                        .iter()
+                        .copied()
+                        .map(|mut region| {
+                            region.loc += offset;
+                            region
+                        })
+                        .collect();
+                    *regions = std::sync::Arc::new(translated);
+                }
                 if let Some(rounding) = &mut blur.clip {
                     rounding.geometry.loc += offset;
                 }
@@ -511,9 +522,14 @@ impl ShellState {
             .then_some(id);
             let root = self.views[index].root_surface().clone();
             let special = self.presented_is_special(id);
-            let projections = self
+            let mut projections = self
                 .animations
                 .projections(AnimationTarget::View(id), frames);
+            if projections.is_empty()
+                && let Some(hold) = self.resize_transactions.animation_hold(id)
+            {
+                projections.extend_from_slice(hold);
+            }
             for (popup, offset) in PopupManager::popups_for_surface(&root)
                 .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
             {
@@ -747,17 +763,34 @@ impl ShellState {
             let Some((outer, content)) = self.presented_target(id) else {
                 continue;
             };
+            let animation_point = crate::animation::GeometryPoint::new(point.x, point.y).ok()?;
             let point = match output_name {
-                Some(output_name) => match self.animations.latest_interaction_projection(
-                    AnimationTarget::View(id),
-                    output_name,
-                    crate::animation::GeometryPoint::new(point.x, point.y).ok()?,
-                ) {
-                    Some(Some(mapped)) => Point::from((mapped.x, mapped.y)),
-                    Some(None) => continue,
-                    None => point,
-                },
-                None if self.animations.has_target(AnimationTarget::View(id)) => continue,
+                Some(output_name) => {
+                    let active = self.animations.latest_interaction_projection(
+                        AnimationTarget::View(id),
+                        output_name,
+                        animation_point,
+                    );
+                    let held = self
+                        .resize_transactions
+                        .animation_hold(id)
+                        .and_then(|outputs| {
+                            outputs.iter().find_map(|(name, projection)| {
+                                (name == output_name).then_some(*projection)
+                            })
+                        })
+                        .map(|projection| projection.inverse_point(animation_point));
+                    match active.or(held) {
+                        Some(Some(mapped)) => Point::from((mapped.x, mapped.y)),
+                        Some(None) => continue,
+                        None => point,
+                    }
+                }
+                None if self.animations.has_target(AnimationTarget::View(id))
+                    || self.resize_transactions.animation_hold(id).is_some() =>
+                {
+                    continue;
+                }
                 None => point,
             };
             let root = view.root_surface().clone();
@@ -821,14 +854,14 @@ fn resolved_corner_radius(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{sync::Arc, time::Duration};
 
     use smithay::{
         backend::renderer::{Color32F, element::Id, utils::CommitCounter},
         utils::Rectangle,
     };
 
-    use super::{SceneBorder, SceneElement, resolved_corner_radius};
+    use super::{SceneBlur, SceneBorder, SceneElement, SceneRounding, resolved_corner_radius};
     use crate::animation::{
         AnimationInteraction, AnimationProjection, GeometryPoint, GeometryRect, GeometrySize,
         TransitionId,
@@ -922,5 +955,71 @@ mod tests {
         assert_eq!(display.opacity, capture.opacity);
         assert_eq!(display.output_name, "A");
         assert!(animated.projected_for_output("B").is_none());
+    }
+
+    #[test]
+    fn move_projection_translates_every_scene_blur_coordinate_together() {
+        let base = SceneElement::Blur(SceneBlur {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            geometry: Rectangle::new((200, 20).into(), (100, 80).into()),
+            radius: CornerRadius::uniform(12),
+            regions: Some(Arc::new(vec![
+                Rectangle::new((205, 25).into(), (20, 10).into()),
+                Rectangle::new((230, 40).into(), (30, 20).into()),
+            ])),
+            clip: Some(SceneRounding {
+                geometry: Rectangle::new((200, 20).into(), (100, 80).into()),
+                radius: CornerRadius::uniform(12),
+            }),
+            mode: sweets_config::BlurMode::Scene,
+            strength: sweets_config::BlurStrength::DEFAULT,
+            noise: sweets_config::BlurNoise::DEFAULT,
+            alpha: 0.8,
+            alpha_mask: None,
+            output_name: "B".to_owned(),
+            special: false,
+        });
+        let projection = AnimationProjection {
+            transition: TransitionId::test(2),
+            frame_generation: 10,
+            sample: Duration::from_millis(125),
+            geometry: GeometryRect::new(
+                GeometryPoint::new(100.0, 50.0).expect("valid point"),
+                GeometrySize::new(100.0, 80.0).expect("valid size"),
+            ),
+            destination: GeometryRect::new(
+                GeometryPoint::new(200.0, 20.0).expect("valid point"),
+                GeometrySize::new(100.0, 80.0).expect("valid size"),
+            ),
+            clip: None,
+            opacity: 0.5,
+            interaction: AnimationInteraction::Interactive,
+            done: false,
+        };
+        let projected = base
+            .with_animation(vec![("A".to_owned(), projection)])
+            .projected_for_output("A")
+            .expect("blur projection exists");
+        let SceneElement::Blur(projected) = projected else {
+            panic!("projected fixture must remain a blur");
+        };
+        assert_eq!(
+            projected.geometry,
+            Rectangle::new((100, 50).into(), (100, 80).into())
+        );
+        assert_eq!(
+            projected.clip.expect("rounded clip").geometry,
+            Rectangle::new((100, 50).into(), (100, 80).into())
+        );
+        assert_eq!(
+            projected.regions.expect("exact regions").as_ref(),
+            &[
+                Rectangle::new((105, 55).into(), (20, 10).into()),
+                Rectangle::new((130, 70).into(), (30, 20).into()),
+            ]
+        );
+        assert_eq!(projected.alpha, 0.4);
+        assert_eq!(projected.output_name, "A");
     }
 }

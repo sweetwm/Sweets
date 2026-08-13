@@ -4,6 +4,8 @@ use smithay::{reexports::wayland_server::Client, wayland::compositor::Barrier};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
+use crate::animation::AnimationProjection;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ResizeTransactionTimerUpdate {
     Unchanged,
@@ -39,6 +41,13 @@ pub(super) struct ActiveResizeTransaction {
     pub(super) special_overlay: Option<SpecialPresentation>,
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
     pub(super) blocked_clients: BlockedClients,
+    pub(super) entering: Vec<ViewId>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct HeldAnimationProjection {
+    pub(super) view_id: ViewId,
+    pub(super) outputs: Vec<(String, AnimationProjection)>,
 }
 
 #[derive(Default)]
@@ -78,6 +87,7 @@ pub(crate) struct ResizeTransactions {
     pub(super) presented_focus: Option<Option<ViewId>>,
     pub(super) presented_special: Option<Vec<ViewId>>,
     pub(super) presented_special_overlay: Option<Option<SpecialPresentation>>,
+    pub(super) animation_holds: Vec<HeldAnimationProjection>,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
@@ -95,6 +105,7 @@ impl Default for ResizeTransactions {
             presented_focus: None,
             presented_special: None,
             presented_special_overlay: None,
+            animation_holds: Vec::new(),
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),
@@ -144,6 +155,30 @@ impl ResizeTransactions {
 
     pub(super) fn take_released_clients(&mut self) -> Vec<Client> {
         std::mem::take(&mut self.released_clients).into_clients()
+    }
+
+    pub(in crate::shell) fn animation_hold(
+        &self,
+        view_id: ViewId,
+    ) -> Option<&[(String, AnimationProjection)]> {
+        self.animation_holds
+            .iter()
+            .find(|hold| hold.view_id == view_id)
+            .map(|hold| hold.outputs.as_slice())
+    }
+
+    pub(super) fn take_animation_hold(
+        &mut self,
+        view_id: ViewId,
+    ) -> Vec<(String, AnimationProjection)> {
+        let Some(index) = self
+            .animation_holds
+            .iter()
+            .position(|hold| hold.view_id == view_id)
+        else {
+            return Vec::new();
+        };
+        self.animation_holds.remove(index).outputs
     }
 }
 

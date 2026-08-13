@@ -329,6 +329,12 @@ impl State {
         if drag_center_cursor_changed {
             self.replace_drag_center_cursor(candidate.general().drag_center_cursor());
         }
+        let visible_animation_changed =
+            animations_changed && self.replace_animation_config(candidate.animations());
+        if visible_animation_changed {
+            self.capture_engine.invalidate();
+            self.request_redraw();
+        }
         if new_window_changed {
             self.replace_new_window(candidate.layout().new_window());
         }
@@ -418,6 +424,7 @@ impl State {
             window_changed,
             blur_changed,
             animations_changed,
+            visible_animation_changed,
             notify_changed,
             special_changed,
             cursor_changed,
@@ -468,6 +475,7 @@ struct ConfigApplyReport {
     window_changed: bool,
     blur_changed: bool,
     animations_changed: bool,
+    visible_animation_changed: bool,
     notify_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
@@ -547,6 +555,7 @@ impl ConfigApplyReport {
             || self.visible_appearance_changed
             || self.visible_layer_appearance_changed
             || self.visible_blur_changed
+            || self.visible_animation_changed
     }
 }
 
