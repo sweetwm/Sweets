@@ -525,6 +525,58 @@ mod tests {
     }
 
     #[test]
+    fn floating_pointer_resize_tracks_each_pixel_with_size_hints() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (1000, 800)),
+        )]);
+        let view = desktop.create_view(true).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(view));
+        assert!(desktop.set_size_hints(
+            view,
+            crate::desktop::WindowSizeHints {
+                minimum: Some((10, 17)),
+                maximum: None,
+                aspect: None,
+            },
+        ));
+        let origin = desktop
+            .begin_floating_grab(view)
+            .unwrap_or(LayoutRect::new((0, 0), (1, 1)));
+        let bottom_right = ResizeEdge::new(false, true, false, true);
+
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Resize(bottom_right),
+            (1, 1),
+            (0.0, 0.0),
+        ));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new(
+                origin.location,
+                (origin.size.0 + 1, origin.size.1 + 1)
+            ))
+        );
+        assert!(desktop.update_floating_grab(
+            view,
+            origin,
+            GrabKind::Resize(bottom_right),
+            (2, 2),
+            (0.0, 0.0),
+        ));
+        assert_eq!(
+            desktop.target(view),
+            Some(LayoutRect::new(
+                origin.location,
+                (origin.size.0 + 2, origin.size.1 + 2)
+            ))
+        );
+    }
+
+    #[test]
     fn floating_drag_keeps_cross_output_geometry_through_commits_and_drop() {
         let mut desktop = DesktopState::default();
         desktop.sync_outputs(vec![
