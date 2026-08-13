@@ -127,7 +127,10 @@ impl State {
         let pointer = self.pointer();
         with_pointer_constraint(&active.surface, &pointer, |constraint| {
             if let Some(constraint) = constraint.filter(|constraint| constraint.is_active()) {
-                constraint.deactivate();
+                // Smithay calls `remove_constraint` synchronously from this
+                // deactivation. The active entry is already taken, so that
+                // callback cannot apply the cursor hint a second time.
+                constraint.deactivate(self, &active.surface, &pointer);
             }
         });
         if apply_hint && let Some(hint) = active.cursor_hint {
@@ -142,7 +145,12 @@ impl PointerConstraintsHandler for State {
         self.refresh_pointer_constraint(0);
     }
 
-    fn remove_constraint(&mut self, surface: &WlSurface, _pointer: &PointerHandle<Self>) {
+    fn remove_constraint(
+        &mut self,
+        surface: &WlSurface,
+        _pointer: &PointerHandle<Self>,
+        _constraint: Option<&PointerConstraint>,
+    ) {
         if self
             .pointer_extensions
             .active_constraint

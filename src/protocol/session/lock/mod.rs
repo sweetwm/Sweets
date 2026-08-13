@@ -243,7 +243,7 @@ impl SessionLock {
             .as_ref()
             .map(SessionLocker::ext_session_lock)
             .or(self.lock.as_ref());
-        accepted.and_then(Resource::client) == surface.wl_surface().client()
+        accepted == Some(surface.ext_session_lock())
     }
 
     fn set_surface(&mut self, output: &Output, surface: LockSurface) -> bool {
