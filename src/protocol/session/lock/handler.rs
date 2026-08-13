@@ -201,7 +201,7 @@ impl SessionLockHandler for State {
             return;
         };
         if !self.session_lock.accepts_surface(&surface) {
-            warn!("ignored session-lock surface from an unaccepted client");
+            warn!("ignored session-lock surface from an unaccepted lock instance");
             return;
         }
         let Some(size) = self

@@ -36,6 +36,10 @@ type ScanoutCompositor = DrmCompositor<
     DrmDeviceFd,
 >;
 
+// Smithay tests these in order and may use the matching opaque KMS format when
+// the primary plane cannot scan out the alpha-bearing swapchain format.
+const SUPPORTED_COLOR_FORMATS: [Fourcc; 2] = [Fourcc::Argb8888, Fourcc::Abgr8888];
+
 struct DisplayFrameCapture {
     buffer: Dmabuf,
     sync: SyncPoint,
@@ -191,7 +195,7 @@ impl NativeOutput {
             None,
             allocator,
             exporter,
-            [Fourcc::Xrgb8888, Fourcc::Argb8888],
+            SUPPORTED_COLOR_FORMATS,
             renderer_formats,
             device.cursor_size(),
             Some(gbm),

@@ -455,6 +455,7 @@ impl State {
         }
         let pointer = self.pointer();
         let previous_protocol_focus = pointer.current_focus();
+        self.begin_pointer_focus_dispatch(time);
         pointer.motion(
             self,
             focus,
@@ -468,6 +469,7 @@ impl State {
         if pointer.current_focus() != previous_protocol_focus {
             self.pointer_focus_will_change();
         }
+        self.finish_pointer_focus_dispatch();
         self.refresh_pointer_constraint(time);
         PointerFocusUpdate {
             target,

@@ -127,11 +127,32 @@ impl State {
         let pointer = self.pointer();
         with_pointer_constraint(&active.surface, &pointer, |constraint| {
             if let Some(constraint) = constraint.filter(|constraint| constraint.is_active()) {
-                constraint.deactivate();
+                // Smithay calls `remove_constraint` synchronously from this
+                // deactivation. The active entry is already taken, so that
+                // callback cannot apply the cursor hint a second time.
+                constraint.deactivate(self, &active.surface, &pointer);
             }
         });
+        self.finish_pointer_constraint_deactivation(&active, time, apply_hint);
+    }
+
+    fn finish_pointer_constraint_deactivation(
+        &mut self,
+        active: &super::ActiveConstraint,
+        time: u32,
+        apply_hint: bool,
+    ) {
         if apply_hint && let Some(hint) = active.cursor_hint {
-            self.move_pointer(active.origin + hint, time);
+            let hint = active.origin + hint;
+            if self.pointer_extensions.defer_constraint_hint(hint, time) {
+                tracing::debug!(
+                    x = hint.x,
+                    y = hint.y,
+                    "deferred pointer-constraint cursor hint until focus dispatch completed"
+                );
+            } else {
+                self.move_pointer(hint, time);
+            }
         }
     }
 }
@@ -142,14 +163,28 @@ impl PointerConstraintsHandler for State {
         self.refresh_pointer_constraint(0);
     }
 
-    fn remove_constraint(&mut self, surface: &WlSurface, _pointer: &PointerHandle<Self>) {
-        if self
+    fn remove_constraint(
+        &mut self,
+        surface: &WlSurface,
+        _pointer: &PointerHandle<Self>,
+        _constraint: Option<&PointerConstraint>,
+    ) {
+        let active_matches = self
             .pointer_extensions
             .active_constraint
             .as_ref()
-            .is_some_and(|active| active.surface == *surface)
-        {
-            self.deactivate_pointer_constraint_inner(0, true);
+            .is_some_and(|active| active.surface == *surface);
+        if !active_matches {
+            return;
+        }
+        let Some(active) = self.pointer_extensions.active_constraint.take() else {
+            return;
+        };
+        // Smithay invokes this callback while its constraint storage may still
+        // be locked. Consume Sweets' retained state directly; re-entering
+        // `with_pointer_constraint` here would deadlock on focus loss.
+        self.finish_pointer_constraint_deactivation(&active, 0, true);
+        if !self.pointer_extensions.defer_constraint_repair() {
             self.repair_pointer();
         }
     }
