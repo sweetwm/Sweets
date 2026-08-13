@@ -68,11 +68,18 @@ pub(crate) enum AnimationInteraction {
     VisualOnly,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AnimationFamily {
+    Move,
+    Resize,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TransitionOutput {
     pub(crate) name: String,
     pub(crate) bounds: GeometryRect,
     pub(crate) source: GeometryRect,
+    pub(crate) source_content: GeometryRect,
     pub(crate) source_opacity: f64,
 }
 
@@ -80,10 +87,12 @@ pub(crate) struct TransitionOutput {
 pub(crate) struct AnimationTransitionDescriptor {
     pub(crate) target: AnimationTarget,
     pub(crate) destination: GeometryRect,
+    pub(crate) destination_content: GeometryRect,
     pub(crate) destination_opacity: f64,
     pub(crate) clip: Option<GeometryRect>,
     pub(crate) blur_spread: f64,
     pub(crate) interaction: AnimationInteraction,
+    pub(crate) family: AnimationFamily,
     pub(crate) outputs: Vec<TransitionOutput>,
     pub(crate) spec: sweets_config::AnimationSpec,
     pub(crate) ownership: Option<AnimationOwnership>,
@@ -104,11 +113,18 @@ pub(crate) struct AnimationProjection {
     pub(crate) transition: TransitionId,
     pub(crate) frame_generation: u64,
     pub(crate) sample: Duration,
+    pub(crate) output_bounds: GeometryRect,
     pub(crate) geometry: GeometryRect,
+    pub(crate) source: GeometryRect,
     pub(crate) destination: GeometryRect,
+    pub(crate) content_geometry: GeometryRect,
+    pub(crate) source_content: GeometryRect,
+    pub(crate) destination_content: GeometryRect,
     pub(crate) clip: Option<GeometryRect>,
     pub(crate) opacity: f64,
     pub(crate) interaction: AnimationInteraction,
+    pub(crate) family: AnimationFamily,
+    pub(crate) progress: f64,
     pub(crate) done: bool,
 }
 
@@ -127,9 +143,44 @@ impl AnimationProjection {
         {
             return None;
         }
+        if self.family == AnimationFamily::Resize {
+            let x = inverse_axis(
+                point.x,
+                self.geometry.location.x,
+                self.geometry.size.width,
+                self.destination.location.x,
+                self.destination.size.width,
+            )?;
+            let y = inverse_axis(
+                point.y,
+                self.geometry.location.y,
+                self.geometry.size.height,
+                self.destination.location.y,
+                self.destination.size.height,
+            )?;
+            return GeometryPoint::new(x, y).ok();
+        }
         let offset = self.offset();
         GeometryPoint::new(point.x - offset.x, point.y - offset.y).ok()
     }
+}
+
+fn inverse_axis(
+    value: f64,
+    current_location: f64,
+    current_size: f64,
+    destination_location: f64,
+    destination_size: f64,
+) -> Option<f64> {
+    if !value.is_finite()
+        || !current_location.is_finite()
+        || current_size <= 0.0
+        || !destination_location.is_finite()
+        || destination_size < 0.0
+    {
+        return None;
+    }
+    Some(destination_location + (value - current_location) / current_size * destination_size)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -212,6 +263,7 @@ struct OutputState {
     name: String,
     bounds: GeometryRect,
     source: GeometryRect,
+    source_content: GeometryRect,
     source_opacity: f64,
     last_submitted: Option<AnimationProjection>,
     endpoint_submitted: bool,
@@ -225,10 +277,12 @@ struct Transition {
     id: TransitionId,
     target: AnimationTarget,
     destination: GeometryRect,
+    destination_content: GeometryRect,
     destination_opacity: f64,
     clip: Option<GeometryRect>,
     blur_spread: f64,
     interaction: AnimationInteraction,
+    family: AnimationFamily,
     outputs: Vec<OutputState>,
     ownership: Option<AnimationOwnership>,
 }
@@ -273,6 +327,7 @@ impl AnimationState {
                 name: output.name,
                 bounds: output.bounds,
                 source: output.source,
+                source_content: output.source_content,
                 source_opacity: output.source_opacity,
                 last_submitted: None,
                 endpoint_submitted: false,
@@ -285,10 +340,12 @@ impl AnimationState {
             id,
             target: descriptor.target,
             destination: descriptor.destination,
+            destination_content: descriptor.destination_content,
             destination_opacity: descriptor.destination_opacity,
             clip: descriptor.clip,
             blur_spread: descriptor.blur_spread,
             interaction: descriptor.interaction,
+            family: descriptor.family,
             outputs,
             ownership: descriptor.ownership,
         });
@@ -424,11 +481,18 @@ impl AnimationState {
                     transition: transition.id,
                     frame_generation: 0,
                     sample: output.timeline.start(),
+                    output_bounds: output.bounds,
                     geometry: output.source,
+                    source: output.source,
                     destination: transition.destination,
+                    content_geometry: output.source_content,
+                    source_content: output.source_content,
+                    destination_content: transition.destination_content,
                     clip: transition.clip,
                     opacity: output.source_opacity,
                     interaction: transition.interaction,
+                    family: transition.family,
+                    progress: 0.0,
                     done: false,
                 })
             })
@@ -580,6 +644,7 @@ impl AnimationState {
         &mut self,
         id: TransitionId,
         destination: GeometryRect,
+        destination_content: GeometryRect,
         destination_opacity: f64,
         spec: sweets_config::AnimationSpec,
         frames: &AnimationFrameSet,
@@ -597,6 +662,7 @@ impl AnimationState {
             };
             if let Some(displayed) = output.last_submitted {
                 output.source = displayed.geometry;
+                output.source_content = displayed.content_geometry;
                 output.source_opacity = displayed.opacity;
             }
             output.endpoint_submitted = false;
@@ -605,6 +671,7 @@ impl AnimationState {
             output.timeline = timeline;
         }
         transition.destination = destination;
+        transition.destination_content = destination_content;
         transition.destination_opacity = destination_opacity;
         self.stats.retargeted = self.stats.retargeted.saturating_add(1);
         tracing::trace!(transition = id.value(), "retargeted animation transition");
@@ -663,9 +730,29 @@ impl AnimationState {
         changed
     }
 
+    pub(crate) fn settle_family(&mut self, family: AnimationFamily) -> bool {
+        let targets = self
+            .transitions
+            .iter()
+            .filter_map(|transition| (transition.family == family).then_some(transition.target))
+            .collect::<Vec<_>>();
+        let mut changed = false;
+        for target in targets {
+            changed |= self.settle_target(target);
+        }
+        changed
+    }
+
     pub(crate) fn retain_outputs(&mut self, output_names: &[String]) {
         let mut cancelled = 0_u64;
         for transition in &mut self.transitions {
+            let ownership_removed = transition.ownership.as_ref().is_some_and(|ownership| {
+                !output_names.contains(&ownership.source_output)
+                    || !output_names.contains(&ownership.destination_output)
+            });
+            if ownership_removed {
+                transition.outputs.clear();
+            }
             transition
                 .outputs
                 .retain(|output| output_names.contains(&output.name));
@@ -734,11 +821,18 @@ impl Transition {
             transition: self.id,
             frame_generation: 0,
             sample: output.timeline.start(),
+            output_bounds: output.bounds,
             geometry: output.source,
+            source: output.source,
             destination: self.destination,
+            content_geometry: output.source_content,
+            source_content: output.source_content,
+            destination_content: self.destination_content,
             clip: self.clip,
             opacity: output.source_opacity,
             interaction: self.interaction,
+            family: self.family,
+            progress: 0.0,
             done: false,
         }
     }
@@ -767,6 +861,8 @@ impl Transition {
         let position = interpolate_rect(location_source, self.destination, progress)?;
         let bounded = interpolate_rect(output.source, self.destination, clamped)?;
         let geometry = GeometryRect::new(position.location, bounded.size);
+        let content_geometry =
+            interpolate_rect(output.source_content, self.destination_content, clamped)?;
         let opacity =
             output.source_opacity + (self.destination_opacity - output.source_opacity) * clamped;
         validate_opacity(opacity)?;
@@ -774,11 +870,18 @@ impl Transition {
             transition: self.id,
             frame_generation: frames.generation(),
             sample,
+            output_bounds: output.bounds,
             geometry,
+            source: output.source,
             destination: self.destination,
+            content_geometry,
+            source_content: output.source_content,
+            destination_content: self.destination_content,
             clip: self.clip,
             opacity,
             interaction: self.interaction,
+            family: self.family,
+            progress: clamped,
             done: output.timeline.is_done(sample),
         })
     }
@@ -944,10 +1047,12 @@ mod tests {
         AnimationTransitionDescriptor {
             target: AnimationTarget::Synthetic(7),
             destination: rectangle(200.0, 20.0, 100.0, 80.0),
+            destination_content: rectangle(200.0, 20.0, 100.0, 80.0),
             destination_opacity: 1.0,
             clip: Some(rectangle(0.0, 0.0, 400.0, 200.0)),
             blur_spread: 8.0,
             interaction: AnimationInteraction::Interactive,
+            family: AnimationFamily::Move,
             outputs,
             spec: spec(),
             ownership: None,
@@ -959,6 +1064,7 @@ mod tests {
             name: name.to_owned(),
             bounds: rectangle(x, 0.0, width, 200.0),
             source: rectangle(0.0, 20.0, 100.0, 80.0),
+            source_content: rectangle(0.0, 20.0, 100.0, 80.0),
             source_opacity: 0.5,
         }
     }
@@ -1087,6 +1193,7 @@ mod tests {
             .retarget(
                 id,
                 rectangle(-100.0, 20.0, 100.0, 80.0),
+                rectangle(-100.0, 20.0, 100.0, 80.0),
                 1.0,
                 spec(),
                 &retarget_frame,
@@ -1096,6 +1203,99 @@ mod tests {
             .projection(AnimationTarget::Synthetic(7), "A", &retarget_frame)
             .expect("retargeted projection");
         assert_eq!(restarted.geometry, displayed.geometry);
+    }
+
+    #[test]
+    fn resize_projection_keeps_outer_and_content_endpoints_exact() {
+        let mut resize = descriptor(vec![output("A", 0.0, 800.0)]);
+        resize.family = AnimationFamily::Resize;
+        resize.destination = rectangle(300.0, -40.0, 500.0, 360.0);
+        resize.destination_content = rectangle(308.0, -32.0, 484.0, 344.0);
+        resize.clip = None;
+        resize.outputs[0].source = rectangle(-100.0, 20.0, 300.0, 220.0);
+        resize.outputs[0].source_content = rectangle(-94.0, 26.0, 288.0, 208.0);
+
+        let mut state = AnimationState::default();
+        state
+            .start(resize.clone(), Duration::ZERO)
+            .expect("valid resize")
+            .expect("active resize");
+        let start = state
+            .projection(
+                AnimationTarget::Synthetic(7),
+                "A",
+                &frames(1, 0, &[("A", 0)]),
+            )
+            .expect("source projection");
+        assert_eq!(start.geometry, resize.outputs[0].source);
+        assert_eq!(start.content_geometry, resize.outputs[0].source_content);
+        assert_eq!(start.progress, 0.0);
+
+        let middle = state
+            .projection(
+                AnimationTarget::Synthetic(7),
+                "A",
+                &frames(2, 125, &[("A", 125)]),
+            )
+            .expect("middle projection");
+        assert!(middle.geometry.size.width > resize.outputs[0].source.size.width);
+        assert!(middle.geometry.size.width < resize.destination.size.width);
+        let mapped = middle
+            .inverse_point(
+                GeometryPoint::new(
+                    middle.geometry.location.x + middle.geometry.size.width / 2.0,
+                    middle.geometry.location.y + middle.geometry.size.height / 2.0,
+                )
+                .expect("valid midpoint"),
+            )
+            .expect("interactive resize maps to target");
+        assert_eq!(
+            mapped,
+            GeometryPoint::new(
+                resize.destination.location.x + resize.destination.size.width / 2.0,
+                resize.destination.location.y + resize.destination.size.height / 2.0,
+            )
+            .expect("valid target midpoint")
+        );
+
+        let endpoint = state
+            .projection(
+                AnimationTarget::Synthetic(7),
+                "A",
+                &frames(3, 250, &[("A", 250)]),
+            )
+            .expect("target projection");
+        assert_eq!(endpoint.geometry, resize.destination);
+        assert_eq!(endpoint.content_geometry, resize.destination_content);
+        assert_eq!(endpoint.progress, 1.0);
+        assert!(endpoint.done);
+    }
+
+    #[test]
+    fn settling_one_animation_family_preserves_the_other() {
+        let mut state = AnimationState::default();
+        state
+            .start(descriptor(vec![output("A", 0.0, 500.0)]), Duration::ZERO)
+            .expect("valid move");
+        let mut resize = descriptor(vec![output("A", 0.0, 500.0)]);
+        resize.target = AnimationTarget::Synthetic(8);
+        resize.family = AnimationFamily::Resize;
+        resize.destination = rectangle(200.0, 20.0, 140.0, 100.0);
+        resize.destination_content = rectangle(204.0, 24.0, 132.0, 92.0);
+        state.start(resize, Duration::ZERO).expect("valid resize");
+
+        assert!(state.settle_family(AnimationFamily::Resize));
+        let sample = frames(1, 50, &[("A", 50)]);
+        assert!(
+            state
+                .projection(AnimationTarget::Synthetic(7), "A", &sample)
+                .is_some()
+        );
+        assert!(
+            state
+                .projection(AnimationTarget::Synthetic(8), "A", &sample)
+                .is_none()
+        );
     }
 
     #[test]

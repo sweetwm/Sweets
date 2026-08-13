@@ -18,7 +18,10 @@ use super::{
     effect::{popup_blur_alpha, popup_blur_element},
     visual::ViewBlurParameters,
 };
-use crate::animation::{AnimationFrameSet, AnimationProjection, AnimationTarget};
+use crate::animation::{
+    AnimationFamily, AnimationFrameSet, AnimationProjection, AnimationTarget, NaturalPixelAnchor,
+    disjoint_reveal,
+};
 use crate::{desktop::ViewId, layout::LayoutRect};
 
 mod output;
@@ -148,6 +151,11 @@ pub(crate) struct SceneMemory {
 pub(crate) struct SceneSnapshot {
     pub(crate) view_id: crate::desktop::ViewId,
     pub(crate) output_name: String,
+    pub(crate) source_output_name: String,
+    pub(crate) source_output_origin: Point<i32, Logical>,
+    pub(crate) transition: Option<crate::animation::TransitionId>,
+    pub(crate) translation: Point<i32, Logical>,
+    pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) border_color: Color32F,
     pub(crate) opacity: f32,
     pub(crate) special: bool,
@@ -169,6 +177,16 @@ pub(crate) enum SceneElement {
 pub(crate) struct SceneAnimation {
     pub(crate) base: Box<SceneElement>,
     pub(crate) projections: Vec<(String, AnimationProjection)>,
+    pub(crate) role: SceneAnimationRole,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SceneAnimationRole {
+    #[default]
+    Automatic,
+    ResizeSource,
+    ResizeTarget,
+    Popup,
 }
 
 impl SceneAnimation {
@@ -201,7 +219,11 @@ impl SceneElement {
         if let Self::Animated(animated) = self {
             return animated
                 .projection(output_name)
-                .and_then(|projection| animated.base.projected(projection, output_name))
+                .and_then(|projection| {
+                    animated
+                        .base
+                        .projected(projection, output_name, animated.role)
+                })
                 .is_some_and(|element| element.visible_on_output(output_name, output_geometry));
         }
         match self {
@@ -217,7 +239,11 @@ impl SceneElement {
             }
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
-            Self::Snapshot(snapshot) => snapshot.output_name == output_name,
+            Self::Snapshot(snapshot) => snapshot
+                .clip
+                .map_or(snapshot.output_name == output_name, |clip| {
+                    clip.overlaps(output_geometry)
+                }),
             Self::Damage(damage) => damage.geometry.overlaps(output_geometry),
             Self::Animated(_) => unreachable!(),
         }
@@ -252,20 +278,65 @@ impl SceneElement {
             Self::Animated(SceneAnimation {
                 base: Box::new(self),
                 projections,
+                role: SceneAnimationRole::Automatic,
+            })
+        }
+    }
+
+    pub(crate) fn with_animation_role(
+        self,
+        projections: Vec<(String, AnimationProjection)>,
+        role: SceneAnimationRole,
+    ) -> Self {
+        if projections.is_empty() {
+            self
+        } else {
+            Self::Animated(SceneAnimation {
+                base: Box::new(self),
+                projections,
+                role,
             })
         }
     }
 
     pub(crate) fn projected_for_output(&self, output_name: &str) -> Option<Self> {
+        self.projected_for_output_with_settled_resize(output_name, &[])
+    }
+
+    pub(crate) fn projected_for_output_with_settled_resize(
+        &self,
+        output_name: &str,
+        settled: &[crate::animation::TransitionId],
+    ) -> Option<Self> {
         match self {
-            Self::Animated(animated) => animated
-                .projection(output_name)
-                .and_then(|projection| animated.base.projected(projection, output_name)),
+            Self::Animated(animated) => {
+                animated.projection(output_name).and_then(|mut projection| {
+                    if projection.family == AnimationFamily::Resize
+                        && settled.contains(&projection.transition)
+                    {
+                        projection.geometry = projection.destination;
+                        projection.content_geometry = projection.destination_content;
+                        projection.progress = 1.0;
+                        projection.done = true;
+                    }
+                    animated
+                        .base
+                        .projected(projection, output_name, animated.role)
+                })
+            }
             _ => Some(self.clone()),
         }
     }
 
-    fn projected(&self, projection: AnimationProjection, output_name: &str) -> Option<Self> {
+    fn projected(
+        &self,
+        projection: AnimationProjection,
+        output_name: &str,
+        role: SceneAnimationRole,
+    ) -> Option<Self> {
+        if projection.family == AnimationFamily::Resize {
+            return self.projected_resize(projection, output_name, role);
+        }
         let offset = projection.offset();
         let offset =
             Point::<i32, Logical>::from((checked_round(offset.x)?, checked_round(offset.y)?));
@@ -341,6 +412,228 @@ impl SceneElement {
         }
         Some(projected)
     }
+
+    fn projected_resize(
+        &self,
+        projection: AnimationProjection,
+        output_name: &str,
+        role: SceneAnimationRole,
+    ) -> Option<Self> {
+        let current_outer = geometry_rectangle(projection.geometry)?;
+        let source_outer = geometry_rectangle(projection.source)?;
+        let destination_outer = geometry_rectangle(projection.destination)?;
+        let current_content = geometry_rectangle(projection.content_geometry)?;
+        let destination_content = geometry_rectangle(projection.destination_content)?;
+        let anchor = NaturalPixelAnchor::between(projection.source, projection.destination);
+        let content_anchor =
+            NaturalPixelAnchor::between(projection.source_content, projection.destination_content);
+        let (source_reveal, target_reveal) =
+            disjoint_reveal(projection.geometry, projection.progress, anchor.horizontal).ok()?;
+        let source_reveal = source_reveal.and_then(geometry_rectangle);
+        let target_reveal = target_reveal.and_then(geometry_rectangle);
+        let opacity = projection.opacity as f32;
+        let mut projected = self.clone();
+        match &mut projected {
+            Self::Snapshot(snapshot) if role == SceneAnimationRole::ResizeSource => {
+                let reveal = source_reveal?;
+                let placement = anchor
+                    .place(projection.source.size, projection.geometry)
+                    .ok()?;
+                let placement = geometry_rectangle(placement.geometry)?;
+                snapshot.translation = placement.loc - source_outer.loc;
+                snapshot.clip = Some(reveal.intersection(current_content)?);
+                snapshot.output_name = output_name.to_owned();
+                snapshot.transition = Some(projection.transition);
+                snapshot.opacity *= opacity;
+            }
+            Self::Surface(surface) if role == SceneAnimationRole::Popup => {
+                let offset = current_content.loc - destination_content.loc;
+                surface.location += offset;
+                surface.clip = translate_optional(surface.clip, offset);
+                surface.visibility = translate_optional(surface.visibility, offset);
+                if let Some(rounding) = &mut surface.rounding {
+                    rounding.geometry.loc += offset;
+                }
+                surface.opacity *= opacity;
+                if let Some(blur) = &mut surface.protocol_blur {
+                    blur.alpha *= opacity;
+                }
+                surface.output_name = output_name.to_owned();
+            }
+            Self::Surface(surface) => {
+                let reveal = target_reveal?;
+                let placement = content_anchor
+                    .place(
+                        projection.destination_content.size,
+                        projection.content_geometry,
+                    )
+                    .ok()?;
+                let placement = geometry_rectangle(placement.geometry)?;
+                let offset = placement.loc - destination_content.loc;
+                surface.location += offset;
+                // The frozen source owns interruption pixels for this
+                // transition generation. Do not let a partially revealed live
+                // target overwrite the ordinary last-complete snapshot cache.
+                if projection.progress < 1.0 {
+                    surface.snapshot_owner = None;
+                }
+                let translated_clip =
+                    translate_optional(Some(surface.clip.unwrap_or(destination_content)), offset)?;
+                surface.clip = Some(
+                    translated_clip
+                        .intersection(current_content)?
+                        .intersection(reveal)?,
+                );
+                surface.visibility = translate_optional(surface.visibility, offset);
+                if let Some(rounding) = &mut surface.rounding {
+                    rounding.geometry = current_content;
+                }
+                surface.opacity *= opacity;
+                if let Some(blur) = &mut surface.protocol_blur {
+                    blur.alpha *= opacity;
+                }
+                surface.output_name = output_name.to_owned();
+            }
+            Self::Blur(blur) if role == SceneAnimationRole::Popup => {
+                let offset = current_content.loc - destination_content.loc;
+                blur.geometry.loc += offset;
+                if let Some(regions) = &mut blur.regions {
+                    *regions = Arc::new(
+                        regions
+                            .iter()
+                            .copied()
+                            .map(|mut region| {
+                                region.loc += offset;
+                                region
+                            })
+                            .collect(),
+                    );
+                }
+                if let Some(rounding) = &mut blur.clip {
+                    rounding.geometry.loc += offset;
+                }
+                if let Some(mask) = &mut blur.alpha_mask {
+                    mask.location += offset;
+                }
+                blur.alpha *= opacity;
+                blur.output_name = output_name.to_owned();
+            }
+            Self::Blur(blur) => {
+                blur.geometry = map_resize_rect(blur.geometry, destination_outer, current_outer)?;
+                if let Some(regions) = &mut blur.regions {
+                    *regions = Arc::new(
+                        regions
+                            .iter()
+                            .copied()
+                            .filter_map(|region| {
+                                map_resize_rect(region, destination_outer, current_outer)
+                            })
+                            .collect(),
+                    );
+                }
+                if let Some(rounding) = &mut blur.clip {
+                    rounding.geometry =
+                        map_resize_rect(rounding.geometry, destination_outer, current_outer)?;
+                }
+                if let Some(mask) = &mut blur.alpha_mask {
+                    mask.location =
+                        map_resize_point(mask.location, destination_outer, current_outer)?;
+                }
+                blur.alpha *= opacity;
+                blur.output_name = output_name.to_owned();
+            }
+            Self::Border(border) => {
+                if projection.progress == 0.0 {
+                    return None;
+                }
+                border.geometry =
+                    map_resize_rect(border.geometry, destination_outer, current_outer)?;
+                border.shape = map_resize_rect(border.shape, destination_outer, current_outer)?;
+                border.opacity *= opacity;
+                border.output_name = output_name.to_owned();
+            }
+            Self::Damage(damage) => {
+                damage.geometry = current_outer.merge(source_outer).merge(destination_outer);
+                damage.output_name = output_name.to_owned();
+            }
+            Self::Snapshot(_) => return None,
+            Self::Solid(_) | Self::Memory(_) | Self::Animated(_) => return None,
+        }
+        Some(projected)
+    }
+}
+
+fn map_resize_rect(
+    rectangle: Rectangle<i32, Logical>,
+    destination: Rectangle<i32, Logical>,
+    current: Rectangle<i32, Logical>,
+) -> Option<Rectangle<i32, Logical>> {
+    let left = map_axis(
+        rectangle.loc.x,
+        destination.loc.x,
+        destination.size.w,
+        current.loc.x,
+        current.size.w,
+    )?;
+    let top = map_axis(
+        rectangle.loc.y,
+        destination.loc.y,
+        destination.size.h,
+        current.loc.y,
+        current.size.h,
+    )?;
+    let right = map_axis(
+        rectangle.loc.x.saturating_add(rectangle.size.w),
+        destination.loc.x,
+        destination.size.w,
+        current.loc.x,
+        current.size.w,
+    )?;
+    let bottom = map_axis(
+        rectangle.loc.y.saturating_add(rectangle.size.h),
+        destination.loc.y,
+        destination.size.h,
+        current.loc.y,
+        current.size.h,
+    )?;
+    Some(Rectangle::new(
+        (left, top).into(),
+        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+    ))
+}
+
+fn map_resize_point(
+    point: Point<i32, Logical>,
+    destination: Rectangle<i32, Logical>,
+    current: Rectangle<i32, Logical>,
+) -> Option<Point<i32, Logical>> {
+    Some(
+        (
+            map_axis(
+                point.x,
+                destination.loc.x,
+                destination.size.w,
+                current.loc.x,
+                current.size.w,
+            )?,
+            map_axis(
+                point.y,
+                destination.loc.y,
+                destination.size.h,
+                current.loc.y,
+                current.size.h,
+            )?,
+        )
+            .into(),
+    )
+}
+
+fn map_axis(value: i32, from: i32, from_size: i32, to: i32, to_size: i32) -> Option<i32> {
+    if from_size <= 0 || to_size < 0 {
+        return None;
+    }
+    let normalized = f64::from(value.saturating_sub(from)) / f64::from(from_size);
+    checked_round(f64::from(to) + normalized * f64::from(to_size))
 }
 
 fn checked_round(value: f64) -> Option<i32> {
@@ -482,6 +775,14 @@ impl ShellState {
             let mut elements = vec![SceneElement::Snapshot(SceneSnapshot {
                 view_id: closing.view_id,
                 output_name: closing.output_name.clone(),
+                source_output_name: closing.output_name.clone(),
+                source_output_origin: self
+                    .desktop
+                    .output_bounds(&closing.output_name)
+                    .map_or(Point::from((0, 0)), |bounds| bounds.location.into()),
+                transition: None,
+                translation: Point::from((0, 0)),
+                clip: None,
                 border_color: super::border::resolved_border_color(
                     self.border,
                     visually_focused == Some(closing.view_id),
@@ -517,9 +818,12 @@ impl ShellState {
             };
             let appearance = self.presented_appearance(&self.views[index]);
             let radius = appearance.corner_radius();
-            let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
-                && self.desktop.output_contains(&output_name, outer))
-            .then_some(id);
+            // Texture handles are retained for every presented managed root so
+            // a later resize handoff can freeze the exact submitted source
+            // without inserting a renderer round trip before the mutation.
+            // The cache is bounded by the managed-view and output limits and
+            // allocates no additional client-sized texture for pure moves.
+            let snapshot_owner = Some(id);
             let root = self.views[index].root_surface().clone();
             let special = self.presented_is_special(id);
             let mut projections = self
@@ -561,7 +865,7 @@ impl ShellState {
                         optimized_blur_source: false,
                         special,
                     })
-                    .with_animation(projections.clone()),
+                    .with_animation_role(projections.clone(), SceneAnimationRole::Popup),
                 );
                 if is_xdg {
                     let forced = appearance.forced_popup_blur()
@@ -576,9 +880,45 @@ impl ShellState {
                         special,
                     );
                     if let Some(blur) = blur {
-                        elements.push(SceneElement::Blur(blur).with_animation(projections.clone()));
+                        elements.push(
+                            SceneElement::Blur(blur).with_animation_role(
+                                projections.clone(),
+                                SceneAnimationRole::Popup,
+                            ),
+                        );
                     }
                 }
+            }
+            if projections
+                .first()
+                .is_some_and(|(_, projection)| projection.family == AnimationFamily::Resize)
+            {
+                let source_output_name = self
+                    .animations
+                    .ownership(AnimationTarget::View(id))
+                    .map_or_else(
+                        || output_name.clone(),
+                        |ownership| ownership.source_output.clone(),
+                    );
+                let source_output_origin = self
+                    .desktop
+                    .output_bounds(&source_output_name)
+                    .map_or(Point::from((0, 0)), |bounds| bounds.location.into());
+                elements.push(
+                    SceneElement::Snapshot(SceneSnapshot {
+                        view_id: id,
+                        output_name: output_name.clone(),
+                        source_output_name,
+                        source_output_origin,
+                        transition: None,
+                        translation: Point::from((0, 0)),
+                        clip: None,
+                        border_color: self.border_color(id, visually_focused).as_f32().into(),
+                        opacity: appearance.opacity(),
+                        special,
+                    })
+                    .with_animation_role(projections.clone(), SceneAnimationRole::ResizeSource),
+                );
             }
             elements.push(
                 SceneElement::Surface(SceneSurface {
@@ -599,10 +939,13 @@ impl ShellState {
                     optimized_blur_source: false,
                     special: self.presented_is_special(id),
                 })
-                .with_animation(projections.clone()),
+                .with_animation_role(projections.clone(), SceneAnimationRole::ResizeTarget),
             );
             if let Some(blur) = self.scene_blur_for_view(index, content, appearance, &output_name) {
-                elements.push(SceneElement::Blur(blur).with_animation(projections.clone()));
+                elements.push(
+                    SceneElement::Blur(blur)
+                        .with_animation_role(projections.clone(), SceneAnimationRole::ResizeTarget),
+                );
             }
             let color = self.border_color(id, visually_focused).as_f32().into();
             elements.extend(
@@ -615,7 +958,12 @@ impl ShellState {
                         border
                     })
                     .map(SceneElement::Border)
-                    .map(|element| element.with_animation(projections.clone())),
+                    .map(|element| {
+                        element.with_animation_role(
+                            projections.clone(),
+                            SceneAnimationRole::ResizeTarget,
+                        )
+                    }),
             );
             if let Some(damage) =
                 self.views[index].rounding_damage(radius, outer, &output_name, special)
@@ -858,10 +1206,13 @@ mod tests {
 
     use smithay::{
         backend::renderer::{Color32F, element::Id, utils::CommitCounter},
-        utils::Rectangle,
+        utils::{Point, Rectangle},
     };
 
-    use super::{SceneBlur, SceneBorder, SceneElement, SceneRounding, resolved_corner_radius};
+    use super::{
+        SceneAnimationRole, SceneBlur, SceneBorder, SceneElement, SceneRounding, SceneSnapshot,
+        map_resize_rect, resolved_corner_radius,
+    };
     use crate::animation::{
         AnimationInteraction, AnimationProjection, GeometryPoint, GeometryRect, GeometrySize,
         TransitionId,
@@ -901,6 +1252,105 @@ mod tests {
     }
 
     #[test]
+    fn resize_maps_compositor_geometry_without_touching_client_pixels() {
+        let destination = Rectangle::new((100, 100).into(), (400, 300).into());
+        let current = Rectangle::new((-50, 25).into(), (200, 150).into());
+        let inner = Rectangle::new((110, 110).into(), (380, 280).into());
+
+        assert_eq!(
+            map_resize_rect(inner, destination, current),
+            Some(Rectangle::new((-45, 30).into(), (190, 140).into()))
+        );
+        assert_eq!(
+            map_resize_rect(destination, destination, current),
+            Some(current)
+        );
+        assert_eq!(
+            map_resize_rect(
+                inner,
+                Rectangle::new((0, 0).into(), (0, 300).into()),
+                current
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn resize_source_keeps_its_owner_cache_across_output_projections() {
+        let source = GeometryRect::new(
+            GeometryPoint::new(0.0, 0.0).expect("valid point"),
+            GeometrySize::new(400.0, 300.0).expect("valid size"),
+        );
+        let destination = GeometryRect::new(
+            GeometryPoint::new(100.0, 50.0).expect("valid point"),
+            GeometrySize::new(600.0, 500.0).expect("valid size"),
+        );
+        let projection = AnimationProjection {
+            transition: TransitionId::test(19),
+            frame_generation: 4,
+            sample: Duration::from_millis(125),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(-100.0, 0.0).expect("valid point"),
+                GeometrySize::new(1_000.0, 800.0).expect("valid size"),
+            ),
+            geometry: GeometryRect::new(
+                GeometryPoint::new(50.0, 25.0).expect("valid point"),
+                GeometrySize::new(500.0, 400.0).expect("valid size"),
+            ),
+            source,
+            destination,
+            content_geometry: GeometryRect::new(
+                GeometryPoint::new(56.0, 31.0).expect("valid point"),
+                GeometrySize::new(488.0, 388.0).expect("valid size"),
+            ),
+            source_content: GeometryRect::new(
+                GeometryPoint::new(4.0, 4.0).expect("valid point"),
+                GeometrySize::new(392.0, 292.0).expect("valid size"),
+            ),
+            destination_content: GeometryRect::new(
+                GeometryPoint::new(108.0, 58.0).expect("valid point"),
+                GeometrySize::new(584.0, 484.0).expect("valid size"),
+            ),
+            clip: None,
+            opacity: 1.0,
+            interaction: AnimationInteraction::Interactive,
+            family: crate::animation::AnimationFamily::Resize,
+            progress: 0.5,
+            done: false,
+        };
+        let snapshot = SceneElement::Snapshot(SceneSnapshot {
+            view_id: crate::desktop::ViewId::test(7),
+            output_name: "A".to_owned(),
+            source_output_name: "A".to_owned(),
+            source_output_origin: Point::from((0, 0)),
+            transition: None,
+            translation: Point::from((0, 0)),
+            clip: None,
+            border_color: Color32F::BLACK,
+            opacity: 1.0,
+            special: false,
+        })
+        .with_animation_role(
+            vec![("B".to_owned(), projection)],
+            SceneAnimationRole::ResizeSource,
+        )
+        .projected_for_output("B")
+        .expect("source remains at midpoint");
+        let SceneElement::Snapshot(snapshot) = snapshot else {
+            panic!("resize source remains a snapshot");
+        };
+        assert_eq!(snapshot.transition, Some(TransitionId::test(19)));
+        assert_eq!(snapshot.output_name, "B");
+        assert_eq!(snapshot.source_output_name, "A");
+        assert_eq!(snapshot.source_output_origin, Point::from((0, 0)));
+        assert_eq!(snapshot.translation, Point::from((100, 75)));
+        assert_eq!(
+            snapshot.clip,
+            Some(Rectangle::new((300, 31).into(), (244, 388).into()))
+        );
+    }
+
+    #[test]
     fn display_and_capture_projection_share_geometry_alpha_and_output_clip() {
         let base = SceneElement::Border(SceneBorder {
             id: Id::new(),
@@ -928,11 +1378,21 @@ mod tests {
             transition: TransitionId::test(1),
             frame_generation: 9,
             sample: Duration::from_millis(125),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(0.0, 0.0).expect("valid point"),
+                GeometrySize::new(400.0, 200.0).expect("valid size"),
+            ),
             geometry,
+            source: geometry,
             destination,
+            content_geometry: geometry,
+            source_content: geometry,
+            destination_content: destination,
             clip: None,
             opacity: 0.5,
             interaction: AnimationInteraction::Interactive,
+            family: crate::animation::AnimationFamily::Move,
+            progress: 0.5,
             done: false,
         };
         let animated = base.with_animation(vec![("A".to_owned(), projection)]);
@@ -984,7 +1444,15 @@ mod tests {
             transition: TransitionId::test(2),
             frame_generation: 10,
             sample: Duration::from_millis(125),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(0.0, 0.0).expect("valid point"),
+                GeometrySize::new(400.0, 200.0).expect("valid size"),
+            ),
             geometry: GeometryRect::new(
+                GeometryPoint::new(100.0, 50.0).expect("valid point"),
+                GeometrySize::new(100.0, 80.0).expect("valid size"),
+            ),
+            source: GeometryRect::new(
                 GeometryPoint::new(100.0, 50.0).expect("valid point"),
                 GeometrySize::new(100.0, 80.0).expect("valid size"),
             ),
@@ -992,9 +1460,23 @@ mod tests {
                 GeometryPoint::new(200.0, 20.0).expect("valid point"),
                 GeometrySize::new(100.0, 80.0).expect("valid size"),
             ),
+            content_geometry: GeometryRect::new(
+                GeometryPoint::new(100.0, 50.0).expect("valid point"),
+                GeometrySize::new(100.0, 80.0).expect("valid size"),
+            ),
+            source_content: GeometryRect::new(
+                GeometryPoint::new(100.0, 50.0).expect("valid point"),
+                GeometrySize::new(100.0, 80.0).expect("valid size"),
+            ),
+            destination_content: GeometryRect::new(
+                GeometryPoint::new(200.0, 20.0).expect("valid point"),
+                GeometrySize::new(100.0, 80.0).expect("valid size"),
+            ),
             clip: None,
             opacity: 0.5,
             interaction: AnimationInteraction::Interactive,
+            family: crate::animation::AnimationFamily::Move,
+            progress: 0.5,
             done: false,
         };
         let projected = base

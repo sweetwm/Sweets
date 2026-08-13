@@ -39,15 +39,16 @@ pub(crate) use clock::{AnimationFrame, AnimationFrameSet, AnimationFrameSetError
     reason = "Phase 9 keeps one internal geometry boundary while later slices gain consumers"
 )]
 pub(crate) use geometry::{
-    GeometryError, GeometryPoint, GeometryRect, GeometrySize, PixelPoint, PixelRect, PixelSize,
-    interpolate_rect, round_rect,
+    AxisAnchor, GeometryError, GeometryPoint, GeometryRect, GeometrySize, NaturalPixelAnchor,
+    NaturalPixelPlacement, PixelPoint, PixelRect, PixelSize, disjoint_reveal, interpolate_rect,
+    round_rect,
 };
 #[allow(
     unused_imports,
     reason = "Slice 2 exports the internal handoff types that Slice 3 will consume"
 )]
 pub(crate) use state::{
-    AnimationContinuation, AnimationDemand, AnimationError, AnimationFrameEvent,
+    AnimationContinuation, AnimationDemand, AnimationError, AnimationFamily, AnimationFrameEvent,
     AnimationInteraction, AnimationLifecycleStats, AnimationOwnership, AnimationProjection,
     AnimationState, AnimationTarget, AnimationTransitionDescriptor, TransitionId, TransitionOutput,
     animation_continuation,

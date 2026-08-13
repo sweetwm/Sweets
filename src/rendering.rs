@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::{cell::RefCell, rc::Rc};
 
 use smithay::{
     backend::{
@@ -23,7 +23,10 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
-use crate::{cursor::CursorThemeSnapshot, protocol::surface_client_scale, shell::SceneElement};
+use crate::{
+    animation::AnimationFamily, cursor::CursorThemeSnapshot, protocol::surface_client_scale,
+    shell::SceneElement,
+};
 
 mod blur;
 mod capture;
@@ -55,7 +58,8 @@ use rounding::{
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
     shaders, will_clip,
 };
-use snapshot::{CloseSnapshotCache, SnapshotRefresh, SnapshotSurfacePresentation};
+pub(crate) use snapshot::SceneSnapshotCache;
+use snapshot::{SnapshotRefresh, SnapshotSurfacePresentation};
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -70,6 +74,7 @@ render_elements! {
     RoundedSurface=RoundedSurfaceRenderElement,
     FullDamageRoundedSurface=FullCommitDamage<RoundedSurfaceRenderElement>,
     RoundedSnapshotTexture=RoundedTextureRenderElement,
+    ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
     RoundedColor=RoundedColorRenderElement,
     RoundedBorder=RoundedBorderRenderElement,
     Damage=ExtraDamage,
@@ -97,7 +102,7 @@ pub(crate) struct CursorRenderer {
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
-    close_snapshots: CloseSnapshotCache,
+    scene_snapshots: Rc<SceneSnapshotCache>,
     white: MemoryRenderBuffer,
     optimized_blur: RefCell<OptimizedBlurCache>,
     alpha_masks: RefCell<AlphaMaskCache>,
@@ -133,11 +138,15 @@ impl RenderTarget {
 
 impl CursorRenderer {
     pub(crate) fn new() -> Self {
+        Self::with_snapshot_cache(Rc::new(SceneSnapshotCache::new()))
+    }
+
+    pub(crate) fn with_snapshot_cache(scene_snapshots: Rc<SceneSnapshotCache>) -> Self {
         Self {
             fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
-            close_snapshots: CloseSnapshotCache::new(),
+            scene_snapshots,
             white: white_pixel_buffer(),
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
@@ -152,10 +161,46 @@ impl CursorRenderer {
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
         self.alpha_masks.borrow_mut().begin_frame();
-        let projected_scene = scene
+        let active_snapshot_transitions = scene
+            .iter()
+            .filter_map(|element| {
+                let SceneElement::Animated(animated) = element else {
+                    return None;
+                };
+                if !matches!(animated.base.as_ref(), SceneElement::Snapshot(_)) {
+                    return None;
+                }
+                animated
+                    .projections
+                    .first()
+                    .filter(|(_, projection)| projection.family == AnimationFamily::Resize)
+                    .map(|(_, projection)| projection.transition)
+            })
+            .collect::<Vec<_>>();
+        self.scene_snapshots
+            .retain_frozen(&active_snapshot_transitions);
+        let mut projected_scene = scene
             .iter()
             .filter_map(|element| element.projected_for_output(output.name))
             .collect::<Vec<_>>();
+        let failed_snapshots = projected_scene
+            .iter()
+            .filter_map(|element| {
+                let SceneElement::Snapshot(snapshot) = element else {
+                    return None;
+                };
+                let transition = snapshot.transition?;
+                (!self.scene_snapshots.snapshot_ready(renderer, snapshot)).then_some(transition)
+            })
+            .collect::<Vec<_>>();
+        if !failed_snapshots.is_empty() {
+            projected_scene = scene
+                .iter()
+                .filter_map(|element| {
+                    element.projected_for_output_with_settled_resize(output.name, &failed_snapshots)
+                })
+                .collect();
+        }
         let optimized = self.prepare_optimized_blur(renderer, &projected_scene, output);
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
@@ -168,9 +213,45 @@ impl CursorRenderer {
             elements.extend(self.dnd_icon_elements(renderer, icon, output.geometry, output.scale));
         }
         let refresh_snapshots = output.target == RenderTarget::Display;
-        let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
+        let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots, output.name);
         for element in &projected_scene {
             if !element.visible_on_output(output.name, output.geometry) {
+                if refresh_snapshots
+                    && active_snapshot_transitions.is_empty()
+                    && let SceneElement::Surface(surface) = element
+                    && surface.snapshot_owner.is_some()
+                    && let Some(clip) = surface.clip
+                {
+                    // Keep renderer-context-local handles for managed roots
+                    // even while the root is outside this output. No
+                    // client-sized texture is allocated: this only imports or
+                    // refcounts the client's natural buffer for later freezes.
+                    let surface_nodes =
+                        surface_tree::snapshot(renderer, surface, output.geometry, output.scale);
+                    snapshot_refresh.cache_surface(
+                        surface.snapshot_owner,
+                        renderer,
+                        surface_nodes.iter(),
+                        output.scale,
+                        SnapshotSurfacePresentation {
+                            clip: physical_rect_from_rounded_edges(
+                                clip,
+                                output.geometry,
+                                output.scale,
+                            ),
+                            rounding: surface.rounding.map(|rounding| {
+                                (
+                                    Rectangle::new(
+                                        (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                                        rounding.geometry.size.to_f64(),
+                                    ),
+                                    fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
+                                )
+                            }),
+                            opacity: surface.opacity,
+                        },
+                    );
+                }
                 continue;
             }
             match element {
@@ -189,12 +270,11 @@ impl CursorRenderer {
                 }
                 SceneElement::Snapshot(snapshot) => {
                     snapshot_refresh.retain(snapshot.view_id);
-                    elements.extend(self.close_snapshots.render(
+                    elements.extend(self.scene_snapshots.render(
                         renderer,
-                        snapshot.view_id,
-                        snapshot.opacity,
+                        snapshot,
+                        output.geometry,
                         output.scale,
-                        snapshot.border_color,
                         &self.white,
                     ));
                 }
@@ -465,13 +545,14 @@ impl CursorRenderer {
             }
         }
         self.alpha_masks.borrow_mut().finish_frame();
-        self.close_snapshots.finish_refresh(snapshot_refresh);
+        self.scene_snapshots.finish_refresh(snapshot_refresh);
         elements
     }
 
-    pub(crate) fn release_optimized_blur(&self) {
+    pub(crate) fn release_scene_resources(&self) {
         self.optimized_blur.borrow_mut().release();
         self.alpha_masks.borrow_mut().release();
+        self.scene_snapshots.release();
     }
 
     pub(crate) fn optimized_blur_stats(&self) -> OptimizedBlurStats {
@@ -676,4 +757,18 @@ fn white_pixel_buffer() -> MemoryRenderBuffer {
         Transform::Normal,
         Some(vec![Rectangle::from_size((1, 1).into())]),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renderer_outputs_can_share_one_scene_snapshot_cache() {
+        let cache = Rc::new(SceneSnapshotCache::new());
+        let first = CursorRenderer::with_snapshot_cache(Rc::clone(&cache));
+        let second = CursorRenderer::with_snapshot_cache(cache);
+
+        assert!(Rc::ptr_eq(&first.scene_snapshots, &second.scene_snapshots));
+    }
 }

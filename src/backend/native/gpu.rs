@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use smithay::{
     backend::{
         allocator::{dmabuf::Dmabuf, format::FormatSet, gbm::GbmDevice},
@@ -14,12 +16,15 @@ use smithay::{
 use tracing::{debug, info};
 
 use super::error::ScanoutError;
-use crate::capture::CaptureDmaConfig;
+use crate::{capture::CaptureDmaConfig, rendering::SceneSnapshotCache};
 
 pub(super) struct NativeGpu {
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
     render_node: DrmNode,
+    // Snapshot textures are renderer-context resources. Every output rendered
+    // by this GLES instance must see the same stable-source cache.
+    scene_snapshots: Rc<SceneSnapshotCache>,
 }
 
 #[derive(Clone)]
@@ -41,6 +46,7 @@ impl NativeGpu {
             gbm,
             renderer,
             render_node,
+            scene_snapshots: Rc::new(SceneSnapshotCache::new()),
         })
     }
 
@@ -50,6 +56,10 @@ impl NativeGpu {
 
     pub(super) fn renderer(&mut self) -> &mut GlesRenderer {
         &mut self.renderer
+    }
+
+    pub(super) fn snapshot_cache(&self) -> Rc<SceneSnapshotCache> {
+        Rc::clone(&self.scene_snapshots)
     }
 
     pub(super) fn formats(&self) -> FormatSet {

@@ -10,8 +10,8 @@ use tracing::{debug, trace};
 
 use crate::{
     animation::{
-        AnimationInteraction, AnimationOwnership, AnimationTarget, AnimationTransitionDescriptor,
-        GeometryPoint, GeometryRect, GeometrySize, TransitionOutput,
+        AnimationFamily, AnimationInteraction, AnimationOwnership, AnimationTarget,
+        AnimationTransitionDescriptor, GeometryPoint, GeometryRect, GeometrySize, TransitionOutput,
     },
     desktop::ViewId,
     layout::LayoutRect,
@@ -33,7 +33,7 @@ const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 const MAX_MOVE_BLUR_SPREAD: i32 = 150;
 
 #[derive(Debug)]
-struct ViewMoveHandoff {
+struct ViewGeometryHandoff {
     view_id: ViewId,
     source_outer: LayoutRect,
     source_content: LayoutRect,
@@ -48,8 +48,8 @@ struct ViewMoveHandoff {
     held_outputs: Vec<(String, crate::animation::AnimationProjection)>,
 }
 
-impl ViewMoveHandoff {
-    fn eligible(&self) -> bool {
+impl ViewGeometryHandoff {
+    fn family(&self) -> Option<AnimationFamily> {
         let outer_delta = (
             i64::from(self.destination_outer.location.0) - i64::from(self.source_outer.location.0),
             i64::from(self.destination_outer.location.1) - i64::from(self.source_outer.location.1),
@@ -60,11 +60,21 @@ impl ViewMoveHandoff {
             i64::from(self.destination_content.location.1)
                 - i64::from(self.source_content.location.1),
         );
-        self.source_outer.size == self.destination_outer.size
+        if self.source_special != self.destination_special
+            || (self.source_outer == self.destination_outer
+                && self.source_content == self.destination_content)
+        {
+            return None;
+        }
+        if self.source_outer.size == self.destination_outer.size
             && self.source_content.size == self.destination_content.size
             && outer_delta == content_delta
             && outer_delta != (0, 0)
-            && self.source_special == self.destination_special
+        {
+            Some(AnimationFamily::Move)
+        } else {
+            Some(AnimationFamily::Resize)
+        }
     }
 }
 
@@ -664,13 +674,13 @@ impl ShellState {
             .presented_special
             .clone()
             .unwrap_or_default();
-        let allow_move_handoffs = !queued
+        let allow_geometry_handoffs = !queued
             && self.desktop.move_overlay().is_none()
             && self.tiled_resize.is_none()
             && self.floating_resize.is_none();
         let mut handoffs = Vec::new();
         for (view_id, target) in &active.targets {
-            if !allow_move_handoffs || active.entering.contains(view_id) {
+            if !allow_geometry_handoffs || active.entering.contains(view_id) {
                 continue;
             }
             let Some(view) = self.views.iter().find(|view| view.id() == *view_id) else {
@@ -693,30 +703,14 @@ impl ShellState {
                 .iter()
                 .find(|(name, _)| name == &source_output)
                 .or_else(|| held_outputs.first())
-                .and_then(|(_, projection)| animation_layout_rect(projection.geometry))
-                .map_or((source_outer, source_content), |held_outer| {
-                    let delta = (
-                        held_outer
-                            .location
-                            .0
-                            .saturating_sub(source_outer.location.0),
-                        held_outer
-                            .location
-                            .1
-                            .saturating_sub(source_outer.location.1),
-                    );
-                    (
-                        held_outer,
-                        LayoutRect::new(
-                            (
-                                source_content.location.0.saturating_add(delta.0),
-                                source_content.location.1.saturating_add(delta.1),
-                            ),
-                            source_content.size,
-                        ),
-                    )
-                });
-            let handoff = ViewMoveHandoff {
+                .and_then(|(_, projection)| {
+                    Some((
+                        animation_layout_rect(projection.geometry)?,
+                        animation_layout_rect(projection.content_geometry)?,
+                    ))
+                })
+                .unwrap_or((source_outer, source_content));
+            let handoff = ViewGeometryHandoff {
                 view_id: *view_id,
                 source_outer,
                 source_content,
@@ -730,7 +724,7 @@ impl ShellState {
                 destination_special: active.special.contains(view_id),
                 held_outputs,
             };
-            if handoff.eligible() {
+            if handoff.family().is_some() {
                 handoffs.push(handoff);
             }
         }
@@ -763,7 +757,7 @@ impl ShellState {
             return;
         }
         for handoff in handoffs {
-            self.start_view_move_transition(handoff);
+            self.start_view_geometry_transition(handoff);
         }
         self.finish_resize_transactions();
         self.flush_deferred_x11_configures();
@@ -819,8 +813,14 @@ impl ShellState {
         self.resize_transactions.animation_holds.clear();
     }
 
-    fn start_view_move_transition(&mut self, handoff: ViewMoveHandoff) {
-        let spec = self.animation_config.window_move();
+    fn start_view_geometry_transition(&mut self, handoff: ViewGeometryHandoff) {
+        let Some(family) = handoff.family() else {
+            return;
+        };
+        let spec = match family {
+            AnimationFamily::Move => self.animation_config.window_move(),
+            AnimationFamily::Resize => self.animation_config.window_resize(),
+        };
         if !self.animation_config.enabled() || !spec.enabled() || spec.duration().is_zero() {
             return;
         }
@@ -857,10 +857,18 @@ impl ShellState {
                     .iter()
                     .find_map(|(known, projection)| (known == &name).then_some(projection.geometry))
                     .unwrap_or(default_source);
+                let source_content = handoff
+                    .held_outputs
+                    .iter()
+                    .find_map(|(known, projection)| {
+                        (known == &name).then_some(projection.content_geometry)
+                    })
+                    .unwrap_or(animation_rect(handoff.source_content)?);
                 Some(TransitionOutput {
                     name,
                     bounds,
                     source,
+                    source_content,
                     source_opacity: 1.0,
                 })
             })
@@ -868,10 +876,18 @@ impl ShellState {
         let descriptor = AnimationTransitionDescriptor {
             target: AnimationTarget::View(handoff.view_id),
             destination,
+            destination_content: match animation_rect(handoff.destination_content) {
+                Some(content) => content,
+                None => {
+                    tracing::warn!(view = ?handoff.view_id, "could not represent animation destination content");
+                    return;
+                }
+            },
             destination_opacity: 1.0,
             clip: None,
             blur_spread: spread,
             interaction: AnimationInteraction::Interactive,
+            family,
             outputs,
             spec,
             ownership: Some(AnimationOwnership {
@@ -891,13 +907,14 @@ impl ShellState {
                 destination_output = handoff.destination_output,
                 source_order = handoff.source_order,
                 destination_order = handoff.destination_order,
-                "handed ready window translation to animation state"
+                ?family,
+                "handed ready window geometry to animation state"
             ),
             Ok(None) => {}
             Err(error) => tracing::warn!(
                 %error,
                 view = ?handoff.view_id,
-                "move animation handoff fell back to the stable target"
+                "window geometry animation handoff fell back to the stable target"
             ),
         }
     }
@@ -991,7 +1008,7 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, ViewMoveHandoff, move_overlay_order,
+        ActiveResizeTransaction, SpecialPresentation, ViewGeometryHandoff, move_overlay_order,
         x11_covering_target,
     };
     use crate::desktop::DesktopState;
@@ -1055,8 +1072,8 @@ mod tests {
     }
 
     #[test]
-    fn move_handoff_accepts_only_one_rigid_translation() {
-        let base = ViewMoveHandoff {
+    fn geometry_handoff_classifies_rigid_move_resize_and_rejection() {
+        let base = ViewGeometryHandoff {
             view_id: crate::desktop::ViewId::test(1),
             source_outer: LayoutRect::new((0, 0), (400, 300)),
             source_content: LayoutRect::new((2, 2), (396, 296)),
@@ -1070,19 +1087,25 @@ mod tests {
             destination_special: false,
             held_outputs: Vec::new(),
         };
-        assert!(base.eligible());
+        assert_eq!(base.family(), Some(crate::animation::AnimationFamily::Move));
 
-        let mut resized = ViewMoveHandoff {
+        let mut resized = ViewGeometryHandoff {
             destination_outer: LayoutRect::new((500, 20), (401, 300)),
             ..base
         };
-        assert!(!resized.eligible());
+        assert_eq!(
+            resized.family(),
+            Some(crate::animation::AnimationFamily::Resize)
+        );
         resized.destination_outer = LayoutRect::new((500, 20), (400, 300));
         resized.destination_content = LayoutRect::new((503, 22), (396, 296));
-        assert!(!resized.eligible());
+        assert_eq!(
+            resized.family(),
+            Some(crate::animation::AnimationFamily::Resize)
+        );
         resized.destination_content = LayoutRect::new((502, 22), (396, 296));
         resized.destination_special = true;
-        assert!(!resized.eligible());
+        assert_eq!(resized.family(), None);
     }
 
     #[test]
