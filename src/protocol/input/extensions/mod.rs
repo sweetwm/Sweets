@@ -22,6 +22,13 @@ struct ActiveConstraint {
     cursor_hint: Option<Point<f64, Logical>>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct DeferredConstraintCleanup {
+    hint: Option<Point<f64, Logical>>,
+    time: u32,
+    repair: bool,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::protocol) enum PointerSuspension {
     Grab = 1,
@@ -58,9 +65,70 @@ pub(in crate::protocol) struct PointerExtensionState {
     gesture: Option<GestureKind>,
     suspensions: PointerSuspensions,
     reconciling: bool,
+    pointer_focus_dispatch_time: Option<u32>,
+    deferred_constraint_cleanup: Option<DeferredConstraintCleanup>,
+}
+
+impl PointerExtensionState {
+    fn begin_pointer_focus_dispatch(&mut self, time: u32) {
+        debug_assert!(self.pointer_focus_dispatch_time.is_none());
+        self.pointer_focus_dispatch_time = Some(time);
+    }
+
+    fn defer_constraint_hint(&mut self, hint: Point<f64, Logical>, fallback_time: u32) -> bool {
+        let Some(time) = self.pointer_focus_dispatch_time else {
+            return false;
+        };
+        let cleanup = self
+            .deferred_constraint_cleanup
+            .get_or_insert(DeferredConstraintCleanup {
+                hint: None,
+                time: if time == 0 { fallback_time } else { time },
+                repair: false,
+            });
+        debug_assert!(cleanup.hint.is_none());
+        cleanup.hint.get_or_insert(hint);
+        true
+    }
+
+    fn defer_constraint_repair(&mut self) -> bool {
+        let Some(time) = self.pointer_focus_dispatch_time else {
+            return false;
+        };
+        self.deferred_constraint_cleanup
+            .get_or_insert(DeferredConstraintCleanup {
+                hint: None,
+                time,
+                repair: false,
+            })
+            .repair = true;
+        true
+    }
+
+    fn finish_pointer_focus_dispatch(&mut self) -> Option<DeferredConstraintCleanup> {
+        debug_assert!(self.pointer_focus_dispatch_time.is_some());
+        self.pointer_focus_dispatch_time = None;
+        self.deferred_constraint_cleanup.take()
+    }
 }
 
 impl State {
+    pub(in crate::protocol::input) fn begin_pointer_focus_dispatch(&mut self, time: u32) {
+        self.pointer_extensions.begin_pointer_focus_dispatch(time);
+    }
+
+    pub(in crate::protocol::input) fn finish_pointer_focus_dispatch(&mut self) {
+        let Some(cleanup) = self.pointer_extensions.finish_pointer_focus_dispatch() else {
+            return;
+        };
+        if let Some(hint) = cleanup.hint {
+            self.move_pointer(hint, cleanup.time);
+        }
+        if cleanup.repair {
+            self.repair_pointer();
+        }
+    }
+
     pub(crate) fn cancel_x11_client_pointer_interactions(&mut self, client: &Client) {
         let constraint_owned = self
             .pointer_extensions
@@ -135,7 +203,9 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::{PointerSuspension, PointerSuspensions};
+    use smithay::utils::{Logical, Point};
+
+    use super::{PointerExtensionState, PointerSuspension, PointerSuspensions};
 
     #[test]
     fn lifecycle_suspensions_compose_without_early_reactivation() {
@@ -148,5 +218,26 @@ mod tests {
         assert!(!suspensions.is_active());
         assert!(suspensions.resume(PointerSuspension::SessionLock));
         assert!(suspensions.is_active());
+    }
+
+    #[test]
+    fn constraint_cleanup_defers_only_during_pointer_focus_dispatch_and_drains_once() {
+        let mut state = PointerExtensionState::default();
+        let hint: Point<f64, Logical> = (30.0, 40.0).into();
+
+        assert!(!state.defer_constraint_hint(hint, 7));
+        assert!(!state.defer_constraint_repair());
+
+        state.begin_pointer_focus_dispatch(42);
+        assert!(state.defer_constraint_hint(hint, 7));
+        assert!(state.defer_constraint_repair());
+
+        let cleanup = state
+            .finish_pointer_focus_dispatch()
+            .expect("focus dispatch must retain deferred constraint cleanup");
+        assert_eq!(cleanup.hint, Some(hint));
+        assert_eq!(cleanup.time, 42);
+        assert!(cleanup.repair);
+        assert!(state.deferred_constraint_cleanup.is_none());
     }
 }
