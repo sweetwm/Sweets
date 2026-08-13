@@ -196,7 +196,7 @@ impl ShellState {
         self.desktop.remove_view(view.id());
         self.forget_resize_view(view.id());
         self.sync_toplevel_configures();
-        self.reconfigure_popups_for_output();
+        self.reconfigure_popups_if_transaction_idle();
         info!(view = ?view.id(), window, surface = ?root.id(), "removed managed X11 window");
         Some(root)
     }
