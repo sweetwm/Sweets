@@ -238,6 +238,42 @@ sweets.keyboard({
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
+-- Animations
+
+-- These settings are validated and reloadable. Desktop changes remain instant
+-- until the shared presentation and frame-scheduling implementation lands.
+sweets.animations({
+    enabled = true,
+    workspace_switch = {
+        enabled = true,
+        duration = 220,
+        direction = "auto",
+        curve = "0.33,1.0,0.68,1.0",
+    },
+    window_open = {
+        enabled = true,
+        type = "fade",
+        initial_scale = 0.8,
+        duration = 200,
+        curve = "0.33,1.0,0.68,1.0",
+    },
+    window_move = {
+        enabled = true,
+        duration = 250,
+        curve = "0.33,1.0,0.68,1.0",
+    },
+    window_resize = {
+        enabled = true,
+        duration = 250,
+        curve = "0.33,1.0,0.68,1.0",
+    },
+    window_close = {
+        enabled = true,
+        duration = 200,
+        curve = "0.33,1.0,0.68,1.0",
+    },
+})
+
 -- === Rules and effects ===
 
 -- Optional examples

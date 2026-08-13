@@ -153,6 +153,7 @@ impl State {
             border_changed = report.border_changed,
             window_changed = report.window_changed,
             blur_changed = report.blur_changed,
+            animations_changed = report.animations_changed,
             notify_changed = report.notify_changed,
             special_changed = report.special_changed,
             cursor_changed = report.cursor_changed,
@@ -215,6 +216,7 @@ impl State {
         let border_changed = candidate.border() != previous.border();
         let window_changed = candidate.window() != previous.window();
         let blur_changed = candidate.blur() != previous.blur();
+        let animations_changed = candidate.animations() != previous.animations();
         let notify_changed = candidate.notify() != previous.notify();
         let special_changed = candidate.special() != previous.special();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -415,6 +417,7 @@ impl State {
             border_changed,
             window_changed,
             blur_changed,
+            animations_changed,
             notify_changed,
             special_changed,
             cursor_changed,
@@ -464,6 +467,7 @@ struct ConfigApplyReport {
     border_changed: bool,
     window_changed: bool,
     blur_changed: bool,
+    animations_changed: bool,
     notify_changed: bool,
     special_changed: bool,
     cursor_changed: bool,
@@ -511,6 +515,7 @@ impl ConfigApplyReport {
             || self.border_changed
             || self.window_changed
             || self.blur_changed
+            || self.animations_changed
             || self.notify_changed
             || self.special_changed
             || self.cursor_changed
