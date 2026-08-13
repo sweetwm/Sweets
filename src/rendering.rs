@@ -152,7 +152,11 @@ impl CursorRenderer {
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
         self.alpha_masks.borrow_mut().begin_frame();
-        let optimized = self.prepare_optimized_blur(renderer, scene, output);
+        let projected_scene = scene
+            .iter()
+            .filter_map(|element| element.projected_for_output(output.name))
+            .collect::<Vec<_>>();
+        let optimized = self.prepare_optimized_blur(renderer, &projected_scene, output);
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -165,7 +169,7 @@ impl CursorRenderer {
         }
         let refresh_snapshots = output.target == RenderTarget::Display;
         let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
-        for element in scene {
+        for element in &projected_scene {
             if !element.visible_on_output(output.name, output.geometry) {
                 continue;
             }
@@ -242,7 +246,7 @@ impl CursorRenderer {
                                     inner,
                                     border.id.clone(),
                                     border.commit,
-                                    border.color,
+                                    border.color * border.opacity,
                                     geometry,
                                     shape,
                                     inner_shape,
@@ -276,7 +280,7 @@ impl CursorRenderer {
                                 border.id.clone(),
                                 geometry,
                                 border.commit,
-                                border.color,
+                                border.color * border.opacity,
                                 Kind::Unspecified,
                             )
                             .into(),
@@ -295,7 +299,7 @@ impl CursorRenderer {
                                 inner,
                                 border.id.clone(),
                                 border.commit,
-                                border.color,
+                                border.color * border.opacity,
                                 shape,
                                 outer_radius,
                                 output.scale,
@@ -457,6 +461,7 @@ impl CursorRenderer {
                     elements
                         .push(ExtraDamage::new(damage.id.clone(), damage.commit, geometry).into());
                 }
+                SceneElement::Animated(_) => unreachable!("scene was projected per output"),
             }
         }
         self.alpha_masks.borrow_mut().finish_frame();

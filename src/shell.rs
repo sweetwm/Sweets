@@ -111,6 +111,9 @@ pub(crate) struct ShellState {
     drag_center_cursor: bool,
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
+    animations: crate::animation::AnimationState,
+    animation_damage_id: Id,
+    animation_frame_generation: u64,
 }
 
 struct FloatingResize {
@@ -178,11 +181,72 @@ impl ShellState {
             drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
             appearance_rules: AppearanceRuleSet::new(0, config.window_rules()),
+            animations: Default::default(),
+            animation_damage_id: Id::new(),
+            animation_frame_generation: 0,
         }
     }
 
     pub(crate) fn special_workspace_visible(&self) -> bool {
         self.desktop.special_workspace_visible()
+    }
+
+    pub(crate) fn freeze_animation_frames(
+        &mut self,
+        observed_at: std::time::Duration,
+        outputs: Vec<(String, std::time::Duration)>,
+    ) -> crate::animation::AnimationFrameSet {
+        self.animation_frame_generation = self.animation_frame_generation.wrapping_add(1).max(1);
+        crate::animation::AnimationFrameSet::new(
+            self.animation_frame_generation,
+            observed_at,
+            outputs,
+        )
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not freeze animation output samples; using observation fallback");
+            crate::animation::AnimationFrameSet::new(
+                self.animation_frame_generation,
+                observed_at,
+                [],
+            )
+            .expect("empty animation frame set is valid")
+        })
+    }
+
+    pub(crate) fn capture_animation_frames(
+        &self,
+        output_names: &[String],
+    ) -> crate::animation::AnimationFrameSet {
+        self.animations.capture_frames(output_names)
+    }
+
+    pub(crate) fn animation_output_has_demand(&self, output_name: &str) -> bool {
+        self.animations.has_output_demand(output_name)
+    }
+
+    pub(crate) fn animation_output_requires_composition(
+        &self,
+        output_name: &str,
+        frames: &crate::animation::AnimationFrameSet,
+    ) -> bool {
+        self.animations
+            .output_requires_composition(output_name, frames)
+    }
+
+    pub(crate) fn record_animation_output_submitted(
+        &mut self,
+        output_name: &str,
+        frames: &crate::animation::AnimationFrameSet,
+    ) {
+        self.animations.record_submitted(output_name, frames);
+    }
+
+    pub(crate) fn record_animation_render_failure(&mut self, output_name: &str) {
+        self.animations.record_render_failure(output_name);
+    }
+
+    pub(crate) fn cancel_animations(&mut self) {
+        self.animations.cancel_all();
     }
 
     pub(crate) fn special_workspace_active(&self) -> bool {
@@ -210,6 +274,11 @@ impl ShellState {
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
+        let output_names = outputs
+            .iter()
+            .map(|output| output.name().to_owned())
+            .collect::<Vec<_>>();
+        self.animations.retain_outputs(&output_names);
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;

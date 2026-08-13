@@ -18,6 +18,7 @@ use super::{
     effect::{popup_blur_alpha, popup_blur_element},
     visual::ViewBlurParameters,
 };
+use crate::animation::{AnimationFrameSet, AnimationProjection, AnimationTarget};
 use crate::{desktop::ViewId, layout::LayoutRect};
 
 mod output;
@@ -117,6 +118,7 @@ pub(crate) struct SceneBorder {
     pub(crate) output_name: String,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) special: bool,
+    pub(crate) opacity: f32,
 }
 
 #[derive(Clone)]
@@ -160,6 +162,21 @@ pub(crate) enum SceneElement {
     Memory(SceneMemory),
     Snapshot(SceneSnapshot),
     Damage(SceneDamage),
+    Animated(SceneAnimation),
+}
+
+#[derive(Clone)]
+pub(crate) struct SceneAnimation {
+    pub(crate) base: Box<SceneElement>,
+    pub(crate) projections: Vec<(String, AnimationProjection)>,
+}
+
+impl SceneAnimation {
+    pub(crate) fn projection(&self, output_name: &str) -> Option<AnimationProjection> {
+        self.projections
+            .iter()
+            .find_map(|(name, projection)| (name == output_name).then_some(*projection))
+    }
 }
 
 impl SceneElement {
@@ -172,6 +189,7 @@ impl SceneElement {
             Self::Memory(memory) => &memory.output_name,
             Self::Snapshot(snapshot) => &snapshot.output_name,
             Self::Damage(damage) => &damage.output_name,
+            Self::Animated(animated) => animated.base.output_name(),
         }
     }
 
@@ -180,6 +198,12 @@ impl SceneElement {
         output_name: &str,
         output_geometry: Rectangle<i32, Logical>,
     ) -> bool {
+        if let Self::Animated(animated) = self {
+            return animated
+                .projection(output_name)
+                .and_then(|projection| animated.base.projected(projection, output_name))
+                .is_some_and(|element| element.visible_on_output(output_name, output_geometry));
+        }
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
             Self::Blur(blur) => blur.geometry.overlaps(output_geometry),
@@ -195,6 +219,7 @@ impl SceneElement {
             Self::Memory(memory) => memory.output_name == output_name,
             Self::Snapshot(snapshot) => snapshot.output_name == output_name,
             Self::Damage(damage) => damage.geometry.overlaps(output_geometry),
+            Self::Animated(_) => unreachable!(),
         }
     }
 
@@ -207,6 +232,7 @@ impl SceneElement {
             Self::Memory(_) => false,
             Self::Snapshot(snapshot) => snapshot.special,
             Self::Damage(damage) => damage.special,
+            Self::Animated(animated) => animated.base.is_special(),
         }
     }
 
@@ -214,9 +240,119 @@ impl SceneElement {
         match self {
             Self::Blur(_) => true,
             Self::Surface(surface) => surface.has_protocol_blur(),
+            Self::Animated(_) => true,
             _ => false,
         }
     }
+
+    pub(crate) fn with_animation(self, projections: Vec<(String, AnimationProjection)>) -> Self {
+        if projections.is_empty() {
+            self
+        } else {
+            Self::Animated(SceneAnimation {
+                base: Box::new(self),
+                projections,
+            })
+        }
+    }
+
+    pub(crate) fn projected_for_output(&self, output_name: &str) -> Option<Self> {
+        match self {
+            Self::Animated(animated) => animated
+                .projection(output_name)
+                .and_then(|projection| animated.base.projected(projection, output_name)),
+            _ => Some(self.clone()),
+        }
+    }
+
+    fn projected(&self, projection: AnimationProjection, output_name: &str) -> Option<Self> {
+        let offset = projection.offset();
+        let offset =
+            Point::<i32, Logical>::from((checked_round(offset.x)?, checked_round(offset.y)?));
+        let clip = projection.clip.and_then(geometry_rectangle);
+        let opacity = projection.opacity as f32;
+        let mut projected = self.clone();
+        match &mut projected {
+            Self::Surface(surface) => {
+                surface.location += offset;
+                surface.clip = translate_optional(surface.clip, offset);
+                surface.clip = match (surface.clip, clip) {
+                    (Some(current), Some(animation_clip)) => {
+                        Some(current.intersection(animation_clip)?)
+                    }
+                    (None, Some(animation_clip)) => Some(animation_clip),
+                    (current, None) => current,
+                };
+                surface.visibility = translate_optional(surface.visibility, offset);
+                if let Some(rounding) = &mut surface.rounding {
+                    rounding.geometry.loc += offset;
+                }
+                surface.opacity *= opacity;
+                if let Some(blur) = &mut surface.protocol_blur {
+                    blur.alpha *= opacity;
+                }
+                surface.output_name = output_name.to_owned();
+            }
+            Self::Blur(blur) => {
+                blur.geometry.loc += offset;
+                if let Some(rounding) = &mut blur.clip {
+                    rounding.geometry.loc += offset;
+                }
+                if let Some(mask) = &mut blur.alpha_mask {
+                    mask.location += offset;
+                }
+                blur.alpha *= opacity;
+                blur.output_name = output_name.to_owned();
+            }
+            Self::Border(border) => {
+                border.geometry.loc += offset;
+                border.shape.loc += offset;
+                border.opacity *= opacity;
+                border.output_name = output_name.to_owned();
+            }
+            Self::Solid(solid) => {
+                solid.location += offset;
+                solid.output_name = output_name.to_owned();
+            }
+            Self::Memory(memory) => {
+                memory.location += offset;
+                memory.output_name = output_name.to_owned();
+            }
+            Self::Snapshot(snapshot) => {
+                snapshot.opacity *= opacity;
+                snapshot.output_name = output_name.to_owned();
+            }
+            Self::Damage(damage) => {
+                damage.geometry.loc += offset;
+                damage.output_name = output_name.to_owned();
+            }
+            Self::Animated(_) => return None,
+        }
+        Some(projected)
+    }
+}
+
+fn checked_round(value: f64) -> Option<i32> {
+    let rounded = value.round();
+    (rounded >= f64::from(i32::MIN) && rounded <= f64::from(i32::MAX)).then_some(rounded as i32)
+}
+
+fn geometry_rectangle(geometry: crate::animation::GeometryRect) -> Option<Rectangle<i32, Logical>> {
+    let rectangle = crate::animation::round_rect(geometry).ok()?;
+    Some(Rectangle::new(
+        (rectangle.location.x, rectangle.location.y).into(),
+        (rectangle.size.width, rectangle.size.height).into(),
+    ))
+}
+
+fn translate_optional(
+    geometry: Option<Rectangle<i32, Logical>>,
+    offset: Point<i32, Logical>,
+) -> Option<Rectangle<i32, Logical>> {
+    geometry.map(|mut geometry| {
+        geometry.loc += offset;
+        geometry
+    })
 }
 
 pub(crate) struct PointerTarget {
@@ -252,6 +388,7 @@ impl ShellState {
             width: 0,
             primary: true,
             special: false,
+            opacity: 1.0,
         }))
     }
 
@@ -322,7 +459,7 @@ impl ShellState {
         scene
     }
 
-    pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
+    pub(crate) fn scene_elements(&mut self, frames: &AnimationFrameSet) -> Vec<SceneElement> {
         let ids = self.presentation_order().collect::<Vec<_>>();
         let visually_focused = self.visually_focused_view();
         let mut elements = self
@@ -374,6 +511,9 @@ impl ShellState {
             .then_some(id);
             let root = self.views[index].root_surface().clone();
             let special = self.presented_is_special(id);
+            let projections = self
+                .animations
+                .projections(AnimationTarget::View(id), frames);
             for (popup, offset) in PopupManager::popups_for_surface(&root)
                 .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
             {
@@ -390,20 +530,23 @@ impl ShellState {
                     Point::from(content.location) + offset,
                     popup.geometry().size,
                 );
-                elements.push(SceneElement::Surface(SceneSurface {
-                    surface: popup.wl_surface().clone(),
-                    location: Point::from(content.location) + offset - popup.geometry().loc,
-                    clip: None,
-                    visibility: Some(geometry),
-                    output_name: output_name.clone(),
-                    snapshot_owner: None,
-                    damage_policy: SurfaceDamagePolicy::Tracked,
-                    rounding: None,
-                    opacity,
-                    protocol_blur,
-                    optimized_blur_source: false,
-                    special,
-                }));
+                elements.push(
+                    SceneElement::Surface(SceneSurface {
+                        surface: popup.wl_surface().clone(),
+                        location: Point::from(content.location) + offset - popup.geometry().loc,
+                        clip: None,
+                        visibility: Some(geometry),
+                        output_name: output_name.clone(),
+                        snapshot_owner: None,
+                        damage_policy: SurfaceDamagePolicy::Tracked,
+                        rounding: None,
+                        opacity,
+                        protocol_blur,
+                        optimized_blur_source: false,
+                        special,
+                    })
+                    .with_animation(projections.clone()),
+                );
                 if is_xdg {
                     let forced = appearance.forced_popup_blur()
                         && !crate::protocol::surface_tree_has_blur(popup.wl_surface());
@@ -417,30 +560,33 @@ impl ShellState {
                         special,
                     );
                     if let Some(blur) = blur {
-                        elements.push(SceneElement::Blur(blur));
+                        elements.push(SceneElement::Blur(blur).with_animation(projections.clone()));
                     }
                 }
             }
-            elements.push(SceneElement::Surface(SceneSurface {
-                surface: root,
-                location: self.views[index].surface_location(content),
-                clip: Some(Rectangle::new(content.location.into(), content.size.into())),
-                visibility: None,
-                output_name: output_name.clone(),
-                snapshot_owner,
-                damage_policy: if self.views[index].is_x11() {
-                    SurfaceDamagePolicy::FullOnFractionalScale
-                } else {
-                    SurfaceDamagePolicy::Tracked
-                },
-                rounding: self.scene_rounding(radius, content),
-                opacity: appearance.opacity(),
-                protocol_blur: self.protocol_blur_for_appearance(appearance),
-                optimized_blur_source: false,
-                special: self.presented_is_special(id),
-            }));
+            elements.push(
+                SceneElement::Surface(SceneSurface {
+                    surface: root,
+                    location: self.views[index].surface_location(content),
+                    clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+                    visibility: None,
+                    output_name: output_name.clone(),
+                    snapshot_owner,
+                    damage_policy: if self.views[index].is_x11() {
+                        SurfaceDamagePolicy::FullOnFractionalScale
+                    } else {
+                        SurfaceDamagePolicy::Tracked
+                    },
+                    rounding: self.scene_rounding(radius, content),
+                    opacity: appearance.opacity(),
+                    protocol_blur: self.protocol_blur_for_appearance(appearance),
+                    optimized_blur_source: false,
+                    special: self.presented_is_special(id),
+                })
+                .with_animation(projections.clone()),
+            );
             if let Some(blur) = self.scene_blur_for_view(index, content, appearance, &output_name) {
-                elements.push(SceneElement::Blur(blur));
+                elements.push(SceneElement::Blur(blur).with_animation(projections.clone()));
             }
             let color = self.border_color(id, visually_focused).as_f32().into();
             elements.extend(
@@ -452,14 +598,27 @@ impl ShellState {
                         border.special = special;
                         border
                     })
-                    .map(SceneElement::Border),
+                    .map(SceneElement::Border)
+                    .map(|element| element.with_animation(projections.clone())),
             );
             if let Some(damage) =
                 self.views[index].rounding_damage(radius, outer, &output_name, special)
             {
-                elements.push(SceneElement::Damage(damage));
+                elements.push(SceneElement::Damage(damage).with_animation(projections));
             }
         }
+        let demands = self.animations.demands(frames);
+        elements.extend(demands.into_iter().filter_map(|demand| {
+            geometry_rectangle(demand.damage).map(|geometry| {
+                SceneElement::Damage(SceneDamage {
+                    id: self.animation_damage_id.clone(),
+                    commit: CommitCounter::from(frames.generation() as usize),
+                    geometry,
+                    output_name: demand.output_name,
+                    special: false,
+                })
+            })
+        }));
         elements
     }
 
@@ -553,23 +712,29 @@ impl ShellState {
         })
     }
 
-    pub(crate) fn surface_under(&self, point: Point<f64, Logical>) -> Option<PointerTarget> {
+    pub(crate) fn surface_under(
+        &self,
+        point: Point<f64, Logical>,
+        output_name: Option<&str>,
+    ) -> Option<PointerTarget> {
         if let Some(target) = self.unmanaged_x11_under(point) {
             return Some(target);
         }
-        self.managed_surface_under(point, |_| true)
+        self.managed_surface_under(point, output_name, |_| true)
     }
 
     pub(crate) fn special_surface_under(
         &self,
         point: Point<f64, Logical>,
+        output_name: Option<&str>,
     ) -> Option<PointerTarget> {
-        self.managed_surface_under(point, |id| self.presented_is_special(id))
+        self.managed_surface_under(point, output_name, |id| self.presented_is_special(id))
     }
 
     fn managed_surface_under(
         &self,
         point: Point<f64, Logical>,
+        output_name: Option<&str>,
         include: impl Fn(ViewId) -> bool,
     ) -> Option<PointerTarget> {
         for id in self.presentation_order() {
@@ -581,6 +746,19 @@ impl ShellState {
             };
             let Some((outer, content)) = self.presented_target(id) else {
                 continue;
+            };
+            let point = match output_name {
+                Some(output_name) => match self.animations.latest_interaction_projection(
+                    AnimationTarget::View(id),
+                    output_name,
+                    crate::animation::GeometryPoint::new(point.x, point.y).ok()?,
+                ) {
+                    Some(Some(mapped)) => Point::from((mapped.x, mapped.y)),
+                    Some(None) => continue,
+                    None => point,
+                },
+                None if self.animations.has_target(AnimationTarget::View(id)) => continue,
+                None => point,
             };
             let root = view.root_surface().clone();
             let content_location = Point::from(content.location);
@@ -643,7 +821,18 @@ fn resolved_corner_radius(
 
 #[cfg(test)]
 mod tests {
-    use super::resolved_corner_radius;
+    use std::time::Duration;
+
+    use smithay::{
+        backend::renderer::{Color32F, element::Id, utils::CommitCounter},
+        utils::Rectangle,
+    };
+
+    use super::{SceneBorder, SceneElement, resolved_corner_radius};
+    use crate::animation::{
+        AnimationInteraction, AnimationProjection, GeometryPoint, GeometryRect, GeometrySize,
+        TransitionId,
+    };
     use sweets_config::CornerRadius;
 
     #[test]
@@ -676,5 +865,62 @@ mod tests {
             )
             .is_zero()
         );
+    }
+
+    #[test]
+    fn display_and_capture_projection_share_geometry_alpha_and_output_clip() {
+        let base = SceneElement::Border(SceneBorder {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            color: Color32F::BLACK,
+            geometry: Rectangle::new((200, 20).into(), (100, 80).into()),
+            shape: Rectangle::new((200, 20).into(), (100, 80).into()),
+            content_radius: CornerRadius::uniform(12),
+            width: 4,
+            primary: true,
+            output_name: "B".to_owned(),
+            snapshot_owner: None,
+            special: false,
+            opacity: 1.0,
+        });
+        let geometry = GeometryRect::new(
+            GeometryPoint::new(100.0, 20.0).expect("valid point"),
+            GeometrySize::new(100.0, 80.0).expect("valid size"),
+        );
+        let destination = GeometryRect::new(
+            GeometryPoint::new(200.0, 20.0).expect("valid point"),
+            GeometrySize::new(100.0, 80.0).expect("valid size"),
+        );
+        let projection = AnimationProjection {
+            transition: TransitionId::test(1),
+            frame_generation: 9,
+            sample: Duration::from_millis(125),
+            geometry,
+            destination,
+            clip: None,
+            opacity: 0.5,
+            interaction: AnimationInteraction::Interactive,
+            done: false,
+        };
+        let animated = base.with_animation(vec![("A".to_owned(), projection)]);
+        let display = animated
+            .projected_for_output("A")
+            .expect("display projection exists");
+        let capture = animated
+            .projected_for_output("A")
+            .expect("capture projection exists");
+        let (SceneElement::Border(display), SceneElement::Border(capture)) = (display, capture)
+        else {
+            panic!("projected fixture must remain a border");
+        };
+        assert_eq!(
+            display.geometry,
+            Rectangle::new((100, 20).into(), (100, 80).into())
+        );
+        assert_eq!(display.geometry, capture.geometry);
+        assert_eq!(display.opacity, 0.5);
+        assert_eq!(display.opacity, capture.opacity);
+        assert_eq!(display.output_name, "A");
+        assert!(animated.projected_for_output("B").is_none());
     }
 }
