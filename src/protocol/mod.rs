@@ -52,6 +52,7 @@ mod actions;
 mod capture;
 pub(crate) use capture::CaptureRequest;
 mod client;
+pub(crate) use client::surface_client_scale;
 mod config;
 mod config_error;
 mod desktop;

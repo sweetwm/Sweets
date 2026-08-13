@@ -18,13 +18,12 @@ use smithay::{
         },
     },
     input::pointer::{CursorImageStatus, CursorImageSurfaceData},
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::compositor::with_states,
-    xwayland::XWaylandClientData,
 };
 
-use crate::{cursor::CursorThemeSnapshot, shell::SceneElement};
+use crate::{cursor::CursorThemeSnapshot, protocol::surface_client_scale, shell::SceneElement};
 
 mod blur;
 mod capture;
@@ -533,7 +532,7 @@ impl CursorRenderer {
                     Kind::Cursor,
                 )
                 .into_iter();
-                let client_scale = xwayland_client_scale(surface);
+                let client_scale = surface_client_scale(surface);
                 let native_size = cursor.theme.x11_target_size(client_scale);
                 if client_scale == 1.0 {
                     elements.map(SceneRenderElement::from).collect()
@@ -631,18 +630,6 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
             .and_then(|data| data.lock().ok().map(|attributes| attributes.hotspot))
             .unwrap_or_default()
     })
-}
-
-fn xwayland_client_scale(surface: &WlSurface) -> f64 {
-    surface
-        .client()
-        .and_then(|client| {
-            client
-                .get_data::<XWaylandClientData>()
-                .map(|data| data.compositor_state.client_scale())
-        })
-        .filter(|scale| scale.is_finite() && *scale >= 1.0)
-        .unwrap_or(1.0)
 }
 
 pub(crate) fn output_geometry(

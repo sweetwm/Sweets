@@ -168,9 +168,7 @@ impl ShellState {
         self.desktop.remove_view(view.id());
         self.forget_resize_view(view.id());
         self.sync_toplevel_configures();
-        if !self.resize_transactions.is_active() {
-            self.reconfigure_popups_for_output();
-        }
+        self.reconfigure_popups_if_transaction_idle();
 
         let wl_surface = view.root_surface().clone();
         info!(
@@ -237,9 +235,7 @@ impl ShellState {
         }
         if removed {
             self.sync_toplevel_configures();
-            if !self.resize_transactions.is_active() {
-                self.reconfigure_popups_for_output();
-            }
+            self.reconfigure_popups_if_transaction_idle();
         }
         removed
     }
@@ -282,9 +278,7 @@ impl ShellState {
         });
         if removed_view {
             self.sync_toplevel_configures();
-            if !self.resize_transactions.is_active() {
-                self.reconfigure_popups_for_output();
-            }
+            self.reconfigure_popups_if_transaction_idle();
         }
         removed_view || popup_count != self.popups.len()
     }

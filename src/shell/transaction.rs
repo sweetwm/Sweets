@@ -26,6 +26,14 @@ impl ShellState {
         self.resize_transactions.is_active()
     }
 
+    pub(super) fn reconfigure_popups_if_transaction_idle(&mut self) -> bool {
+        if self.resize_transactions.is_active() {
+            return false;
+        }
+        self.reconfigure_popups_for_output();
+        true
+    }
+
     pub(super) fn capture_resize_presentation(&mut self) {
         if self.resize_transactions.is_active() {
             return;
@@ -674,7 +682,11 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{SpecialPresentation, move_overlay_order, x11_covering_target};
+    use smithay::wayland::compositor::Barrier;
+
+    use super::{
+        ActiveResizeTransaction, SpecialPresentation, move_overlay_order, x11_covering_target,
+    };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
     use crate::shell::ShellState;
@@ -733,5 +745,25 @@ mod tests {
             x11_covering_target(target, held),
             LayoutRect::new((100, 50), (1_000, 700))
         );
+    }
+
+    #[test]
+    fn popup_reconfiguration_waits_for_an_active_transaction() {
+        let mut shell = ShellState::default();
+        assert!(shell.reconfigure_popups_if_transaction_idle());
+
+        shell.resize_transactions.active = Some(ActiveResizeTransaction {
+            generation: 1,
+            barrier: Barrier::new(false),
+            targets: Vec::new(),
+            order: Vec::new(),
+            focus: None,
+            special: Vec::new(),
+            special_overlay: None,
+            waiting: Vec::new(),
+            blocked_clients: Default::default(),
+        });
+
+        assert!(!shell.reconfigure_popups_if_transaction_idle());
     }
 }

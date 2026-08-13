@@ -5,8 +5,9 @@ use std::sync::{
 
 use smithay::{
     reexports::wayland_server::{
-        Client,
+        Client, Resource,
         backend::{ClientData, ClientId, DisconnectReason},
+        protocol::wl_surface::WlSurface,
     },
     wayland::compositor::CompositorClientState,
     xwayland::XWaylandClientData,
@@ -37,6 +38,14 @@ pub(crate) fn compositor_state_for_client(client: &Client) -> &CompositorClientS
         return &data.compositor_state;
     }
     unreachable!("Sweets registered a client without compositor state")
+}
+
+pub(crate) fn surface_client_scale(surface: &WlSurface) -> f64 {
+    surface
+        .client()
+        .map(|client| compositor_state_for_client(&client).client_scale())
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
 }
 
 impl State {
