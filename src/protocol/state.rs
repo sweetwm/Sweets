@@ -58,6 +58,32 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn animation_output_has_demand(&self, output_name: &str) -> bool {
+        self.shell.animation_output_has_demand(output_name)
+    }
+
+    pub(crate) fn animation_output_requires_composition(
+        &self,
+        output_name: &str,
+        frames: &crate::animation::AnimationFrameSet,
+    ) -> bool {
+        self.shell
+            .animation_output_requires_composition(output_name, frames)
+    }
+
+    pub(crate) fn record_animation_output_submitted(
+        &mut self,
+        output_name: &str,
+        frames: &crate::animation::AnimationFrameSet,
+    ) {
+        self.shell
+            .record_animation_output_submitted(output_name, frames);
+    }
+
+    pub(crate) fn record_animation_render_failure(&mut self, output_name: &str) {
+        self.shell.record_animation_render_failure(output_name);
+    }
+
     pub(crate) fn install_runtime(&mut self, runtime: crate::compositor::RuntimeData) {
         assert!(
             self.runtime.is_none(),

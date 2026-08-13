@@ -499,7 +499,11 @@ impl State {
             }
             feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
         }
-        if completion.redraw_pending
+        let animation_redraw = crate::animation::animation_continuation(
+            crate::animation::AnimationFrameEvent::Presented,
+            self.animation_output_has_demand(&output.name()),
+        ) == crate::animation::AnimationContinuation::RequestRedraw;
+        if (completion.redraw_pending || animation_redraw)
             && let Err(error) = self.render_native_outputs_with_queue_recovery(loop_handle)
         {
             error!(%error, "native redraw after page flip failed");
@@ -511,7 +515,15 @@ impl State {
         &mut self,
         loop_handle: &LoopHandle<'static, State>,
     ) -> Result<crate::backend::NativeRenderStatus, RuntimeError> {
-        let status = self.render_native_outputs()?;
+        let status = match self.render_native_outputs() {
+            Ok(status) => status,
+            Err(error) => {
+                for (output, _) in self.backend.outputs() {
+                    self.record_animation_render_failure(&output.name());
+                }
+                return Err(error);
+            }
+        };
         self.update_native_queue_retry(&status, loop_handle)?;
         Ok(status)
     }

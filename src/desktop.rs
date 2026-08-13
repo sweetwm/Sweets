@@ -150,6 +150,10 @@ impl OutputDescriptor {
         self.bounds
     }
 
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
     #[cfg(test)]
     fn test(name: &str, bounds: LayoutRect) -> Self {
         Self::new(

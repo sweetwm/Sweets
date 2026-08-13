@@ -20,13 +20,17 @@ impl PlanePolicy {
         scene: &[SceneElement],
         fullscreen: bool,
         secure_scene: bool,
+        animation_composition: bool,
     ) -> Self {
-        let mut output_elements = scene
+        let projected = scene
             .iter()
-            .filter(|element| element.visible_on_output(output_name, output_geometry));
+            .filter_map(|element| element.projected_for_output(output_name))
+            .filter(|element| element.visible_on_output(output_name, output_geometry))
+            .collect::<Vec<_>>();
+        let mut output_elements = projected.iter();
         let first = output_elements.next();
         let mut single_surface = matches!(first, Some(SceneElement::Surface(_)));
-        let mut has_effect = first.is_some_and(SceneElement::has_framebuffer_effect);
+        let mut has_effect = first.is_some_and(|element| element.has_framebuffer_effect());
         for element in output_elements {
             single_surface = false;
             has_effect |= element.has_framebuffer_effect();
@@ -47,6 +51,7 @@ impl PlanePolicy {
             compositor_opacity_opaque,
             constant_alpha_opaque,
             has_effect,
+            animation_composition,
             secure_scene,
             normal_transform: transform == Transform::Normal,
         })
@@ -59,6 +64,7 @@ impl PlanePolicy {
                 && inputs.compositor_opacity_opaque
                 && inputs.constant_alpha_opaque
                 && !inputs.has_effect
+                && !inputs.animation_composition
                 && !inputs.secure_scene
                 && inputs.normal_transform,
             cursor: !inputs.secure_scene,
@@ -93,6 +99,7 @@ pub(super) struct PlanePolicyInputs {
     pub(super) compositor_opacity_opaque: bool,
     pub(super) constant_alpha_opaque: bool,
     pub(super) has_effect: bool,
+    pub(super) animation_composition: bool,
     pub(super) secure_scene: bool,
     pub(super) normal_transform: bool,
 }
@@ -109,6 +116,7 @@ mod tests {
         compositor_opacity_opaque: true,
         constant_alpha_opaque: true,
         has_effect: false,
+        animation_composition: false,
         secure_scene: false,
         normal_transform: true,
     };
@@ -143,6 +151,10 @@ mod tests {
             },
             PlanePolicyInputs {
                 has_effect: true,
+                ..ELIGIBLE
+            },
+            PlanePolicyInputs {
+                animation_composition: true,
                 ..ELIGIBLE
             },
             PlanePolicyInputs {
@@ -204,6 +216,16 @@ mod tests {
     fn blur_effect_disables_only_primary_scanout() {
         let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
             has_effect: true,
+            ..ELIGIBLE
+        });
+        assert!(!policy.primary);
+        assert!(policy.cursor);
+    }
+
+    #[test]
+    fn animation_projection_disables_only_primary_scanout() {
+        let policy = PlanePolicy::from_inputs(PlanePolicyInputs {
+            animation_composition: true,
             ..ELIGIBLE
         });
         assert!(!policy.primary);

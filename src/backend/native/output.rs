@@ -254,7 +254,7 @@ impl NativeOutput {
                 theme: crate::cursor::CursorThemeSnapshot::empty(),
                 dnd_icon: None,
             };
-            let _ = output.render(gpu.renderer(), &[], &cursor, false, false)?;
+            let _ = output.render(gpu.renderer(), &[], &cursor, false, false, false)?;
         } else {
             output.compositor.clear().map_err(ScanoutError::Power)?;
         }

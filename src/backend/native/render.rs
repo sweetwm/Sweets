@@ -50,6 +50,7 @@ impl NativeBackend {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen_outputs: &[String],
+        animation_composition_outputs: &[String],
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.rendering_active() {
             return Ok(NativeRenderStatus::default());
@@ -57,7 +58,13 @@ impl NativeBackend {
         let mut status = NativeRenderStatus::default();
         let mut access_loss = None;
         for device in self.devices.values_mut() {
-            let outcomes = match device.render(surfaces, cursor, secure_scene, fullscreen_outputs) {
+            let outcomes = match device.render(
+                surfaces,
+                cursor,
+                secure_scene,
+                fullscreen_outputs,
+                animation_composition_outputs,
+            ) {
                 Ok(outcomes) => outcomes,
                 Err((output, source)) if source.is_session_access_loss() => {
                     access_loss = Some((output, source));
