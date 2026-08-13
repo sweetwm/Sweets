@@ -191,8 +191,6 @@ pub(crate) enum StackingClass {
 pub(crate) struct WindowSizeHints {
     pub(crate) minimum: Option<(i32, i32)>,
     pub(crate) maximum: Option<(i32, i32)>,
-    pub(crate) base: Option<(i32, i32)>,
-    pub(crate) increment: Option<(i32, i32)>,
     pub(crate) aspect: Option<((i32, i32), (i32, i32))>,
 }
 
@@ -238,21 +236,8 @@ impl WindowSizeHints {
                 size.1 = size.1.min(maximum.1);
             }
         }
-        if let Some(increment) = self.increment {
-            let base = self.base.or(self.minimum).unwrap_or((0, 0));
-            size.0 = snap_increment(size.0, base.0, increment.0);
-            size.1 = snap_increment(size.1, base.1, increment.1);
-        }
         constrain_aspect(size, self.aspect)
     }
-}
-
-fn snap_increment(value: i32, base: i32, increment: i32) -> i32 {
-    if increment <= 0 || value <= base {
-        return value.max(1);
-    }
-    base.saturating_add((value - base) / increment * increment)
-        .max(1)
 }
 
 fn constrain_aspect(mut size: (i32, i32), aspect: Option<((i32, i32), (i32, i32))>) -> (i32, i32) {

@@ -80,8 +80,6 @@ pub(super) fn size_hints(surface: &X11Surface) -> WindowSizeHints {
     WindowSizeHints {
         minimum: surface.min_size().map(|size| (size.w, size.h)),
         maximum: surface.max_size().map(|size| (size.w, size.h)),
-        base: surface.base_size().map(|size| (size.w, size.h)),
-        increment: raw.and_then(|hints| hints.size_increment),
         aspect: raw
             .and_then(|hints| hints.aspect)
             .map(|(minimum, maximum)| {
@@ -114,15 +112,13 @@ mod tests {
     use super::{X11_METADATA_BYTE_LIMIT, bounded_string};
 
     #[test]
-    fn size_hints_snap_increments_and_preserve_aspect() {
+    fn size_hints_preserve_minimum_maximum_and_aspect() {
         let hints = WindowSizeHints {
             minimum: Some((100, 100)),
             maximum: Some((800, 800)),
-            base: Some((100, 100)),
-            increment: Some((10, 10)),
             aspect: Some(((4, 3), (16, 9))),
         };
-        assert_eq!(hints.constrain((257, 100)), (250, 140));
+        assert_eq!(hints.constrain((257, 100)), (257, 144));
         assert_eq!(hints.constrain((110, 400)), (533, 400));
     }
 
