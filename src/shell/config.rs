@@ -33,6 +33,20 @@ impl ShellState {
         self.drag_center_cursor = enabled;
     }
 
+    pub(crate) fn replace_animation_config(
+        &mut self,
+        config: sweets_config::AnimationsConfig,
+    ) -> bool {
+        let move_was_enabled = self.animation_config.enabled()
+            && self.animation_config.window_move().enabled()
+            && !self.animation_config.window_move().duration().is_zero();
+        let move_is_enabled = config.enabled()
+            && config.window_move().enabled()
+            && !config.window_move().duration().is_zero();
+        self.animation_config = config;
+        move_was_enabled && !move_is_enabled && self.animations.settle_all()
+    }
+
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.replace_workspace_mode(mode) {

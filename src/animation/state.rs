@@ -72,20 +72,31 @@ pub(crate) enum AnimationInteraction {
 pub(crate) struct TransitionOutput {
     pub(crate) name: String,
     pub(crate) bounds: GeometryRect,
+    pub(crate) source: GeometryRect,
+    pub(crate) source_opacity: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct AnimationTransitionDescriptor {
     pub(crate) target: AnimationTarget,
-    pub(crate) source: GeometryRect,
     pub(crate) destination: GeometryRect,
-    pub(crate) source_opacity: f64,
     pub(crate) destination_opacity: f64,
     pub(crate) clip: Option<GeometryRect>,
     pub(crate) blur_spread: f64,
     pub(crate) interaction: AnimationInteraction,
     pub(crate) outputs: Vec<TransitionOutput>,
     pub(crate) spec: sweets_config::AnimationSpec,
+    pub(crate) ownership: Option<AnimationOwnership>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct AnimationOwnership {
+    pub(crate) source_output: String,
+    pub(crate) destination_output: String,
+    pub(crate) source_order: usize,
+    pub(crate) destination_order: usize,
+    pub(crate) source_special: bool,
+    pub(crate) destination_special: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -206,6 +217,7 @@ struct OutputState {
     endpoint_submitted: bool,
     cleanup_submitted: bool,
     timeline: Timeline,
+    pending_first_sample: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -218,6 +230,7 @@ struct Transition {
     blur_spread: f64,
     interaction: AnimationInteraction,
     outputs: Vec<OutputState>,
+    ownership: Option<AnimationOwnership>,
 }
 
 #[derive(Debug, Default)]
@@ -259,12 +272,13 @@ impl AnimationState {
             .map(|output| OutputState {
                 name: output.name,
                 bounds: output.bounds,
-                source: descriptor.source,
-                source_opacity: descriptor.source_opacity,
+                source: output.source,
+                source_opacity: output.source_opacity,
                 last_submitted: None,
                 endpoint_submitted: false,
                 cleanup_submitted: false,
                 timeline,
+                pending_first_sample: false,
             })
             .collect();
         self.transitions.push(Transition {
@@ -276,10 +290,26 @@ impl AnimationState {
             blur_spread: descriptor.blur_spread,
             interaction: descriptor.interaction,
             outputs,
+            ownership: descriptor.ownership,
         });
         self.stats.started = self.stats.started.saturating_add(1);
         tracing::trace!(transition = id.value(), ?descriptor.target, "started animation transition");
         Ok(Some(id))
+    }
+
+    pub(crate) fn start_on_next_frame(
+        &mut self,
+        descriptor: AnimationTransitionDescriptor,
+    ) -> Result<Option<TransitionId>, AnimationError> {
+        let id = self.start(descriptor, self.latest_observation)?;
+        if let Some(id) = id
+            && let Some(transition) = self.transitions.iter_mut().find(|item| item.id == id)
+        {
+            for output in &mut transition.outputs {
+                output.pending_first_sample = true;
+            }
+        }
+        Ok(id)
     }
 
     pub(crate) fn projections(
@@ -299,6 +329,65 @@ impl AnimationState {
                     .projection(output, frames)
                     .ok()
                     .map(|projection| (output.name.clone(), projection))
+            })
+            .collect()
+    }
+
+    pub(crate) fn take_submitted_projections(
+        &mut self,
+        target: AnimationTarget,
+    ) -> Vec<(String, AnimationProjection)> {
+        let Some(index) = self
+            .transitions
+            .iter()
+            .position(|transition| transition.target == target)
+        else {
+            return Vec::new();
+        };
+        let transition = self.transitions.remove(index);
+        self.stats.cancelled = self.stats.cancelled.saturating_add(1);
+        tracing::trace!(
+            transition = transition.id.value(),
+            ?target,
+            "froze animation transition at submitted pixels"
+        );
+        transition
+            .outputs
+            .iter()
+            .filter(|output| !output.endpoint_submitted)
+            .map(|output| {
+                (
+                    output.name.clone(),
+                    output
+                        .last_submitted
+                        .unwrap_or_else(|| transition.source_projection(output)),
+                )
+            })
+            .collect()
+    }
+
+    pub(crate) fn submitted_projections(
+        &self,
+        target: AnimationTarget,
+    ) -> Vec<(String, AnimationProjection)> {
+        let Some(transition) = self
+            .transitions
+            .iter()
+            .find(|transition| transition.target == target)
+        else {
+            return Vec::new();
+        };
+        transition
+            .outputs
+            .iter()
+            .filter(|output| !output.endpoint_submitted)
+            .map(|output| {
+                (
+                    output.name.clone(),
+                    output
+                        .last_submitted
+                        .unwrap_or_else(|| transition.source_projection(output)),
+                )
             })
             .collect()
     }
@@ -391,6 +480,14 @@ impl AnimationState {
             .any(|transition| transition.target == target)
     }
 
+    pub(crate) fn ownership(&self, target: AnimationTarget) -> Option<&AnimationOwnership> {
+        self.transitions
+            .iter()
+            .find(|transition| transition.target == target)?
+            .ownership
+            .as_ref()
+    }
+
     pub(crate) fn output_requires_composition(
         &self,
         output_name: &str,
@@ -438,6 +535,19 @@ impl AnimationState {
                 transition.outputs[index].last_submitted = Some(projection);
                 transition.outputs[index].endpoint_submitted = projection.done;
                 self.stats.submitted = self.stats.submitted.saturating_add(1);
+                if transition.outputs[index].pending_first_sample {
+                    let previous = transition.outputs[index].timeline;
+                    if let Ok(Some(timeline)) = Timeline::new(
+                        0.0,
+                        1.0,
+                        projection.sample,
+                        previous.duration(),
+                        previous.timing(),
+                    ) {
+                        transition.outputs[index].timeline = timeline;
+                    }
+                    transition.outputs[index].pending_first_sample = false;
+                }
                 if projection.done
                     && !transition.cleanup_frame_intersects(&transition.outputs[index])
                 {
@@ -491,6 +601,7 @@ impl AnimationState {
             }
             output.endpoint_submitted = false;
             output.cleanup_submitted = false;
+            output.pending_first_sample = false;
             output.timeline = timeline;
         }
         transition.destination = destination;
@@ -515,6 +626,41 @@ impl AnimationState {
         let cancelled = self.transitions.len() as u64;
         self.transitions.clear();
         self.stats.cancelled = self.stats.cancelled.saturating_add(cancelled);
+    }
+
+    pub(crate) fn settle_target(&mut self, target: AnimationTarget) -> bool {
+        let Some(transition) = self
+            .transitions
+            .iter_mut()
+            .find(|transition| transition.target == target)
+        else {
+            return false;
+        };
+        for output in &mut transition.outputs {
+            output.endpoint_submitted = true;
+            output.cleanup_submitted = false;
+            output.pending_first_sample = false;
+        }
+        self.stats.cancelled = self.stats.cancelled.saturating_add(1);
+        tracing::trace!(
+            transition = transition.id.value(),
+            ?target,
+            "settled animation transition at stable target"
+        );
+        true
+    }
+
+    pub(crate) fn settle_all(&mut self) -> bool {
+        let mut changed = false;
+        let targets = self
+            .transitions
+            .iter()
+            .map(|transition| transition.target)
+            .collect::<Vec<_>>();
+        for target in targets {
+            changed |= self.settle_target(target);
+        }
+        changed
     }
 
     pub(crate) fn retain_outputs(&mut self, output_names: &[String]) {
@@ -583,6 +729,20 @@ impl AnimationState {
 }
 
 impl Transition {
+    fn source_projection(&self, output: &OutputState) -> AnimationProjection {
+        AnimationProjection {
+            transition: self.id,
+            frame_generation: 0,
+            sample: output.timeline.start(),
+            geometry: output.source,
+            destination: self.destination,
+            clip: self.clip,
+            opacity: output.source_opacity,
+            interaction: self.interaction,
+            done: false,
+        }
+    }
+
     fn cleanup_frame_intersects(&self, output: &OutputState) -> bool {
         expand_rect(self.destination, self.blur_spread)
             .and_then(|damage| intersection(damage, output.bounds))
@@ -594,6 +754,12 @@ impl Transition {
         output: &OutputState,
         frames: &AnimationFrameSet,
     ) -> Result<AnimationProjection, AnimationError> {
+        if output.pending_first_sample {
+            let mut projection = self.source_projection(output);
+            projection.frame_generation = frames.generation();
+            projection.sample = frames.frame(&output.name).sample();
+            return Ok(projection);
+        }
         let sample = frames.frame(&output.name).sample();
         let progress = output.timeline.value(sample)?;
         let clamped = output.timeline.clamped_progress(sample);
@@ -648,7 +814,6 @@ impl Transition {
 }
 
 fn validate_descriptor(descriptor: &AnimationTransitionDescriptor) -> Result<(), AnimationError> {
-    validate_opacity(descriptor.source_opacity)?;
     validate_opacity(descriptor.destination_opacity)?;
     if !descriptor.blur_spread.is_finite() || descriptor.blur_spread < 0.0 {
         return Err(AnimationError::InvalidBlurSpread);
@@ -660,6 +825,7 @@ fn validate_descriptor(descriptor: &AnimationTransitionDescriptor) -> Result<(),
         return Err(AnimationError::TooManyOutputs);
     }
     for (index, output) in descriptor.outputs.iter().enumerate() {
+        validate_opacity(output.source_opacity)?;
         if output.name.is_empty() {
             return Err(AnimationError::EmptyOutput);
         }
@@ -669,6 +835,18 @@ fn validate_descriptor(descriptor: &AnimationTransitionDescriptor) -> Result<(),
         {
             return Err(AnimationError::DuplicateOutput(output.name.clone()));
         }
+    }
+    if let Some(ownership) = &descriptor.ownership
+        && (!descriptor
+            .outputs
+            .iter()
+            .any(|output| output.name == ownership.source_output)
+            || !descriptor
+                .outputs
+                .iter()
+                .any(|output| output.name == ownership.destination_output))
+    {
+        return Err(AnimationError::NoOutputs);
     }
     Ok(())
 }
@@ -765,15 +943,14 @@ mod tests {
     fn descriptor(outputs: Vec<TransitionOutput>) -> AnimationTransitionDescriptor {
         AnimationTransitionDescriptor {
             target: AnimationTarget::Synthetic(7),
-            source: rectangle(0.0, 20.0, 100.0, 80.0),
             destination: rectangle(200.0, 20.0, 100.0, 80.0),
-            source_opacity: 0.5,
             destination_opacity: 1.0,
             clip: Some(rectangle(0.0, 0.0, 400.0, 200.0)),
             blur_spread: 8.0,
             interaction: AnimationInteraction::Interactive,
             outputs,
             spec: spec(),
+            ownership: None,
         }
     }
 
@@ -781,6 +958,8 @@ mod tests {
         TransitionOutput {
             name: name.to_owned(),
             bounds: rectangle(x, 0.0, width, 200.0),
+            source: rectangle(0.0, 20.0, 100.0, 80.0),
+            source_opacity: 0.5,
         }
     }
 
@@ -1041,6 +1220,126 @@ mod tests {
         assert_eq!(demands[0].damage, rectangle(0.0, 12.0, 120.0, 96.0));
         assert!(demands[0].composition_required);
         assert!(!demands[0].cleanup);
+    }
+
+    #[test]
+    fn move_transition_retains_stable_source_and_destination_ownership() {
+        let mut descriptor = descriptor(vec![
+            output("source", 0.0, 200.0),
+            output("destination", 200.0, 200.0),
+        ]);
+        let ownership = AnimationOwnership {
+            source_output: "source".to_owned(),
+            destination_output: "destination".to_owned(),
+            source_order: 4,
+            destination_order: 1,
+            source_special: false,
+            destination_special: true,
+        };
+        descriptor.ownership = Some(ownership.clone());
+        let mut state = AnimationState::default();
+        state
+            .start(descriptor, Duration::ZERO)
+            .expect("valid owned transition");
+        assert_eq!(
+            state.ownership(AnimationTarget::Synthetic(7)),
+            Some(&ownership)
+        );
+    }
+
+    #[test]
+    fn production_start_submits_the_exact_source_before_advancing() {
+        let mut state = AnimationState::default();
+        state
+            .start_on_next_frame(descriptor(vec![output("A", 0.0, 400.0)]))
+            .expect("valid transition");
+        let first = frames(10, 90, &[("A", 120)]);
+        let projection = state
+            .projection(AnimationTarget::Synthetic(7), "A", &first)
+            .expect("first projection");
+        assert_eq!(projection.geometry, rectangle(0.0, 20.0, 100.0, 80.0));
+        state.record_submitted("A", &first);
+
+        let later = frames(11, 150, &[("A", 150)]);
+        let projection = state
+            .projection(AnimationTarget::Synthetic(7), "A", &later)
+            .expect("advancing projection");
+        assert!(projection.geometry.location.x > 0.0);
+        assert!(projection.geometry.location.x < 200.0);
+    }
+
+    #[test]
+    fn interrupted_reversals_begin_at_submitted_pixels_at_quarter_samples() {
+        for sample in [62, 125, 187] {
+            let mut state = AnimationState::default();
+            state
+                .start(descriptor(vec![output("A", 0.0, 400.0)]), Duration::ZERO)
+                .expect("valid transition");
+            let submitted = frames(20, sample, &[("A", sample)]);
+            let displayed = state
+                .projection(AnimationTarget::Synthetic(7), "A", &submitted)
+                .expect("displayed projection");
+            state.record_submitted("A", &submitted);
+            let held = state.take_submitted_projections(AnimationTarget::Synthetic(7));
+            assert_eq!(held.len(), 1);
+            assert_eq!(held[0].1.geometry, displayed.geometry);
+
+            let mut reverse = descriptor(vec![output("A", 0.0, 400.0)]);
+            reverse.destination = rectangle(0.0, 20.0, 100.0, 80.0);
+            reverse.outputs[0].source = held[0].1.geometry;
+            reverse.outputs[0].source_opacity = held[0].1.opacity;
+            state
+                .start_on_next_frame(reverse)
+                .expect("reverse transition");
+            let first = frames(21, sample + 30, &[("A", sample + 30)]);
+            assert_eq!(
+                state
+                    .projection(AnimationTarget::Synthetic(7), "A", &first)
+                    .expect("reverse first projection")
+                    .geometry,
+                displayed.geometry
+            );
+            state.record_submitted("A", &first);
+            let endpoint = frames(22, sample + 280, &[("A", sample + 280)]);
+            assert_eq!(
+                state
+                    .projection(AnimationTarget::Synthetic(7), "A", &endpoint)
+                    .expect("reverse endpoint")
+                    .geometry,
+                rectangle(0.0, 20.0, 100.0, 80.0)
+            );
+        }
+    }
+
+    #[test]
+    fn observing_submitted_pixels_does_not_cancel_a_live_transition() {
+        let mut state = AnimationState::default();
+        state
+            .start(descriptor(vec![output("A", 0.0, 400.0)]), Duration::ZERO)
+            .expect("valid transition");
+        let submitted = frames(1, 100, &[("A", 100)]);
+        state.record_submitted("A", &submitted);
+        let observed = state.submitted_projections(AnimationTarget::Synthetic(7));
+        assert_eq!(observed.len(), 1);
+        assert!(state.has_target(AnimationTarget::Synthetic(7)));
+        assert_eq!(state.stats().cancelled, 0);
+    }
+
+    #[test]
+    fn settling_live_transitions_keeps_one_target_cleanup_frame() {
+        let mut state = AnimationState::default();
+        state
+            .start(descriptor(vec![output("A", 0.0, 400.0)]), Duration::ZERO)
+            .expect("valid transition");
+        let submitted = frames(1, 100, &[("A", 100)]);
+        state.record_submitted("A", &submitted);
+        assert!(state.settle_all());
+        assert!(!state.output_requires_composition("A", &submitted));
+        let demands = state.demands(&submitted);
+        assert_eq!(demands.len(), 1);
+        assert!(demands[0].cleanup);
+        state.record_submitted("A", &submitted);
+        assert_eq!(state.transition_count(), 0);
     }
 
     #[test]
