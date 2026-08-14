@@ -47,6 +47,7 @@ pub(super) struct ActiveResizeTransaction {
 #[derive(Clone, Debug)]
 pub(super) struct HeldAnimationProjection {
     pub(super) view_id: ViewId,
+    pub(super) source_output: Option<String>,
     pub(super) outputs: Vec<(String, AnimationProjection)>,
 }
 
@@ -170,15 +171,12 @@ impl ResizeTransactions {
     pub(super) fn take_animation_hold(
         &mut self,
         view_id: ViewId,
-    ) -> Vec<(String, AnimationProjection)> {
-        let Some(index) = self
+    ) -> Option<HeldAnimationProjection> {
+        let index = self
             .animation_holds
             .iter()
-            .position(|hold| hold.view_id == view_id)
-        else {
-            return Vec::new();
-        };
-        self.animation_holds.remove(index).outputs
+            .position(|hold| hold.view_id == view_id)?;
+        Some(self.animation_holds.remove(index))
     }
 }
 

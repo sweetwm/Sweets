@@ -12,7 +12,7 @@ use smithay::{
                 solid::{SolidColorBuffer, SolidColorRenderElement},
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
                 texture::TextureRenderElement,
-                utils::CropRenderElement,
+                utils::{CropRenderElement, RescaleRenderElement},
             },
             gles::{GlesRenderer, GlesTexture},
         },
@@ -55,8 +55,8 @@ pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
 use rounding::{
     ExtraDamage, RoundedBorderRenderElement, RoundedColorRenderElement,
-    RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
-    shaders, will_clip,
+    RoundedRescaledSurfaceRenderElement, RoundedSurfaceRenderElement, RoundedTextureRenderElement,
+    expanded_radius, fitted_radius, shaders, will_clip,
 };
 pub(crate) use snapshot::SceneSnapshotCache;
 use snapshot::{SnapshotRefresh, SnapshotSurfacePresentation};
@@ -73,6 +73,11 @@ render_elements! {
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
     RoundedSurface=RoundedSurfaceRenderElement,
     FullDamageRoundedSurface=FullCommitDamage<RoundedSurfaceRenderElement>,
+    RescaledSurface=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
+    ClippedRescaledSurface=CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    FullDamageClippedRescaledSurface=FullCommitDamage<CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>>,
+    RoundedRescaledSurface=RoundedRescaledSurfaceRenderElement,
+    FullDamageRoundedRescaledSurface=FullCommitDamage<RoundedRescaledSurfaceRenderElement>,
     RoundedSnapshotTexture=RoundedTextureRenderElement,
     ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
     RoundedColor=RoundedColorRenderElement,
@@ -177,6 +182,27 @@ impl CursorRenderer {
                     .map(|(_, projection)| projection.transition)
             })
             .collect::<Vec<_>>();
+        // A replacement resize must inherit the exact frozen source owned by
+        // the last submitted transition before retention drops that retired
+        // transition ID. Prepare every snapshot lineage from the complete
+        // scene because the first output rendered may not be one intersected
+        // by the replacement transition.
+        for element in scene {
+            let SceneElement::Animated(animated) = element else {
+                continue;
+            };
+            if !matches!(animated.base.as_ref(), SceneElement::Snapshot(_)) {
+                continue;
+            }
+            let Some((output_name, _)) = animated.projections.first() else {
+                continue;
+            };
+            let Some(SceneElement::Snapshot(snapshot)) = element.projected_for_output(output_name)
+            else {
+                continue;
+            };
+            self.scene_snapshots.prepare_frozen(&snapshot);
+        }
         self.scene_snapshots
             .retain_frozen(&active_snapshot_transitions);
         let mut projected_scene = scene
@@ -217,40 +243,55 @@ impl CursorRenderer {
         for element in &projected_scene {
             if !element.visible_on_output(output.name, output.geometry) {
                 if refresh_snapshots
-                    && active_snapshot_transitions.is_empty()
                     && let SceneElement::Surface(surface) = element
-                    && surface.snapshot_owner.is_some()
-                    && let Some(clip) = surface.clip
+                    && let Some(owner) = surface.snapshot_owner
                 {
-                    // Keep renderer-context-local handles for managed roots
-                    // even while the root is outside this output. No
-                    // client-sized texture is allocated: this only imports or
-                    // refcounts the client's natural buffer for later freezes.
-                    let surface_nodes =
-                        surface_tree::snapshot(renderer, surface, output.geometry, output.scale);
-                    snapshot_refresh.cache_surface(
-                        surface.snapshot_owner,
-                        renderer,
-                        surface_nodes.iter(),
-                        output.scale,
-                        SnapshotSurfacePresentation {
-                            clip: physical_rect_from_rounded_edges(
-                                clip,
-                                output.geometry,
-                                output.scale,
-                            ),
-                            rounding: surface.rounding.map(|rounding| {
-                                (
-                                    Rectangle::new(
-                                        (rounding.geometry.loc - output.geometry.loc).to_f64(),
-                                        rounding.geometry.size.to_f64(),
-                                    ),
-                                    fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
-                                )
-                            }),
-                            opacity: surface.opacity,
-                        },
-                    );
+                    // An active resize on another output must not let this
+                    // output's cleanup frame prune the last stable source.
+                    // Retention and refresh are separate: preserve the old
+                    // renderer-local handles now, and import current pixels
+                    // only when no resize source can be contaminated by a
+                    // transient target presentation.
+                    snapshot_refresh.retain(owner);
+                    if active_snapshot_transitions.is_empty()
+                        && let Some(clip) = surface.clip
+                    {
+                        // No client-sized texture is allocated: this only
+                        // imports or refcounts the client's natural buffer for
+                        // a later renderer-owned freeze.
+                        let surface_nodes = surface_tree::snapshot(
+                            renderer,
+                            surface,
+                            output.geometry,
+                            output.scale,
+                        );
+                        snapshot_refresh.cache_surface(
+                            Some(owner),
+                            renderer,
+                            surface_nodes.iter(),
+                            output.scale,
+                            SnapshotSurfacePresentation {
+                                clip: physical_rect_from_rounded_edges(
+                                    clip,
+                                    output.geometry,
+                                    output.scale,
+                                ),
+                                rounding: surface.rounding.map(|rounding| {
+                                    (
+                                        Rectangle::new(
+                                            (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                                            rounding.geometry.size.to_f64(),
+                                        ),
+                                        fitted_radius(
+                                            rounding.radius,
+                                            rounding.geometry.size.to_f64(),
+                                        ),
+                                    )
+                                }),
+                                opacity: surface.opacity,
+                            },
+                        );
+                    }
                 }
                 continue;
             }
@@ -468,6 +509,48 @@ impl CursorRenderer {
                     for node in surface_nodes {
                         let element = node.surface;
                         let rendered = (|| {
+                            if let Some(visual_scale) = surface.visual_scale {
+                                let origin = (visual_scale.origin - output.geometry.loc.to_f64())
+                                    .to_physical_precise_round(output.scale);
+                                if let Some((shape, radius)) = rounding
+                                    && will_clip(&element, output.scale, shape, radius)
+                                    && matches!(
+                                        element.texture(),
+                                        smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_)
+                                    )
+                                    && surface_shader.is_some()
+                                {
+                                    let rounded = RoundedRescaledSurfaceRenderElement::from_surface(
+                                        element,
+                                        origin,
+                                        visual_scale.factor,
+                                        output.scale,
+                                        shape,
+                                        radius,
+                                        surface_shader.clone().unwrap_or_else(|| unreachable!()),
+                                    );
+                                    return Some(if full_commit_damage {
+                                        FullCommitDamage::new(rounded).into()
+                                    } else {
+                                        rounded.into()
+                                    });
+                                }
+                                let element = RescaleRenderElement::from_element(
+                                    element,
+                                    origin,
+                                    visual_scale.factor,
+                                );
+                                let element = CropRenderElement::from_element(
+                                    element,
+                                    output.scale,
+                                    local_clip,
+                                )?;
+                                return Some(if full_commit_damage {
+                                    FullCommitDamage::new(element).into()
+                                } else {
+                                    element.into()
+                                });
+                            }
                             if let Some((shape, radius)) = rounding
                                 && will_clip(&element, output.scale, shape, radius)
                             {

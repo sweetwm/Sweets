@@ -164,6 +164,10 @@ impl SceneSurface {
                 rect.loc += surface_origin;
                 rect
             })
+            .filter_map(|rect| {
+                self.visual_scale
+                    .map_or(Some(rect), |scale| scale.project_rect(rect))
+            })
             .filter_map(|rect| self.clip.map_or(Some(rect), |clip| rect.intersection(clip)))
             .collect::<Vec<_>>();
         let geometry = blur_region_bounds(&rects)?;

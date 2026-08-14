@@ -45,7 +45,7 @@ pub(super) struct View {
     presented_output_name: Option<String>,
     presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
-    mapped_once: bool,
+    first_map: FirstMapState,
     opening: Option<OpeningDecision>,
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
@@ -64,7 +64,7 @@ impl View {
             presented_output_name: None,
             presented_appearance: None,
             pointer_position: None,
-            mapped_once: false,
+            first_map: FirstMapState::default(),
             opening: None,
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
@@ -89,7 +89,7 @@ impl View {
             presented_output_name: None,
             presented_appearance: None,
             pointer_position: None,
-            mapped_once: false,
+            first_map: FirstMapState::default(),
             opening: Some(opening),
             appearance,
             size_hint_floating_reason: None,
@@ -184,12 +184,15 @@ impl View {
     }
 
     pub(super) fn record_map(&mut self) -> super::ToplevelMapKind {
-        if self.mapped_once {
-            super::ToplevelMapKind::Remap
-        } else {
-            self.mapped_once = true;
-            super::ToplevelMapKind::Initial
-        }
+        self.first_map.record_map()
+    }
+
+    pub(super) const fn open_animation_pending(&self) -> bool {
+        self.first_map.open_animation_pending
+    }
+
+    pub(super) fn consume_open_animation(&mut self) -> bool {
+        std::mem::take(&mut self.first_map.open_animation_pending)
     }
 
     pub(super) fn commit(
@@ -387,5 +390,50 @@ impl View {
 
     pub(super) fn metadata(&self) -> ViewMetadata {
         self.backend.metadata()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct FirstMapState {
+    mapped_once: bool,
+    open_animation_pending: bool,
+}
+
+impl FirstMapState {
+    fn record_map(&mut self) -> super::ToplevelMapKind {
+        if self.mapped_once {
+            super::ToplevelMapKind::Remap
+        } else {
+            self.mapped_once = true;
+            self.open_animation_pending = true;
+            super::ToplevelMapKind::Initial
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FirstMapState;
+
+    #[test]
+    fn first_map_arms_open_once_and_remap_does_not_rearm() {
+        let mut state = FirstMapState::default();
+        assert_eq!(state.record_map(), crate::shell::ToplevelMapKind::Initial);
+        assert!(state.open_animation_pending);
+        assert!(std::mem::take(&mut state.open_animation_pending));
+        assert!(!state.open_animation_pending);
+
+        assert_eq!(state.record_map(), crate::shell::ToplevelMapKind::Remap);
+        assert!(!state.open_animation_pending);
+    }
+
+    #[test]
+    fn pending_first_map_survives_until_transaction_handoff() {
+        let mut state = FirstMapState::default();
+        assert_eq!(state.record_map(), crate::shell::ToplevelMapKind::Initial);
+        assert!(state.open_animation_pending);
+        assert!(state.open_animation_pending);
+        assert!(std::mem::take(&mut state.open_animation_pending));
+        assert!(!std::mem::take(&mut state.open_animation_pending));
     }
 }

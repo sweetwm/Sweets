@@ -48,7 +48,45 @@ struct ViewGeometryHandoff {
     held_outputs: Vec<(String, crate::animation::AnimationProjection)>,
 }
 
+#[derive(Debug)]
+struct ViewOpenHandoff {
+    view_id: ViewId,
+    destination_outer: LayoutRect,
+    destination_content: LayoutRect,
+    destination_output: String,
+    destination_order: usize,
+    destination_special: bool,
+}
+
 impl ViewGeometryHandoff {
+    fn held_family(&self) -> Option<AnimationFamily> {
+        self.held_outputs
+            .first()
+            .map(|(_, projection)| projection.family)
+    }
+
+    fn source_opacity(&self, output_name: &str) -> f64 {
+        self.held_outputs
+            .iter()
+            .find_map(|(known, projection)| (known == output_name).then_some(projection.opacity))
+            .or_else(|| {
+                self.held_outputs
+                    .first()
+                    .map(|(_, projection)| projection.opacity)
+            })
+            .unwrap_or(1.0)
+    }
+
+    fn snapshot_source(&self) -> Option<crate::animation::TransitionId> {
+        (self.held_family() == Some(AnimationFamily::Resize))
+            .then(|| {
+                self.held_outputs
+                    .first()
+                    .map(|(_, projection)| projection.transition)
+            })
+            .flatten()
+    }
+
     fn family(&self) -> Option<AnimationFamily> {
         let outer_delta = (
             i64::from(self.destination_outer.location.0) - i64::from(self.source_outer.location.0),
@@ -65,6 +103,11 @@ impl ViewGeometryHandoff {
                 && self.source_content == self.destination_content)
         {
             return None;
+        }
+        match self.held_family() {
+            Some(AnimationFamily::Open) => return Some(AnimationFamily::Open),
+            Some(AnimationFamily::Resize) => return Some(AnimationFamily::Resize),
+            Some(AnimationFamily::Move) | None => {}
         }
         if self.source_outer.size == self.destination_outer.size
             && self.source_content.size == self.destination_content.size
@@ -102,9 +145,17 @@ impl ShellState {
                 .animations
                 .submitted_projections(AnimationTarget::View(view_id));
             if !outputs.is_empty() {
+                let source_output = self
+                    .animations
+                    .ownership(AnimationTarget::View(view_id))
+                    .map(|ownership| ownership.source_output.clone());
                 self.resize_transactions
                     .animation_holds
-                    .push(HeldAnimationProjection { view_id, outputs });
+                    .push(HeldAnimationProjection {
+                        view_id,
+                        source_output,
+                        outputs,
+                    });
             }
         }
         self.resize_transactions.presented_order =
@@ -256,6 +307,7 @@ impl ShellState {
             },
             rounding: self.scene_rounding(appearance.corner_radius(), content),
             opacity: appearance.opacity(),
+            visual_scale: None,
             protocol_blur: self.protocol_blur_for_appearance(appearance),
             optimized_blur_source: false,
             special: self.presented_is_special(view_id),
@@ -416,7 +468,15 @@ impl ShellState {
 
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
         self.animations
+            .cancel_target_family(AnimationTarget::View(view_id), AnimationFamily::Open);
+        self.animations
             .settle_target(AnimationTarget::View(view_id));
+        if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
+            // A first map that disappears before its ready presentation has
+            // still consumed the lifecycle event. A later remap must not
+            // replay the opening effect.
+            view.consume_open_animation();
+        }
         self.resize_transactions
             .animation_holds
             .retain(|hold| hold.view_id != view_id);
@@ -680,12 +740,16 @@ impl ShellState {
             && self.floating_resize.is_none();
         let mut handoffs = Vec::new();
         for (view_id, target) in &active.targets {
-            if !allow_geometry_handoffs || active.entering.contains(view_id) {
-                continue;
-            }
             let Some(view) = self.views.iter().find(|view| view.id() == *view_id) else {
                 continue;
             };
+            if !geometry_handoff_is_eligible(
+                allow_geometry_handoffs,
+                active.entering.contains(view_id),
+                view.open_animation_pending(),
+            ) {
+                continue;
+            }
             let Some((source_outer, source_content)) = view.presented_target() else {
                 continue;
             };
@@ -698,7 +762,12 @@ impl ShellState {
             let Some(destination_order) = active.order.iter().position(|id| id == view_id) else {
                 continue;
             };
-            let held_outputs = self.resize_transactions.take_animation_hold(*view_id);
+            let held = self.resize_transactions.take_animation_hold(*view_id);
+            let held_source_output = held
+                .as_ref()
+                .and_then(|hold| hold.source_output.as_ref())
+                .cloned();
+            let held_outputs = held.map_or_else(Vec::new, |hold| hold.outputs);
             let (source_outer, source_content) = held_outputs
                 .iter()
                 .find(|(name, _)| name == &source_output)
@@ -714,7 +783,7 @@ impl ShellState {
                 view_id: *view_id,
                 source_outer,
                 source_content,
-                source_output,
+                source_output: held_source_output.unwrap_or(source_output),
                 destination_outer: target.outer,
                 destination_content: target.content,
                 destination_output: target.output_name.clone(),
@@ -728,6 +797,27 @@ impl ShellState {
                 handoffs.push(handoff);
             }
         }
+        let opening_handoffs = if queued {
+            Vec::new()
+        } else {
+            active
+                .targets
+                .iter()
+                .filter_map(|(view_id, target)| {
+                    self.views
+                        .iter()
+                        .find(|view| view.id() == *view_id && view.open_animation_pending())?;
+                    Some(ViewOpenHandoff {
+                        view_id: *view_id,
+                        destination_outer: target.outer,
+                        destination_content: target.content,
+                        destination_output: target.output_name.clone(),
+                        destination_order: active.order.iter().position(|id| id == view_id)?,
+                        destination_special: active.special.contains(view_id),
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);
@@ -758,6 +848,16 @@ impl ShellState {
         }
         for handoff in handoffs {
             self.start_view_geometry_transition(handoff);
+        }
+        for handoff in opening_handoffs {
+            let consumed = self
+                .views
+                .iter_mut()
+                .find(|view| view.id() == handoff.view_id)
+                .is_some_and(|view| view.consume_open_animation());
+            if consumed {
+                self.start_view_open_transition(handoff);
+            }
         }
         self.finish_resize_transactions();
         self.flush_deferred_x11_configures();
@@ -818,6 +918,7 @@ impl ShellState {
             return;
         };
         let spec = match family {
+            AnimationFamily::Open => self.animation_config.window_open().animation(),
             AnimationFamily::Move => self.animation_config.window_move(),
             AnimationFamily::Resize => self.animation_config.window_resize(),
         };
@@ -864,12 +965,13 @@ impl ShellState {
                         (known == &name).then_some(projection.content_geometry)
                     })
                     .unwrap_or(animation_rect(handoff.source_content)?);
+                let source_opacity = handoff.source_opacity(&name);
                 Some(TransitionOutput {
                     name,
                     bounds,
                     source,
                     source_content,
-                    source_opacity: 1.0,
+                    source_opacity,
                 })
             })
             .collect::<Vec<_>>();
@@ -893,6 +995,7 @@ impl ShellState {
             ownership: Some(AnimationOwnership {
                 source_output: handoff.source_output.clone(),
                 destination_output: handoff.destination_output.clone(),
+                snapshot_source: handoff.snapshot_source(),
                 source_order: handoff.source_order,
                 destination_order: handoff.destination_order,
                 source_special: handoff.source_special,
@@ -915,6 +1018,91 @@ impl ShellState {
                 %error,
                 view = ?handoff.view_id,
                 "window geometry animation handoff fell back to the stable target"
+            ),
+        }
+    }
+
+    fn start_view_open_transition(&mut self, handoff: ViewOpenHandoff) {
+        let open = self.animation_config.window_open();
+        if !self.animation_config.enabled() || !open.enabled() || open.duration().is_zero() {
+            return;
+        }
+        let Some(destination) = animation_rect(handoff.destination_outer) else {
+            tracing::warn!(view = ?handoff.view_id, "could not represent opening animation destination");
+            return;
+        };
+        let Some(destination_content) = animation_rect(handoff.destination_content) else {
+            tracing::warn!(view = ?handoff.view_id, "could not represent opening animation content");
+            return;
+        };
+        let source = match open.effect() {
+            sweets_config::WindowOpenAnimationType::Fade => destination,
+            sweets_config::WindowOpenAnimationType::Zoom => {
+                scale_animation_rect(destination, open.initial_scale().value())
+            }
+        };
+        let source_content = match open.effect() {
+            sweets_config::WindowOpenAnimationType::Fade => destination_content,
+            sweets_config::WindowOpenAnimationType::Zoom => scale_animation_rect_about(
+                destination_content,
+                destination,
+                open.initial_scale().value(),
+            ),
+        };
+        let spread = self.view_move_blur_spread(handoff.view_id);
+        let mut output_names = self.desktop.output_names_intersecting(expand_layout_rect(
+            handoff.destination_outer,
+            spread as i32,
+        ));
+        if !output_names.contains(&handoff.destination_output) {
+            output_names.push(handoff.destination_output.clone());
+        }
+        let outputs = output_names
+            .into_iter()
+            .filter_map(|name| {
+                Some(TransitionOutput {
+                    bounds: animation_rect(self.desktop.output_bounds(&name)?)?,
+                    name,
+                    source,
+                    source_content,
+                    source_opacity: 0.0,
+                })
+            })
+            .collect();
+        let descriptor = AnimationTransitionDescriptor {
+            target: AnimationTarget::View(handoff.view_id),
+            destination,
+            destination_content,
+            destination_opacity: 1.0,
+            clip: None,
+            blur_spread: spread,
+            interaction: AnimationInteraction::Interactive,
+            family: AnimationFamily::Open,
+            outputs,
+            spec: open.animation(),
+            ownership: Some(AnimationOwnership {
+                source_output: handoff.destination_output.clone(),
+                destination_output: handoff.destination_output.clone(),
+                snapshot_source: None,
+                source_order: handoff.destination_order,
+                destination_order: handoff.destination_order,
+                source_special: handoff.destination_special,
+                destination_special: handoff.destination_special,
+            }),
+        };
+        match self.animations.start_on_next_frame(descriptor) {
+            Ok(Some(transition)) => trace!(
+                transition = transition.value(),
+                view = ?handoff.view_id,
+                output = handoff.destination_output,
+                effect = open.effect().name(),
+                "handed first managed map to animation state"
+            ),
+            Ok(None) => {}
+            Err(error) => tracing::warn!(
+                %error,
+                view = ?handoff.view_id,
+                "window opening animation fell back to the stable target"
             ),
         }
     }
@@ -961,6 +1149,29 @@ fn animation_layout_rect(rectangle: GeometryRect) -> Option<LayoutRect> {
     ))
 }
 
+fn scale_animation_rect(rectangle: GeometryRect, scale: f64) -> GeometryRect {
+    scale_animation_rect_about(rectangle, rectangle, scale)
+}
+
+fn scale_animation_rect_about(
+    rectangle: GeometryRect,
+    outer: GeometryRect,
+    scale: f64,
+) -> GeometryRect {
+    let center_x = outer.location.x + outer.size.width / 2.0;
+    let center_y = outer.location.y + outer.size.height / 2.0;
+    GeometryRect {
+        location: GeometryPoint {
+            x: center_x + (rectangle.location.x - center_x) * scale,
+            y: center_y + (rectangle.location.y - center_y) * scale,
+        },
+        size: GeometrySize {
+            width: rectangle.size.width * scale,
+            height: rectangle.size.height * scale,
+        },
+    }
+}
+
 fn expand_layout_rect(rectangle: LayoutRect, spread: i32) -> LayoutRect {
     LayoutRect::new(
         (
@@ -993,6 +1204,18 @@ fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
     )
 }
 
+fn geometry_handoff_is_eligible(
+    geometry_handoffs_enabled: bool,
+    entering: bool,
+    opening_pending: bool,
+) -> bool {
+    // A superseded first-map transaction can install an order containing the
+    // entrant before the final queued generation completes. The lifecycle bit
+    // remains authoritative: one target must never receive a geometry owner
+    // immediately before its one-shot Open owner.
+    geometry_handoffs_enabled && !entering && !opening_pending
+}
+
 fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
     with_states(surface, |states| {
         let mut attributes = states.cached_state.get::<SurfaceAttributes>();
@@ -1005,15 +1228,54 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, ViewGeometryHandoff, move_overlay_order,
-        x11_covering_target,
+        ActiveResizeTransaction, SpecialPresentation, ViewGeometryHandoff, animation_rect,
+        geometry_handoff_is_eligible, move_overlay_order, scale_animation_rect,
+        scale_animation_rect_about, x11_covering_target,
+    };
+    use crate::animation::{
+        AnimationFamily, AnimationInteraction, AnimationProjection, GeometryPoint, GeometryRect,
+        GeometrySize, TransitionId,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
     use crate::shell::ShellState;
+
+    fn held_projection(
+        family: AnimationFamily,
+        transition: u64,
+        opacity: f64,
+    ) -> AnimationProjection {
+        let output_bounds = GeometryRect::new(
+            GeometryPoint::new(0.0, 0.0).expect("output location"),
+            GeometrySize::new(2_000.0, 1_200.0).expect("output size"),
+        );
+        let source = animation_rect(LayoutRect::new((100, 50), (400, 300))).expect("source");
+        let source_content =
+            animation_rect(LayoutRect::new((108, 58), (384, 284))).expect("source content");
+        AnimationProjection {
+            transition: TransitionId::test(transition),
+            frame_generation: 4,
+            sample: Duration::from_millis(80),
+            output_bounds,
+            geometry: source,
+            source,
+            destination: source,
+            content_geometry: source_content,
+            source_content,
+            destination_content: source_content,
+            clip: None,
+            opacity,
+            interaction: AnimationInteraction::Interactive,
+            family,
+            progress: 0.4,
+            done: false,
+        }
+    }
 
     #[test]
     fn held_special_overlay_visibility_overrides_mutated_logical_state() {
@@ -1072,6 +1334,14 @@ mod tests {
     }
 
     #[test]
+    fn pending_first_map_owns_queued_handoff_even_after_entering_marker_is_lost() {
+        assert!(!geometry_handoff_is_eligible(true, false, true));
+        assert!(!geometry_handoff_is_eligible(true, true, true));
+        assert!(!geometry_handoff_is_eligible(false, false, false));
+        assert!(geometry_handoff_is_eligible(true, false, false));
+    }
+
+    #[test]
     fn geometry_handoff_classifies_rigid_move_resize_and_rejection() {
         let base = ViewGeometryHandoff {
             view_id: crate::desktop::ViewId::test(1),
@@ -1106,6 +1376,58 @@ mod tests {
         resized.destination_content = LayoutRect::new((502, 22), (396, 296));
         resized.destination_special = true;
         assert_eq!(resized.family(), None);
+    }
+
+    #[test]
+    fn geometry_handoff_preserves_interrupted_open_and_resize_ownership() {
+        let mut handoff = ViewGeometryHandoff {
+            view_id: crate::desktop::ViewId::test(1),
+            source_outer: LayoutRect::new((100, 50), (400, 300)),
+            source_content: LayoutRect::new((108, 58), (384, 284)),
+            source_output: "A".to_owned(),
+            destination_outer: LayoutRect::new((500, 20), (600, 500)),
+            destination_content: LayoutRect::new((508, 28), (584, 484)),
+            destination_output: "B".to_owned(),
+            source_order: 2,
+            destination_order: 0,
+            source_special: false,
+            destination_special: false,
+            held_outputs: vec![(
+                "A".to_owned(),
+                held_projection(AnimationFamily::Open, 41, 0.35),
+            )],
+        };
+
+        assert_eq!(handoff.family(), Some(AnimationFamily::Open));
+        assert_eq!(handoff.source_opacity("A"), 0.35);
+        assert_eq!(handoff.source_opacity("B"), 0.35);
+        assert_eq!(handoff.snapshot_source(), None);
+
+        handoff.held_outputs[0].1 = held_projection(AnimationFamily::Resize, 42, 1.0);
+        handoff.destination_outer = LayoutRect::new((500, 20), (400, 300));
+        handoff.destination_content = LayoutRect::new((508, 28), (384, 284));
+        assert_eq!(handoff.family(), Some(AnimationFamily::Resize));
+        assert_eq!(handoff.snapshot_source(), Some(TransitionId::test(42)));
+    }
+
+    #[test]
+    fn opening_zoom_is_centered_and_keeps_content_in_the_same_owner_space() {
+        let outer = animation_rect(LayoutRect::new((100, 50), (400, 300))).expect("outer");
+        let content = animation_rect(LayoutRect::new((108, 58), (384, 284))).expect("content");
+        let scaled_outer = scale_animation_rect(outer, 0.8);
+        let scaled_content = scale_animation_rect_about(content, outer, 0.8);
+
+        assert_eq!(
+            scaled_outer,
+            crate::animation::GeometryRect::new(
+                crate::animation::GeometryPoint::new(140.0, 80.0).expect("location"),
+                crate::animation::GeometrySize::new(320.0, 240.0).expect("size"),
+            )
+        );
+        assert!((scaled_content.location.x - 146.4).abs() < 1e-9);
+        assert!((scaled_content.location.y - 86.4).abs() < 1e-9);
+        assert!((scaled_content.size.width - 307.2).abs() < 1e-9);
+        assert!((scaled_content.size.height - 227.2).abs() < 1e-9);
     }
 
     #[test]

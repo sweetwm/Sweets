@@ -56,6 +56,7 @@ impl ShellState {
                 })
             },
             opacity: appearance.opacity(),
+            visual_scale: None,
             protocol_blur: None,
             optimized_blur_source: false,
             special: false,

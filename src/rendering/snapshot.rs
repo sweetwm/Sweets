@@ -183,7 +183,34 @@ impl SceneSnapshotCache {
             return;
         }
         let source_key = (snapshot.view_id, snapshot.source_output_name.clone());
-        let Some(source) = self.snapshots.borrow().get(&source_key).cloned() else {
+        let source = self
+            .snapshots
+            .borrow()
+            .get(&source_key)
+            .cloned()
+            .or_else(|| {
+                let source_transition = snapshot.source_transition?;
+                self.frozen
+                    .borrow()
+                    .get(&(
+                        source_transition,
+                        snapshot.view_id,
+                        snapshot.source_output_name.clone(),
+                    ))
+                    .cloned()
+            })
+            .or_else(|| {
+                snapshot.source_transition?;
+                self.frozen
+                    .borrow()
+                    .iter()
+                    .filter(|((_, view, output), _)| {
+                        *view == snapshot.view_id && output == &snapshot.source_output_name
+                    })
+                    .max_by_key(|((transition, _, _), _)| transition.value())
+                    .map(|(_, cached)| cached.clone())
+            });
+        let Some(source) = source else {
             return;
         };
         let mut frozen = self.frozen.borrow_mut();
@@ -585,6 +612,117 @@ impl CachedRenderElement {
                 )
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod lineage_tests {
+    use smithay::backend::renderer::Color32F;
+    use smithay::utils::Point;
+
+    use super::{CachedSnapshot, SceneSnapshotCache, SnapshotRefresh};
+    use crate::{animation::TransitionId, desktop::ViewId, shell::SceneSnapshot};
+
+    fn replacement_snapshot(
+        view_id: ViewId,
+        transition: TransitionId,
+        source_transition: TransitionId,
+    ) -> SceneSnapshot {
+        SceneSnapshot {
+            view_id,
+            output_name: "B".to_owned(),
+            source_output_name: "A".to_owned(),
+            source_output_origin: Point::from((0, 0)),
+            transition: Some(transition),
+            source_transition: Some(source_transition),
+            translation: Point::from((0, 0)),
+            clip: None,
+            border_color: Color32F::BLACK,
+            opacity: 1.0,
+            special: false,
+        }
+    }
+
+    #[test]
+    fn replacement_resize_rekeys_its_exact_frozen_predecessor_before_retention() {
+        let cache = SceneSnapshotCache::new();
+        let view_id = ViewId::test(7);
+        let predecessor = TransitionId::test(11);
+        let replacement = TransitionId::test(12);
+        cache.frozen.borrow_mut().insert(
+            (predecessor, view_id, "A".to_owned()),
+            CachedSnapshot {
+                output_scale: Some(1.5),
+                opacity: Some(0.75),
+                ..CachedSnapshot::default()
+            },
+        );
+
+        cache.prepare_frozen(&replacement_snapshot(view_id, replacement, predecessor));
+        cache.retain_frozen(&[replacement]);
+
+        let frozen = cache.frozen.borrow();
+        assert!(!frozen.contains_key(&(predecessor, view_id, "A".to_owned())));
+        let inherited = frozen
+            .get(&(replacement, view_id, "A".to_owned()))
+            .expect("replacement source");
+        assert_eq!(inherited.output_scale, Some(1.5));
+        assert_eq!(inherited.opacity, Some(0.75));
+    }
+
+    #[test]
+    fn replacement_resize_can_follow_an_unsubmitted_predecessor_to_retained_source() {
+        let cache = SceneSnapshotCache::new();
+        let view_id = ViewId::test(8);
+        let retained_source = TransitionId::test(20);
+        let unsubmitted_predecessor = TransitionId::test(21);
+        let replacement = TransitionId::test(22);
+        cache.frozen.borrow_mut().insert(
+            (retained_source, view_id, "A".to_owned()),
+            CachedSnapshot {
+                output_scale: Some(1.0),
+                opacity: Some(1.0),
+                ..CachedSnapshot::default()
+            },
+        );
+
+        cache.prepare_frozen(&replacement_snapshot(
+            view_id,
+            replacement,
+            unsubmitted_predecessor,
+        ));
+        cache.retain_frozen(&[replacement]);
+
+        assert!(
+            cache
+                .frozen
+                .borrow()
+                .contains_key(&(replacement, view_id, "A".to_owned()))
+        );
+    }
+
+    #[test]
+    fn invisible_owner_retention_preserves_source_during_another_active_resize() {
+        let cache = SceneSnapshotCache::new();
+        let view_id = ViewId::test(9);
+        let key = (view_id, "DP-2".to_owned());
+        cache.snapshots.borrow_mut().insert(
+            key.clone(),
+            CachedSnapshot {
+                output_scale: Some(1.0),
+                opacity: Some(1.0),
+                ..CachedSnapshot::default()
+            },
+        );
+
+        let mut refresh = SnapshotRefresh::new(true, "DP-2");
+        refresh.retain(view_id);
+        cache.finish_refresh(refresh);
+
+        assert!(cache.snapshots.borrow().contains_key(&key));
+
+        cache.finish_refresh(SnapshotRefresh::new(true, "DP-2"));
+        assert!(!cache.snapshots.borrow().contains_key(&key));
     }
 }
 

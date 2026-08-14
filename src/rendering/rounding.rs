@@ -14,7 +14,7 @@ use smithay::{
 
 use smithay::backend::renderer::element::{
     memory::MemoryRenderBufferRenderElement, surface::WaylandSurfaceRenderElement,
-    texture::TextureRenderElement,
+    texture::TextureRenderElement, utils::RescaleRenderElement,
 };
 
 use super::geometry::physical_rect_from_precise_rounded_edges;
@@ -40,6 +40,8 @@ pub(super) struct RoundedRenderElement<E> {
 
 pub(super) type RoundedSurfaceRenderElement =
     RoundedRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>;
+pub(super) type RoundedRescaledSurfaceRenderElement =
+    RoundedRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>;
 pub(super) type RoundedTextureRenderElement =
     RoundedRenderElement<TextureRenderElement<smithay::backend::renderer::gles::GlesTexture>>;
 
@@ -104,6 +106,23 @@ impl RoundedSurfaceRenderElement {
         program: GlesTexProgram,
     ) -> Self {
         let mapping = TextureRoundingMapping::from_surface(&inner);
+        Self::new(inner, scale, shape, radius, mapping, program)
+    }
+}
+
+impl RoundedRescaledSurfaceRenderElement {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn from_surface(
+        inner: WaylandSurfaceRenderElement<GlesRenderer>,
+        origin: smithay::utils::Point<i32, Physical>,
+        factor: f64,
+        scale: f64,
+        shape: Rectangle<f64, Logical>,
+        radius: [f32; 4],
+        program: GlesTexProgram,
+    ) -> Self {
+        let mapping = TextureRoundingMapping::from_surface(&inner);
+        let inner = RescaleRenderElement::from_element(inner, origin, factor);
         Self::new(inner, scale, shape, radius, mapping, program)
     }
 }

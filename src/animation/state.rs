@@ -70,6 +70,7 @@ pub(crate) enum AnimationInteraction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AnimationFamily {
+    Open,
     Move,
     Resize,
 }
@@ -102,6 +103,7 @@ pub(crate) struct AnimationTransitionDescriptor {
 pub(crate) struct AnimationOwnership {
     pub(crate) source_output: String,
     pub(crate) destination_output: String,
+    pub(crate) snapshot_source: Option<TransitionId>,
     pub(crate) source_order: usize,
     pub(crate) destination_order: usize,
     pub(crate) source_special: bool,
@@ -138,12 +140,13 @@ impl AnimationProjection {
 
     pub(crate) fn inverse_point(self, point: GeometryPoint) -> Option<GeometryPoint> {
         if self.interaction == AnimationInteraction::VisualOnly
+            || (self.family == AnimationFamily::Open && self.opacity <= f64::EPSILON)
             || !contains(self.geometry, point)
             || self.clip.is_some_and(|clip| !contains(clip, point))
         {
             return None;
         }
-        if self.family == AnimationFamily::Resize {
+        if matches!(self.family, AnimationFamily::Open | AnimationFamily::Resize) {
             let x = inverse_axis(
                 point.x,
                 self.geometry.location.x,
@@ -503,6 +506,30 @@ impl AnimationState {
         Some(projection.and_then(|projection| projection.inverse_point(point)))
     }
 
+    pub(crate) fn opening_hides_popups(&self, target: AnimationTarget, output_name: &str) -> bool {
+        self.transitions
+            .iter()
+            .find(|transition| {
+                transition.target == target && transition.family == AnimationFamily::Open
+            })
+            .and_then(|transition| {
+                transition
+                    .outputs
+                    .iter()
+                    .find(|output| output.name == output_name)
+                    .map(|output| {
+                        output.last_submitted.map_or(
+                            output.source.size != transition.destination.size,
+                            |projection| {
+                                !projection.done
+                                    && projection.geometry.size != projection.destination.size
+                            },
+                        )
+                    })
+            })
+            .unwrap_or(false)
+    }
+
     pub(crate) fn demands(&self, frames: &AnimationFrameSet) -> Vec<AnimationDemand> {
         self.transitions
             .iter()
@@ -693,6 +720,22 @@ impl AnimationState {
         let cancelled = self.transitions.len() as u64;
         self.transitions.clear();
         self.stats.cancelled = self.stats.cancelled.saturating_add(cancelled);
+    }
+
+    pub(crate) fn cancel_target_family(
+        &mut self,
+        target: AnimationTarget,
+        family: AnimationFamily,
+    ) -> bool {
+        let before = self.transitions.len();
+        self.transitions
+            .retain(|transition| transition.target != target || transition.family != family);
+        let cancelled = self.transitions.len() != before;
+        if cancelled {
+            self.stats.cancelled = self.stats.cancelled.saturating_add(1);
+            tracing::trace!(?target, ?family, "cancelled animation family for target");
+        }
+        cancelled
     }
 
     pub(crate) fn settle_target(&mut self, target: AnimationTarget) -> bool {
@@ -1272,6 +1315,75 @@ mod tests {
     }
 
     #[test]
+    fn open_projection_maps_only_visible_scaled_bounds_and_reaches_exact_target() {
+        let mut open = descriptor(vec![output("A", 0.0, 800.0)]);
+        open.family = AnimationFamily::Open;
+        open.destination = rectangle(100.0, 50.0, 400.0, 300.0);
+        open.destination_content = rectangle(108.0, 58.0, 384.0, 284.0);
+        open.outputs[0].source = rectangle(140.0, 80.0, 320.0, 240.0);
+        open.outputs[0].source_content = rectangle(146.4, 86.4, 307.2, 227.2);
+        open.outputs[0].source_opacity = 0.0;
+        open.clip = None;
+
+        let mut state = AnimationState::default();
+        state
+            .start(open.clone(), Duration::ZERO)
+            .expect("valid open")
+            .expect("active open");
+        assert!(state.opening_hides_popups(AnimationTarget::Synthetic(7), "A"));
+        let start = state
+            .projection(
+                AnimationTarget::Synthetic(7),
+                "A",
+                &frames(1, 0, &[("A", 0)]),
+            )
+            .expect("source projection");
+        assert_eq!(start.geometry, open.outputs[0].source);
+        assert_eq!(start.opacity, 0.0);
+        assert!(
+            start
+                .inverse_point(GeometryPoint::new(300.0, 200.0).expect("point"))
+                .is_none()
+        );
+
+        let middle = state
+            .projection(
+                AnimationTarget::Synthetic(7),
+                "A",
+                &frames(2, 125, &[("A", 125)]),
+            )
+            .expect("middle projection");
+        let mapped = middle
+            .inverse_point(
+                GeometryPoint::new(
+                    middle.geometry.location.x + middle.geometry.size.width / 2.0,
+                    middle.geometry.location.y + middle.geometry.size.height / 2.0,
+                )
+                .expect("visible center"),
+            )
+            .expect("interactive opening projection");
+        assert_eq!(
+            mapped,
+            GeometryPoint::new(300.0, 200.0).expect("target center")
+        );
+
+        let endpoint = state
+            .projection(
+                AnimationTarget::Synthetic(7),
+                "A",
+                &frames(3, 250, &[("A", 250)]),
+            )
+            .expect("target projection");
+        assert_eq!(endpoint.geometry, open.destination);
+        assert_eq!(endpoint.content_geometry, open.destination_content);
+        assert_eq!(endpoint.opacity, 1.0);
+        assert!(endpoint.done);
+        let endpoint_frames = frames(3, 250, &[("A", 250)]);
+        state.record_submitted("A", &endpoint_frames);
+        assert!(!state.opening_hides_popups(AnimationTarget::Synthetic(7), "A"));
+    }
+
+    #[test]
     fn settling_one_animation_family_preserves_the_other() {
         let mut state = AnimationState::default();
         state
@@ -1296,6 +1408,22 @@ mod tests {
                 .projection(AnimationTarget::Synthetic(8), "A", &sample)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn cancelling_disappeared_open_target_does_not_touch_other_families() {
+        let mut state = AnimationState::default();
+        let mut open = descriptor(vec![output("A", 0.0, 500.0)]);
+        open.family = AnimationFamily::Open;
+        state.start(open, Duration::ZERO).expect("valid open");
+        let mut resize = descriptor(vec![output("A", 0.0, 500.0)]);
+        resize.target = AnimationTarget::Synthetic(8);
+        resize.family = AnimationFamily::Resize;
+        state.start(resize, Duration::ZERO).expect("valid resize");
+
+        assert!(state.cancel_target_family(AnimationTarget::Synthetic(7), AnimationFamily::Open));
+        assert!(!state.has_target(AnimationTarget::Synthetic(7)));
+        assert!(state.has_target(AnimationTarget::Synthetic(8)));
     }
 
     #[test]
@@ -1431,6 +1559,7 @@ mod tests {
         let ownership = AnimationOwnership {
             source_output: "source".to_owned(),
             destination_output: "destination".to_owned(),
+            snapshot_source: None,
             source_order: 4,
             destination_order: 1,
             source_special: false,

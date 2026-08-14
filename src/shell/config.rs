@@ -51,6 +51,12 @@ impl ShellState {
         let resize_is_enabled = master_is_enabled
             && config.window_resize().enabled()
             && !config.window_resize().duration().is_zero();
+        let open_was_enabled = master_was_enabled
+            && self.animation_config.window_open().enabled()
+            && !self.animation_config.window_open().duration().is_zero();
+        let open_is_enabled = master_is_enabled
+            && config.window_open().enabled()
+            && !config.window_open().duration().is_zero();
         self.animation_config = config;
         let mut settled = false;
         if move_was_enabled && !move_is_enabled {
@@ -62,6 +68,11 @@ impl ShellState {
             settled |= self
                 .animations
                 .settle_family(crate::animation::AnimationFamily::Resize);
+        }
+        if open_was_enabled && !open_is_enabled {
+            settled |= self
+                .animations
+                .settle_family(crate::animation::AnimationFamily::Open);
         }
         settled
     }

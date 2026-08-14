@@ -139,6 +139,11 @@ impl ShellState {
                 })
             }
             (true, false) => {
+                self.animations.cancel_target_family(
+                    crate::animation::AnimationTarget::View(id),
+                    crate::animation::AnimationFamily::Open,
+                );
+                self.views[index].consume_open_animation();
                 self.cancel_floating_resize(id);
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();

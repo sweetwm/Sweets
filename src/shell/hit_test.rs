@@ -45,9 +45,41 @@ pub(crate) struct SceneSurface {
     pub(crate) damage_policy: SurfaceDamagePolicy,
     pub(crate) rounding: Option<SceneRounding>,
     pub(crate) opacity: f32,
+    pub(crate) visual_scale: Option<SceneScale>,
     pub(crate) protocol_blur: Option<SceneProtocolBlur>,
     pub(crate) optimized_blur_source: bool,
     pub(crate) special: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SceneScale {
+    pub(crate) origin: Point<f64, Logical>,
+    pub(crate) factor: f64,
+}
+
+impl SceneScale {
+    pub(crate) fn project_rect(
+        self,
+        rectangle: Rectangle<i32, Logical>,
+    ) -> Option<Rectangle<i32, Logical>> {
+        let map = |value: i32, origin: f64| {
+            checked_round(origin + (f64::from(value) - origin) * self.factor)
+        };
+        let left = map(rectangle.loc.x, self.origin.x)?;
+        let top = map(rectangle.loc.y, self.origin.y)?;
+        let right = map(
+            rectangle.loc.x.saturating_add(rectangle.size.w),
+            self.origin.x,
+        )?;
+        let bottom = map(
+            rectangle.loc.y.saturating_add(rectangle.size.h),
+            self.origin.y,
+        )?;
+        Some(Rectangle::new(
+            (left, top).into(),
+            (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+        ))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -154,6 +186,7 @@ pub(crate) struct SceneSnapshot {
     pub(crate) source_output_name: String,
     pub(crate) source_output_origin: Point<i32, Logical>,
     pub(crate) transition: Option<crate::animation::TransitionId>,
+    pub(crate) source_transition: Option<crate::animation::TransitionId>,
     pub(crate) translation: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) border_color: Color32F,
@@ -334,8 +367,14 @@ impl SceneElement {
         output_name: &str,
         role: SceneAnimationRole,
     ) -> Option<Self> {
-        if projection.family == AnimationFamily::Resize {
-            return self.projected_resize(projection, output_name, role);
+        match projection.family {
+            AnimationFamily::Open => {
+                return self.projected_open(projection, output_name, role);
+            }
+            AnimationFamily::Resize => {
+                return self.projected_resize(projection, output_name, role);
+            }
+            AnimationFamily::Move => {}
         }
         let offset = projection.offset();
         let offset =
@@ -409,6 +448,118 @@ impl SceneElement {
                 damage.output_name = output_name.to_owned();
             }
             Self::Animated(_) => return None,
+        }
+        Some(projected)
+    }
+
+    fn projected_open(
+        &self,
+        projection: AnimationProjection,
+        output_name: &str,
+        role: SceneAnimationRole,
+    ) -> Option<Self> {
+        let current_outer = geometry_rectangle(projection.geometry)?;
+        let destination_outer = geometry_rectangle(projection.destination)?;
+        let current_content = geometry_rectangle(projection.content_geometry)?;
+        let destination_content = geometry_rectangle(projection.destination_content)?;
+        let opacity = projection.opacity as f32;
+        if opacity <= f32::EPSILON && !matches!(self, Self::Damage(_)) {
+            return None;
+        }
+        let factor = projection.geometry.size.width / projection.destination.size.width;
+        let scaled = (factor - 1.0).abs() > f64::EPSILON;
+        let origin = Point::from((
+            projection.destination.location.x + projection.destination.size.width / 2.0,
+            projection.destination.location.y + projection.destination.size.height / 2.0,
+        ));
+        let mut projected = self.clone();
+        match &mut projected {
+            Self::Surface(_) | Self::Blur(_) if role == SceneAnimationRole::Popup && scaled => {
+                // Popups are separate protocol trees and are not part of the
+                // managed root's bounded opening visual. Reveal them at the
+                // stable target rather than applying a partial transform.
+                if !projection.done {
+                    return None;
+                }
+            }
+            Self::Surface(surface) if role == SceneAnimationRole::Popup => {
+                surface.opacity *= opacity;
+                if let Some(blur) = &mut surface.protocol_blur {
+                    blur.alpha *= opacity;
+                }
+                surface.output_name = output_name.to_owned();
+            }
+            Self::Blur(blur) if role == SceneAnimationRole::Popup => {
+                blur.alpha *= opacity;
+                blur.output_name = output_name.to_owned();
+            }
+            Self::Surface(surface) => {
+                surface.clip = Some(
+                    surface
+                        .clip
+                        .unwrap_or(destination_content)
+                        .intersection(current_content)?,
+                );
+                if projection.progress < 1.0 {
+                    surface.snapshot_owner = None;
+                }
+                if let Some(rounding) = &mut surface.rounding {
+                    rounding.geometry = current_content;
+                    rounding.radius = scale_corner_radius(rounding.radius, factor);
+                }
+                surface.opacity *= opacity;
+                if let Some(blur) = &mut surface.protocol_blur {
+                    // This alpha is the owner multiplier. The sampled
+                    // backdrop itself remains independent and is not faded a
+                    // second time.
+                    blur.alpha *= opacity;
+                    blur.radius = scale_corner_radius(blur.radius, factor);
+                }
+                surface.visual_scale = scaled.then_some(SceneScale { origin, factor });
+                surface.output_name = output_name.to_owned();
+            }
+            Self::Blur(blur) => {
+                blur.geometry = map_resize_rect(blur.geometry, destination_outer, current_outer)?;
+                if let Some(regions) = &mut blur.regions {
+                    *regions = Arc::new(
+                        regions
+                            .iter()
+                            .copied()
+                            .filter_map(|region| {
+                                map_resize_rect(region, destination_outer, current_outer)
+                            })
+                            .collect(),
+                    );
+                }
+                if let Some(rounding) = &mut blur.clip {
+                    rounding.geometry =
+                        map_resize_rect(rounding.geometry, destination_outer, current_outer)?;
+                    rounding.radius = scale_corner_radius(rounding.radius, factor);
+                }
+                if let Some(mask) = &mut blur.alpha_mask {
+                    mask.location =
+                        map_resize_point(mask.location, destination_outer, current_outer)?;
+                }
+                blur.radius = scale_corner_radius(blur.radius, factor);
+                blur.alpha *= opacity;
+                blur.output_name = output_name.to_owned();
+            }
+            Self::Border(border) => {
+                border.geometry =
+                    map_resize_rect(border.geometry, destination_outer, current_outer)?;
+                border.shape = map_resize_rect(border.shape, destination_outer, current_outer)?;
+                border.content_radius = scale_corner_radius(border.content_radius, factor);
+                border.width = checked_round(f64::from(border.width) * factor)?.max(0);
+                border.opacity *= opacity;
+                border.output_name = output_name.to_owned();
+            }
+            Self::Damage(damage) => {
+                damage.geometry = current_outer.merge(destination_outer);
+                damage.output_name = output_name.to_owned();
+            }
+            Self::Snapshot(_) | Self::Solid(_) | Self::Memory(_) | Self::Animated(_) => {
+                return None;
+            }
         }
         Some(projected)
     }
@@ -641,6 +792,17 @@ fn checked_round(value: f64) -> Option<i32> {
     (rounded >= f64::from(i32::MIN) && rounded <= f64::from(i32::MAX)).then_some(rounded as i32)
 }
 
+fn scale_corner_radius(
+    radius: sweets_config::CornerRadius,
+    factor: f64,
+) -> sweets_config::CornerRadius {
+    sweets_config::CornerRadius::from_corners(radius.corners().map(|value| {
+        (f64::from(value) * factor)
+            .round()
+            .clamp(0.0, f64::from(u16::MAX)) as u16
+    }))
+}
+
 fn geometry_rectangle(geometry: crate::animation::GeometryRect) -> Option<Rectangle<i32, Logical>> {
     let rectangle = crate::animation::round_rect(geometry).ok()?;
     Some(Rectangle::new(
@@ -731,6 +893,7 @@ impl ShellState {
                                 damage_policy: SurfaceDamagePolicy::Tracked,
                                 rounding: None,
                                 opacity,
+                                visual_scale: None,
                                 protocol_blur,
                                 optimized_blur_source: false,
                                 special: self.presented_is_special(id),
@@ -751,6 +914,7 @@ impl ShellState {
                         },
                         rounding: self.scene_rounding(radius, content),
                         opacity: appearance.opacity(),
+                        visual_scale: None,
                         protocol_blur: self.protocol_blur_for_appearance(appearance),
                         optimized_blur_source: false,
                         special: self.presented_is_special(id),
@@ -781,6 +945,7 @@ impl ShellState {
                     .output_bounds(&closing.output_name)
                     .map_or(Point::from((0, 0)), |bounds| bounds.location.into()),
                 transition: None,
+                source_transition: None,
                 translation: Point::from((0, 0)),
                 clip: None,
                 border_color: super::border::resolved_border_color(
@@ -861,6 +1026,7 @@ impl ShellState {
                         damage_policy: SurfaceDamagePolicy::Tracked,
                         rounding: None,
                         opacity,
+                        visual_scale: None,
                         protocol_blur,
                         optimized_blur_source: false,
                         special,
@@ -904,6 +1070,10 @@ impl ShellState {
                     .desktop
                     .output_bounds(&source_output_name)
                     .map_or(Point::from((0, 0)), |bounds| bounds.location.into());
+                let source_transition = self
+                    .animations
+                    .ownership(AnimationTarget::View(id))
+                    .and_then(|ownership| ownership.snapshot_source);
                 elements.push(
                     SceneElement::Snapshot(SceneSnapshot {
                         view_id: id,
@@ -911,6 +1081,7 @@ impl ShellState {
                         source_output_name,
                         source_output_origin,
                         transition: None,
+                        source_transition,
                         translation: Point::from((0, 0)),
                         clip: None,
                         border_color: self.border_color(id, visually_focused).as_f32().into(),
@@ -935,6 +1106,7 @@ impl ShellState {
                     },
                     rounding: self.scene_rounding(radius, content),
                     opacity: appearance.opacity(),
+                    visual_scale: None,
                     protocol_blur: self.protocol_blur_for_appearance(appearance),
                     optimized_blur_source: false,
                     special: self.presented_is_special(id),
@@ -1144,16 +1316,37 @@ impl ShellState {
             let root = view.root_surface().clone();
             let content_location = Point::from(content.location);
             let content_rect = Rectangle::new(content_location, content.size.into());
-            let mut surfaces = PopupManager::popups_for_surface(&root)
-                .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                .map(|(popup, offset)| {
-                    (
-                        popup.wl_surface().clone(),
-                        content_location + offset - popup.geometry().loc,
-                        None,
-                    )
-                })
-                .collect::<Vec<_>>();
+            let hide_opening_popups = output_name.is_some_and(|output_name| {
+                self.animations
+                    .opening_hides_popups(AnimationTarget::View(id), output_name)
+                    || self
+                        .resize_transactions
+                        .animation_hold(id)
+                        .and_then(|outputs| {
+                            outputs.iter().find_map(|(name, projection)| {
+                                (name == output_name).then_some(*projection)
+                            })
+                        })
+                        .is_some_and(|projection| {
+                            projection.family == AnimationFamily::Open
+                                && !projection.done
+                                && projection.geometry.size != projection.destination.size
+                        })
+            });
+            let mut surfaces = if hide_opening_popups {
+                Vec::new()
+            } else {
+                PopupManager::popups_for_surface(&root)
+                    .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+                    .map(|(popup, offset)| {
+                        (
+                            popup.wl_surface().clone(),
+                            content_location + offset - popup.geometry().loc,
+                            None,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
             surfaces.push((
                 root.clone(),
                 view.surface_location(content),
@@ -1324,6 +1517,7 @@ mod tests {
             source_output_name: "A".to_owned(),
             source_output_origin: Point::from((0, 0)),
             transition: None,
+            source_transition: None,
             translation: Point::from((0, 0)),
             clip: None,
             border_color: Color32F::BLACK,
@@ -1415,6 +1609,70 @@ mod tests {
         assert_eq!(display.opacity, capture.opacity);
         assert_eq!(display.output_name, "A");
         assert!(animated.projected_for_output("B").is_none());
+    }
+
+    #[test]
+    fn opening_zoom_projects_border_geometry_radius_width_and_alpha_as_one_owner() {
+        let base = SceneElement::Border(SceneBorder {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            color: Color32F::BLACK,
+            geometry: Rectangle::new((100, 50).into(), (400, 300).into()),
+            shape: Rectangle::new((100, 50).into(), (400, 300).into()),
+            content_radius: CornerRadius::uniform(16),
+            width: 8,
+            primary: true,
+            output_name: "A".to_owned(),
+            snapshot_owner: None,
+            special: false,
+            opacity: 0.8,
+        });
+        let destination = GeometryRect::new(
+            GeometryPoint::new(100.0, 50.0).expect("point"),
+            GeometrySize::new(400.0, 300.0).expect("size"),
+        );
+        let current = GeometryRect::new(
+            GeometryPoint::new(140.0, 80.0).expect("point"),
+            GeometrySize::new(320.0, 240.0).expect("size"),
+        );
+        let projection = AnimationProjection {
+            transition: TransitionId::test(3),
+            frame_generation: 1,
+            sample: Duration::from_millis(20),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(0.0, 0.0).expect("point"),
+                GeometrySize::new(800.0, 600.0).expect("size"),
+            ),
+            geometry: current,
+            source: current,
+            destination,
+            content_geometry: current,
+            source_content: current,
+            destination_content: destination,
+            clip: None,
+            opacity: 0.5,
+            interaction: AnimationInteraction::Interactive,
+            family: crate::animation::AnimationFamily::Open,
+            progress: 0.25,
+            done: false,
+        };
+        let projected = base
+            .with_animation_role(
+                vec![("A".to_owned(), projection)],
+                SceneAnimationRole::ResizeTarget,
+            )
+            .projected_for_output("A")
+            .expect("opening border projection");
+        let SceneElement::Border(projected) = projected else {
+            panic!("projected fixture must remain a border");
+        };
+        assert_eq!(
+            projected.geometry,
+            Rectangle::new((140, 80).into(), (320, 240).into())
+        );
+        assert_eq!(projected.width, 6);
+        assert_eq!(projected.content_radius, CornerRadius::uniform(13));
+        assert_eq!(projected.opacity, 0.4);
     }
 
     #[test]
