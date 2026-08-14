@@ -229,6 +229,21 @@ impl SceneAnimation {
             .iter()
             .find_map(|(name, projection)| (name == output_name).then_some(*projection))
     }
+
+    fn stable_target(&self) -> Option<SceneElement> {
+        matches!(
+            self.role,
+            SceneAnimationRole::ResizeTarget | SceneAnimationRole::Popup
+        )
+        .then(|| self.base.as_ref().clone())
+    }
+
+    fn projected_or_stable(&self, output_name: &str) -> Option<SceneElement> {
+        match self.projection(output_name) {
+            Some(projection) => self.base.projected(projection, output_name, self.role),
+            None => self.stable_target(),
+        }
+    }
 }
 
 impl SceneElement {
@@ -265,12 +280,7 @@ impl SceneElement {
     ) -> bool {
         if let Self::Animated(animated) = self {
             return animated
-                .projection(output_name)
-                .and_then(|projection| {
-                    animated
-                        .base
-                        .projected(projection, output_name, animated.role)
-                })
+                .projected_or_stable(output_name)
                 .is_some_and(|element| element.visible_on_output(output_name, output_geometry));
         }
         match self {
@@ -357,23 +367,30 @@ impl SceneElement {
     ) -> Option<Self> {
         match self {
             Self::Animated(animated) => {
-                animated.projection(output_name).and_then(|mut projection| {
-                    if failed.contains(&projection.transition) {
-                        match projection.family {
-                            AnimationFamily::Close => return None,
-                            AnimationFamily::Resize => {
-                                projection.geometry = projection.destination;
-                                projection.content_geometry = projection.destination_content;
-                                projection.progress = 1.0;
-                                projection.done = true;
-                            }
-                            AnimationFamily::Open | AnimationFamily::Move => {}
+                let Some(mut projection) = animated.projection(output_name) else {
+                    // Outputs advance independently. Once one output has
+                    // submitted its endpoint, AnimationState removes only
+                    // that projection while the shared transition remains for
+                    // other outputs. Target-side elements must use their
+                    // stable destination during that interval; visual-only
+                    // resize sources and close owners remain absent.
+                    return animated.stable_target();
+                };
+                if failed.contains(&projection.transition) {
+                    match projection.family {
+                        AnimationFamily::Close => return None,
+                        AnimationFamily::Resize => {
+                            projection.geometry = projection.destination;
+                            projection.content_geometry = projection.destination_content;
+                            projection.progress = 1.0;
+                            projection.done = true;
                         }
+                        AnimationFamily::Open | AnimationFamily::Move => {}
                     }
-                    animated
-                        .base
-                        .projected(projection, output_name, animated.role)
-                })
+                }
+                animated
+                    .base
+                    .projected(projection, output_name, animated.role)
             }
             _ => Some(self.clone()),
         }
@@ -1631,6 +1648,79 @@ mod tests {
         assert_eq!(display.opacity, capture.opacity);
         assert_eq!(display.output_name, "A");
         assert!(animated.projected_for_output("B").is_none());
+    }
+
+    #[test]
+    fn settled_destination_output_keeps_stable_target_while_source_output_finishes() {
+        let destination = Rectangle::new((200, 20).into(), (100, 80).into());
+        let base = SceneElement::Border(SceneBorder {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            color: Color32F::BLACK,
+            geometry: destination,
+            shape: destination,
+            content_radius: CornerRadius::uniform(12),
+            width: 4,
+            primary: true,
+            output_name: "B".to_owned(),
+            snapshot_owner: None,
+            special: false,
+            opacity: 1.0,
+        });
+        let source = GeometryRect::new(
+            GeometryPoint::new(100.0, 20.0).expect("valid point"),
+            GeometrySize::new(100.0, 80.0).expect("valid size"),
+        );
+        let destination_geometry = GeometryRect::new(
+            GeometryPoint::new(200.0, 20.0).expect("valid point"),
+            GeometrySize::new(100.0, 80.0).expect("valid size"),
+        );
+        let source_projection = AnimationProjection {
+            transition: TransitionId::test(2),
+            frame_generation: 10,
+            sample: Duration::from_millis(200),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(0.0, 0.0).expect("valid point"),
+                GeometrySize::new(200.0, 200.0).expect("valid size"),
+            ),
+            geometry: source,
+            source,
+            destination: destination_geometry,
+            content_geometry: source,
+            source_content: source,
+            destination_content: destination_geometry,
+            clip: None,
+            opacity: 1.0,
+            interaction: AnimationInteraction::Interactive,
+            family: crate::animation::AnimationFamily::Move,
+            progress: 0.8,
+            done: false,
+        };
+        // Output B has already submitted its endpoint and is therefore absent
+        // from the remaining projection set. Output A still needs its cleanup
+        // submission, so the shared transition owner remains alive.
+        let animated = base.clone().with_animation_role(
+            vec![("A".to_owned(), source_projection)],
+            SceneAnimationRole::ResizeTarget,
+        );
+
+        let projected = animated
+            .projected_for_output("B")
+            .expect("settled destination keeps the stable target");
+        let SceneElement::Border(projected) = projected else {
+            panic!("stable target remains a border");
+        };
+        assert_eq!(projected.geometry, destination);
+        assert_eq!(projected.output_name, "B");
+        assert!(
+            animated.visible_on_output("B", Rectangle::new((200, 0).into(), (200, 200).into()))
+        );
+
+        let visual_source = base.with_animation_role(
+            vec![("A".to_owned(), source_projection)],
+            SceneAnimationRole::ResizeSource,
+        );
+        assert!(visual_source.projected_for_output("B").is_none());
     }
 
     #[test]
