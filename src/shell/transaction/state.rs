@@ -137,6 +137,15 @@ impl ResizeTransactions {
             .clone()
     }
 
+    pub(super) fn stage_barrier(&mut self, client: Option<Client>) -> Barrier {
+        if let Some(client) = client {
+            self.queued_blocked_clients.record(client);
+        }
+        self.queued_barrier
+            .get_or_insert_with(|| Barrier::new(false))
+            .clone()
+    }
+
     pub(super) fn next_generation(&mut self) -> u64 {
         let generation = self.next_generation;
         self.next_generation = self.next_generation.wrapping_add(1).max(1);

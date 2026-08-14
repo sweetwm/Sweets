@@ -174,6 +174,9 @@ impl SceneSnapshotCache {
         let Some(transition) = snapshot.transition else {
             return;
         };
+        if self.failures.borrow().contains(&transition) {
+            return;
+        }
         let key = (
             transition,
             snapshot.view_id,
@@ -183,13 +186,9 @@ impl SceneSnapshotCache {
             return;
         }
         let source_key = (snapshot.view_id, snapshot.source_output_name.clone());
-        let source = self
-            .snapshots
-            .borrow()
-            .get(&source_key)
-            .cloned()
-            .or_else(|| {
-                let source_transition = snapshot.source_transition?;
+        let inherited = snapshot
+            .source_transition
+            .and_then(|source_transition| {
                 self.frozen
                     .borrow()
                     .get(&(
@@ -210,6 +209,10 @@ impl SceneSnapshotCache {
                     .max_by_key(|((transition, _, _), _)| transition.value())
                     .map(|(_, cached)| cached.clone())
             });
+        // An interrupted resize explicitly names its immutable predecessor.
+        // Prefer that lineage over the ordinary entry, which may now contain
+        // the disjoint live-target reveal retained for close flattening.
+        let source = inherited.or_else(|| self.snapshots.borrow().get(&source_key).cloned());
         let Some(source) = source else {
             return;
         };
@@ -247,7 +250,7 @@ impl SceneSnapshotCache {
                 transition = transition.value(),
                 view = ?snapshot.view_id,
                 output = snapshot.output_name,
-                "resize snapshot unavailable; rendering the stable target"
+                "animation snapshot unavailable; rendering the safe fallback"
             );
         }
         false
@@ -635,6 +638,7 @@ mod lineage_tests {
             source_output_origin: Point::from((0, 0)),
             transition: Some(transition),
             source_transition: Some(source_transition),
+            failure_group: None,
             translation: Point::from((0, 0)),
             clip: None,
             border_color: Color32F::BLACK,
@@ -654,6 +658,14 @@ mod lineage_tests {
             CachedSnapshot {
                 output_scale: Some(1.5),
                 opacity: Some(0.75),
+                ..CachedSnapshot::default()
+            },
+        );
+        cache.snapshots.borrow_mut().insert(
+            (view_id, "A".to_owned()),
+            CachedSnapshot {
+                output_scale: Some(2.0),
+                opacity: Some(0.25),
                 ..CachedSnapshot::default()
             },
         );

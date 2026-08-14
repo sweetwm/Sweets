@@ -187,6 +187,7 @@ pub(crate) struct SceneSnapshot {
     pub(crate) source_output_origin: Point<i32, Logical>,
     pub(crate) transition: Option<crate::animation::TransitionId>,
     pub(crate) source_transition: Option<crate::animation::TransitionId>,
+    pub(crate) failure_group: Option<crate::animation::TransitionId>,
     pub(crate) translation: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
     pub(crate) border_color: Color32F,
@@ -346,24 +347,28 @@ impl SceneElement {
     }
 
     pub(crate) fn projected_for_output(&self, output_name: &str) -> Option<Self> {
-        self.projected_for_output_with_settled_resize(output_name, &[])
+        self.projected_for_output_with_failed_snapshots(output_name, &[])
     }
 
-    pub(crate) fn projected_for_output_with_settled_resize(
+    pub(crate) fn projected_for_output_with_failed_snapshots(
         &self,
         output_name: &str,
-        settled: &[crate::animation::TransitionId],
+        failed: &[crate::animation::TransitionId],
     ) -> Option<Self> {
         match self {
             Self::Animated(animated) => {
                 animated.projection(output_name).and_then(|mut projection| {
-                    if projection.family == AnimationFamily::Resize
-                        && settled.contains(&projection.transition)
-                    {
-                        projection.geometry = projection.destination;
-                        projection.content_geometry = projection.destination_content;
-                        projection.progress = 1.0;
-                        projection.done = true;
+                    if failed.contains(&projection.transition) {
+                        match projection.family {
+                            AnimationFamily::Close => return None,
+                            AnimationFamily::Resize => {
+                                projection.geometry = projection.destination;
+                                projection.content_geometry = projection.destination_content;
+                                projection.progress = 1.0;
+                                projection.done = true;
+                            }
+                            AnimationFamily::Open | AnimationFamily::Move => {}
+                        }
                     }
                     animated
                         .base
@@ -387,7 +392,7 @@ impl SceneElement {
             AnimationFamily::Resize => {
                 return self.projected_resize(projection, output_name, role);
             }
-            AnimationFamily::Move => {}
+            AnimationFamily::Close | AnimationFamily::Move => {}
         }
         let offset = projection.offset();
         let offset =
@@ -455,6 +460,10 @@ impl SceneElement {
             Self::Snapshot(snapshot) => {
                 snapshot.opacity *= opacity;
                 snapshot.output_name = output_name.to_owned();
+                if projection.family == AnimationFamily::Close {
+                    snapshot.failure_group = Some(projection.transition);
+                    snapshot.transition.get_or_insert(projection.transition);
+                }
             }
             Self::Damage(damage) => {
                 damage.geometry.loc += offset;
@@ -635,12 +644,10 @@ impl SceneElement {
                 let placement = geometry_rectangle(placement.geometry)?;
                 let offset = placement.loc - destination_content.loc;
                 surface.location += offset;
-                // The frozen source owns interruption pixels for this
-                // transition generation. Do not let a partially revealed live
-                // target overwrite the ordinary last-complete snapshot cache.
-                if projection.progress < 1.0 {
-                    surface.snapshot_owner = None;
-                }
+                // The immutable frozen source remains the interruption lineage.
+                // Refresh the ordinary entry with the disjoint live reveal as
+                // well so a close can retain the exact submitted two-layer
+                // resize presentation without reading the disappearing client.
                 let translated_clip =
                     translate_optional(Some(surface.clip.unwrap_or(destination_content)), offset)?;
                 surface.clip = Some(
@@ -941,6 +948,13 @@ impl ShellState {
     }
 
     pub(crate) fn scene_elements(&mut self, frames: &AnimationFrameSet) -> Vec<SceneElement> {
+        self.closing_presentations.retain(|closing| {
+            closing.is_waiting()
+                || !self
+                    .animations
+                    .projections(closing.target(), frames)
+                    .is_empty()
+        });
         let ids = self.presentation_order().collect::<Vec<_>>();
         let visually_focused = self.visually_focused_view();
         let mut elements = self
@@ -949,29 +963,22 @@ impl ShellState {
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
         elements.extend(self.closing_presentations.iter().flat_map(|closing| {
-            let mut elements = vec![SceneElement::Snapshot(SceneSnapshot {
-                view_id: closing.view_id,
-                output_name: closing.output_name.clone(),
-                source_output_name: closing.output_name.clone(),
-                source_output_origin: self
-                    .desktop
-                    .output_bounds(&closing.output_name)
-                    .map_or(Point::from((0, 0)), |bounds| bounds.location.into()),
-                transition: None,
-                source_transition: None,
-                translation: Point::from((0, 0)),
-                clip: None,
-                border_color: super::border::resolved_border_color(
-                    self.border,
-                    visually_focused == Some(closing.view_id),
-                    closing.urgent,
-                )
-                .as_f32()
-                .into(),
-                opacity: closing.opacity,
-                special: self.presented_is_special(closing.view_id),
-            })];
-            elements.extend(closing.effects.iter().cloned().map(SceneElement::Blur));
+            let projections = self.animations.projections(closing.target(), frames);
+            let mut elements = closing
+                .snapshots
+                .iter()
+                .cloned()
+                .map(SceneElement::Snapshot)
+                .map(|snapshot| snapshot.with_animation(projections.clone()))
+                .collect::<Vec<_>>();
+            elements.extend(
+                closing
+                    .effects
+                    .iter()
+                    .cloned()
+                    .map(SceneElement::Blur)
+                    .map(|effect| effect.with_animation(projections.clone())),
+            );
             elements
         }));
         for id in ids {
@@ -1095,6 +1102,7 @@ impl ShellState {
                         source_output_origin,
                         transition: None,
                         source_transition,
+                        failure_group: None,
                         translation: Point::from((0, 0)),
                         clip: None,
                         border_color: self.border_color(id, visually_focused).as_f32().into(),
@@ -1531,6 +1539,7 @@ mod tests {
             source_output_origin: Point::from((0, 0)),
             transition: None,
             source_transition: None,
+            failure_group: None,
             translation: Point::from((0, 0)),
             clip: None,
             border_color: Color32F::BLACK,
@@ -1734,6 +1743,95 @@ mod tests {
         assert_eq!(projected.width, 6);
         assert_eq!(projected.content_radius, CornerRadius::uniform(13));
         assert_eq!(projected.opacity, 0.4);
+    }
+
+    #[test]
+    fn failed_close_snapshot_omits_the_visual_instead_of_exposing_its_backdrop() {
+        let view = crate::desktop::ViewId::test(17);
+        let geometry = GeometryRect::new(
+            GeometryPoint::new(100.0, 50.0).expect("point"),
+            GeometrySize::new(400.0, 300.0).expect("size"),
+        );
+        let transition = TransitionId::test(29);
+        let projection = AnimationProjection {
+            transition,
+            frame_generation: 4,
+            sample: Duration::from_millis(80),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(0.0, 0.0).expect("point"),
+                GeometrySize::new(800.0, 600.0).expect("size"),
+            ),
+            geometry,
+            source: geometry,
+            destination: geometry,
+            content_geometry: geometry,
+            source_content: geometry,
+            destination_content: geometry,
+            clip: None,
+            opacity: 0.6,
+            interaction: AnimationInteraction::VisualOnly,
+            family: crate::animation::AnimationFamily::Close,
+            progress: 0.4,
+            done: false,
+        };
+        let snapshot = SceneElement::Snapshot(SceneSnapshot {
+            view_id: view,
+            output_name: "A".to_owned(),
+            source_output_name: "A".to_owned(),
+            source_output_origin: Point::from((0, 0)),
+            transition: None,
+            source_transition: None,
+            failure_group: None,
+            translation: Point::from((0, 0)),
+            clip: None,
+            border_color: Color32F::BLACK,
+            opacity: 0.8,
+            special: false,
+        })
+        .with_animation(vec![("A".to_owned(), projection)]);
+
+        let projected = snapshot
+            .projected_for_output("A")
+            .expect("available close snapshot");
+        let SceneElement::Snapshot(projected) = projected else {
+            panic!("close fixture must remain a snapshot");
+        };
+        assert_eq!(projected.transition, Some(transition));
+        assert_eq!(projected.failure_group, Some(transition));
+        assert!((projected.opacity - 0.48).abs() < f32::EPSILON);
+        assert!(
+            snapshot
+                .projected_for_output_with_failed_snapshots("A", &[transition])
+                .is_none()
+        );
+
+        let predecessor = TransitionId::test(18);
+        let inherited_source = SceneElement::Snapshot(SceneSnapshot {
+            view_id: view,
+            output_name: "A".to_owned(),
+            source_output_name: "A".to_owned(),
+            source_output_origin: Point::from((0, 0)),
+            transition: Some(predecessor),
+            source_transition: None,
+            failure_group: None,
+            translation: Point::from((0, 0)),
+            clip: Some(Rectangle::new((120, 70).into(), (160, 260).into())),
+            border_color: Color32F::BLACK,
+            opacity: 0.8,
+            special: false,
+        })
+        .with_animation(vec![("A".to_owned(), projection)])
+        .projected_for_output("A")
+        .expect("resize source remains independently frozen during close");
+        let SceneElement::Snapshot(inherited_source) = inherited_source else {
+            panic!("close source fixture must remain a snapshot");
+        };
+        assert_eq!(inherited_source.transition, Some(predecessor));
+        assert_eq!(inherited_source.failure_group, Some(transition));
+        assert_eq!(
+            inherited_source.clip,
+            Some(Rectangle::new((120, 70).into(), (160, 260).into()))
+        );
     }
 
     #[test]

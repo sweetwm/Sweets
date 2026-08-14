@@ -1,9 +1,10 @@
 use std::time::Duration;
 
 use smithay::{
+    backend::renderer::Color32F,
     desktop::PopupManager,
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
-    utils::Rectangle,
+    utils::{Point, Rectangle},
     wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
 use tracing::{debug, trace};
@@ -17,7 +18,11 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::{SceneSurface, ShellState, SurfaceDamagePolicy};
+use super::{
+    SceneElement, SceneSurface, ShellState, SurfaceDamagePolicy,
+    closing::{ClosingPhase, ClosingPresentation},
+    hit_test::SceneAnimationRole,
+};
 
 mod readiness;
 mod state;
@@ -56,6 +61,13 @@ struct ViewOpenHandoff {
     destination_output: String,
     destination_order: usize,
     destination_special: bool,
+}
+
+struct ClosingVisuals {
+    outer: LayoutRect,
+    content: LayoutRect,
+    snapshots: Vec<super::SceneSnapshot>,
+    effects: Vec<super::SceneBlur>,
 }
 
 impl ViewGeometryHandoff {
@@ -107,6 +119,7 @@ impl ViewGeometryHandoff {
         match self.held_family() {
             Some(AnimationFamily::Open) => return Some(AnimationFamily::Open),
             Some(AnimationFamily::Resize) => return Some(AnimationFamily::Resize),
+            Some(AnimationFamily::Close) => return None,
             Some(AnimationFamily::Move) | None => {}
         }
         if self.source_outer.size == self.destination_outer.size
@@ -230,6 +243,18 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
+        let x11 = self
+            .views
+            .iter()
+            .find(|view| view.id() == view_id)
+            .is_some_and(|view| view.is_x11());
+        if let Some(closing) = self
+            .closing_presentations
+            .iter()
+            .find(|closing| closing.view_id == view_id)
+        {
+            return (!closing.barrier.is_signaled()).then(|| closing.barrier.clone());
+        }
         if !self.desktop.is_visible(view_id)
             || !self
                 .presentation_order()
@@ -244,7 +269,14 @@ impl ShellState {
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
         let urgent = self.desktop.is_urgent(view_id);
-        let (opacity, effects) = self.capture_closing_visuals(view_id, &output_name)?;
+        let border_color: Color32F =
+            super::border::resolved_border_color(self.border, held_focus, urgent)
+                .as_f32()
+                .into();
+        let visuals = self.capture_closing_visuals(view_id, &output_name, border_color)?;
+        let spec = self.animation_config.window_close();
+        let animation_enabled =
+            self.animation_config.enabled() && spec.enabled() && !spec.duration().is_zero();
 
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();
@@ -255,48 +287,64 @@ impl ShellState {
         let barrier = if self.resize_transactions.is_active() {
             self.resize_transactions.queue_latest_with_blocker(client)
         } else {
-            self.begin_resize_transaction();
-            let active = self.resize_transactions.active.as_mut()?;
-            if let Some(client) = client {
-                active.blocked_clients.record(client);
-            }
-            active.barrier.clone()
+            self.resize_transactions.stage_barrier(client)
         };
-        if barrier.is_signaled() {
-            trace!(
-                ?view_id,
-                "close presentation completed without an asynchronous hold"
-            );
-            return None;
-        }
-        self.closing_presentations.push(super::ClosingPresentation {
+        self.closing_presentations.push(ClosingPresentation {
             view_id,
+            x11,
             output_name,
             barrier: barrier.clone(),
             held_focus,
-            urgent,
-            opacity,
-            effects,
+            snapshots: visuals.snapshots,
+            effects: visuals.effects,
+            outer: visuals.outer,
+            content: visuals.content,
+            spec,
+            animation_enabled,
+            phase: ClosingPhase::Waiting,
         });
+        if !self.resize_transactions.is_active() {
+            self.begin_resize_transaction();
+        }
         trace!(
             ?view_id,
             "holding closing presentation for workspace reflow"
         );
-        Some(barrier)
+        (!barrier.is_signaled()).then_some(barrier)
     }
 
     fn capture_closing_visuals(
         &mut self,
         view_id: ViewId,
         output_name: &str,
-    ) -> Option<(f32, Vec<super::SceneBlur>)> {
-        let (_, content) = self.presented_target(view_id)?;
+        border_color: Color32F,
+    ) -> Option<ClosingVisuals> {
+        let (presented_outer, presented_content) = self.presented_target(view_id)?;
+        let held = self
+            .resize_transactions
+            .animation_hold(view_id)
+            .and_then(|outputs| {
+                outputs
+                    .iter()
+                    .find(|(name, _)| name == output_name)
+                    .or_else(|| outputs.first())
+            })
+            .map(|(_, projection)| *projection);
+        let outer = held
+            .and_then(|projection| animation_layout_rect(projection.geometry))
+            .unwrap_or(presented_outer);
+        let content = held
+            .and_then(|projection| animation_layout_rect(projection.content_geometry))
+            .unwrap_or(presented_content);
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
         let root_scene = SceneSurface {
             surface: self.views[index].root_surface().clone(),
-            location: self.views[index].surface_location(content),
-            clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+            location: self.views[index].surface_location(presented_content),
+            clip: Some(Rectangle::new(
+                presented_content.location.into(),
+                presented_content.size.into(),
+            )),
             visibility: None,
             output_name: output_name.to_owned(),
             snapshot_owner: Some(view_id),
@@ -305,7 +353,7 @@ impl ShellState {
             } else {
                 SurfaceDamagePolicy::Tracked
             },
-            rounding: self.scene_rounding(appearance.corner_radius(), content),
+            rounding: self.scene_rounding(appearance.corner_radius(), presented_content),
             opacity: appearance.opacity(),
             visual_scale: None,
             protocol_blur: self.protocol_blur_for_appearance(appearance),
@@ -314,11 +362,105 @@ impl ShellState {
         };
         let mut effects = root_scene.retained_protocol_blurs();
         if effects.is_empty()
-            && let Some(effect) = self.scene_blur_for_view(index, content, appearance, output_name)
+            && let Some(effect) =
+                self.scene_blur_for_view(index, presented_content, appearance, output_name)
         {
             effects.push(effect);
         }
-        Some((appearance.opacity(), effects))
+        if let Some(projection) = held {
+            let role = match projection.family {
+                AnimationFamily::Open | AnimationFamily::Move => SceneAnimationRole::Automatic,
+                AnimationFamily::Resize => SceneAnimationRole::ResizeTarget,
+                AnimationFamily::Close => return None,
+            };
+            effects = effects
+                .into_iter()
+                .filter_map(|effect| {
+                    SceneElement::Blur(effect)
+                        .with_animation_role(vec![(output_name.to_owned(), projection)], role)
+                        .projected_for_output(output_name)
+                })
+                .filter_map(|element| match element {
+                    SceneElement::Blur(effect) => Some(effect),
+                    _ => None,
+                })
+                .collect();
+        }
+        let special = self.presented_is_special(view_id);
+        let source_output_origin = self
+            .desktop
+            .output_bounds(output_name)
+            .map_or(Point::from((0, 0)), |bounds| bounds.location.into());
+        let mut snapshots = Vec::with_capacity(2);
+        if let Some(projection) = held
+            && projection.family == AnimationFamily::Resize
+        {
+            let source_output_name = self
+                .animations
+                .ownership(AnimationTarget::View(view_id))
+                .map_or_else(
+                    || output_name.to_owned(),
+                    |ownership| ownership.source_output.clone(),
+                );
+            let source_output_origin = self
+                .desktop
+                .output_bounds(&source_output_name)
+                .map_or(Point::from((0, 0)), |bounds| bounds.location.into());
+            let source_transition = self
+                .animations
+                .ownership(AnimationTarget::View(view_id))
+                .and_then(|ownership| ownership.snapshot_source);
+            let source = SceneElement::Snapshot(super::SceneSnapshot {
+                view_id,
+                output_name: output_name.to_owned(),
+                source_output_name,
+                source_output_origin,
+                transition: None,
+                source_transition,
+                failure_group: None,
+                translation: Point::from((0, 0)),
+                clip: None,
+                border_color,
+                opacity: appearance.opacity(),
+                special,
+            })
+            .with_animation_role(
+                vec![(output_name.to_owned(), projection)],
+                SceneAnimationRole::ResizeSource,
+            )
+            .projected_for_output(output_name);
+            if let Some(SceneElement::Snapshot(source)) = source {
+                snapshots.push(source);
+            }
+        }
+        if held.is_none_or(|projection| {
+            projection.family != AnimationFamily::Resize || projection.progress > 0.0
+        }) {
+            snapshots.push(super::SceneSnapshot {
+                view_id,
+                output_name: output_name.to_owned(),
+                source_output_name: output_name.to_owned(),
+                source_output_origin,
+                transition: None,
+                source_transition: None,
+                failure_group: None,
+                translation: Point::from((0, 0)),
+                clip: None,
+                border_color,
+                opacity: appearance.opacity()
+                    * held.map_or(1.0, |projection| projection.opacity as f32),
+                special,
+            });
+        }
+        if snapshots.is_empty() {
+            return None;
+        }
+        Some(ClosingVisuals {
+            outer,
+            content,
+            snapshots,
+            effects,
+        })
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -603,8 +745,7 @@ impl ShellState {
         if targets.is_empty() {
             self.resize_transactions.queued = false;
             if let Some(barrier) = queued_barrier {
-                self.closing_presentations
-                    .retain(|closing| closing.barrier != barrier);
+                self.start_closing_presentations(&barrier);
                 barrier.signal();
             }
             self.resize_transactions
@@ -719,10 +860,18 @@ impl ShellState {
         if timed_out {
             self.log_resize_transaction_timeout(&active);
         }
-        active.barrier.signal();
-        self.closing_presentations
-            .retain(|closing| closing.barrier != active.barrier);
         let queued = self.resize_transactions.queued;
+        if queued {
+            let next_barrier = self.resize_transactions.stage_barrier(None);
+            for closing in &mut self.closing_presentations {
+                if closing.barrier == active.barrier {
+                    closing.barrier = next_barrier.clone();
+                }
+            }
+        } else {
+            self.start_closing_presentations(&active.barrier);
+        }
+        active.barrier.signal();
 
         let source_order = self
             .resize_transactions
@@ -919,6 +1068,7 @@ impl ShellState {
         };
         let spec = match family {
             AnimationFamily::Open => self.animation_config.window_open().animation(),
+            AnimationFamily::Close => return,
             AnimationFamily::Move => self.animation_config.window_move(),
             AnimationFamily::Resize => self.animation_config.window_resize(),
         };
@@ -1105,6 +1255,73 @@ impl ShellState {
                 "window opening animation fell back to the stable target"
             ),
         }
+    }
+
+    fn start_closing_presentations(&mut self, barrier: &Barrier) {
+        let mut retained = Vec::with_capacity(self.closing_presentations.len());
+        for mut closing in std::mem::take(&mut self.closing_presentations) {
+            if closing.barrier != *barrier {
+                retained.push(closing);
+                continue;
+            }
+            let Some(descriptor) = self.close_transition_descriptor(&closing) else {
+                continue;
+            };
+            match self.animations.start_on_next_frame(descriptor) {
+                Ok(Some(transition)) => {
+                    closing.start(transition);
+                    trace!(
+                        transition = transition.value(),
+                        view = ?closing.view_id,
+                        output = closing.output_name,
+                        "handed ready close snapshot to animation state"
+                    );
+                    retained.push(closing);
+                }
+                Ok(None) => {}
+                Err(error) => tracing::warn!(
+                    %error,
+                    view = ?closing.view_id,
+                    "window closing animation fell back to the stable target"
+                ),
+            }
+        }
+        self.closing_presentations = retained;
+    }
+
+    fn close_transition_descriptor(
+        &self,
+        closing: &ClosingPresentation,
+    ) -> Option<AnimationTransitionDescriptor> {
+        if !closing.animation_enabled {
+            return None;
+        }
+        let geometry = animation_rect(closing.outer)?;
+        let content = animation_rect(closing.content)?;
+        let bounds = animation_rect(self.desktop.output_bounds(&closing.output_name)?)?;
+        Some(AnimationTransitionDescriptor {
+            target: closing.target(),
+            destination: geometry,
+            destination_content: content,
+            destination_opacity: 0.0,
+            clip: None,
+            blur_spread: if closing.effects.is_empty() {
+                0.0
+            } else {
+                f64::from(MAX_MOVE_BLUR_SPREAD)
+            },
+            interaction: AnimationInteraction::VisualOnly,
+            family: AnimationFamily::Close,
+            outputs: vec![TransitionOutput {
+                name: closing.output_name.clone(),
+                bounds,
+                source: geometry,
+                source_content: content,
+                source_opacity: 1.0,
+            }],
+            spec: closing.spec,
+            ownership: None,
+        })
     }
 
     fn view_move_blur_spread(&self, view_id: ViewId) -> f64 {
