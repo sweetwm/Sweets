@@ -168,18 +168,31 @@ impl CursorRenderer {
         self.alpha_masks.borrow_mut().begin_frame();
         let active_snapshot_transitions = scene
             .iter()
-            .filter_map(|element| {
-                let SceneElement::Animated(animated) = element else {
-                    return None;
-                };
-                if !matches!(animated.base.as_ref(), SceneElement::Snapshot(_)) {
-                    return None;
+            .flat_map(|element| {
+                let mut transitions = Vec::with_capacity(3);
+                match element {
+                    SceneElement::Snapshot(snapshot) => {
+                        transitions.extend(snapshot.transition);
+                        transitions.extend(snapshot.source_transition);
+                    }
+                    SceneElement::Animated(animated) => {
+                        if let SceneElement::Snapshot(snapshot) = animated.base.as_ref() {
+                            transitions.extend(snapshot.transition);
+                            transitions.extend(snapshot.source_transition);
+                            transitions.extend(animated.projections.first().and_then(
+                                |(_, projection)| {
+                                    matches!(
+                                        projection.family,
+                                        AnimationFamily::Close | AnimationFamily::Resize
+                                    )
+                                    .then_some(projection.transition)
+                                },
+                            ));
+                        }
+                    }
+                    _ => {}
                 }
-                animated
-                    .projections
-                    .first()
-                    .filter(|(_, projection)| projection.family == AnimationFamily::Resize)
-                    .map(|(_, projection)| projection.transition)
+                transitions
             })
             .collect::<Vec<_>>();
         // A replacement resize must inherit the exact frozen source owned by
@@ -227,14 +240,16 @@ impl CursorRenderer {
                     return None;
                 };
                 let transition = snapshot.transition?;
-                (!self.scene_snapshots.snapshot_ready(renderer, snapshot)).then_some(transition)
+                (!self.scene_snapshots.snapshot_ready(renderer, snapshot))
+                    .then_some(snapshot.failure_group.unwrap_or(transition))
             })
             .collect::<Vec<_>>();
         if !failed_snapshots.is_empty() {
             projected_scene = scene
                 .iter()
                 .filter_map(|element| {
-                    element.projected_for_output_with_settled_resize(output.name, &failed_snapshots)
+                    element
+                        .projected_for_output_with_failed_snapshots(output.name, &failed_snapshots)
                 })
                 .collect();
         }

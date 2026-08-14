@@ -57,6 +57,12 @@ impl ShellState {
         let open_is_enabled = master_is_enabled
             && config.window_open().enabled()
             && !config.window_open().duration().is_zero();
+        let close_was_enabled = master_was_enabled
+            && self.animation_config.window_close().enabled()
+            && !self.animation_config.window_close().duration().is_zero();
+        let close_is_enabled = master_is_enabled
+            && config.window_close().enabled()
+            && !config.window_close().duration().is_zero();
         self.animation_config = config;
         let mut settled = false;
         if move_was_enabled && !move_is_enabled {
@@ -73,6 +79,14 @@ impl ShellState {
             settled |= self
                 .animations
                 .settle_family(crate::animation::AnimationFamily::Open);
+        }
+        if close_was_enabled && !close_is_enabled {
+            for closing in &mut self.closing_presentations {
+                closing.disable_animation();
+            }
+            settled |= self
+                .animations
+                .settle_family(crate::animation::AnimationFamily::Close);
         }
         settled
     }

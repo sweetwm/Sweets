@@ -169,8 +169,7 @@ impl DesktopState {
         let Some(view) = self.views.iter_mut().find(|view| view.id == id) else {
             return false;
         };
-        let normal_tiled =
-            view.mode == ViewMode::Tiled && view.presentation == ViewPresentation::Normal;
+        let normal = view.presentation == ViewPresentation::Normal;
         let covering = matches!(
             view.presentation,
             ViewPresentation::Maximized | ViewPresentation::Fullscreen
@@ -178,7 +177,7 @@ impl DesktopState {
         if view.lifecycle != ViewLifecycle::Mapped
             || view.closing
             || view.minimized
-            || (!normal_tiled && !covering)
+            || (!normal && !covering)
         {
             return false;
         }
@@ -534,6 +533,30 @@ mod tests {
             assert_eq!(desktop.target(closing), None);
             assert_eq!(desktop.target(survivor), Some(output));
         }
+    }
+
+    #[test]
+    fn floating_close_is_admitted_without_changing_survivor_geometry() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let survivor = desktop.create_view(false).unwrap_or(ViewId(0));
+        let closing = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(survivor));
+        assert!(desktop.map_view(closing));
+        assert!(desktop.toggle_focused_floating((480, 320)));
+        let survivor_target = desktop.target(survivor);
+        let closing_target = desktop.target(closing);
+
+        assert!(desktop.begin_close_reflow(closing));
+        assert_eq!(desktop.target(survivor), survivor_target);
+        assert_eq!(desktop.target(closing), closing_target);
+        assert!(desktop.is_visible(closing));
+
+        assert!(desktop.unmap_view(closing));
+        assert!(!desktop.is_visible(closing));
     }
 
     #[test]

@@ -2,7 +2,6 @@ use smithay::{
     backend::renderer::{Color32F, element::Id, utils::CommitCounter},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
-    wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
 use tracing::info;
@@ -18,6 +17,7 @@ use crate::{
 pub(crate) mod appearance;
 mod border;
 mod capture;
+mod closing;
 mod config;
 mod configure;
 mod dialog;
@@ -54,6 +54,7 @@ pub(crate) struct WorkspaceActionOutcome {
 }
 
 use appearance::AppearanceRuleSet;
+use closing::ClosingPresentation;
 pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
@@ -119,16 +120,6 @@ pub(crate) struct ShellState {
 
 struct FloatingResize {
     view_id: crate::desktop::ViewId,
-}
-
-struct ClosingPresentation {
-    view_id: crate::desktop::ViewId,
-    output_name: String,
-    barrier: Barrier,
-    held_focus: bool,
-    urgent: bool,
-    opacity: f32,
-    effects: Vec<SceneBlur>,
 }
 
 impl Default for ShellState {
@@ -254,6 +245,20 @@ impl ShellState {
 
     pub(crate) fn cancel_animations(&mut self) {
         self.animations.cancel_all();
+        self.closing_presentations.clear();
+    }
+
+    pub(crate) fn cancel_x11_close_animations(&mut self) {
+        let transitions = self
+            .closing_presentations
+            .iter()
+            .filter(|closing| closing.x11)
+            .filter_map(ClosingPresentation::transition)
+            .collect::<Vec<_>>();
+        for transition in transitions {
+            self.animations.cancel(transition);
+        }
+        self.closing_presentations.retain(|closing| !closing.x11);
     }
 
     pub(crate) fn special_workspace_active(&self) -> bool {
@@ -285,6 +290,17 @@ impl ShellState {
             .iter()
             .map(|output| output.name().to_owned())
             .collect::<Vec<_>>();
+        let removed_closing = self
+            .closing_presentations
+            .iter()
+            .filter(|closing| !output_names.contains(&closing.output_name))
+            .filter_map(|closing| closing.transition())
+            .collect::<Vec<_>>();
+        for transition in removed_closing {
+            self.animations.cancel(transition);
+        }
+        self.closing_presentations
+            .retain(|closing| output_names.contains(&closing.output_name));
         self.animations.retain_outputs(&output_names);
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {

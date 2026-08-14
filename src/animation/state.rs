@@ -59,6 +59,7 @@ impl TransitionId {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum AnimationTarget {
     View(crate::desktop::ViewId),
+    Closing(crate::desktop::ViewId),
     Synthetic(u64),
 }
 
@@ -71,6 +72,7 @@ pub(crate) enum AnimationInteraction {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AnimationFamily {
     Open,
+    Close,
     Move,
     Resize,
 }
@@ -1381,6 +1383,54 @@ mod tests {
         let endpoint_frames = frames(3, 250, &[("A", 250)]);
         state.record_submitted("A", &endpoint_frames);
         assert!(!state.opening_hides_popups(AnimationTarget::Synthetic(7), "A"));
+    }
+
+    #[test]
+    fn close_projection_keeps_geometry_static_fades_exactly_and_rejects_input() {
+        let view = crate::desktop::ViewId::test(31);
+        let geometry = rectangle(100.0, 50.0, 400.0, 300.0);
+        let mut close = descriptor(vec![output("A", 0.0, 800.0)]);
+        close.target = AnimationTarget::Closing(view);
+        close.family = AnimationFamily::Close;
+        close.interaction = AnimationInteraction::VisualOnly;
+        close.destination = geometry;
+        close.destination_content = geometry;
+        close.destination_opacity = 0.0;
+        close.outputs[0].source = geometry;
+        close.outputs[0].source_content = geometry;
+        close.outputs[0].source_opacity = 1.0;
+        close.spec = Config::default().animations().window_close();
+
+        let mut state = AnimationState::default();
+        state
+            .start(close, Duration::ZERO)
+            .expect("valid close")
+            .expect("active close");
+        for sample in [0, 100, 200] {
+            let projection = state
+                .projection(
+                    AnimationTarget::Closing(view),
+                    "A",
+                    &frames(sample + 1, sample, &[("A", sample)]),
+                )
+                .expect("close projection");
+            assert_eq!(projection.geometry, geometry);
+            assert_eq!(projection.content_geometry, geometry);
+            assert!((projection.opacity - (1.0 - projection.progress)).abs() < 0.000_001);
+            assert_eq!(projection.done, sample == 200);
+            if sample == 0 {
+                assert_eq!(projection.opacity, 1.0);
+            } else if sample == 200 {
+                assert_eq!(projection.opacity, 0.0);
+            } else {
+                assert!(projection.opacity > 0.0 && projection.opacity < 1.0);
+            }
+            assert!(
+                projection
+                    .inverse_point(GeometryPoint::new(200.0, 100.0).expect("point"))
+                    .is_none()
+            );
+        }
     }
 
     #[test]
