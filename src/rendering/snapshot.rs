@@ -501,6 +501,7 @@ impl CachedRenderElement {
                     inner_shape.loc += logical_offset;
                     (inner_shape, inner_radius)
                 });
+                let border_color = snapshot_border_color(border_color, compositor_alpha_scale);
                 if let Some((inner_shape, inner_radius)) = ring
                     && radius.iter().any(|radius| *radius > 0.0)
                     && let (_, _, Some(shader)) = shaders(renderer)
@@ -772,6 +773,10 @@ fn compositor_alpha_scale(captured: f32, presented: f32) -> f32 {
     }
 }
 
+fn snapshot_border_color(color: Color32F, compositor_alpha_scale: f32) -> Color32F {
+    color * compositor_alpha_scale
+}
+
 fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &GlesTexture) -> i32 {
     let logical = element.buffer_size();
     let buffer = texture.size();
@@ -785,9 +790,10 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
 
 #[cfg(test)]
 mod tests {
+    use smithay::backend::renderer::Color32F;
     use smithay::utils::{Physical, Point, Rectangle};
 
-    use super::{compositor_alpha_scale, rescale_point, rescale_rect};
+    use super::{compositor_alpha_scale, rescale_point, rescale_rect, snapshot_border_color};
 
     #[test]
     fn close_snapshot_replaces_captured_policy_alpha_once() {
@@ -795,6 +801,17 @@ mod tests {
         assert_eq!(0.4 * compositor_alpha_scale(0.5, 0.25), 0.2);
         assert_eq!(0.4 * compositor_alpha_scale(0.5, 1.0), 0.8);
         assert_eq!(compositor_alpha_scale(0.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn cached_border_uses_the_same_close_multiplier_as_client_pixels() {
+        let focused_border = Color32F::new(0.6, 0.3, 1.0, 0.8);
+        let close_multiplier = compositor_alpha_scale(0.5, 0.125);
+
+        assert_eq!(
+            snapshot_border_color(focused_border, close_multiplier),
+            Color32F::new(0.15, 0.075, 0.25, 0.2)
+        );
     }
 
     #[test]
