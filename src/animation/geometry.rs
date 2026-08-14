@@ -142,16 +142,19 @@ impl NaturalPixelAnchor {
     }
 }
 
-/// Splits one intermediate clip into disjoint source and target regions.
+/// Selects the natural client pixels that cover an intermediate resize clip.
 ///
-/// This provides a deterministic natural-pixel fallback when source and target
-/// client pixels cannot be combined by a single premultiplied shader. The two
-/// ordinary elements never overlap, so translucent clients are not darkened by
-/// double composition.
+/// A pure shrink keeps the complete frozen source and crops it; a pure growth
+/// uses the ready destination and reveals it. This keeps one translucent owner
+/// over the backdrop instead of creating a visible old/new seam. Mixed-axis
+/// changes, where neither natural frame covers the intermediate clip, retain a
+/// deterministic disjoint fallback along the larger size change.
 pub(crate) fn disjoint_reveal(
     clip: GeometryRect,
     progress: f64,
-    anchor: AxisAnchor,
+    source: GeometryRect,
+    destination: GeometryRect,
+    anchor: NaturalPixelAnchor,
 ) -> Result<(Option<GeometryRect>, Option<GeometryRect>), GeometryError> {
     finite([progress])?;
     let progress = progress.clamp(0.0, 1.0);
@@ -161,20 +164,98 @@ pub(crate) fn disjoint_reveal(
     if progress == 1.0 {
         return Ok((None, Some(clip)));
     }
-    let target_width = clip.size.width * progress;
-    let source_width = clip.size.width - target_width;
-    let (source_x, target_x) = match anchor {
-        AxisAnchor::End => (clip.location.x, clip.location.x + source_width),
-        AxisAnchor::Start | AxisAnchor::Center => (clip.location.x + target_width, clip.location.x),
+    let source_covers_destination = source.size.width >= destination.size.width
+        && source.size.height >= destination.size.height;
+    let destination_covers_source = destination.size.width >= source.size.width
+        && destination.size.height >= source.size.height;
+    if source_covers_destination {
+        return Ok((Some(clip), None));
+    }
+    if destination_covers_source {
+        return Ok((None, Some(clip)));
+    }
+
+    let width_delta = (destination.size.width - source.size.width).abs();
+    let height_delta = (destination.size.height - source.size.height).abs();
+    let vertical = height_delta > width_delta;
+    let (clip_location, clip_size, source_size, destination_size, axis_anchor) = if vertical {
+        (
+            clip.location.y,
+            clip.size.height,
+            source.size.height,
+            destination.size.height,
+            anchor.vertical,
+        )
+    } else {
+        (
+            clip.location.x,
+            clip.size.width,
+            source.size.width,
+            destination.size.width,
+            anchor.horizontal,
+        )
     };
+    let growing = destination_size > source_size;
+    let ((source_location, source_extent), (target_location, target_extent)) =
+        match (axis_anchor, growing) {
+            (AxisAnchor::Start, false) => {
+                let target = (destination_size * progress).clamp(0.0, clip_size);
+                (
+                    (clip_location + target, clip_size - target),
+                    (clip_location, target),
+                )
+            }
+            (AxisAnchor::Start, true) => {
+                let source = (source_size * (1.0 - progress)).clamp(0.0, clip_size);
+                (
+                    (clip_location, source),
+                    (clip_location + source, clip_size - source),
+                )
+            }
+            (AxisAnchor::End, false) => {
+                let target = (destination_size * progress).clamp(0.0, clip_size);
+                (
+                    (clip_location, clip_size - target),
+                    (clip_location + clip_size - target, target),
+                )
+            }
+            (AxisAnchor::End, true) => {
+                let source = (source_size * (1.0 - progress)).clamp(0.0, clip_size);
+                (
+                    (clip_location + clip_size - source, source),
+                    (clip_location, clip_size - source),
+                )
+            }
+            (AxisAnchor::Center, _) => {
+                let target = clip_size * progress;
+                (
+                    (clip_location + target, clip_size - target),
+                    (clip_location, target),
+                )
+            }
+        };
+
+    if vertical {
+        return Ok((
+            Some(GeometryRect::new(
+                GeometryPoint::new(clip.location.x, source_location)?,
+                GeometrySize::new(clip.size.width, source_extent)?,
+            )),
+            Some(GeometryRect::new(
+                GeometryPoint::new(clip.location.x, target_location)?,
+                GeometrySize::new(clip.size.width, target_extent)?,
+            )),
+        ));
+    }
+
     Ok((
         Some(GeometryRect::new(
-            GeometryPoint::new(source_x, clip.location.y)?,
-            GeometrySize::new(source_width, clip.size.height)?,
+            GeometryPoint::new(source_location, clip.location.y)?,
+            GeometrySize::new(source_extent, clip.size.height)?,
         )),
         Some(GeometryRect::new(
-            GeometryPoint::new(target_x, clip.location.y)?,
-            GeometrySize::new(target_width, clip.size.height)?,
+            GeometryPoint::new(target_location, clip.location.y)?,
+            GeometrySize::new(target_extent, clip.size.height)?,
         )),
     ))
 }
@@ -367,9 +448,17 @@ mod tests {
 
     #[test]
     fn reveal_regions_are_disjoint_and_cover_the_intermediate_clip() {
-        let clip = rectangle(-50.0, 25.0, 401.0, 199.0);
+        let clip = rectangle(-50.0, 25.0, 401.0, 299.0);
+        let source_geometry = rectangle(-50.0, 25.0, 500.0, 199.0);
+        let destination_geometry = rectangle(-50.0, 25.0, 300.0, 399.0);
         for anchor in [AxisAnchor::Start, AxisAnchor::Center, AxisAnchor::End] {
-            let (source, target) = disjoint_reveal(clip, 0.375, anchor).expect("valid reveal");
+            let anchor = NaturalPixelAnchor {
+                horizontal: anchor,
+                vertical: AxisAnchor::Start,
+            };
+            let (source, target) =
+                disjoint_reveal(clip, 0.375, source_geometry, destination_geometry, anchor)
+                    .expect("valid reveal");
             let source = source.expect("source remains");
             let target = target.expect("target is visible");
             assert_eq!(source.size.width + target.size.width, clip.size.width);
@@ -379,12 +468,35 @@ mod tests {
             let target_right = target.location.x + target.size.width;
             assert!(source_right == target.location.x || target_right == source.location.x);
         }
+        let anchor = NaturalPixelAnchor::between(source_geometry, destination_geometry);
         assert_eq!(
-            disjoint_reveal(clip, 0.0, AxisAnchor::Start),
+            disjoint_reveal(clip, 0.0, source_geometry, destination_geometry, anchor,),
             Ok((Some(clip), None))
         );
         assert_eq!(
-            disjoint_reveal(clip, 1.0, AxisAnchor::End),
+            disjoint_reveal(clip, 1.0, source_geometry, destination_geometry, anchor,),
+            Ok((None, Some(clip)))
+        );
+    }
+
+    #[test]
+    fn vertical_tile_reflow_uses_one_covering_natural_frame() {
+        let source_geometry = rectangle(500.0, 0.0, 500.0, 800.0);
+        let destination_geometry = rectangle(500.0, 0.0, 500.0, 400.0);
+        let clip = rectangle(500.0, 0.0, 500.0, 650.0);
+        let anchor = NaturalPixelAnchor::between(source_geometry, destination_geometry);
+
+        assert_eq!(
+            disjoint_reveal(clip, 0.375, source_geometry, destination_geometry, anchor),
+            Ok((Some(clip), None))
+        );
+
+        let source_geometry = destination_geometry;
+        let destination_geometry = rectangle(500.0, 0.0, 500.0, 800.0);
+        let clip = rectangle(500.0, 0.0, 500.0, 550.0);
+        let anchor = NaturalPixelAnchor::between(source_geometry, destination_geometry);
+        assert_eq!(
+            disjoint_reveal(clip, 0.375, source_geometry, destination_geometry, anchor),
             Ok((None, Some(clip)))
         );
     }

@@ -60,6 +60,7 @@ struct SnapshotRenderContext<'a> {
     captured_scale: f64,
     offset: Point<i32, Physical>,
     clip: Option<Rectangle<i32, Physical>>,
+    include_border: bool,
 }
 
 #[derive(Clone, Default)]
@@ -164,6 +165,7 @@ impl SceneSnapshotCache {
                         captured_scale,
                         offset,
                         clip,
+                        include_border: snapshot.include_border,
                     },
                 )
             })
@@ -423,6 +425,7 @@ impl CachedRenderElement {
             captured_scale,
             offset,
             clip: presentation_clip,
+            include_border,
         } = context;
         let logical_offset = Point::<f64, Logical>::from((
             f64::from(offset.x) / output_scale,
@@ -493,6 +496,9 @@ impl CachedRenderElement {
                 radius,
                 ring,
             } => {
+                if !include_border {
+                    return None;
+                }
                 let mut geometry = rescale_rect(*geometry, captured_scale, output_scale);
                 geometry.loc += offset;
                 let mut shape = *shape;
@@ -642,6 +648,7 @@ mod lineage_tests {
             failure_group: None,
             translation: Point::from((0, 0)),
             clip: None,
+            include_border: false,
             border_color: Color32F::BLACK,
             opacity: 1.0,
             special: false,
