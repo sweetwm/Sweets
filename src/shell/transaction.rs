@@ -420,6 +420,7 @@ impl ShellState {
                 failure_group: None,
                 translation: Point::from((0, 0)),
                 clip: None,
+                include_border: false,
                 border_color,
                 opacity: appearance.opacity(),
                 special,
@@ -446,6 +447,7 @@ impl ShellState {
                 failure_group: None,
                 translation: Point::from((0, 0)),
                 clip: None,
+                include_border: true,
                 border_color,
                 opacity: appearance.opacity()
                     * held.map_or(1.0, |projection| projection.opacity as f32),

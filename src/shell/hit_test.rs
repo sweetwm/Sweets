@@ -190,6 +190,7 @@ pub(crate) struct SceneSnapshot {
     pub(crate) failure_group: Option<crate::animation::TransitionId>,
     pub(crate) translation: Point<i32, Logical>,
     pub(crate) clip: Option<Rectangle<i32, Logical>>,
+    pub(crate) include_border: bool,
     pub(crate) border_color: Color32F,
     pub(crate) opacity: f32,
     pub(crate) special: bool,
@@ -617,8 +618,14 @@ impl SceneElement {
         let anchor = NaturalPixelAnchor::between(projection.source, projection.destination);
         let content_anchor =
             NaturalPixelAnchor::between(projection.source_content, projection.destination_content);
-        let (source_reveal, target_reveal) =
-            disjoint_reveal(projection.geometry, projection.progress, anchor.horizontal).ok()?;
+        let (source_reveal, target_reveal) = disjoint_reveal(
+            projection.content_geometry,
+            projection.progress,
+            projection.source_content,
+            projection.destination_content,
+            content_anchor,
+        )
+        .ok()?;
         let source_reveal = source_reveal.and_then(geometry_rectangle);
         let target_reveal = target_reveal.and_then(geometry_rectangle);
         let opacity = projection.opacity as f32;
@@ -1122,6 +1129,7 @@ impl ShellState {
                         failure_group: None,
                         translation: Point::from((0, 0)),
                         clip: None,
+                        include_border: false,
                         border_color: self.border_color(id, visually_focused).as_f32().into(),
                         opacity: appearance.opacity(),
                         special,
@@ -1509,12 +1517,12 @@ mod tests {
     #[test]
     fn resize_source_keeps_its_owner_cache_across_output_projections() {
         let source = GeometryRect::new(
-            GeometryPoint::new(0.0, 0.0).expect("valid point"),
-            GeometrySize::new(400.0, 300.0).expect("valid size"),
-        );
-        let destination = GeometryRect::new(
             GeometryPoint::new(100.0, 50.0).expect("valid point"),
             GeometrySize::new(600.0, 500.0).expect("valid size"),
+        );
+        let destination = GeometryRect::new(
+            GeometryPoint::new(0.0, 0.0).expect("valid point"),
+            GeometrySize::new(400.0, 300.0).expect("valid size"),
         );
         let projection = AnimationProjection {
             transition: TransitionId::test(19),
@@ -1535,12 +1543,12 @@ mod tests {
                 GeometrySize::new(488.0, 388.0).expect("valid size"),
             ),
             source_content: GeometryRect::new(
-                GeometryPoint::new(4.0, 4.0).expect("valid point"),
-                GeometrySize::new(392.0, 292.0).expect("valid size"),
-            ),
-            destination_content: GeometryRect::new(
                 GeometryPoint::new(108.0, 58.0).expect("valid point"),
                 GeometrySize::new(584.0, 484.0).expect("valid size"),
+            ),
+            destination_content: GeometryRect::new(
+                GeometryPoint::new(4.0, 4.0).expect("valid point"),
+                GeometrySize::new(392.0, 292.0).expect("valid size"),
             ),
             clip: None,
             opacity: 1.0,
@@ -1559,6 +1567,7 @@ mod tests {
             failure_group: None,
             translation: Point::from((0, 0)),
             clip: None,
+            include_border: false,
             border_color: Color32F::BLACK,
             opacity: 1.0,
             special: false,
@@ -1576,10 +1585,11 @@ mod tests {
         assert_eq!(snapshot.output_name, "B");
         assert_eq!(snapshot.source_output_name, "A");
         assert_eq!(snapshot.source_output_origin, Point::from((0, 0)));
-        assert_eq!(snapshot.translation, Point::from((100, 75)));
+        assert_eq!(snapshot.translation, Point::from((-100, -75)));
+        assert!(!snapshot.include_border);
         assert_eq!(
             snapshot.clip,
-            Some(Rectangle::new((300, 31).into(), (244, 388).into()))
+            Some(Rectangle::new((56, 31).into(), (488, 388).into()))
         );
     }
 
@@ -1874,6 +1884,7 @@ mod tests {
             failure_group: None,
             translation: Point::from((0, 0)),
             clip: None,
+            include_border: true,
             border_color: Color32F::BLACK,
             opacity: 0.8,
             special: false,
@@ -1888,6 +1899,7 @@ mod tests {
         };
         assert_eq!(projected.transition, Some(transition));
         assert_eq!(projected.failure_group, Some(transition));
+        assert!(projected.include_border);
         assert!((projected.opacity - 0.48).abs() < f32::EPSILON);
         assert!(
             snapshot
@@ -1906,6 +1918,7 @@ mod tests {
             failure_group: None,
             translation: Point::from((0, 0)),
             clip: Some(Rectangle::new((120, 70).into(), (160, 260).into())),
+            include_border: false,
             border_color: Color32F::BLACK,
             opacity: 0.8,
             special: false,
@@ -1918,6 +1931,7 @@ mod tests {
         };
         assert_eq!(inherited_source.transition, Some(predecessor));
         assert_eq!(inherited_source.failure_group, Some(transition));
+        assert!(!inherited_source.include_border);
         assert_eq!(
             inherited_source.clip,
             Some(Rectangle::new((120, 70).into(), (160, 260).into()))
