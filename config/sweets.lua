@@ -240,8 +240,9 @@ sweets.keyboard({
 
 -- Animations
 
--- These settings are validated and reloadable. Desktop changes remain instant
--- until the shared presentation and frame-scheduling implementation lands.
+-- Managed-window first maps use window_open, moves use window_move, and layout
+-- or mode geometry changes use window_resize. Workspace changes and closing
+-- remain instant until their later Phase 9 slices.
 sweets.animations({
     enabled = true,
     workspace_switch = {

@@ -231,6 +231,19 @@ impl SceneAnimation {
 }
 
 impl SceneElement {
+    pub(crate) fn snapshot_owner(&self) -> Option<ViewId> {
+        match self {
+            Self::Surface(surface) => surface.snapshot_owner,
+            Self::Border(border) => border.snapshot_owner,
+            Self::Animated(animated) => animated.base.snapshot_owner(),
+            Self::Blur(_)
+            | Self::Solid(_)
+            | Self::Memory(_)
+            | Self::Snapshot(_)
+            | Self::Damage(_) => None,
+        }
+    }
+
     pub(crate) fn output_name(&self) -> &str {
         match self {
             Self::Surface(surface) => &surface.output_name,
@@ -1609,6 +1622,54 @@ mod tests {
         assert_eq!(display.opacity, capture.opacity);
         assert_eq!(display.output_name, "A");
         assert!(animated.projected_for_output("B").is_none());
+    }
+
+    #[test]
+    fn complete_scene_retains_owner_missing_from_one_output_projection() {
+        let owner = crate::desktop::ViewId::test(12);
+        let base = SceneElement::Border(SceneBorder {
+            id: Id::new(),
+            commit: CommitCounter::default(),
+            color: Color32F::BLACK,
+            geometry: Rectangle::new((100, 50).into(), (400, 300).into()),
+            shape: Rectangle::new((100, 50).into(), (400, 300).into()),
+            content_radius: CornerRadius::uniform(12),
+            width: 4,
+            primary: true,
+            output_name: "DP-1".to_owned(),
+            snapshot_owner: Some(owner),
+            special: false,
+            opacity: 1.0,
+        });
+        let geometry = GeometryRect::new(
+            GeometryPoint::new(100.0, 50.0).expect("point"),
+            GeometrySize::new(400.0, 300.0).expect("size"),
+        );
+        let projection = AnimationProjection {
+            transition: TransitionId::test(23),
+            frame_generation: 7,
+            sample: Duration::from_millis(80),
+            output_bounds: GeometryRect::new(
+                GeometryPoint::new(0.0, 0.0).expect("point"),
+                GeometrySize::new(2_560.0, 1_440.0).expect("size"),
+            ),
+            geometry,
+            source: geometry,
+            destination: geometry,
+            content_geometry: geometry,
+            source_content: geometry,
+            destination_content: geometry,
+            clip: None,
+            opacity: 1.0,
+            interaction: AnimationInteraction::Interactive,
+            family: crate::animation::AnimationFamily::Resize,
+            progress: 0.5,
+            done: false,
+        };
+        let animated = base.with_animation(vec![("DP-1".to_owned(), projection)]);
+
+        assert!(animated.projected_for_output("DP-2").is_none());
+        assert_eq!(animated.snapshot_owner(), Some(owner));
     }
 
     #[test]

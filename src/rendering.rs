@@ -205,6 +205,17 @@ impl CursorRenderer {
         }
         self.scene_snapshots
             .retain_frozen(&active_snapshot_transitions);
+        let refresh_snapshots = output.target == RenderTarget::Display;
+        let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots, output.name);
+        if refresh_snapshots && !active_snapshot_transitions.is_empty() {
+            // Retain from the complete logical scene before per-output
+            // projection. An animated owner can have no projection for this
+            // output while another output is still submitting its cleanup
+            // frame; filtering first would make the stable source disappear.
+            for owner in scene.iter().filter_map(SceneElement::snapshot_owner) {
+                snapshot_refresh.retain(owner);
+            }
+        }
         let mut projected_scene = scene
             .iter()
             .filter_map(|element| element.projected_for_output(output.name))
@@ -238,60 +249,42 @@ impl CursorRenderer {
         {
             elements.extend(self.dnd_icon_elements(renderer, icon, output.geometry, output.scale));
         }
-        let refresh_snapshots = output.target == RenderTarget::Display;
-        let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots, output.name);
         for element in &projected_scene {
             if !element.visible_on_output(output.name, output.geometry) {
                 if refresh_snapshots
                     && let SceneElement::Surface(surface) = element
                     && let Some(owner) = surface.snapshot_owner
+                    && active_snapshot_transitions.is_empty()
+                    && let Some(clip) = surface.clip
                 {
-                    // An active resize on another output must not let this
-                    // output's cleanup frame prune the last stable source.
-                    // Retention and refresh are separate: preserve the old
-                    // renderer-local handles now, and import current pixels
-                    // only when no resize source can be contaminated by a
-                    // transient target presentation.
-                    snapshot_refresh.retain(owner);
-                    if active_snapshot_transitions.is_empty()
-                        && let Some(clip) = surface.clip
-                    {
-                        // No client-sized texture is allocated: this only
-                        // imports or refcounts the client's natural buffer for
-                        // a later renderer-owned freeze.
-                        let surface_nodes = surface_tree::snapshot(
-                            renderer,
-                            surface,
-                            output.geometry,
-                            output.scale,
-                        );
-                        snapshot_refresh.cache_surface(
-                            Some(owner),
-                            renderer,
-                            surface_nodes.iter(),
-                            output.scale,
-                            SnapshotSurfacePresentation {
-                                clip: physical_rect_from_rounded_edges(
-                                    clip,
-                                    output.geometry,
-                                    output.scale,
-                                ),
-                                rounding: surface.rounding.map(|rounding| {
-                                    (
-                                        Rectangle::new(
-                                            (rounding.geometry.loc - output.geometry.loc).to_f64(),
-                                            rounding.geometry.size.to_f64(),
-                                        ),
-                                        fitted_radius(
-                                            rounding.radius,
-                                            rounding.geometry.size.to_f64(),
-                                        ),
-                                    )
-                                }),
-                                opacity: surface.opacity,
-                            },
-                        );
-                    }
+                    // No client-sized texture is allocated: this only
+                    // imports or refcounts the client's natural buffer for
+                    // a later renderer-owned freeze.
+                    let surface_nodes =
+                        surface_tree::snapshot(renderer, surface, output.geometry, output.scale);
+                    snapshot_refresh.cache_surface(
+                        Some(owner),
+                        renderer,
+                        surface_nodes.iter(),
+                        output.scale,
+                        SnapshotSurfacePresentation {
+                            clip: physical_rect_from_rounded_edges(
+                                clip,
+                                output.geometry,
+                                output.scale,
+                            ),
+                            rounding: surface.rounding.map(|rounding| {
+                                (
+                                    Rectangle::new(
+                                        (rounding.geometry.loc - output.geometry.loc).to_f64(),
+                                        rounding.geometry.size.to_f64(),
+                                    ),
+                                    fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
+                                )
+                            }),
+                            opacity: surface.opacity,
+                        },
+                    );
                 }
                 continue;
             }
