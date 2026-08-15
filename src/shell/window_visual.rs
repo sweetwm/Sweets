@@ -1,0 +1,273 @@
+use smithay::{
+    backend::renderer::utils::with_renderer_surface_state,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::{Logical, Point, Rectangle, Size},
+};
+
+use super::{
+    SceneProtocolBlur, SceneRounding, SceneSurface, ShellState, SurfaceDamagePolicy,
+    appearance::PresentedAppearance,
+};
+use crate::{desktop::ViewId, layout::LayoutRect};
+
+/// Geometry shared by every consumer of one ready managed-window presentation
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct WindowVisualGeometry {
+    outer: LayoutRect,
+    content: LayoutRect,
+    surface_location: Point<i32, Logical>,
+}
+
+impl WindowVisualGeometry {
+    pub(crate) const fn new(
+        outer: LayoutRect,
+        content: LayoutRect,
+        surface_location: Point<i32, Logical>,
+    ) -> Self {
+        Self {
+            outer,
+            content,
+            surface_location,
+        }
+    }
+
+    pub(crate) const fn outer(self) -> LayoutRect {
+        self.outer
+    }
+
+    pub(crate) const fn content(self) -> LayoutRect {
+        self.content
+    }
+
+    pub(crate) const fn surface_location(self) -> Point<i32, Logical> {
+        self.surface_location
+    }
+
+    pub(crate) fn outer_rectangle(self) -> Rectangle<i32, Logical> {
+        Rectangle::new(self.outer.location.into(), self.outer.size.into())
+    }
+
+    pub(crate) fn content_rectangle(self) -> Rectangle<i32, Logical> {
+        Rectangle::new(self.content.location.into(), self.content.size.into())
+    }
+
+    pub(crate) fn capture_projection(self) -> WindowCaptureProjection {
+        let origin = Point::<i32, Logical>::from(self.content.location);
+        WindowCaptureProjection {
+            logical_size: Size::from(self.content.size),
+            surface_location: self.surface_location - origin,
+            cursor_offset: Point::from((-f64::from(origin.x), -f64::from(origin.y))),
+        }
+    }
+
+    pub(crate) fn popup_projection(
+        self,
+        offset: Point<i32, Logical>,
+        popup_geometry: Rectangle<i32, Logical>,
+    ) -> PopupVisualProjection {
+        let anchor = Point::<i32, Logical>::from(self.content.location) + offset;
+        PopupVisualProjection {
+            surface_location: anchor - popup_geometry.loc,
+            visibility: Rectangle::new(anchor, popup_geometry.size),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct PopupVisualProjection {
+    pub(crate) surface_location: Point<i32, Logical>,
+    pub(crate) visibility: Rectangle<i32, Logical>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WindowCaptureProjection {
+    pub(crate) logical_size: Size<i32, Logical>,
+    pub(crate) surface_location: Point<i32, Logical>,
+    pub(crate) cursor_offset: Point<f64, Logical>,
+}
+
+/// One immutable identity sample of a ready managed window
+///
+/// This object owns no policy and applies no transform. Scene generation,
+/// hit-testing, isolated capture, and the dormant animation snapshot lab all
+/// consume this same ready geometry
+#[derive(Clone, Copy)]
+pub(crate) struct WindowVisualFrame<'a> {
+    view_id: ViewId,
+    root: &'a WlSurface,
+    geometry: WindowVisualGeometry,
+    output_name: &'a str,
+    appearance: PresentedAppearance,
+    damage_policy: SurfaceDamagePolicy,
+    snapshot_owner: Option<ViewId>,
+    special: bool,
+}
+
+impl WindowVisualFrame<'_> {
+    pub(crate) const fn view_id(&self) -> ViewId {
+        self.view_id
+    }
+
+    pub(crate) fn root(&self) -> &WlSurface {
+        self.root
+    }
+
+    pub(crate) const fn geometry(&self) -> WindowVisualGeometry {
+        self.geometry
+    }
+
+    pub(crate) fn output_name(&self) -> &str {
+        self.output_name
+    }
+
+    pub(super) const fn appearance(&self) -> PresentedAppearance {
+        self.appearance
+    }
+
+    pub(crate) const fn special(&self) -> bool {
+        self.special
+    }
+
+    pub(crate) const fn snapshot_owner(&self) -> Option<ViewId> {
+        self.snapshot_owner
+    }
+
+    pub(crate) const fn damage_policy(&self) -> SurfaceDamagePolicy {
+        self.damage_policy
+    }
+
+    pub(crate) fn opacity(&self) -> f32 {
+        self.appearance.opacity()
+    }
+
+    pub(crate) fn corner_radius(&self) -> sweets_config::CornerRadius {
+        self.appearance.corner_radius()
+    }
+
+    pub(crate) fn visual_epoch(&self) -> u64 {
+        self.appearance.visual_epoch()
+    }
+
+    pub(crate) fn has_root_buffer(&self) -> bool {
+        with_renderer_surface_state(self.root, |state| state.buffer().is_some()).unwrap_or(false)
+    }
+
+    pub(crate) fn root_scene_surface(
+        &self,
+        protocol_blur: Option<SceneProtocolBlur>,
+    ) -> SceneSurface {
+        let content = self.geometry.content_rectangle();
+        SceneSurface {
+            surface: self.root.clone(),
+            location: self.geometry.surface_location(),
+            clip: Some(content),
+            visibility: None,
+            output_name: self.output_name.to_owned(),
+            snapshot_owner: self.snapshot_owner,
+            damage_policy: self.damage_policy,
+            rounding: (!self.appearance.corner_radius().is_zero()).then_some(SceneRounding {
+                geometry: content,
+                radius: self.appearance.corner_radius(),
+            }),
+            opacity: self.appearance.opacity(),
+            protocol_blur,
+            optimized_blur_source: false,
+            special: self.special,
+        }
+    }
+
+    /// Natural client pixels for an offscreen snapshot. Compositor opacity,
+    /// rounding, borders, and backdrop effects remain frame metadata and are
+    /// never baked into this surface tree
+    pub(crate) fn snapshot_scene_surface(&self) -> SceneSurface {
+        SceneSurface {
+            surface: self.root.clone(),
+            location: self.geometry.surface_location(),
+            clip: Some(self.geometry.content_rectangle()),
+            visibility: None,
+            output_name: self.output_name.to_owned(),
+            snapshot_owner: None,
+            damage_policy: self.damage_policy,
+            rounding: None,
+            opacity: 1.0,
+            protocol_blur: None,
+            optimized_blur_source: false,
+            special: self.special,
+        }
+    }
+}
+
+impl ShellState {
+    pub(crate) fn window_visual_frame(&self, id: ViewId) -> Option<WindowVisualFrame<'_>> {
+        let view = self.views.iter().find(|view| view.id() == id)?;
+        let (outer, content) = self.presented_target(id)?;
+        let output_name = self.presented_output_name(id)?;
+        let appearance = self.presented_appearance(view);
+        let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
+            && self.desktop.output_contains(output_name, outer))
+        .then_some(id);
+        Some(WindowVisualFrame {
+            view_id: id,
+            root: view.root_surface(),
+            geometry: WindowVisualGeometry::new(outer, content, view.surface_location(content)),
+            output_name,
+            appearance,
+            damage_policy: if view.is_x11() {
+                SurfaceDamagePolicy::FullOnFractionalScale
+            } else {
+                SurfaceDamagePolicy::Tracked
+            },
+            snapshot_owner,
+            special: self.presented_is_special(id),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::utils::{Logical, Point, Rectangle};
+
+    use super::WindowVisualGeometry;
+    use crate::layout::LayoutRect;
+
+    #[test]
+    fn one_geometry_applies_csd_offset_once_for_scene_hit_capture_and_snapshot() {
+        let outer = LayoutRect::new((96, 92), (328, 246));
+        let content = LayoutRect::new((110, 120), (300, 200));
+        // The committed XDG geometry begins 10 by 20 logical pixels inside the
+        // root surface, so the root is submitted at 100,100
+        let geometry = WindowVisualGeometry::new(outer, content, Point::from((100, 100)));
+
+        assert_eq!(
+            geometry.outer_rectangle(),
+            Rectangle::<i32, Logical>::new((96, 92).into(), (328, 246).into())
+        );
+        assert_eq!(
+            geometry.content_rectangle(),
+            Rectangle::<i32, Logical>::new((110, 120).into(), (300, 200).into())
+        );
+        assert_eq!(
+            geometry.popup_projection(
+                Point::from((35, 40)),
+                Rectangle::new((5, 7).into(), (80, 60).into())
+            ),
+            super::PopupVisualProjection {
+                surface_location: Point::from((140, 153)),
+                visibility: Rectangle::new((145, 160).into(), (80, 60).into()),
+            }
+        );
+
+        let capture = geometry.capture_projection();
+        assert_eq!(capture.logical_size, (300, 200).into());
+        assert_eq!(capture.surface_location, Point::from((-10, -20)));
+        assert_eq!(capture.cursor_offset, Point::from((-110.0, -120.0)));
+
+        // Re-applying the committed geometry offset would incorrectly place
+        // the content at 120,140; every consumer instead sees 110,120
+        let committed_origin = Point::<i32, Logical>::from((10, 20));
+        assert_eq!(
+            geometry.surface_location() + committed_origin,
+            content.location.into()
+        );
+    }
+}

@@ -1,0 +1,844 @@
+#![allow(
+    dead_code,
+    reason = "Phase 9 Slice 2 keeps animation snapshots dormant until a later visible transition"
+)]
+
+use std::{error::Error, fmt};
+
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Bind, Color32F, ErasedContextId, Offscreen, Renderer,
+            damage::OutputDamageTracker,
+            element::{
+                RenderElement,
+                surface::WaylandSurfaceRenderElement,
+                utils::{CropRenderElement, Relocate, RelocateRenderElement},
+            },
+            gles::{GlesRenderer, GlesTexture},
+            sync::SyncPoint,
+            utils::Buffer as RendererBuffer,
+        },
+    },
+    utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
+};
+
+use crate::{
+    animation::TransitionGeneration,
+    desktop::ViewId,
+    shell::{SurfaceDamagePolicy, WindowVisualFrame},
+};
+
+use super::{geometry::physical_rect_from_rounded_edges, surface_tree};
+
+const MAX_SNAPSHOT_ENTRIES: usize = 64;
+const MAX_SNAPSHOT_DIMENSION: i32 = 16_384;
+const MAX_SNAPSHOT_PIXELS: u64 = 67_108_864;
+const MAX_TOTAL_SNAPSHOT_PIXELS: u64 = 134_217_728;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AnimationSnapshotRole {
+    Source,
+    Destination,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SnapshotQualification {
+    view_id: ViewId,
+    transition: TransitionGeneration,
+    role: AnimationSnapshotRole,
+    output_name: String,
+    renderer_context: ErasedContextId,
+    scale_bits: u64,
+    transform: Transform,
+    outer: Rectangle<i32, Logical>,
+    content: Rectangle<i32, Logical>,
+    surface_location: Point<i32, Logical>,
+    visual_epoch: u64,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct SnapshotKey {
+    qualification: SnapshotQualification,
+    content_revision: u64,
+}
+
+pub(crate) struct AnimationSnapshotRequest<'a> {
+    pub(crate) frame: WindowVisualFrame<'a>,
+    pub(crate) transition: TransitionGeneration,
+    pub(crate) role: AnimationSnapshotRole,
+    /// Revision supplied by the future transition owner. It changes for a
+    /// destination content update but is deliberately excluded from the
+    /// failure latch qualification
+    pub(crate) content_revision: u64,
+    pub(crate) output_geometry: Rectangle<i32, Logical>,
+    pub(crate) output_scale: f64,
+    pub(crate) output_transform: Transform,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AnimationSnapshotMetadata {
+    pub(crate) view_id: ViewId,
+    pub(crate) transition: TransitionGeneration,
+    pub(crate) role: AnimationSnapshotRole,
+    pub(crate) output_name: String,
+    pub(crate) renderer_context: ErasedContextId,
+    pub(crate) outer: Rectangle<i32, Logical>,
+    pub(crate) content: Rectangle<i32, Logical>,
+    pub(crate) surface_location: Point<i32, Logical>,
+    pub(crate) physical_clip: Rectangle<i32, Physical>,
+    pub(crate) output_scale: f64,
+    pub(crate) output_transform: Transform,
+    pub(crate) opacity_basis: f32,
+    pub(crate) corner_radius: sweets_config::CornerRadius,
+    pub(crate) visual_epoch: u64,
+    pub(crate) damage_policy: SurfaceDamagePolicy,
+}
+
+struct SnapshotSourceLease {
+    elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+    buffers: Vec<RendererBuffer>,
+}
+
+struct SnapshotCopyCompletion<L> {
+    sync: SyncPoint,
+    source_lease: Option<L>,
+}
+
+impl<L> SnapshotCopyCompletion<L> {
+    fn new(sync: SyncPoint, source_lease: L) -> Self {
+        Self {
+            sync,
+            source_lease: Some(source_lease),
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        self.sync.is_reached()
+    }
+
+    /// Releases imported textures and Smithay renderer-buffer leases only
+    /// after the offscreen copy fence has completed. Retaining RendererBuffer
+    /// also retains its explicit-sync release point
+    fn poll_ready(&mut self) -> bool {
+        if !self.is_ready() {
+            return false;
+        }
+        self.source_lease.take();
+        true
+    }
+}
+
+pub(crate) struct PreparedAnimationSnapshot {
+    texture: GlesTexture,
+    metadata: AnimationSnapshotMetadata,
+    completion: SnapshotCopyCompletion<SnapshotSourceLease>,
+}
+
+impl PreparedAnimationSnapshot {
+    pub(crate) fn texture(&self) -> Option<&GlesTexture> {
+        self.completion.is_ready().then_some(&self.texture)
+    }
+
+    pub(crate) fn metadata(&self) -> &AnimationSnapshotMetadata {
+        &self.metadata
+    }
+
+    pub(crate) fn poll_ready(&mut self) -> bool {
+        self.completion.poll_ready()
+    }
+
+    pub(crate) fn retained_source_buffers(&self) -> usize {
+        self.completion
+            .source_lease
+            .as_ref()
+            .map_or(0, |lease| lease.buffers.len())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SnapshotFailureReason {
+    EmptyContent,
+    InvalidGeometry,
+    EntryLimit,
+    PixelLimit,
+    Renderer,
+}
+
+#[derive(Debug)]
+enum SnapshotPrepareError<E> {
+    Rejected(SnapshotFailureReason),
+    Latched(SnapshotFailureReason),
+    Build(E),
+}
+
+struct SnapshotEntry<T> {
+    key: SnapshotKey,
+    pixels: u64,
+    active: bool,
+    value: T,
+}
+
+struct SnapshotStore<T> {
+    entries: Vec<SnapshotEntry<T>>,
+    failures: Vec<(SnapshotQualification, SnapshotFailureReason)>,
+    total_pixels: u64,
+}
+
+impl<T> Default for SnapshotStore<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            failures: Vec::new(),
+            total_pixels: 0,
+        }
+    }
+}
+
+impl<T> SnapshotStore<T> {
+    fn prepare_with<E>(
+        &mut self,
+        key: SnapshotKey,
+        extent: Size<i32, Physical>,
+        build: impl FnOnce() -> Result<T, E>,
+    ) -> Result<&mut T, SnapshotPrepareError<E>> {
+        if let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.active && entry.key.qualification == key.qualification)
+        {
+            return Ok(&mut self.entries[index].value);
+        }
+        if let Some((_, reason)) = self
+            .failures
+            .iter()
+            .find(|(failed, _)| *failed == key.qualification)
+        {
+            return Err(SnapshotPrepareError::Latched(*reason));
+        }
+        let pixels = match snapshot_pixels(extent) {
+            Ok(pixels) => pixels,
+            Err(reason) => {
+                self.latch_failure(key.qualification, reason);
+                return Err(SnapshotPrepareError::Rejected(reason));
+            }
+        };
+        let next_pixels = self.total_pixels.saturating_add(pixels);
+        if next_pixels > MAX_TOTAL_SNAPSHOT_PIXELS {
+            self.latch_failure(key.qualification, SnapshotFailureReason::PixelLimit);
+            return Err(SnapshotPrepareError::Rejected(
+                SnapshotFailureReason::PixelLimit,
+            ));
+        }
+        if self.entries.len() >= MAX_SNAPSHOT_ENTRIES {
+            self.latch_failure(key.qualification, SnapshotFailureReason::EntryLimit);
+            return Err(SnapshotPrepareError::Rejected(
+                SnapshotFailureReason::EntryLimit,
+            ));
+        }
+
+        let value = match build() {
+            Ok(value) => value,
+            Err(error) => {
+                self.latch_failure(key.qualification, SnapshotFailureReason::Renderer);
+                return Err(SnapshotPrepareError::Build(error));
+            }
+        };
+        self.total_pixels = self.total_pixels.saturating_add(pixels);
+        self.entries.push(SnapshotEntry {
+            key,
+            pixels,
+            active: true,
+            value,
+        });
+        Ok(&mut self
+            .entries
+            .last_mut()
+            .unwrap_or_else(|| unreachable!())
+            .value)
+    }
+
+    fn latch_failure(
+        &mut self,
+        qualification: SnapshotQualification,
+        reason: SnapshotFailureReason,
+    ) {
+        if self.failures.len() >= MAX_SNAPSHOT_ENTRIES {
+            return;
+        }
+        self.failures.push((qualification, reason));
+    }
+}
+
+fn snapshot_pixels(extent: Size<i32, Physical>) -> Result<u64, SnapshotFailureReason> {
+    if extent.w <= 0
+        || extent.h <= 0
+        || extent.w > MAX_SNAPSHOT_DIMENSION
+        || extent.h > MAX_SNAPSHOT_DIMENSION
+    {
+        return Err(SnapshotFailureReason::InvalidGeometry);
+    }
+    let pixels = u64::try_from(extent.w)
+        .ok()
+        .and_then(|width| {
+            u64::try_from(extent.h)
+                .ok()
+                .and_then(|height| width.checked_mul(height))
+        })
+        .ok_or(SnapshotFailureReason::PixelLimit)?;
+    (pixels <= MAX_SNAPSHOT_PIXELS)
+        .then_some(pixels)
+        .ok_or(SnapshotFailureReason::PixelLimit)
+}
+
+#[derive(Default)]
+pub(crate) struct AnimationSnapshotCache {
+    snapshots: SnapshotStore<PreparedAnimationSnapshot>,
+}
+
+impl AnimationSnapshotCache {
+    pub(crate) fn prepare(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        request: AnimationSnapshotRequest<'_>,
+    ) -> Result<&mut PreparedAnimationSnapshot, AnimationSnapshotError> {
+        self.maintain();
+        if !request.output_scale.is_finite() || request.output_scale <= 0.0 {
+            return Err(AnimationSnapshotError::Rejected(
+                SnapshotFailureReason::InvalidGeometry,
+            ));
+        }
+        let geometry = request.frame.geometry();
+        let renderer_context = renderer.context_id().erased();
+        let qualification = SnapshotQualification {
+            view_id: request.frame.view_id(),
+            transition: request.transition,
+            role: request.role,
+            output_name: request.frame.output_name().to_owned(),
+            renderer_context: renderer_context.clone(),
+            scale_bits: request.output_scale.to_bits(),
+            transform: request.output_transform,
+            outer: geometry.outer_rectangle(),
+            content: geometry.content_rectangle(),
+            surface_location: geometry.surface_location(),
+            visual_epoch: request.frame.visual_epoch(),
+        };
+        let key = SnapshotKey {
+            qualification,
+            content_revision: request.content_revision,
+        };
+        let physical_clip = physical_rect_from_rounded_edges(
+            geometry.content_rectangle(),
+            request.output_geometry,
+            request.output_scale,
+        );
+        let metadata = AnimationSnapshotMetadata {
+            view_id: request.frame.view_id(),
+            transition: request.transition,
+            role: request.role,
+            output_name: request.frame.output_name().to_owned(),
+            renderer_context,
+            outer: geometry.outer_rectangle(),
+            content: geometry.content_rectangle(),
+            surface_location: geometry.surface_location(),
+            physical_clip,
+            output_scale: request.output_scale,
+            output_transform: request.output_transform,
+            opacity_basis: request.frame.opacity(),
+            corner_radius: request.frame.corner_radius(),
+            visual_epoch: request.frame.visual_epoch(),
+            damage_policy: request.frame.damage_policy(),
+        };
+        self.snapshots
+            .prepare_with(key, physical_clip.size, || {
+                prepare_surface_snapshot(renderer, request, metadata)
+            })
+            .map_err(AnimationSnapshotError::from_prepare)
+    }
+
+    /// Ends one transition's ownership without releasing imported client
+    /// buffers before an outstanding GPU copy has completed
+    pub(crate) fn release_transition(&mut self, view_id: ViewId, transition: TransitionGeneration) {
+        for entry in &mut self.snapshots.entries {
+            if entry.key.qualification.view_id == view_id
+                && entry.key.qualification.transition == transition
+            {
+                entry.active = false;
+            }
+        }
+        self.snapshots.failures.retain(|(qualification, _)| {
+            qualification.view_id != view_id || qualification.transition != transition
+        });
+        self.maintain();
+    }
+
+    /// Polls fences only; it never waits on the compositor event loop
+    pub(crate) fn maintain(&mut self) {
+        let mut retained_pixels = 0;
+        self.snapshots.entries.retain_mut(|entry| {
+            let copy_complete = entry.value.poll_ready();
+            let retain = entry.active || !copy_complete;
+            if retain {
+                retained_pixels += entry.pixels;
+            }
+            retain
+        });
+        self.snapshots.total_pixels = retained_pixels;
+    }
+}
+
+fn prepare_surface_snapshot(
+    renderer: &mut GlesRenderer,
+    request: AnimationSnapshotRequest<'_>,
+    metadata: AnimationSnapshotMetadata,
+) -> Result<PreparedAnimationSnapshot, SnapshotRenderError> {
+    let scene = request.frame.snapshot_scene_surface();
+    let tree = surface_tree::snapshot(
+        renderer,
+        &scene,
+        request.output_geometry,
+        request.output_scale,
+    );
+    let elements = tree
+        .nodes
+        .into_iter()
+        .filter_map(|node| {
+            CropRenderElement::from_element(
+                node.surface,
+                request.output_scale,
+                metadata.physical_clip,
+            )
+        })
+        .collect::<Vec<_>>();
+    if elements.is_empty() {
+        return Err(SnapshotRenderError::EmptyContent);
+    }
+    let source_lease = SnapshotSourceLease {
+        elements,
+        buffers: tree.buffers,
+    };
+    let (texture, sync) = render_snapshot_elements(
+        renderer,
+        metadata.physical_clip,
+        request.output_scale,
+        &source_lease.elements,
+    )?;
+    Ok(PreparedAnimationSnapshot {
+        texture,
+        metadata,
+        completion: SnapshotCopyCompletion::new(sync, source_lease),
+    })
+}
+
+fn render_snapshot_elements<E>(
+    renderer: &mut GlesRenderer,
+    physical_clip: Rectangle<i32, Physical>,
+    scale: f64,
+    elements: &[E],
+) -> Result<(GlesTexture, SyncPoint), SnapshotRenderError>
+where
+    E: RenderElement<GlesRenderer>,
+{
+    let buffer_size: Size<i32, Buffer> = (physical_clip.size.w, physical_clip.size.h).into();
+    let mut texture =
+        Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, buffer_size)
+            .snapshot_context("allocating animation snapshot texture")?;
+    let relocated = elements
+        .iter()
+        .map(|element| {
+            RelocateRenderElement::from_element(
+                element,
+                physical_clip.loc.upscale(-1),
+                Relocate::Relative,
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut framebuffer = renderer
+        .bind(&mut texture)
+        .snapshot_context("binding animation snapshot texture")?;
+    let mut tracker = OutputDamageTracker::new(physical_clip.size, scale, Transform::Normal);
+    let result = tracker
+        .render_output(
+            renderer,
+            &mut framebuffer,
+            0,
+            &relocated,
+            Color32F::TRANSPARENT,
+        )
+        .snapshot_context("rendering animation snapshot texture")?;
+    let sync = result.sync;
+    drop(framebuffer);
+    Ok((texture, sync))
+}
+
+#[derive(Debug)]
+pub(crate) enum AnimationSnapshotError {
+    Rejected(SnapshotFailureReason),
+    Latched(SnapshotFailureReason),
+    Render(SnapshotRenderError),
+}
+
+impl AnimationSnapshotError {
+    fn from_prepare(error: SnapshotPrepareError<SnapshotRenderError>) -> Self {
+        match error {
+            SnapshotPrepareError::Rejected(reason) => Self::Rejected(reason),
+            SnapshotPrepareError::Latched(reason) => Self::Latched(reason),
+            SnapshotPrepareError::Build(error) => Self::Render(error),
+        }
+    }
+}
+
+impl fmt::Display for AnimationSnapshotError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Rejected(reason) => write!(formatter, "animation snapshot rejected: {reason:?}"),
+            Self::Latched(reason) => {
+                write!(
+                    formatter,
+                    "animation snapshot failure remains latched: {reason:?}"
+                )
+            }
+            Self::Render(error) => write!(formatter, "animation snapshot render failed: {error}"),
+        }
+    }
+}
+
+impl Error for AnimationSnapshotError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Render(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum SnapshotRenderError {
+    EmptyContent,
+    Renderer {
+        operation: &'static str,
+        source: Box<dyn Error>,
+    },
+}
+
+impl fmt::Display for SnapshotRenderError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyContent => {
+                formatter.write_str("managed surface tree has no renderable content")
+            }
+            Self::Renderer { operation, source } => write!(formatter, "{operation}: {source}"),
+        }
+    }
+}
+
+impl Error for SnapshotRenderError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Renderer { source, .. } => Some(source.as_ref()),
+            Self::EmptyContent => None,
+        }
+    }
+}
+
+trait SnapshotResultContext<T> {
+    fn snapshot_context(self, operation: &'static str) -> Result<T, SnapshotRenderError>;
+}
+
+impl<T, E> SnapshotResultContext<T> for Result<T, E>
+where
+    E: Error + 'static,
+{
+    fn snapshot_context(self, operation: &'static str) -> Result<T, SnapshotRenderError> {
+        self.map_err(|source| SnapshotRenderError::Renderer {
+            operation,
+            source: Box::new(source),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+
+    use smithay::{
+        backend::{
+            egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay},
+            renderer::{
+                Color32F, ContextId, ExportMem, Texture,
+                element::{Id, Kind, solid::SolidColorRenderElement},
+                gles::{GlesRenderer, GlesTexture},
+                sync::{Fence, Interrupted, SyncPoint},
+                utils::CommitCounter,
+            },
+        },
+        utils::{Logical, Physical, Rectangle, Size, Transform},
+    };
+
+    use super::{
+        AnimationSnapshotRole, SnapshotCopyCompletion, SnapshotFailureReason, SnapshotKey,
+        SnapshotPrepareError, SnapshotQualification, SnapshotStore, render_snapshot_elements,
+    };
+    use crate::{animation::TransitionGeneration, desktop::ViewId};
+
+    fn qualification(generation: u64) -> SnapshotQualification {
+        SnapshotQualification {
+            view_id: ViewId::for_test(7),
+            transition: transition_generation(generation),
+            role: AnimationSnapshotRole::Destination,
+            output_name: "snapshot-test".to_owned(),
+            renderer_context: ContextId::<GlesTexture>::new().erased(),
+            scale_bits: 1.5f64.to_bits(),
+            transform: Transform::Normal,
+            outer: Rectangle::<i32, Logical>::new((10, 20).into(), (102, 82).into()),
+            content: Rectangle::<i32, Logical>::new((11, 21).into(), (100, 80).into()),
+            surface_location: (9, 18).into(),
+            visual_epoch: 3,
+        }
+    }
+
+    fn transition_generation(value: u64) -> TransitionGeneration {
+        let mut generation = TransitionGeneration::FIRST;
+        for _ in 1..value {
+            generation = generation.next();
+        }
+        generation
+    }
+
+    #[test]
+    fn resource_and_renderer_failures_latch_without_content_commit_retries() {
+        let mut store = SnapshotStore::<u8>::default();
+        let first_qualification = qualification(1);
+        let first = SnapshotKey {
+            qualification: first_qualification.clone(),
+            content_revision: 1,
+        };
+        let mut attempts = 0;
+        let failure = store.prepare_with(first, Size::from((100, 80)), || {
+            attempts += 1;
+            Err::<u8, _>("allocation failed")
+        });
+        assert!(matches!(failure, Err(SnapshotPrepareError::Build(_))));
+        assert_eq!(attempts, 1);
+
+        let later_commit = SnapshotKey {
+            qualification: first_qualification,
+            content_revision: 2,
+        };
+        let latched = store.prepare_with(later_commit, Size::from((100, 80)), || {
+            attempts += 1;
+            Ok::<u8, &str>(1)
+        });
+        assert!(matches!(
+            latched,
+            Err(SnapshotPrepareError::Latched(
+                SnapshotFailureReason::Renderer
+            ))
+        ));
+        assert_eq!(attempts, 1);
+
+        let next_transition = SnapshotKey {
+            qualification: qualification(2),
+            content_revision: 1,
+        };
+        assert_eq!(
+            *store
+                .prepare_with(next_transition, Size::from((100, 80)), || Ok::<u8, &str>(9))
+                .expect("a new transition qualification may retry"),
+            9
+        );
+        let invalid = SnapshotKey {
+            qualification: qualification(3),
+            content_revision: 1,
+        };
+        assert!(matches!(
+            store.prepare_with(invalid, Size::from((0, 80)), || Ok::<u8, &str>(1)),
+            Err(SnapshotPrepareError::Rejected(
+                SnapshotFailureReason::InvalidGeometry
+            ))
+        ));
+    }
+
+    #[test]
+    fn one_transition_qualification_keeps_one_immutable_snapshot() {
+        let mut store = SnapshotStore::<u8>::default();
+        let qualification = qualification(1);
+        let mut attempts = 0;
+        let first = SnapshotKey {
+            qualification: qualification.clone(),
+            content_revision: 41,
+        };
+        assert_eq!(
+            *store
+                .prepare_with(first, Size::from((100, 80)), || {
+                    attempts += 1;
+                    Ok::<u8, &str>(7)
+                })
+                .expect("first snapshot builds"),
+            7
+        );
+
+        let replaced_client_buffer = SnapshotKey {
+            qualification,
+            content_revision: 42,
+        };
+        assert_eq!(
+            *store
+                .prepare_with(replaced_client_buffer, Size::from((100, 80)), || {
+                    attempts += 1;
+                    Ok::<u8, &str>(9)
+                })
+                .expect("the transition reuses its immutable snapshot"),
+            7
+        );
+        assert_eq!(attempts, 1);
+    }
+
+    #[derive(Debug)]
+    struct TestFence(Arc<AtomicBool>);
+
+    impl Fence for TestFence {
+        fn is_signaled(&self) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+
+        fn wait(&self) -> Result<(), Interrupted> {
+            self.0.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn is_exportable(&self) -> bool {
+            false
+        }
+
+        fn export(&self) -> Option<std::os::fd::OwnedFd> {
+            None
+        }
+    }
+
+    struct DropProbe(Arc<AtomicUsize>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn source_lease_outlives_the_offscreen_copy_fence() {
+        let signaled = Arc::new(AtomicBool::new(false));
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut completion = SnapshotCopyCompletion::new(
+            SyncPoint::from(TestFence(Arc::clone(&signaled))),
+            DropProbe(Arc::clone(&drops)),
+        );
+
+        assert!(!completion.poll_ready());
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+        signaled.store(true, Ordering::SeqCst);
+        assert!(completion.poll_ready());
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn renderer_lab_prepares_isolated_alpha_preserving_textures_at_two_scales() {
+        let Some(mut renderer) = surfaceless_renderer() else {
+            eprintln!("EGL surfaceless rendering unavailable; renderer snapshot lab skipped");
+            return;
+        };
+
+        for (scale, physical_clip) in [
+            (
+                1.0,
+                Rectangle::<i32, Physical>::new((10, 20).into(), (4, 3).into()),
+            ),
+            (
+                1.5,
+                Rectangle::<i32, Physical>::new((15, 30).into(), (6, 5).into()),
+            ),
+        ] {
+            let source = SolidColorRenderElement::new(
+                Id::new(),
+                physical_clip,
+                CommitCounter::default(),
+                Color32F::new(1.0, 0.0, 0.0, 0.5),
+                Kind::Unspecified,
+            );
+            let (source_texture, source_sync) =
+                render_snapshot_elements(&mut renderer, physical_clip, scale, &[source])
+                    .expect("source snapshot renders");
+            source_sync.wait().expect("source copy completes");
+            assert_eq!(
+                source_texture.size(),
+                Size::<i32, smithay::utils::Buffer>::from((
+                    physical_clip.size.w,
+                    physical_clip.size.h,
+                ))
+            );
+            let source_pixels = read_texture(&mut renderer, &source_texture);
+            assert!(
+                source_pixels
+                    .chunks_exact(4)
+                    .all(|pixel| { matches!(pixel, [255, 0, 0, 127 | 128]) }),
+                "unexpected source pixels: {:?}",
+                &source_pixels[..source_pixels.len().min(24)]
+            );
+
+            let destination = SolidColorRenderElement::new(
+                Id::new(),
+                physical_clip,
+                CommitCounter::default(),
+                Color32F::new(0.0, 0.0, 1.0, 1.0),
+                Kind::Unspecified,
+            );
+            let (destination_texture, destination_sync) =
+                render_snapshot_elements(&mut renderer, physical_clip, scale, &[destination])
+                    .expect("destination snapshot renders independently");
+            destination_sync.wait().expect("destination copy completes");
+            assert_eq!(
+                destination_texture.size(),
+                Size::<i32, smithay::utils::Buffer>::from((
+                    physical_clip.size.w,
+                    physical_clip.size.h,
+                ))
+            );
+            let destination_pixels = read_texture(&mut renderer, &destination_texture);
+            assert!(
+                destination_pixels
+                    .chunks_exact(4)
+                    .all(|pixel| pixel == [0, 0, 255, 255])
+            );
+            assert_ne!(source_pixels, destination_pixels);
+        }
+    }
+
+    fn read_texture(renderer: &mut GlesRenderer, texture: &GlesTexture) -> Vec<u8> {
+        let mapping = renderer
+            .copy_texture(
+                texture,
+                Rectangle::from_size(texture.size()),
+                smithay::backend::allocator::Fourcc::Abgr8888,
+            )
+            .expect("snapshot texture can be downloaded");
+        renderer
+            .map_texture(&mapping)
+            .expect("snapshot texture can be mapped")
+            .to_vec()
+    }
+
+    #[allow(
+        unsafe_code,
+        reason = "Smithay EGL construction requires an audited unsafe call"
+    )]
+    fn surfaceless_renderer() -> Option<GlesRenderer> {
+        unsafe {
+            let display = EGLDisplay::new(EGLSurfacelessDisplay).ok()?;
+            let context = EGLContext::new(&display).ok()?;
+            GlesRenderer::new(context).ok()
+        }
+    }
+}

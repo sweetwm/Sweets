@@ -33,6 +33,7 @@ mod popup;
 mod transaction;
 mod view;
 mod visual;
+mod window_visual;
 mod x11;
 
 pub(crate) use capture::ViewCaptureScene;
@@ -63,6 +64,7 @@ pub(crate) use popup::PopupConstraint;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 pub(crate) use view::ViewKind;
+pub(crate) use window_visual::WindowVisualFrame;
 pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]

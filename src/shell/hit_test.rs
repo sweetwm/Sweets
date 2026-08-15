@@ -260,12 +260,9 @@ impl ShellState {
         scene.extend(
             self.presentation_order()
                 .filter_map(|id| {
-                    let view = self.views.iter().find(|view| view.id() == id)?;
-                    let (_, content) = self.presented_target(id)?;
-                    let appearance = self.presented_appearance(view);
-                    let radius = appearance.corner_radius();
-                    let output_name = self.presented_output_name(id)?.to_owned();
-                    let root = view.root_surface().clone();
+                    let frame = self.window_visual_frame(id)?;
+                    let appearance = frame.appearance();
+                    let root = frame.root().clone();
                     let mut surfaces = PopupManager::popups_for_surface(&root)
                         .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
                         .map(|(popup, offset)| {
@@ -276,44 +273,31 @@ impl ShellState {
                                 ),
                                 _ => (1.0, self.protocol_blur_for_appearance(appearance)),
                             };
+                            let projection =
+                                frame.geometry().popup_projection(offset, popup.geometry());
                             SceneSurface {
                                 surface: popup.wl_surface().clone(),
-                                location: Point::from(content.location) + offset
-                                    - popup.geometry().loc,
+                                location: projection.surface_location,
                                 clip: None,
-                                visibility: Some(Rectangle::new(
-                                    Point::from(content.location) + offset,
-                                    popup.geometry().size,
-                                )),
-                                output_name: output_name.clone(),
+                                visibility: Some(projection.visibility),
+                                output_name: frame.output_name().to_owned(),
                                 snapshot_owner: None,
                                 damage_policy: SurfaceDamagePolicy::Tracked,
                                 rounding: None,
                                 opacity,
                                 protocol_blur,
                                 optimized_blur_source: false,
-                                special: self.presented_is_special(id),
+                                special: frame.special(),
                             }
                         })
                         .collect::<Vec<_>>();
-                    surfaces.push(SceneSurface {
-                        surface: root,
-                        location: view.surface_location(content),
-                        clip: Some(Rectangle::new(content.location.into(), content.size.into())),
-                        visibility: None,
-                        output_name,
-                        snapshot_owner: Some(id),
-                        damage_policy: if view.is_x11() {
-                            SurfaceDamagePolicy::FullOnFractionalScale
-                        } else {
-                            SurfaceDamagePolicy::Tracked
-                        },
-                        rounding: self.scene_rounding(radius, content),
-                        opacity: appearance.opacity(),
-                        protocol_blur: self.protocol_blur_for_appearance(appearance),
-                        optimized_blur_source: false,
-                        special: self.presented_is_special(id),
-                    });
+                    let mut root =
+                        frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                    // The callback/output scene has historically identified
+                    // every live managed root, independently of close-cache
+                    // eligibility in the display scene.
+                    root.snapshot_owner = Some(id);
+                    surfaces.push(root);
                     Some(surfaces)
                 })
                 .flatten()
@@ -361,19 +345,18 @@ impl ShellState {
             let Some(index) = self.views.iter().position(|view| view.id() == id) else {
                 continue;
             };
-            let Some((outer, content)) = self.presented_target(id) else {
+            let Some(frame) = self.window_visual_frame(id) else {
                 continue;
             };
-            let Some(output_name) = self.presented_output_name(id).map(str::to_owned) else {
-                continue;
-            };
-            let appearance = self.presented_appearance(&self.views[index]);
+            let geometry = frame.geometry();
+            let outer = geometry.outer();
+            let content = geometry.content();
+            let output_name = frame.output_name().to_owned();
+            let appearance = frame.appearance();
             let radius = appearance.corner_radius();
-            let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
-                && self.desktop.output_contains(&output_name, outer))
-            .then_some(id);
-            let root = self.views[index].root_surface().clone();
-            let special = self.presented_is_special(id);
+            let snapshot_owner = frame.snapshot_owner();
+            let root = frame.root().clone();
+            let special = frame.special();
             for (popup, offset) in PopupManager::popups_for_surface(&root)
                 .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
             {
@@ -386,15 +369,12 @@ impl ShellState {
                 } else {
                     (1.0, self.protocol_blur_for_appearance(appearance))
                 };
-                let geometry = Rectangle::new(
-                    Point::from(content.location) + offset,
-                    popup.geometry().size,
-                );
+                let projection = frame.geometry().popup_projection(offset, popup.geometry());
                 elements.push(SceneElement::Surface(SceneSurface {
                     surface: popup.wl_surface().clone(),
-                    location: Point::from(content.location) + offset - popup.geometry().loc,
+                    location: projection.surface_location,
                     clip: None,
-                    visibility: Some(geometry),
+                    visibility: Some(projection.visibility),
                     output_name: output_name.clone(),
                     snapshot_owner: None,
                     damage_policy: SurfaceDamagePolicy::Tracked,
@@ -412,7 +392,7 @@ impl ShellState {
                         forced
                             .then(|| self.protocol_blur_for_popup(appearance))
                             .flatten(),
-                        geometry,
+                        projection.visibility,
                         &output_name,
                         special,
                     );
@@ -421,24 +401,9 @@ impl ShellState {
                     }
                 }
             }
-            elements.push(SceneElement::Surface(SceneSurface {
-                surface: root,
-                location: self.views[index].surface_location(content),
-                clip: Some(Rectangle::new(content.location.into(), content.size.into())),
-                visibility: None,
-                output_name: output_name.clone(),
-                snapshot_owner,
-                damage_policy: if self.views[index].is_x11() {
-                    SurfaceDamagePolicy::FullOnFractionalScale
-                } else {
-                    SurfaceDamagePolicy::Tracked
-                },
-                rounding: self.scene_rounding(radius, content),
-                opacity: appearance.opacity(),
-                protocol_blur: self.protocol_blur_for_appearance(appearance),
-                optimized_blur_source: false,
-                special: self.presented_is_special(id),
-            }));
+            elements.push(SceneElement::Surface(
+                frame.root_scene_surface(self.protocol_blur_for_appearance(appearance)),
+            ));
             if let Some(blur) = self.scene_blur_for_view(index, content, appearance, &output_name) {
                 elements.push(SceneElement::Blur(blur));
             }
@@ -576,28 +541,26 @@ impl ShellState {
             if !include(id) {
                 continue;
             }
-            let Some(view) = self.views.iter().find(|view| view.id() == id) else {
+            let Some(frame) = self.window_visual_frame(id) else {
                 continue;
             };
-            let Some((outer, content)) = self.presented_target(id) else {
-                continue;
-            };
-            let root = view.root_surface().clone();
-            let content_location = Point::from(content.location);
-            let content_rect = Rectangle::new(content_location, content.size.into());
+            let geometry = frame.geometry();
+            let root = frame.root().clone();
+            let content_rect = geometry.content_rectangle();
             let mut surfaces = PopupManager::popups_for_surface(&root)
                 .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
                 .map(|(popup, offset)| {
+                    let projection = geometry.popup_projection(offset, popup.geometry());
                     (
                         popup.wl_surface().clone(),
-                        content_location + offset - popup.geometry().loc,
+                        projection.surface_location,
                         None,
                     )
                 })
                 .collect::<Vec<_>>();
             surfaces.push((
                 root.clone(),
-                view.surface_location(content),
+                geometry.surface_location(),
                 Some(content_rect),
             ));
             if let Some(target) = surfaces.into_iter().find_map(|(surface, location, clip)| {
@@ -614,7 +577,7 @@ impl ShellState {
             }) {
                 return Some(target);
             }
-            let outer = Rectangle::new(outer.location.into(), outer.size.into()).to_f64();
+            let outer = geometry.outer_rectangle().to_f64();
             if outer.contains(point) && !content_rect.to_f64().contains(point) {
                 return Some(PointerTarget {
                     surface: None,

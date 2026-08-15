@@ -25,6 +25,7 @@ use smithay::{
 
 use crate::{cursor::CursorThemeSnapshot, protocol::surface_client_scale, shell::SceneElement};
 
+mod animation_snapshot;
 mod blur;
 mod capture;
 mod constant_alpha;

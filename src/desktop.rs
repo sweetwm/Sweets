@@ -50,6 +50,11 @@ impl ViewId {
     pub(crate) fn number(self) -> u64 {
         self.0
     }
+
+    #[cfg(test)]
+    pub(crate) const fn for_test(number: u64) -> Self {
+        Self(number)
+    }
 }
 
 impl WorkspaceId {
