@@ -558,6 +558,11 @@ mod tests {
                 sweets.workspace(1, { monitor = "DP-1" })
                 sweets.input({ natural_scroll = false, accel_speed = 0.25 })
                 sweets.input("pointer", { left_handed = false })
+                sweets.animations({
+                    enabled = true,
+                    window_move = { duration = 400, curve = { 0, 0, 1, 1 } },
+                    window_close = { enabled = false, duration = 300 },
+                })
             "##,
         )
         .unwrap_or_else(|error| panic!("failed to write system config: {error}"));
@@ -584,6 +589,10 @@ mod tests {
                 sweets.workspace(1, { monitor = "DP-2" })
                 sweets.input({ natural_scroll = true })
                 sweets.input("name:ELAN", { accel_speed = -0.5 })
+                sweets.animations({
+                    window_move = { duration = 180 },
+                    workspace_switch = { direction = "vertical" },
+                })
             "##,
         )
         .unwrap_or_else(|error| panic!("failed to write user config: {error}"));
@@ -686,6 +695,24 @@ mod tests {
             Some(-0.5)
         );
         assert_eq!(input.matched_selectors().len(), 2);
+        assert!(config.animations().enabled());
+        assert_eq!(
+            config.animations().window_move().duration().milliseconds(),
+            180
+        );
+        assert_eq!(
+            config.animations().window_move().curve().control_points(),
+            [0.0, 0.0, 1.0, 1.0]
+        );
+        assert!(!config.animations().window_close().enabled());
+        assert_eq!(
+            config.animations().window_close().duration().milliseconds(),
+            300
+        );
+        assert_eq!(
+            config.animations().workspace_switch().direction(),
+            crate::WorkspaceAnimationDirection::Vertical
+        );
 
         std::fs::write(
             directory.join("system.lua"),
