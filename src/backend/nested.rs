@@ -205,7 +205,7 @@ impl NestedBackend {
         self.powered = powered;
         self.presented_secure = false;
         if !powered {
-            self.cursor_renderer.release_scene_resources();
+            self.cursor_renderer.release_optimized_blur();
         }
         if powered {
             self.damage_tracker = OutputDamageTracker::from_output(&self.output);
@@ -219,7 +219,7 @@ impl NestedBackend {
     }
 
     pub(crate) fn invalidate_scene_resources(&mut self) {
-        self.cursor_renderer.release_scene_resources();
+        self.cursor_renderer.release_optimized_blur();
         self.damage_tracker = OutputDamageTracker::from_output(&self.output);
         self.presented_secure = false;
     }

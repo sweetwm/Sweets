@@ -3,11 +3,11 @@ use std::{cell::RefCell, path::Path, rc::Rc};
 use mlua::{ChunkMode, Error as LuaError, Lua, LuaOptions, StdLib, Table, Value};
 
 use crate::{
-    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, animation_lua,
-    binding::BindingBuilder, binding_lua, blur_lua, border_lua, cursor_lua, gaps_lua,
-    include::SourceLoader, layer_rule::LayerRuleBuilder, layer_rule_lua, layout_style_lua, limits,
-    notify_lua, output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua,
-    session::SessionBuilder, session_lua, switch_lua, window_lua,
+    Config, ConfigError, ConfigErrorKind, ConfigSourceGraph, Rgba, binding::BindingBuilder,
+    binding_lua, blur_lua, border_lua, cursor_lua, gaps_lua, include::SourceLoader,
+    layer_rule::LayerRuleBuilder, layer_rule_lua, layout_style_lua, limits, notify_lua,
+    output::OutputBuilder, output_lua, rule::WindowRuleBuilder, rule_lua, session::SessionBuilder,
+    session_lua, switch_lua, window_lua,
 };
 
 const TABLE_FIELD_LIMIT: usize = 32;
@@ -23,7 +23,6 @@ pub(crate) struct Candidate {
     pub(crate) gaps_seen: bool,
     pub(crate) border_seen: bool,
     pub(crate) blur_seen: bool,
-    pub(crate) animations_seen: bool,
     pub(crate) window_seen: bool,
     pub(crate) notify_seen: bool,
     pub(crate) special_seen: bool,
@@ -98,7 +97,6 @@ impl Candidate {
         self.gaps_seen = false;
         self.border_seen = false;
         self.blur_seen = false;
-        self.animations_seen = false;
         self.window_seen = false;
         self.notify_seen = false;
         self.special_seen = false;
@@ -355,7 +353,6 @@ fn install_api(
     gaps_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     border_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     blur_lua::install(lua, &sweets, Rc::clone(&candidate))?;
-    animation_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     layout_style_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     window_lua::install(lua, &sweets, Rc::clone(&candidate))?;
     notify_lua::install(lua, &sweets, Rc::clone(&candidate))?;

@@ -20,13 +20,6 @@ impl State {
             || visible_layer_forced_blur
     }
 
-    pub(crate) fn replace_animation_config(
-        &mut self,
-        config: sweets_config::AnimationsConfig,
-    ) -> bool {
-        self.shell.replace_animation_config(config)
-    }
-
     pub(crate) fn replace_new_window(&mut self, placement: sweets_config::NewWindowPlacement) {
         self.shell.replace_new_window(placement);
     }

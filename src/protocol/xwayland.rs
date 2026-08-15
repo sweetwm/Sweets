@@ -342,7 +342,6 @@ impl State {
         }
         self.xwm = None;
         self.remove_all_x11_windows();
-        self.shell.cancel_x11_close_animations();
         self.invalidate_capture_and_scene_resources();
     }
 

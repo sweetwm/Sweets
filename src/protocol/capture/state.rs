@@ -101,11 +101,8 @@ impl State {
         target: &CaptureTarget,
     ) -> Option<CaptureScene> {
         let Some(view_id) = target.view_id() else {
-            let frames = self
-                .shell
-                .capture_animation_frames(std::slice::from_ref(&target.output_name));
             return Some(CaptureScene {
-                elements: self.scene_elements(&frames),
+                elements: self.scene_elements(),
                 cursor_offset: (0.0, 0.0).into(),
             });
         };

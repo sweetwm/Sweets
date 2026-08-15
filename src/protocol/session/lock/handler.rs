@@ -133,7 +133,6 @@ impl State {
         self.input.cancel_pending_shortcut_sequence();
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, 0);
         self.cancel_active_grabs();
-        self.shell.cancel_animations();
         self.suspend_session_lock_input_method();
         self.suspend_capture_for_lock();
         self.restore_physical_keyboard_after_virtual("session-lock");

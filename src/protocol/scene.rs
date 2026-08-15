@@ -1,6 +1,6 @@
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    utils::{Logical, Point, SERIAL_COUNTER},
     wayland::shell::wlr_layer::Layer,
 };
 use tracing::debug;
@@ -49,12 +49,8 @@ impl State {
             .collect()
     }
 
-    pub(crate) fn scene_elements(
-        &mut self,
-        frames: &crate::animation::AnimationFrameSet,
-    ) -> Vec<SceneElement> {
+    pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         if self.is_session_locked() {
-            self.shell.cancel_animations();
             return self.session_lock_scene_elements();
         }
         let fullscreen_outputs = self
@@ -70,7 +66,7 @@ impl State {
         };
         let (special, shell): (Vec<_>, Vec<_>) = self
             .shell
-            .scene_elements(frames)
+            .scene_elements()
             .into_iter()
             .partition(SceneElement::is_special);
         let mut elements = self.config_error_bars.scene_elements();
@@ -174,30 +170,19 @@ impl State {
         if self.is_session_locked() {
             return self.session_lock_surface_under(point);
         }
-        let output_name = self
-            .outputs
-            .iter()
-            .find(|registered| {
-                Rectangle::new(registered.output.current_location(), registered.size)
-                    .to_f64()
-                    .contains(point)
-            })
-            .map(|registered| registered.output.name());
         self.input_method_surface_under(point).or_else(|| {
             self.layers
                 .surface_under(point, &[Layer::Overlay])
                 .or_else(|| {
                     if self.shell.special_workspace_presented_at(point) {
-                        return self
-                            .shell
-                            .special_surface_under(point, output_name.as_deref());
+                        return self.shell.special_surface_under(point);
                     }
                     if self.shell.fullscreen_at(point) {
-                        self.shell.surface_under(point, output_name.as_deref())
+                        self.shell.surface_under(point)
                     } else {
                         self.layers
                             .surface_under(point, &[Layer::Top])
-                            .or_else(|| self.shell.surface_under(point, output_name.as_deref()))
+                            .or_else(|| self.shell.surface_under(point))
                             .or_else(|| {
                                 self.layers
                                     .surface_under(point, &[Layer::Bottom, Layer::Background])

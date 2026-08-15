@@ -33,64 +33,6 @@ impl ShellState {
         self.drag_center_cursor = enabled;
     }
 
-    pub(crate) fn replace_animation_config(
-        &mut self,
-        config: sweets_config::AnimationsConfig,
-    ) -> bool {
-        let master_was_enabled = self.animation_config.enabled();
-        let master_is_enabled = config.enabled();
-        let move_was_enabled = master_was_enabled
-            && self.animation_config.window_move().enabled()
-            && !self.animation_config.window_move().duration().is_zero();
-        let move_is_enabled = master_is_enabled
-            && config.window_move().enabled()
-            && !config.window_move().duration().is_zero();
-        let resize_was_enabled = master_was_enabled
-            && self.animation_config.window_resize().enabled()
-            && !self.animation_config.window_resize().duration().is_zero();
-        let resize_is_enabled = master_is_enabled
-            && config.window_resize().enabled()
-            && !config.window_resize().duration().is_zero();
-        let open_was_enabled = master_was_enabled
-            && self.animation_config.window_open().enabled()
-            && !self.animation_config.window_open().duration().is_zero();
-        let open_is_enabled = master_is_enabled
-            && config.window_open().enabled()
-            && !config.window_open().duration().is_zero();
-        let close_was_enabled = master_was_enabled
-            && self.animation_config.window_close().enabled()
-            && !self.animation_config.window_close().duration().is_zero();
-        let close_is_enabled = master_is_enabled
-            && config.window_close().enabled()
-            && !config.window_close().duration().is_zero();
-        self.animation_config = config;
-        let mut settled = false;
-        if move_was_enabled && !move_is_enabled {
-            settled |= self
-                .animations
-                .settle_family(crate::animation::AnimationFamily::Move);
-        }
-        if resize_was_enabled && !resize_is_enabled {
-            settled |= self
-                .animations
-                .settle_family(crate::animation::AnimationFamily::Resize);
-        }
-        if open_was_enabled && !open_is_enabled {
-            settled |= self
-                .animations
-                .settle_family(crate::animation::AnimationFamily::Open);
-        }
-        if close_was_enabled && !close_is_enabled {
-            for closing in &mut self.closing_presentations {
-                closing.disable_animation();
-            }
-            settled |= self
-                .animations
-                .settle_family(crate::animation::AnimationFamily::Close);
-        }
-        settled
-    }
-
     pub(crate) fn replace_workspace_mode(&mut self, mode: sweets_config::WorkspaceMode) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.replace_workspace_mode(mode) {

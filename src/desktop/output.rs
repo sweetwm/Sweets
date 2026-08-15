@@ -15,13 +15,6 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
-    pub(crate) fn output_bounds(&self, output_name: &str) -> Option<LayoutRect> {
-        self.outputs
-            .iter()
-            .find(|output| output.name == output_name)
-            .map(|output| output.bounds)
-    }
-
     pub(crate) fn output_names_intersecting(&self, geometry: LayoutRect) -> Vec<String> {
         self.outputs
             .iter()
@@ -51,6 +44,13 @@ impl DesktopState {
                     .map(|workspace| (output.id, workspace, output.work_area))
             })?
         })
+    }
+
+    pub(crate) fn output_contains(&self, output_name: &str, geometry: LayoutRect) -> bool {
+        self.outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .is_some_and(|output| contains_rect(output.bounds, geometry))
     }
 
     pub(crate) fn selected_output_bounds(&self) -> Option<LayoutRect> {
@@ -341,6 +341,15 @@ fn contains(bounds: LayoutRect, point: (f64, f64)) -> bool {
         && point.0 < f64::from(bounds.location.0.saturating_add(bounds.size.0))
         && point.1 >= f64::from(bounds.location.1)
         && point.1 < f64::from(bounds.location.1.saturating_add(bounds.size.1))
+}
+
+fn contains_rect(bounds: LayoutRect, geometry: LayoutRect) -> bool {
+    geometry.location.0 >= bounds.location.0
+        && geometry.location.1 >= bounds.location.1
+        && geometry.location.0.saturating_add(geometry.size.0)
+            <= bounds.location.0.saturating_add(bounds.size.0)
+        && geometry.location.1.saturating_add(geometry.size.1)
+            <= bounds.location.1.saturating_add(bounds.size.1)
 }
 
 fn center(rect: LayoutRect) -> (i64, i64) {

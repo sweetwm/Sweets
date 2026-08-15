@@ -50,11 +50,6 @@ impl ViewId {
     pub(crate) fn number(self) -> u64 {
         self.0
     }
-
-    #[cfg(test)]
-    pub(crate) const fn test(number: u64) -> Self {
-        Self(number)
-    }
 }
 
 impl WorkspaceId {
@@ -153,10 +148,6 @@ impl OutputDescriptor {
 
     pub(crate) fn bounds(&self) -> LayoutRect {
         self.bounds
-    }
-
-    pub(crate) fn name(&self) -> &str {
-        &self.name
     }
 
     #[cfg(test)]

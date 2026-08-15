@@ -35,7 +35,6 @@ impl NativeOutput {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen: bool,
-        animation_composition: bool,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if self.queue_recovery.is_waiting() {
             self.redraw_pending = true;
@@ -44,14 +43,7 @@ impl NativeOutput {
                 state: None,
             });
         }
-        match self.render(
-            renderer,
-            surfaces,
-            cursor,
-            secure_scene,
-            fullscreen,
-            animation_composition,
-        ) {
+        match self.render(renderer, surfaces, cursor, secure_scene, fullscreen) {
             Ok(result) => {
                 if matches!(
                     result.outcome,
@@ -75,7 +67,6 @@ impl NativeOutput {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen: bool,
-        animation_composition: bool,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if !self.powered {
             return Ok(OutputRenderResult {
@@ -114,7 +105,6 @@ impl NativeOutput {
             surfaces,
             fullscreen,
             secure_scene,
-            animation_composition,
         );
         self.log_plane_policy_transition(policy);
         let render_started = Instant::now();
@@ -301,7 +291,6 @@ impl NativeOutput {
                 compositor_opacity_opaque = inputs.compositor_opacity_opaque,
                 constant_alpha_opaque = inputs.constant_alpha_opaque,
                 framebuffer_effect = inputs.has_effect,
-                animation_composition = inputs.animation_composition,
                 secure_scene = inputs.secure_scene,
                 normal_transform = inputs.normal_transform,
                 primary_enabled = policy.primary_enabled(),

@@ -282,9 +282,6 @@ impl State {
             WinitEvent::Resized { .. } | WinitEvent::Focus(_) => {}
             WinitEvent::Redraw => {
                 if let Err(error) = self.render_nested_output() {
-                    for (output, _) in self.backend.outputs() {
-                        self.record_animation_render_failure(&output.name());
-                    }
                     error!(%error, "nested output rendering failed");
                     self.fatal_error = Some(error);
                 }
@@ -448,10 +445,9 @@ impl State {
             .map(|backend| backend.output().clone())
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
         let now = crate::frame::monotonic_now();
-        let frames = self.freeze_animation_frames(now);
-        let target = frames.frame(&output.name()).sample();
+        let target = self.output_frame_target(&output, now);
         self.prepare_output_timing(&output, target);
-        let surfaces = self.scene_elements(&frames);
+        let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
         let backend = self
@@ -475,15 +471,7 @@ impl State {
                 status.presented_at.unwrap_or(now),
                 status.presentation_sequence,
             );
-            self.record_animation_output_submitted(&output.name(), &frames);
             self.send_frame_callbacks(&output, callback_time);
-            if crate::animation::animation_continuation(
-                crate::animation::AnimationFrameEvent::Presented,
-                self.animation_output_has_demand(&output.name()),
-            ) == crate::animation::AnimationContinuation::RequestRedraw
-            {
-                self.request_redraw();
-            }
         } else {
             self.output_frame_no_damage(&output, now);
         }
@@ -492,36 +480,20 @@ impl State {
 
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
         let now = crate::frame::monotonic_now();
-        let frames = self.freeze_animation_frames(now);
         for (output, _) in self.backend.outputs() {
-            let target = frames.frame(&output.name()).sample();
+            let target = self.output_frame_target(&output, now);
             self.prepare_output_timing(&output, target);
         }
-        let surfaces = self.scene_elements(&frames);
+        let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
         let fullscreen_outputs = self.primary_scanout_candidate_outputs();
-        let animation_composition_outputs = self
-            .backend
-            .outputs()
-            .into_iter()
-            .filter_map(|(output, _)| {
-                self.animation_output_requires_composition(&output.name(), &frames)
-                    .then(|| output.name())
-            })
-            .collect::<Vec<_>>();
         let backend = self
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
         let status = backend
-            .render(
-                &surfaces,
-                &cursor,
-                secure_scene,
-                &fullscreen_outputs,
-                &animation_composition_outputs,
-            )
+            .render(&surfaces, &cursor, secure_scene, &fullscreen_outputs)
             .context("rendering native outputs")?;
         let callback_time = backend.elapsed();
         if status.session_deactivated {
@@ -541,7 +513,6 @@ impl State {
         self.refresh_on_demand_adaptive_sync();
         for output in &status.queued_outputs {
             self.output_frame_submitted(output, now);
-            self.record_animation_output_submitted(&output.name(), &frames);
             self.send_frame_callbacks(output, callback_time);
         }
         for output in &status.no_damage_outputs {

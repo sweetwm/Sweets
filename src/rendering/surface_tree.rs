@@ -30,36 +30,6 @@ pub(super) fn render(
     output_scale: f64,
     optimized: Option<&blur::PreparedOptimizedBlur>,
 ) -> Vec<SurfaceTreeNode> {
-    render_inner(
-        renderer,
-        scene,
-        output_geometry,
-        output_scale,
-        optimized,
-        true,
-    )
-}
-
-pub(super) fn snapshot(
-    renderer: &mut GlesRenderer,
-    scene: &SceneSurface,
-    output_geometry: Rectangle<i32, Logical>,
-    output_scale: f64,
-) -> Vec<WaylandSurfaceRenderElement<GlesRenderer>> {
-    render_inner(renderer, scene, output_geometry, output_scale, None, false)
-        .into_iter()
-        .map(|node| node.surface)
-        .collect()
-}
-
-fn render_inner(
-    renderer: &mut GlesRenderer,
-    scene: &SceneSurface,
-    output_geometry: Rectangle<i32, Logical>,
-    output_scale: f64,
-    optimized: Option<&blur::PreparedOptimizedBlur>,
-    render_blur: bool,
-) -> Vec<SurfaceTreeNode> {
     let logical = scene.location - output_geometry.loc;
     let physical: Point<i32, Physical> = logical.to_physical_precise_round(output_scale);
     let initial = TreeLocation {
@@ -115,15 +85,12 @@ fn render_inner(
                     return;
                 }
             };
-            let effect = render_blur
-                .then(|| {
-                    scene.protocol_blur_at(
-                        states,
-                        location.logical + output_geometry.loc,
-                        element.view().dst,
-                    )
-                })
-                .flatten()
+            let effect = scene
+                .protocol_blur_at(
+                    states,
+                    location.logical + output_geometry.loc,
+                    element.view().dst,
+                )
                 .and_then(|effect| {
                     blur::render_element(
                         renderer,
