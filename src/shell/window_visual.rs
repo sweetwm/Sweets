@@ -43,6 +43,14 @@ impl WindowVisualGeometry {
         self.surface_location
     }
 
+    pub(crate) fn translated(self, offset: Point<i32, Logical>) -> Self {
+        Self {
+            outer: translate_rect(self.outer, offset),
+            content: translate_rect(self.content, offset),
+            surface_location: self.surface_location + offset,
+        }
+    }
+
     pub(crate) fn outer_rectangle(self) -> Rectangle<i32, Logical> {
         Rectangle::new(self.outer.location.into(), self.outer.size.into())
     }
@@ -199,17 +207,34 @@ impl WindowVisualFrame<'_> {
 
 impl ShellState {
     pub(crate) fn window_visual_frame(&self, id: ViewId) -> Option<WindowVisualFrame<'_>> {
+        self.window_visual_frame_with_projection(id, false)
+    }
+
+    pub(super) fn window_visual_frame_for_scene(
+        &self,
+        id: ViewId,
+    ) -> Option<WindowVisualFrame<'_>> {
+        self.window_visual_frame_with_projection(id, true)
+    }
+
+    fn window_visual_frame_with_projection(
+        &self,
+        id: ViewId,
+        scene: bool,
+    ) -> Option<WindowVisualFrame<'_>> {
         let view = self.views.iter().find(|view| view.id() == id)?;
         let (outer, content) = self.presented_target(id)?;
         let output_name = self.presented_output_name(id)?;
         let appearance = self.presented_appearance(view);
+        let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content))
+            .translated(self.movement_offset(id, scene));
         let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
-            && self.desktop.output_contains(output_name, outer))
+            && self.desktop.output_contains(output_name, geometry.outer()))
         .then_some(id);
         Some(WindowVisualFrame {
             view_id: id,
             root: view.root_surface(),
-            geometry: WindowVisualGeometry::new(outer, content, view.surface_location(content)),
+            geometry,
             output_name,
             appearance,
             damage_policy: if view.is_x11() {
@@ -221,6 +246,16 @@ impl ShellState {
             special: self.presented_is_special(id),
         })
     }
+}
+
+fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
+    LayoutRect::new(
+        (
+            rect.location.0.saturating_add(offset.x),
+            rect.location.1.saturating_add(offset.y),
+        ),
+        rect.size,
+    )
 }
 
 #[cfg(test)]
@@ -268,6 +303,29 @@ mod tests {
         assert_eq!(
             geometry.surface_location() + committed_origin,
             content.location.into()
+        );
+    }
+
+    #[test]
+    fn translation_moves_content_border_root_and_popup_anchor_once() {
+        let geometry = WindowVisualGeometry::new(
+            LayoutRect::new((96, 92), (328, 246)),
+            LayoutRect::new((110, 120), (300, 200)),
+            Point::from((100, 100)),
+        )
+        .translated(Point::from((75, -25)));
+
+        assert_eq!(geometry.outer().location, (171, 67));
+        assert_eq!(geometry.content().location, (185, 95));
+        assert_eq!(geometry.surface_location(), Point::from((175, 75)));
+        assert_eq!(
+            geometry
+                .popup_projection(
+                    Point::from((35, 40)),
+                    Rectangle::new((5, 7).into(), (80, 60).into())
+                )
+                .surface_location,
+            Point::from((215, 128))
         );
     }
 }

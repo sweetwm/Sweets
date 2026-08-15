@@ -27,6 +27,7 @@ mod grab;
 mod hit_test;
 mod layer;
 mod lifecycle;
+mod movement;
 mod opening;
 mod pointer;
 mod popup;
@@ -57,6 +58,7 @@ pub(crate) struct WorkspaceActionOutcome {
 use appearance::AppearanceRuleSet;
 pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
+use movement::MovementBatch;
 pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
@@ -95,6 +97,9 @@ pub(crate) struct ShellState {
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
+    movement_batch: MovementBatch,
+    next_move_generation: crate::animation::TransitionGeneration,
+    suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
@@ -104,6 +109,7 @@ pub(crate) struct ShellState {
     window: sweets_config::WindowConfig,
     blur: sweets_config::BlurConfig,
     blur_epoch: u64,
+    animations: sweets_config::AnimationsConfig,
     special_dim: Color32F,
     special_dim_id: Id,
     special_dim_commit: CommitCounter,
@@ -162,6 +168,9 @@ impl ShellState {
             floating_resize: None,
             tiled_resize: None,
             resize_transactions: Default::default(),
+            movement_batch: Default::default(),
+            next_move_generation: crate::animation::TransitionGeneration::FIRST,
+            suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
@@ -171,6 +180,7 @@ impl ShellState {
             window: config.window(),
             blur: config.blur(),
             blur_epoch: 0,
+            animations: config.animations(),
             special_dim: config.special().dim().as_f32().into(),
             special_dim_id: Id::new(),
             special_dim_commit: CommitCounter::default(),
@@ -212,6 +222,7 @@ impl ShellState {
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
+        self.settle_window_movements();
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;

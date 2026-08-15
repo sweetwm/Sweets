@@ -11,6 +11,7 @@ use smithay::backend::renderer::{element::render_elements, gles::GlesRenderer};
 
 pub(crate) use alpha_mask::AlphaMaskCache;
 pub(crate) use optimized::{OptimizedBlurCache, OptimizedBlurStats, PreparedOptimizedBlur};
+pub(crate) use parameters::MAX_EXPANDED_RADIUS;
 
 render_elements! {
     pub(crate) BlurRenderElement<=GlesRenderer>;

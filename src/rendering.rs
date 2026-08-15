@@ -40,8 +40,8 @@ mod rounding;
 mod snapshot;
 mod surface_tree;
 
-pub(crate) use blur::OptimizedBlurStats;
 use blur::{AlphaMaskCache, BlurRenderElement, OptimizedBlurCache};
+pub(crate) use blur::{MAX_EXPANDED_RADIUS, OptimizedBlurStats};
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,

@@ -345,7 +345,7 @@ impl ShellState {
             let Some(index) = self.views.iter().position(|view| view.id() == id) else {
                 continue;
             };
-            let Some(frame) = self.window_visual_frame(id) else {
+            let Some(frame) = self.window_visual_frame_for_scene(id) else {
                 continue;
             };
             let geometry = frame.geometry();
@@ -422,6 +422,9 @@ impl ShellState {
             if let Some(damage) =
                 self.views[index].rounding_damage(radius, outer, &output_name, special)
             {
+                elements.push(SceneElement::Damage(damage));
+            }
+            if let Some(damage) = self.movement_damage(id) {
                 elements.push(SceneElement::Damage(damage));
             }
         }

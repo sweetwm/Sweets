@@ -38,8 +38,7 @@ impl ShellState {
         if self.resize_transactions.is_active() {
             return;
         }
-        self.resize_transactions.presented_order =
-            Some(self.desktop.stacking_top_to_bottom().collect::<Vec<_>>());
+        self.resize_transactions.presented_order = Some(self.presentation_order().collect());
         self.resize_transactions.presented_focus = Some(self.desktop.focused());
         self.resize_transactions.presented_special = Some(
             self.desktop
@@ -49,17 +48,25 @@ impl ShellState {
         );
         self.resize_transactions.presented_special_overlay =
             Some(self.current_special_presentation());
-        let targets = self
-            .views
-            .iter()
-            .filter_map(|view| {
-                let id = view.id();
-                let outer = self.desktop.target(id)?;
+        let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
+        let targets = ids
+            .into_iter()
+            .filter_map(|id| {
+                let (outer, content, output_name) = self
+                    .movement_accepted_target(id)
+                    .map(|(outer, content, output)| (outer, content, output.to_owned()))
+                    .or_else(|| {
+                        Some((
+                            self.desktop.target(id)?,
+                            self.desktop.content_target(id)?,
+                            self.desktop.output_name_for_view(id)?.to_owned(),
+                        ))
+                    })?;
                 Some((
                     id,
                     outer,
-                    self.desktop.content_target(id)?,
-                    self.desktop.output_name_for_view(id)?.to_owned(),
+                    content,
+                    output_name,
                     self.current_presented_appearance(id, outer)?,
                 ))
             })
@@ -69,6 +76,10 @@ impl ShellState {
                 view.set_presented_target(outer, content, output_name, appearance);
             }
         }
+        // A new held transaction starts from pixels the user actually saw
+        // The accepted positions are now encoded in presented_target, so the
+        // superseded transitions must not apply their offsets a second time
+        self.settle_window_movements();
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -110,6 +121,7 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
+        self.settle_window_movements();
         if !self.desktop.is_visible(view_id)
             || !self
                 .presentation_order()
@@ -389,16 +401,19 @@ impl ShellState {
             .or_else(|| self.desktop.output_name_for_view(view_id))
     }
 
-    pub(super) fn presentation_order(&self) -> impl Iterator<Item = ViewId> + '_ {
-        let presented = self.resize_transactions.presented_order.as_deref();
-        let order = presented.into_iter().flatten().copied().chain(
-            self.desktop
-                .stacking_top_to_bottom()
-                .filter(move |_| presented.is_none()),
-        );
-        // A moving root can intersect a different output before ownership changes.
-        // Its source output's discovery position must not decide destination stacking.
-        move_overlay_order(order, self.desktop.move_overlay())
+    pub(super) fn presentation_order(&self) -> std::vec::IntoIter<ViewId> {
+        let order = if let Some(presented) = &self.resize_transactions.presented_order {
+            presented.clone()
+        } else if let Some(movement) = self.movement_presentation_order() {
+            movement
+        } else {
+            self.desktop.stacking_top_to_bottom().collect()
+        };
+        // A moving root can intersect a different output before ownership changes
+        // Its source output's discovery position must not decide destination stacking
+        move_overlay_order(order.into_iter(), self.desktop.move_overlay())
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
@@ -465,6 +480,7 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         if targets.is_empty() {
+            self.suppress_move_animation_until_transaction_idle = false;
             self.resize_transactions.queued = false;
             if let Some(barrier) = queued_barrier {
                 self.closing_presentations
@@ -564,9 +580,30 @@ impl ShellState {
             return;
         }
 
+        let queued_completion = self.resize_transactions.queued;
+        self.suppress_move_animation_until_transaction_idle |= queued_completion;
+        let animate_completion = !self.suppress_move_animation_until_transaction_idle;
         if timed_out {
             self.log_resize_transaction_timeout(&active);
         }
+        let source_order = self.presentation_order().collect::<Vec<_>>();
+        let candidates = active
+            .targets
+            .iter()
+            .filter_map(|(view_id, target)| {
+                let (source_outer, source_content) = self.presented_target(*view_id)?;
+                let source_output = self.presented_output_name(*view_id)?.to_owned();
+                Some((
+                    *view_id,
+                    source_outer,
+                    source_content,
+                    source_output,
+                    target.outer,
+                    target.content,
+                ))
+            })
+            .collect::<Vec<_>>();
+        let target_order = active.order.clone();
         active.barrier.signal();
         self.closing_presentations
             .retain(|closing| closing.barrier != active.barrier);
@@ -587,6 +624,11 @@ impl ShellState {
                 }
             }
         }
+        if animate_completion {
+            self.begin_ready_window_movements(source_order, target_order, candidates);
+        } else {
+            self.settle_window_movements();
+        }
         self.reconfigure_popups_for_output();
         self.resize_transactions
             .release_clients(active.blocked_clients);
@@ -598,6 +640,7 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
+            self.suppress_move_animation_until_transaction_idle = false;
         }
     }
 

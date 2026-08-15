@@ -1,4 +1,6 @@
 /// Bounded dual-Kawase parameters for one public strength level.
+pub(crate) const MAX_EXPANDED_RADIUS: i32 = 150;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct BlurParameters {
     pub(super) passes: u8,
@@ -18,12 +20,12 @@ impl BlurParameters {
             BlurParameters::new(3, 3.800, 50),
             BlurParameters::new(3, 4.400, 50),
             BlurParameters::new(3, 5.000, 50),
-            BlurParameters::new(4, 3.833, 150),
-            BlurParameters::new(4, 4.667, 150),
-            BlurParameters::new(4, 5.500, 150),
-            BlurParameters::new(4, 6.333, 150),
-            BlurParameters::new(4, 7.167, 150),
-            BlurParameters::new(4, 8.000, 150),
+            BlurParameters::new(4, 3.833, MAX_EXPANDED_RADIUS),
+            BlurParameters::new(4, 4.667, MAX_EXPANDED_RADIUS),
+            BlurParameters::new(4, 5.500, MAX_EXPANDED_RADIUS),
+            BlurParameters::new(4, 6.333, MAX_EXPANDED_RADIUS),
+            BlurParameters::new(4, 7.167, MAX_EXPANDED_RADIUS),
+            BlurParameters::new(4, 8.000, MAX_EXPANDED_RADIUS),
         ];
         TABLE[(strength.value() - 1) as usize]
     }

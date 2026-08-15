@@ -171,6 +171,7 @@ impl State {
             released_output |= !powered;
         }
         if released_output {
+            self.settle_window_movements();
             self.release_unpresented_timing(crate::frame::monotonic_now());
         }
     }
@@ -185,6 +186,7 @@ impl State {
         if powered {
             self.redraw_requested = true;
         } else {
+            self.settle_window_movements();
             self.release_unpresented_timing(crate::frame::monotonic_now());
             self.cancel_dnd_grab();
         }

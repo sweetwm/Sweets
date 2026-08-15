@@ -50,6 +50,7 @@ pub(super) struct View {
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
+    pub(super) movement: Option<super::movement::WindowMovement>,
 }
 
 impl View {
@@ -69,6 +70,7 @@ impl View {
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
+            movement: None,
         }
     }
 
@@ -94,6 +96,7 @@ impl View {
             appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
+            movement: None,
         }
     }
 

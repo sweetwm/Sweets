@@ -1,10 +1,10 @@
 #![allow(
     dead_code,
-    reason = "Phase 9 Slice 1 keeps timing primitives dormant until Slice 2"
+    reason = "Phase 9 keeps shared timing primitives ready for later transition families"
 )]
 #![allow(
     unused_imports,
-    reason = "Slice 1 defines the internal module boundary before runtime consumers exist"
+    reason = "Phase 9 exposes one internal animation boundary as families are added incrementally"
 )]
 
 mod bezier;
