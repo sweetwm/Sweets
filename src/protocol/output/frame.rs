@@ -166,17 +166,11 @@ impl OutputFrameState {
 }
 
 impl State {
-    pub(crate) fn freeze_animation_frames(
-        &mut self,
-        now: Duration,
-    ) -> crate::animation::AnimationFrameSet {
-        let outputs = self
-            .outputs
+    pub(crate) fn output_frame_target(&self, output: &Output, now: Duration) -> Duration {
+        self.outputs
             .iter()
-            .filter(|registered| registered.frame.is_active())
-            .map(|registered| (registered.output.name(), registered.frame.target(now)))
-            .collect();
-        self.shell.freeze_animation_frames(now, outputs)
+            .find(|registered| registered.output == *output)
+            .map_or(now, |registered| registered.frame.target(now))
     }
 
     pub(crate) fn output_frame_submitted(&mut self, output: &Output, now: Duration) {
@@ -211,15 +205,9 @@ impl State {
     }
 
     pub(crate) fn output_frame_no_damage(&mut self, output: &Output, now: Duration) {
-        let animation_demand = self.shell.animation_output_has_demand(&output.name());
-        let animation_recovery = crate::animation::animation_continuation(
-            crate::animation::AnimationFrameEvent::NoDamage,
-            animation_demand,
-        ) == crate::animation::AnimationContinuation::ArmRecovery;
         if !self.output_has_pending_callbacks(output)
             && !self.has_fifo_barrier_for_output(output)
             && !self.shell.resize_transaction_paces_output(&output.name())
-            && !animation_recovery
         {
             return;
         }
@@ -353,9 +341,6 @@ impl State {
         self.frame_diagnostics
             .record_cycle(FrameCycleKind::Estimated);
         self.send_frame_callbacks(&output, callback_time);
-        if self.shell.animation_output_has_demand(output_name) {
-            self.request_redraw();
-        }
     }
 
     pub(crate) fn handle_frame_timer_failure(
@@ -381,9 +366,6 @@ impl State {
         self.frame_diagnostics
             .record_cycle(FrameCycleKind::Estimated);
         self.send_frame_callbacks(&output, callback_time);
-        if self.shell.animation_output_has_demand(output_name) {
-            self.request_redraw();
-        }
     }
 }
 

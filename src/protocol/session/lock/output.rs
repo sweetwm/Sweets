@@ -78,7 +78,6 @@ impl LockOutput {
             damage_policy: Default::default(),
             rounding: None,
             opacity: 1.0,
-            visual_scale: None,
             protocol_blur: None,
             optimized_blur_source: false,
             special: false,

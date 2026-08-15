@@ -94,7 +94,6 @@ impl ViewVisual {
                     output_name: output_name.to_owned(),
                     snapshot_owner: None,
                     special: false,
-                    opacity: 1.0,
                 }
             })
             .collect()

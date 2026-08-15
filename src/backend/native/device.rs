@@ -121,7 +121,6 @@ impl NativeDrmDevice {
         cursor: &CursorSnapshot,
         secure_scene: bool,
         fullscreen_outputs: &[String],
-        animation_composition_outputs: &[String],
     ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
         let renderer = self.gpu.renderer();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
@@ -133,9 +132,6 @@ impl NativeDrmDevice {
                     cursor,
                     secure_scene,
                     fullscreen_outputs.iter().any(|name| name == output.name()),
-                    animation_composition_outputs
-                        .iter()
-                        .any(|name| name == output.name()),
                 )
                 .map_err(|error| (output.name().to_owned(), error))?;
             outcomes.push((output.output().clone(), outcome));

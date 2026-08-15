@@ -1,6 +1,5 @@
 use std::process::ExitCode;
 
-mod animation;
 mod backend;
 mod capture;
 mod cli;

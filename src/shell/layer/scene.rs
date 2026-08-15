@@ -86,7 +86,6 @@ impl LayerScene {
                         damage_policy: Default::default(),
                         rounding: None,
                         opacity: record.appearance.opacity().value(),
-                        visual_scale: None,
                         protocol_blur,
                         optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom)
                             && !consumes_blur,
@@ -229,7 +228,6 @@ fn layer_popup_surfaces(
                 damage_policy: Default::default(),
                 rounding: None,
                 opacity,
-                visual_scale: None,
                 protocol_blur,
                 optimized_blur_source: false,
                 special: false,

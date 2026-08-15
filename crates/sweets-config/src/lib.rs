@@ -1,7 +1,5 @@
 //! Bounded loading and owned configuration types for Sweets
 
-mod animation;
-mod animation_lua;
 mod appearance;
 mod binding;
 mod binding_emergency;
@@ -46,11 +44,6 @@ mod switch_lua;
 mod window;
 mod window_lua;
 
-pub use animation::{
-    ANIMATION_DURATION_MAX_MS, AnimationCurve, AnimationDuration, AnimationSpec, AnimationsConfig,
-    WindowOpenAnimationSpec, WindowOpenAnimationType, WindowOpenScale, WorkspaceAnimationDirection,
-    WorkspaceAnimationSpec,
-};
 pub use appearance::{
     AppearancePolicy, PopupAppearance, PopupAppearancePolicy, ViewAppearance, ViewOpacity,
     resolve_view_appearance,

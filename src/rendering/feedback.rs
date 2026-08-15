@@ -22,23 +22,19 @@ pub(crate) fn take_presentation_feedback(
 ) -> OutputPresentationFeedback {
     let mut feedback = OutputPresentationFeedback::new(output);
     let output_name = output.name();
-    for scene_surface in elements.iter().filter_map(|element| {
-        let element = element.projected_for_output(&output_name)?;
-        match element {
-            SceneElement::Surface(surface)
-                if surface.visible_on_output(&output_name, output_geometry) =>
-            {
-                Some(surface)
-            }
-            SceneElement::Surface(_)
-            | SceneElement::Blur(_)
-            | SceneElement::Border(_)
-            | SceneElement::Solid(_)
-            | SceneElement::Memory(_)
-            | SceneElement::Snapshot(_)
-            | SceneElement::Damage(_)
-            | SceneElement::Animated(_) => None,
+    for scene_surface in elements.iter().filter_map(|element| match element {
+        SceneElement::Surface(surface)
+            if surface.visible_on_output(&output_name, output_geometry) =>
+        {
+            Some(surface)
         }
+        SceneElement::Surface(_)
+        | SceneElement::Blur(_)
+        | SceneElement::Border(_)
+        | SceneElement::Solid(_)
+        | SceneElement::Memory(_)
+        | SceneElement::Snapshot(_)
+        | SceneElement::Damage(_) => None,
     }) {
         take_surface_feedback(&scene_surface.surface, output, render_states, &mut feedback);
     }

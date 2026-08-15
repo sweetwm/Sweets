@@ -2,6 +2,7 @@ use smithay::{
     backend::renderer::{Color32F, element::Id, utils::CommitCounter},
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
+    wayland::compositor::Barrier,
     xwayland::X11Surface,
 };
 use tracing::info;
@@ -17,7 +18,6 @@ use crate::{
 pub(crate) mod appearance;
 mod border;
 mod capture;
-mod closing;
 mod config;
 mod configure;
 mod dialog;
@@ -39,7 +39,7 @@ pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneElement, SceneMemory,
-    SceneProtocolBlur, SceneRounding, SceneSnapshot, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    SceneProtocolBlur, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
     SurfaceOutputAssignment,
 };
 
@@ -54,7 +54,6 @@ pub(crate) struct WorkspaceActionOutcome {
 }
 
 use appearance::AppearanceRuleSet;
-use closing::ClosingPresentation;
 pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
 pub(crate) use opening::OpeningRuleSnapshot;
@@ -110,16 +109,22 @@ pub(crate) struct ShellState {
     focus_cross_monitor: bool,
     move_cross_monitor: bool,
     drag_center_cursor: bool,
-    animation_config: sweets_config::AnimationsConfig,
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
-    animations: crate::animation::AnimationState,
-    animation_damage_id: Id,
-    animation_frame_generation: u64,
 }
 
 struct FloatingResize {
     view_id: crate::desktop::ViewId,
+}
+
+struct ClosingPresentation {
+    view_id: crate::desktop::ViewId,
+    output_name: String,
+    barrier: Barrier,
+    held_focus: bool,
+    urgent: bool,
+    opacity: f32,
+    effects: Vec<SceneBlur>,
 }
 
 impl Default for ShellState {
@@ -171,94 +176,13 @@ impl ShellState {
             focus_cross_monitor: config.general().focus_cross_monitor(),
             move_cross_monitor: config.general().move_cross_monitor(),
             drag_center_cursor: config.general().drag_center_cursor(),
-            animation_config: config.animations(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
             appearance_rules: AppearanceRuleSet::new(0, config.window_rules()),
-            animations: Default::default(),
-            animation_damage_id: Id::new(),
-            animation_frame_generation: 0,
         }
     }
 
     pub(crate) fn special_workspace_visible(&self) -> bool {
         self.desktop.special_workspace_visible()
-    }
-
-    pub(crate) fn freeze_animation_frames(
-        &mut self,
-        observed_at: std::time::Duration,
-        outputs: Vec<(String, std::time::Duration)>,
-    ) -> crate::animation::AnimationFrameSet {
-        self.animation_frame_generation = self.animation_frame_generation.wrapping_add(1).max(1);
-        crate::animation::AnimationFrameSet::new(
-            self.animation_frame_generation,
-            observed_at,
-            outputs,
-        )
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not freeze animation output samples; using observation fallback");
-            crate::animation::AnimationFrameSet::new(
-                self.animation_frame_generation,
-                observed_at,
-                [],
-            )
-            .expect("empty animation frame set is valid")
-        })
-    }
-
-    pub(crate) fn capture_animation_frames(
-        &self,
-        output_names: &[String],
-    ) -> crate::animation::AnimationFrameSet {
-        self.animations.capture_frames(output_names)
-    }
-
-    pub(crate) fn animation_output_has_demand(&self, output_name: &str) -> bool {
-        self.animations.has_output_demand(output_name)
-    }
-
-    pub(crate) fn animation_output_requires_composition(
-        &self,
-        output_name: &str,
-        frames: &crate::animation::AnimationFrameSet,
-    ) -> bool {
-        self.animations
-            .output_requires_composition(output_name, frames)
-    }
-
-    pub(crate) fn record_animation_output_submitted(
-        &mut self,
-        output_name: &str,
-        frames: &crate::animation::AnimationFrameSet,
-    ) {
-        self.animations.record_submitted(output_name, frames);
-    }
-
-    pub(crate) fn record_animation_render_failure(&mut self, output_name: &str) {
-        self.animations.record_render_failure(output_name);
-        // Renderer-owned transition textures and the submitted projection are
-        // no longer trustworthy after a failed frame. The logical target is
-        // already authoritative, so settle every live projection and retain
-        // only the bounded cleanup damage.
-        self.animations.settle_all();
-    }
-
-    pub(crate) fn cancel_animations(&mut self) {
-        self.animations.cancel_all();
-        self.closing_presentations.clear();
-    }
-
-    pub(crate) fn cancel_x11_close_animations(&mut self) {
-        let transitions = self
-            .closing_presentations
-            .iter()
-            .filter(|closing| closing.x11)
-            .filter_map(ClosingPresentation::transition)
-            .collect::<Vec<_>>();
-        for transition in transitions {
-            self.animations.cancel(transition);
-        }
-        self.closing_presentations.retain(|closing| !closing.x11);
     }
 
     pub(crate) fn special_workspace_active(&self) -> bool {
@@ -286,22 +210,6 @@ impl ShellState {
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
-        let output_names = outputs
-            .iter()
-            .map(|output| output.name().to_owned())
-            .collect::<Vec<_>>();
-        let removed_closing = self
-            .closing_presentations
-            .iter()
-            .filter(|closing| !output_names.contains(&closing.output_name))
-            .filter_map(|closing| closing.transition())
-            .collect::<Vec<_>>();
-        for transition in removed_closing {
-            self.animations.cancel(transition);
-        }
-        self.closing_presentations
-            .retain(|closing| output_names.contains(&closing.output_name));
-        self.animations.retain_outputs(&output_names);
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;
