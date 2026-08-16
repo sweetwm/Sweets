@@ -193,6 +193,7 @@ impl ShellState {
         self.handle_close_destroy(&root);
         let view = self.views.remove(index);
         self.cancel_floating_resize(view.id());
+        self.close_minimize_presentation(view.id());
         self.desktop.remove_view(view.id());
         self.forget_resize_view(view.id());
         self.sync_toplevel_configures();

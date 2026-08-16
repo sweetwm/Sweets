@@ -293,6 +293,11 @@ impl ShellState {
                 prepared |= closing.fade.prepare(sampled_at);
             }
         }
+        for minimizing in &mut self.minimize_presentations {
+            if minimizing.output_name == output_name {
+                prepared |= minimizing.fade.prepare(sampled_at);
+            }
+        }
         prepared
     }
 
@@ -301,8 +306,15 @@ impl ShellState {
             .closing_presentations
             .iter()
             .any(|closing| closing.output_name == output_name && closing.fade.pending.is_some());
+        let accepted = accepted
+            || self.minimize_presentations.iter().any(|minimizing| {
+                minimizing.output_name == output_name && minimizing.fade.has_pending()
+            });
         self.closing_presentations
             .retain_mut(|closing| closing.output_name != output_name || !closing.fade.accept());
+        self.minimize_presentations.retain_mut(|minimizing| {
+            minimizing.output_name != output_name || !minimizing.fade.accept()
+        });
         accepted
     }
 
@@ -310,11 +322,16 @@ impl ShellState {
         self.closing_presentations
             .iter()
             .any(|closing| closing.output_name == output_name && !closing.fade.is_waiting())
+            || self.minimize_presentations.iter().any(|minimizing| {
+                minimizing.output_name == output_name && !minimizing.fade.is_waiting()
+            })
     }
 
     pub(crate) fn settle_window_close_fades(&mut self) -> bool {
-        let changed = !self.closing_presentations.is_empty();
+        let changed =
+            !self.closing_presentations.is_empty() || !self.minimize_presentations.is_empty();
         self.closing_presentations.clear();
+        self.minimize_presentations.clear();
         changed
     }
 

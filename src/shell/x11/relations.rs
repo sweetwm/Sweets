@@ -192,6 +192,7 @@ impl ShellState {
         let view = self.views.remove(index);
         let root = view.root_surface().clone();
         self.cancel_floating_resize(view.id());
+        self.close_minimize_presentation(view.id());
         self.desktop.remove_view(view.id());
         self.forget_resize_view(view.id());
         self.stage_resize_transaction();

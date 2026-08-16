@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use smithay::backend::renderer::{element::Id, utils::CommitCounter};
+use smithay::wayland::compositor::Barrier;
 
 use crate::{
     animation::{AnimationFrameSample, Timeline, TransitionGeneration},
@@ -35,9 +36,44 @@ pub(super) struct WindowOpenFade {
     accepted_offset: (i32, i32),
     pending: Option<PendingOpenSample>,
     phase: OpenPhase,
-    spec: sweets_config::WindowOpenAnimationSpec,
+    spec: OpenFadeSpec,
     damage_id: Id,
     damage_commit: CommitCounter,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct OpenFadeSpec {
+    animation: sweets_config::AnimationSpec,
+    effect: sweets_config::WindowAnimationType,
+    scale: sweets_config::WindowAnimationScale,
+    direction: sweets_config::WindowAnimationDirection,
+    distance: sweets_config::WindowAnimationDistance,
+    restore: bool,
+}
+
+impl OpenFadeSpec {
+    fn opening(spec: sweets_config::WindowOpenAnimationSpec) -> Self {
+        Self {
+            animation: spec.animation(),
+            effect: spec.effect(),
+            scale: spec.scale(),
+            direction: spec.direction(),
+            distance: spec.distance(),
+            restore: false,
+        }
+    }
+
+    fn restore(animation: sweets_config::AnimationSpec) -> Self {
+        let defaults = sweets_config::WindowAnimationSpec::default();
+        Self {
+            animation,
+            effect: sweets_config::WindowAnimationType::Fade,
+            scale: defaults.scale(),
+            direction: defaults.direction(),
+            distance: defaults.distance(),
+            restore: true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -72,6 +108,10 @@ pub(super) struct OpenCloseHandoff {
 }
 
 impl WindowOpenFade {
+    pub(super) fn is_restore(&self) -> bool {
+        self.spec.restore
+    }
+
     pub(super) fn generation(&self) -> TransitionGeneration {
         self.generation
     }
@@ -86,6 +126,38 @@ impl WindowOpenFade {
         outer: LayoutRect,
         content: LayoutRect,
         spec: sweets_config::WindowOpenAnimationSpec,
+    ) -> Self {
+        Self::from_spec(
+            generation,
+            output_name,
+            outer,
+            content,
+            OpenFadeSpec::opening(spec),
+        )
+    }
+
+    fn new_restore(
+        generation: TransitionGeneration,
+        output_name: String,
+        outer: LayoutRect,
+        content: LayoutRect,
+        spec: sweets_config::AnimationSpec,
+    ) -> Self {
+        Self::from_spec(
+            generation,
+            output_name,
+            outer,
+            content,
+            OpenFadeSpec::restore(spec),
+        )
+    }
+
+    fn from_spec(
+        generation: TransitionGeneration,
+        output_name: String,
+        outer: LayoutRect,
+        content: LayoutRect,
+        spec: OpenFadeSpec,
     ) -> Self {
         Self {
             generation,
@@ -143,7 +215,7 @@ impl WindowOpenFade {
                     0.0,
                     1.0,
                     pending.frame.sampled_at(),
-                    self.spec.animation(),
+                    self.spec.animation,
                 )
                 .ok()
                 .flatten();
@@ -189,7 +261,7 @@ impl WindowOpenFade {
             fade,
             scale,
             offset,
-            effect: self.spec.effect(),
+            effect: self.spec.effect,
         }
     }
 
@@ -258,6 +330,8 @@ impl ShellState {
             && self.desktop.is_visible(id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             view.pending_open_fade = eligible;
+            view.pending_restore_fade = false;
+            view.pending_restore_barrier = None;
         }
     }
 
@@ -269,35 +343,63 @@ impl ShellState {
         source_order: &[ViewId],
         target_order: &[ViewId],
         covering_ready: bool,
+        barrier: &Barrier,
     ) -> bool {
         let added = target_order
             .iter()
             .copied()
             .filter(|id| !source_order.contains(id))
             .collect::<Vec<_>>();
+        let reversed = self.handoff_ready_minimize_transaction(barrier, &added, covering_ready);
         let pending = self
             .views
             .iter()
-            .filter(|view| view.pending_open_fade)
+            .filter(|view| {
+                view.pending_open_fade
+                    || (view.pending_restore_fade
+                        && view.pending_restore_barrier.as_ref() == Some(barrier))
+            })
             .map(|view| view.id())
             .collect::<Vec<_>>();
         let coordinated =
             coordinated_open_membership(source_order, target_order, &pending, covering_ready);
 
-        let spec = self.animations.window_open();
-        let enabled = coordinated
-            && self.animations.enabled()
-            && spec.enabled()
-            && !spec.duration().is_zero();
+        let open_spec = self.animations.window_open();
+        let restore_spec = self.animations.window_minimize();
+        let restore_ids = self
+            .views
+            .iter()
+            .filter(|view| {
+                view.pending_restore_fade && view.pending_restore_barrier.as_ref() == Some(barrier)
+            })
+            .map(|view| view.id())
+            .collect::<Vec<_>>();
+        let enabled = coordinated && self.animations.enabled();
         for view in &mut self.views {
             view.pending_open_fade = false;
+            if view.pending_restore_barrier.as_ref() == Some(barrier) {
+                view.pending_restore_fade = false;
+                view.pending_restore_barrier = None;
+            }
         }
         if !enabled {
             return false;
         }
 
-        let mut started = 0usize;
+        let mut started = reversed.len();
         for id in &added {
+            if reversed.contains(id) {
+                continue;
+            }
+            let restoring = restore_ids.contains(id);
+            let family_enabled = if restoring {
+                restore_spec.enabled() && !restore_spec.duration().is_zero()
+            } else {
+                open_spec.enabled() && !open_spec.duration().is_zero()
+            };
+            if !family_enabled {
+                continue;
+            }
             let Some((outer, content, output_name)) = self.views.iter().find_map(|view| {
                 (view.id() == *id).then(|| {
                     Some((
@@ -319,13 +421,17 @@ impl ShellState {
             let generation = self.next_open_generation;
             self.next_open_generation = self.next_open_generation.next();
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == *id) {
-                view.open_fade = Some(WindowOpenFade::new(
-                    generation,
-                    output_name,
-                    outer,
-                    content,
-                    spec,
-                ));
+                view.open_fade = Some(if restoring {
+                    WindowOpenFade::new_restore(
+                        generation,
+                        output_name,
+                        outer,
+                        content,
+                        restore_spec,
+                    )
+                } else {
+                    WindowOpenFade::new(generation, output_name, outer, content, open_spec)
+                });
                 started += 1;
             }
         }
@@ -401,13 +507,34 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
-        let changed = self
-            .views
-            .iter()
-            .any(|view| view.pending_open_fade || view.open_fade.is_some());
+        let changed = self.views.iter().any(|view| {
+            view.pending_open_fade || view.pending_restore_fade || view.open_fade.is_some()
+        });
         for view in &mut self.views {
             view.pending_open_fade = false;
+            view.pending_restore_fade = false;
+            view.pending_restore_barrier = None;
             view.open_fade = None;
+        }
+        changed
+    }
+
+    pub(super) fn settle_window_restore_fades(&mut self) -> bool {
+        let mut changed = false;
+        for view in &mut self.views {
+            if view.pending_restore_fade {
+                view.pending_restore_fade = false;
+                view.pending_restore_barrier = None;
+                changed = true;
+            }
+            if view
+                .open_fade
+                .as_ref()
+                .is_some_and(|open| open.spec.restore)
+            {
+                view.open_fade = None;
+                changed = true;
+            }
         }
         changed
     }
@@ -430,7 +557,7 @@ impl ShellState {
             .find(|view| view.id() == id)?
             .open_fade
             .as_ref()
-            .filter(|open| open.spec.effect() != sweets_config::WindowAnimationType::Fade)
+            .filter(|open| open.spec.effect != sweets_config::WindowAnimationType::Fade)
             .map(WindowOpenFade::accepted_presentation)
     }
 
@@ -463,6 +590,8 @@ impl ShellState {
             return fallback;
         };
         view.pending_open_fade = false;
+        view.pending_restore_fade = false;
+        view.pending_restore_barrier = None;
         view.open_fade
             .take()
             .map_or(fallback, |open| open.accepted_handoff())
@@ -474,7 +603,7 @@ impl ShellState {
             if view
                 .open_fade
                 .as_ref()
-                .is_some_and(|open| open.spec.effect() != sweets_config::WindowAnimationType::Fade)
+                .is_some_and(|open| open.spec.effect != sweets_config::WindowAnimationType::Fade)
             {
                 view.open_fade = None;
                 changed = true;
@@ -484,28 +613,28 @@ impl ShellState {
     }
 }
 
-fn opening_scale(spec: sweets_config::WindowOpenAnimationSpec, progress: f64) -> f64 {
-    if spec.effect() != sweets_config::WindowAnimationType::Zoom {
+fn opening_scale(spec: OpenFadeSpec, progress: f64) -> f64 {
+    if spec.effect != sweets_config::WindowAnimationType::Zoom {
         return 1.0;
     }
     let progress = progress.clamp(0.0, 1.0);
-    let source = spec.scale().value();
+    let source = spec.scale.value();
     (source + (1.0 - source) * progress).clamp(source, 1.0)
 }
 
-fn opening_offset(spec: sweets_config::WindowOpenAnimationSpec, progress: f64) -> (i32, i32) {
-    if spec.effect() != sweets_config::WindowAnimationType::Slide {
+fn opening_offset(spec: OpenFadeSpec, progress: f64) -> (i32, i32) {
+    if spec.effect != sweets_config::WindowAnimationType::Slide {
         return (0, 0);
     }
     interpolate_offset(
-        spec.direction().offset(spec.distance()),
+        spec.direction.offset(spec.distance),
         1.0 - progress.clamp(0.0, 1.0),
     )
 }
 
-fn opening_endpoint_offset(spec: sweets_config::WindowOpenAnimationSpec) -> (i32, i32) {
-    if spec.effect() == sweets_config::WindowAnimationType::Slide {
-        spec.direction().offset(spec.distance())
+fn opening_endpoint_offset(spec: OpenFadeSpec) -> (i32, i32) {
+    if spec.effect == sweets_config::WindowAnimationType::Slide {
+        spec.direction.offset(spec.distance)
     } else {
         (0, 0)
     }

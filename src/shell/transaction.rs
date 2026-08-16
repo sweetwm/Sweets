@@ -22,6 +22,16 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl ShellState {
+    #[cfg(test)]
+    pub(super) fn install_empty_held_presentation_for_test(&mut self) {
+        self.resize_transactions.presented_order = Some(Vec::new());
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_held_presentation_for_test(&self) -> bool {
+        self.resize_transactions.presented_order.is_some()
+    }
+
     pub(crate) fn presentation_transaction_is_active(&self) -> bool {
         self.resize_transactions.is_active()
     }
@@ -107,6 +117,16 @@ impl ShellState {
             return;
         }
         self.begin_resize_transaction();
+    }
+
+    pub(super) fn stage_minimize_transaction(&mut self, id: ViewId, restoring: bool) {
+        let begin_now =
+            !self.resize_transactions.is_active() && self.resize_destination_is_materialized();
+        let barrier = self.resize_transactions.queue_latest_with_blocker(None);
+        self.bind_minimize_transaction(id, restoring, barrier);
+        if begin_now {
+            self.begin_resize_transaction();
+        }
     }
 
     pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
@@ -223,7 +243,7 @@ impl ShellState {
         Some(barrier)
     }
 
-    fn capture_closing_visuals(
+    pub(super) fn capture_closing_visuals(
         &mut self,
         view_id: ViewId,
         output_name: &str,
@@ -549,13 +569,18 @@ impl ShellState {
             let target_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
             self.suppress_move_animation_until_transaction_idle = false;
             self.resize_transactions.queued = false;
-            if let Some(barrier) = queued_barrier {
-                barrier.signal();
-                self.handoff_close_presentations(&barrier);
-            }
+            let barrier = queued_barrier.unwrap_or_else(|| Barrier::new(false));
+            barrier.signal();
+            self.handoff_close_presentations(&barrier);
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
-            self.handoff_workspace_switches(&source_order, &target_order);
+            let workspace_animation = self.handoff_workspace_switches(&source_order, &target_order);
+            if workspace_animation {
+                self.settle_window_relayout();
+                self.settle_window_open_fades();
+            } else {
+                self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
+            }
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
             return;
@@ -733,7 +758,7 @@ impl ShellState {
             self.settle_window_open_fades();
             false
         } else {
-            self.begin_ready_open_fades(&source_order, &target_order, !timed_out)
+            self.begin_ready_open_fades(&source_order, &target_order, !timed_out, &active.barrier)
         };
         if animate_completion && !workspace_animation {
             let changed = candidates

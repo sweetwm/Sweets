@@ -417,12 +417,40 @@ impl ShellState {
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
-        let mut closings = self.closing_presentations.iter().collect::<Vec<_>>();
-        closings.sort_by_key(|closing| closing.source_rank);
-        for closing in closings {
-            let sample = closing.scene_sample();
-            let effects = closing
-                .effects
+        enum Detached<'a> {
+            Closing(&'a super::ClosingPresentation),
+            Minimizing(&'a super::MinimizePresentation),
+        }
+        let mut detached = self
+            .closing_presentations
+            .iter()
+            .map(Detached::Closing)
+            .chain(self.minimize_presentations.iter().map(Detached::Minimizing))
+            .collect::<Vec<_>>();
+        detached.sort_by_key(|presentation| match presentation {
+            Detached::Closing(presentation) => presentation.source_rank,
+            Detached::Minimizing(presentation) => presentation.source_rank,
+        });
+        for presentation in detached {
+            let (view_id, output_name, special, effects, sample, damage) = match presentation {
+                Detached::Closing(presentation) => (
+                    presentation.view_id,
+                    &presentation.output_name,
+                    presentation.special,
+                    &presentation.effects,
+                    presentation.scene_sample(),
+                    self.close_fade_damage(presentation.view_id),
+                ),
+                Detached::Minimizing(presentation) => (
+                    presentation.view_id,
+                    &presentation.output_name,
+                    presentation.special,
+                    &presentation.effects,
+                    presentation.scene_sample(),
+                    self.minimize_fade_damage(presentation.view_id),
+                ),
+            };
+            let effects = effects
                 .iter()
                 .cloned()
                 .map(|mut effect| {
@@ -432,17 +460,17 @@ impl ShellState {
                 })
                 .collect();
             elements.push(SceneElement::CloseFade(Box::new(SceneCloseFade {
-                view_id: closing.view_id,
+                view_id,
                 generation: sample.generation,
-                output_name: closing.output_name.clone(),
+                output_name: output_name.clone(),
                 outer: sample.outer,
                 geometry_outer: sample.geometry_outer,
                 alpha: sample.alpha,
                 effect: sample.effect,
                 effects,
-                special: closing.special,
+                special,
             })));
-            if let Some(damage) = self.close_fade_damage(closing.view_id) {
+            if let Some(damage) = damage {
                 elements.push(SceneElement::Damage(damage));
             }
         }
@@ -454,6 +482,10 @@ impl ShellState {
                 .closing_presentations
                 .iter()
                 .any(|closing| closing.view_id == id)
+                || self
+                    .minimize_presentations
+                    .iter()
+                    .any(|minimizing| minimizing.view_id == id)
             {
                 continue;
             }

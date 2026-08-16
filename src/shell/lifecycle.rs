@@ -144,7 +144,10 @@ impl ShellState {
             (true, false) => {
                 self.cancel_floating_resize(id);
                 self.views[index].pending_open_fade = false;
+                self.views[index].pending_restore_fade = false;
+                self.views[index].pending_restore_barrier = None;
                 self.views[index].open_fade = None;
+                self.close_minimize_presentation(id);
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();
@@ -170,6 +173,7 @@ impl ShellState {
         let view = self.views.remove(index);
         let mapped = self.desktop.is_mapped(view.id());
         self.cancel_floating_resize(view.id());
+        self.close_minimize_presentation(view.id());
         self.desktop.remove_view(view.id());
         self.forget_resize_view(view.id());
         self.sync_toplevel_configures();
@@ -213,6 +217,7 @@ impl ShellState {
             let view = self.views.remove(index);
             let mapped = self.desktop.is_mapped(view.id());
             self.cancel_floating_resize(view.id());
+            self.close_minimize_presentation(view.id());
             self.desktop.remove_view(view.id());
             self.forget_resize_view(id);
             removed = true;
@@ -259,6 +264,7 @@ impl ShellState {
             let id = self.views[index].id();
             let view = self.views.remove(index);
             self.cancel_floating_resize(view.id());
+            self.close_minimize_presentation(view.id());
             self.desktop.remove_view(view.id());
             self.forget_resize_view(id);
             removed_view = true;

@@ -57,6 +57,11 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             "animations.window_close",
             next.window_close_mut(),
         ),
+        "window_minimize" => parse_common(
+            table_value(value, "animations.window_minimize")?,
+            "animations.window_minimize",
+            next.window_minimize_mut(),
+        ),
         "workspace_switch" => parse_workspace(
             table_value(value, "animations.workspace_switch")?,
             next.workspace_switch_mut(),

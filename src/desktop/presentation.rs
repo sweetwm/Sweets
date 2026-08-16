@@ -70,14 +70,18 @@ impl DesktopState {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn restore_last_minimized(&mut self) -> Option<ViewId> {
-        let id = self
-            .minimized_order
+        let id = self.last_minimized()?;
+        self.set_minimized(id, false).then_some(id)
+    }
+
+    pub(crate) fn last_minimized(&self) -> Option<ViewId> {
+        self.minimized_order
             .iter()
             .rev()
             .copied()
-            .find(|id| self.is_mapped(*id) && self.is_minimized(*id))?;
-        self.set_minimized(id, false).then_some(id)
+            .find(|id| self.is_mapped(*id) && self.is_minimized(*id))
     }
 
     pub(super) fn set_presentation(&mut self, id: ViewId, presentation: ViewPresentation) -> bool {
