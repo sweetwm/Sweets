@@ -46,6 +46,7 @@ pub(crate) use hit_test::{
     SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
     SurfaceOutputAssignment,
 };
+pub(crate) use resize::FrozenResizeContent;
 
 pub(crate) struct WindowGrabFinish {
     pub(crate) focus: Option<KeyboardFocusChange>,

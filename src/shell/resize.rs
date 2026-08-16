@@ -28,6 +28,12 @@ pub(super) struct ResizeVisual {
     radius: sweets_config::CornerRadius,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum FrozenResizeContent {
+    Source,
+    Destination,
+}
+
 impl From<PresentedAppearance> for ResizeVisual {
     fn from(appearance: PresentedAppearance) -> Self {
         Self {
@@ -59,6 +65,7 @@ pub(super) struct WindowResize {
     target: ResizeGeometry,
     source_visual: ResizeVisual,
     target_visual: ResizeVisual,
+    frozen_content: FrozenResizeContent,
     accepted: ResizeGeometry,
     accepted_progress: f64,
     pending: Option<PendingResizeSample>,
@@ -75,9 +82,9 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) source: ResizeGeometry,
     pub(crate) target: ResizeGeometry,
     pub(crate) geometry: ResizeGeometry,
-    pub(crate) progress: f64,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
+    pub(crate) frozen_content: FrozenResizeContent,
 }
 
 impl WindowResize {
@@ -90,6 +97,8 @@ impl WindowResize {
         target_visual: ResizeVisual,
         spec: sweets_config::AnimationSpec,
     ) -> Self {
+        let frozen_content = frozen_resize_content(source, target)
+            .expect("resize animation admission requires one covering endpoint");
         Self {
             generation,
             output_name,
@@ -97,6 +106,7 @@ impl WindowResize {
             target,
             source_visual,
             target_visual,
+            frozen_content,
             accepted: source,
             accepted_progress: 0.0,
             pending: None,
@@ -177,7 +187,6 @@ impl WindowResize {
             source: self.source,
             target: self.target,
             geometry,
-            progress,
             opacity: interpolate_f32(
                 self.source_visual.opacity,
                 self.target_visual.opacity,
@@ -188,6 +197,7 @@ impl WindowResize {
                 self.target_visual.radius,
                 progress,
             ),
+            frozen_content: self.frozen_content,
         }
     }
 
@@ -382,6 +392,23 @@ fn interpolate_geometry(
     })
 }
 
+pub(super) fn frozen_resize_content(
+    source: ResizeGeometry,
+    target: ResizeGeometry,
+) -> Option<FrozenResizeContent> {
+    if contains_size(source.content.size, target.content.size) {
+        Some(FrozenResizeContent::Source)
+    } else if contains_size(target.content.size, source.content.size) {
+        Some(FrozenResizeContent::Destination)
+    } else {
+        None
+    }
+}
+
+fn contains_size(container: (i32, i32), contained: (i32, i32)) -> bool {
+    container.0 >= contained.0 && container.1 >= contained.1
+}
+
 fn interpolate_rect(
     source: LayoutRect,
     target: LayoutRect,
@@ -451,7 +478,10 @@ fn union(first: LayoutRect, second: LayoutRect, expansion: i32) -> Rectangle<i32
 mod tests {
     use std::time::Duration;
 
-    use super::{ResizeGeometry, WindowResize, interpolate_geometry, interpolate_radius};
+    use super::{
+        FrozenResizeContent, ResizeGeometry, WindowResize, frozen_resize_content,
+        interpolate_geometry, interpolate_radius,
+    };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
     };
@@ -543,6 +573,29 @@ mod tests {
     }
 
     #[test]
+    fn covering_endpoint_is_selected_and_mixed_axis_resize_is_rejected() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let translated = geometry((40, 70), (208, 158), (200, 150));
+        assert_eq!(
+            frozen_resize_content(source, translated),
+            Some(FrozenResizeContent::Source)
+        );
+
+        let grown = geometry((40, 70), (408, 308), (400, 300));
+        assert_eq!(
+            frozen_resize_content(source, grown),
+            Some(FrozenResizeContent::Destination)
+        );
+        assert_eq!(
+            frozen_resize_content(grown, source),
+            Some(FrozenResizeContent::Source)
+        );
+
+        let mixed = geometry((40, 70), (408, 108), (400, 100));
+        assert_eq!(frozen_resize_content(source, mixed), None);
+    }
+
+    #[test]
     fn batch_members_share_source_progress_and_interruption_samples() {
         let first_source = geometry((10, 20), (208, 158), (200, 150));
         let first_target = geometry((40, 60), (408, 308), (400, 300));
@@ -580,11 +633,10 @@ mod tests {
             assert!(!resize.accept());
             assert!(resize.prepare(Duration::from_millis(40)));
         }
-        assert_eq!(
-            first.scene_sample().progress,
-            second.scene_sample().progress
-        );
-        assert!((first.scene_sample().progress - 0.4).abs() < 0.000_001);
+        let first_progress = first.pending.expect("first pending sample").progress;
+        let second_progress = second.pending.expect("second pending sample").progress;
+        assert_eq!(first_progress, second_progress);
+        assert!((first_progress - 0.4).abs() < 0.000_001);
         assert!(!first.accept());
         assert!(!second.accept());
 

@@ -1,8 +1,3 @@
-#![allow(
-    unsafe_code,
-    reason = "binding two compositor-owned GLES textures requires Smithay's explicit raw-GL context boundary"
-)]
-
 use std::collections::HashSet;
 
 use smithay::{
@@ -11,23 +6,19 @@ use smithay::{
         renderer::{
             Bind, Color32F, Offscreen, Texture,
             damage::OutputDamageTracker,
-            element::{Element, Kind, RenderElement, UnderlyingStorage, utils::CropRenderElement},
-            gles::{
-                GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexture, Uniform,
-                UniformName, UniformType, ffi,
-            },
+            element::{Kind, utils::CropRenderElement},
+            gles::{GlesRenderer, GlesTexture},
             sync::SyncPoint,
-            utils::{CommitCounter, DamageSet, OpaqueRegions},
         },
     },
-    utils::{Buffer, Logical, Physical, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+    utils::{Buffer, Logical, Rectangle, Size, Transform},
 };
 use tracing::warn;
 
 use crate::{
     animation::TransitionGeneration,
     desktop::ViewId,
-    shell::{SceneResize, SurfaceDamagePolicy},
+    shell::{FrozenResizeContent, SceneResize, SurfaceDamagePolicy},
 };
 
 use super::animation_snapshot::AnimationSnapshotError;
@@ -41,33 +32,6 @@ use super::{
     rounding::{RoundedTextureRenderElement, TextureRoundingMapping, fitted_radius, shaders},
     snapshot::CloseSnapshotCache,
 };
-
-const MIX_SHADER: &str = r#"
-precision highp float;
-
-varying vec2 v_coords;
-uniform float alpha;
-uniform sampler2D source_texture;
-uniform sampler2D destination_texture;
-uniform float progress;
-#if defined(DEBUG_FLAGS)
-uniform float tint;
-#endif
-
-void main() {
-    vec2 uv = clamp(v_coords, vec2(0.0), vec2(1.0));
-    vec4 source = texture2D(source_texture, uv);
-    vec4 destination = texture2D(destination_texture, uv);
-    vec4 color = mix(source, destination, clamp(progress, 0.0, 1.0)) * alpha;
-#if defined(DEBUG_FLAGS)
-    if (tint == 1.0)
-        color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
-#endif
-    gl_FragColor = color;
-}
-"#;
-
-struct ResizeShaders(Option<GlesPixelProgram>);
 
 struct PendingResizeTexture {
     texture: GlesTexture,
@@ -198,20 +162,17 @@ impl ResizeRenderCache {
             self.entries.len() - 1
         };
 
-        let destination = prepare_destination(renderer, snapshots, resize, output)?;
-        self.entries[index].destination = destination;
-        let (texture, sync) = render_mix(
-            renderer,
-            &self.entries[index].source,
-            &self.entries[index].destination,
-            resize.geometry_content.size.into(),
-            output.scale,
-            resize.progress,
-        )?;
+        let frozen = match resize.frozen_content {
+            FrozenResizeContent::Source => &self.entries[index].source,
+            FrozenResizeContent::Destination => &self.entries[index].destination,
+        };
         let content = Rectangle::new(
             resize.geometry_content.location.into(),
             resize.geometry_content.size.into(),
         );
+        let physical_content =
+            physical_rect_from_rounded_edges(content, output.geometry, output.scale);
+        let (texture, sync) = render_frozen_content(renderer, frozen, physical_content.size)?;
         self.entries[index].pending = Some(PendingResizeTexture {
             texture: texture.clone(),
             sync,
@@ -360,26 +321,59 @@ fn snapshot_descriptor(
     }
 }
 
-fn render_mix(
+fn render_frozen_content(
     renderer: &mut GlesRenderer,
-    source: &GlesTexture,
-    destination: &GlesTexture,
-    logical_size: Size<i32, Logical>,
-    scale: f64,
-    progress: f32,
+    frozen: &GlesTexture,
+    physical_size: Size<i32, smithay::utils::Physical>,
 ) -> Result<(GlesTexture, SyncPoint), ResizeRenderError> {
-    let physical_size = logical_size.to_physical_precise_round(scale);
+    use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
+
     if physical_size.w <= 0 || physical_size.h <= 0 {
         return Err(ResizeRenderError::InvalidGeometry);
     }
-    let shader = resize_shader(renderer).ok_or(ResizeRenderError::Shader)?;
-    let element = DualTextureMixElement::new(
-        shader,
-        source.clone(),
-        destination.clone(),
-        logical_size,
-        progress,
+    let frozen_size = frozen.size();
+    if physical_size.w.saturating_sub(frozen_size.w) > 1
+        || physical_size.h.saturating_sub(frozen_size.h) > 1
+    {
+        return Err(ResizeRenderError::FrozenContentCoverage);
+    }
+    let buffer = TextureBuffer::from_texture(renderer, frozen.clone(), 1, Transform::Normal, None);
+    let copy_size = (
+        physical_size.w.min(frozen_size.w),
+        physical_size.h.min(frozen_size.h),
     );
+    let texture_element = |location: (i32, i32), source: Rectangle<i32, Logical>| {
+        TextureRenderElement::from_texture_buffer(
+            (f64::from(location.0), f64::from(location.1)),
+            &buffer,
+            None,
+            Some(source.to_f64()),
+            Some(source.size),
+            Kind::Unspecified,
+        )
+    };
+    let mut elements = vec![texture_element(
+        (0, 0),
+        Rectangle::from_size(copy_size.into()),
+    )];
+    if physical_size.w > frozen_size.w {
+        elements.push(texture_element(
+            (frozen_size.w, 0),
+            Rectangle::new((frozen_size.w - 1, 0).into(), (1, copy_size.1).into()),
+        ));
+    }
+    if physical_size.h > frozen_size.h {
+        elements.push(texture_element(
+            (0, frozen_size.h),
+            Rectangle::new((0, frozen_size.h - 1).into(), (copy_size.0, 1).into()),
+        ));
+    }
+    if physical_size.w > frozen_size.w && physical_size.h > frozen_size.h {
+        elements.push(texture_element(
+            (frozen_size.w, frozen_size.h),
+            Rectangle::new((frozen_size.w - 1, frozen_size.h - 1).into(), (1, 1).into()),
+        ));
+    }
     let buffer_size: Size<i32, Buffer> = (physical_size.w, physical_size.h).into();
     let mut texture =
         Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, buffer_size)
@@ -387,13 +381,13 @@ fn render_mix(
     let mut framebuffer = renderer
         .bind(&mut texture)
         .map_err(|_| ResizeRenderError::Renderer)?;
-    let mut tracker = OutputDamageTracker::new(physical_size, scale, Transform::Normal);
+    let mut tracker = OutputDamageTracker::new(physical_size, 1.0, Transform::Normal);
     let result = tracker
         .render_output(
             renderer,
             &mut framebuffer,
             0,
-            &[element],
+            &elements,
             Color32F::TRANSPARENT,
         )
         .map_err(|_| ResizeRenderError::Renderer)?;
@@ -458,147 +452,10 @@ fn resize_texture_element(
     )
 }
 
-fn resize_shader(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
-    if let Some(shader) = renderer.egl_context().user_data().get::<ResizeShaders>() {
-        return shader.0.clone();
-    }
-    let shader = renderer
-        .compile_custom_pixel_shader(
-            MIX_SHADER,
-            &[
-                UniformName::new("source_texture", UniformType::_1i),
-                UniformName::new("destination_texture", UniformType::_1i),
-                UniformName::new("progress", UniformType::_1f),
-            ],
-        )
-        .map_err(|error| warn!(%error, "failed to compile the window resize mix shader"))
-        .ok();
-    renderer
-        .egl_context()
-        .user_data()
-        .insert_if_missing(|| ResizeShaders(shader));
-    renderer
-        .egl_context()
-        .user_data()
-        .get::<ResizeShaders>()
-        .and_then(|shader| shader.0.clone())
-}
-
-struct DualTextureMixElement {
-    inner: smithay::backend::renderer::gles::element::PixelShaderElement,
-    source: GlesTexture,
-    destination: GlesTexture,
-}
-
-impl DualTextureMixElement {
-    fn new(
-        shader: GlesPixelProgram,
-        source: GlesTexture,
-        destination: GlesTexture,
-        size: Size<i32, Logical>,
-        progress: f32,
-    ) -> Self {
-        Self {
-            inner: smithay::backend::renderer::gles::element::PixelShaderElement::new(
-                shader,
-                Rectangle::from_size(size),
-                None,
-                1.0,
-                vec![
-                    Uniform::new("source_texture", 0_i32),
-                    Uniform::new("destination_texture", 1_i32),
-                    Uniform::new("progress", progress.clamp(0.0, 1.0)),
-                ],
-                Kind::Unspecified,
-            ),
-            source,
-            destination,
-        }
-    }
-}
-
-impl Element for DualTextureMixElement {
-    fn id(&self) -> &smithay::backend::renderer::element::Id {
-        self.inner.id()
-    }
-    fn current_commit(&self) -> CommitCounter {
-        self.inner.current_commit()
-    }
-    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.inner.geometry(scale)
-    }
-    fn src(&self) -> Rectangle<f64, Buffer> {
-        self.inner.src()
-    }
-    fn transform(&self) -> Transform {
-        self.inner.transform()
-    }
-    fn damage_since(
-        &self,
-        scale: Scale<f64>,
-        commit: Option<CommitCounter>,
-    ) -> DamageSet<i32, Physical> {
-        self.inner.damage_since(scale, commit)
-    }
-    fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        self.inner.opaque_regions(scale)
-    }
-    fn alpha(&self) -> f32 {
-        self.inner.alpha()
-    }
-    fn kind(&self) -> Kind {
-        self.inner.kind()
-    }
-}
-
-impl RenderElement<GlesRenderer> for DualTextureMixElement {
-    fn draw(
-        &self,
-        frame: &mut GlesFrame<'_, '_>,
-        src: Rectangle<f64, Buffer>,
-        dst: Rectangle<i32, Physical>,
-        damage: &[Rectangle<i32, Physical>],
-        opaque_regions: &[Rectangle<i32, Physical>],
-        cache: Option<&UserDataMap>,
-    ) -> Result<(), GlesError> {
-        frame.with_context(|gl| unsafe {
-            for (unit, texture) in [(0, &self.source), (1, &self.destination)] {
-                gl.ActiveTexture(ffi::TEXTURE0 + unit);
-                gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
-                gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MIN_FILTER, ffi::LINEAR as i32);
-                gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MAG_FILTER, ffi::LINEAR as i32);
-                gl.TexParameteri(
-                    ffi::TEXTURE_2D,
-                    ffi::TEXTURE_WRAP_S,
-                    ffi::CLAMP_TO_EDGE as i32,
-                );
-                gl.TexParameteri(
-                    ffi::TEXTURE_2D,
-                    ffi::TEXTURE_WRAP_T,
-                    ffi::CLAMP_TO_EDGE as i32,
-                );
-            }
-        })?;
-        let result = self
-            .inner
-            .draw(frame, src, dst, damage, opaque_regions, cache);
-        frame.with_context(|gl| unsafe {
-            gl.ActiveTexture(ffi::TEXTURE1);
-            gl.BindTexture(ffi::TEXTURE_2D, 0);
-            gl.ActiveTexture(ffi::TEXTURE0);
-            gl.BindTexture(ffi::TEXTURE_2D, 0);
-        })?;
-        result
-    }
-
-    fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
-        None
-    }
-}
-
 #[derive(Debug)]
 enum ResizeRenderError {
     InvalidGeometry,
+    FrozenContentCoverage,
     SourceSnapshot,
     DestinationSnapshot(AnimationSnapshotError),
     Shader,
@@ -609,6 +466,7 @@ impl std::fmt::Display for ResizeRenderError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
             Self::InvalidGeometry => "invalid intermediate geometry",
+            Self::FrozenContentCoverage => "frozen content does not cover intermediate geometry",
             Self::SourceSnapshot => "source snapshot is unavailable",
             Self::DestinationSnapshot(error) => {
                 return write!(formatter, "destination snapshot is unavailable: {error}");
@@ -634,17 +492,17 @@ mod tests {
         utils::{Physical, Rectangle},
     };
 
-    use super::render_mix;
+    use super::render_frozen_content;
     use crate::rendering::animation_snapshot::render_snapshot_elements;
 
     #[test]
-    fn dual_texture_mix_preserves_spatial_content_and_exact_endpoints() {
+    fn frozen_content_is_cropped_one_to_one_without_blending_or_stretching() {
         let Some(mut renderer) = surfaceless_renderer() else {
-            eprintln!("EGL surfaceless rendering unavailable; resize shader lab skipped");
+            eprintln!("EGL surfaceless rendering unavailable; frozen resize lab skipped");
             return;
         };
         let clip = Rectangle::<i32, Physical>::new((0, 0).into(), (4, 2).into());
-        let source = [
+        let source_elements = [
             SolidColorRenderElement::new(
                 Id::new(),
                 Rectangle::new((0, 0).into(), (2, 2).into()),
@@ -660,110 +518,58 @@ mod tests {
                 Kind::Unspecified,
             ),
         ];
-        let (source, source_sync) = render_snapshot_elements(&mut renderer, clip, 1.0, &source)
-            .expect("source pattern renders");
+        let (source, source_sync) =
+            render_snapshot_elements(&mut renderer, clip, 1.0, &source_elements)
+                .expect("source pattern renders");
         source_sync.wait().expect("source pattern completes");
-        let destination = [SolidColorRenderElement::new(
-            Id::new(),
-            clip,
-            CommitCounter::default(),
-            Color32F::new(0.0, 0.0, 1.0, 1.0),
-            Kind::Unspecified,
-        )];
-        let (destination, destination_sync) =
-            render_snapshot_elements(&mut renderer, clip, 1.0, &destination)
-                .expect("destination pattern renders");
-        destination_sync
-            .wait()
-            .expect("destination pattern completes");
 
-        let (first, first_sync) = render_mix(
-            &mut renderer,
-            &source,
-            &destination,
-            (4, 2).into(),
-            1.0,
-            0.0,
-        )
-        .expect("source endpoint mixes");
-        first_sync.wait().expect("source endpoint completes");
-        let first = read_texture(&mut renderer, &first);
+        let (full, full_sync) = render_frozen_content(&mut renderer, &source, (4, 2).into())
+            .expect("full frozen texture renders");
+        full_sync.wait().expect("full frozen texture completes");
+        let full = read_texture(&mut renderer, &full);
         assert_eq!(
-            first
+            full.chunks_exact(4)
+                .filter(|pixel| *pixel == [255, 0, 0, 255])
+                .count(),
+            4
+        );
+        assert_eq!(
+            full.chunks_exact(4)
+                .filter(|pixel| *pixel == [0, 255, 0, 255])
+                .count(),
+            4
+        );
+
+        let (cropped, cropped_sync) = render_frozen_content(&mut renderer, &source, (2, 2).into())
+            .expect("frozen texture crops");
+        cropped_sync.wait().expect("frozen crop completes");
+        let cropped = read_texture(&mut renderer, &cropped);
+        assert!(
+            cropped
+                .chunks_exact(4)
+                .all(|pixel| pixel == [255, 0, 0, 255])
+        );
+
+        let (extended, extended_sync) =
+            render_frozen_content(&mut renderer, &source, (5, 2).into())
+                .expect("one fractional-rounding edge pixel extends");
+        extended_sync
+            .wait()
+            .expect("frozen edge extension completes");
+        let extended = read_texture(&mut renderer, &extended);
+        assert_eq!(
+            extended
                 .chunks_exact(4)
                 .filter(|pixel| *pixel == [255, 0, 0, 255])
                 .count(),
             4
         );
         assert_eq!(
-            first
+            extended
                 .chunks_exact(4)
                 .filter(|pixel| *pixel == [0, 255, 0, 255])
                 .count(),
-            4
-        );
-
-        let (middle, middle_sync) = render_mix(
-            &mut renderer,
-            &source,
-            &destination,
-            (4, 2).into(),
-            1.0,
-            0.5,
-        )
-        .expect("midpoint mixes");
-        middle_sync.wait().expect("midpoint completes");
-        let middle = read_texture(&mut renderer, &middle);
-        assert!(middle.chunks_exact(4).all(|pixel| {
-            matches!(
-                pixel,
-                [127 | 128, 0, 127 | 128, 255] | [0, 127 | 128, 127 | 128, 255]
-            )
-        }));
-
-        let (last, last_sync) = render_mix(
-            &mut renderer,
-            &source,
-            &destination,
-            (4, 2).into(),
-            1.0,
-            1.0,
-        )
-        .expect("destination endpoint mixes");
-        last_sync.wait().expect("destination endpoint completes");
-        assert!(
-            read_texture(&mut renderer, &last)
-                .chunks_exact(4)
-                .all(|pixel| pixel == [0, 0, 255, 255])
-        );
-
-        let translucent_source = [SolidColorRenderElement::new(
-            Id::new(),
-            clip,
-            CommitCounter::default(),
-            Color32F::new(1.0, 0.0, 0.0, 0.5),
-            Kind::Unspecified,
-        )];
-        let (translucent_source, translucent_sync) =
-            render_snapshot_elements(&mut renderer, clip, 1.0, &translucent_source)
-                .expect("translucent source renders");
-        translucent_sync
-            .wait()
-            .expect("translucent source completes");
-        let (alpha_middle, alpha_sync) = render_mix(
-            &mut renderer,
-            &translucent_source,
-            &destination,
-            (4, 2).into(),
-            1.0,
-            0.5,
-        )
-        .expect("translucent midpoint mixes");
-        alpha_sync.wait().expect("translucent midpoint completes");
-        assert!(
-            read_texture(&mut renderer, &alpha_middle)
-                .chunks_exact(4)
-                .all(|pixel| matches!(pixel, [127 | 128, 0, 127 | 128, 191 | 192]))
+            6
         );
     }
 

@@ -3,7 +3,7 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 use super::{
     ShellState,
     movement::{MoveGeometry, WindowMovement},
-    resize::{ResizeGeometry, ResizeVisual, WindowResize},
+    resize::{ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,12 +73,27 @@ impl ShellState {
         let needs_move = changed
             .iter()
             .any(|(_, primitive)| *primitive == RelayoutPrimitive::Move);
+        let frozen_content_valid = !needs_resize
+            || changed.iter().all(|(candidate, _)| {
+                frozen_resize_content(
+                    ResizeGeometry {
+                        outer: candidate.source_outer,
+                        content: candidate.source_content,
+                    },
+                    ResizeGeometry {
+                        outer: candidate.target_outer,
+                        content: candidate.target_content,
+                    },
+                )
+                .is_some()
+            });
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
         let enabled = self.animations.enabled()
             && covering_ready
             && !topology_changed
             && geometry_valid
+            && frozen_content_valid
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
         if !enabled {
