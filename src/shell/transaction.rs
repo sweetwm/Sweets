@@ -177,14 +177,7 @@ impl ShellState {
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
         let special = self.presented_is_special(view_id);
-        let effects = self.capture_closing_visuals(
-            view_id,
-            &output_name,
-            opening.content,
-            opening.alpha,
-            opening.anchor,
-            opening.scale,
-        )?;
+        let effects = self.capture_closing_visuals(view_id, &output_name, &opening)?;
         let close_spec = self.animations.window_close();
         let fade_spec =
             (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
@@ -234,17 +227,17 @@ impl ShellState {
         &mut self,
         view_id: ViewId,
         output_name: &str,
-        content: LayoutRect,
-        transient_alpha: f32,
-        opening_anchor: LayoutRect,
-        opening_scale: f64,
+        opening: &super::open_fade::OpenCloseHandoff,
     ) -> Option<Vec<super::SceneBlur>> {
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
         let root_scene = SceneSurface {
             surface: self.views[index].root_surface().clone(),
-            location: self.views[index].surface_location(content),
-            clip: Some(Rectangle::new(content.location.into(), content.size.into())),
+            location: self.views[index].surface_location(opening.content),
+            clip: Some(Rectangle::new(
+                opening.content.location.into(),
+                opening.content.size.into(),
+            )),
             visibility: None,
             output_name: output_name.to_owned(),
             snapshot_owner: Some(view_id),
@@ -253,7 +246,7 @@ impl ShellState {
             } else {
                 SurfaceDamagePolicy::Tracked
             },
-            rounding: self.scene_rounding(appearance.corner_radius(), content),
+            rounding: self.scene_rounding(appearance.corner_radius(), opening.content),
             opacity: appearance.opacity(),
             protocol_blur: self.protocol_blur_for_appearance(appearance),
             optimized_blur_source: false,
@@ -262,13 +255,19 @@ impl ShellState {
         };
         let mut effects = root_scene.retained_protocol_blurs();
         if effects.is_empty()
-            && let Some(effect) = self.scene_blur_for_view(index, content, appearance, output_name)
+            && let Some(effect) =
+                self.scene_blur_for_view(index, opening.content, appearance, output_name)
         {
             effects.push(effect);
         }
         for effect in &mut effects {
-            effect.alpha *= transient_alpha;
-            super::hit_test::project_opening_blur(effect, opening_anchor, opening_scale);
+            effect.alpha *= opening.alpha;
+            super::hit_test::project_window_blur(
+                effect,
+                opening.anchor,
+                opening.scale,
+                opening.offset,
+            );
         }
         Some(effects)
     }

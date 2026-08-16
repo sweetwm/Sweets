@@ -182,6 +182,7 @@ impl ShellState {
         if self.animations == animations {
             return false;
         }
+        let previous = self.animations;
         let settle = !animations.enabled()
             || !animations.window_move().enabled()
             || animations.window_move().duration().is_zero();
@@ -191,11 +192,13 @@ impl ShellState {
         self.animations = animations;
         let settle_open = !animations.enabled()
             || !animations.window_open().enabled()
-            || animations.window_open().duration().is_zero();
+            || animations.window_open().duration().is_zero()
+            || previous.window_open().effect() != animations.window_open().effect();
         let open_changed = settle_open && self.settle_window_open_fades();
         let settle_close = !animations.enabled()
             || !animations.window_close().enabled()
-            || animations.window_close().duration().is_zero();
+            || animations.window_close().duration().is_zero()
+            || previous.window_close().effect() != animations.window_close().effect();
         let close_changed = settle_close && self.disable_window_close_fades();
         let settle_workspace = !animations.enabled()
             || !animations.workspace_switch().enabled()

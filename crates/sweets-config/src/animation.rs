@@ -117,6 +117,7 @@ pub enum WindowAnimationType {
     #[default]
     Fade,
     Zoom,
+    Slide,
 }
 
 impl WindowAnimationType {
@@ -124,6 +125,7 @@ impl WindowAnimationType {
         match value {
             "fade" => Some(Self::Fade),
             "zoom" => Some(Self::Zoom),
+            "slide" => Some(Self::Slide),
             _ => None,
         }
     }
@@ -132,7 +134,77 @@ impl WindowAnimationType {
         match self {
             Self::Fade => "fade",
             Self::Zoom => "zoom",
+            Self::Slide => "slide",
         }
+    }
+}
+
+/// Direction of the hidden endpoint for a whole-window slide.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WindowAnimationDirection {
+    Left,
+    Right,
+    Up,
+    #[default]
+    Down,
+}
+
+impl WindowAnimationDirection {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            "up" => Some(Self::Up),
+            "down" => Some(Self::Down),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+        }
+    }
+
+    pub const fn offset(self, distance: WindowAnimationDistance) -> (i32, i32) {
+        let distance = distance.value() as i32;
+        match self {
+            Self::Left => (-distance, 0),
+            Self::Right => (distance, 0),
+            Self::Up => (0, -distance),
+            Self::Down => (0, distance),
+        }
+    }
+}
+
+/// Bounded logical-pixel distance for a whole-window slide.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WindowAnimationDistance(u16);
+
+impl WindowAnimationDistance {
+    pub const MIN: u16 = 0;
+    pub const MAX: u16 = 4096;
+    pub const DEFAULT: Self = Self(48);
+
+    pub const fn new(value: u16) -> Option<Self> {
+        if value <= Self::MAX {
+            Some(Self(value))
+        } else {
+            None
+        }
+    }
+
+    pub const fn value(self) -> u16 {
+        self.0
+    }
+}
+
+impl Default for WindowAnimationDistance {
+    fn default() -> Self {
+        Self::DEFAULT
     }
 }
 
@@ -169,6 +241,8 @@ pub struct WindowAnimationSpec {
     animation: AnimationSpec,
     effect: WindowAnimationType,
     scale: WindowAnimationScale,
+    direction: WindowAnimationDirection,
+    distance: WindowAnimationDistance,
 }
 
 impl WindowAnimationSpec {
@@ -196,6 +270,14 @@ impl WindowAnimationSpec {
         self.scale
     }
 
+    pub const fn direction(self) -> WindowAnimationDirection {
+        self.direction
+    }
+
+    pub const fn distance(self) -> WindowAnimationDistance {
+        self.distance
+    }
+
     pub(crate) fn animation_mut(&mut self) -> &mut AnimationSpec {
         &mut self.animation
     }
@@ -207,6 +289,14 @@ impl WindowAnimationSpec {
     pub(crate) fn set_scale(&mut self, scale: WindowAnimationScale) {
         self.scale = scale;
     }
+
+    pub(crate) fn set_direction(&mut self, direction: WindowAnimationDirection) {
+        self.direction = direction;
+    }
+
+    pub(crate) fn set_distance(&mut self, distance: WindowAnimationDistance) {
+        self.distance = distance;
+    }
 }
 
 impl Default for WindowAnimationSpec {
@@ -215,6 +305,8 @@ impl Default for WindowAnimationSpec {
             animation: AnimationSpec::with_duration(160),
             effect: WindowAnimationType::Fade,
             scale: WindowAnimationScale::DEFAULT,
+            direction: WindowAnimationDirection::Down,
+            distance: WindowAnimationDistance::DEFAULT,
         }
     }
 }

@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationCurve, AnimationDuration, AnimationSpec, WindowAnimationScale, WindowAnimationType,
+    AnimationCurve, AnimationDuration, AnimationSpec, WindowAnimationDirection,
+    WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
     WorkspaceAnimationDirection,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
@@ -77,8 +78,9 @@ fn parse_window_effect(
         }
         "type" => {
             let value = string_value(value, &format!("{section}.type"))?;
-            let effect = WindowAnimationType::parse(&value)
-                .ok_or_else(|| schema_error(format!("{section}.type must be fade or zoom")))?;
+            let effect = WindowAnimationType::parse(&value).ok_or_else(|| {
+                schema_error(format!("{section}.type must be fade, zoom, or slide"))
+            })?;
             spec.set_effect(effect);
             Ok(())
         }
@@ -92,6 +94,28 @@ fn parse_window_effect(
                 ))
             })?;
             spec.set_scale(scale);
+            Ok(())
+        }
+        "direction" => {
+            let value = string_value(value, &format!("{section}.direction"))?;
+            let direction = WindowAnimationDirection::parse(&value).ok_or_else(|| {
+                schema_error(format!(
+                    "{section}.direction must be left, right, up, or down"
+                ))
+            })?;
+            spec.set_direction(direction);
+            Ok(())
+        }
+        "distance" => {
+            let value = integer_value(
+                value,
+                &format!("{section}.distance"),
+                i32::from(WindowAnimationDistance::MIN),
+                i32::from(WindowAnimationDistance::MAX),
+            )?;
+            let distance = WindowAnimationDistance::new(value as u16)
+                .unwrap_or_else(|| unreachable!("integer bounds were validated"));
+            spec.set_distance(distance);
             Ok(())
         }
         _ => Err(schema_error(format!("unknown {section} field `{key}`"))),

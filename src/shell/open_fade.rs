@@ -15,6 +15,7 @@ struct PendingOpenSample {
     frame: AnimationFrameSample,
     fade: f32,
     scale: f64,
+    offset: (i32, i32),
     endpoint: bool,
 }
 
@@ -31,6 +32,7 @@ pub(super) struct WindowOpenFade {
     content: LayoutRect,
     accepted_fade: f32,
     accepted_scale: f64,
+    accepted_offset: (i32, i32),
     pending: Option<PendingOpenSample>,
     phase: OpenPhase,
     spec: sweets_config::WindowOpenAnimationSpec,
@@ -47,6 +49,7 @@ pub(super) struct OpenFadeSceneSample {
     pub(super) geometry_content: LayoutRect,
     pub(super) fade: f32,
     pub(super) scale: f64,
+    pub(super) offset: (i32, i32),
     pub(super) effect: sweets_config::WindowAnimationType,
 }
 
@@ -65,6 +68,7 @@ pub(super) struct OpenCloseHandoff {
     pub(super) content: LayoutRect,
     pub(super) anchor: LayoutRect,
     pub(super) scale: f64,
+    pub(super) offset: (i32, i32),
 }
 
 impl WindowOpenFade {
@@ -90,6 +94,7 @@ impl WindowOpenFade {
             content,
             accepted_fade: 0.0,
             accepted_scale: opening_scale(spec, 0.0),
+            accepted_offset: opening_offset(spec, 0.0),
             pending: None,
             phase: OpenPhase::Source,
             spec,
@@ -115,6 +120,7 @@ impl WindowOpenFade {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             fade: fade.clamp(0.0, 1.0),
             scale: opening_scale(self.spec, progress),
+            offset: opening_offset(self.spec, progress),
             endpoint,
         });
         true
@@ -129,6 +135,7 @@ impl WindowOpenFade {
         }
         self.accepted_fade = pending.fade;
         self.accepted_scale = pending.scale;
+        self.accepted_offset = pending.offset;
         match self.phase {
             OpenPhase::Source => {
                 let timeline = Timeline::from_config(
@@ -146,12 +153,14 @@ impl WindowOpenFade {
                 } else {
                     self.accepted_fade = 1.0;
                     self.accepted_scale = 1.0;
+                    self.accepted_offset = (0, 0);
                     true
                 }
             }
             OpenPhase::Running(_) if pending.endpoint => {
                 self.accepted_fade = 1.0;
                 self.accepted_scale = 1.0;
+                self.accepted_offset = (0, 0);
                 true
             }
             OpenPhase::Running(_) => false,
@@ -159,15 +168,18 @@ impl WindowOpenFade {
     }
 
     fn scene_sample(&self) -> OpenFadeSceneSample {
-        let (fade, scale) = self
-            .pending
-            .map_or((self.accepted_fade, self.accepted_scale), |sample| {
-                (sample.fade, sample.scale)
-            });
+        let (fade, scale, offset) = self.pending.map_or(
+            (
+                self.accepted_fade,
+                self.accepted_scale,
+                self.accepted_offset,
+            ),
+            |sample| (sample.fade, sample.scale, sample.offset),
+        );
         let geometry_outer =
-            scale_layout_rect_about(self.outer, self.outer, scale).unwrap_or(self.outer);
+            transform_layout_rect(self.outer, self.outer, scale, offset).unwrap_or(self.outer);
         let geometry_content =
-            scale_layout_rect_about(self.content, self.outer, scale).unwrap_or(self.content);
+            transform_layout_rect(self.content, self.outer, scale, offset).unwrap_or(self.content);
         OpenFadeSceneSample {
             generation: self.generation,
             outer: self.outer,
@@ -176,30 +188,47 @@ impl WindowOpenFade {
             geometry_content,
             fade,
             scale,
+            offset,
             effect: self.spec.effect(),
         }
     }
 
     fn accepted_presentation(&self) -> OpenAcceptedPresentation {
         OpenAcceptedPresentation {
-            outer: scale_layout_rect_about(self.outer, self.outer, self.accepted_scale)
-                .unwrap_or(self.outer),
-            content: scale_layout_rect_about(self.content, self.outer, self.accepted_scale)
-                .unwrap_or(self.content),
+            outer: transform_layout_rect(
+                self.outer,
+                self.outer,
+                self.accepted_scale,
+                self.accepted_offset,
+            )
+            .unwrap_or(self.outer),
+            content: transform_layout_rect(
+                self.content,
+                self.outer,
+                self.accepted_scale,
+                self.accepted_offset,
+            )
+            .unwrap_or(self.content),
             fade: self.accepted_fade,
             scale: self.accepted_scale,
         }
     }
 
     fn accepted_handoff(&self) -> OpenCloseHandoff {
-        let outer = scale_layout_rect_about(self.outer, self.outer, self.accepted_scale)
-            .unwrap_or(self.outer);
+        let outer = transform_layout_rect(
+            self.outer,
+            self.outer,
+            self.accepted_scale,
+            self.accepted_offset,
+        )
+        .unwrap_or(self.outer);
         OpenCloseHandoff {
             alpha: self.accepted_fade,
             outer,
             content: self.content,
             anchor: self.outer,
             scale: self.accepted_scale,
+            offset: self.accepted_offset,
         }
     }
 
@@ -208,9 +237,13 @@ impl WindowOpenFade {
         Some(SceneDamage {
             id: self.damage_id.clone(),
             commit: self.damage_commit,
-            geometry: expanded(self.outer, crate::rendering::MAX_EXPANDED_RADIUS),
+            geometry: transition_damage_bounds(
+                self.outer,
+                opening_endpoint_offset(self.spec),
+                crate::rendering::MAX_EXPANDED_RADIUS,
+            ),
             output_name: self.output_name.clone(),
-            exclusive_output: false,
+            exclusive_output: true,
             special,
         })
     }
@@ -397,7 +430,7 @@ impl ShellState {
             .find(|view| view.id() == id)?
             .open_fade
             .as_ref()
-            .filter(|open| open.spec.effect() == sweets_config::WindowAnimationType::Zoom)
+            .filter(|open| open.spec.effect() != sweets_config::WindowAnimationType::Fade)
             .map(WindowOpenFade::accepted_presentation)
     }
 
@@ -424,6 +457,7 @@ impl ShellState {
                 .target(id)
                 .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
             scale: 1.0,
+            offset: (0, 0),
         };
         let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
             return fallback;
@@ -434,13 +468,13 @@ impl ShellState {
             .map_or(fallback, |open| open.accepted_handoff())
     }
 
-    pub(crate) fn settle_window_open_zooms(&mut self) -> bool {
+    pub(crate) fn settle_window_open_transforms(&mut self) -> bool {
         let mut changed = false;
         for view in &mut self.views {
             if view
                 .open_fade
                 .as_ref()
-                .is_some_and(|open| open.spec.effect() == sweets_config::WindowAnimationType::Zoom)
+                .is_some_and(|open| open.spec.effect() != sweets_config::WindowAnimationType::Fade)
             {
                 view.open_fade = None;
                 changed = true;
@@ -451,12 +485,79 @@ impl ShellState {
 }
 
 fn opening_scale(spec: sweets_config::WindowOpenAnimationSpec, progress: f64) -> f64 {
-    if spec.effect() == sweets_config::WindowAnimationType::Fade {
+    if spec.effect() != sweets_config::WindowAnimationType::Zoom {
         return 1.0;
     }
     let progress = progress.clamp(0.0, 1.0);
     let source = spec.scale().value();
     (source + (1.0 - source) * progress).clamp(source, 1.0)
+}
+
+fn opening_offset(spec: sweets_config::WindowOpenAnimationSpec, progress: f64) -> (i32, i32) {
+    if spec.effect() != sweets_config::WindowAnimationType::Slide {
+        return (0, 0);
+    }
+    interpolate_offset(
+        spec.direction().offset(spec.distance()),
+        1.0 - progress.clamp(0.0, 1.0),
+    )
+}
+
+fn opening_endpoint_offset(spec: sweets_config::WindowOpenAnimationSpec) -> (i32, i32) {
+    if spec.effect() == sweets_config::WindowAnimationType::Slide {
+        spec.direction().offset(spec.distance())
+    } else {
+        (0, 0)
+    }
+}
+
+pub(super) fn transform_layout_rect(
+    rect: LayoutRect,
+    anchor: LayoutRect,
+    scale: f64,
+    offset: (i32, i32),
+) -> Option<LayoutRect> {
+    let scaled = scale_layout_rect_about(rect, anchor, scale)?;
+    Some(LayoutRect::new(
+        (
+            scaled.location.0.checked_add(offset.0)?,
+            scaled.location.1.checked_add(offset.1)?,
+        ),
+        scaled.size,
+    ))
+}
+
+fn interpolate_offset(endpoint: (i32, i32), factor: f64) -> (i32, i32) {
+    let factor = factor.clamp(0.0, 1.0);
+    let interpolate = |value: i32| (f64::from(value) * factor).round() as i32;
+    (interpolate(endpoint.0), interpolate(endpoint.1))
+}
+
+pub(super) fn transition_damage_bounds(
+    outer: LayoutRect,
+    endpoint_offset: (i32, i32),
+    expansion: i32,
+) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
+    let endpoint = transform_layout_rect(outer, outer, 1.0, endpoint_offset).unwrap_or(outer);
+    let left = outer.location.0.min(endpoint.location.0);
+    let top = outer.location.1.min(endpoint.location.1);
+    let right = outer
+        .location
+        .0
+        .saturating_add(outer.size.0)
+        .max(endpoint.location.0.saturating_add(endpoint.size.0));
+    let bottom = outer
+        .location
+        .1
+        .saturating_add(outer.size.1)
+        .max(endpoint.location.1.saturating_add(endpoint.size.1));
+    expanded(
+        LayoutRect::new(
+            (left, top),
+            (right.saturating_sub(left), bottom.saturating_sub(top)),
+        ),
+        expansion,
+    )
 }
 
 pub(super) fn scale_layout_rect_about(
@@ -528,7 +629,10 @@ pub(super) fn expanded(
 
 #[cfg(test)]
 mod tests {
-    use super::{WindowOpenFade, coordinated_open_membership, scale_layout_rect_about};
+    use super::{
+        WindowOpenFade, coordinated_open_membership, scale_layout_rect_about,
+        transition_damage_bounds,
+    };
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
 
@@ -548,6 +652,16 @@ mod tests {
             b"sweets.animations({ window_open = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0, 0, 1, 1 } } })",
         )
         .expect("valid zoom animation config")
+        .animations()
+        .window_open()
+    }
+
+    fn slide_spec() -> sweets_config::WindowOpenAnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/open-slide.lua"),
+            b"sweets.animations({ window_open = { type = 'slide', direction = 'left', distance = 48, duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid slide animation config")
         .animations()
         .window_open()
     }
@@ -624,6 +738,60 @@ mod tests {
         assert_eq!(scale_layout_rect_about(outer, outer, 1.0), Some(outer));
         assert!(scale_layout_rect_about(outer, outer, f64::NAN).is_none());
         assert!(scale_layout_rect_about(outer, outer, 0.0).is_none());
+    }
+
+    #[test]
+    fn slide_translates_the_complete_object_without_resizing() {
+        let mut open = WindowOpenFade::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            LayoutRect::new((10, 20), (100, 80)),
+            LayoutRect::new((12, 22), (96, 76)),
+            slide_spec(),
+        );
+        assert!(open.prepare(Duration::ZERO));
+        let source = open.scene_sample();
+        assert_eq!(source.offset, (-48, 0));
+        assert_eq!(source.scale, 1.0);
+        assert_eq!(source.geometry_outer, LayoutRect::new((-38, 20), (100, 80)));
+        assert_eq!(
+            source.geometry_content,
+            LayoutRect::new((-36, 22), (96, 76))
+        );
+        assert!(!open.accept());
+
+        assert!(open.prepare(Duration::from_millis(50)));
+        let midpoint = open.scene_sample();
+        assert_eq!(midpoint.offset, (-24, 0));
+        assert_eq!(
+            midpoint.geometry_outer,
+            LayoutRect::new((-14, 20), (100, 80))
+        );
+        assert_eq!(
+            midpoint.geometry_content,
+            LayoutRect::new((-12, 22), (96, 76))
+        );
+        assert!(!open.accept());
+        let interrupted = open.accepted_handoff();
+        assert_eq!(interrupted.outer, midpoint.geometry_outer);
+        assert_eq!(interrupted.offset, midpoint.offset);
+
+        assert!(open.prepare(Duration::from_millis(100)));
+        let endpoint = open.scene_sample();
+        assert_eq!(endpoint.offset, (0, 0));
+        assert_eq!(
+            endpoint.geometry_outer,
+            LayoutRect::new((10, 20), (100, 80))
+        );
+        assert!(open.accept());
+    }
+
+    #[test]
+    fn slide_damage_covers_the_complete_swept_extent() {
+        assert_eq!(
+            transition_damage_bounds(LayoutRect::new((10, 20), (100, 80)), (-48, 0), 8),
+            smithay::utils::Rectangle::new((-46, 12).into(), (164, 96).into())
+        );
     }
 
     #[test]

@@ -2,7 +2,8 @@ use std::path::Path;
 
 use sweets_config::{
     AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind,
-    WindowAnimationScale, WindowAnimationType, WorkspaceAnimationDirection, load_source,
+    WindowAnimationDirection, WindowAnimationDistance, WindowAnimationScale, WindowAnimationType,
+    WorkspaceAnimationDirection, load_source,
 };
 
 fn source() -> &'static Path {
@@ -27,11 +28,27 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         defaults.window_open().scale(),
         WindowAnimationScale::DEFAULT
     );
+    assert_eq!(
+        defaults.window_open().direction(),
+        WindowAnimationDirection::Down
+    );
+    assert_eq!(
+        defaults.window_open().distance(),
+        WindowAnimationDistance::DEFAULT
+    );
     assert_eq!(defaults.window_close().duration().milliseconds(), 160);
     assert_eq!(defaults.window_close().effect(), WindowAnimationType::Fade);
     assert_eq!(
         defaults.window_close().scale(),
         WindowAnimationScale::DEFAULT
+    );
+    assert_eq!(
+        defaults.window_close().direction(),
+        WindowAnimationDirection::Down
+    );
+    assert_eq!(
+        defaults.window_close().distance(),
+        WindowAnimationDistance::DEFAULT
     );
     assert_eq!(defaults.workspace_switch().duration().milliseconds(), 220);
     assert_eq!(
@@ -138,6 +155,47 @@ fn omitted_animation_fields_inherit_typed_defaults() -> Result<(), sweets_config
 }
 
 #[test]
+fn opening_and_closing_slide_tuning_is_independent() -> Result<(), sweets_config::ConfigError> {
+    let config = load_source(
+        source(),
+        br#"
+            sweets.animations({
+                window_open = {
+                    type = "slide",
+                    direction = "left",
+                    distance = 0,
+                },
+                window_close = {
+                    type = "slide",
+                    direction = "up",
+                    distance = 4096,
+                },
+            })
+        "#,
+    )?;
+    let animations = config.animations();
+    assert_eq!(
+        animations.window_open().effect(),
+        WindowAnimationType::Slide
+    );
+    assert_eq!(
+        animations.window_open().direction(),
+        WindowAnimationDirection::Left
+    );
+    assert_eq!(animations.window_open().distance().value(), 0);
+    assert_eq!(
+        animations.window_close().effect(),
+        WindowAnimationType::Slide
+    );
+    assert_eq!(
+        animations.window_close().direction(),
+        WindowAnimationDirection::Up
+    );
+    assert_eq!(animations.window_close().distance().value(), 4096);
+    Ok(())
+}
+
+#[test]
 fn public_value_constructors_enforce_exact_bounds() {
     assert_eq!(
         AnimationDuration::new(0).map(AnimationDuration::milliseconds),
@@ -165,6 +223,15 @@ fn public_value_constructors_enforce_exact_bounds() {
     assert!(WindowAnimationScale::new(0.099).is_none());
     assert!(WindowAnimationScale::new(1.001).is_none());
     assert!(WindowAnimationScale::new(f64::NAN).is_none());
+    assert_eq!(
+        WindowAnimationDistance::new(0).map(WindowAnimationDistance::value),
+        Some(0)
+    );
+    assert_eq!(
+        WindowAnimationDistance::new(4096).map(WindowAnimationDistance::value),
+        Some(4096)
+    );
+    assert!(WindowAnimationDistance::new(4097).is_none());
 }
 
 #[test]
@@ -173,12 +240,19 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ enabled = 1 })"#,
         r#"sweets.animations({ window_move = true })"#,
         r#"sweets.animations({ workspace_switch = { direction = "diagonal" } })"#,
-        r#"sweets.animations({ window_open = { type = "slide" } })"#,
+        r#"sweets.animations({ window_open = { type = "spin" } })"#,
+        r#"sweets.animations({ window_open = { direction = "diagonal" } })"#,
+        r#"sweets.animations({ window_open = { distance = -1 } })"#,
+        r#"sweets.animations({ window_open = { distance = 4097 } })"#,
+        r#"sweets.animations({ window_open = { distance = 1.5 } })"#,
         r#"sweets.animations({ window_open = { initial_scale = 0.8 } })"#,
         r#"sweets.animations({ window_open = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_open = { scale = 1.01 } })"#,
         r#"sweets.animations({ window_open = { scale = 0/0 } })"#,
-        r#"sweets.animations({ window_close = { type = "slide" } })"#,
+        r#"sweets.animations({ window_close = { type = "spin" } })"#,
+        r#"sweets.animations({ window_close = { direction = "diagonal" } })"#,
+        r#"sweets.animations({ window_close = { distance = -1 } })"#,
+        r#"sweets.animations({ window_close = { distance = 4097 } })"#,
         r#"sweets.animations({ window_close = { initial_scale = 0.8 } })"#,
         r#"sweets.animations({ window_close = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_close = { scale = 1.01 } })"#,
