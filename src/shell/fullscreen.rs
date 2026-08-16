@@ -212,11 +212,20 @@ impl ShellState {
     }
 
     pub(crate) fn restore_last_minimized(&mut self) -> (bool, Option<KeyboardFocusChange>) {
-        self.capture_resize_presentation();
-        let Some(id) = self.desktop.restore_last_minimized() else {
-            self.finish_resize_transactions();
+        let Some(id) = self.desktop.last_minimized() else {
             return (false, self.deliver_keyboard_focus());
         };
+        self.capture_resize_presentation();
+        let animate_restore = if self.minimize_animation_is_admitted() {
+            self.mark_restore_fade(id)
+        } else {
+            self.settle_minimize_transition(id);
+            false
+        };
+        if !self.desktop.set_minimized(id, false) {
+            self.finish_resize_transactions();
+            return (false, self.deliver_keyboard_focus());
+        }
         if let Some(workspace) = self.desktop.workspace_for_view(id) {
             if let Some(workspace) = workspace.numbered() {
                 if self.desktop.switch_workspace(workspace) {
@@ -229,7 +238,11 @@ impl ShellState {
             }
         }
         self.desktop.focus(id);
-        self.stage_resize_transaction();
+        if animate_restore {
+            self.stage_minimize_transaction(id, true);
+        } else {
+            self.stage_resize_transaction();
+        }
         self.sync_toplevel_configures();
         (true, self.deliver_keyboard_focus())
     }
@@ -272,12 +285,35 @@ impl ShellState {
         id: crate::desktop::ViewId,
         minimized: bool,
     ) -> bool {
-        self.capture_resize_presentation();
+        if self.desktop.is_minimized(id) == minimized {
+            return false;
+        }
+        let admitted = self.minimize_animation_is_admitted();
+        if !admitted {
+            self.settle_minimize_transition(id);
+        }
+        let animate_minimize = if !admitted {
+            self.capture_resize_presentation();
+            false
+        } else if minimized {
+            let animated = self.begin_minimize_presentation(id);
+            if !animated {
+                self.capture_resize_presentation();
+            }
+            animated
+        } else {
+            self.capture_resize_presentation();
+            self.mark_restore_fade(id)
+        };
         if !self.desktop.set_minimized(id, minimized) {
             self.finish_resize_transactions();
             return false;
         }
-        self.stage_resize_transaction();
+        if animate_minimize {
+            self.stage_minimize_transaction(id, !minimized);
+        } else {
+            self.stage_resize_transaction();
+        }
         self.sync_toplevel_configures();
         true
     }
@@ -330,7 +366,18 @@ fn on_demand_adaptive_sync_eligible(
 
 #[cfg(test)]
 mod tests {
-    use super::on_demand_adaptive_sync_eligible;
+    use super::{ShellState, on_demand_adaptive_sync_eligible};
+
+    #[test]
+    fn empty_restore_does_not_freeze_an_in_progress_presentation() {
+        let mut shell = ShellState::default();
+        shell.install_empty_held_presentation_for_test();
+
+        let (changed, _focus) = shell.restore_last_minimized();
+
+        assert!(!changed);
+        assert!(shell.has_held_presentation_for_test());
+    }
 
     #[test]
     fn on_demand_adaptive_sync_requires_every_fullscreen_visibility_gate() {

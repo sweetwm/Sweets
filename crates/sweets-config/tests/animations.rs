@@ -19,6 +19,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     assert!(defaults.window_resize().enabled());
     assert!(defaults.window_open().enabled());
     assert!(defaults.window_close().enabled());
+    assert!(defaults.window_minimize().enabled());
     assert!(defaults.workspace_switch().enabled());
     assert_eq!(defaults.window_move().duration().milliseconds(), 220);
     assert_eq!(defaults.window_resize().duration().milliseconds(), 220);
@@ -37,6 +38,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         WindowAnimationDistance::DEFAULT
     );
     assert_eq!(defaults.window_close().duration().milliseconds(), 160);
+    assert_eq!(defaults.window_minimize().duration().milliseconds(), 160);
     assert_eq!(defaults.window_close().effect(), WindowAnimationType::Fade);
     assert_eq!(
         defaults.window_close().scale(),
@@ -90,6 +92,11 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
                     duration = 4999,
                     curve = { 0.1, 2.0, 0.9, -2.0 },
                 },
+                window_minimize = {
+                    enabled = false,
+                    duration = 275,
+                    curve = { 0, 0, 1, 1 },
+                },
                 workspace_switch = {
                     enabled = false,
                     duration = 42,
@@ -117,6 +124,12 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
         WindowAnimationType::Zoom
     );
     assert_eq!(animations.window_close().scale().value(), 1.0);
+    assert!(!animations.window_minimize().enabled());
+    assert_eq!(animations.window_minimize().duration().milliseconds(), 275);
+    assert_eq!(
+        animations.window_minimize().curve().control_points(),
+        [0.0, 0.0, 1.0, 1.0]
+    );
     assert_eq!(animations.workspace_switch().duration().milliseconds(), 42);
     assert_eq!(
         animations.workspace_switch().direction(),
@@ -142,6 +155,7 @@ fn omitted_animation_fields_inherit_typed_defaults() -> Result<(), sweets_config
     assert_eq!(animations.window_move(), defaults.window_move());
     assert_eq!(animations.window_resize(), defaults.window_resize());
     assert_eq!(animations.window_open(), defaults.window_open());
+    assert_eq!(animations.window_minimize(), defaults.window_minimize());
     assert!(!animations.window_close().enabled());
     assert_eq!(
         animations.window_close().duration(),
@@ -257,6 +271,8 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_close = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_close = { scale = 1.01 } })"#,
         r#"sweets.animations({ window_close = { scale = 0/0 } })"#,
+        r#"sweets.animations({ window_minimize = { type = "zoom" } })"#,
+        r#"sweets.animations({ window_minimize = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = -1 } })"#,
         r#"sweets.animations({ window_move = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = 1.5 } })"#,

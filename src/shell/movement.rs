@@ -200,14 +200,22 @@ impl ShellState {
             || animations.window_close().duration().is_zero()
             || previous.window_close().effect() != animations.window_close().effect();
         let close_changed = settle_close && self.disable_window_close_fades();
+        let settle_minimize = !animations.enabled()
+            || !animations.window_minimize().enabled()
+            || animations.window_minimize().duration().is_zero();
+        let minimize_changed = settle_minimize && self.settle_window_minimize_fades();
         let settle_workspace = !animations.enabled()
             || !animations.workspace_switch().enabled()
             || animations.workspace_switch().duration().is_zero();
         let workspace_changed = settle_workspace && self.settle_workspace_transitions();
         if settle || settle_resize {
-            self.settle_window_relayout() || open_changed || close_changed || workspace_changed
+            self.settle_window_relayout()
+                || open_changed
+                || close_changed
+                || minimize_changed
+                || workspace_changed
         } else {
-            open_changed || close_changed || workspace_changed
+            open_changed || close_changed || minimize_changed || workspace_changed
         }
     }
 

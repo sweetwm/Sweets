@@ -15,6 +15,7 @@ pub(crate) enum AnimationFamily {
     Resize,
     Open,
     Close,
+    Minimize,
     Workspace,
 }
 

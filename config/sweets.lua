@@ -270,6 +270,11 @@ sweets.animations({
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
+    window_minimize = {
+        enabled = true,
+        duration = 160,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
     workspace_switch = {
         enabled = true,
         duration = 220,

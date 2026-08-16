@@ -29,6 +29,7 @@ mod grab;
 mod hit_test;
 mod layer;
 mod lifecycle;
+mod minimize_fade;
 mod movement;
 mod open_fade;
 mod opening;
@@ -113,6 +114,7 @@ pub(crate) struct ShellState {
     next_workspace_generation: crate::animation::TransitionGeneration,
     suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
+    minimize_presentations: Vec<MinimizePresentation>,
     workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
     pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
     pending_x11: Vec<x11::PendingX11View>,
@@ -148,6 +150,16 @@ pub(super) struct ClosingPresentation {
     special: bool,
     effects: Vec<SceneBlur>,
     fade: close_fade::WindowCloseFade,
+}
+
+pub(super) struct MinimizePresentation {
+    view_id: crate::desktop::ViewId,
+    output_name: String,
+    barrier: Option<Barrier>,
+    source_rank: usize,
+    special: bool,
+    effects: Vec<SceneBlur>,
+    fade: minimize_fade::WindowMinimizeFade,
 }
 
 impl Default for ShellState {
@@ -190,6 +202,7 @@ impl ShellState {
             next_workspace_generation: crate::animation::TransitionGeneration::FIRST,
             suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
+            minimize_presentations: Vec::new(),
             workspace_transitions: Vec::new(),
             pending_workspace_switches: Vec::new(),
             pending_x11: Vec::new(),
@@ -379,6 +392,14 @@ impl ShellState {
         if was_minimized || was_hidden || shared_slot {
             self.capture_resize_presentation();
         }
+        let animate_restore = if was_minimized && self.minimize_animation_is_admitted() {
+            self.mark_restore_fade(id)
+        } else {
+            if was_minimized {
+                self.settle_minimize_transition(id);
+            }
+            false
+        };
         let restored = self.desktop.set_minimized(id, false);
         let switched = if let Some(workspace) = workspace.numbered() {
             self.desktop.switch_workspace(workspace)
@@ -390,7 +411,11 @@ impl ShellState {
         }
         let focused = self.desktop.focus(id);
         if restored || (was_hidden && switched) || (shared_slot && focused) {
-            self.stage_resize_transaction();
+            if restored && animate_restore {
+                self.stage_minimize_transaction(id, true);
+            } else {
+                self.stage_resize_transaction();
+            }
             self.sync_toplevel_configures();
         } else {
             if was_minimized || was_hidden || shared_slot {

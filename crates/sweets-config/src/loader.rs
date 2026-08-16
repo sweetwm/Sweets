@@ -562,6 +562,7 @@ mod tests {
                     enabled = true,
                     window_move = { duration = 400, curve = { 0, 0, 1, 1 } },
                     window_close = { enabled = false, duration = 300 },
+                    window_minimize = { enabled = false, duration = 250 },
                 })
             "##,
         )
@@ -708,6 +709,15 @@ mod tests {
         assert_eq!(
             config.animations().window_close().duration().milliseconds(),
             300
+        );
+        assert!(!config.animations().window_minimize().enabled());
+        assert_eq!(
+            config
+                .animations()
+                .window_minimize()
+                .duration()
+                .milliseconds(),
+            250
         );
         assert_eq!(
             config.animations().workspace_switch().direction(),
