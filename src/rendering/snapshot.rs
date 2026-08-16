@@ -51,6 +51,7 @@ struct CachedSnapshot {
     opacity: Option<f32>,
 }
 
+#[derive(Clone)]
 enum CachedRenderElement {
     Texture {
         buffer: TextureBuffer<GlesTexture>,
@@ -165,22 +166,32 @@ impl CloseSnapshotCache {
             smithay::utils::Transform::Normal,
             None,
         );
-        self.snapshots.borrow_mut().insert(
+        let mut snapshots = self.snapshots.borrow_mut();
+        let borders = snapshots
+            .get(&view_id)
+            .into_iter()
+            .flat_map(|snapshot| snapshot.elements.iter())
+            .filter(|element| matches!(element, CachedRenderElement::Border { .. }))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut elements = vec![CachedRenderElement::Texture {
+            buffer,
+            location: clip.loc.to_f64(),
+            alpha: 1.0,
+            src: Rectangle::from_size(Size::<f64, Logical>::from((
+                f64::from(clip.size.w),
+                f64::from(clip.size.h),
+            ))),
+            size: content.size,
+            clip,
+            rounding: None,
+        }];
+        elements.extend(borders);
+        snapshots.insert(
             view_id,
             CachedSnapshot {
                 opacity: Some(1.0),
-                elements: vec![CachedRenderElement::Texture {
-                    buffer,
-                    location: clip.loc.to_f64(),
-                    alpha: 1.0,
-                    src: Rectangle::from_size(Size::<f64, Logical>::from((
-                        f64::from(clip.size.w),
-                        f64::from(clip.size.h),
-                    ))),
-                    size: content.size,
-                    clip,
-                    rounding: None,
-                }],
+                elements,
             },
         );
     }
@@ -199,6 +210,14 @@ impl SnapshotRefresh {
         if self.enabled {
             self.retained.insert(owner);
         }
+    }
+
+    pub(super) fn cache_external_opacity(&mut self, owner: ViewId, opacity: f32) {
+        if !self.enabled {
+            return;
+        }
+        self.retained.insert(owner);
+        self.entries.entry(owner).or_default().opacity = Some(opacity);
     }
 
     pub(super) fn cache_border(

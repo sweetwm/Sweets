@@ -143,6 +143,7 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
+        let opening_fade = self.take_open_fade_for_close(view_id);
         self.settle_window_movements();
         self.settle_window_resizes();
         if !self.desktop.is_visible(view_id)
@@ -159,7 +160,8 @@ impl ShellState {
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
         let urgent = self.desktop.is_urgent(view_id);
-        let (opacity, effects) = self.capture_closing_visuals(view_id, &output_name)?;
+        let (opacity, effects) =
+            self.capture_closing_visuals(view_id, &output_name, opening_fade)?;
 
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();
@@ -204,6 +206,7 @@ impl ShellState {
         &mut self,
         view_id: ViewId,
         output_name: &str,
+        transient_alpha: f32,
     ) -> Option<(f32, Vec<super::SceneBlur>)> {
         let (_, content) = self.presented_target(view_id)?;
         let index = self.views.iter().position(|view| view.id() == view_id)?;
@@ -232,7 +235,10 @@ impl ShellState {
         {
             effects.push(effect);
         }
-        Some((appearance.opacity(), effects))
+        for effect in &mut effects {
+            effect.alpha *= transient_alpha;
+        }
+        Some((appearance.opacity() * transient_alpha, effects))
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -666,6 +672,8 @@ impl ShellState {
                 }
             }
         }
+        let opening_topology =
+            self.begin_ready_open_fades(&source_order, &target_order, !timed_out);
         if animate_completion {
             let changed = candidates
                 .iter()
@@ -703,7 +711,7 @@ impl ShellState {
                         }
                     })
                     .collect(),
-                active.topology_changed,
+                active.topology_changed && !opening_topology,
                 !timed_out,
             );
         } else {

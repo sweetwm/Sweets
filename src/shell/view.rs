@@ -46,12 +46,14 @@ pub(super) struct View {
     presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
+    pub(super) pending_open_fade: bool,
     opening: Option<OpeningDecision>,
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
     pub(super) movement: Option<super::movement::WindowMovement>,
     pub(super) resize: Option<super::resize::WindowResize>,
+    pub(super) open_fade: Option<super::open_fade::WindowOpenFade>,
     content_revision: u64,
 }
 
@@ -68,12 +70,14 @@ impl View {
             presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
+            pending_open_fade: false,
             opening: None,
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             movement: None,
             resize: None,
+            open_fade: None,
             content_revision: 0,
         }
     }
@@ -96,12 +100,14 @@ impl View {
             presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
+            pending_open_fade: false,
             opening: Some(opening),
             appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             movement: None,
             resize: None,
+            open_fade: None,
             content_revision: 0,
         }
     }

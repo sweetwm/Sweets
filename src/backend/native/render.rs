@@ -30,6 +30,7 @@ pub(crate) struct NativeRenderStatus {
     pub(crate) powered_off_count: usize,
     pub(crate) session_deactivated: bool,
     pub(crate) resize_failed: bool,
+    pub(crate) opening_failed: bool,
 }
 
 pub(crate) struct NativeFrameState {
@@ -72,6 +73,7 @@ impl NativeBackend {
                 status.output_count += 1;
                 let outcome = result.outcome;
                 status.resize_failed |= result.resize_failed;
+                status.opening_failed |= result.opening_failed;
                 match outcome {
                     RenderOutcome::Queued => status.queued_count += 1,
                     RenderOutcome::Deferred => status.deferred_count += 1,

@@ -35,6 +35,7 @@ mod feedback;
 #[cfg(test)]
 mod framebuffer_effect_contract;
 mod geometry;
+mod opening;
 mod optimized_source;
 mod resize;
 mod rounding;
@@ -53,6 +54,7 @@ use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
+use opening::OpeningRenderCache;
 use resize::ResizeRenderCache;
 use rounding::{
     ExtraDamage, RoundedBorderRenderElement, RoundedColorRenderElement,
@@ -106,6 +108,7 @@ pub(crate) struct CursorRenderer {
     optimized_blur: RefCell<OptimizedBlurCache>,
     alpha_masks: RefCell<AlphaMaskCache>,
     animation_snapshots: RefCell<AnimationSnapshotCache>,
+    opening: RefCell<OpeningRenderCache>,
     resize: RefCell<ResizeRenderCache>,
 }
 
@@ -148,6 +151,7 @@ impl CursorRenderer {
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
             animation_snapshots: RefCell::new(AnimationSnapshotCache::default()),
+            opening: RefCell::new(OpeningRenderCache::default()),
             resize: RefCell::new(ResizeRenderCache::default()),
         }
     }
@@ -160,6 +164,7 @@ impl CursorRenderer {
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
         self.alpha_masks.borrow_mut().begin_frame();
+        self.opening.borrow_mut().begin_frame(output.name);
         self.resize.borrow_mut().begin_frame();
         let optimized = self.prepare_optimized_blur(renderer, scene, output);
         // Prepare every resize member before emitting any of them. If one
@@ -184,7 +189,25 @@ impl CursorRenderer {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let resize_batch_failed = self.resize.borrow().has_failed();
+        let mut prepared_openings = scene
+            .iter()
+            .filter_map(|element| match element {
+                SceneElement::OpenFade(open)
+                    if element.visible_on_output(output.name, output.geometry) =>
+                {
+                    let rendered = self.opening.borrow_mut().render(
+                        renderer,
+                        &mut self.animation_snapshots.borrow_mut(),
+                        open,
+                        output,
+                    );
+                    Some((open.view_id, open.generation, rendered))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let animation_batch_failed =
+            self.resize.borrow().has_failed() || self.opening.borrow().has_failed();
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -227,6 +250,46 @@ impl CursorRenderer {
                         &self.white,
                     ));
                 }
+                SceneElement::OpenFade(open) => {
+                    let rendered = prepared_openings
+                        .iter_mut()
+                        .find(|(view_id, generation, _)| {
+                            *view_id == open.view_id && *generation == open.generation
+                        })
+                        .and_then(|(_, _, rendered)| rendered.take());
+                    let succeeded = rendered.is_some() && !animation_batch_failed;
+                    if succeeded && let Some(rendered) = rendered {
+                        elements.push(rendered);
+                        snapshot_refresh.cache_external_opacity(open.view_id, 1.0);
+                    }
+                    let mut support = if succeeded {
+                        open.protocol_blurs
+                            .iter()
+                            .cloned()
+                            .map(SceneElement::Blur)
+                            .chain(open.blur.iter().cloned().map(SceneElement::Blur))
+                            .chain(open.borders.iter().cloned().map(SceneElement::Border))
+                            .collect::<Vec<_>>()
+                    } else {
+                        let mut destination = open.destination.clone();
+                        destination.snapshot_owner = Some(open.view_id);
+                        let mut fallback = vec![SceneElement::Surface(destination)];
+                        if let Some(mut blur) = open.blur.clone() {
+                            blur.alpha = 1.0;
+                            fallback.push(SceneElement::Blur(blur));
+                        }
+                        fallback.extend(
+                            open.fallback_borders
+                                .iter()
+                                .cloned()
+                                .map(SceneElement::Border),
+                        );
+                        fallback
+                    };
+                    while let Some(element) = support.pop() {
+                        queue.push_front(element);
+                    }
+                }
                 SceneElement::Resize(resize) => {
                     let rendered = prepared_resizes
                         .iter_mut()
@@ -234,7 +297,7 @@ impl CursorRenderer {
                             *view_id == resize.view_id && *generation == resize.generation
                         })
                         .and_then(|(_, _, rendered)| rendered.take());
-                    let succeeded = rendered.is_some() && !resize_batch_failed;
+                    let succeeded = rendered.is_some() && !animation_batch_failed;
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
                     }
@@ -542,6 +605,11 @@ impl CursorRenderer {
             }
         }
         self.alpha_masks.borrow_mut().finish_frame();
+        self.opening.borrow_mut().finish_frame(
+            &mut self.animation_snapshots.borrow_mut(),
+            output.name,
+            output.target,
+        );
         self.resize
             .borrow_mut()
             .finish_frame(&mut self.animation_snapshots.borrow_mut());
@@ -555,8 +623,18 @@ impl CursorRenderer {
             .accept_output(renderer, &self.close_snapshots, output_name);
     }
 
+    pub(crate) fn accept_opening_frame(&self, renderer: &GlesRenderer, output_name: &str) {
+        self.opening
+            .borrow_mut()
+            .accept_output(renderer, &self.close_snapshots, output_name);
+    }
+
     pub(crate) fn take_resize_failure(&self) -> bool {
         self.resize.borrow_mut().take_failed()
+    }
+
+    pub(crate) fn take_opening_failure(&self) -> bool {
+        self.opening.borrow_mut().take_failed()
     }
 
     pub(crate) fn release_optimized_blur(&self) {

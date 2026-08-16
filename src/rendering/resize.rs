@@ -396,7 +396,7 @@ fn render_frozen_content(
     Ok((texture, sync))
 }
 
-fn resize_texture_element(
+pub(super) fn resize_texture_element(
     renderer: &mut GlesRenderer,
     texture: GlesTexture,
     content: Rectangle<i32, Logical>,

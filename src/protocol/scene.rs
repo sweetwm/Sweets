@@ -35,6 +35,7 @@ impl State {
             .filter(|output| Some(*output) != self.shell.presented_special_output_name())
             .filter(|output| !self.shell.window_move_blocks_scanout(output))
             .filter(|output| !self.shell.window_resize_paces_output(output))
+            .filter(|output| !self.shell.window_open_paces_output(output))
             .map(str::to_owned)
             .collect()
     }
@@ -55,6 +56,7 @@ impl State {
         if self.is_session_locked() {
             self.shell.settle_window_movements();
             self.shell.settle_window_resizes();
+            self.shell.settle_window_open_fades();
             return self.session_lock_scene_elements();
         }
         let fullscreen_outputs = self

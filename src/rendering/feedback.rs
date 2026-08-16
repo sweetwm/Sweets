@@ -35,12 +35,20 @@ pub(crate) fn take_presentation_feedback(
         {
             Some(&resize.destination)
         }
+        SceneElement::OpenFade(open)
+            if open
+                .destination
+                .visible_on_output(&output_name, output_geometry) =>
+        {
+            Some(&open.destination)
+        }
         SceneElement::Surface(_)
         | SceneElement::Blur(_)
         | SceneElement::Border(_)
         | SceneElement::Solid(_)
         | SceneElement::Memory(_)
         | SceneElement::Snapshot(_)
+        | SceneElement::OpenFade(_)
         | SceneElement::Resize(_)
         | SceneElement::Damage(_) => None,
     }) {

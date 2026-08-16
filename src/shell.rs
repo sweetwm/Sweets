@@ -28,6 +28,7 @@ mod hit_test;
 mod layer;
 mod lifecycle;
 mod movement;
+mod open_fade;
 mod opening;
 mod pointer;
 mod popup;
@@ -43,8 +44,8 @@ pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneElement, SceneMemory,
-    SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
-    SurfaceOutputAssignment,
+    SceneOpenFade, SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid, SceneSurface,
+    SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
 pub(crate) use resize::FrozenResizeContent;
 
@@ -102,6 +103,7 @@ pub(crate) struct ShellState {
     resize_transactions: transaction::ResizeTransactions,
     relayout_batch: RelayoutBatch,
     next_relayout_generation: crate::animation::TransitionGeneration,
+    next_open_generation: crate::animation::TransitionGeneration,
     suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
     pending_x11: Vec<x11::PendingX11View>,
@@ -173,6 +175,7 @@ impl ShellState {
             resize_transactions: Default::default(),
             relayout_batch: Default::default(),
             next_relayout_generation: crate::animation::TransitionGeneration::FIRST,
+            next_open_generation: crate::animation::TransitionGeneration::FIRST,
             suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
             pending_x11: Vec::new(),
@@ -226,6 +229,7 @@ impl ShellState {
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
         self.settle_window_movements();
+        self.settle_window_open_fades();
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;

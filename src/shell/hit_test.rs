@@ -174,6 +174,24 @@ pub(crate) struct SceneResize {
 }
 
 #[derive(Clone)]
+pub(crate) struct SceneOpenFade {
+    pub(crate) view_id: crate::desktop::ViewId,
+    pub(crate) generation: crate::animation::TransitionGeneration,
+    pub(crate) outer: LayoutRect,
+    pub(crate) content: LayoutRect,
+    pub(crate) opacity: f32,
+    pub(crate) radius: sweets_config::CornerRadius,
+    pub(crate) fade: f32,
+    pub(crate) destination: SceneSurface,
+    pub(crate) content_revision: u64,
+    pub(crate) protocol_blurs: Vec<SceneBlur>,
+    pub(crate) blur: Option<SceneBlur>,
+    pub(crate) borders: Vec<SceneBorder>,
+    pub(crate) fallback_borders: Vec<SceneBorder>,
+    pub(crate) special: bool,
+}
+
+#[derive(Clone)]
 pub(crate) enum SceneElement {
     Surface(SceneSurface),
     Blur(SceneBlur),
@@ -181,6 +199,7 @@ pub(crate) enum SceneElement {
     Solid(SceneSolid),
     Memory(SceneMemory),
     Snapshot(SceneSnapshot),
+    OpenFade(Box<SceneOpenFade>),
     Resize(Box<SceneResize>),
     Damage(SceneDamage),
 }
@@ -194,6 +213,7 @@ impl SceneElement {
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
             Self::Snapshot(snapshot) => &snapshot.output_name,
+            Self::OpenFade(open) => &open.destination.output_name,
             Self::Resize(resize) => &resize.destination.output_name,
             Self::Damage(damage) => &damage.output_name,
         }
@@ -218,6 +238,11 @@ impl SceneElement {
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
             Self::Snapshot(snapshot) => snapshot.output_name == output_name,
+            Self::OpenFade(open) => {
+                open.destination.output_name == output_name
+                    && Rectangle::new(open.outer.location.into(), open.outer.size.into())
+                        .overlaps(output_geometry)
+            }
             Self::Resize(resize) => {
                 resize.destination.output_name == output_name
                     && Rectangle::new(
@@ -238,6 +263,7 @@ impl SceneElement {
             Self::Solid(_) => false,
             Self::Memory(_) => false,
             Self::Snapshot(snapshot) => snapshot.special,
+            Self::OpenFade(open) => open.special,
             Self::Resize(resize) => resize.special,
             Self::Damage(damage) => damage.special,
         }
@@ -247,6 +273,11 @@ impl SceneElement {
         match self {
             Self::Blur(_) => true,
             Self::Surface(surface) => surface.has_protocol_blur(),
+            Self::OpenFade(open) => {
+                !open.protocol_blurs.is_empty()
+                    || open.blur.is_some()
+                    || open.destination.has_protocol_blur()
+            }
             Self::Resize(resize) => {
                 !resize.protocol_blurs.is_empty()
                     || resize.blur.is_some()
@@ -431,6 +462,7 @@ impl ShellState {
                     )
                     .into_iter()
                     .map(|mut border| {
+                        border.snapshot_owner = Some(id);
                         border.special = special;
                         border
                     })
@@ -480,6 +512,60 @@ impl ShellState {
                     special,
                 })));
                 if let Some(damage) = self.resize_damage(id) {
+                    elements.push(SceneElement::Damage(damage));
+                }
+                continue;
+            }
+            if let Some(sample) = self.open_fade_scene_sample(id) {
+                let destination =
+                    frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                let mut protocol_blurs = destination.retained_protocol_blurs();
+                for effect in &mut protocol_blurs {
+                    effect.alpha *= sample.fade;
+                }
+                let color = self.border_color(id, visually_focused).as_f32().into();
+                let fallback_borders = self.views[index]
+                    .border_elements(outer, content, color, &output_name, radius)
+                    .into_iter()
+                    .map(|mut border| {
+                        border.snapshot_owner = Some(id);
+                        border.special = special;
+                        border
+                    })
+                    .collect::<Vec<_>>();
+                let borders = fallback_borders
+                    .iter()
+                    .cloned()
+                    .map(|mut border| {
+                        // Smithay colors are premultiplied, so scaling the
+                        // complete value keeps border RGB and alpha coherent
+                        border.color = border.color * sample.fade;
+                        border
+                    })
+                    .collect();
+                let blur = self
+                    .scene_blur_for_view(index, content, appearance, &output_name)
+                    .map(|mut blur| {
+                        blur.alpha *= sample.fade;
+                        blur
+                    });
+                elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
+                    view_id: id,
+                    generation: sample.generation,
+                    outer: sample.outer,
+                    content: sample.content,
+                    opacity: appearance.opacity(),
+                    radius,
+                    fade: sample.fade,
+                    destination,
+                    content_revision: self.views[index].content_revision(),
+                    protocol_blurs,
+                    blur,
+                    borders,
+                    fallback_borders,
+                    special,
+                })));
+                if let Some(damage) = self.open_fade_damage(id) {
                     elements.push(SceneElement::Damage(damage));
                 }
                 continue;

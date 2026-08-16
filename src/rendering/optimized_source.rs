@@ -120,6 +120,19 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
                     }
                 }
             }
+            SceneElement::OpenFade(open) => {
+                for effect in open
+                    .protocol_blurs
+                    .iter()
+                    .chain(open.blur.iter())
+                    .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
+                {
+                    saw_demand = true;
+                    if effect_is_uncovered(effect, output, &opaque) {
+                        return OptimizedDemand::Visible(effect.strength);
+                    }
+                }
+            }
             _ => {}
         }
     }

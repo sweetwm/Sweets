@@ -381,7 +381,7 @@ impl NestedBackend {
             return Ok(NestedRenderStatus::default());
         }
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
-        let (result, resize_failed) = {
+        let (result, resize_failed, opening_failed) = {
             let (renderer, mut framebuffer) = self
                 .graphics
                 .bind()
@@ -406,11 +406,13 @@ impl NestedBackend {
                 .render_output(renderer, &mut framebuffer, 0, &elements, self.clear_color)
                 .context("rendering the nested output")?;
             let resize_failed = self.cursor_renderer.take_resize_failure();
-            (result, resize_failed)
+            let opening_failed = self.cursor_renderer.take_opening_failure();
+            (result, resize_failed, opening_failed)
         };
 
         let mut status = NestedRenderStatus {
             resize_failed,
+            opening_failed,
             ..NestedRenderStatus::default()
         };
         if let Some(damage) = result.damage {
@@ -426,6 +428,8 @@ impl NestedBackend {
                 .context("submitting the nested output")?;
             self.cursor_renderer
                 .accept_resize_frame(self.graphics.renderer(), &self.output.name());
+            self.cursor_renderer
+                .accept_opening_frame(self.graphics.renderer(), &self.output.name());
             self.presentation_sequence = self.presentation_sequence.wrapping_add(1);
             self.presented_secure = secure_scene;
             let presented_at = Clock::<Monotonic>::new().now();
@@ -445,6 +449,8 @@ impl NestedBackend {
         } else {
             self.cursor_renderer
                 .accept_resize_frame(self.graphics.renderer(), &self.output.name());
+            self.cursor_renderer
+                .accept_opening_frame(self.graphics.renderer(), &self.output.name());
             trace!("skipped nested output frame without damage");
         }
 
@@ -461,6 +467,7 @@ pub(crate) struct NestedRenderStatus {
     pub(crate) presentation_sequence: Option<u64>,
     pub(crate) states: Option<smithay::backend::renderer::element::RenderElementStates>,
     pub(crate) resize_failed: bool,
+    pub(crate) opening_failed: bool,
 }
 
 fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {
