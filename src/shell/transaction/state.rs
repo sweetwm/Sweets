@@ -32,6 +32,7 @@ pub(super) struct SpecialPresentation {
 pub(super) struct ActiveResizeTransaction {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
+    pub(super) topology_changed: bool,
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
     pub(super) order: Vec<ViewId>,
     pub(super) focus: Option<ViewId>,

@@ -57,10 +57,21 @@ impl DesktopState {
         true
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_tiled_move(
         &mut self,
         id: ViewId,
         anchor: TiledMoveAnchor,
+    ) -> Option<TiledMove> {
+        let visual_origin = self.target(id)?;
+        self.begin_tiled_move_from_presentation(id, anchor, visual_origin)
+    }
+
+    pub(crate) fn begin_tiled_move_from_presentation(
+        &mut self,
+        id: ViewId,
+        anchor: TiledMoveAnchor,
+        visual_origin: LayoutRect,
     ) -> Option<TiledMove> {
         if self.tiled_move_visual.is_some() || self.move_overlay().is_some() {
             return None;
@@ -75,10 +86,12 @@ impl DesktopState {
         }
 
         let workspace = view.workspace;
-        let origin = view.target?;
+        if visual_origin.size.0 <= 0 || visual_origin.size.1 <= 0 {
+            return None;
+        }
         let visual_origin = match anchor {
-            TiledMoveAnchor::Preserve => origin,
-            TiledMoveAnchor::CenterAt(point) => centered_target(origin, point),
+            TiledMoveAnchor::Preserve => visual_origin,
+            TiledMoveAnchor::CenterAt(point) => centered_target(visual_origin, point),
         };
         let workspace_record = self.workspace(workspace)?;
         let layout = workspace_record.layout;

@@ -9,7 +9,7 @@ use tracing::{debug, trace};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
-use super::{SceneSurface, ShellState, SurfaceDamagePolicy};
+use super::{SceneSurface, ShellState, SurfaceDamagePolicy, relayout::ReadyRelayoutCandidate};
 
 mod readiness;
 mod state;
@@ -35,11 +35,19 @@ impl ShellState {
     }
 
     pub(super) fn capture_resize_presentation(&mut self) {
+        self.settle_workspace_transitions();
+        self.capture_resize_presentation_inner();
+    }
+
+    pub(super) fn capture_workspace_switch_presentation(&mut self) {
+        self.capture_resize_presentation_inner();
+    }
+
+    fn capture_resize_presentation_inner(&mut self) {
         if self.resize_transactions.is_active() {
             return;
         }
-        self.resize_transactions.presented_order =
-            Some(self.desktop.stacking_top_to_bottom().collect::<Vec<_>>());
+        self.resize_transactions.presented_order = Some(self.presentation_order().collect());
         self.resize_transactions.presented_focus = Some(self.desktop.focused());
         self.resize_transactions.presented_special = Some(
             self.desktop
@@ -49,17 +57,26 @@ impl ShellState {
         );
         self.resize_transactions.presented_special_overlay =
             Some(self.current_special_presentation());
-        let targets = self
-            .views
-            .iter()
-            .filter_map(|view| {
-                let id = view.id();
-                let outer = self.desktop.target(id)?;
+        let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
+        let targets = ids
+            .into_iter()
+            .filter_map(|id| {
+                let (outer, content, output_name) = self
+                    .resize_accepted_target(id)
+                    .or_else(|| self.movement_accepted_target(id))
+                    .map(|(outer, content, output)| (outer, content, output.to_owned()))
+                    .or_else(|| {
+                        Some((
+                            self.desktop.target(id)?,
+                            self.desktop.content_target(id)?,
+                            self.desktop.output_name_for_view(id)?.to_owned(),
+                        ))
+                    })?;
                 Some((
                     id,
                     outer,
-                    self.desktop.content_target(id)?,
-                    self.desktop.output_name_for_view(id)?.to_owned(),
+                    content,
+                    output_name,
                     self.current_presented_appearance(id, outer)?,
                 ))
             })
@@ -69,6 +86,11 @@ impl ShellState {
                 view.set_presented_target(outer, content, output_name, appearance);
             }
         }
+        // A new held transaction starts from pixels the user actually saw
+        // The accepted positions are now encoded in presented_target, so the
+        // superseded transitions must not apply their offsets a second time
+        self.settle_window_movements();
+        self.hold_window_resizes();
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -76,7 +98,27 @@ impl ShellState {
             self.resize_transactions.queue_latest();
             return;
         }
+        // A newly completed snapshot relayout is not interruptible until its
+        // first renderer-owned destination copy exists. Coalesce any actions
+        // arriving in that short window and configure only the latest target
+        // after the frame is materialized.
+        if !self.resize_destination_is_materialized() {
+            self.resize_transactions.queue_latest();
+            return;
+        }
         self.begin_resize_transaction();
+    }
+
+    pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
+        if self.resize_transactions.is_active()
+            || !self.resize_transactions.queued
+            || !self.resize_destination_is_materialized()
+        {
+            return false;
+        }
+        self.resize_transactions.queued = false;
+        self.begin_resize_transaction();
+        true
     }
 
     pub(crate) fn handle_close_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
@@ -110,6 +152,7 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
+        let opening_fade = self.take_open_fade_for_close(view_id);
         if !self.desktop.is_visible(view_id)
             || !self
                 .presentation_order()
@@ -117,14 +160,30 @@ impl ShellState {
         {
             return None;
         }
+        // Freeze the last accepted move/resize geometry into presented_target
+        // before retiring its transition. The renderer close cache contains
+        // pixels and border at that same submitted geometry; sampling the
+        // logical target here would detach effects and damage from the image.
         self.capture_resize_presentation();
+        self.settle_window_movements();
+        self.settle_window_resizes();
+        let source_rank = self
+            .presentation_order()
+            .position(|candidate| candidate == view_id)?;
+        let (outer, _) = self.presented_target(view_id)?;
         let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
         let held_focus = self
             .presented_focus()
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
-        let urgent = self.desktop.is_urgent(view_id);
-        let (opacity, effects) = self.capture_closing_visuals(view_id, &output_name)?;
+        let special = self.presented_is_special(view_id);
+        let effects = self.capture_closing_visuals(view_id, &output_name, opening_fade)?;
+        let close_spec = self.animations.window_close();
+        let fade_spec =
+            (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
+                .then_some(close_spec);
+        let generation = self.next_close_generation;
+        self.next_close_generation = self.next_close_generation.next();
 
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();
@@ -135,29 +194,28 @@ impl ShellState {
         let barrier = if self.resize_transactions.is_active() {
             self.resize_transactions.queue_latest_with_blocker(client)
         } else {
+            let barrier = self.resize_transactions.queue_latest_with_blocker(client);
             self.begin_resize_transaction();
-            let active = self.resize_transactions.active.as_mut()?;
-            if let Some(client) = client {
-                active.blocked_clients.record(client);
-            }
-            active.barrier.clone()
+            barrier
         };
+        self.closing_presentations.push(super::ClosingPresentation {
+            view_id,
+            output_name,
+            barrier: Some(barrier.clone()),
+            held_focus,
+            source_rank,
+            special,
+            effects,
+            fade: super::close_fade::WindowCloseFade::new(generation, outer, fade_spec),
+        });
         if barrier.is_signaled() {
+            self.handoff_close_presentations(&barrier);
             trace!(
                 ?view_id,
                 "close presentation completed without an asynchronous hold"
             );
             return None;
         }
-        self.closing_presentations.push(super::ClosingPresentation {
-            view_id,
-            output_name,
-            barrier: barrier.clone(),
-            held_focus,
-            urgent,
-            opacity,
-            effects,
-        });
         trace!(
             ?view_id,
             "holding closing presentation for workspace reflow"
@@ -169,7 +227,8 @@ impl ShellState {
         &mut self,
         view_id: ViewId,
         output_name: &str,
-    ) -> Option<(f32, Vec<super::SceneBlur>)> {
+        transient_alpha: f32,
+    ) -> Option<Vec<super::SceneBlur>> {
         let (_, content) = self.presented_target(view_id)?;
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
@@ -189,6 +248,7 @@ impl ShellState {
             opacity: appearance.opacity(),
             protocol_blur: self.protocol_blur_for_appearance(appearance),
             optimized_blur_source: false,
+            exclusive_output: false,
             special: self.presented_is_special(view_id),
         };
         let mut effects = root_scene.retained_protocol_blurs();
@@ -197,7 +257,10 @@ impl ShellState {
         {
             effects.push(effect);
         }
-        Some((appearance.opacity(), effects))
+        for effect in &mut effects {
+            effect.alpha *= transient_alpha;
+        }
+        Some(effects)
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -373,12 +436,16 @@ impl ShellState {
 
     pub(super) fn presented_target(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
         let view = self.views.iter().find(|view| view.id() == view_id)?;
-        view.presented_target().or_else(|| {
+        let logical = || {
             Some((
                 self.desktop.target(view_id)?,
                 self.desktop.content_target(view_id)?,
             ))
-        })
+        };
+        let move_overlay = (self.desktop.move_overlay() == Some(view_id))
+            .then(logical)
+            .flatten();
+        select_presented_target(move_overlay, view.presented_target(), logical())
     }
 
     pub(super) fn presented_output_name(&self, view_id: ViewId) -> Option<&str> {
@@ -389,16 +456,19 @@ impl ShellState {
             .or_else(|| self.desktop.output_name_for_view(view_id))
     }
 
-    pub(super) fn presentation_order(&self) -> impl Iterator<Item = ViewId> + '_ {
-        let presented = self.resize_transactions.presented_order.as_deref();
-        let order = presented.into_iter().flatten().copied().chain(
-            self.desktop
-                .stacking_top_to_bottom()
-                .filter(move |_| presented.is_none()),
-        );
-        // A moving root can intersect a different output before ownership changes.
-        // Its source output's discovery position must not decide destination stacking.
-        move_overlay_order(order, self.desktop.move_overlay())
+    pub(super) fn presentation_order(&self) -> std::vec::IntoIter<ViewId> {
+        let order = if let Some(presented) = &self.resize_transactions.presented_order {
+            presented.clone()
+        } else if let Some(relayout) = self.relayout_presentation_order() {
+            relayout
+        } else {
+            self.desktop.stacking_top_to_bottom().collect()
+        };
+        // A moving root can intersect a different output before ownership changes
+        // Its source output's discovery position must not decide destination stacking
+        move_overlay_order(order.into_iter(), self.desktop.move_overlay())
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
@@ -437,7 +507,7 @@ impl ShellState {
         let queued_barrier = self.resize_transactions.queued_barrier.take();
         let queued_blocked_clients =
             std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
-        let presented_order = self.resize_transactions.presented_order.as_deref();
+        let presented_order = self.resize_transactions.presented_order.clone();
         let targets = self
             .views
             .iter()
@@ -450,8 +520,9 @@ impl ShellState {
                 };
                 // Equal geometry is not sufficient when a hidden view re-enters:
                 // its current client buffer may no longer cover the saved slot.
-                let entering_presentation =
-                    presented_order.is_some_and(|order| !order.contains(&id));
+                let entering_presentation = presented_order
+                    .as_deref()
+                    .is_some_and(|order| !order.contains(&id));
                 let presented = view
                     .presented_target()
                     .or_else(|| entering_presentation.then_some((target.outer, target.content)))?;
@@ -465,14 +536,17 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         if targets.is_empty() {
+            let source_order = self.presentation_order().collect::<Vec<_>>();
+            let target_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+            self.suppress_move_animation_until_transaction_idle = false;
             self.resize_transactions.queued = false;
             if let Some(barrier) = queued_barrier {
-                self.closing_presentations
-                    .retain(|closing| closing.barrier != barrier);
                 barrier.signal();
+                self.handoff_close_presentations(&barrier);
             }
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
+            self.handoff_workspace_switches(&source_order, &target_order);
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
             return;
@@ -518,15 +592,25 @@ impl ShellState {
             }
         }
 
+        let order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let ready_membership = order
+            .iter()
+            .copied()
+            .filter(|id| !self.desktop.is_closing(*id))
+            .collect::<Vec<_>>();
+        let topology_changed = presented_order
+            .as_deref()
+            .is_some_and(|presented| !same_presentation_membership(presented, &ready_membership));
         let generation = self.resize_transactions.next_generation();
         let active = ActiveResizeTransaction {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
+            topology_changed,
             targets: targets
                 .into_iter()
                 .map(|(view_id, target, _, _)| (view_id, target))
                 .collect(),
-            order: self.desktop.stacking_top_to_bottom().collect(),
+            order,
             focus: self.desktop.focused(),
             special: self
                 .desktop
@@ -564,12 +648,48 @@ impl ShellState {
             return;
         }
 
+        let queued_completion = self.resize_transactions.queued;
+        self.suppress_move_animation_until_transaction_idle |= queued_completion;
+        let animate_completion = !self.suppress_move_animation_until_transaction_idle;
         if timed_out {
             self.log_resize_transaction_timeout(&active);
         }
+        let source_order = self.presentation_order().collect::<Vec<_>>();
+        let candidates = active
+            .targets
+            .iter()
+            .filter_map(|(view_id, target)| {
+                let (source_outer, source_content) = self.presented_target(*view_id)?;
+                let source_output = self.presented_output_name(*view_id)?.to_owned();
+                let view = self.views.iter().find(|view| view.id() == *view_id)?;
+                let source_visual = self
+                    .resize_accepted_visual(*view_id)
+                    .unwrap_or_else(|| self.presented_appearance(view).into());
+                let target_appearance =
+                    self.current_presented_appearance(*view_id, target.outer)?;
+                Some((
+                    *view_id,
+                    source_outer,
+                    source_content,
+                    source_output,
+                    source_visual,
+                    target.outer,
+                    target.content,
+                    target_appearance.into(),
+                ))
+            })
+            .collect::<Vec<_>>();
+        let target_order = active.order.clone();
         active.barrier.signal();
-        self.closing_presentations
-            .retain(|closing| closing.barrier != active.barrier);
+        self.handoff_close_presentations(&active.barrier);
+        if queued_completion && !self.pending_workspace_switches.is_empty() {
+            self.resize_transactions
+                .release_clients(active.blocked_clients);
+            self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
+            self.resize_transactions.queued = false;
+            self.begin_resize_transaction();
+            return;
+        }
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);
@@ -587,6 +707,62 @@ impl ShellState {
                 }
             }
         }
+        let workspace_animation = if timed_out {
+            self.settle_workspace_transitions();
+            false
+        } else {
+            self.handoff_workspace_switches(&source_order, &target_order)
+        };
+        let opening_topology = if workspace_animation {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            false
+        } else {
+            self.begin_ready_open_fades(&source_order, &target_order, !timed_out)
+        };
+        if animate_completion && !workspace_animation {
+            let changed = candidates
+                .iter()
+                .filter(
+                    |(_, source_outer, source_content, _, _, target_outer, target_content, _)| {
+                        source_outer != target_outer || source_content != target_content
+                    },
+                )
+                .collect::<Vec<_>>();
+            self.begin_ready_relayout(
+                source_order,
+                target_order,
+                changed
+                    .into_iter()
+                    .map(|candidate| {
+                        let (
+                            id,
+                            source_outer,
+                            source_content,
+                            source_output,
+                            source_visual,
+                            target_outer,
+                            target_content,
+                            target_visual,
+                        ) = (*candidate).clone();
+                        ReadyRelayoutCandidate {
+                            id,
+                            source_outer,
+                            source_content,
+                            source_output,
+                            source_visual,
+                            target_outer,
+                            target_content,
+                            target_visual,
+                        }
+                    })
+                    .collect(),
+                active.topology_changed && !opening_topology,
+                !timed_out,
+            );
+        } else {
+            self.settle_window_relayout();
+        }
         self.reconfigure_popups_for_output();
         self.resize_transactions
             .release_clients(active.blocked_clients);
@@ -598,6 +774,7 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
+            self.suppress_move_animation_until_transaction_idle = false;
         }
     }
 
@@ -651,6 +828,14 @@ impl ShellState {
     }
 }
 
+fn select_presented_target(
+    move_overlay: Option<(LayoutRect, LayoutRect)>,
+    held: Option<(LayoutRect, LayoutRect)>,
+    logical: Option<(LayoutRect, LayoutRect)>,
+) -> Option<(LayoutRect, LayoutRect)> {
+    move_overlay.or(held).or(logical)
+}
+
 fn move_overlay_order(
     order: impl Iterator<Item = ViewId>,
     overlay: Option<ViewId>,
@@ -658,6 +843,12 @@ fn move_overlay_order(
     overlay
         .into_iter()
         .chain(order.filter(move |id| Some(*id) != overlay))
+}
+
+fn same_presentation_membership(source: &[ViewId], target: &[ViewId]) -> bool {
+    source.len() == target.len()
+        && source.iter().all(|id| target.contains(id))
+        && target.iter().all(|id| source.contains(id))
 }
 
 fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
@@ -685,7 +876,8 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, move_overlay_order, x11_covering_target,
+        ActiveResizeTransaction, SpecialPresentation, move_overlay_order,
+        same_presentation_membership, select_presented_target, x11_covering_target,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
@@ -733,6 +925,69 @@ mod tests {
     }
 
     #[test]
+    fn active_move_geometry_is_not_masked_by_a_held_transaction() {
+        let moving = (
+            LayoutRect::new((340, 180), (420, 260)),
+            LayoutRect::new((344, 184), (412, 252)),
+        );
+        let held = (
+            LayoutRect::new((500, 300), (420, 260)),
+            LayoutRect::new((504, 304), (412, 252)),
+        );
+        let logical = (
+            LayoutRect::new((0, 0), (420, 260)),
+            LayoutRect::new((4, 4), (412, 252)),
+        );
+
+        assert_eq!(
+            select_presented_target(Some(moving), Some(held), Some(logical)),
+            Some(moving)
+        );
+        assert_eq!(
+            select_presented_target(None, Some(held), Some(logical)),
+            Some(held)
+        );
+    }
+
+    #[test]
+    fn topology_change_is_not_an_isolated_window_resize() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+            crate::desktop::OutputIdentity::new("test", "test", "test", "test"),
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let Some(first) = desktop.create_view(false) else {
+            return;
+        };
+        let Some(second) = desktop.create_view(false) else {
+            return;
+        };
+
+        assert!(same_presentation_membership(
+            &[first, second],
+            &[second, first]
+        ));
+        assert!(!same_presentation_membership(&[first], &[first, second]));
+        assert!(!same_presentation_membership(&[first, second], &[first]));
+
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+        let presented = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert!(desktop.begin_close_reflow(second));
+        let retained_render_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert!(same_presentation_membership(
+            &presented,
+            &retained_render_order
+        ));
+        let ready_membership = retained_render_order
+            .into_iter()
+            .filter(|id| !desktop.is_closing(*id))
+            .collect::<Vec<_>>();
+        assert!(!same_presentation_membership(&presented, &ready_membership));
+    }
+
+    #[test]
     fn x11_mixed_axis_resize_covers_held_and_target_presentations() {
         let held = LayoutRect::new((100, 50), (800, 700));
         let target = LayoutRect::new((200, 80), (1_000, 500));
@@ -755,6 +1010,7 @@ mod tests {
         shell.resize_transactions.active = Some(ActiveResizeTransaction {
             generation: 1,
             barrier: Barrier::new(false),
+            topology_changed: false,
             targets: Vec::new(),
             order: Vec::new(),
             focus: None,

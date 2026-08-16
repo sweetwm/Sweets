@@ -50,6 +50,11 @@ impl ViewId {
     pub(crate) fn number(self) -> u64 {
         self.0
     }
+
+    #[cfg(test)]
+    pub(crate) const fn for_test(number: u64) -> Self {
+        Self(number)
+    }
 }
 
 impl WorkspaceId {
@@ -577,6 +582,10 @@ impl DesktopState {
     pub(crate) fn is_mapped(&self, id: ViewId) -> bool {
         self.view(id)
             .is_some_and(|view| view.lifecycle == ViewLifecycle::Mapped)
+    }
+
+    pub(crate) fn is_closing(&self, id: ViewId) -> bool {
+        self.view(id).is_some_and(|view| view.closing)
     }
 
     pub(crate) fn mapped_view_id(&self, number: u64) -> Option<ViewId> {

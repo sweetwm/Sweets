@@ -84,6 +84,10 @@ pub(super) struct OutputRenderState {
 pub(super) struct OutputRenderResult {
     pub(super) outcome: RenderOutcome,
     pub(super) state: Option<OutputRenderState>,
+    pub(super) resize_failed: bool,
+    pub(super) opening_failed: bool,
+    pub(super) closing_failed: bool,
+    pub(super) animation_resources: Option<crate::rendering::AnimationSnapshotStats>,
 }
 
 const QUEUE_RETRY_LIMIT: u8 = 3;
@@ -450,6 +454,10 @@ impl NativeOutput {
         Ok(OutputRenderResult {
             outcome: RenderOutcome::QueueRetry,
             state: None,
+            resize_failed: false,
+            opening_failed: false,
+            closing_failed: false,
+            animation_resources: None,
         })
     }
 

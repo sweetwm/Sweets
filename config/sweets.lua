@@ -238,6 +238,38 @@ sweets.keyboard({
 -- sweets.workspace(1, { monitor = "eDP-1" })
 -- sweets.workspace(4, { monitor = "DP-1" })
 
+-- === Animations ===
+
+sweets.animations({
+    enabled = false,
+    window_move = {
+        enabled = true,
+        duration = 220,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
+    window_resize = {
+        enabled = true,
+        duration = 220,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
+    window_open = {
+        enabled = true,
+        duration = 160,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
+    window_close = {
+        enabled = true,
+        duration = 160,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
+    workspace_switch = {
+        enabled = true,
+        duration = 220,
+        direction = "auto",
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
+})
+
 -- === Rules and effects ===
 
 -- Optional examples

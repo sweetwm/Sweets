@@ -11,6 +11,7 @@ use smithay::{
 };
 
 use super::{SceneBlur, SceneProtocolBlur, SceneSurface};
+use crate::layout::LayoutRect;
 
 pub(super) const fn popup_blur_alpha(_content_opacity: sweets_config::ViewOpacity) -> f32 {
     // Backdrop blur filters the scene below the popup. Attenuating it with the
@@ -98,6 +99,7 @@ pub(super) fn popup_blur_element(
             alpha: f32::from_bits(parameters.alpha_bits),
             alpha_mask: None,
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             special,
         })
     })
@@ -187,6 +189,7 @@ impl SceneSurface {
             alpha: config.alpha,
             alpha_mask: None,
             output_name: self.output_name.clone(),
+            exclusive_output: self.exclusive_output,
             special: self.special,
         })
     }
@@ -225,6 +228,101 @@ impl SceneSurface {
     }
 }
 
+impl SceneBlur {
+    /// Project one destination protocol effect through the same target-to-current
+    /// geometry transform as an isolated resize snapshot.
+    pub(crate) fn projected_resize(
+        mut self,
+        target: LayoutRect,
+        current: LayoutRect,
+        current_radius: sweets_config::CornerRadius,
+    ) -> Option<Self> {
+        let target = Rectangle::new(target.location.into(), target.size.into());
+        let current = Rectangle::new(current.location.into(), current.size.into());
+        if target.is_empty() || current.is_empty() {
+            return None;
+        }
+
+        if let Some(regions) = self.regions.as_deref() {
+            let regions = regions
+                .iter()
+                .filter_map(|region| project_resize_rect(*region, target, current))
+                .filter(|region| !region.is_empty())
+                .collect::<Vec<_>>();
+            self.geometry = blur_region_bounds(&regions)?;
+            self.regions = Some(Arc::new(regions));
+        } else {
+            self.geometry = project_resize_rect(self.geometry, target, current)?;
+            self.radius = current_radius;
+        }
+        self.clip = self.clip.and_then(|clip| {
+            project_resize_rect(clip.geometry, target, current).map(|geometry| {
+                super::SceneRounding {
+                    geometry,
+                    radius: current_radius,
+                }
+            })
+        });
+        Some(self)
+    }
+}
+
+fn project_resize_rect(
+    rect: Rectangle<i32, Logical>,
+    target: Rectangle<i32, Logical>,
+    current: Rectangle<i32, Logical>,
+) -> Option<Rectangle<i32, Logical>> {
+    let rect = rect.intersection(target)?;
+    let left = project_resize_edge(
+        rect.loc.x,
+        target.loc.x,
+        target.size.w,
+        current.loc.x,
+        current.size.w,
+    )?;
+    let top = project_resize_edge(
+        rect.loc.y,
+        target.loc.y,
+        target.size.h,
+        current.loc.y,
+        current.size.h,
+    )?;
+    let right = project_resize_edge(
+        rect.loc.x.saturating_add(rect.size.w),
+        target.loc.x,
+        target.size.w,
+        current.loc.x,
+        current.size.w,
+    )?;
+    let bottom = project_resize_edge(
+        rect.loc.y.saturating_add(rect.size.h),
+        target.loc.y,
+        target.size.h,
+        current.loc.y,
+        current.size.h,
+    )?;
+    Some(Rectangle::new(
+        (left, top).into(),
+        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+    ))
+}
+
+fn project_resize_edge(
+    edge: i32,
+    target_origin: i32,
+    target_extent: i32,
+    current_origin: i32,
+    current_extent: i32,
+) -> Option<i32> {
+    if target_extent <= 0 || current_extent <= 0 {
+        return None;
+    }
+    let offset = i64::from(edge.saturating_sub(target_origin));
+    let numerator = offset.saturating_mul(i64::from(current_extent));
+    let scaled = numerator.saturating_add(i64::from(target_extent) / 2) / i64::from(target_extent);
+    i32::try_from(i64::from(current_origin).saturating_add(scaled)).ok()
+}
+
 fn mix_blur_rect(mix: &mut impl FnMut(u64), rect: Rectangle<i32, Logical>) {
     for value in [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h] {
         mix(value as u32 as u64);
@@ -250,7 +348,12 @@ fn blur_region_bounds(rects: &[Rectangle<i32, Logical>]) -> Option<Rectangle<i32
 
 #[cfg(test)]
 mod tests {
-    use super::popup_blur_alpha;
+    use std::sync::Arc;
+
+    use smithay::{backend::renderer::element::Id, utils::Rectangle};
+
+    use super::{SceneBlur, popup_blur_alpha};
+    use crate::layout::LayoutRect;
 
     #[test]
     fn popup_content_opacity_does_not_attenuate_backdrop_blur() {
@@ -258,5 +361,77 @@ mod tests {
             let opacity = sweets_config::ViewOpacity::new(opacity).expect("valid opacity");
             assert_eq!(popup_blur_alpha(opacity), 1.0);
         }
+    }
+
+    #[test]
+    fn protocol_masks_follow_the_intermediate_resize_geometry() {
+        let effect = SceneBlur {
+            id: Id::new(),
+            commit: Default::default(),
+            geometry: Rectangle::new((110, 220).into(), (100, 50).into()),
+            radius: sweets_config::CornerRadius::default(),
+            regions: Some(Arc::new(vec![
+                Rectangle::new((110, 220).into(), (20, 10).into()),
+                Rectangle::new((190, 260).into(), (20, 10).into()),
+            ])),
+            clip: Some(super::super::SceneRounding {
+                geometry: Rectangle::new((110, 220).into(), (100, 50).into()),
+                radius: sweets_config::CornerRadius::uniform(8),
+            }),
+            mode: sweets_config::BlurMode::Scene,
+            strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+            noise: sweets_config::BlurNoise::new(0.0).expect("valid noise"),
+            alpha: 1.0,
+            alpha_mask: None,
+            output_name: "test".to_owned(),
+            exclusive_output: false,
+            special: false,
+        };
+        let radius = sweets_config::CornerRadius::uniform(16);
+        let projected = effect
+            .projected_resize(
+                LayoutRect::new((110, 220), (100, 50)),
+                LayoutRect::new((20, 40), (200, 100)),
+                radius,
+            )
+            .expect("visible projected effect");
+
+        assert_eq!(
+            projected.regions.as_deref().map(Vec::as_slice),
+            Some(
+                [
+                    Rectangle::new((20, 40).into(), (40, 20).into()),
+                    Rectangle::new((180, 120).into(), (40, 20).into()),
+                ]
+                .as_slice()
+            )
+        );
+        assert_eq!(
+            projected.geometry,
+            Rectangle::new((20, 40).into(), (200, 100).into())
+        );
+        assert_eq!(
+            projected.clip.map(|clip| (clip.geometry, clip.radius)),
+            Some((Rectangle::new((20, 40).into(), (200, 100).into()), radius))
+        );
+    }
+
+    #[test]
+    fn resize_projection_keeps_shared_mask_edges_identical() {
+        let left = super::project_resize_rect(
+            Rectangle::new((0, 0).into(), (1, 3).into()),
+            Rectangle::new((0, 0).into(), (3, 3).into()),
+            Rectangle::new((10, 20).into(), (5, 7).into()),
+        )
+        .expect("left projection");
+        let right = super::project_resize_rect(
+            Rectangle::new((1, 0).into(), (2, 3).into()),
+            Rectangle::new((0, 0).into(), (3, 3).into()),
+            Rectangle::new((10, 20).into(), (5, 7).into()),
+        )
+        .expect("right projection");
+
+        assert_eq!(left.loc.x.saturating_add(left.size.w), right.loc.x);
+        assert_eq!(right.loc.x.saturating_add(right.size.w), 15);
     }
 }

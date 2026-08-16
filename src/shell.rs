@@ -15,9 +15,11 @@ use crate::{
     layout::LayoutRect,
 };
 
+mod animation_profile;
 pub(crate) mod appearance;
 mod border;
 mod capture;
+mod close_fade;
 mod config;
 mod configure;
 mod dialog;
@@ -27,21 +29,28 @@ mod grab;
 mod hit_test;
 mod layer;
 mod lifecycle;
+mod movement;
+mod open_fade;
 mod opening;
 mod pointer;
 mod popup;
+mod relayout;
+mod resize;
 mod transaction;
 mod view;
 mod visual;
+mod window_visual;
+mod workspace_transition;
 mod x11;
 
 pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneElement, SceneMemory,
-    SceneProtocolBlur, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
-    SurfaceOutputAssignment,
+    SceneOpenFade, SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid, SceneSurface,
+    SurfaceDamagePolicy, SurfaceOutputAssignment,
 };
+pub(crate) use resize::FrozenResizeContent;
 
 pub(crate) struct WindowGrabFinish {
     pub(crate) focus: Option<KeyboardFocusChange>,
@@ -60,9 +69,11 @@ pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
+use relayout::RelayoutBatch;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 pub(crate) use view::ViewKind;
+pub(crate) use window_visual::WindowVisualFrame;
 pub(crate) use x11::X11WindowId;
 
 #[derive(Clone, Debug)]
@@ -93,7 +104,15 @@ pub(crate) struct ShellState {
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
+    relayout_batch: RelayoutBatch,
+    next_relayout_generation: crate::animation::TransitionGeneration,
+    next_open_generation: crate::animation::TransitionGeneration,
+    next_close_generation: crate::animation::TransitionGeneration,
+    next_workspace_generation: crate::animation::TransitionGeneration,
+    suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
+    workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
+    pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
     unmanaged_focus: Vec<x11::X11WindowId>,
@@ -102,6 +121,7 @@ pub(crate) struct ShellState {
     window: sweets_config::WindowConfig,
     blur: sweets_config::BlurConfig,
     blur_epoch: u64,
+    animations: sweets_config::AnimationsConfig,
     special_dim: Color32F,
     special_dim_id: Id,
     special_dim_commit: CommitCounter,
@@ -117,14 +137,15 @@ struct FloatingResize {
     view_id: crate::desktop::ViewId,
 }
 
-struct ClosingPresentation {
+pub(super) struct ClosingPresentation {
     view_id: crate::desktop::ViewId,
     output_name: String,
-    barrier: Barrier,
+    barrier: Option<Barrier>,
     held_focus: bool,
-    urgent: bool,
-    opacity: f32,
+    source_rank: usize,
+    special: bool,
     effects: Vec<SceneBlur>,
+    fade: close_fade::WindowCloseFade,
 }
 
 impl Default for ShellState {
@@ -160,7 +181,15 @@ impl ShellState {
             floating_resize: None,
             tiled_resize: None,
             resize_transactions: Default::default(),
+            relayout_batch: Default::default(),
+            next_relayout_generation: crate::animation::TransitionGeneration::FIRST,
+            next_open_generation: crate::animation::TransitionGeneration::FIRST,
+            next_close_generation: crate::animation::TransitionGeneration::FIRST,
+            next_workspace_generation: crate::animation::TransitionGeneration::FIRST,
+            suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
+            workspace_transitions: Vec::new(),
+            pending_workspace_switches: Vec::new(),
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
             unmanaged_focus: Vec::new(),
@@ -169,6 +198,7 @@ impl ShellState {
             window: config.window(),
             blur: config.blur(),
             blur_epoch: 0,
+            animations: config.animations(),
             special_dim: config.special().dim().as_f32().into(),
             special_dim_id: Id::new(),
             special_dim_commit: CommitCounter::default(),
@@ -210,6 +240,10 @@ impl ShellState {
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
+        self.settle_window_movements();
+        self.settle_window_open_fades();
+        self.settle_window_close_fades();
+        self.settle_workspace_transitions();
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;
@@ -349,6 +383,9 @@ impl ShellState {
         } else {
             self.desktop.show_special_workspace()
         };
+        if switched {
+            self.settle_window_close_fades();
+        }
         let focused = self.desktop.focus(id);
         if restored || (was_hidden && switched) || (shared_slot && focused) {
             self.stage_resize_transaction();
@@ -723,9 +760,12 @@ impl ShellState {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
-        self.capture_resize_presentation();
+        self.prepare_workspace_switch_intent();
+        self.capture_workspace_switch_presentation();
         let switched = self.desktop.switch_workspace(workspace);
         if switched {
+            self.settle_window_close_fades();
+            self.finish_workspace_switch_intent();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
             if !self.resize_transactions.is_active() {
@@ -733,6 +773,7 @@ impl ShellState {
             }
             info!(workspace = workspace.number(), "switched workspace");
         } else {
+            self.settle_workspace_transitions();
             self.finish_resize_transactions();
         }
         WorkspaceActionOutcome {
@@ -745,16 +786,26 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
     ) -> WorkspaceActionOutcome {
-        self.capture_resize_presentation();
+        if self.workspace_move_follow {
+            self.prepare_workspace_switch_intent();
+            self.capture_workspace_switch_presentation();
+        } else {
+            self.capture_resize_presentation();
+        }
         if !self
             .desktop
             .move_focused_to_workspace(workspace, self.workspace_move_follow)
         {
+            self.settle_workspace_transitions();
             self.finish_resize_transactions();
             return WorkspaceActionOutcome {
                 focus: self.deliver_keyboard_focus(),
                 switched: false,
             };
+        }
+        if self.workspace_move_follow {
+            self.settle_window_close_fades();
+            self.finish_workspace_switch_intent();
         }
         self.stage_resize_transaction();
         info!(
@@ -790,6 +841,7 @@ impl ShellState {
         self.capture_resize_presentation();
         let switched = self.desktop.toggle_special_workspace();
         if switched {
+            self.settle_window_close_fades();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
             if !self.resize_transactions.is_active() {

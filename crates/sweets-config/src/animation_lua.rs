@@ -1,0 +1,197 @@
+use std::{cell::RefCell, rc::Rc};
+
+use mlua::{Lua, Table, Value};
+
+use crate::{
+    AnimationCurve, AnimationDuration, AnimationSpec, WorkspaceAnimationDirection,
+    lua::{
+        Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
+        string_value,
+    },
+};
+
+pub(crate) fn install(
+    lua: &Lua,
+    sweets: &Table,
+    candidate: Rc<RefCell<Candidate>>,
+) -> mlua::Result<()> {
+    sweets.set(
+        "animations",
+        lua.create_function(move |_, table: Table| {
+            let mut candidate = candidate.borrow_mut();
+            if candidate.animations_seen {
+                return Err(schema_error("sweets.animations may be declared only once"));
+            }
+            candidate.animations_seen = true;
+            parse(table, &mut candidate.config)
+        })?,
+    )
+}
+
+fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
+    let mut next = config.animations();
+    for_each_field(table, "animations", |key, value| match key.as_str() {
+        "enabled" => {
+            next.set_enabled(boolean_value(value, "animations.enabled")?);
+            Ok(())
+        }
+        "window_move" => parse_common(
+            table_value(value, "animations.window_move")?,
+            "animations.window_move",
+            next.window_move_mut(),
+        ),
+        "window_resize" => parse_common(
+            table_value(value, "animations.window_resize")?,
+            "animations.window_resize",
+            next.window_resize_mut(),
+        ),
+        "window_open" => parse_common(
+            table_value(value, "animations.window_open")?,
+            "animations.window_open",
+            next.window_open_mut(),
+        ),
+        "window_close" => parse_common(
+            table_value(value, "animations.window_close")?,
+            "animations.window_close",
+            next.window_close_mut(),
+        ),
+        "workspace_switch" => parse_workspace(
+            table_value(value, "animations.workspace_switch")?,
+            next.workspace_switch_mut(),
+        ),
+        _ => Err(schema_error(format!("unknown animations field `{key}`"))),
+    })?;
+    *config.animations_mut() = next;
+    Ok(())
+}
+
+fn parse_workspace(table: Table, spec: &mut crate::WorkspaceAnimationSpec) -> mlua::Result<()> {
+    for_each_field(
+        table,
+        "animations.workspace_switch",
+        |key, value| match key.as_str() {
+            "enabled" | "duration" | "curve" => parse_common_field(
+                &key,
+                value,
+                "animations.workspace_switch",
+                spec.animation_mut(),
+            ),
+            "direction" => {
+                let value = string_value(value, "animations.workspace_switch.direction")?;
+                let direction = WorkspaceAnimationDirection::parse(&value).ok_or_else(|| {
+                    schema_error(
+                        "animations.workspace_switch.direction must be auto, horizontal, or vertical",
+                    )
+                })?;
+                spec.set_direction(direction);
+                Ok(())
+            }
+            _ => Err(schema_error(format!(
+                "unknown animations.workspace_switch field `{key}`"
+            ))),
+        },
+    )
+}
+
+fn parse_common(table: Table, section: &str, spec: &mut AnimationSpec) -> mlua::Result<()> {
+    for_each_field(table, section, |key, value| {
+        parse_common_field(&key, value, section, spec)
+    })
+}
+
+fn parse_common_field(
+    key: &str,
+    value: Value,
+    section: &str,
+    spec: &mut AnimationSpec,
+) -> mlua::Result<()> {
+    match key {
+        "enabled" => {
+            spec.set_enabled(boolean_value(value, &format!("{section}.enabled"))?);
+            Ok(())
+        }
+        "duration" => {
+            let milliseconds = integer_value(
+                value,
+                &format!("{section}.duration"),
+                i32::from(AnimationDuration::MIN_MS),
+                i32::from(AnimationDuration::MAX_MS),
+            )? as u16;
+            let duration = AnimationDuration::new(milliseconds).ok_or_else(|| {
+                schema_error(format!(
+                    "{section}.duration must be between 0 and {}",
+                    AnimationDuration::MAX_MS
+                ))
+            })?;
+            spec.set_duration(duration);
+            Ok(())
+        }
+        "curve" => {
+            spec.set_curve(curve_value(value, section)?);
+            Ok(())
+        }
+        _ => Err(schema_error(format!("unknown {section} field `{key}`"))),
+    }
+}
+
+fn curve_value(value: Value, section: &str) -> mlua::Result<AnimationCurve> {
+    let field = format!("{section}.curve");
+    let Value::Table(table) = value else {
+        return Err(schema_error(format!(
+            "{field} must be an array of four numbers, got {}",
+            value.type_name()
+        )));
+    };
+    if table.raw_len() != 4 {
+        return Err(curve_shape_error(&field));
+    }
+
+    let mut points = [None; 4];
+    let mut fields = 0usize;
+    table.for_each::<Value, Value>(|key, value| {
+        fields += 1;
+        let Value::Integer(index) = key else {
+            return Err(curve_shape_error(&field));
+        };
+        let slot = usize::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_sub(1))
+            .filter(|index| *index < points.len())
+            .ok_or_else(|| curve_shape_error(&field))?;
+        if points[slot].is_some() {
+            return Err(schema_error(format!(
+                "{field} contains duplicate numeric entry {}",
+                slot + 1
+            )));
+        }
+        points[slot] = Some(number_value(value, &format!("{field}[{}]", slot + 1))?);
+        Ok(())
+    })?;
+    if fields != 4 {
+        return Err(curve_shape_error(&field));
+    }
+    let [Some(x1), Some(y1), Some(x2), Some(y2)] = points else {
+        return Err(curve_shape_error(&field));
+    };
+    AnimationCurve::new(x1, y1, x2, y2).ok_or_else(|| {
+        schema_error(format!(
+            "{field} requires finite x1,y1,x2,y2 with x values in 0.0..=1.0 and y values in -4.0..=4.0"
+        ))
+    })
+}
+
+fn curve_shape_error(field: &str) -> mlua::Error {
+    schema_error(format!(
+        "{field} must be a contiguous array of exactly four numbers"
+    ))
+}
+
+fn table_value(value: Value, field: &str) -> mlua::Result<Table> {
+    let Value::Table(table) = value else {
+        return Err(schema_error(format!(
+            "{field} must be a table, got {}",
+            value.type_name()
+        )));
+    };
+    Ok(table)
+}

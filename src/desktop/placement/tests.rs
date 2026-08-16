@@ -51,6 +51,53 @@ fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
 }
 
 #[test]
+fn tiled_drag_from_animated_presentation_moves_on_the_first_update() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let bottom_stack = desktop.create_view(false).unwrap_or(ViewId(0));
+    let top_stack = desktop.create_view(false).unwrap_or(ViewId(0));
+    let master = desktop.create_view(false).unwrap_or(ViewId(0));
+    assert!(desktop.map_view(bottom_stack));
+    assert!(desktop.map_view(top_stack));
+    assert!(desktop.map_view(master));
+
+    let logical = desktop
+        .target(bottom_stack)
+        .expect("stacked window must have a logical slot");
+    let presented = LayoutRect::new(
+        (
+            logical.location.0.saturating_sub(120),
+            logical.location.1.saturating_sub(35),
+        ),
+        logical.size,
+    );
+    let Some(grab) = desktop.begin_tiled_move_from_presentation(
+        bottom_stack,
+        TiledMoveAnchor::Preserve,
+        presented,
+    ) else {
+        panic!("an animated stacked window must start a tiled move");
+    };
+
+    assert_eq!(grab.visual_origin, presented);
+    assert_eq!(desktop.target(bottom_stack), Some(presented));
+    assert!(desktop.update_tiled_move(&grab, (-8, 3)));
+    assert_eq!(
+        desktop.target(bottom_stack),
+        Some(LayoutRect::new(
+            (
+                presented.location.0.saturating_sub(8),
+                presented.location.1.saturating_add(3),
+            ),
+            presented.size,
+        ))
+    );
+}
+
+#[test]
 fn reorder_ratio_measures_leading_edge_penetration() {
     for (ratio, penetration) in [(0.1, 50), (0.5, 250), (0.9, 450)] {
         let mut desktop = DesktopState::default();

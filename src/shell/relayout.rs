@@ -1,0 +1,355 @@
+use crate::{desktop::ViewId, layout::LayoutRect};
+
+use super::{
+    ShellState,
+    movement::{MoveGeometry, WindowMovement},
+    resize::{ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content},
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RelayoutPrimitive {
+    Move,
+    Resize,
+}
+
+#[derive(Clone)]
+pub(super) struct ReadyRelayoutCandidate {
+    pub(super) id: ViewId,
+    pub(super) source_outer: LayoutRect,
+    pub(super) source_content: LayoutRect,
+    pub(super) source_output: String,
+    pub(super) source_visual: ResizeVisual,
+    pub(super) target_outer: LayoutRect,
+    pub(super) target_content: LayoutRect,
+    pub(super) target_visual: ResizeVisual,
+}
+
+#[derive(Default)]
+pub(super) struct RelayoutBatch {
+    source_order: Vec<ViewId>,
+    target_order: Vec<ViewId>,
+    members: Vec<ViewId>,
+}
+
+impl ShellState {
+    pub(super) fn begin_ready_relayout(
+        &mut self,
+        source_order: Vec<ViewId>,
+        target_order: Vec<ViewId>,
+        candidates: Vec<ReadyRelayoutCandidate>,
+        topology_changed: bool,
+        covering_ready: bool,
+    ) -> bool {
+        let changed = candidates
+            .into_iter()
+            .filter_map(|candidate| {
+                classify_geometry(
+                    candidate.source_outer,
+                    candidate.source_content,
+                    candidate.target_outer,
+                    candidate.target_content,
+                )
+                .map(|primitive| (candidate, primitive))
+            })
+            .collect::<Vec<_>>();
+        if changed.is_empty() {
+            self.settle_window_relayout();
+            return false;
+        }
+
+        let output = changed[0].0.source_output.as_str();
+        let geometry_valid = changed.iter().all(|(candidate, _)| {
+            positive(candidate.source_outer)
+                && positive(candidate.source_content)
+                && positive(candidate.target_outer)
+                && positive(candidate.target_content)
+                && candidate.source_output == output
+                && self.desktop.output_name_for_view(candidate.id) == Some(output)
+                && self.desktop.is_visible(candidate.id)
+        });
+        let needs_resize = changed
+            .iter()
+            .any(|(_, primitive)| *primitive == RelayoutPrimitive::Resize);
+        let needs_move = changed
+            .iter()
+            .any(|(_, primitive)| *primitive == RelayoutPrimitive::Move);
+        let frozen_content_valid = !needs_resize
+            || changed.iter().all(|(candidate, _)| {
+                frozen_resize_content(
+                    ResizeGeometry {
+                        outer: candidate.source_outer,
+                        content: candidate.source_content,
+                    },
+                    ResizeGeometry {
+                        outer: candidate.target_outer,
+                        content: candidate.target_content,
+                    },
+                )
+                .is_some()
+            });
+        let move_spec = self.animations.window_move();
+        let resize_spec = self.animations.window_resize();
+        let enabled = self.animations.enabled()
+            && covering_ready
+            && !topology_changed
+            && geometry_valid
+            && frozen_content_valid
+            && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
+            && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
+        if !enabled {
+            self.settle_window_relayout();
+            return false;
+        }
+
+        // A mixed batch uses the resize timeline and snapshot primitive for
+        // every member. This keeps one clock and makes renderer fallback
+        // atomic instead of mixing live translations with failed snapshots.
+        let generation = self.next_relayout_generation;
+        self.next_relayout_generation = self.next_relayout_generation.next();
+        let spec = if needs_resize { resize_spec } else { move_spec };
+        let expected_members = changed.len();
+        for view in &mut self.views {
+            view.movement = None;
+            view.resize = None;
+        }
+        let mut members = Vec::with_capacity(changed.len());
+        for (candidate, primitive) in changed {
+            let Some(view) = self.views.iter_mut().find(|view| view.id() == candidate.id) else {
+                continue;
+            };
+            if needs_resize {
+                view.resize = Some(WindowResize::new(
+                    generation,
+                    candidate.source_output,
+                    ResizeGeometry {
+                        outer: candidate.source_outer,
+                        content: candidate.source_content,
+                    },
+                    ResizeGeometry {
+                        outer: candidate.target_outer,
+                        content: candidate.target_content,
+                    },
+                    candidate.source_visual,
+                    candidate.target_visual,
+                    spec,
+                ));
+            } else if primitive == RelayoutPrimitive::Move {
+                view.movement = Some(WindowMovement::new(
+                    generation,
+                    candidate.source_output,
+                    MoveGeometry {
+                        outer: candidate.source_outer,
+                        content: candidate.source_content,
+                    },
+                    MoveGeometry {
+                        outer: candidate.target_outer,
+                        content: candidate.target_content,
+                    },
+                    spec,
+                ));
+            }
+            members.push(candidate.id);
+        }
+        if members.len() != expected_members
+            || members.len()
+                != self
+                    .views
+                    .iter()
+                    .filter(|view| view.movement.is_some() || view.resize.is_some())
+                    .count()
+            || members.is_empty()
+        {
+            self.settle_window_relayout();
+            return false;
+        }
+        self.relayout_batch = RelayoutBatch {
+            source_order,
+            target_order,
+            members,
+        };
+        true
+    }
+
+    pub(crate) fn settle_window_relayout(&mut self) -> bool {
+        let changed = self
+            .views
+            .iter()
+            .any(|view| view.movement.is_some() || view.resize.is_some());
+        for view in &mut self.views {
+            view.movement = None;
+            view.resize = None;
+        }
+        self.relayout_batch = RelayoutBatch::default();
+        changed
+    }
+
+    pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
+        if self.relayout_batch.members.is_empty() {
+            return None;
+        }
+        let source_pending = self.relayout_batch.members.iter().any(|id| {
+            self.views
+                .iter()
+                .find(|view| view.id() == *id)
+                .is_some_and(|view| {
+                    view.movement
+                        .as_ref()
+                        .is_some_and(WindowMovement::is_source_phase)
+                        || view
+                            .resize
+                            .as_ref()
+                            .is_some_and(WindowResize::is_source_phase)
+                })
+        });
+        if source_pending {
+            return Some(compose_relayout_order(
+                &self.relayout_batch.source_order,
+                &self.relayout_batch.target_order,
+                &[],
+                true,
+            ));
+        }
+        let overlay = self
+            .relayout_batch
+            .source_order
+            .iter()
+            .copied()
+            .filter(|id| {
+                self.views
+                    .iter()
+                    .find(|view| view.id() == *id)
+                    .is_some_and(|view| {
+                        view.movement
+                            .as_ref()
+                            .is_some_and(|movement| !movement.scene_is_endpoint())
+                            || view
+                                .resize
+                                .as_ref()
+                                .is_some_and(|resize| !resize.scene_is_endpoint())
+                    })
+            })
+            .collect::<Vec<_>>();
+        Some(compose_relayout_order(
+            &self.relayout_batch.source_order,
+            &self.relayout_batch.target_order,
+            &overlay,
+            false,
+        ))
+    }
+
+    pub(super) fn prune_relayout_batch(&mut self) {
+        self.relayout_batch.members.retain(|id| {
+            self.views
+                .iter()
+                .find(|view| view.id() == *id)
+                .is_some_and(|view| view.movement.is_some() || view.resize.is_some())
+        });
+        if self.relayout_batch.members.is_empty() {
+            self.relayout_batch = RelayoutBatch::default();
+        }
+    }
+}
+
+fn classify_geometry(
+    source_outer: LayoutRect,
+    source_content: LayoutRect,
+    target_outer: LayoutRect,
+    target_content: LayoutRect,
+) -> Option<RelayoutPrimitive> {
+    if source_outer == target_outer && source_content == target_content {
+        return None;
+    }
+    let pure_translation = source_outer.size == target_outer.size
+        && source_content.size == target_content.size
+        && translation(source_outer, target_outer) == translation(source_content, target_content);
+    Some(if pure_translation {
+        RelayoutPrimitive::Move
+    } else {
+        RelayoutPrimitive::Resize
+    })
+}
+
+fn positive(rect: LayoutRect) -> bool {
+    rect.size.0 > 0 && rect.size.1 > 0
+}
+
+fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
+    (
+        target.location.0.saturating_sub(source.location.0),
+        target.location.1.saturating_sub(source.location.1),
+    )
+}
+
+fn compose_relayout_order(
+    source: &[ViewId],
+    target: &[ViewId],
+    overlay: &[ViewId],
+    source_pending: bool,
+) -> Vec<ViewId> {
+    if source_pending {
+        return source.to_vec();
+    }
+    overlay
+        .iter()
+        .copied()
+        .chain(target.iter().copied().filter(|id| !overlay.contains(id)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RelayoutPrimitive, classify_geometry, compose_relayout_order};
+    use crate::{desktop::DesktopState, layout::LayoutRect};
+
+    #[test]
+    fn equal_slot_reorder_uses_the_live_movement_primitive() {
+        assert_eq!(
+            classify_geometry(
+                LayoutRect::new((100, 200), (400, 120)),
+                LayoutRect::new((102, 202), (396, 116)),
+                LayoutRect::new((100, 400), (400, 120)),
+                LayoutRect::new((102, 402), (396, 116)),
+            ),
+            Some(RelayoutPrimitive::Move)
+        );
+    }
+
+    #[test]
+    fn one_pixel_stack_remainder_uses_the_snapshot_resize_primitive() {
+        assert_eq!(
+            classify_geometry(
+                LayoutRect::new((100, 200), (400, 121)),
+                LayoutRect::new((102, 202), (396, 117)),
+                LayoutRect::new((100, 400), (400, 120)),
+                LayoutRect::new((102, 402), (396, 116)),
+            ),
+            Some(RelayoutPrimitive::Resize)
+        );
+    }
+
+    #[test]
+    fn unchanged_member_does_not_join_the_batch() {
+        let geometry = LayoutRect::new((100, 200), (400, 120));
+        assert_eq!(
+            classify_geometry(geometry, geometry, geometry, geometry),
+            None
+        );
+    }
+
+    #[test]
+    fn batch_keeps_source_order_until_start_then_hands_off_once() {
+        let mut desktop = DesktopState::default();
+        let first = desktop.create_view(false).expect("first view");
+        let second = desktop.create_view(false).expect("second view");
+        let third = desktop.create_view(false).expect("third view");
+        let source = [first, second, third];
+        let target = [third, second, first];
+
+        assert_eq!(compose_relayout_order(&source, &target, &[], true), source);
+        assert_eq!(
+            compose_relayout_order(&source, &target, &[first, third], false),
+            [first, third, second]
+        );
+        assert_eq!(compose_relayout_order(&source, &target, &[], false), target);
+    }
+}

@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use crate::{
-    BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable, GapsConfig,
-    InputConfig, KeyBinding, LayerAppearance, LayerIdentity, LayerRule, LayoutStylesConfig, ModKey,
-    MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig, RuleResolutionError, SpecialConfig,
-    SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig, WindowRule, WorkspaceRule,
-    binding_emergency::emergency_bindings, resolve_layer_appearance, resolve_view_appearance,
-    rule::resolve_opening_policy,
+    AnimationsConfig, BlurConfig, BorderConfig, CursorConfig, DirectCommand, EnvironmentVariable,
+    GapsConfig, InputConfig, KeyBinding, LayerAppearance, LayerIdentity, LayerRule,
+    LayoutStylesConfig, ModKey, MonitorRule, NotifyConfig, OpeningPolicy, PointerConfig,
+    RuleResolutionError, SpecialConfig, SwitchBinding, ViewAppearance, ViewIdentity, WindowConfig,
+    WindowRule, WorkspaceRule, binding_emergency::emergency_bindings, resolve_layer_appearance,
+    resolve_view_appearance, rule::resolve_opening_policy,
 };
 
-/// Maximum numbered workspace supported by Sweets actions and protocols.
+/// Maximum numbered workspace supported by Sweets actions and protocols
 pub const WORKSPACE_COUNT_MAX: u8 = 10;
 
 /// Usable workspace count when configuration does not override it.
@@ -25,6 +25,7 @@ pub struct Config {
     gaps: GapsConfig,
     border: BorderConfig,
     blur: BlurConfig,
+    animations: AnimationsConfig,
     window: WindowConfig,
     notify: NotifyConfig,
     special: SpecialConfig,
@@ -98,6 +99,11 @@ impl Config {
     /// Global backdrop-blur policy.
     pub fn blur(&self) -> BlurConfig {
         self.blur
+    }
+
+    /// Typed animation policy. Slice 1 has no runtime presentation consumer
+    pub fn animations(&self) -> AnimationsConfig {
+        self.animations
     }
 
     /// Managed-window compositor appearance.
@@ -226,6 +232,10 @@ impl Config {
         &mut self.blur
     }
 
+    pub(crate) fn animations_mut(&mut self) -> &mut AnimationsConfig {
+        &mut self.animations
+    }
+
     pub(crate) fn window_mut(&mut self) -> &mut WindowConfig {
         &mut self.window
     }
@@ -309,6 +319,7 @@ impl Default for Config {
             gaps: GapsConfig::default(),
             border: BorderConfig::default(),
             blur: BlurConfig::default(),
+            animations: AnimationsConfig::default(),
             window: WindowConfig::default(),
             notify: NotifyConfig::default(),
             special: SpecialConfig::default(),

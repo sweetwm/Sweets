@@ -64,10 +64,21 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
-        if !self.desktop.is_floating(id) {
+        let tiled = !self.desktop.is_floating(id);
+        if tiled && kind == GrabKind::Move {
+            // Preserve the last frame the user actually saw before replacing a
+            // cosmetic relayout with direct manipulation. Resize snapshots stay
+            // held until their first immutable renderer copy exists
+            self.capture_resize_presentation();
+        } else {
+            self.settle_window_movements();
+            self.settle_window_resizes();
+            self.settle_workspace_transitions();
+        }
+        if tiled {
             let grab = match kind {
                 GrabKind::Move => {
-                    self.capture_resize_presentation();
+                    let visual_origin = self.presented_target(id)?.0;
                     let anchor = match source {
                         WindowGrabSource::Compositor { pointer } if self.drag_center_cursor => {
                             TiledMoveAnchor::CenterAt(pointer)
@@ -76,7 +87,10 @@ impl ShellState {
                             TiledMoveAnchor::Preserve
                         }
                     };
-                    let Some(grab) = self.desktop.begin_tiled_move(id, anchor) else {
+                    let Some(grab) =
+                        self.desktop
+                            .begin_tiled_move_from_presentation(id, anchor, visual_origin)
+                    else {
                         self.finish_resize_transactions();
                         return None;
                     };

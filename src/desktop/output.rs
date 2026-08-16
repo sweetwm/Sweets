@@ -15,6 +15,18 @@ pub(crate) use placement::{
 };
 
 impl DesktopState {
+    pub(crate) fn selected_workspace_context(&self) -> Option<(WorkspaceId, String, LayoutRect)> {
+        let selected = self.selected_output?;
+        self.outputs
+            .iter()
+            .find(|output| output.id == selected)
+            .and_then(|output| {
+                output
+                    .workspace
+                    .map(|workspace| (workspace, output.name.clone(), output.bounds))
+            })
+    }
+
     pub(crate) fn output_names_intersecting(&self, geometry: LayoutRect) -> Vec<String> {
         self.outputs
             .iter()

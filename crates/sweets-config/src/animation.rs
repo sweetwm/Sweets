@@ -1,0 +1,260 @@
+/// Maximum configured animation duration in milliseconds
+pub const ANIMATION_DURATION_MAX_MS: u16 = 5_000;
+
+/// Validated animation duration in integer milliseconds
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct AnimationDuration(u16);
+
+impl AnimationDuration {
+    pub const MIN_MS: u16 = 0;
+    pub const MAX_MS: u16 = ANIMATION_DURATION_MAX_MS;
+
+    pub const fn new(milliseconds: u16) -> Option<Self> {
+        if milliseconds <= Self::MAX_MS {
+            Some(Self(milliseconds))
+        } else {
+            None
+        }
+    }
+
+    pub const fn milliseconds(self) -> u16 {
+        self.0
+    }
+
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+}
+
+/// Validated CSS cubic-bezier control points `(x1, y1, x2, y2)`
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnimationCurve {
+    control_points: [f64; 4],
+}
+
+impl AnimationCurve {
+    pub const DEFAULT: Self = Self {
+        control_points: [0.33, 1.0, 0.68, 1.0],
+    };
+
+    pub fn new(x1: f64, y1: f64, x2: f64, y2: f64) -> Option<Self> {
+        let points = [x1, y1, x2, y2];
+        (points.iter().all(|point| point.is_finite())
+            && (0.0..=1.0).contains(&x1)
+            && (0.0..=1.0).contains(&x2)
+            && (-4.0..=4.0).contains(&y1)
+            && (-4.0..=4.0).contains(&y2))
+        .then_some(Self {
+            control_points: points,
+        })
+    }
+
+    pub const fn control_points(self) -> [f64; 4] {
+        self.control_points
+    }
+}
+
+// Construction rejects non-finite values, so equality is reflexive.
+impl Eq for AnimationCurve {}
+
+impl Default for AnimationCurve {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Common enabled/duration/curve settings for one transition family
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AnimationSpec {
+    enabled: bool,
+    duration: AnimationDuration,
+    curve: AnimationCurve,
+}
+
+impl AnimationSpec {
+    const fn with_duration(milliseconds: u16) -> Self {
+        Self {
+            enabled: true,
+            duration: AnimationDuration(milliseconds),
+            curve: AnimationCurve::DEFAULT,
+        }
+    }
+
+    pub const fn enabled(self) -> bool {
+        self.enabled
+    }
+
+    pub const fn duration(self) -> AnimationDuration {
+        self.duration
+    }
+
+    pub const fn curve(self) -> AnimationCurve {
+        self.curve
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    pub(crate) fn set_duration(&mut self, duration: AnimationDuration) {
+        self.duration = duration;
+    }
+
+    pub(crate) fn set_curve(&mut self, curve: AnimationCurve) {
+        self.curve = curve;
+    }
+}
+
+impl Default for AnimationSpec {
+    fn default() -> Self {
+        Self::with_duration(220)
+    }
+}
+
+/// Direction selected for a future workspace-switch transition
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WorkspaceAnimationDirection {
+    #[default]
+    Auto,
+    Horizontal,
+    Vertical,
+}
+
+impl WorkspaceAnimationDirection {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "horizontal" => Some(Self::Horizontal),
+            "vertical" => Some(Self::Vertical),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Horizontal => "horizontal",
+            Self::Vertical => "vertical",
+        }
+    }
+}
+
+/// Workspace-switch settings retain direction separately from common timing
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorkspaceAnimationSpec {
+    animation: AnimationSpec,
+    direction: WorkspaceAnimationDirection,
+}
+
+impl WorkspaceAnimationSpec {
+    pub const fn animation(self) -> AnimationSpec {
+        self.animation
+    }
+
+    pub const fn enabled(self) -> bool {
+        self.animation.enabled()
+    }
+
+    pub const fn duration(self) -> AnimationDuration {
+        self.animation.duration()
+    }
+
+    pub const fn curve(self) -> AnimationCurve {
+        self.animation.curve()
+    }
+
+    pub const fn direction(self) -> WorkspaceAnimationDirection {
+        self.direction
+    }
+
+    pub(crate) fn animation_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.animation
+    }
+
+    pub(crate) fn set_direction(&mut self, direction: WorkspaceAnimationDirection) {
+        self.direction = direction;
+    }
+}
+
+impl Default for WorkspaceAnimationSpec {
+    fn default() -> Self {
+        Self {
+            animation: AnimationSpec::with_duration(220),
+            direction: WorkspaceAnimationDirection::Auto,
+        }
+    }
+}
+
+/// Fully validated animation policy owned independently of the Lua VM
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AnimationsConfig {
+    enabled: bool,
+    window_move: AnimationSpec,
+    window_resize: AnimationSpec,
+    window_open: AnimationSpec,
+    window_close: AnimationSpec,
+    workspace_switch: WorkspaceAnimationSpec,
+}
+
+impl AnimationsConfig {
+    pub const fn enabled(self) -> bool {
+        self.enabled
+    }
+
+    pub const fn window_move(self) -> AnimationSpec {
+        self.window_move
+    }
+
+    pub const fn window_resize(self) -> AnimationSpec {
+        self.window_resize
+    }
+
+    pub const fn window_open(self) -> AnimationSpec {
+        self.window_open
+    }
+
+    pub const fn window_close(self) -> AnimationSpec {
+        self.window_close
+    }
+
+    pub const fn workspace_switch(self) -> WorkspaceAnimationSpec {
+        self.workspace_switch
+    }
+
+    pub(crate) fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    pub(crate) fn window_move_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.window_move
+    }
+
+    pub(crate) fn window_resize_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.window_resize
+    }
+
+    pub(crate) fn window_open_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.window_open
+    }
+
+    pub(crate) fn window_close_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.window_close
+    }
+
+    pub(crate) fn workspace_switch_mut(&mut self) -> &mut WorkspaceAnimationSpec {
+        &mut self.workspace_switch
+    }
+}
+
+impl Default for AnimationsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            window_move: AnimationSpec::with_duration(220),
+            window_resize: AnimationSpec::with_duration(220),
+            window_open: AnimationSpec::with_duration(160),
+            window_close: AnimationSpec::with_duration(160),
+            workspace_switch: WorkspaceAnimationSpec::default(),
+        }
+    }
+}

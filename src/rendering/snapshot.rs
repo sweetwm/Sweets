@@ -25,12 +25,23 @@ use super::{
     SceneRenderElement,
     rounding::{
         RoundedBorderRenderElement, RoundedColorRenderElement, RoundedTextureRenderElement,
-        TextureRoundingMapping, shaders, will_clip,
+        TextureRoundingMapping, fitted_radius, shaders, will_clip,
     },
 };
 
 pub(super) struct CloseSnapshotCache {
     snapshots: RefCell<HashMap<ViewId, CachedSnapshot>>,
+    stats: RefCell<CloseSnapshotStats>,
+    profile: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct CloseSnapshotStats {
+    pub(super) created: u64,
+    pub(super) reused: u64,
+    pub(super) released: u64,
+    pub(super) live_entries: usize,
+    pub(super) max_live_entries: usize,
 }
 
 pub(super) struct SnapshotRefresh {
@@ -42,15 +53,25 @@ pub(super) struct SnapshotRefresh {
 pub(super) struct SnapshotSurfacePresentation {
     pub(super) clip: Rectangle<i32, Physical>,
     pub(super) rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
+}
+
+pub(super) struct SnapshotContentReplacement {
+    pub(super) view_id: ViewId,
+    pub(super) texture: GlesTexture,
+    pub(super) content: Rectangle<i32, Logical>,
+    pub(super) output_geometry: Rectangle<i32, Logical>,
+    pub(super) output_scale: f64,
     pub(super) opacity: f32,
+    pub(super) radius: sweets_config::CornerRadius,
 }
 
 #[derive(Default)]
 struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
-    opacity: Option<f32>,
+    has_content: bool,
 }
 
+#[derive(Clone)]
 enum CachedRenderElement {
     Texture {
         buffer: TextureBuffer<GlesTexture>,
@@ -64,6 +85,7 @@ enum CachedRenderElement {
     Border {
         id: Id,
         commit: CommitCounter,
+        color: Color32F,
         geometry: Rectangle<i32, Physical>,
         logical_size: Size<i32, Logical>,
         shape: Rectangle<f64, Logical>,
@@ -82,9 +104,11 @@ enum CachedRenderElement {
 }
 
 impl CloseSnapshotCache {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(profile: bool) -> Self {
         Self {
             snapshots: RefCell::new(HashMap::new()),
+            stats: RefCell::new(CloseSnapshotStats::default()),
+            profile,
         }
     }
 
@@ -92,24 +116,27 @@ impl CloseSnapshotCache {
         &self,
         renderer: &mut GlesRenderer,
         view_id: ViewId,
-        opacity: f32,
+        fade: f32,
         output_scale: f64,
-        border_color: Color32F,
         white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
-    ) -> Vec<SceneRenderElement> {
+    ) -> Option<Vec<SceneRenderElement>> {
         let snapshots = self.snapshots.borrow();
-        let Some(snapshot) = snapshots.get(&view_id) else {
-            return Vec::new();
-        };
-        let captured = snapshot.opacity.unwrap_or(opacity);
-        let alpha_scale = compositor_alpha_scale(captured, opacity);
-        snapshot
-            .elements
-            .iter()
-            .filter_map(|element| {
-                element.render(renderer, output_scale, border_color, white, alpha_scale)
-            })
-            .collect()
+        let snapshot = snapshots
+            .get(&view_id)
+            .filter(|snapshot| snapshot.has_content)?;
+        if self.profile {
+            let mut stats = self.stats.borrow_mut();
+            stats.reused = stats.reused.saturating_add(1);
+        }
+        Some(
+            snapshot
+                .elements
+                .iter()
+                .filter_map(|element| {
+                    element.render(renderer, output_scale, white, fade.clamp(0.0, 1.0))
+                })
+                .collect(),
+        )
     }
 
     pub(super) fn finish_refresh(&self, refresh: SnapshotRefresh) {
@@ -117,12 +144,138 @@ impl CloseSnapshotCache {
             return;
         }
         let mut snapshots = self.snapshots.borrow_mut();
+        let before = self
+            .profile
+            .then(|| snapshots.keys().copied().collect::<HashSet<_>>());
         for (owner, snapshot) in refresh.entries {
-            if !snapshot.elements.is_empty() && snapshot.opacity.is_some() {
+            if snapshot.has_content {
                 snapshots.insert(owner, snapshot);
             }
         }
         snapshots.retain(|owner, _| refresh.retained.contains(owner));
+        if let Some(before) = before {
+            let created = snapshots
+                .keys()
+                .filter(|owner| !before.contains(owner))
+                .count();
+            let released = before
+                .iter()
+                .filter(|owner| !snapshots.contains_key(owner))
+                .count();
+            let mut stats = self.stats.borrow_mut();
+            stats.created = stats.created.saturating_add(created as u64);
+            stats.released = stats.released.saturating_add(released as u64);
+            stats.live_entries = snapshots.len();
+            stats.max_live_entries = stats.max_live_entries.max(snapshots.len());
+        }
+    }
+
+    pub(super) fn content_elements(
+        &self,
+        view_id: ViewId,
+        output_scale: f64,
+    ) -> Vec<SceneRenderElement> {
+        let snapshots = self.snapshots.borrow();
+        let Some(snapshot) = snapshots.get(&view_id) else {
+            return Vec::new();
+        };
+        snapshot
+            .elements
+            .iter()
+            .filter_map(|element| element.render_content(output_scale, 1.0))
+            .collect()
+    }
+
+    pub(super) fn replace_accepted_content(
+        &self,
+        renderer: &GlesRenderer,
+        replacement: SnapshotContentReplacement,
+    ) {
+        let SnapshotContentReplacement {
+            view_id,
+            texture,
+            content,
+            output_geometry,
+            output_scale,
+            opacity,
+            radius,
+        } = replacement;
+        let clip = super::geometry::physical_rect_from_rounded_edges(
+            content,
+            output_geometry,
+            output_scale,
+        );
+        let texture_size = texture.size();
+        let rounding = (!radius.is_zero()).then(|| {
+            let shape = Rectangle::new(
+                (content.loc - output_geometry.loc).to_f64(),
+                content.size.to_f64(),
+            );
+            let mapping = TextureRoundingMapping {
+                buffer_size: (texture_size.w, texture_size.h).into(),
+                view_src: Rectangle::from_size(Size::<f64, Logical>::from((
+                    f64::from(texture_size.w),
+                    f64::from(texture_size.h),
+                ))),
+                transform: smithay::utils::Transform::Normal,
+                y_inverted: false,
+            };
+            (shape, fitted_radius(radius, shape.size), mapping)
+        });
+        let buffer = TextureBuffer::from_texture(
+            renderer,
+            texture,
+            1,
+            smithay::utils::Transform::Normal,
+            None,
+        );
+        let mut snapshots = self.snapshots.borrow_mut();
+        let existed = self.profile && snapshots.contains_key(&view_id);
+        let borders = snapshots
+            .get(&view_id)
+            .into_iter()
+            .flat_map(|snapshot| snapshot.elements.iter())
+            .filter(|element| matches!(element, CachedRenderElement::Border { .. }))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut elements = vec![CachedRenderElement::Texture {
+            buffer,
+            location: clip.loc.to_f64(),
+            alpha: opacity.clamp(0.0, 1.0),
+            src: Rectangle::from_size(Size::<f64, Logical>::from((
+                f64::from(clip.size.w),
+                f64::from(clip.size.h),
+            ))),
+            size: content.size,
+            clip,
+            rounding,
+        }];
+        elements.extend(borders);
+        snapshots.insert(
+            view_id,
+            CachedSnapshot {
+                elements,
+                has_content: true,
+            },
+        );
+        if self.profile {
+            let mut stats = self.stats.borrow_mut();
+            if existed {
+                stats.reused = stats.reused.saturating_add(1);
+            } else {
+                stats.created = stats.created.saturating_add(1);
+            }
+            stats.live_entries = snapshots.len();
+            stats.max_live_entries = stats.max_live_entries.max(snapshots.len());
+        }
+    }
+
+    pub(super) fn stats(&self) -> CloseSnapshotStats {
+        if self.profile {
+            *self.stats.borrow()
+        } else {
+            CloseSnapshotStats::default()
+        }
     }
 }
 
@@ -166,6 +319,7 @@ impl SnapshotRefresh {
             .push(CachedRenderElement::Border {
                 id: border.id,
                 commit: border.commit,
+                color: border.color,
                 geometry,
                 logical_size,
                 shape,
@@ -186,21 +340,72 @@ impl SnapshotRefresh {
             return;
         };
         self.retained.insert(owner);
+        let cached = elements
+            .filter_map(|element| {
+                CachedRenderElement::from_surface(
+                    renderer,
+                    element,
+                    output_scale,
+                    presentation.clip,
+                    presentation.rounding,
+                )
+            })
+            .collect::<Vec<_>>();
         let entry = self.entries.entry(owner).or_default();
-        entry.opacity = Some(presentation.opacity);
-        entry.elements.extend(elements.filter_map(|element| {
-            CachedRenderElement::from_surface(
-                renderer,
-                element,
-                output_scale,
-                presentation.clip,
-                presentation.rounding,
-            )
-        }));
+        entry.has_content |= !cached.is_empty();
+        entry.elements.extend(cached);
     }
 }
 
 impl CachedRenderElement {
+    fn render_content(
+        &self,
+        output_scale: f64,
+        compositor_alpha_scale: f32,
+    ) -> Option<SceneRenderElement> {
+        match self {
+            Self::Texture {
+                buffer,
+                location,
+                alpha,
+                src,
+                size,
+                clip,
+                ..
+            } => CropRenderElement::from_element(
+                TextureRenderElement::from_texture_buffer(
+                    *location,
+                    buffer,
+                    Some(*alpha * compositor_alpha_scale),
+                    Some(*src),
+                    Some(*size),
+                    Kind::Unspecified,
+                ),
+                output_scale,
+                *clip,
+            )
+            .map(Into::into),
+            Self::Solid {
+                id,
+                commit,
+                color,
+                alpha,
+                geometry,
+                ..
+            } => Some(
+                SolidColorRenderElement::new(
+                    id.clone(),
+                    *geometry,
+                    *commit,
+                    *color * *alpha * compositor_alpha_scale,
+                    Kind::Unspecified,
+                )
+                .into(),
+            ),
+            Self::Border { .. } => None,
+        }
+    }
+
     fn from_surface(
         renderer: &GlesRenderer,
         element: &WaylandSurfaceRenderElement<GlesRenderer>,
@@ -243,9 +448,8 @@ impl CachedRenderElement {
         &self,
         renderer: &mut GlesRenderer,
         output_scale: f64,
-        border_color: Color32F,
         white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
-        compositor_alpha_scale: f32,
+        fade: f32,
     ) -> Option<SceneRenderElement> {
         match self {
             Self::Texture {
@@ -260,7 +464,7 @@ impl CachedRenderElement {
                 let element = TextureRenderElement::from_texture_buffer(
                     *location,
                     buffer,
-                    Some(*alpha * compositor_alpha_scale),
+                    Some(*alpha * fade),
                     Some(*src),
                     Some(*size),
                     Kind::Unspecified,
@@ -286,6 +490,7 @@ impl CachedRenderElement {
             Self::Border {
                 id,
                 commit,
+                color,
                 geometry,
                 logical_size,
                 shape,
@@ -309,7 +514,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        border_color,
+                        *color * fade,
                         *geometry,
                         *shape,
                         *inner_shape,
@@ -338,7 +543,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        border_color,
+                        *color * fade,
                         *shape,
                         *radius,
                         output_scale,
@@ -350,7 +555,7 @@ impl CachedRenderElement {
                         id.clone(),
                         *geometry,
                         *commit,
-                        border_color,
+                        *color * fade,
                         Kind::Unspecified,
                     )
                     .into(),
@@ -381,7 +586,7 @@ impl CachedRenderElement {
                         inner,
                         id.clone(),
                         *commit,
-                        *color * *alpha * compositor_alpha_scale,
+                        *color * *alpha * fade,
                         *shape,
                         *radius,
                         output_scale,
@@ -393,21 +598,13 @@ impl CachedRenderElement {
                         id.clone(),
                         *geometry,
                         *commit,
-                        *color * *alpha * compositor_alpha_scale,
+                        *color * *alpha * fade,
                         Kind::Unspecified,
                     )
                     .into(),
                 )
             }
         }
-    }
-}
-
-fn compositor_alpha_scale(captured: f32, presented: f32) -> f32 {
-    if captured > 0.0 {
-        presented / captured
-    } else {
-        1.0
     }
 }
 
@@ -420,17 +617,4 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
         buffer.w.checked_div(logical.w)
     };
     scale.unwrap_or(1).max(1)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::compositor_alpha_scale;
-
-    #[test]
-    fn close_snapshot_replaces_captured_policy_alpha_once() {
-        assert_eq!(compositor_alpha_scale(0.5, 0.5), 1.0);
-        assert_eq!(0.4 * compositor_alpha_scale(0.5, 0.25), 0.2);
-        assert_eq!(0.4 * compositor_alpha_scale(0.5, 1.0), 0.8);
-        assert_eq!(compositor_alpha_scale(0.0, 0.0), 1.0);
-    }
 }

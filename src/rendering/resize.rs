@@ -1,0 +1,605 @@
+use std::collections::HashSet;
+
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Bind, Color32F, Offscreen, Texture,
+            damage::OutputDamageTracker,
+            element::{Kind, utils::CropRenderElement},
+            gles::{GlesRenderer, GlesTexture},
+            sync::SyncPoint,
+        },
+    },
+    utils::{Buffer, Logical, Rectangle, Size, Transform},
+};
+use tracing::warn;
+
+use crate::{
+    animation::TransitionGeneration,
+    desktop::ViewId,
+    shell::{FrozenResizeContent, SceneResize, SurfaceDamagePolicy},
+};
+
+use super::animation_snapshot::AnimationSnapshotError;
+use super::{
+    SceneOutput, SceneRenderElement,
+    animation_snapshot::{
+        AnimationSnapshotCache, AnimationSnapshotRole, CachedAnimationSnapshotRequest,
+        SceneAnimationSnapshotRequest,
+    },
+    geometry::physical_rect_from_rounded_edges,
+    rounding::{RoundedTextureRenderElement, TextureRoundingMapping, fitted_radius, shaders},
+    snapshot::CloseSnapshotCache,
+};
+
+struct PendingResizeTexture {
+    texture: GlesTexture,
+    sync: SyncPoint,
+    content: Rectangle<i32, Logical>,
+    output_geometry: Rectangle<i32, Logical>,
+    output_scale: f64,
+    opacity: f32,
+    radius: sweets_config::CornerRadius,
+}
+
+struct AcceptedResizeTexture {
+    texture: GlesTexture,
+    content: Rectangle<i32, Logical>,
+    opacity: f32,
+    radius: sweets_config::CornerRadius,
+}
+
+struct ResizeEntry {
+    view_id: ViewId,
+    generation: TransitionGeneration,
+    output_name: String,
+    source: GlesTexture,
+    destination: GlesTexture,
+    accepted: Option<AcceptedResizeTexture>,
+    pending: Option<PendingResizeTexture>,
+}
+
+#[derive(Default)]
+pub(super) struct ResizeRenderCache {
+    entries: Vec<ResizeEntry>,
+    live: HashSet<(ViewId, TransitionGeneration)>,
+    failed: bool,
+}
+
+impl ResizeRenderCache {
+    pub(super) fn begin_frame(&mut self) {
+        self.live.clear();
+        self.failed = false;
+    }
+
+    pub(super) fn render(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        snapshots: &mut AnimationSnapshotCache,
+        close: &CloseSnapshotCache,
+        resize: &SceneResize,
+        output: SceneOutput<'_>,
+    ) -> Option<SceneRenderElement> {
+        self.live.insert((resize.view_id, resize.generation));
+        if output.target != super::RenderTarget::Display {
+            return self.render_accepted(renderer, resize, output);
+        }
+        match self.prepare(renderer, snapshots, close, resize, output) {
+            Ok(element) => Some(element),
+            Err(error) => {
+                self.failed = true;
+                warn!(
+                    view = ?resize.view_id,
+                    generation = resize.generation.get(),
+                    %error,
+                    "window resize animation fell back to the ready presentation"
+                );
+                None
+            }
+        }
+    }
+
+    fn prepare(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        snapshots: &mut AnimationSnapshotCache,
+        close: &CloseSnapshotCache,
+        resize: &SceneResize,
+        output: SceneOutput<'_>,
+    ) -> Result<SceneRenderElement, ResizeRenderError> {
+        if resize.geometry_content.size.0 <= 0 || resize.geometry_content.size.1 <= 0 {
+            return Err(ResizeRenderError::InvalidGeometry);
+        }
+        if !resize.radius.is_zero() && shaders(renderer).0.is_none() {
+            return Err(ResizeRenderError::Shader);
+        }
+        let entry_index = self.entries.iter().position(|entry| {
+            entry.view_id == resize.view_id && entry.generation == resize.generation
+        });
+        let index = if let Some(index) = entry_index {
+            index
+        } else {
+            let source = self
+                .entries
+                .iter()
+                .filter(|entry| entry.view_id == resize.view_id)
+                .filter_map(|entry| entry.accepted.as_ref())
+                .find(|accepted| {
+                    accepted.content
+                        == Rectangle::new(
+                            resize.source_content.location.into(),
+                            resize.source_content.size.into(),
+                        )
+                })
+                .map(|accepted| accepted.texture.clone())
+                .or_else(|| {
+                    let elements = close.content_elements(resize.view_id, output.scale);
+                    let descriptor = snapshot_descriptor(
+                        resize,
+                        AnimationSnapshotRole::Source,
+                        resize.source_outer,
+                        resize.source_content,
+                        0,
+                        output,
+                    );
+                    snapshots
+                        .prepare_cached(renderer, descriptor, elements)
+                        .ok()
+                        .map(|snapshot| snapshot.ordered_texture().clone())
+                })
+                .ok_or(ResizeRenderError::SourceSnapshot)?;
+            let destination = prepare_destination(renderer, snapshots, resize, output)?;
+            self.entries.push(ResizeEntry {
+                view_id: resize.view_id,
+                generation: resize.generation,
+                output_name: resize.destination.output_name.clone(),
+                source,
+                destination,
+                accepted: None,
+                pending: None,
+            });
+            self.entries.len() - 1
+        };
+
+        let frozen = match resize.frozen_content {
+            FrozenResizeContent::Source => &self.entries[index].source,
+            FrozenResizeContent::Destination => &self.entries[index].destination,
+        };
+        let content = Rectangle::new(
+            resize.geometry_content.location.into(),
+            resize.geometry_content.size.into(),
+        );
+        let physical_content =
+            physical_rect_from_rounded_edges(content, output.geometry, output.scale);
+        let (texture, sync) = render_frozen_content(renderer, frozen, physical_content.size)?;
+        self.entries[index].pending = Some(PendingResizeTexture {
+            texture: texture.clone(),
+            sync,
+            content,
+            output_geometry: output.geometry,
+            output_scale: output.scale,
+            opacity: resize.opacity,
+            radius: resize.radius,
+        });
+        resize_texture_element(
+            renderer,
+            texture,
+            content,
+            resize.opacity,
+            resize.radius,
+            output,
+        )
+        .ok_or(ResizeRenderError::Shader)
+    }
+
+    fn render_accepted(
+        &self,
+        renderer: &mut GlesRenderer,
+        resize: &SceneResize,
+        output: SceneOutput<'_>,
+    ) -> Option<SceneRenderElement> {
+        let accepted = self
+            .entries
+            .iter()
+            .find(|entry| entry.view_id == resize.view_id && entry.generation == resize.generation)?
+            .accepted
+            .as_ref()?;
+        resize_texture_element(
+            renderer,
+            accepted.texture.clone(),
+            accepted.content,
+            accepted.opacity,
+            accepted.radius,
+            output,
+        )
+    }
+
+    pub(super) fn accept_output(
+        &mut self,
+        renderer: &GlesRenderer,
+        close: &CloseSnapshotCache,
+        output_name: &str,
+    ) {
+        for entry in &mut self.entries {
+            if entry.output_name != output_name {
+                continue;
+            }
+            let Some(pending) = entry.pending.take() else {
+                continue;
+            };
+            let _copy_complete = pending.sync.is_reached();
+            close.replace_accepted_content(
+                renderer,
+                super::snapshot::SnapshotContentReplacement {
+                    view_id: entry.view_id,
+                    texture: pending.texture.clone(),
+                    content: pending.content,
+                    output_geometry: pending.output_geometry,
+                    output_scale: pending.output_scale,
+                    opacity: pending.opacity,
+                    radius: pending.radius,
+                },
+            );
+            entry.accepted = Some(AcceptedResizeTexture {
+                texture: pending.texture,
+                content: pending.content,
+                opacity: pending.opacity,
+                radius: pending.radius,
+            });
+        }
+    }
+
+    pub(super) fn finish_frame(&mut self, snapshots: &mut AnimationSnapshotCache) {
+        let live = &self.live;
+        self.entries.retain(|entry| {
+            let retain = live.contains(&(entry.view_id, entry.generation));
+            if !retain {
+                snapshots.release_transition(entry.view_id, entry.generation);
+            }
+            retain
+        });
+        snapshots.maintain();
+    }
+
+    pub(super) fn take_failed(&mut self) -> bool {
+        std::mem::take(&mut self.failed)
+    }
+
+    pub(super) const fn has_failed(&self) -> bool {
+        self.failed
+    }
+}
+
+fn prepare_destination(
+    renderer: &mut GlesRenderer,
+    snapshots: &mut AnimationSnapshotCache,
+    resize: &SceneResize,
+    output: SceneOutput<'_>,
+) -> Result<GlesTexture, ResizeRenderError> {
+    let mut scene = resize.destination.clone();
+    scene.opacity = 1.0;
+    scene.rounding = None;
+    scene.protocol_blur = None;
+    scene.snapshot_owner = None;
+    let descriptor = snapshot_descriptor(
+        resize,
+        AnimationSnapshotRole::Destination,
+        resize.target_outer,
+        resize.target_content,
+        resize.content_revision,
+        output,
+    );
+    snapshots
+        .prepare_scene(
+            renderer,
+            SceneAnimationSnapshotRequest { descriptor, scene },
+        )
+        .map(|snapshot| snapshot.ordered_texture().clone())
+        .map_err(ResizeRenderError::DestinationSnapshot)
+}
+
+fn snapshot_descriptor(
+    resize: &SceneResize,
+    role: AnimationSnapshotRole,
+    outer: crate::layout::LayoutRect,
+    content: crate::layout::LayoutRect,
+    content_revision: u64,
+    output: SceneOutput<'_>,
+) -> CachedAnimationSnapshotRequest {
+    CachedAnimationSnapshotRequest {
+        view_id: resize.view_id,
+        transition: resize.generation,
+        role,
+        output_name: resize.destination.output_name.clone(),
+        outer,
+        content,
+        content_revision,
+        output_geometry: output.geometry,
+        output_scale: output.scale,
+        output_transform: output.transform,
+        opacity_basis: 1.0,
+        corner_radius: sweets_config::CornerRadius::default(),
+        visual_epoch: 0,
+        damage_policy: SurfaceDamagePolicy::Tracked,
+    }
+}
+
+fn render_frozen_content(
+    renderer: &mut GlesRenderer,
+    frozen: &GlesTexture,
+    physical_size: Size<i32, smithay::utils::Physical>,
+) -> Result<(GlesTexture, SyncPoint), ResizeRenderError> {
+    use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
+
+    if physical_size.w <= 0 || physical_size.h <= 0 {
+        return Err(ResizeRenderError::InvalidGeometry);
+    }
+    let frozen_size = frozen.size();
+    if physical_size.w.saturating_sub(frozen_size.w) > 1
+        || physical_size.h.saturating_sub(frozen_size.h) > 1
+    {
+        return Err(ResizeRenderError::FrozenContentCoverage);
+    }
+    let buffer = TextureBuffer::from_texture(renderer, frozen.clone(), 1, Transform::Normal, None);
+    let copy_size = (
+        physical_size.w.min(frozen_size.w),
+        physical_size.h.min(frozen_size.h),
+    );
+    let texture_element = |location: (i32, i32), source: Rectangle<i32, Logical>| {
+        TextureRenderElement::from_texture_buffer(
+            (f64::from(location.0), f64::from(location.1)),
+            &buffer,
+            None,
+            Some(source.to_f64()),
+            Some(source.size),
+            Kind::Unspecified,
+        )
+    };
+    let mut elements = vec![texture_element(
+        (0, 0),
+        Rectangle::from_size(copy_size.into()),
+    )];
+    if physical_size.w > frozen_size.w {
+        elements.push(texture_element(
+            (frozen_size.w, 0),
+            Rectangle::new((frozen_size.w - 1, 0).into(), (1, copy_size.1).into()),
+        ));
+    }
+    if physical_size.h > frozen_size.h {
+        elements.push(texture_element(
+            (0, frozen_size.h),
+            Rectangle::new((0, frozen_size.h - 1).into(), (copy_size.0, 1).into()),
+        ));
+    }
+    if physical_size.w > frozen_size.w && physical_size.h > frozen_size.h {
+        elements.push(texture_element(
+            (frozen_size.w, frozen_size.h),
+            Rectangle::new((frozen_size.w - 1, frozen_size.h - 1).into(), (1, 1).into()),
+        ));
+    }
+    let buffer_size: Size<i32, Buffer> = (physical_size.w, physical_size.h).into();
+    let mut texture =
+        Offscreen::<GlesTexture>::create_buffer(renderer, Fourcc::Abgr8888, buffer_size)
+            .map_err(|_| ResizeRenderError::Renderer)?;
+    let mut framebuffer = renderer
+        .bind(&mut texture)
+        .map_err(|_| ResizeRenderError::Renderer)?;
+    let mut tracker = OutputDamageTracker::new(physical_size, 1.0, Transform::Normal);
+    let result = tracker
+        .render_output(
+            renderer,
+            &mut framebuffer,
+            0,
+            &elements,
+            Color32F::TRANSPARENT,
+        )
+        .map_err(|_| ResizeRenderError::Renderer)?;
+    let sync = result.sync;
+    drop(framebuffer);
+    Ok((texture, sync))
+}
+
+pub(super) fn resize_texture_element(
+    renderer: &mut GlesRenderer,
+    texture: GlesTexture,
+    content: Rectangle<i32, Logical>,
+    opacity: f32,
+    radius: sweets_config::CornerRadius,
+    output: SceneOutput<'_>,
+) -> Option<SceneRenderElement> {
+    use smithay::backend::renderer::element::texture::{TextureBuffer, TextureRenderElement};
+
+    let physical = physical_rect_from_rounded_edges(content, output.geometry, output.scale);
+    let texture_size = texture.size();
+    let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
+    let element = TextureRenderElement::from_texture_buffer(
+        physical.loc.to_f64(),
+        &buffer,
+        Some(opacity.clamp(0.0, 1.0)),
+        Some(Rectangle::from_size(Size::<f64, Logical>::from((
+            f64::from(texture_size.w),
+            f64::from(texture_size.h),
+        )))),
+        Some(content.size),
+        Kind::Unspecified,
+    );
+    if radius.is_zero() {
+        return CropRenderElement::from_element(element, output.scale, physical).map(Into::into);
+    }
+    let (Some(shader), _, _) = shaders(renderer) else {
+        return None;
+    };
+    let local_shape = Rectangle::new(
+        (content.loc - output.geometry.loc).to_f64(),
+        content.size.to_f64(),
+    );
+    let mapping = TextureRoundingMapping {
+        buffer_size: (texture_size.w, texture_size.h).into(),
+        view_src: Rectangle::from_size(Size::<f64, Logical>::from((
+            f64::from(texture_size.w),
+            f64::from(texture_size.h),
+        ))),
+        transform: Transform::Normal,
+        y_inverted: false,
+    };
+    Some(
+        RoundedTextureRenderElement::from_snapshot(
+            element,
+            output.scale,
+            local_shape,
+            fitted_radius(radius, local_shape.size),
+            mapping,
+            shader,
+        )
+        .into(),
+    )
+}
+
+#[derive(Debug)]
+enum ResizeRenderError {
+    InvalidGeometry,
+    FrozenContentCoverage,
+    SourceSnapshot,
+    DestinationSnapshot(AnimationSnapshotError),
+    Shader,
+    Renderer,
+}
+
+impl std::fmt::Display for ResizeRenderError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::InvalidGeometry => "invalid intermediate geometry",
+            Self::FrozenContentCoverage => "frozen content does not cover intermediate geometry",
+            Self::SourceSnapshot => "source snapshot is unavailable",
+            Self::DestinationSnapshot(error) => {
+                return write!(formatter, "destination snapshot is unavailable: {error}");
+            }
+            Self::Shader => "resize shader is unavailable",
+            Self::Renderer => "renderer could not prepare the resize texture",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{
+        backend::{
+            egl::{EGLContext, EGLDisplay, native::EGLSurfacelessDisplay},
+            renderer::{
+                Color32F, ExportMem, Texture,
+                element::{Id, Kind, solid::SolidColorRenderElement},
+                gles::{GlesRenderer, GlesTexture},
+                utils::CommitCounter,
+            },
+        },
+        utils::{Physical, Rectangle},
+    };
+
+    use super::render_frozen_content;
+    use crate::rendering::animation_snapshot::render_snapshot_elements;
+
+    #[test]
+    fn frozen_content_is_cropped_one_to_one_without_blending_or_stretching() {
+        let Some(mut renderer) = surfaceless_renderer() else {
+            eprintln!("EGL surfaceless rendering unavailable; frozen resize lab skipped");
+            return;
+        };
+        let clip = Rectangle::<i32, Physical>::new((0, 0).into(), (4, 2).into());
+        let source_elements = [
+            SolidColorRenderElement::new(
+                Id::new(),
+                Rectangle::new((0, 0).into(), (2, 2).into()),
+                CommitCounter::default(),
+                Color32F::new(1.0, 0.0, 0.0, 1.0),
+                Kind::Unspecified,
+            ),
+            SolidColorRenderElement::new(
+                Id::new(),
+                Rectangle::new((2, 0).into(), (2, 2).into()),
+                CommitCounter::default(),
+                Color32F::new(0.0, 1.0, 0.0, 1.0),
+                Kind::Unspecified,
+            ),
+        ];
+        let (source, source_sync) =
+            render_snapshot_elements(&mut renderer, clip, 1.0, &source_elements)
+                .expect("source pattern renders");
+        source_sync.wait().expect("source pattern completes");
+
+        let (full, full_sync) = render_frozen_content(&mut renderer, &source, (4, 2).into())
+            .expect("full frozen texture renders");
+        full_sync.wait().expect("full frozen texture completes");
+        let full = read_texture(&mut renderer, &full);
+        assert_eq!(
+            full.chunks_exact(4)
+                .filter(|pixel| *pixel == [255, 0, 0, 255])
+                .count(),
+            4
+        );
+        assert_eq!(
+            full.chunks_exact(4)
+                .filter(|pixel| *pixel == [0, 255, 0, 255])
+                .count(),
+            4
+        );
+
+        let (cropped, cropped_sync) = render_frozen_content(&mut renderer, &source, (2, 2).into())
+            .expect("frozen texture crops");
+        cropped_sync.wait().expect("frozen crop completes");
+        let cropped = read_texture(&mut renderer, &cropped);
+        assert!(
+            cropped
+                .chunks_exact(4)
+                .all(|pixel| pixel == [255, 0, 0, 255])
+        );
+
+        let (extended, extended_sync) =
+            render_frozen_content(&mut renderer, &source, (5, 2).into())
+                .expect("one fractional-rounding edge pixel extends");
+        extended_sync
+            .wait()
+            .expect("frozen edge extension completes");
+        let extended = read_texture(&mut renderer, &extended);
+        assert_eq!(
+            extended
+                .chunks_exact(4)
+                .filter(|pixel| *pixel == [255, 0, 0, 255])
+                .count(),
+            4
+        );
+        assert_eq!(
+            extended
+                .chunks_exact(4)
+                .filter(|pixel| *pixel == [0, 255, 0, 255])
+                .count(),
+            6
+        );
+    }
+
+    fn read_texture(renderer: &mut GlesRenderer, texture: &GlesTexture) -> Vec<u8> {
+        let mapping = renderer
+            .copy_texture(
+                texture,
+                Rectangle::from_size(texture.size()),
+                smithay::backend::allocator::Fourcc::Abgr8888,
+            )
+            .expect("resize texture can be downloaded");
+        renderer
+            .map_texture(&mapping)
+            .expect("resize texture can be mapped")
+            .to_vec()
+    }
+
+    #[allow(
+        unsafe_code,
+        reason = "Smithay EGL construction requires an audited unsafe call"
+    )]
+    fn surfaceless_renderer() -> Option<GlesRenderer> {
+        unsafe {
+            let display = EGLDisplay::new(EGLSurfacelessDisplay).ok()?;
+            let context = EGLContext::new(&display).ok()?;
+            GlesRenderer::new(context).ok()
+        }
+    }
+}

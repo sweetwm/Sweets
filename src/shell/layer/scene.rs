@@ -89,6 +89,7 @@ impl LayerScene {
                         protocol_blur,
                         optimized_blur_source: matches!(layer, Layer::Background | Layer::Bottom)
                             && !consumes_blur,
+                        exclusive_output: false,
                         special: false,
                     });
                 }
@@ -230,6 +231,7 @@ fn layer_popup_surfaces(
                 opacity,
                 protocol_blur,
                 optimized_blur_source: false,
+                exclusive_output: false,
                 special: false,
             }
         })
@@ -348,6 +350,7 @@ fn layer_blur_element(
         alpha: parameters.opacity.value(),
         alpha_mask,
         output_name: output.name(),
+        exclusive_output: false,
         special: false,
     })
 }

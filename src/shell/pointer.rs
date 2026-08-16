@@ -64,7 +64,10 @@ impl ShellState {
         else {
             return;
         };
-        let Some((outer, _)) = self.presented_target(self.views[index].id()) else {
+        let Some(outer) = self
+            .window_visual_frame(self.views[index].id())
+            .map(|frame| frame.geometry().outer())
+        else {
             return;
         };
         if let Some(position) = NormalizedPointerPosition::capture(outer, location) {

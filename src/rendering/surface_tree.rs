@@ -2,7 +2,7 @@ use smithay::{
     backend::renderer::{
         element::{Kind, surface::WaylandSurfaceRenderElement},
         gles::GlesRenderer,
-        utils::RendererSurfaceStateUserData,
+        utils::{Buffer as RendererBuffer, RendererSurfaceStateUserData},
     },
     utils::{Logical, Physical, Point, Rectangle, Scale},
     wayland::compositor::{TraversalAction, with_surface_tree_downward},
@@ -15,6 +15,11 @@ use super::blur;
 pub(super) struct SurfaceTreeNode {
     pub(super) surface: WaylandSurfaceRenderElement<GlesRenderer>,
     pub(super) blur: Option<blur::BlurRenderElement>,
+}
+
+pub(super) struct SnapshotSurfaceTree {
+    pub(super) nodes: Vec<SurfaceTreeNode>,
+    pub(super) buffers: Vec<RendererBuffer>,
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +35,34 @@ pub(super) fn render(
     output_scale: f64,
     optimized: Option<&blur::PreparedOptimizedBlur>,
 ) -> Vec<SurfaceTreeNode> {
+    render_internal(
+        renderer,
+        scene,
+        output_geometry,
+        output_scale,
+        optimized,
+        false,
+    )
+    .nodes
+}
+
+pub(super) fn snapshot(
+    renderer: &mut GlesRenderer,
+    scene: &SceneSurface,
+    output_geometry: Rectangle<i32, Logical>,
+    output_scale: f64,
+) -> SnapshotSurfaceTree {
+    render_internal(renderer, scene, output_geometry, output_scale, None, true)
+}
+
+fn render_internal(
+    renderer: &mut GlesRenderer,
+    scene: &SceneSurface,
+    output_geometry: Rectangle<i32, Logical>,
+    output_scale: f64,
+    optimized: Option<&blur::PreparedOptimizedBlur>,
+    retain_buffers: bool,
+) -> SnapshotSurfaceTree {
     let logical = scene.location - output_geometry.loc;
     let physical: Point<i32, Physical> = logical.to_physical_precise_round(output_scale);
     let initial = TreeLocation {
@@ -38,6 +71,7 @@ pub(super) fn render(
     };
     let scale = Scale::from(output_scale);
     let mut nodes = Vec::new();
+    let mut buffers = Vec::new();
     with_surface_tree_downward(
         &scene.surface,
         initial,
@@ -66,6 +100,9 @@ pub(super) fn render(
             let Some(view) = guard.view() else {
                 return;
             };
+            if retain_buffers && let Some(buffer) = guard.buffer().cloned() {
+                buffers.push(buffer);
+            }
             let mut location = *location;
             location.physical += view.offset.to_f64().to_physical(scale);
             location.logical += view.offset;
@@ -108,5 +145,5 @@ pub(super) fn render(
         },
         |_, _, _| true,
     );
-    nodes
+    SnapshotSurfaceTree { nodes, buffers }
 }

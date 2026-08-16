@@ -33,6 +33,11 @@ impl State {
             .fullscreen_output_names()
             .into_iter()
             .filter(|output| Some(*output) != self.shell.presented_special_output_name())
+            .filter(|output| !self.shell.window_move_blocks_scanout(output))
+            .filter(|output| !self.shell.window_resize_paces_output(output))
+            .filter(|output| !self.shell.window_open_paces_output(output))
+            .filter(|output| !self.shell.window_close_paces_output(output))
+            .filter(|output| !self.shell.workspace_transition_paces_output(output))
             .map(str::to_owned)
             .collect()
     }
@@ -51,6 +56,11 @@ impl State {
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         if self.is_session_locked() {
+            self.shell.settle_window_movements();
+            self.shell.settle_window_resizes();
+            self.shell.settle_window_open_fades();
+            self.shell.settle_window_close_fades();
+            self.shell.settle_workspace_transitions();
             return self.session_lock_scene_elements();
         }
         let fullscreen_outputs = self

@@ -142,6 +142,7 @@ mod tests {
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
+            exclusive_output: false,
             special: false,
         }
     }
@@ -186,6 +187,7 @@ mod tests {
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
+            exclusive_output: false,
             special: false,
         };
         let geometry = BlurGeometry::for_output(
@@ -223,6 +225,7 @@ mod tests {
                     alpha: 1.0,
                     alpha_mask: None,
                     output_name: "test".to_owned(),
+                    exclusive_output: false,
                     special: false,
                 },
                 Rectangle::new((0, 0).into(), (100, 80).into()),
@@ -254,6 +257,7 @@ mod tests {
             alpha: 0.75,
             alpha_mask: None,
             output_name: "test".to_owned(),
+            exclusive_output: false,
             special: false,
         };
         let geometry = BlurGeometry::for_output(
@@ -317,6 +321,7 @@ mod tests {
                 alpha: 1.0,
                 alpha_mask: None,
                 output_name: "test".to_owned(),
+                exclusive_output: false,
                 special: false,
             };
             assert_eq!(

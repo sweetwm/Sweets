@@ -29,6 +29,10 @@ pub(crate) struct NativeRenderStatus {
     pub(crate) no_damage_count: usize,
     pub(crate) powered_off_count: usize,
     pub(crate) session_deactivated: bool,
+    pub(crate) resize_failed: bool,
+    pub(crate) opening_failed: bool,
+    pub(crate) closing_failed: bool,
+    pub(crate) animation_resources: Vec<(Output, crate::rendering::AnimationSnapshotStats)>,
 }
 
 pub(crate) struct NativeFrameState {
@@ -70,6 +74,12 @@ impl NativeBackend {
             for (output, result) in outcomes {
                 status.output_count += 1;
                 let outcome = result.outcome;
+                status.resize_failed |= result.resize_failed;
+                status.opening_failed |= result.opening_failed;
+                status.closing_failed |= result.closing_failed;
+                if let Some(resources) = result.animation_resources {
+                    status.animation_resources.push((output.clone(), resources));
+                }
                 match outcome {
                     RenderOutcome::Queued => status.queued_count += 1,
                     RenderOutcome::Deferred => status.deferred_count += 1,

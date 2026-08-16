@@ -444,9 +444,17 @@ impl State {
             .nested_mut()
             .map(|backend| backend.output().clone())
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
+        if self.animation_profile_enabled() {
+            self.retain_animation_profile_outputs(&[output.name()]);
+        }
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(&output, now);
         self.prepare_output_timing(&output, target);
+        self.prepare_window_move_frame(&output.name(), target);
+        self.prepare_window_resize_frame(&output.name(), target);
+        self.prepare_window_open_frame(&output.name(), target);
+        self.prepare_window_close_frame(&output.name(), target);
+        self.prepare_workspace_transition_frame(&output.name(), target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -454,14 +462,49 @@ impl State {
             .backend
             .nested_mut()
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
-        let status = backend
-            .render(&surfaces, &cursor, secure_scene)
-            .context("rendering the nested output")?;
+        let status = match backend.render(&surfaces, &cursor, secure_scene) {
+            Ok(status) => status,
+            Err(error) => {
+                self.settle_window_movements();
+                self.settle_window_resizes();
+                self.settle_window_open_fades();
+                self.settle_window_close_fades();
+                self.settle_workspace_transitions();
+                return Err(error).context("rendering the nested output");
+            }
+        };
         let callback_time = backend.elapsed();
+        if status.resize_failed || status.opening_failed {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            self.resume_queued_resize_transaction();
+            self.request_redraw();
+        } else if self.materialize_window_resize_frame(&output.name()) {
+            self.request_redraw();
+        }
+        if status.closing_failed {
+            self.settle_window_close_fades();
+            self.request_redraw();
+        }
         if status.secure_presented {
             self.session_lock_output_presented(&output);
         }
         if status.submitted {
+            if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
             if let Some(states) = status.states.as_ref() {
                 self.record_output_render_submission(&output, states);
             }
@@ -473,16 +516,62 @@ impl State {
             );
             self.send_frame_callbacks(&output, callback_time);
         } else {
+            if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_no_damage(&output, now);
         }
+        self.record_animation_profile(
+            &output.name(),
+            status.submitted,
+            animation_fallback_count(
+                status.resize_failed,
+                status.opening_failed,
+                status.closing_failed,
+            ),
+            status.animation_resources,
+        );
         Ok(())
     }
 
     fn render_native_outputs(&mut self) -> Result<NativeRenderStatus, RuntimeError> {
         let now = crate::frame::monotonic_now();
-        for (output, _) in self.backend.outputs() {
-            let target = self.output_frame_target(&output, now);
-            self.prepare_output_timing(&output, target);
+        let output_targets = self
+            .backend
+            .outputs()
+            .into_iter()
+            .map(|(output, _)| {
+                let target = self.output_frame_target(&output, now);
+                (output, target)
+            })
+            .collect::<Vec<_>>();
+        if self.animation_profile_enabled() {
+            self.retain_animation_profile_outputs(
+                &output_targets
+                    .iter()
+                    .map(|(output, _)| output.name())
+                    .collect::<Vec<_>>(),
+            );
+        }
+        for (output, target) in &output_targets {
+            self.prepare_output_timing(output, *target);
+            self.prepare_window_move_frame(&output.name(), *target);
+            self.prepare_window_resize_frame(&output.name(), *target);
+            self.prepare_window_open_frame(&output.name(), *target);
+            self.prepare_window_close_frame(&output.name(), *target);
+            self.prepare_workspace_transition_frame(&output.name(), *target);
         }
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
@@ -492,13 +581,43 @@ impl State {
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
-        let status = backend
-            .render(&surfaces, &cursor, secure_scene, &fullscreen_outputs)
-            .context("rendering native outputs")?;
+        let status = match backend.render(&surfaces, &cursor, secure_scene, &fullscreen_outputs) {
+            Ok(status) => status,
+            Err(error) => {
+                self.settle_window_movements();
+                self.settle_window_resizes();
+                self.settle_window_open_fades();
+                self.settle_window_close_fades();
+                self.settle_workspace_transitions();
+                return Err(error).context("rendering native outputs");
+            }
+        };
         let callback_time = backend.elapsed();
         if status.session_deactivated {
+            self.settle_window_movements();
+            self.settle_window_resizes();
+            self.settle_window_open_fades();
+            self.settle_window_close_fades();
+            self.settle_workspace_transitions();
             self.suspend_native_session_policy();
             return Ok(status);
+        }
+        if status.resize_failed || status.opening_failed {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            self.resume_queued_resize_transaction();
+            self.request_redraw();
+        }
+        if status.closing_failed {
+            self.settle_window_close_fades();
+            self.request_redraw();
+        }
+        if !status.resize_failed {
+            for (output, _) in &output_targets {
+                if self.materialize_window_resize_frame(&output.name()) {
+                    self.request_redraw();
+                }
+            }
         }
         for frame in &status.frame_states {
             let submitted = status.queued_outputs.contains(&frame.output);
@@ -511,12 +630,67 @@ impl State {
             );
         }
         self.refresh_on_demand_adaptive_sync();
+        let mut animation_fallbacks = animation_fallback_count(
+            status.resize_failed,
+            status.opening_failed,
+            status.closing_failed,
+        );
         for output in &status.queued_outputs {
+            if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
+            let resources = status
+                .animation_resources
+                .iter()
+                .find_map(|(candidate, resources)| (candidate == output).then_some(*resources));
+            self.record_animation_profile(
+                &output.name(),
+                true,
+                std::mem::take(&mut animation_fallbacks),
+                resources,
+            );
         }
         for output in &status.no_damage_outputs {
+            if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_no_damage(output, now);
+            let resources = status
+                .animation_resources
+                .iter()
+                .find_map(|(candidate, resources)| (candidate == output).then_some(*resources));
+            self.record_animation_profile(
+                &output.name(),
+                false,
+                std::mem::take(&mut animation_fallbacks),
+                resources,
+            );
         }
         Ok(status)
     }
@@ -544,6 +718,11 @@ impl State {
     }
 
     fn suspend_native_session_policy(&mut self) {
+        self.settle_window_movements();
+        self.settle_window_resizes();
+        self.settle_window_open_fades();
+        self.settle_window_close_fades();
+        self.settle_workspace_transitions();
         self.suspend_capture();
         self.capture_engine.invalidate();
         self.suspend_native_pointer_interactions();
@@ -556,6 +735,11 @@ impl State {
     }
 
     pub(crate) fn invalidate_capture_and_scene_resources(&mut self) {
+        self.settle_window_movements();
+        self.settle_window_resizes();
+        self.settle_window_open_fades();
+        self.settle_window_close_fades();
+        self.settle_workspace_transitions();
         self.capture_engine.invalidate();
         self.backend.invalidate_scene_resources();
     }
@@ -939,6 +1123,10 @@ impl State {
             }
         }
     }
+}
+
+fn animation_fallback_count(resize: bool, opening: bool, closing: bool) -> u64 {
+    u64::from(resize) + u64::from(opening) + u64::from(closing)
 }
 
 struct QueuedAction {

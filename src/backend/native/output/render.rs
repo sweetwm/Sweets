@@ -41,6 +41,10 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::QueueRetry,
                 state: None,
+                resize_failed: false,
+                opening_failed: false,
+                closing_failed: false,
+                animation_resources: None,
             });
         }
         match self.render(renderer, surfaces, cursor, secure_scene, fullscreen) {
@@ -72,6 +76,10 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::PoweredOff,
                 state: None,
+                resize_failed: false,
+                opening_failed: false,
+                closing_failed: false,
+                animation_resources: None,
             });
         }
         if self.page_flip.is_pending() {
@@ -79,6 +87,10 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::Deferred,
                 state: None,
+                resize_failed: false,
+                opening_failed: false,
+                closing_failed: false,
+                animation_resources: None,
             });
         }
 
@@ -97,6 +109,10 @@ impl NativeOutput {
                 target: RenderTarget::Display,
             },
         );
+        let resize_failed = self.cursor_renderer.take_resize_failure();
+        let opening_failed = self.cursor_renderer.take_opening_failure();
+        let closing_failed = self.cursor_renderer.take_closing_failure();
+        let animation_resources = self.cursor_renderer.animation_snapshot_stats();
         let optimized_blur = self.cursor_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
@@ -162,9 +178,17 @@ impl NativeOutput {
             self.profiler.record(profile_sample);
             self.display_frame_capture = display_frame_capture;
             self.log_plane_transition(primary_scanout, hardware_cursor);
+            self.cursor_renderer
+                .accept_resize_frame(renderer, &output_name);
+            self.cursor_renderer
+                .accept_opening_frame(renderer, &output_name);
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::NoDamage,
                 state: Some(state),
+                resize_failed,
+                opening_failed,
+                closing_failed,
+                animation_resources,
             });
         }
         drop(frame);
@@ -178,9 +202,17 @@ impl NativeOutput {
         self.profiler.record(profile_sample);
         self.display_frame_capture = display_frame_capture;
         self.log_plane_transition(primary_scanout, hardware_cursor);
+        self.cursor_renderer
+            .accept_resize_frame(renderer, &output_name);
+        self.cursor_renderer
+            .accept_opening_frame(renderer, &output_name);
         Ok(OutputRenderResult {
             outcome: RenderOutcome::Queued,
             state: Some(state),
+            resize_failed,
+            opening_failed,
+            closing_failed,
+            animation_resources,
         })
     }
 

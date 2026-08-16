@@ -208,6 +208,10 @@ impl State {
         if !self.output_has_pending_callbacks(output)
             && !self.has_fifo_barrier_for_output(output)
             && !self.shell.resize_transaction_paces_output(&output.name())
+            && !self.shell.window_move_paces_output(&output.name())
+            && !self.shell.window_resize_paces_output(&output.name())
+            && !self.shell.window_close_paces_output(&output.name())
+            && !self.shell.workspace_transition_paces_output(&output.name())
         {
             return;
         }

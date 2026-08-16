@@ -1,11 +1,8 @@
-use smithay::{
-    backend::renderer::utils::with_renderer_surface_state,
-    utils::{Logical, Point, Rectangle, Size},
-};
+use smithay::utils::{Logical, Point, Size};
 
 use crate::desktop::ViewId;
 
-use super::{SceneElement, SceneRounding, SceneSurface, ShellState, SurfaceDamagePolicy};
+use super::{SceneElement, ShellState};
 
 pub(crate) struct ViewCaptureScene {
     pub(crate) view_id: ViewId,
@@ -20,54 +17,31 @@ impl ShellState {
         if !self.desktop.is_mapped(view_id) {
             return None;
         }
-        let view = self.views.iter().find(|view| view.id() == view_id)?;
-        let root = view.root_surface().clone();
-        let has_buffer =
-            with_renderer_surface_state(&root, |state| state.buffer().is_some()).unwrap_or(false);
-        if !has_buffer {
+        let frame = self.window_visual_frame(view_id)?;
+        if !frame.has_root_buffer() {
             return None;
         }
 
-        let (_, content) = self.presented_target(view_id)?;
-        if content.size.0 <= 0 || content.size.1 <= 0 {
+        let projection = frame.geometry().capture_projection();
+        if projection.logical_size.w <= 0 || projection.logical_size.h <= 0 {
             return None;
         }
-        let output_name = self.presented_output_name(view_id)?.to_owned();
-        let appearance = self.presented_appearance(view);
-        let capture_origin = Point::<i32, Logical>::from(content.location);
-        let logical_size = Size::<i32, Logical>::from(content.size);
-        let surface = SceneSurface {
-            surface: root,
-            location: view.surface_location(content) - capture_origin,
-            clip: Some(Rectangle::from_size(logical_size)),
-            visibility: None,
-            output_name: output_name.clone(),
-            snapshot_owner: None,
-            damage_policy: if view.is_x11() {
-                SurfaceDamagePolicy::FullOnFractionalScale
-            } else {
-                SurfaceDamagePolicy::Tracked
-            },
-            rounding: {
-                let radius = appearance.corner_radius();
-                (!radius.is_zero()).then_some(SceneRounding {
-                    geometry: Rectangle::from_size(logical_size),
-                    radius,
-                })
-            },
-            opacity: appearance.opacity(),
-            protocol_blur: None,
-            optimized_blur_source: false,
-            special: false,
-        };
+        let mut surface = frame.root_scene_surface(None);
+        surface.location = projection.surface_location;
+        surface.clip = Some(smithay::utils::Rectangle::from_size(
+            projection.logical_size,
+        ));
+        surface.snapshot_owner = None;
+        surface.protocol_blur = None;
+        surface.special = false;
+        if let Some(rounding) = &mut surface.rounding {
+            rounding.geometry = smithay::utils::Rectangle::from_size(projection.logical_size);
+        }
         Some(ViewCaptureScene {
             view_id,
-            output_name,
-            logical_size,
-            cursor_offset: Point::from((
-                -f64::from(capture_origin.x),
-                -f64::from(capture_origin.y),
-            )),
+            output_name: frame.output_name().to_owned(),
+            logical_size: projection.logical_size,
+            cursor_offset: projection.cursor_offset,
             elements: vec![SceneElement::Surface(surface)],
         })
     }

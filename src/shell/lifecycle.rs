@@ -119,6 +119,9 @@ impl ShellState {
                 self.capture_resize_presentation();
                 let focus_new = self.desktop.auto_focus_on_map(id);
                 self.desktop.map_view_with_focus(id, focus_new);
+                if kind == ToplevelMapKind::Initial {
+                    self.mark_initial_open_fade(id);
+                }
                 self.sync_floating_committed_size(id, committed_size);
                 if let (Some(outer), Some(content), Some(output_name)) = (
                     self.desktop.target(id),
@@ -140,6 +143,8 @@ impl ShellState {
             }
             (true, false) => {
                 self.cancel_floating_resize(id);
+                self.views[index].pending_open_fade = false;
+                self.views[index].open_fade = None;
                 self.desktop.unmap_view(id);
                 self.sync_toplevel_configures();
                 self.reconfigure_popups_for_output();

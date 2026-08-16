@@ -107,6 +107,44 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
                     return OptimizedDemand::Visible(effect.strength);
                 }
             }
+            SceneElement::Resize(resize) => {
+                for effect in resize
+                    .protocol_blurs
+                    .iter()
+                    .chain(resize.blur.iter())
+                    .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
+                {
+                    saw_demand = true;
+                    if effect_is_uncovered(effect, output, &opaque) {
+                        return OptimizedDemand::Visible(effect.strength);
+                    }
+                }
+            }
+            SceneElement::OpenFade(open) => {
+                for effect in open
+                    .protocol_blurs
+                    .iter()
+                    .chain(open.blur.iter())
+                    .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
+                {
+                    saw_demand = true;
+                    if effect_is_uncovered(effect, output, &opaque) {
+                        return OptimizedDemand::Visible(effect.strength);
+                    }
+                }
+            }
+            SceneElement::CloseFade(close) => {
+                for effect in close
+                    .effects
+                    .iter()
+                    .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
+                {
+                    saw_demand = true;
+                    if effect_is_uncovered(effect, output, &opaque) {
+                        return OptimizedDemand::Visible(effect.strength);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -270,6 +308,7 @@ mod tests {
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
+            exclusive_output: false,
             special: false,
         }
     }

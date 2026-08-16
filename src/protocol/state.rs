@@ -58,6 +58,34 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn animation_profile_enabled(&self) -> bool {
+        self.animation_profiler.enabled()
+    }
+
+    pub(crate) fn record_animation_profile(
+        &mut self,
+        output_name: &str,
+        submitted: bool,
+        fallbacks: u64,
+        resources: Option<crate::rendering::AnimationSnapshotStats>,
+    ) {
+        if !self.animation_profiler.enabled() {
+            return;
+        }
+        let activity = self.shell.animation_profile_activity();
+        self.animation_profiler.record_frame(
+            output_name,
+            submitted,
+            fallbacks,
+            activity,
+            resources,
+        );
+    }
+
+    pub(crate) fn retain_animation_profile_outputs(&mut self, outputs: &[String]) {
+        self.animation_profiler.retain_outputs(outputs);
+    }
+
     pub(crate) fn install_runtime(&mut self, runtime: crate::compositor::RuntimeData) {
         assert!(
             self.runtime.is_none(),
@@ -235,6 +263,7 @@ impl State {
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
+            animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             redraw_requested: false,
             xwayland_shell: config.xwayland().enabled().then(|| {
@@ -348,6 +377,110 @@ impl State {
         self.shell.handle_resize_transaction_timeout(generation);
         self.release_resize_transaction_blockers();
         self.redraw_requested = true;
+    }
+
+    pub(crate) fn replace_animations_config(
+        &mut self,
+        animations: sweets_config::AnimationsConfig,
+    ) -> bool {
+        self.shell.replace_animations_config(animations)
+    }
+
+    pub(crate) fn prepare_window_move_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_window_move_frame(output_name, sampled_at)
+    }
+
+    pub(crate) fn prepare_window_resize_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_window_resize_frame(output_name, sampled_at)
+    }
+
+    pub(crate) fn prepare_window_open_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_window_open_frame(output_name, sampled_at)
+    }
+
+    pub(crate) fn prepare_window_close_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_window_close_frame(output_name, sampled_at)
+    }
+
+    pub(crate) fn prepare_workspace_transition_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_workspace_transition_frame(output_name, sampled_at)
+    }
+
+    pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_move_frame(output_name)
+    }
+
+    pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_resize_frame(output_name)
+    }
+
+    pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_open_frame(output_name)
+    }
+
+    pub(crate) fn accept_window_close_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_close_frame(output_name)
+    }
+
+    pub(crate) fn accept_workspace_transition_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_workspace_transition_frame(output_name)
+    }
+
+    pub(crate) fn materialize_window_resize_frame(&mut self, output_name: &str) -> bool {
+        self.shell.materialize_window_resize_frame(output_name)
+    }
+
+    pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
+        self.shell.resume_queued_resize_transaction()
+    }
+
+    pub(crate) fn settle_window_movements(&mut self) -> bool {
+        self.shell.settle_window_movements()
+    }
+
+    pub(crate) fn settle_window_resizes(&mut self) -> bool {
+        self.shell.settle_window_resizes()
+    }
+
+    pub(crate) fn settle_window_open_fades(&mut self) -> bool {
+        self.shell.settle_window_open_fades()
+    }
+
+    pub(crate) fn settle_window_close_fades(&mut self) -> bool {
+        self.shell.settle_window_close_fades()
+    }
+
+    pub(crate) fn settle_workspace_transitions(&mut self) -> bool {
+        self.shell.settle_workspace_transitions()
+    }
+
+    pub(crate) fn settle_window_relayout(&mut self) -> bool {
+        self.shell.settle_window_relayout()
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {

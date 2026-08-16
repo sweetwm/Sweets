@@ -46,10 +46,15 @@ pub(super) struct View {
     presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
+    pub(super) pending_open_fade: bool,
     opening: Option<OpeningDecision>,
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
+    pub(super) movement: Option<super::movement::WindowMovement>,
+    pub(super) resize: Option<super::resize::WindowResize>,
+    pub(super) open_fade: Option<super::open_fade::WindowOpenFade>,
+    content_revision: u64,
 }
 
 impl View {
@@ -65,10 +70,15 @@ impl View {
             presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
+            pending_open_fade: false,
             opening: None,
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
+            movement: None,
+            resize: None,
+            open_fade: None,
+            content_revision: 0,
         }
     }
 
@@ -90,10 +100,15 @@ impl View {
             presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
+            pending_open_fade: false,
             opening: Some(opening),
             appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
+            movement: None,
+            resize: None,
+            open_fade: None,
+            content_revision: 0,
         }
     }
 
@@ -215,6 +230,7 @@ impl View {
                 .unwrap_or(false);
         if mapped {
             self.backend.committed();
+            self.content_revision = self.content_revision.saturating_add(1);
         }
         self.committed_geometry =
             mapped.then(|| self.backend.committed_window_geometry(&self.root_surface));
@@ -281,6 +297,10 @@ impl View {
     pub(super) fn committed_size(&self) -> Option<(i32, i32)> {
         self.committed_geometry
             .map(|geometry| (geometry.size.w, geometry.size.h))
+    }
+
+    pub(super) const fn content_revision(&self) -> u64 {
+        self.content_revision
     }
 
     pub(super) fn pending_commit_evidence(&self) -> Option<CommitEvidence> {

@@ -414,10 +414,104 @@ mod tests {
         assert!(watched.contains(&missing));
     }
 
+    #[test]
+    fn animation_reload_commits_valid_candidates_and_retains_last_valid_on_failure() {
+        let initial = sweets_config::load_source(
+            Path::new("initial.lua"),
+            b"sweets.animations({ enabled = false, window_move = { duration = 220 } })",
+        )
+        .expect("initial animation config is valid");
+        let mut active = ActiveConfig::new(initial);
+
+        let accepted = active.begin_reload();
+        let ReloadDecision::Candidate {
+            generation,
+            candidate,
+        } = active.consider(ReloadResult::success(
+            accepted,
+            animation_candidate(true, 480),
+        ))
+        else {
+            panic!("valid animation candidate should be offered");
+        };
+        active.commit_reload(generation, *candidate, false, false);
+        assert!(active.current().animations().enabled());
+        assert_eq!(
+            active
+                .current()
+                .animations()
+                .window_move()
+                .duration()
+                .milliseconds(),
+            480
+        );
+
+        let rejected = active.begin_reload();
+        let error = sweets_config::load_source(
+            Path::new("invalid-animation.lua"),
+            b"sweets.animations({ window_move = { duration = 5001 } })",
+        )
+        .expect_err("invalid animation reload must fail");
+        let ReloadDecision::Failed {
+            generation,
+            error,
+            watch_paths,
+            retry_paths: _,
+        } = active.consider(ReloadResult::failure(
+            rejected,
+            error,
+            Vec::new(),
+            Vec::new(),
+        ))
+        else {
+            panic!("invalid animation candidate should be rejected");
+        };
+        active.record_failure(generation, error.to_string(), watch_paths);
+        assert!(active.current().animations().enabled());
+        assert_eq!(
+            active
+                .current()
+                .animations()
+                .window_move()
+                .duration()
+                .milliseconds(),
+            480
+        );
+
+        let equivalent = active.begin_reload();
+        let ReloadDecision::Candidate {
+            generation,
+            candidate,
+        } = active.consider(ReloadResult::success(
+            equivalent,
+            animation_candidate(true, 480),
+        ))
+        else {
+            panic!("equivalent valid candidate should still be offered");
+        };
+        active.commit_reload(generation, *candidate, false, false);
+        assert_eq!(active.ipc_snapshot().generation, equivalent);
+        assert!(active.ipc_snapshot().last_error.is_none());
+    }
+
     fn candidate(background: &str) -> ReloadCandidate {
         let source = format!("sweets.general({{ background = \"{background}\" }})");
         let config = sweets_config::load_source(Path::new("candidate.lua"), source.as_bytes())
             .unwrap_or_else(|error| panic!("candidate config must load: {error}"));
+        ReloadCandidate {
+            path: PathBuf::from("candidate.lua"),
+            origin: ConfigOrigin::File,
+            config,
+            watch_paths: vec![PathBuf::from("candidate.lua")],
+        }
+    }
+
+    fn animation_candidate(enabled: bool, duration: u16) -> ReloadCandidate {
+        let source = format!(
+            "sweets.animations({{ enabled = {enabled}, window_move = {{ duration = {duration} }} }})"
+        );
+        let config = sweets_config::load_source(Path::new("candidate.lua"), source.as_bytes())
+            .unwrap_or_else(|error| panic!("animation candidate must load: {error}"));
         ReloadCandidate {
             path: PathBuf::from("candidate.lua"),
             origin: ConfigOrigin::File,

@@ -160,6 +160,7 @@ pub(crate) struct State {
     retired_output_globals: Vec<GlobalId>,
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,
+    animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     redraw_requested: bool,
     xwayland_shell: Option<smithay::wayland::xwayland_shell::XWaylandShellState>,
