@@ -31,6 +31,7 @@ mod movement;
 mod opening;
 mod pointer;
 mod popup;
+mod resize;
 mod transaction;
 mod view;
 mod visual;
@@ -41,7 +42,7 @@ pub(crate) use capture::ViewCaptureScene;
 pub(crate) use grab::{WindowGrabSource, WindowGrabStart};
 pub(crate) use hit_test::{
     PointerTarget, SceneBlur, SceneBlurAlphaMask, SceneBorder, SceneElement, SceneMemory,
-    SceneProtocolBlur, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
+    SceneProtocolBlur, SceneResize, SceneRounding, SceneSolid, SceneSurface, SurfaceDamagePolicy,
     SurfaceOutputAssignment,
 };
 
@@ -99,6 +100,7 @@ pub(crate) struct ShellState {
     resize_transactions: transaction::ResizeTransactions,
     movement_batch: MovementBatch,
     next_move_generation: crate::animation::TransitionGeneration,
+    next_resize_generation: crate::animation::TransitionGeneration,
     suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
     pending_x11: Vec<x11::PendingX11View>,
@@ -170,6 +172,7 @@ impl ShellState {
             resize_transactions: Default::default(),
             movement_batch: Default::default(),
             next_move_generation: crate::animation::TransitionGeneration::FIRST,
+            next_resize_generation: crate::animation::TransitionGeneration::FIRST,
             suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
             pending_x11: Vec::new(),

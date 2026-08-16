@@ -1,0 +1,539 @@
+use std::time::Duration;
+
+use smithay::{
+    backend::renderer::{element::Id, utils::CommitCounter},
+    utils::{Logical, Rectangle},
+};
+
+use crate::{
+    animation::{
+        AnimationFrameSample, Timeline, TransitionGeneration, interpolate_i32,
+        interpolate_nonnegative_i32,
+    },
+    desktop::ViewId,
+    layout::LayoutRect,
+};
+
+use super::{ShellState, appearance::PresentedAppearance, hit_test::SceneDamage};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ResizeGeometry {
+    pub(super) outer: LayoutRect,
+    pub(super) content: LayoutRect,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ResizeVisual {
+    opacity: f32,
+    radius: sweets_config::CornerRadius,
+}
+
+impl From<PresentedAppearance> for ResizeVisual {
+    fn from(appearance: PresentedAppearance) -> Self {
+        Self {
+            opacity: appearance.opacity(),
+            radius: appearance.corner_radius(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PendingResizeSample {
+    frame: AnimationFrameSample,
+    geometry: ResizeGeometry,
+    progress: f64,
+    endpoint: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ResizePhase {
+    Source,
+    Running(Timeline),
+    Held,
+}
+
+pub(super) struct WindowResize {
+    generation: TransitionGeneration,
+    output_name: String,
+    source: ResizeGeometry,
+    target: ResizeGeometry,
+    source_visual: ResizeVisual,
+    target_visual: ResizeVisual,
+    accepted: ResizeGeometry,
+    accepted_progress: f64,
+    pending: Option<PendingResizeSample>,
+    phase: ResizePhase,
+    spec: sweets_config::AnimationSpec,
+    damage_id: Id,
+    damage_commit: CommitCounter,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResizeSceneSample {
+    pub(crate) generation: TransitionGeneration,
+    pub(crate) source: ResizeGeometry,
+    pub(crate) target: ResizeGeometry,
+    pub(crate) geometry: ResizeGeometry,
+    pub(crate) progress: f64,
+    pub(crate) opacity: f32,
+    pub(crate) radius: sweets_config::CornerRadius,
+}
+
+impl WindowResize {
+    fn new(
+        generation: TransitionGeneration,
+        output_name: String,
+        source: ResizeGeometry,
+        target: ResizeGeometry,
+        source_visual: ResizeVisual,
+        target_visual: ResizeVisual,
+        spec: sweets_config::AnimationSpec,
+    ) -> Self {
+        Self {
+            generation,
+            output_name,
+            source,
+            target,
+            source_visual,
+            target_visual,
+            accepted: source,
+            accepted_progress: 0.0,
+            pending: None,
+            phase: ResizePhase::Source,
+            spec,
+            damage_id: Id::new(),
+            damage_commit: CommitCounter::default(),
+        }
+    }
+
+    fn prepare(&mut self, sampled_at: Duration) -> bool {
+        if self.pending.is_some() {
+            return false;
+        }
+        let (geometry, progress, endpoint) = match self.phase {
+            ResizePhase::Source => (self.source, 0.0, false),
+            ResizePhase::Running(timeline) => {
+                let progress = timeline.bounded_progress(sampled_at);
+                let geometry =
+                    interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target);
+                (geometry, progress, timeline.is_done(sampled_at))
+            }
+            ResizePhase::Held => return false,
+        };
+        self.damage_commit.increment();
+        self.pending = Some(PendingResizeSample {
+            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            geometry,
+            progress,
+            endpoint,
+        });
+        true
+    }
+
+    fn accept(&mut self) -> bool {
+        let Some(pending) = self.pending.take() else {
+            return false;
+        };
+        if pending.frame.generation() != self.generation {
+            return false;
+        }
+        self.accepted = pending.geometry;
+        self.accepted_progress = pending.progress;
+        match self.phase {
+            ResizePhase::Source => {
+                let timeline =
+                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
+                        .ok()
+                        .flatten();
+                if let Some(timeline) = timeline {
+                    self.phase = ResizePhase::Running(timeline);
+                    false
+                } else {
+                    self.accepted = self.target;
+                    self.accepted_progress = 1.0;
+                    true
+                }
+            }
+            ResizePhase::Running(_) if pending.endpoint => {
+                self.accepted = self.target;
+                self.accepted_progress = 1.0;
+                true
+            }
+            ResizePhase::Running(_) => false,
+            ResizePhase::Held => false,
+        }
+    }
+
+    fn scene_sample(&self) -> ResizeSceneSample {
+        let (geometry, progress) = self
+            .pending
+            .map_or((self.accepted, self.accepted_progress), |sample| {
+                (sample.geometry, sample.progress)
+            });
+        ResizeSceneSample {
+            generation: self.generation,
+            source: self.source,
+            target: self.target,
+            geometry,
+            progress,
+            opacity: interpolate_f32(
+                self.source_visual.opacity,
+                self.target_visual.opacity,
+                progress,
+            ),
+            radius: interpolate_radius(
+                self.source_visual.radius,
+                self.target_visual.radius,
+                progress,
+            ),
+        }
+    }
+
+    fn damage(&self, special: bool) -> Option<SceneDamage> {
+        let pending = self.pending?;
+        Some(SceneDamage {
+            id: self.damage_id.clone(),
+            commit: self.damage_commit,
+            geometry: union(
+                self.accepted.outer,
+                pending.geometry.outer,
+                crate::rendering::MAX_EXPANDED_RADIUS,
+            ),
+            output_name: self.output_name.clone(),
+            special,
+        })
+    }
+}
+
+impl ShellState {
+    pub(super) fn discrete_window_resize_animation_enabled(&self) -> bool {
+        let spec = self.animations.window_resize();
+        self.animations.enabled() && spec.enabled() && !spec.duration().is_zero()
+    }
+
+    pub(crate) fn prepare_window_resize_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: Duration,
+    ) -> bool {
+        self.views.iter_mut().any(|view| {
+            view.resize.as_mut().is_some_and(|resize| {
+                resize.output_name == output_name && resize.prepare(sampled_at)
+            })
+        })
+    }
+
+    pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
+        let accepted = self.views.iter().any(|view| {
+            view.resize
+                .as_ref()
+                .is_some_and(|resize| resize.output_name == output_name && resize.pending.is_some())
+        });
+        let completed = self
+            .views
+            .iter_mut()
+            .filter_map(|view| {
+                let resize = view.resize.as_mut()?;
+                (resize.output_name == output_name && resize.accept()).then_some(view.id())
+            })
+            .collect::<Vec<_>>();
+        for id in completed {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                view.resize = None;
+            }
+        }
+        accepted
+    }
+
+    pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
+        self.views.iter().any(|view| {
+            view.resize.as_ref().is_some_and(|resize| {
+                resize.output_name == output_name && !matches!(resize.phase, ResizePhase::Held)
+            })
+        })
+    }
+
+    pub(super) fn hold_window_resizes(&mut self) -> bool {
+        let mut changed = false;
+        for view in &mut self.views {
+            if let Some(resize) = &mut view.resize {
+                resize.pending = None;
+                resize.phase = ResizePhase::Held;
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    pub(crate) fn settle_window_resizes(&mut self) -> bool {
+        let changed = self.views.iter().any(|view| view.resize.is_some());
+        for view in &mut self.views {
+            view.resize = None;
+        }
+        changed
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn begin_ready_window_resize(
+        &mut self,
+        id: ViewId,
+        source_outer: LayoutRect,
+        source_content: LayoutRect,
+        source_output: String,
+        source_visual: ResizeVisual,
+        target_outer: LayoutRect,
+        target_content: LayoutRect,
+        target_visual: ResizeVisual,
+        covering_ready: bool,
+    ) -> bool {
+        let spec = self.animations.window_resize();
+        let enabled = self.animations.enabled()
+            && spec.enabled()
+            && !spec.duration().is_zero()
+            && covering_ready;
+        let compatible = enabled
+            && source_output == self.desktop.output_name_for_view(id).unwrap_or_default()
+            && source_outer.size.0 > 0
+            && source_outer.size.1 > 0
+            && source_content.size.0 > 0
+            && source_content.size.1 > 0
+            && target_outer.size.0 > 0
+            && target_outer.size.1 > 0
+            && target_content.size.0 > 0
+            && target_content.size.1 > 0
+            && (source_outer.size != target_outer.size
+                || source_content.size != target_content.size)
+            && self.desktop.is_visible(id);
+        if compatible {
+            for view in &mut self.views {
+                if view.id() != id {
+                    view.resize = None;
+                }
+            }
+        }
+        let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
+            return false;
+        };
+        if !compatible {
+            view.resize = None;
+            return false;
+        }
+        let generation = self.next_resize_generation;
+        self.next_resize_generation = self.next_resize_generation.next();
+        view.movement = None;
+        view.resize = Some(WindowResize::new(
+            generation,
+            source_output,
+            ResizeGeometry {
+                outer: source_outer,
+                content: source_content,
+            },
+            ResizeGeometry {
+                outer: target_outer,
+                content: target_content,
+            },
+            source_visual,
+            target_visual,
+            spec,
+        ));
+        true
+    }
+
+    pub(super) fn resize_accepted_target(
+        &self,
+        id: ViewId,
+    ) -> Option<(LayoutRect, LayoutRect, &str)> {
+        let resize = self
+            .views
+            .iter()
+            .find(|view| view.id() == id)?
+            .resize
+            .as_ref()?;
+        Some((
+            resize.accepted.outer,
+            resize.accepted.content,
+            &resize.output_name,
+        ))
+    }
+
+    pub(super) fn resize_accepted_visual(&self, id: ViewId) -> Option<ResizeVisual> {
+        let resize = self
+            .views
+            .iter()
+            .find(|view| view.id() == id)?
+            .resize
+            .as_ref()?;
+        Some(ResizeVisual {
+            opacity: interpolate_f32(
+                resize.source_visual.opacity,
+                resize.target_visual.opacity,
+                resize.accepted_progress,
+            ),
+            radius: interpolate_radius(
+                resize.source_visual.radius,
+                resize.target_visual.radius,
+                resize.accepted_progress,
+            ),
+        })
+    }
+
+    pub(super) fn resize_scene_sample(&self, id: ViewId) -> Option<ResizeSceneSample> {
+        self.views
+            .iter()
+            .find(|view| view.id() == id)?
+            .resize
+            .as_ref()
+            .map(WindowResize::scene_sample)
+    }
+
+    pub(super) fn resize_damage(&self, id: ViewId) -> Option<SceneDamage> {
+        let view = self.views.iter().find(|view| view.id() == id)?;
+        view.resize.as_ref()?.damage(self.presented_is_special(id))
+    }
+}
+
+fn interpolate_geometry(
+    source: ResizeGeometry,
+    target: ResizeGeometry,
+    progress: f64,
+) -> Result<ResizeGeometry, crate::animation::GeometryError> {
+    Ok(ResizeGeometry {
+        outer: interpolate_rect(source.outer, target.outer, progress)?,
+        content: interpolate_rect(source.content, target.content, progress)?,
+    })
+}
+
+fn interpolate_rect(
+    source: LayoutRect,
+    target: LayoutRect,
+    progress: f64,
+) -> Result<LayoutRect, crate::animation::GeometryError> {
+    Ok(LayoutRect::new(
+        (
+            interpolate_i32(source.location.0, target.location.0, progress)?,
+            interpolate_i32(source.location.1, target.location.1, progress)?,
+        ),
+        (
+            interpolate_nonnegative_i32(source.size.0, target.size.0, progress)?,
+            interpolate_nonnegative_i32(source.size.1, target.size.1, progress)?,
+        ),
+    ))
+}
+
+fn interpolate_f32(source: f32, target: f32, progress: f64) -> f32 {
+    let progress = progress.clamp(0.0, 1.0) as f32;
+    (source + (target - source) * progress).clamp(0.0, 1.0)
+}
+
+fn interpolate_radius(
+    source: sweets_config::CornerRadius,
+    target: sweets_config::CornerRadius,
+    progress: f64,
+) -> sweets_config::CornerRadius {
+    let source = source.corners();
+    let target = target.corners();
+    sweets_config::CornerRadius::from_corners(std::array::from_fn(|index| {
+        interpolate_i32(i32::from(source[index]), i32::from(target[index]), progress)
+            .unwrap_or(i32::from(target[index]))
+            .clamp(0, i32::from(u16::MAX)) as u16
+    }))
+}
+
+fn union(first: LayoutRect, second: LayoutRect, expansion: i32) -> Rectangle<i32, Logical> {
+    let left = first
+        .location
+        .0
+        .min(second.location.0)
+        .saturating_sub(expansion);
+    let top = first
+        .location
+        .1
+        .min(second.location.1)
+        .saturating_sub(expansion);
+    let right = first
+        .location
+        .0
+        .saturating_add(first.size.0)
+        .max(second.location.0.saturating_add(second.size.0))
+        .saturating_add(expansion);
+    let bottom = first
+        .location
+        .1
+        .saturating_add(first.size.1)
+        .max(second.location.1.saturating_add(second.size.1))
+        .saturating_add(expansion);
+    Rectangle::new(
+        (left, top).into(),
+        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{ResizeGeometry, WindowResize, interpolate_geometry, interpolate_radius};
+    use crate::{
+        animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
+    };
+
+    fn spec() -> sweets_config::AnimationSpec {
+        let source = b"sweets.animations({ enabled = true, window_resize = { duration = 100, curve = { 0, 0, 1, 1 } } })";
+        sweets_config::load_source(std::path::Path::new("/test/resize.lua"), source)
+            .expect("valid animation config")
+            .animations()
+            .window_resize()
+    }
+
+    fn geometry(location: (i32, i32), outer: (i32, i32), content: (i32, i32)) -> ResizeGeometry {
+        ResizeGeometry {
+            outer: LayoutRect::new(location, outer),
+            content: LayoutRect::new((location.0 + 4, location.1 + 4), content),
+        }
+    }
+
+    #[test]
+    fn first_frame_is_source_and_endpoint_is_exact() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((40, 50), (408, 308), (400, 300));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let mut resize = WindowResize::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            source,
+            target,
+            appearance.into(),
+            appearance.into(),
+            spec(),
+        );
+        resize.prepare(Duration::ZERO);
+        assert_eq!(resize.scene_sample().geometry, source);
+        assert!(!resize.accept());
+        resize.prepare(Duration::from_millis(100));
+        assert_eq!(resize.scene_sample().geometry, target);
+        assert!(resize.accept());
+    }
+
+    #[test]
+    fn mixed_axis_geometry_and_radii_are_bounded() {
+        let source = geometry((100, 80), (408, 208), (400, 200));
+        let target = geometry((20, 120), (208, 408), (200, 400));
+        let middle = interpolate_geometry(source, target, 0.5).expect("valid interpolation");
+        assert_eq!(middle.outer, LayoutRect::new((60, 100), (308, 308)));
+        assert_eq!(middle.content, LayoutRect::new((64, 104), (300, 300)));
+        assert_eq!(
+            interpolate_radius(
+                sweets_config::CornerRadius::from_corners([0, 10, 20, 30]),
+                sweets_config::CornerRadius::from_corners([40, 30, 20, 10]),
+                0.5,
+            )
+            .corners(),
+            [20, 20, 20, 20]
+        );
+    }
+}

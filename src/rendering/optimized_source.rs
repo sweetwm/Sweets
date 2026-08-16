@@ -107,6 +107,18 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
                     return OptimizedDemand::Visible(effect.strength);
                 }
             }
+            SceneElement::Resize(resize) => {
+                if let Some(effect) = resize
+                    .blur
+                    .as_ref()
+                    .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
+                {
+                    saw_demand = true;
+                    if effect_is_uncovered(effect, output, &opaque) {
+                        return OptimizedDemand::Visible(effect.strength);
+                    }
+                }
+            }
             _ => {}
         }
     }

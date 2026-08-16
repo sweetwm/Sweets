@@ -41,6 +41,7 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::QueueRetry,
                 state: None,
+                resize_failed: false,
             });
         }
         match self.render(renderer, surfaces, cursor, secure_scene, fullscreen) {
@@ -72,6 +73,7 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::PoweredOff,
                 state: None,
+                resize_failed: false,
             });
         }
         if self.page_flip.is_pending() {
@@ -79,6 +81,7 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::Deferred,
                 state: None,
+                resize_failed: false,
             });
         }
 
@@ -97,6 +100,7 @@ impl NativeOutput {
                 target: RenderTarget::Display,
             },
         );
+        let resize_failed = self.cursor_renderer.take_resize_failure();
         let optimized_blur = self.cursor_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
@@ -162,9 +166,12 @@ impl NativeOutput {
             self.profiler.record(profile_sample);
             self.display_frame_capture = display_frame_capture;
             self.log_plane_transition(primary_scanout, hardware_cursor);
+            self.cursor_renderer
+                .accept_resize_frame(renderer, &output_name);
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::NoDamage,
                 state: Some(state),
+                resize_failed,
             });
         }
         drop(frame);
@@ -178,9 +185,12 @@ impl NativeOutput {
         self.profiler.record(profile_sample);
         self.display_frame_capture = display_frame_capture;
         self.log_plane_transition(primary_scanout, hardware_cursor);
+        self.cursor_renderer
+            .accept_resize_frame(renderer, &output_name);
         Ok(OutputRenderResult {
             outcome: RenderOutcome::Queued,
             state: Some(state),
+            resize_failed,
         })
     }
 

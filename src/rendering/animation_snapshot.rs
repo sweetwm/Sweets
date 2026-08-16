@@ -12,7 +12,7 @@ use smithay::{
             Bind, Color32F, ErasedContextId, Offscreen, Renderer,
             damage::OutputDamageTracker,
             element::{
-                RenderElement,
+                Element, RenderElement,
                 surface::WaylandSurfaceRenderElement,
                 utils::{CropRenderElement, Relocate, RelocateRenderElement},
             },
@@ -21,16 +21,17 @@ use smithay::{
             utils::Buffer as RendererBuffer,
         },
     },
-    utils::{Buffer, Logical, Physical, Point, Rectangle, Size, Transform},
+    utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
 };
 
 use crate::{
     animation::TransitionGeneration,
     desktop::ViewId,
-    shell::{SurfaceDamagePolicy, WindowVisualFrame},
+    layout::LayoutRect,
+    shell::{SceneSurface, SurfaceDamagePolicy, WindowVisualFrame},
 };
 
-use super::{geometry::physical_rect_from_rounded_edges, surface_tree};
+use super::{SceneRenderElement, geometry::physical_rect_from_rounded_edges, surface_tree};
 
 const MAX_SNAPSHOT_ENTRIES: usize = 64;
 const MAX_SNAPSHOT_DIMENSION: i32 = 16_384;
@@ -62,6 +63,30 @@ struct SnapshotQualification {
 struct SnapshotKey {
     qualification: SnapshotQualification,
     content_revision: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DestinationCommitPolicy {
+    ReuseExact,
+    RetainCovering,
+    Replace,
+    Reject,
+}
+
+fn destination_commit_policy(
+    covering_revision: Option<u64>,
+    incoming_revision: u64,
+    incoming_covers: bool,
+) -> DestinationCommitPolicy {
+    if covering_revision == Some(incoming_revision) {
+        DestinationCommitPolicy::ReuseExact
+    } else if incoming_covers {
+        DestinationCommitPolicy::Replace
+    } else if covering_revision.is_some() {
+        DestinationCommitPolicy::RetainCovering
+    } else {
+        DestinationCommitPolicy::Reject
+    }
 }
 
 pub(crate) struct AnimationSnapshotRequest<'a> {
@@ -96,9 +121,12 @@ pub(crate) struct AnimationSnapshotMetadata {
     pub(crate) damage_policy: SurfaceDamagePolicy,
 }
 
-struct SnapshotSourceLease {
-    elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
-    buffers: Vec<RendererBuffer>,
+enum SnapshotSourceLease {
+    Surface {
+        elements: Vec<CropRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>>,
+        buffers: Vec<RendererBuffer>,
+    },
+    Cached(Vec<SceneRenderElement>),
 }
 
 struct SnapshotCopyCompletion<L> {
@@ -141,6 +169,13 @@ impl PreparedAnimationSnapshot {
         self.completion.is_ready().then_some(&self.texture)
     }
 
+    /// The copy and its consumer are submitted on the same renderer context,
+    /// so GL command ordering makes the texture usable before a CPU-side fence
+    /// poll reports completion. The retained lease still lives until the fence.
+    pub(crate) const fn ordered_texture(&self) -> &GlesTexture {
+        &self.texture
+    }
+
     pub(crate) fn metadata(&self) -> &AnimationSnapshotMetadata {
         &self.metadata
     }
@@ -153,8 +188,33 @@ impl PreparedAnimationSnapshot {
         self.completion
             .source_lease
             .as_ref()
-            .map_or(0, |lease| lease.buffers.len())
+            .map_or(0, |lease| match lease {
+                SnapshotSourceLease::Surface { buffers, .. } => buffers.len(),
+                SnapshotSourceLease::Cached(_) => 0,
+            })
     }
+}
+
+pub(crate) struct CachedAnimationSnapshotRequest {
+    pub(crate) view_id: ViewId,
+    pub(crate) transition: TransitionGeneration,
+    pub(crate) role: AnimationSnapshotRole,
+    pub(crate) output_name: String,
+    pub(crate) outer: LayoutRect,
+    pub(crate) content: LayoutRect,
+    pub(crate) content_revision: u64,
+    pub(crate) output_geometry: Rectangle<i32, Logical>,
+    pub(crate) output_scale: f64,
+    pub(crate) output_transform: Transform,
+    pub(crate) opacity_basis: f32,
+    pub(crate) corner_radius: sweets_config::CornerRadius,
+    pub(crate) visual_epoch: u64,
+    pub(crate) damage_policy: SurfaceDamagePolicy,
+}
+
+pub(crate) struct SceneAnimationSnapshotRequest {
+    pub(crate) descriptor: CachedAnimationSnapshotRequest,
+    pub(crate) scene: SceneSurface,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -350,11 +410,217 @@ impl AnimationSnapshotCache {
             visual_epoch: request.frame.visual_epoch(),
             damage_policy: request.frame.damage_policy(),
         };
+        self.retire_replaced_destination(&key);
         self.snapshots
             .prepare_with(key, physical_clip.size, || {
                 prepare_surface_snapshot(renderer, request, metadata)
             })
             .map_err(AnimationSnapshotError::from_prepare)
+    }
+
+    pub(crate) fn prepare_cached(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        request: CachedAnimationSnapshotRequest,
+        elements: Vec<SceneRenderElement>,
+    ) -> Result<&mut PreparedAnimationSnapshot, AnimationSnapshotError> {
+        self.maintain();
+        if !request.output_scale.is_finite() || request.output_scale <= 0.0 {
+            return Err(AnimationSnapshotError::Rejected(
+                SnapshotFailureReason::InvalidGeometry,
+            ));
+        }
+        let renderer_context = renderer.context_id().erased();
+        let outer = Rectangle::new(request.outer.location.into(), request.outer.size.into());
+        let content = Rectangle::new(request.content.location.into(), request.content.size.into());
+        let physical_clip = physical_rect_from_rounded_edges(
+            content,
+            request.output_geometry,
+            request.output_scale,
+        );
+        let qualification = SnapshotQualification {
+            view_id: request.view_id,
+            transition: request.transition,
+            role: request.role,
+            output_name: request.output_name.clone(),
+            renderer_context: renderer_context.clone(),
+            scale_bits: request.output_scale.to_bits(),
+            transform: request.output_transform,
+            outer,
+            content,
+            surface_location: request.content.location.into(),
+            visual_epoch: request.visual_epoch,
+        };
+        let key = SnapshotKey {
+            qualification,
+            content_revision: request.content_revision,
+        };
+        let metadata = AnimationSnapshotMetadata {
+            view_id: request.view_id,
+            transition: request.transition,
+            role: request.role,
+            output_name: request.output_name,
+            renderer_context,
+            outer,
+            content,
+            surface_location: request.content.location.into(),
+            physical_clip,
+            output_scale: request.output_scale,
+            output_transform: request.output_transform,
+            opacity_basis: request.opacity_basis,
+            corner_radius: request.corner_radius,
+            visual_epoch: request.visual_epoch,
+            damage_policy: request.damage_policy,
+        };
+        self.retire_replaced_destination(&key);
+        self.snapshots
+            .prepare_with(key, physical_clip.size, || {
+                if elements.is_empty() {
+                    return Err(SnapshotRenderError::EmptyContent);
+                }
+                let (texture, sync) = render_snapshot_elements(
+                    renderer,
+                    physical_clip,
+                    request.output_scale,
+                    &elements,
+                )?;
+                Ok(PreparedAnimationSnapshot {
+                    texture,
+                    metadata,
+                    completion: SnapshotCopyCompletion::new(
+                        sync,
+                        SnapshotSourceLease::Cached(elements),
+                    ),
+                })
+            })
+            .map_err(AnimationSnapshotError::from_prepare)
+    }
+
+    pub(crate) fn prepare_scene(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        request: SceneAnimationSnapshotRequest,
+    ) -> Result<&mut PreparedAnimationSnapshot, AnimationSnapshotError> {
+        self.maintain();
+        let descriptor = request.descriptor;
+        if !descriptor.output_scale.is_finite() || descriptor.output_scale <= 0.0 {
+            return Err(AnimationSnapshotError::Rejected(
+                SnapshotFailureReason::InvalidGeometry,
+            ));
+        }
+        let renderer_context = renderer.context_id().erased();
+        let outer = Rectangle::new(
+            descriptor.outer.location.into(),
+            descriptor.outer.size.into(),
+        );
+        let content = Rectangle::new(
+            descriptor.content.location.into(),
+            descriptor.content.size.into(),
+        );
+        let physical_clip = physical_rect_from_rounded_edges(
+            content,
+            descriptor.output_geometry,
+            descriptor.output_scale,
+        );
+        let qualification = SnapshotQualification {
+            view_id: descriptor.view_id,
+            transition: descriptor.transition,
+            role: descriptor.role,
+            output_name: descriptor.output_name.clone(),
+            renderer_context: renderer_context.clone(),
+            scale_bits: descriptor.output_scale.to_bits(),
+            transform: descriptor.output_transform,
+            outer,
+            content,
+            surface_location: request.scene.location,
+            visual_epoch: descriptor.visual_epoch,
+        };
+        let key = SnapshotKey {
+            qualification,
+            content_revision: descriptor.content_revision,
+        };
+        let metadata = AnimationSnapshotMetadata {
+            view_id: descriptor.view_id,
+            transition: descriptor.transition,
+            role: descriptor.role,
+            output_name: descriptor.output_name,
+            renderer_context,
+            outer,
+            content,
+            surface_location: request.scene.location,
+            physical_clip,
+            output_scale: descriptor.output_scale,
+            output_transform: descriptor.output_transform,
+            opacity_basis: descriptor.opacity_basis,
+            corner_radius: descriptor.corner_radius,
+            visual_epoch: descriptor.visual_epoch,
+            damage_policy: descriptor.damage_policy,
+        };
+        let existing = self
+            .snapshots
+            .entries
+            .iter()
+            .position(|entry| entry.active && entry.key.qualification == key.qualification);
+        let existing_revision =
+            existing.map(|index| self.snapshots.entries[index].key.content_revision);
+        if destination_commit_policy(existing_revision, key.content_revision, false)
+            == DestinationCommitPolicy::ReuseExact
+        {
+            let index = existing.unwrap_or_else(|| unreachable!());
+            return Ok(&mut self.snapshots.entries[index].value);
+        }
+        let tree = surface_tree::snapshot(
+            renderer,
+            &request.scene,
+            descriptor.output_geometry,
+            descriptor.output_scale,
+        );
+        let root_geometry = tree
+            .nodes
+            .first()
+            .map(|node| node.surface.geometry(Scale::from(descriptor.output_scale)));
+        let incoming_covers =
+            root_geometry.is_some_and(|geometry| geometry.contains_rect(physical_clip));
+        match destination_commit_policy(existing_revision, key.content_revision, incoming_covers) {
+            DestinationCommitPolicy::RetainCovering => {
+                let index = existing.unwrap_or_else(|| unreachable!());
+                tracing::debug!(
+                    scene_location = ?request.scene.location,
+                    clip = ?physical_clip,
+                    ?root_geometry,
+                    "retaining the last covering resize destination after a non-covering commit"
+                );
+                return Ok(&mut self.snapshots.entries[index].value);
+            }
+            DestinationCommitPolicy::Reject => {
+                return Err(AnimationSnapshotError::Render(
+                    SnapshotRenderError::IncompleteContent,
+                ));
+            }
+            DestinationCommitPolicy::Replace => {}
+            DestinationCommitPolicy::ReuseExact => unreachable!(),
+        }
+        self.retire_replaced_destination(&key);
+        self.snapshots
+            .prepare_with(key, physical_clip.size, || {
+                prepare_scene_surface_snapshot(renderer, tree, descriptor.output_scale, metadata)
+            })
+            .map_err(AnimationSnapshotError::from_prepare)
+    }
+
+    fn retire_replaced_destination(&mut self, key: &SnapshotKey) {
+        if key.qualification.role != AnimationSnapshotRole::Destination {
+            return;
+        }
+        for entry in &mut self.snapshots.entries {
+            if entry.active
+                && entry.key.qualification == key.qualification
+                && entry.key.content_revision != key.content_revision
+            {
+                entry.active = false;
+            }
+        }
+        self.maintain();
     }
 
     /// Ends one transition's ownership without releasing imported client
@@ -414,7 +680,7 @@ fn prepare_surface_snapshot(
     if elements.is_empty() {
         return Err(SnapshotRenderError::EmptyContent);
     }
-    let source_lease = SnapshotSourceLease {
+    let source_lease = SnapshotSourceLease::Surface {
         elements,
         buffers: tree.buffers,
     };
@@ -422,7 +688,10 @@ fn prepare_surface_snapshot(
         renderer,
         metadata.physical_clip,
         request.output_scale,
-        &source_lease.elements,
+        match &source_lease {
+            SnapshotSourceLease::Surface { elements, .. } => elements,
+            SnapshotSourceLease::Cached(_) => unreachable!(),
+        },
     )?;
     Ok(PreparedAnimationSnapshot {
         texture,
@@ -431,7 +700,43 @@ fn prepare_surface_snapshot(
     })
 }
 
-fn render_snapshot_elements<E>(
+fn prepare_scene_surface_snapshot(
+    renderer: &mut GlesRenderer,
+    tree: surface_tree::SnapshotSurfaceTree,
+    output_scale: f64,
+    metadata: AnimationSnapshotMetadata,
+) -> Result<PreparedAnimationSnapshot, SnapshotRenderError> {
+    let elements = tree
+        .nodes
+        .into_iter()
+        .filter_map(|node| {
+            CropRenderElement::from_element(node.surface, output_scale, metadata.physical_clip)
+        })
+        .collect::<Vec<_>>();
+    if elements.is_empty() {
+        return Err(SnapshotRenderError::EmptyContent);
+    }
+    let source_lease = SnapshotSourceLease::Surface {
+        elements,
+        buffers: tree.buffers,
+    };
+    let (texture, sync) = render_snapshot_elements(
+        renderer,
+        metadata.physical_clip,
+        output_scale,
+        match &source_lease {
+            SnapshotSourceLease::Surface { elements, .. } => elements,
+            SnapshotSourceLease::Cached(_) => unreachable!(),
+        },
+    )?;
+    Ok(PreparedAnimationSnapshot {
+        texture,
+        metadata,
+        completion: SnapshotCopyCompletion::new(sync, source_lease),
+    })
+}
+
+pub(super) fn render_snapshot_elements<E>(
     renderer: &mut GlesRenderer,
     physical_clip: Rectangle<i32, Physical>,
     scale: f64,
@@ -516,6 +821,7 @@ impl Error for AnimationSnapshotError {
 #[derive(Debug)]
 pub(crate) enum SnapshotRenderError {
     EmptyContent,
+    IncompleteContent,
     Renderer {
         operation: &'static str,
         source: Box<dyn Error>,
@@ -528,6 +834,9 @@ impl fmt::Display for SnapshotRenderError {
             Self::EmptyContent => {
                 formatter.write_str("managed surface tree has no renderable content")
             }
+            Self::IncompleteContent => {
+                formatter.write_str("managed root does not cover the requested snapshot")
+            }
             Self::Renderer { operation, source } => write!(formatter, "{operation}: {source}"),
         }
     }
@@ -537,7 +846,7 @@ impl Error for SnapshotRenderError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Renderer { source, .. } => Some(source.as_ref()),
-            Self::EmptyContent => None,
+            Self::EmptyContent | Self::IncompleteContent => None,
         }
     }
 }
@@ -580,8 +889,9 @@ mod tests {
     };
 
     use super::{
-        AnimationSnapshotRole, SnapshotCopyCompletion, SnapshotFailureReason, SnapshotKey,
-        SnapshotPrepareError, SnapshotQualification, SnapshotStore, render_snapshot_elements,
+        AnimationSnapshotRole, DestinationCommitPolicy, SnapshotCopyCompletion,
+        SnapshotFailureReason, SnapshotKey, SnapshotPrepareError, SnapshotQualification,
+        SnapshotStore, destination_commit_policy, render_snapshot_elements,
     };
     use crate::{animation::TransitionGeneration, desktop::ViewId};
 
@@ -607,6 +917,26 @@ mod tests {
             generation = generation.next();
         }
         generation
+    }
+
+    #[test]
+    fn late_noncovering_destination_commit_retains_the_last_covering_snapshot() {
+        assert_eq!(
+            destination_commit_policy(Some(7), 7, false),
+            DestinationCommitPolicy::ReuseExact
+        );
+        assert_eq!(
+            destination_commit_policy(Some(7), 8, false),
+            DestinationCommitPolicy::RetainCovering
+        );
+        assert_eq!(
+            destination_commit_policy(Some(7), 8, true),
+            DestinationCommitPolicy::Replace
+        );
+        assert_eq!(
+            destination_commit_policy(None, 8, false),
+            DestinationCommitPolicy::Reject
+        );
     }
 
     #[test]

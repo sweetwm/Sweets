@@ -65,6 +65,7 @@ impl ShellState {
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         self.settle_window_movements();
+        self.settle_window_resizes();
         if !self.desktop.is_floating(id) {
             let grab = match kind {
                 GrabKind::Move => {

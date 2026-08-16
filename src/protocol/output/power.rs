@@ -172,6 +172,7 @@ impl State {
         }
         if released_output {
             self.settle_window_movements();
+            self.settle_window_resizes();
             self.release_unpresented_timing(crate::frame::monotonic_now());
         }
     }
@@ -187,6 +188,7 @@ impl State {
             self.redraw_requested = true;
         } else {
             self.settle_window_movements();
+            self.settle_window_resizes();
             self.release_unpresented_timing(crate::frame::monotonic_now());
             self.cancel_dnd_grab();
         }

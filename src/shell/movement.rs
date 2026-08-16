@@ -183,11 +183,11 @@ impl ShellState {
         let settle = !animations.enabled()
             || !animations.window_move().enabled()
             || animations.window_move().duration().is_zero();
+        let settle_resize = !animations.enabled()
+            || !animations.window_resize().enabled()
+            || animations.window_resize().duration().is_zero();
         self.animations = animations;
-        if settle {
-            return self.settle_window_movements();
-        }
-        false
+        (settle && self.settle_window_movements()) | (settle_resize && self.settle_window_resizes())
     }
 
     pub(crate) fn prepare_window_move_frame(

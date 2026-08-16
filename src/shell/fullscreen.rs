@@ -12,6 +12,10 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let fullscreen = !self.desktop.is_fullscreen(focused);
+        if self.discrete_window_resize_animation_enabled() {
+            let changed = self.set_fullscreen_transactional(focused, None, fullscreen);
+            return (changed, self.deliver_keyboard_focus());
+        }
         let changed = self.desktop.set_fullscreen(focused, None, fullscreen);
         if changed {
             self.sync_toplevel_configures();
@@ -35,6 +39,20 @@ impl ShellState {
         else {
             return (false, self.deliver_keyboard_focus());
         };
+        let presentation_changes = self.desktop.is_fullscreen(id) != fullscreen
+            || requested_output
+                .is_some_and(|requested| self.desktop.output_name_for_view(id) != Some(requested));
+        if presentation_changes && self.discrete_window_resize_animation_enabled() {
+            let changed = self.set_fullscreen_transactional(id, requested_output, fullscreen);
+            if force_configure && !changed {
+                self.views
+                    .iter()
+                    .find(|view| view.id() == id)
+                    .filter(|_| self.desktop.is_mapped(id))
+                    .map(View::send_configure);
+            }
+            return (changed, self.deliver_keyboard_focus());
+        }
         let changed = self
             .desktop
             .set_fullscreen(id, requested_output, fullscreen);
@@ -74,9 +92,13 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let maximized = !self.desktop.is_maximized(focused);
-        // Entry needs a covering buffer; exit only joins when reversing an
-        // in-flight entry whose held presentation must not be bypassed.
-        let changed = if maximized || self.resize_transactions.is_active() {
+        // Entry always needs a covering buffer. Slice 4 also makes exit
+        // transactional while discrete resize animation is enabled so an
+        // opposite action can retarget from the last accepted pixels.
+        let changed = if maximized
+            || self.resize_transactions.is_active()
+            || self.discrete_window_resize_animation_enabled()
+        {
             self.set_maximized_transactional(focused, maximized)
         } else {
             let changed = self.desktop.set_maximized(focused, false);
@@ -104,7 +126,11 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let state_changed = maximized != self.desktop.is_maximized(id);
-        if state_changed && (maximized || self.resize_transactions.is_active()) {
+        if state_changed
+            && (maximized
+                || self.resize_transactions.is_active()
+                || self.discrete_window_resize_animation_enabled())
+        {
             let changed = self.set_maximized_transactional(id, maximized);
             return (changed, self.deliver_keyboard_focus());
         }
@@ -144,6 +170,29 @@ impl ShellState {
         self.capture_resize_presentation();
         if !self.desktop.set_maximized(id, maximized) {
             self.finish_resize_transactions();
+            return false;
+        }
+        self.stage_resize_transaction();
+        self.sync_toplevel_configures();
+        if !self.resize_transactions.is_active() {
+            self.reconfigure_popups_for_output();
+        }
+        true
+    }
+
+    fn set_fullscreen_transactional(
+        &mut self,
+        id: crate::desktop::ViewId,
+        requested_output: Option<&str>,
+        fullscreen: bool,
+    ) -> bool {
+        self.capture_resize_presentation();
+        if !self
+            .desktop
+            .set_fullscreen(id, requested_output, fullscreen)
+        {
+            self.finish_resize_transactions();
+            self.settle_window_resizes();
             return false;
         }
         self.stage_resize_transaction();

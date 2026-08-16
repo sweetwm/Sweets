@@ -228,7 +228,12 @@ impl ShellState {
         let appearance = self.presented_appearance(view);
         let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content))
             .translated(self.movement_offset(id, scene));
-        let snapshot_owner = ((!self.desktop.is_floating(id) || self.desktop.is_covering(id))
+        let resize_snapshots_enabled = self.animations.enabled()
+            && self.animations.window_resize().enabled()
+            && !self.animations.window_resize().duration().is_zero();
+        let snapshot_owner = ((!self.desktop.is_floating(id)
+            || self.desktop.is_covering(id)
+            || resize_snapshots_enabled)
             && self.desktop.output_contains(output_name, geometry.outer()))
         .then_some(id);
         Some(WindowVisualFrame {

@@ -366,12 +366,29 @@ impl State {
             .prepare_window_move_frame(output_name, sampled_at)
     }
 
+    pub(crate) fn prepare_window_resize_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_window_resize_frame(output_name, sampled_at)
+    }
+
     pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
         self.shell.accept_window_move_frame(output_name)
     }
 
+    pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_resize_frame(output_name)
+    }
+
     pub(crate) fn settle_window_movements(&mut self) -> bool {
         self.shell.settle_window_movements()
+    }
+
+    pub(crate) fn settle_window_resizes(&mut self) -> bool {
+        self.shell.settle_window_resizes()
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {

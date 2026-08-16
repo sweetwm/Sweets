@@ -53,7 +53,8 @@ impl ShellState {
             .into_iter()
             .filter_map(|id| {
                 let (outer, content, output_name) = self
-                    .movement_accepted_target(id)
+                    .resize_accepted_target(id)
+                    .or_else(|| self.movement_accepted_target(id))
                     .map(|(outer, content, output)| (outer, content, output.to_owned()))
                     .or_else(|| {
                         Some((
@@ -80,6 +81,7 @@ impl ShellState {
         // The accepted positions are now encoded in presented_target, so the
         // superseded transitions must not apply their offsets a second time
         self.settle_window_movements();
+        self.hold_window_resizes();
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -122,6 +124,7 @@ impl ShellState {
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         self.settle_window_movements();
+        self.settle_window_resizes();
         if !self.desktop.is_visible(view_id)
             || !self
                 .presentation_order()
@@ -593,13 +596,21 @@ impl ShellState {
             .filter_map(|(view_id, target)| {
                 let (source_outer, source_content) = self.presented_target(*view_id)?;
                 let source_output = self.presented_output_name(*view_id)?.to_owned();
+                let view = self.views.iter().find(|view| view.id() == *view_id)?;
+                let source_visual = self
+                    .resize_accepted_visual(*view_id)
+                    .unwrap_or_else(|| self.presented_appearance(view).into());
+                let target_appearance =
+                    self.current_presented_appearance(*view_id, target.outer)?;
                 Some((
                     *view_id,
                     source_outer,
                     source_content,
                     source_output,
+                    source_visual,
                     target.outer,
                     target.content,
+                    target_appearance.into(),
                 ))
             })
             .collect::<Vec<_>>();
@@ -625,9 +636,75 @@ impl ShellState {
             }
         }
         if animate_completion {
-            self.begin_ready_window_movements(source_order, target_order, candidates);
+            let changed = candidates
+                .iter()
+                .filter(
+                    |(_, source_outer, source_content, _, _, target_outer, target_content, _)| {
+                        source_outer != target_outer || source_content != target_content
+                    },
+                )
+                .collect::<Vec<_>>();
+            let resized = if let [candidate] = changed.as_slice() {
+                let (
+                    id,
+                    source_outer,
+                    source_content,
+                    source_output,
+                    source_visual,
+                    target_outer,
+                    target_content,
+                    target_visual,
+                ) = (**candidate).clone();
+                self.begin_ready_window_resize(
+                    id,
+                    source_outer,
+                    source_content,
+                    source_output.clone(),
+                    source_visual,
+                    target_outer,
+                    target_content,
+                    target_visual,
+                    !timed_out,
+                )
+            } else {
+                false
+            };
+            if resized {
+                self.settle_window_movements();
+            } else {
+                self.settle_window_resizes();
+                self.begin_ready_window_movements(
+                    source_order,
+                    target_order,
+                    candidates
+                        .into_iter()
+                        .map(
+                            |(
+                                id,
+                                source_outer,
+                                source_content,
+                                source_output,
+                                _,
+                                target_outer,
+                                target_content,
+                                _,
+                            )| {
+                                (
+                                    id,
+                                    source_outer,
+                                    source_content,
+                                    source_output,
+                                    target_outer,
+                                    target_content,
+                                )
+                            },
+                        )
+                        .collect(),
+                );
+            }
         } else {
             self.settle_window_movements();
+            self.settle_window_resizes();
         }
         self.reconfigure_popups_for_output();
         self.resize_transactions

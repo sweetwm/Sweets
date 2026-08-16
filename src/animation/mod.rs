@@ -18,7 +18,7 @@ pub(crate) use geometry::{GeometryError, interpolate_i32, interpolate_nonnegativ
 pub(crate) use timeline::{Timeline, TimelineError};
 
 /// Identity assigned to one immutable transition description
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct TransitionGeneration(u64);
 
 impl TransitionGeneration {

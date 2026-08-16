@@ -51,6 +51,8 @@ pub(super) struct View {
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
     pub(super) movement: Option<super::movement::WindowMovement>,
+    pub(super) resize: Option<super::resize::WindowResize>,
+    content_revision: u64,
 }
 
 impl View {
@@ -71,6 +73,8 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             movement: None,
+            resize: None,
+            content_revision: 0,
         }
     }
 
@@ -97,6 +101,8 @@ impl View {
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
             movement: None,
+            resize: None,
+            content_revision: 0,
         }
     }
 
@@ -218,6 +224,7 @@ impl View {
                 .unwrap_or(false);
         if mapped {
             self.backend.committed();
+            self.content_revision = self.content_revision.saturating_add(1);
         }
         self.committed_geometry =
             mapped.then(|| self.backend.committed_window_geometry(&self.root_surface));
@@ -284,6 +291,10 @@ impl View {
     pub(super) fn committed_size(&self) -> Option<(i32, i32)> {
         self.committed_geometry
             .map(|geometry| (geometry.size.w, geometry.size.h))
+    }
+
+    pub(super) const fn content_revision(&self) -> u64 {
+        self.content_revision
     }
 
     pub(super) fn pending_commit_evidence(&self) -> Option<CommitEvidence> {

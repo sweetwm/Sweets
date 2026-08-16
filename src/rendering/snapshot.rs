@@ -124,6 +124,66 @@ impl CloseSnapshotCache {
         }
         snapshots.retain(|owner, _| refresh.retained.contains(owner));
     }
+
+    pub(super) fn content_elements(
+        &self,
+        view_id: ViewId,
+        output_scale: f64,
+    ) -> Vec<SceneRenderElement> {
+        let snapshots = self.snapshots.borrow();
+        let Some(snapshot) = snapshots.get(&view_id) else {
+            return Vec::new();
+        };
+        let alpha_scale = snapshot
+            .opacity
+            .map_or(1.0, |captured| compositor_alpha_scale(captured, 1.0));
+        snapshot
+            .elements
+            .iter()
+            .filter_map(|element| element.render_content(output_scale, alpha_scale))
+            .collect()
+    }
+
+    pub(super) fn replace_resize_content(
+        &self,
+        renderer: &GlesRenderer,
+        view_id: ViewId,
+        texture: GlesTexture,
+        content: Rectangle<i32, Logical>,
+        output_geometry: Rectangle<i32, Logical>,
+        output_scale: f64,
+    ) {
+        let clip = super::geometry::physical_rect_from_rounded_edges(
+            content,
+            output_geometry,
+            output_scale,
+        );
+        let buffer = TextureBuffer::from_texture(
+            renderer,
+            texture,
+            1,
+            smithay::utils::Transform::Normal,
+            None,
+        );
+        self.snapshots.borrow_mut().insert(
+            view_id,
+            CachedSnapshot {
+                opacity: Some(1.0),
+                elements: vec![CachedRenderElement::Texture {
+                    buffer,
+                    location: clip.loc.to_f64(),
+                    alpha: 1.0,
+                    src: Rectangle::from_size(Size::<f64, Logical>::from((
+                        f64::from(clip.size.w),
+                        f64::from(clip.size.h),
+                    ))),
+                    size: content.size,
+                    clip,
+                    rounding: None,
+                }],
+            },
+        );
+    }
 }
 
 impl SnapshotRefresh {
@@ -201,6 +261,54 @@ impl SnapshotRefresh {
 }
 
 impl CachedRenderElement {
+    fn render_content(
+        &self,
+        output_scale: f64,
+        compositor_alpha_scale: f32,
+    ) -> Option<SceneRenderElement> {
+        match self {
+            Self::Texture {
+                buffer,
+                location,
+                alpha,
+                src,
+                size,
+                clip,
+                ..
+            } => CropRenderElement::from_element(
+                TextureRenderElement::from_texture_buffer(
+                    *location,
+                    buffer,
+                    Some(*alpha * compositor_alpha_scale),
+                    Some(*src),
+                    Some(*size),
+                    Kind::Unspecified,
+                ),
+                output_scale,
+                *clip,
+            )
+            .map(Into::into),
+            Self::Solid {
+                id,
+                commit,
+                color,
+                alpha,
+                geometry,
+                ..
+            } => Some(
+                SolidColorRenderElement::new(
+                    id.clone(),
+                    *geometry,
+                    *commit,
+                    *color * *alpha * compositor_alpha_scale,
+                    Kind::Unspecified,
+                )
+                .into(),
+            ),
+            Self::Border { .. } => None,
+        }
+    }
+
     fn from_surface(
         renderer: &GlesRenderer,
         element: &WaylandSurfaceRenderElement<GlesRenderer>,

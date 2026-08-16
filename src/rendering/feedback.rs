@@ -28,12 +28,20 @@ pub(crate) fn take_presentation_feedback(
         {
             Some(surface)
         }
+        SceneElement::Resize(resize)
+            if resize
+                .destination
+                .visible_on_output(&output_name, output_geometry) =>
+        {
+            Some(&resize.destination)
+        }
         SceneElement::Surface(_)
         | SceneElement::Blur(_)
         | SceneElement::Border(_)
         | SceneElement::Solid(_)
         | SceneElement::Memory(_)
         | SceneElement::Snapshot(_)
+        | SceneElement::Resize(_)
         | SceneElement::Damage(_) => None,
     }) {
         take_surface_feedback(&scene_surface.surface, output, render_states, &mut feedback);

@@ -448,6 +448,7 @@ impl State {
         let target = self.output_frame_target(&output, now);
         self.prepare_output_timing(&output, target);
         self.prepare_window_move_frame(&output.name(), target);
+        self.prepare_window_resize_frame(&output.name(), target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -459,15 +460,23 @@ impl State {
             Ok(status) => status,
             Err(error) => {
                 self.settle_window_movements();
+                self.settle_window_resizes();
                 return Err(error).context("rendering the nested output");
             }
         };
         let callback_time = backend.elapsed();
+        if status.resize_failed {
+            self.settle_window_resizes();
+            self.request_redraw();
+        }
         if status.secure_presented {
             self.session_lock_output_presented(&output);
         }
         if status.submitted {
             if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
                 self.request_redraw();
             }
             if let Some(states) = status.states.as_ref() {
@@ -482,6 +491,9 @@ impl State {
             self.send_frame_callbacks(&output, callback_time);
         } else {
             if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(&output, now);
@@ -503,6 +515,7 @@ impl State {
         for (output, target) in &output_targets {
             self.prepare_output_timing(output, *target);
             self.prepare_window_move_frame(&output.name(), *target);
+            self.prepare_window_resize_frame(&output.name(), *target);
         }
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
@@ -516,14 +529,20 @@ impl State {
             Ok(status) => status,
             Err(error) => {
                 self.settle_window_movements();
+                self.settle_window_resizes();
                 return Err(error).context("rendering native outputs");
             }
         };
         let callback_time = backend.elapsed();
         if status.session_deactivated {
             self.settle_window_movements();
+            self.settle_window_resizes();
             self.suspend_native_session_policy();
             return Ok(status);
+        }
+        if status.resize_failed {
+            self.settle_window_resizes();
+            self.request_redraw();
         }
         for frame in &status.frame_states {
             let submitted = status.queued_outputs.contains(&frame.output);
@@ -540,11 +559,17 @@ impl State {
             if self.accept_window_move_frame(&output.name()) {
                 self.request_redraw();
             }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
         }
         for output in &status.no_damage_outputs {
             if self.accept_window_move_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.resize_failed && self.accept_window_resize_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(output, now);
@@ -576,6 +601,7 @@ impl State {
 
     fn suspend_native_session_policy(&mut self) {
         self.settle_window_movements();
+        self.settle_window_resizes();
         self.suspend_capture();
         self.capture_engine.invalidate();
         self.suspend_native_pointer_interactions();
@@ -589,6 +615,7 @@ impl State {
 
     pub(crate) fn invalidate_capture_and_scene_resources(&mut self) {
         self.settle_window_movements();
+        self.settle_window_resizes();
         self.capture_engine.invalidate();
         self.backend.invalidate_scene_resources();
     }
