@@ -14,6 +14,7 @@ use super::{ShellState, hit_test::SceneDamage};
 struct PendingOpenSample {
     frame: AnimationFrameSample,
     fade: f32,
+    scale: f64,
     endpoint: bool,
 }
 
@@ -29,9 +30,10 @@ pub(super) struct WindowOpenFade {
     outer: LayoutRect,
     content: LayoutRect,
     accepted_fade: f32,
+    accepted_scale: f64,
     pending: Option<PendingOpenSample>,
     phase: OpenPhase,
-    spec: sweets_config::AnimationSpec,
+    spec: sweets_config::WindowOpenAnimationSpec,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -41,7 +43,28 @@ pub(super) struct OpenFadeSceneSample {
     pub(super) generation: TransitionGeneration,
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
+    pub(super) geometry_outer: LayoutRect,
+    pub(super) geometry_content: LayoutRect,
     pub(super) fade: f32,
+    pub(super) scale: f64,
+    pub(super) effect: sweets_config::WindowAnimationType,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OpenAcceptedPresentation {
+    pub(super) outer: LayoutRect,
+    pub(super) content: LayoutRect,
+    pub(super) fade: f32,
+    pub(super) scale: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct OpenCloseHandoff {
+    pub(super) alpha: f32,
+    pub(super) outer: LayoutRect,
+    pub(super) content: LayoutRect,
+    pub(super) anchor: LayoutRect,
+    pub(super) scale: f64,
 }
 
 impl WindowOpenFade {
@@ -58,7 +81,7 @@ impl WindowOpenFade {
         output_name: String,
         outer: LayoutRect,
         content: LayoutRect,
-        spec: sweets_config::AnimationSpec,
+        spec: sweets_config::WindowOpenAnimationSpec,
     ) -> Self {
         Self {
             generation,
@@ -66,6 +89,7 @@ impl WindowOpenFade {
             outer,
             content,
             accepted_fade: 0.0,
+            accepted_scale: opening_scale(spec, 0.0),
             pending: None,
             phase: OpenPhase::Source,
             spec,
@@ -78,17 +102,19 @@ impl WindowOpenFade {
         if self.pending.is_some() {
             return false;
         }
-        let (fade, endpoint) = match self.phase {
+        let (progress, endpoint) = match self.phase {
             OpenPhase::Source => (0.0, false),
             OpenPhase::Running(timeline) => (
-                timeline.bounded_progress(sampled_at) as f32,
+                timeline.bounded_progress(sampled_at),
                 timeline.is_done(sampled_at),
             ),
         };
+        let fade = progress as f32;
         self.damage_commit.increment();
         self.pending = Some(PendingOpenSample {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             fade: fade.clamp(0.0, 1.0),
+            scale: opening_scale(self.spec, progress),
             endpoint,
         });
         true
@@ -102,22 +128,30 @@ impl WindowOpenFade {
             return false;
         }
         self.accepted_fade = pending.fade;
+        self.accepted_scale = pending.scale;
         match self.phase {
             OpenPhase::Source => {
-                let timeline =
-                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
-                        .ok()
-                        .flatten();
+                let timeline = Timeline::from_config(
+                    true,
+                    0.0,
+                    1.0,
+                    pending.frame.sampled_at(),
+                    self.spec.animation(),
+                )
+                .ok()
+                .flatten();
                 if let Some(timeline) = timeline {
                     self.phase = OpenPhase::Running(timeline);
                     false
                 } else {
                     self.accepted_fade = 1.0;
+                    self.accepted_scale = 1.0;
                     true
                 }
             }
             OpenPhase::Running(_) if pending.endpoint => {
                 self.accepted_fade = 1.0;
+                self.accepted_scale = 1.0;
                 true
             }
             OpenPhase::Running(_) => false,
@@ -125,18 +159,48 @@ impl WindowOpenFade {
     }
 
     fn scene_sample(&self) -> OpenFadeSceneSample {
+        let (fade, scale) = self
+            .pending
+            .map_or((self.accepted_fade, self.accepted_scale), |sample| {
+                (sample.fade, sample.scale)
+            });
+        let geometry_outer =
+            scale_layout_rect_about(self.outer, self.outer, scale).unwrap_or(self.outer);
+        let geometry_content =
+            scale_layout_rect_about(self.content, self.outer, scale).unwrap_or(self.content);
         OpenFadeSceneSample {
             generation: self.generation,
             outer: self.outer,
             content: self.content,
-            fade: self
-                .pending
-                .map_or(self.accepted_fade, |sample| sample.fade),
+            geometry_outer,
+            geometry_content,
+            fade,
+            scale,
+            effect: self.spec.effect(),
         }
     }
 
-    fn accepted_fade(&self) -> f32 {
-        self.accepted_fade
+    fn accepted_presentation(&self) -> OpenAcceptedPresentation {
+        OpenAcceptedPresentation {
+            outer: scale_layout_rect_about(self.outer, self.outer, self.accepted_scale)
+                .unwrap_or(self.outer),
+            content: scale_layout_rect_about(self.content, self.outer, self.accepted_scale)
+                .unwrap_or(self.content),
+            fade: self.accepted_fade,
+            scale: self.accepted_scale,
+        }
+    }
+
+    fn accepted_handoff(&self) -> OpenCloseHandoff {
+        let outer = scale_layout_rect_about(self.outer, self.outer, self.accepted_scale)
+            .unwrap_or(self.outer);
+        OpenCloseHandoff {
+            alpha: self.accepted_fade,
+            outer,
+            content: self.content,
+            anchor: self.outer,
+            scale: self.accepted_scale,
+        }
     }
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
@@ -324,6 +388,19 @@ impl ShellState {
             .map(WindowOpenFade::scene_sample)
     }
 
+    pub(super) fn open_accepted_presentation(
+        &self,
+        id: ViewId,
+    ) -> Option<OpenAcceptedPresentation> {
+        self.views
+            .iter()
+            .find(|view| view.id() == id)?
+            .open_fade
+            .as_ref()
+            .filter(|open| open.spec.effect() == sweets_config::WindowAnimationType::Zoom)
+            .map(WindowOpenFade::accepted_presentation)
+    }
+
     pub(super) fn open_fade_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
         view.open_fade
@@ -331,15 +408,85 @@ impl ShellState {
             .damage(self.presented_is_special(id))
     }
 
-    pub(super) fn take_open_fade_for_close(&mut self, id: ViewId) -> f32 {
+    pub(super) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
+        let fallback = OpenCloseHandoff {
+            alpha: 1.0,
+            outer: self
+                .desktop
+                .target(id)
+                .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
+            content: self
+                .desktop
+                .content_target(id)
+                .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
+            anchor: self
+                .desktop
+                .target(id)
+                .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
+            scale: 1.0,
+        };
         let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
-            return 1.0;
+            return fallback;
         };
         view.pending_open_fade = false;
         view.open_fade
             .take()
-            .map_or(1.0, |open| open.accepted_fade())
+            .map_or(fallback, |open| open.accepted_handoff())
     }
+
+    pub(crate) fn settle_window_open_zooms(&mut self) -> bool {
+        let mut changed = false;
+        for view in &mut self.views {
+            if view
+                .open_fade
+                .as_ref()
+                .is_some_and(|open| open.spec.effect() == sweets_config::WindowAnimationType::Zoom)
+            {
+                view.open_fade = None;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+fn opening_scale(spec: sweets_config::WindowOpenAnimationSpec, progress: f64) -> f64 {
+    if spec.effect() == sweets_config::WindowAnimationType::Fade {
+        return 1.0;
+    }
+    let progress = progress.clamp(0.0, 1.0);
+    let source = spec.scale().value();
+    (source + (1.0 - source) * progress).clamp(source, 1.0)
+}
+
+pub(super) fn scale_layout_rect_about(
+    rect: LayoutRect,
+    anchor: LayoutRect,
+    scale: f64,
+) -> Option<LayoutRect> {
+    if !scale.is_finite() || scale <= 0.0 || !positive(rect) || !positive(anchor) {
+        return None;
+    }
+    let center = (
+        f64::from(anchor.location.0) + f64::from(anchor.size.0) / 2.0,
+        f64::from(anchor.location.1) + f64::from(anchor.size.1) / 2.0,
+    );
+    let start = (
+        center.0 + (f64::from(rect.location.0) - center.0) * scale,
+        center.1 + (f64::from(rect.location.1) - center.1) * scale,
+    );
+    let end = (
+        center.0 + (f64::from(rect.location.0.saturating_add(rect.size.0)) - center.0) * scale,
+        center.1 + (f64::from(rect.location.1.saturating_add(rect.size.1)) - center.1) * scale,
+    );
+    let [left, top, right, bottom] = [start.0, start.1, end.0, end.1].map(|value| {
+        (value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX))
+            .then_some(value.round() as i32)
+    });
+    let (left, top, right, bottom) = (left?, top?, right?, bottom?);
+    let width = right.checked_sub(left)?;
+    let height = bottom.checked_sub(top)?;
+    (width > 0 && height > 0).then_some(LayoutRect::new((left, top), (width, height)))
 }
 
 fn positive(rect: LayoutRect) -> bool {
@@ -381,16 +528,26 @@ pub(super) fn expanded(
 
 #[cfg(test)]
 mod tests {
-    use super::{WindowOpenFade, coordinated_open_membership};
+    use super::{WindowOpenFade, coordinated_open_membership, scale_layout_rect_about};
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
 
-    fn spec() -> sweets_config::AnimationSpec {
+    fn spec() -> sweets_config::WindowOpenAnimationSpec {
         sweets_config::load_source(
             std::path::Path::new("/test/open.lua"),
             b"sweets.animations({ window_open = { duration = 100, curve = { 0, 0, 1, 1 } } })",
         )
         .expect("valid animation config")
+        .animations()
+        .window_open()
+    }
+
+    fn zoom_spec() -> sweets_config::WindowOpenAnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/open-zoom.lua"),
+            b"sweets.animations({ window_open = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid zoom animation config")
         .animations()
         .window_open()
     }
@@ -406,6 +563,7 @@ mod tests {
         );
         assert!(open.prepare(Duration::ZERO));
         assert_eq!(open.scene_sample().fade, 0.0);
+        assert_eq!(open.scene_sample().scale, 1.0);
         assert!(!open.accept());
         assert!(open.prepare(Duration::from_millis(50)));
         assert!((open.scene_sample().fade - 0.5).abs() < f32::EPSILON);
@@ -413,6 +571,59 @@ mod tests {
         assert!(open.prepare(Duration::from_millis(100)));
         assert_eq!(open.scene_sample().fade, 1.0);
         assert!(open.accept());
+    }
+
+    #[test]
+    fn zoom_uses_one_uniform_centered_sample_and_exact_endpoint() {
+        let mut open = WindowOpenFade::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            LayoutRect::new((10, 20), (100, 80)),
+            LayoutRect::new((12, 22), (96, 76)),
+            zoom_spec(),
+        );
+        assert!(open.prepare(Duration::ZERO));
+        let source = open.scene_sample();
+        assert_eq!(source.fade, 0.0);
+        assert_eq!(source.scale, 0.8);
+        assert_eq!(source.geometry_outer, LayoutRect::new((20, 28), (80, 64)));
+        assert_eq!(source.geometry_content, LayoutRect::new((22, 30), (76, 60)));
+        assert!(!open.accept());
+
+        assert!(open.prepare(Duration::from_millis(50)));
+        let midpoint = open.scene_sample();
+        assert!((midpoint.fade - 0.5).abs() < f32::EPSILON);
+        assert!((midpoint.scale - 0.9).abs() < f64::EPSILON);
+        assert_eq!(midpoint.geometry_outer, LayoutRect::new((15, 24), (90, 72)));
+        assert!(!open.accept());
+        let interrupted = open.accepted_presentation();
+        assert_eq!(interrupted.outer, midpoint.geometry_outer);
+        assert_eq!(interrupted.content, midpoint.geometry_content);
+        assert!((interrupted.fade - midpoint.fade).abs() < f32::EPSILON);
+        assert!((interrupted.scale - midpoint.scale).abs() < f64::EPSILON);
+
+        assert!(open.prepare(Duration::from_millis(100)));
+        let endpoint = open.scene_sample();
+        assert_eq!(endpoint.fade, 1.0);
+        assert_eq!(endpoint.scale, 1.0);
+        assert_eq!(
+            endpoint.geometry_outer,
+            LayoutRect::new((10, 20), (100, 80))
+        );
+        assert!(open.accept());
+    }
+
+    #[test]
+    fn uniform_projection_keeps_content_and_outer_on_one_center() {
+        let outer = LayoutRect::new((10, 20), (100, 80));
+        let content = LayoutRect::new((12, 22), (96, 76));
+        assert_eq!(
+            scale_layout_rect_about(content, outer, 0.8),
+            Some(LayoutRect::new((22, 30), (76, 60)))
+        );
+        assert_eq!(scale_layout_rect_about(outer, outer, 1.0), Some(outer));
+        assert!(scale_layout_rect_about(outer, outer, f64::NAN).is_none());
+        assert!(scale_layout_rect_about(outer, outer, 0.0).is_none());
     }
 
     #[test]

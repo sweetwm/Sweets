@@ -52,6 +52,22 @@ impl From<PresentedAppearance> for ResizeVisual {
     }
 }
 
+impl ResizeVisual {
+    pub(super) fn during_opening(self, fade: f32, scale: f64) -> Self {
+        let scale_radius = |radius: u16| {
+            (f64::from(radius) * scale.clamp(0.0, 1.0))
+                .round()
+                .clamp(0.0, f64::from(u16::MAX)) as u16
+        };
+        Self {
+            opacity: (self.opacity * fade).clamp(0.0, 1.0),
+            radius: sweets_config::CornerRadius::from_corners(
+                self.radius.corners().map(scale_radius),
+            ),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct PendingResizeSample {
     frame: AnimationFrameSample,
@@ -533,7 +549,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        FrozenResizeContent, ResizeGeometry, WindowResize, frozen_resize_content,
+        FrozenResizeContent, ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content,
         interpolate_geometry, interpolate_radius,
     };
     use crate::{
@@ -553,6 +569,18 @@ mod tests {
             outer: LayoutRect::new(location, outer),
             content: LayoutRect::new((location.0 + 4, location.1 + 4), content),
         }
+    }
+
+    #[test]
+    fn interrupted_opening_visual_preserves_accepted_alpha_and_uniform_radius_scale() {
+        let visual = ResizeVisual {
+            opacity: 0.8,
+            radius: sweets_config::CornerRadius::from_corners([20, 16, 12, 8]),
+        }
+        .during_opening(0.5, 0.5);
+
+        assert!((visual.opacity - 0.4).abs() < f32::EPSILON);
+        assert_eq!(visual.radius.corners(), [10, 8, 6, 4]);
     }
 
     #[test]

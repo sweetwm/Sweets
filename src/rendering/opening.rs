@@ -1,7 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use smithay::{
-    backend::renderer::gles::{GlesRenderer, GlesTexture},
+    backend::renderer::{
+        element::memory::MemoryRenderBuffer,
+        gles::{GlesRenderer, GlesTexture},
+        utils::CommitCounter,
+    },
     utils::{Logical, Rectangle},
 };
 use tracing::warn;
@@ -16,8 +20,10 @@ use super::{
     RenderTarget, SceneOutput, SceneRenderElement,
     animation_snapshot::{
         AnimationSnapshotCache, AnimationSnapshotError, AnimationSnapshotRole,
-        CachedAnimationSnapshotRequest, SceneAnimationSnapshotRequest,
+        CachedAnimationSnapshotRequest, SceneAnimationSnapshotRequest, SnapshotRenderError,
     },
+    geometry::physical_rect_from_rounded_edges,
+    prepare_border_element,
     resize::resize_texture_element,
 };
 
@@ -26,6 +32,7 @@ pub(super) struct OpeningRenderCache {
     active: HashMap<(ViewId, TransitionGeneration), String>,
     live: HashSet<(ViewId, TransitionGeneration)>,
     pending: HashMap<(ViewId, TransitionGeneration), PendingOpeningTexture>,
+    zoom_objects: HashMap<(ViewId, TransitionGeneration), CachedZoomObject>,
     failed: bool,
 }
 
@@ -37,6 +44,32 @@ struct PendingOpeningTexture {
     output_scale: f64,
     opacity: f32,
     radius: sweets_config::CornerRadius,
+    whole_object: bool,
+    resize_source: Option<OpeningResizeSource>,
+}
+
+struct OpeningResizeSource {
+    texture: GlesTexture,
+    content: Rectangle<i32, Logical>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct ZoomQualification {
+    output_name: String,
+    output_geometry: Rectangle<i32, Logical>,
+    output_scale_bits: u64,
+    output_transform: smithay::utils::Transform,
+    outer: crate::layout::LayoutRect,
+    content: crate::layout::LayoutRect,
+    content_revision: u64,
+    visual_epoch: u64,
+    border_commits: Vec<CommitCounter>,
+}
+
+struct CachedZoomObject {
+    qualification: ZoomQualification,
+    texture: GlesTexture,
+    content: GlesTexture,
 }
 
 impl OpeningRenderCache {
@@ -53,6 +86,7 @@ impl OpeningRenderCache {
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
+        white: &MemoryRenderBuffer,
         open: &SceneOpenFade,
         output: SceneOutput<'_>,
     ) -> Option<SceneRenderElement> {
@@ -60,26 +94,33 @@ impl OpeningRenderCache {
         self.live.insert(key);
         self.active
             .insert(key, open.destination.output_name.clone());
-        match prepare(renderer, snapshots, open, output) {
-            Ok((element, texture)) => {
+        let prepared = match open.effect {
+            sweets_config::WindowAnimationType::Fade => {
+                prepare_fade(renderer, snapshots, open, output)
+            }
+            sweets_config::WindowAnimationType::Zoom => {
+                self.prepare_zoom(renderer, snapshots, white, open, output)
+            }
+        };
+        match prepared {
+            Ok(prepared) => {
                 if output.target == RenderTarget::Display {
                     self.pending.insert(
                         key,
                         PendingOpeningTexture {
                             output_name: open.destination.output_name.clone(),
-                            texture,
-                            content: Rectangle::new(
-                                open.content.location.into(),
-                                open.content.size.into(),
-                            ),
+                            texture: prepared.accepted_texture,
+                            content: prepared.accepted_geometry,
                             output_geometry: output.geometry,
                             output_scale: output.scale,
-                            opacity: (open.opacity * open.fade).clamp(0.0, 1.0),
-                            radius: open.radius,
+                            opacity: prepared.accepted_opacity,
+                            radius: prepared.accepted_radius,
+                            whole_object: prepared.whole_object,
+                            resize_source: prepared.resize_source,
                         },
                     );
                 }
-                Some(element)
+                Some(prepared.element)
             }
             Err(error) => {
                 if output.target == RenderTarget::Display {
@@ -88,12 +129,120 @@ impl OpeningRenderCache {
                         view = ?open.view_id,
                         generation = open.generation.get(),
                         %error,
-                        "window opening fade fell back to the complete mapped presentation"
+                        "window opening effect fell back to the complete mapped presentation"
                     );
                 }
                 None
             }
         }
+    }
+
+    fn prepare_zoom(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        snapshots: &mut AnimationSnapshotCache,
+        white: &MemoryRenderBuffer,
+        open: &SceneOpenFade,
+        output: SceneOutput<'_>,
+    ) -> Result<PreparedOpening, OpeningRenderError> {
+        if open.outer.size.0 <= 0
+            || open.outer.size.1 <= 0
+            || open.geometry_outer.size.0 <= 0
+            || open.geometry_outer.size.1 <= 0
+        {
+            return Err(OpeningRenderError::InvalidGeometry);
+        }
+        let key = (open.view_id, open.generation);
+        let qualification = ZoomQualification {
+            output_name: open.destination.output_name.clone(),
+            output_geometry: output.geometry,
+            output_scale_bits: output.scale.to_bits(),
+            output_transform: output.transform,
+            outer: open.outer,
+            content: open.content,
+            content_revision: open.content_revision,
+            visual_epoch: open.visual_epoch,
+            border_commits: open
+                .fallback_borders
+                .iter()
+                .map(|border| border.commit)
+                .collect(),
+        };
+        let rebuild = self
+            .zoom_objects
+            .get(&key)
+            .is_none_or(|cached| cached.qualification != qualification);
+        if rebuild {
+            let content = prepare_content_texture(renderer, snapshots, open, output)?;
+            let content_element = resize_texture_element(
+                renderer,
+                content.clone(),
+                Rectangle::new(open.content.location.into(), open.content.size.into()),
+                open.opacity,
+                open.radius,
+                output,
+            )
+            .ok_or(OpeningRenderError::Shader)?;
+            let mut elements = vec![content_element];
+            for border in &open.fallback_borders {
+                match prepare_border_element(renderer, white, border, output) {
+                    Ok(Some(prepared)) => elements.push(prepared.element),
+                    Ok(None) => {}
+                    Err(()) => return Err(OpeningRenderError::Border),
+                }
+            }
+            let outer = Rectangle::new(open.outer.location.into(), open.outer.size.into());
+            let physical_outer =
+                physical_rect_from_rounded_edges(outer, output.geometry, output.scale);
+            let (texture, _sync) = super::animation_snapshot::render_snapshot_elements(
+                renderer,
+                physical_outer,
+                output.scale,
+                &elements,
+            )
+            .map_err(OpeningRenderError::Composition)?;
+            self.zoom_objects.insert(
+                key,
+                CachedZoomObject {
+                    qualification: qualification.clone(),
+                    texture,
+                    content,
+                },
+            );
+        }
+        let (texture, content) = self
+            .zoom_objects
+            .get(&key)
+            .map(|cached| (cached.texture.clone(), cached.content.clone()))
+            .ok_or(OpeningRenderError::InvalidGeometry)?;
+        let geometry = Rectangle::new(
+            open.geometry_outer.location.into(),
+            open.geometry_outer.size.into(),
+        );
+        let element = resize_texture_element(
+            renderer,
+            texture.clone(),
+            geometry,
+            open.fade,
+            sweets_config::CornerRadius::default(),
+            output,
+        )
+        .ok_or(OpeningRenderError::Shader)?;
+        Ok(PreparedOpening {
+            element,
+            accepted_texture: texture,
+            accepted_geometry: geometry,
+            accepted_opacity: open.fade.clamp(0.0, 1.0),
+            accepted_radius: sweets_config::CornerRadius::default(),
+            whole_object: true,
+            resize_source: Some(OpeningResizeSource {
+                texture: content,
+                content: Rectangle::new(
+                    open.geometry_content.location.into(),
+                    open.geometry_content.size.into(),
+                ),
+            }),
+        })
     }
 
     pub(super) fn finish_frame(
@@ -115,6 +264,7 @@ impl OpeningRenderCache {
         for (view, generation) in retired {
             snapshots.release_transition(view, generation);
             self.active.remove(&(view, generation));
+            self.zoom_objects.remove(&(view, generation));
         }
         snapshots.maintain();
     }
@@ -139,18 +289,31 @@ impl OpeningRenderCache {
             let Some(pending) = self.pending.remove(&key) else {
                 continue;
             };
-            close.replace_accepted_content(
-                renderer,
-                super::snapshot::SnapshotContentReplacement {
-                    view_id: key.0,
-                    texture: pending.texture,
-                    content: pending.content,
-                    output_geometry: pending.output_geometry,
-                    output_scale: pending.output_scale,
-                    opacity: pending.opacity,
-                    radius: pending.radius,
-                },
-            );
+            let replacement = super::snapshot::SnapshotContentReplacement {
+                view_id: key.0,
+                texture: pending.texture,
+                content: pending.content,
+                output_geometry: pending.output_geometry,
+                output_scale: pending.output_scale,
+                opacity: pending.opacity,
+                radius: pending.radius,
+            };
+            if pending.whole_object {
+                let resize_source = pending.resize_source.map(|source| {
+                    super::snapshot::SnapshotContentReplacement {
+                        view_id: key.0,
+                        texture: source.texture,
+                        content: source.content,
+                        output_geometry: pending.output_geometry,
+                        output_scale: pending.output_scale,
+                        opacity: 1.0,
+                        radius: sweets_config::CornerRadius::default(),
+                    }
+                });
+                close.replace_accepted_whole_object(renderer, replacement, resize_source);
+            } else {
+                close.replace_accepted_content(renderer, replacement);
+            }
         }
     }
 
@@ -163,15 +326,52 @@ impl OpeningRenderCache {
     }
 }
 
-fn prepare(
+struct PreparedOpening {
+    element: SceneRenderElement,
+    accepted_texture: GlesTexture,
+    accepted_geometry: Rectangle<i32, Logical>,
+    accepted_opacity: f32,
+    accepted_radius: sweets_config::CornerRadius,
+    whole_object: bool,
+    resize_source: Option<OpeningResizeSource>,
+}
+
+fn prepare_fade(
     renderer: &mut GlesRenderer,
     snapshots: &mut AnimationSnapshotCache,
     open: &SceneOpenFade,
     output: SceneOutput<'_>,
-) -> Result<(SceneRenderElement, GlesTexture), OpeningRenderError> {
+) -> Result<PreparedOpening, OpeningRenderError> {
     if open.content.size.0 <= 0 || open.content.size.1 <= 0 {
         return Err(OpeningRenderError::InvalidGeometry);
     }
+    let texture = prepare_content_texture(renderer, snapshots, open, output)?;
+    let element = resize_texture_element(
+        renderer,
+        texture.clone(),
+        smithay::utils::Rectangle::new(open.content.location.into(), open.content.size.into()),
+        (open.opacity * open.fade).clamp(0.0, 1.0),
+        open.radius,
+        output,
+    )
+    .ok_or(OpeningRenderError::Shader)?;
+    Ok(PreparedOpening {
+        element,
+        accepted_texture: texture,
+        accepted_geometry: Rectangle::new(open.content.location.into(), open.content.size.into()),
+        accepted_opacity: (open.opacity * open.fade).clamp(0.0, 1.0),
+        accepted_radius: open.radius,
+        whole_object: false,
+        resize_source: None,
+    })
+}
+
+fn prepare_content_texture(
+    renderer: &mut GlesRenderer,
+    snapshots: &mut AnimationSnapshotCache,
+    open: &SceneOpenFade,
+    output: SceneOutput<'_>,
+) -> Result<GlesTexture, OpeningRenderError> {
     let mut scene = open.destination.clone();
     scene.opacity = 1.0;
     scene.rounding = None;
@@ -185,7 +385,7 @@ fn prepare(
         outer: open.outer,
         content: open.content,
         // Refresh only when a newer complete client tree is committed. Each
-        // submitted frame still owns one coherent offscreen representation
+        // submitted frame still owns one coherent offscreen representation.
         content_revision: open.content_revision,
         output_geometry: output.geometry,
         output_scale: output.scale,
@@ -195,29 +395,21 @@ fn prepare(
         visual_epoch: 0,
         damage_policy: SurfaceDamagePolicy::Tracked,
     };
-    let texture: GlesTexture = snapshots
+    snapshots
         .prepare_scene(
             renderer,
             SceneAnimationSnapshotRequest { descriptor, scene },
         )
         .map(|snapshot| snapshot.ordered_texture().clone())
-        .map_err(OpeningRenderError::Snapshot)?;
-    let element = resize_texture_element(
-        renderer,
-        texture.clone(),
-        smithay::utils::Rectangle::new(open.content.location.into(), open.content.size.into()),
-        (open.opacity * open.fade).clamp(0.0, 1.0),
-        open.radius,
-        output,
-    )
-    .ok_or(OpeningRenderError::Shader)?;
-    Ok((element, texture))
+        .map_err(OpeningRenderError::Snapshot)
 }
 
 #[derive(Debug)]
 enum OpeningRenderError {
     InvalidGeometry,
     Snapshot(AnimationSnapshotError),
+    Composition(SnapshotRenderError),
+    Border,
     Shader,
 }
 
@@ -226,6 +418,13 @@ impl std::fmt::Display for OpeningRenderError {
         match self {
             Self::InvalidGeometry => formatter.write_str("invalid opening geometry"),
             Self::Snapshot(error) => write!(formatter, "opening snapshot is unavailable: {error}"),
+            Self::Composition(error) => {
+                write!(
+                    formatter,
+                    "whole-window opening object is unavailable: {error}"
+                )
+            }
+            Self::Border => formatter.write_str("opening border preparation failed"),
             Self::Shader => formatter.write_str("opening rounding shader is unavailable"),
         }
     }

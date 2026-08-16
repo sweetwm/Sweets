@@ -59,6 +59,7 @@ impl ShellState {
         kind: GrabKind,
         source: WindowGrabSource,
     ) -> Option<WindowGrabStart> {
+        self.settle_window_open_zooms();
         let id = self
             .views
             .iter()

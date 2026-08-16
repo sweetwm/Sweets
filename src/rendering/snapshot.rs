@@ -68,6 +68,7 @@ pub(super) struct SnapshotContentReplacement {
 #[derive(Default)]
 struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
+    resize_source: Option<Vec<CachedRenderElement>>,
     has_content: bool,
 }
 
@@ -179,8 +180,7 @@ impl CloseSnapshotCache {
         let Some(snapshot) = snapshots.get(&view_id) else {
             return Vec::new();
         };
-        snapshot
-            .elements
+        select_resize_source(&snapshot.elements, snapshot.resize_source.as_deref())
             .iter()
             .filter_map(|element| element.render_content(output_scale, 1.0))
             .collect()
@@ -190,6 +190,25 @@ impl CloseSnapshotCache {
         &self,
         renderer: &GlesRenderer,
         replacement: SnapshotContentReplacement,
+    ) {
+        self.replace_accepted_texture(renderer, replacement, true, None);
+    }
+
+    pub(super) fn replace_accepted_whole_object(
+        &self,
+        renderer: &GlesRenderer,
+        replacement: SnapshotContentReplacement,
+        resize_source: Option<SnapshotContentReplacement>,
+    ) {
+        self.replace_accepted_texture(renderer, replacement, false, resize_source);
+    }
+
+    fn replace_accepted_texture(
+        &self,
+        renderer: &GlesRenderer,
+        replacement: SnapshotContentReplacement,
+        preserve_borders: bool,
+        resize_source: Option<SnapshotContentReplacement>,
     ) {
         let SnapshotContentReplacement {
             view_id,
@@ -229,32 +248,71 @@ impl CloseSnapshotCache {
             smithay::utils::Transform::Normal,
             None,
         );
+        // Content replacements are already rendered at their accepted size.
+        // A zoom whole-object keeps its ready-size texture and maps all of it
+        // into the accepted projected outer geometry.
+        let source_size = accepted_texture_source_size(
+            !preserve_borders,
+            (clip.size.w, clip.size.h),
+            (texture_size.w, texture_size.h),
+        );
         let mut snapshots = self.snapshots.borrow_mut();
         let existed = self.profile && snapshots.contains_key(&view_id);
-        let borders = snapshots
-            .get(&view_id)
-            .into_iter()
-            .flat_map(|snapshot| snapshot.elements.iter())
-            .filter(|element| matches!(element, CachedRenderElement::Border { .. }))
-            .cloned()
-            .collect::<Vec<_>>();
+        let borders = if preserve_borders {
+            snapshots
+                .get(&view_id)
+                .into_iter()
+                .flat_map(|snapshot| snapshot.elements.iter())
+                .filter(|element| matches!(element, CachedRenderElement::Border { .. }))
+                .cloned()
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let mut elements = vec![CachedRenderElement::Texture {
             buffer,
             location: clip.loc.to_f64(),
             alpha: opacity.clamp(0.0, 1.0),
             src: Rectangle::from_size(Size::<f64, Logical>::from((
-                f64::from(clip.size.w),
-                f64::from(clip.size.h),
+                f64::from(source_size.0),
+                f64::from(source_size.1),
             ))),
             size: content.size,
             clip,
             rounding,
         }];
         elements.extend(borders);
+        let resize_source = resize_source.map(|replacement| {
+            let texture_size = replacement.texture.size();
+            let clip = super::geometry::physical_rect_from_rounded_edges(
+                replacement.content,
+                replacement.output_geometry,
+                replacement.output_scale,
+            );
+            vec![CachedRenderElement::Texture {
+                buffer: TextureBuffer::from_texture(
+                    renderer,
+                    replacement.texture,
+                    1,
+                    smithay::utils::Transform::Normal,
+                    None,
+                ),
+                location: clip.loc.to_f64(),
+                alpha: replacement.opacity.clamp(0.0, 1.0),
+                src: Rectangle::from_size(Size::<f64, Logical>::from((
+                    f64::from(texture_size.w),
+                    f64::from(texture_size.h),
+                ))),
+                size: replacement.content.size,
+                clip,
+                rounding: None,
+            }]
+        });
         snapshots.insert(
             view_id,
             CachedSnapshot {
                 elements,
+                resize_source,
                 has_content: true,
             },
         );
@@ -276,6 +334,22 @@ impl CloseSnapshotCache {
         } else {
             CloseSnapshotStats::default()
         }
+    }
+}
+
+fn select_resize_source<'a, T>(close_presentation: &'a [T], dedicated: Option<&'a [T]>) -> &'a [T] {
+    dedicated.unwrap_or(close_presentation)
+}
+
+fn accepted_texture_source_size(
+    whole_object: bool,
+    accepted_size: (i32, i32),
+    texture_size: (i32, i32),
+) -> (i32, i32) {
+    if whole_object {
+        texture_size
+    } else {
+        accepted_size
     }
 }
 
@@ -617,4 +691,29 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
         buffer.w.checked_div(logical.w)
     };
     scale.unwrap_or(1).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{accepted_texture_source_size, select_resize_source};
+
+    #[test]
+    fn zoom_close_and_resize_keep_distinct_accepted_representations() {
+        let whole_object = ["content-plus-border"];
+        let raw_content = ["content-only"];
+        assert_eq!(
+            select_resize_source(&whole_object, Some(&raw_content)),
+            &raw_content
+        );
+        assert_eq!(select_resize_source(&whole_object, None), &whole_object);
+
+        assert_eq!(
+            accepted_texture_source_size(true, (80, 60), (100, 75)),
+            (100, 75)
+        );
+        assert_eq!(
+            accepted_texture_source_size(false, (80, 60), (100, 75)),
+            (80, 60)
+        );
+    }
 }

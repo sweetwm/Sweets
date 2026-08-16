@@ -117,6 +117,11 @@ impl ShellState {
             let Some(view) = self.views.iter_mut().find(|view| view.id() == candidate.id) else {
                 continue;
             };
+            // This relayout takes presentation ownership from an interrupted
+            // zoom. Its source geometry and renderer cache already describe
+            // the last accepted zoom frame, so the opening owner must not
+            // continue pacing or apply its transform a second time.
+            view.open_fade = None;
             if needs_resize {
                 view.resize = Some(WindowResize::new(
                     generation,

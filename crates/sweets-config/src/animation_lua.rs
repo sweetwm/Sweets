@@ -3,7 +3,8 @@ use std::{cell::RefCell, rc::Rc};
 use mlua::{Lua, Table, Value};
 
 use crate::{
-    AnimationCurve, AnimationDuration, AnimationSpec, WorkspaceAnimationDirection,
+    AnimationCurve, AnimationDuration, AnimationSpec, WindowAnimationScale, WindowAnimationType,
+    WorkspaceAnimationDirection,
     lua::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
@@ -45,9 +46,8 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             "animations.window_resize",
             next.window_resize_mut(),
         ),
-        "window_open" => parse_common(
+        "window_open" => parse_window_open(
             table_value(value, "animations.window_open")?,
-            "animations.window_open",
             next.window_open_mut(),
         ),
         "window_close" => parse_common(
@@ -63,6 +63,39 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     })?;
     *config.animations_mut() = next;
     Ok(())
+}
+
+fn parse_window_open(table: Table, spec: &mut crate::WindowOpenAnimationSpec) -> mlua::Result<()> {
+    for_each_field(table, "animations.window_open", |key, value| {
+        match key.as_str() {
+            "enabled" | "duration" | "curve" => {
+                parse_common_field(&key, value, "animations.window_open", spec.animation_mut())
+            }
+            "type" => {
+                let value = string_value(value, "animations.window_open.type")?;
+                let effect = WindowAnimationType::parse(&value).ok_or_else(|| {
+                    schema_error("animations.window_open.type must be fade or zoom")
+                })?;
+                spec.set_effect(effect);
+                Ok(())
+            }
+            "scale" => {
+                let value = number_value(value, "animations.window_open.scale")?;
+                let scale = WindowAnimationScale::new(value).ok_or_else(|| {
+                    schema_error(format!(
+                        "animations.window_open.scale must be finite and between {} and {}",
+                        WindowAnimationScale::MIN,
+                        WindowAnimationScale::MAX
+                    ))
+                })?;
+                spec.set_scale(scale);
+                Ok(())
+            }
+            _ => Err(schema_error(format!(
+                "unknown animations.window_open field `{key}`"
+            ))),
+        }
+    })
 }
 
 fn parse_workspace(table: Table, spec: &mut crate::WorkspaceAnimationSpec) -> mlua::Result<()> {

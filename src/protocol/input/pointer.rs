@@ -136,6 +136,11 @@ impl State {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
+        if state == ButtonState::Pressed && self.shell.settle_window_open_zooms() {
+            // Until inverse-transform hit testing is proven, an opening zoom
+            // yields to the first genuine button before focus or grab routing.
+            self.request_redraw();
+        }
         let target = self.update_pointer_focus(time);
         let serial = SERIAL_COUNTER.next_serial();
         if let Some(surface) = target.as_ref().and_then(|target| target.surface.as_ref()) {

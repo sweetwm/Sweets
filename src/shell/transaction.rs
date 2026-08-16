@@ -152,7 +152,7 @@ impl ShellState {
             .iter()
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
-        let opening_fade = self.take_open_fade_for_close(view_id);
+        let opening = self.take_open_fade_for_close(view_id);
         if !self.desktop.is_visible(view_id)
             || !self
                 .presentation_order()
@@ -170,14 +170,21 @@ impl ShellState {
         let source_rank = self
             .presentation_order()
             .position(|candidate| candidate == view_id)?;
-        let (outer, _) = self.presented_target(view_id)?;
+        let outer = opening.outer;
         let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
         let held_focus = self
             .presented_focus()
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
         let special = self.presented_is_special(view_id);
-        let effects = self.capture_closing_visuals(view_id, &output_name, opening_fade)?;
+        let effects = self.capture_closing_visuals(
+            view_id,
+            &output_name,
+            opening.content,
+            opening.alpha,
+            opening.anchor,
+            opening.scale,
+        )?;
         let close_spec = self.animations.window_close();
         let fade_spec =
             (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
@@ -227,9 +234,11 @@ impl ShellState {
         &mut self,
         view_id: ViewId,
         output_name: &str,
+        content: LayoutRect,
         transient_alpha: f32,
+        opening_anchor: LayoutRect,
+        opening_scale: f64,
     ) -> Option<Vec<super::SceneBlur>> {
-        let (_, content) = self.presented_target(view_id)?;
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
         let root_scene = SceneSurface {
@@ -259,6 +268,7 @@ impl ShellState {
         }
         for effect in &mut effects {
             effect.alpha *= transient_alpha;
+            super::hit_test::project_opening_blur(effect, opening_anchor, opening_scale);
         }
         Some(effects)
     }
@@ -659,12 +669,18 @@ impl ShellState {
             .targets
             .iter()
             .filter_map(|(view_id, target)| {
-                let (source_outer, source_content) = self.presented_target(*view_id)?;
+                let opening = self.open_accepted_presentation(*view_id);
+                let (source_outer, source_content) = opening
+                    .map(|opening| (opening.outer, opening.content))
+                    .or_else(|| self.presented_target(*view_id))?;
                 let source_output = self.presented_output_name(*view_id)?.to_owned();
                 let view = self.views.iter().find(|view| view.id() == *view_id)?;
                 let source_visual = self
                     .resize_accepted_visual(*view_id)
                     .unwrap_or_else(|| self.presented_appearance(view).into());
+                let source_visual = opening.map_or(source_visual, |opening| {
+                    source_visual.during_opening(opening.fade, opening.scale)
+                });
                 let target_appearance =
                     self.current_presented_appearance(*view_id, target.outer)?;
                 Some((

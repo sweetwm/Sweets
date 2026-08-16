@@ -186,13 +186,18 @@ pub(crate) struct SceneOpenFade {
     pub(crate) generation: crate::animation::TransitionGeneration,
     pub(crate) outer: LayoutRect,
     pub(crate) content: LayoutRect,
+    pub(crate) geometry_outer: LayoutRect,
+    pub(crate) geometry_content: LayoutRect,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) fade: f32,
+    pub(crate) effect: sweets_config::WindowAnimationType,
     pub(crate) destination: SceneSurface,
     pub(crate) content_revision: u64,
+    pub(crate) visual_epoch: u64,
     pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
+    pub(crate) fallback_blur: Option<SceneBlur>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
     pub(crate) special: bool,
@@ -253,8 +258,11 @@ impl SceneElement {
             Self::CloseFade(close) => close.output_name == output_name,
             Self::OpenFade(open) => {
                 open.destination.output_name == output_name
-                    && Rectangle::new(open.outer.location.into(), open.outer.size.into())
-                        .overlaps(output_geometry)
+                    && Rectangle::new(
+                        open.geometry_outer.location.into(),
+                        open.geometry_outer.size.into(),
+                    )
+                    .overlaps(output_geometry)
             }
             Self::Resize(resize) => {
                 resize.destination.output_name == output_name
@@ -549,6 +557,7 @@ impl ShellState {
                 let mut protocol_blurs = destination.retained_protocol_blurs();
                 for effect in &mut protocol_blurs {
                     effect.alpha *= sample.fade;
+                    project_opening_blur(effect, sample.outer, sample.scale);
                 }
                 let color = self.border_color(id, visually_focused).as_f32().into();
                 let fallback_borders = self.views[index]
@@ -560,34 +569,44 @@ impl ShellState {
                         border
                     })
                     .collect::<Vec<_>>();
-                let borders = fallback_borders
-                    .iter()
-                    .cloned()
-                    .map(|mut border| {
-                        // Smithay colors are premultiplied, so scaling the
-                        // complete value keeps border RGB and alpha coherent
-                        border.color = border.color * sample.fade;
-                        border
-                    })
-                    .collect();
-                let blur = self
-                    .scene_blur_for_view(index, content, appearance, &output_name)
-                    .map(|mut blur| {
-                        blur.alpha *= sample.fade;
-                        blur
-                    });
+                let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
+                    fallback_borders
+                        .iter()
+                        .cloned()
+                        .map(|mut border| {
+                            // Smithay colors are premultiplied, so scaling the
+                            // complete value keeps border RGB and alpha coherent
+                            border.color = border.color * sample.fade;
+                            border
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let fallback_blur =
+                    self.scene_blur_for_view(index, content, appearance, &output_name);
+                let blur = fallback_blur.clone().map(|mut blur| {
+                    blur.alpha *= sample.fade;
+                    project_opening_blur(&mut blur, sample.outer, sample.scale);
+                    blur
+                });
                 elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
                     view_id: id,
                     generation: sample.generation,
                     outer: sample.outer,
                     content: sample.content,
+                    geometry_outer: sample.geometry_outer,
+                    geometry_content: sample.geometry_content,
                     opacity: appearance.opacity(),
                     radius,
                     fade: sample.fade,
+                    effect: sample.effect,
                     destination,
                     content_revision: self.views[index].content_revision(),
+                    visual_epoch: appearance.visual_epoch(),
                     protocol_blurs,
                     blur,
+                    fallback_blur,
                     borders,
                     fallback_borders,
                     special,
@@ -851,6 +870,61 @@ impl ShellState {
     }
 }
 
+pub(super) fn project_opening_blur(effect: &mut SceneBlur, anchor: LayoutRect, scale: f64) {
+    if (scale - 1.0).abs() < f64::EPSILON {
+        return;
+    }
+    let project = |geometry: Rectangle<i32, Logical>| {
+        super::open_fade::scale_layout_rect_about(
+            LayoutRect::new(
+                (geometry.loc.x, geometry.loc.y),
+                (geometry.size.w, geometry.size.h),
+            ),
+            anchor,
+            scale,
+        )
+        .map(|geometry| Rectangle::new(geometry.location.into(), geometry.size.into()))
+    };
+    if let Some(geometry) = project(effect.geometry) {
+        effect.geometry = geometry;
+    }
+    if let Some(regions) = effect.regions.as_ref() {
+        effect.regions = Some(std::sync::Arc::new(
+            regions
+                .iter()
+                .filter_map(|region| project(*region))
+                .collect(),
+        ));
+    }
+    if let Some(clip) = effect.clip.as_mut()
+        && let Some(geometry) = project(clip.geometry)
+    {
+        clip.geometry = geometry;
+        clip.radius = scaled_corner_radius(clip.radius, scale);
+    }
+    effect.radius = scaled_corner_radius(effect.radius, scale);
+    if let Some(mask) = effect.alpha_mask.as_mut()
+        && let Some(location) = super::open_fade::scale_layout_rect_about(
+            LayoutRect::new((mask.location.x, mask.location.y), (1, 1)),
+            anchor,
+            scale,
+        )
+    {
+        mask.location = location.location.into();
+    }
+}
+
+fn scaled_corner_radius(
+    radius: sweets_config::CornerRadius,
+    scale: f64,
+) -> sweets_config::CornerRadius {
+    sweets_config::CornerRadius::from_corners(radius.corners().map(|value| {
+        (f64::from(value) * scale)
+            .round()
+            .clamp(0.0, f64::from(u16::MAX)) as u16
+    }))
+}
+
 fn resize_fallback_borders(
     outer: LayoutRect,
     content: LayoutRect,
@@ -920,8 +994,13 @@ fn resolved_corner_radius(
 
 #[cfg(test)]
 mod tests {
-    use super::{SceneBlur, SceneBorder, SceneDamage, SceneElement, resolved_corner_radius};
+    use super::{
+        SceneBlur, SceneBorder, SceneDamage, SceneElement, SceneRounding, project_opening_blur,
+        resolved_corner_radius,
+    };
+    use crate::layout::LayoutRect;
     use smithay::{backend::renderer::element::Id, utils::Rectangle};
+    use std::sync::Arc;
     use sweets_config::CornerRadius;
 
     #[test]
@@ -1008,5 +1087,49 @@ mod tests {
                     .visible_on_output("right", Rectangle::new((100, 0).into(), (100, 100).into()))
             );
         }
+    }
+
+    #[test]
+    fn opening_blur_uses_the_same_uniform_centered_projection() {
+        let geometry = Rectangle::new((10, 10).into(), (180, 80).into());
+        let mut effect = SceneBlur {
+            id: Id::new(),
+            commit: Default::default(),
+            geometry,
+            radius: CornerRadius::uniform(20),
+            regions: Some(Arc::new(vec![Rectangle::new(
+                (10, 10).into(),
+                (20, 20).into(),
+            )])),
+            clip: Some(SceneRounding {
+                geometry,
+                radius: CornerRadius::uniform(20),
+            }),
+            mode: sweets_config::BlurMode::Optimized,
+            strength: sweets_config::BlurStrength::DEFAULT,
+            noise: sweets_config::BlurNoise::DEFAULT,
+            alpha: 0.5,
+            alpha_mask: None,
+            output_name: "test".to_owned(),
+            exclusive_output: false,
+            special: false,
+        };
+        project_opening_blur(&mut effect, LayoutRect::new((0, 0), (200, 100)), 0.5);
+        assert_eq!(
+            effect.geometry,
+            Rectangle::new((55, 30).into(), (90, 40).into())
+        );
+        assert_eq!(effect.radius, CornerRadius::uniform(10));
+        assert_eq!(
+            effect.regions.as_ref().map(Arc::as_ref),
+            Some(&vec![Rectangle::new((55, 30).into(), (10, 10).into())])
+        );
+        assert_eq!(
+            effect.clip.map(|clip| (clip.geometry, clip.radius)),
+            Some((
+                Rectangle::new((55, 30).into(), (90, 40).into()),
+                CornerRadius::uniform(10),
+            ))
+        );
     }
 }

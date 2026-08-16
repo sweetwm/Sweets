@@ -2,7 +2,7 @@ use std::path::Path;
 
 use sweets_config::{
     AnimationCurve, AnimationDuration, AnimationsConfig, Config, ConfigErrorKind,
-    WorkspaceAnimationDirection, load_source,
+    WindowAnimationScale, WindowAnimationType, WorkspaceAnimationDirection, load_source,
 };
 
 fn source() -> &'static Path {
@@ -22,6 +22,11 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     assert_eq!(defaults.window_move().duration().milliseconds(), 220);
     assert_eq!(defaults.window_resize().duration().milliseconds(), 220);
     assert_eq!(defaults.window_open().duration().milliseconds(), 160);
+    assert_eq!(defaults.window_open().effect(), WindowAnimationType::Fade);
+    assert_eq!(
+        defaults.window_open().scale(),
+        WindowAnimationScale::DEFAULT
+    );
     assert_eq!(defaults.window_close().duration().milliseconds(), 160);
     assert_eq!(defaults.workspace_switch().duration().milliseconds(), 220);
     assert_eq!(
@@ -51,6 +56,8 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
                 },
                 window_open = {
                     enabled = false,
+                    type = "zoom",
+                    scale = 0.1,
                     duration = 1,
                     curve = { 0, 0, 1, 1 },
                 },
@@ -78,6 +85,8 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
     );
     assert_eq!(animations.window_resize().duration().milliseconds(), 5000);
     assert_eq!(animations.window_open().duration().milliseconds(), 1);
+    assert_eq!(animations.window_open().effect(), WindowAnimationType::Zoom);
+    assert_eq!(animations.window_open().scale().value(), 0.1);
     assert_eq!(animations.window_close().duration().milliseconds(), 4999);
     assert_eq!(animations.workspace_switch().duration().milliseconds(), 42);
     assert_eq!(
@@ -133,6 +142,17 @@ fn public_value_constructors_enforce_exact_bounds() {
     assert!(AnimationCurve::new(0.0, 0.0, 1.01, 1.0).is_none());
     assert!(AnimationCurve::new(0.0, 0.0, 1.0, 4.01).is_none());
     assert!(AnimationCurve::new(f64::NAN, 0.0, 1.0, 1.0).is_none());
+    assert_eq!(
+        WindowAnimationScale::new(0.1).map(WindowAnimationScale::value),
+        Some(0.1)
+    );
+    assert_eq!(
+        WindowAnimationScale::new(1.0).map(WindowAnimationScale::value),
+        Some(1.0)
+    );
+    assert!(WindowAnimationScale::new(0.099).is_none());
+    assert!(WindowAnimationScale::new(1.001).is_none());
+    assert!(WindowAnimationScale::new(f64::NAN).is_none());
 }
 
 #[test]
@@ -141,8 +161,11 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ enabled = 1 })"#,
         r#"sweets.animations({ window_move = true })"#,
         r#"sweets.animations({ workspace_switch = { direction = "diagonal" } })"#,
-        r#"sweets.animations({ window_open = { type = "zoom" } })"#,
+        r#"sweets.animations({ window_open = { type = "slide" } })"#,
         r#"sweets.animations({ window_open = { initial_scale = 0.8 } })"#,
+        r#"sweets.animations({ window_open = { scale = 0.09 } })"#,
+        r#"sweets.animations({ window_open = { scale = 1.01 } })"#,
+        r#"sweets.animations({ window_open = { scale = 0/0 } })"#,
         r#"sweets.animations({ window_move = { duration = -1 } })"#,
         r#"sweets.animations({ window_move = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = 1.5 } })"#,

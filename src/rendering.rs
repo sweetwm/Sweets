@@ -26,7 +26,11 @@ use smithay::{
     wayland::compositor::with_states,
 };
 
-use crate::{cursor::CursorThemeSnapshot, protocol::surface_client_scale, shell::SceneElement};
+use crate::{
+    cursor::CursorThemeSnapshot,
+    protocol::surface_client_scale,
+    shell::{SceneBorder, SceneElement},
+};
 
 mod animation_snapshot;
 mod blur;
@@ -116,6 +120,147 @@ pub(crate) struct CursorRenderer {
     resize: RefCell<ResizeRenderCache>,
     closing_failed: Cell<bool>,
     profile_animations: bool,
+}
+
+struct PreparedBorder {
+    element: SceneRenderElement,
+    geometry: Rectangle<i32, Physical>,
+    shape: Rectangle<f64, Logical>,
+    outer_radius: [f32; 4],
+    ring: Option<(Rectangle<f64, Logical>, [f32; 4])>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BorderPreparationRole {
+    PrimaryRing,
+    CoveredByPrimary,
+    Ordinary,
+}
+
+fn border_preparation_role(
+    has_rounded_content: bool,
+    primary: bool,
+    primary_shader_available: bool,
+) -> BorderPreparationRole {
+    if !has_rounded_content || !primary_shader_available {
+        BorderPreparationRole::Ordinary
+    } else if primary {
+        BorderPreparationRole::PrimaryRing
+    } else {
+        BorderPreparationRole::CoveredByPrimary
+    }
+}
+
+fn prepare_border_element(
+    renderer: &mut GlesRenderer,
+    white: &MemoryRenderBuffer,
+    border: &SceneBorder,
+    output: SceneOutput<'_>,
+) -> Result<Option<PreparedBorder>, ()> {
+    let shape = Rectangle::new(
+        (border.shape.loc - output.geometry.loc).to_f64(),
+        border.shape.size.to_f64(),
+    );
+    let content_size = smithay::utils::Size::from((
+        (border.shape.size.w - border.width.saturating_mul(2)).max(0) as f64,
+        (border.shape.size.h - border.width.saturating_mul(2)).max(0) as f64,
+    ));
+    let radius = fitted_radius(border.content_radius, content_size);
+    let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
+    let inset = f64::from(border.width);
+    let inner_shape = Rectangle::new(
+        (shape.loc.x + inset, shape.loc.y + inset).into(),
+        content_size,
+    );
+    let (_, color_shader, border_shader) = shaders(renderer);
+    match border_preparation_role(
+        !border.content_radius.is_zero(),
+        border.primary,
+        border_shader.is_some(),
+    ) {
+        BorderPreparationRole::CoveredByPrimary => {
+            return Ok(None);
+        }
+        BorderPreparationRole::PrimaryRing => {
+            let border_shader = border_shader.unwrap_or_else(|| unreachable!());
+            let geometry =
+                physical_rect_from_rounded_edges(border.shape, output.geometry, output.scale);
+            let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                geometry.loc.to_f64(),
+                white,
+                None,
+                Some(Rectangle::from_size((1.0, 1.0).into())),
+                Some(border.shape.size),
+                Kind::Unspecified,
+            ) else {
+                return Err(());
+            };
+            return Ok(Some(PreparedBorder {
+                element: RoundedBorderRenderElement::new(
+                    inner,
+                    border.id.clone(),
+                    border.commit,
+                    border.color,
+                    geometry,
+                    shape,
+                    inner_shape,
+                    outer_radius,
+                    radius,
+                    output.scale,
+                    border_shader,
+                )
+                .into(),
+                geometry,
+                shape,
+                outer_radius,
+                ring: Some((inner_shape, radius)),
+            }));
+        }
+        BorderPreparationRole::Ordinary => {}
+    }
+
+    let geometry = physical_rect_from_rounded_edges(border.geometry, output.geometry, output.scale);
+    let element = if border.content_radius.is_zero() || color_shader.is_none() {
+        SolidColorRenderElement::new(
+            border.id.clone(),
+            geometry,
+            border.commit,
+            border.color,
+            Kind::Unspecified,
+        )
+        .into()
+    } else {
+        let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            geometry.loc.to_f64(),
+            white,
+            None,
+            Some(Rectangle::from_size((1.0, 1.0).into())),
+            Some(border.geometry.size),
+            Kind::Unspecified,
+        ) else {
+            return Err(());
+        };
+        RoundedColorRenderElement::new(
+            inner,
+            border.id.clone(),
+            border.commit,
+            border.color,
+            shape,
+            outer_radius,
+            output.scale,
+            color_shader.unwrap_or_else(|| unreachable!()),
+        )
+        .into()
+    };
+    Ok(Some(PreparedBorder {
+        element,
+        geometry,
+        shape,
+        outer_radius,
+        ring: None,
+    }))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,6 +354,7 @@ impl CursorRenderer {
                     let rendered = self.opening.borrow_mut().render(
                         renderer,
                         &mut self.animation_snapshots.borrow_mut(),
+                        &self.white,
                         open,
                         output,
                     );
@@ -291,8 +437,7 @@ impl CursorRenderer {
                         let mut destination = open.destination.clone();
                         destination.snapshot_owner = Some(open.view_id);
                         let mut fallback = vec![SceneElement::Surface(destination)];
-                        if let Some(mut blur) = open.blur.clone() {
-                            blur.alpha = 1.0;
+                        if let Some(blur) = open.fallback_blur.clone() {
                             fallback.push(SceneElement::Blur(blur));
                         }
                         fallback.extend(
@@ -357,114 +502,18 @@ impl CursorRenderer {
                     }
                 }
                 SceneElement::Border(border) => {
-                    let shape = Rectangle::new(
-                        (border.shape.loc - output.geometry.loc).to_f64(),
-                        border.shape.size.to_f64(),
-                    );
-                    let content_size = smithay::utils::Size::from((
-                        (border.shape.size.w - border.width.saturating_mul(2)).max(0) as f64,
-                        (border.shape.size.h - border.width.saturating_mul(2)).max(0) as f64,
-                    ));
-                    let radius = fitted_radius(border.content_radius, content_size);
-                    let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
-                    let inset = f64::from(border.width);
-                    let inner_shape = Rectangle::new(
-                        (shape.loc.x + inset, shape.loc.y + inset).into(),
-                        content_size,
-                    );
-                    let (_, color_shader, border_shader) = shaders(renderer);
-                    if !border.content_radius.is_zero() && border_shader.is_some() {
-                        if !border.primary {
-                            continue;
-                        }
-                        let geometry = physical_rect_from_rounded_edges(
-                            border.shape,
-                            output.geometry,
-                            output.scale,
-                        );
+                    if let Ok(Some(prepared)) =
+                        prepare_border_element(renderer, &self.white, border, output)
+                    {
                         snapshot_refresh.cache_border(
                             border.snapshot_owner,
                             border.clone(),
-                            geometry,
-                            shape,
-                            outer_radius,
-                            Some((inner_shape, radius)),
+                            prepared.geometry,
+                            prepared.shape,
+                            prepared.outer_radius,
+                            prepared.ring,
                         );
-                        if let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
-                            renderer,
-                            geometry.loc.to_f64(),
-                            &self.white,
-                            None,
-                            Some(Rectangle::from_size((1.0, 1.0).into())),
-                            Some(border.shape.size),
-                            Kind::Unspecified,
-                        ) {
-                            elements.push(
-                                RoundedBorderRenderElement::new(
-                                    inner,
-                                    border.id.clone(),
-                                    border.commit,
-                                    border.color,
-                                    geometry,
-                                    shape,
-                                    inner_shape,
-                                    outer_radius,
-                                    radius,
-                                    output.scale,
-                                    border_shader.unwrap_or_else(|| unreachable!()),
-                                )
-                                .into(),
-                            );
-                        }
-                        continue;
-                    }
-
-                    let geometry = physical_rect_from_rounded_edges(
-                        border.geometry,
-                        output.geometry,
-                        output.scale,
-                    );
-                    snapshot_refresh.cache_border(
-                        border.snapshot_owner,
-                        border.clone(),
-                        geometry,
-                        shape,
-                        outer_radius,
-                        None,
-                    );
-                    if border.content_radius.is_zero() || color_shader.is_none() {
-                        elements.push(
-                            SolidColorRenderElement::new(
-                                border.id.clone(),
-                                geometry,
-                                border.commit,
-                                border.color,
-                                Kind::Unspecified,
-                            )
-                            .into(),
-                        );
-                    } else if let Ok(inner) = MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        geometry.loc.to_f64(),
-                        &self.white,
-                        None,
-                        Some(Rectangle::from_size((1.0, 1.0).into())),
-                        Some(border.geometry.size),
-                        Kind::Unspecified,
-                    ) {
-                        elements.push(
-                            RoundedColorRenderElement::new(
-                                inner,
-                                border.id.clone(),
-                                border.commit,
-                                border.color,
-                                shape,
-                                outer_radius,
-                                output.scale,
-                                color_shader.unwrap_or_else(|| unreachable!()),
-                            )
-                            .into(),
-                        );
+                        elements.push(prepared.element);
                     }
                 }
                 SceneElement::Solid(solid) => elements.push(
@@ -880,4 +929,25 @@ fn white_pixel_buffer() -> MemoryRenderBuffer {
         Transform::Normal,
         Some(vec![Rectangle::from_size((1, 1).into())]),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BorderPreparationRole, border_preparation_role};
+
+    #[test]
+    fn rounded_secondary_border_is_covered_not_failed_when_primary_ring_is_available() {
+        assert_eq!(
+            border_preparation_role(true, false, true),
+            BorderPreparationRole::CoveredByPrimary
+        );
+        assert_eq!(
+            border_preparation_role(true, true, true),
+            BorderPreparationRole::PrimaryRing
+        );
+        assert_eq!(
+            border_preparation_role(true, false, false),
+            BorderPreparationRole::Ordinary
+        );
+    }
 }

@@ -48,6 +48,7 @@ mod window_lua;
 
 pub use animation::{
     ANIMATION_DURATION_MAX_MS, AnimationCurve, AnimationDuration, AnimationSpec, AnimationsConfig,
+    WindowAnimationScale, WindowAnimationType, WindowOpenAnimationSpec,
     WorkspaceAnimationDirection, WorkspaceAnimationSpec,
 };
 pub use appearance::{

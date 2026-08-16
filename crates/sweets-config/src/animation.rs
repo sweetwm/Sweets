@@ -111,6 +111,114 @@ impl Default for AnimationSpec {
     }
 }
 
+/// Whole-window visual selected for an opening transition.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum WindowAnimationType {
+    #[default]
+    Fade,
+    Zoom,
+}
+
+impl WindowAnimationType {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "fade" => Some(Self::Fade),
+            "zoom" => Some(Self::Zoom),
+            _ => None,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Fade => "fade",
+            Self::Zoom => "zoom",
+        }
+    }
+}
+
+/// Finite hidden-endpoint scale for a whole-window zoom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowAnimationScale(f64);
+
+impl WindowAnimationScale {
+    pub const MIN: f64 = 0.1;
+    pub const MAX: f64 = 1.0;
+    pub const DEFAULT: Self = Self(0.8);
+
+    pub fn new(value: f64) -> Option<Self> {
+        (value.is_finite() && (Self::MIN..=Self::MAX).contains(&value)).then_some(Self(value))
+    }
+
+    pub const fn value(self) -> f64 {
+        self.0
+    }
+}
+
+// Construction rejects non-finite values, so equality is reflexive.
+impl Eq for WindowAnimationScale {}
+
+impl Default for WindowAnimationScale {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Opening settings retain effect-specific tuning beside common timing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WindowOpenAnimationSpec {
+    animation: AnimationSpec,
+    effect: WindowAnimationType,
+    scale: WindowAnimationScale,
+}
+
+impl WindowOpenAnimationSpec {
+    pub const fn animation(self) -> AnimationSpec {
+        self.animation
+    }
+
+    pub const fn enabled(self) -> bool {
+        self.animation.enabled()
+    }
+
+    pub const fn duration(self) -> AnimationDuration {
+        self.animation.duration()
+    }
+
+    pub const fn curve(self) -> AnimationCurve {
+        self.animation.curve()
+    }
+
+    pub const fn effect(self) -> WindowAnimationType {
+        self.effect
+    }
+
+    pub const fn scale(self) -> WindowAnimationScale {
+        self.scale
+    }
+
+    pub(crate) fn animation_mut(&mut self) -> &mut AnimationSpec {
+        &mut self.animation
+    }
+
+    pub(crate) fn set_effect(&mut self, effect: WindowAnimationType) {
+        self.effect = effect;
+    }
+
+    pub(crate) fn set_scale(&mut self, scale: WindowAnimationScale) {
+        self.scale = scale;
+    }
+}
+
+impl Default for WindowOpenAnimationSpec {
+    fn default() -> Self {
+        Self {
+            animation: AnimationSpec::with_duration(160),
+            effect: WindowAnimationType::Fade,
+            scale: WindowAnimationScale::DEFAULT,
+        }
+    }
+}
+
 /// Direction selected for a future workspace-switch transition
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorkspaceAnimationDirection {
@@ -191,7 +299,7 @@ pub struct AnimationsConfig {
     enabled: bool,
     window_move: AnimationSpec,
     window_resize: AnimationSpec,
-    window_open: AnimationSpec,
+    window_open: WindowOpenAnimationSpec,
     window_close: AnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
 }
@@ -209,7 +317,7 @@ impl AnimationsConfig {
         self.window_resize
     }
 
-    pub const fn window_open(self) -> AnimationSpec {
+    pub const fn window_open(self) -> WindowOpenAnimationSpec {
         self.window_open
     }
 
@@ -233,7 +341,7 @@ impl AnimationsConfig {
         &mut self.window_resize
     }
 
-    pub(crate) fn window_open_mut(&mut self) -> &mut AnimationSpec {
+    pub(crate) fn window_open_mut(&mut self) -> &mut WindowOpenAnimationSpec {
         &mut self.window_open
     }
 
@@ -252,7 +360,7 @@ impl Default for AnimationsConfig {
             enabled: false,
             window_move: AnimationSpec::with_duration(220),
             window_resize: AnimationSpec::with_duration(220),
-            window_open: AnimationSpec::with_duration(160),
+            window_open: WindowOpenAnimationSpec::default(),
             window_close: AnimationSpec::with_duration(160),
             workspace_switch: WorkspaceAnimationSpec::default(),
         }
