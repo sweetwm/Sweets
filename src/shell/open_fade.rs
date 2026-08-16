@@ -45,6 +45,14 @@ pub(super) struct OpenFadeSceneSample {
 }
 
 impl WindowOpenFade {
+    pub(super) fn generation(&self) -> TransitionGeneration {
+        self.generation
+    }
+
+    pub(super) fn output_name(&self) -> &str {
+        &self.output_name
+    }
+
     fn new(
         generation: TransitionGeneration,
         output_name: String,

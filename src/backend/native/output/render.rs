@@ -44,6 +44,7 @@ impl NativeOutput {
                 resize_failed: false,
                 opening_failed: false,
                 closing_failed: false,
+                animation_resources: None,
             });
         }
         match self.render(renderer, surfaces, cursor, secure_scene, fullscreen) {
@@ -78,6 +79,7 @@ impl NativeOutput {
                 resize_failed: false,
                 opening_failed: false,
                 closing_failed: false,
+                animation_resources: None,
             });
         }
         if self.page_flip.is_pending() {
@@ -88,6 +90,7 @@ impl NativeOutput {
                 resize_failed: false,
                 opening_failed: false,
                 closing_failed: false,
+                animation_resources: None,
             });
         }
 
@@ -109,6 +112,7 @@ impl NativeOutput {
         let resize_failed = self.cursor_renderer.take_resize_failure();
         let opening_failed = self.cursor_renderer.take_opening_failure();
         let closing_failed = self.cursor_renderer.take_closing_failure();
+        let animation_resources = self.cursor_renderer.animation_snapshot_stats();
         let optimized_blur = self.cursor_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
@@ -184,6 +188,7 @@ impl NativeOutput {
                 resize_failed,
                 opening_failed,
                 closing_failed,
+                animation_resources,
             });
         }
         drop(frame);
@@ -207,6 +212,7 @@ impl NativeOutput {
             resize_failed,
             opening_failed,
             closing_failed,
+            animation_resources,
         })
     }
 

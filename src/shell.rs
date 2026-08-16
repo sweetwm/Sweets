@@ -15,6 +15,7 @@ use crate::{
     layout::LayoutRect,
 };
 
+mod animation_profile;
 pub(crate) mod appearance;
 mod border;
 mod capture;

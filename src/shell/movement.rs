@@ -145,7 +145,11 @@ impl WindowMovement {
         matches!(self.phase, MovePhase::Source)
     }
 
-    fn output_name(&self) -> &str {
+    pub(super) fn generation(&self) -> TransitionGeneration {
+        self.generation
+    }
+
+    pub(super) fn output_name(&self) -> &str {
         &self.output_name
     }
 

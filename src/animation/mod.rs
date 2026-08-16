@@ -9,12 +9,16 @@
 
 mod bezier;
 mod geometry;
+mod profile;
 mod timeline;
 
 use std::time::Duration;
 
 pub(crate) use bezier::{BezierError, CubicBezier, TimingFunction};
 pub(crate) use geometry::{GeometryError, interpolate_i32, interpolate_nonnegative_i32};
+pub(crate) use profile::{
+    AnimationActivity, AnimationFamily, AnimationMember, AnimationOwner, AnimationProfiler,
+};
 pub(crate) use timeline::{Timeline, TimelineError};
 
 /// Identity assigned to one immutable transition description

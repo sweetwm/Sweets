@@ -38,6 +38,25 @@ const MAX_SNAPSHOT_DIMENSION: i32 = 16_384;
 const MAX_SNAPSHOT_PIXELS: u64 = 67_108_864;
 const MAX_TOTAL_SNAPSHOT_PIXELS: u64 = 134_217_728;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct AnimationSnapshotStats {
+    pub(crate) created: u64,
+    pub(crate) reused: u64,
+    pub(crate) released: u64,
+    pub(crate) failures: u64,
+    pub(crate) live_entries: usize,
+    pub(crate) live_pixels: u64,
+    pub(crate) max_live_entries: usize,
+    pub(crate) max_live_pixels: u64,
+    pub(crate) failure_latches: usize,
+    pub(crate) failure_overflow_latched: bool,
+    pub(crate) close_created: u64,
+    pub(crate) close_reused: u64,
+    pub(crate) close_released: u64,
+    pub(crate) live_close_entries: usize,
+    pub(crate) max_live_close_entries: usize,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AnimationSnapshotRole {
     Source,
@@ -244,6 +263,8 @@ struct SnapshotStore<T> {
     entries: Vec<SnapshotEntry<T>>,
     failures: Vec<(SnapshotQualification, SnapshotFailureReason)>,
     total_pixels: u64,
+    failure_overflow_latched: bool,
+    stats: AnimationSnapshotStats,
 }
 
 impl<T> Default for SnapshotStore<T> {
@@ -252,6 +273,8 @@ impl<T> Default for SnapshotStore<T> {
             entries: Vec::new(),
             failures: Vec::new(),
             total_pixels: 0,
+            failure_overflow_latched: false,
+            stats: AnimationSnapshotStats::default(),
         }
     }
 }
@@ -268,6 +291,7 @@ impl<T> SnapshotStore<T> {
             .iter()
             .position(|entry| entry.active && entry.key.qualification == key.qualification)
         {
+            self.stats.reused = self.stats.reused.saturating_add(1);
             return Ok(&mut self.entries[index].value);
         }
         if let Some((_, reason)) = self
@@ -276,6 +300,15 @@ impl<T> SnapshotStore<T> {
             .find(|(failed, _)| *failed == key.qualification)
         {
             return Err(SnapshotPrepareError::Latched(*reason));
+        }
+        // Once every bounded qualification slot is occupied, rejecting unseen
+        // qualifications is safer than retrying their renderer/allocation
+        // failure every frame. Releasing any transition below clears this
+        // aggregate latch and permits a later transition to try once.
+        if self.failure_overflow_latched {
+            return Err(SnapshotPrepareError::Latched(
+                SnapshotFailureReason::EntryLimit,
+            ));
         }
         let pixels = match snapshot_pixels(extent) {
             Ok(pixels) => pixels,
@@ -312,6 +345,8 @@ impl<T> SnapshotStore<T> {
             active: true,
             value,
         });
+        self.stats.created = self.stats.created.saturating_add(1);
+        self.refresh_live_stats();
         Ok(&mut self
             .entries
             .last_mut()
@@ -324,10 +359,31 @@ impl<T> SnapshotStore<T> {
         qualification: SnapshotQualification,
         reason: SnapshotFailureReason,
     ) {
+        self.stats.failures = self.stats.failures.saturating_add(1);
         if self.failures.len() >= MAX_SNAPSHOT_ENTRIES {
+            self.failure_overflow_latched = true;
+            self.refresh_live_stats();
             return;
         }
         self.failures.push((qualification, reason));
+        self.refresh_live_stats();
+    }
+
+    fn record_reuse(&mut self) {
+        self.stats.reused = self.stats.reused.saturating_add(1);
+    }
+
+    fn refresh_live_stats(&mut self) {
+        self.stats.live_entries = self.entries.len();
+        self.stats.live_pixels = self.total_pixels;
+        self.stats.max_live_entries = self.stats.max_live_entries.max(self.entries.len());
+        self.stats.max_live_pixels = self.stats.max_live_pixels.max(self.total_pixels);
+        self.stats.failure_latches = self.failures.len();
+        self.stats.failure_overflow_latched = self.failure_overflow_latched;
+    }
+
+    fn stats(&self) -> AnimationSnapshotStats {
+        self.stats
     }
 }
 
@@ -567,6 +623,7 @@ impl AnimationSnapshotCache {
             == DestinationCommitPolicy::ReuseExact
         {
             let index = existing.unwrap_or_else(|| unreachable!());
+            self.snapshots.record_reuse();
             return Ok(&mut self.snapshots.entries[index].value);
         }
         let tree = surface_tree::snapshot(
@@ -584,6 +641,7 @@ impl AnimationSnapshotCache {
         match destination_commit_policy(existing_revision, key.content_revision, incoming_covers) {
             DestinationCommitPolicy::RetainCovering => {
                 let index = existing.unwrap_or_else(|| unreachable!());
+                self.snapshots.record_reuse();
                 tracing::debug!(
                     scene_location = ?request.scene.location,
                     clip = ?physical_clip,
@@ -636,11 +694,16 @@ impl AnimationSnapshotCache {
         self.snapshots.failures.retain(|(qualification, _)| {
             qualification.view_id != view_id || qualification.transition != transition
         });
+        if self.snapshots.failures.len() < MAX_SNAPSHOT_ENTRIES {
+            self.snapshots.failure_overflow_latched = false;
+        }
+        self.snapshots.refresh_live_stats();
         self.maintain();
     }
 
     /// Polls fences only; it never waits on the compositor event loop
     pub(crate) fn maintain(&mut self) {
+        let before = self.snapshots.entries.len();
         let mut retained_pixels = 0;
         self.snapshots.entries.retain_mut(|entry| {
             let copy_complete = entry.value.poll_ready();
@@ -651,6 +714,17 @@ impl AnimationSnapshotCache {
             retain
         });
         self.snapshots.total_pixels = retained_pixels;
+        let released = before.saturating_sub(self.snapshots.entries.len());
+        self.snapshots.stats.released = self
+            .snapshots
+            .stats
+            .released
+            .saturating_add(released as u64);
+        self.snapshots.refresh_live_stats();
+    }
+
+    pub(crate) fn stats(&self) -> AnimationSnapshotStats {
+        self.snapshots.stats()
     }
 }
 
@@ -1026,6 +1100,53 @@ mod tests {
             7
         );
         assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn saturated_failure_latches_cannot_create_a_per_frame_retry_storm() {
+        let mut store = SnapshotStore::<u8>::default();
+        let mut attempts = 0usize;
+        for generation in 1..=super::MAX_SNAPSHOT_ENTRIES as u64 {
+            let key = SnapshotKey {
+                qualification: qualification(generation),
+                content_revision: 1,
+            };
+            assert!(matches!(
+                store.prepare_with(key, Size::from((100, 80)), || {
+                    attempts += 1;
+                    Err::<u8, _>("renderer failure")
+                }),
+                Err(SnapshotPrepareError::Build(_))
+            ));
+        }
+        assert_eq!(attempts, super::MAX_SNAPSHOT_ENTRIES);
+
+        let overflow = SnapshotKey {
+            qualification: qualification(super::MAX_SNAPSHOT_ENTRIES as u64 + 1),
+            content_revision: 1,
+        };
+        assert!(matches!(
+            store.prepare_with(overflow.clone(), Size::from((100, 80)), || {
+                attempts += 1;
+                Err::<u8, _>("renderer failure")
+            }),
+            Err(SnapshotPrepareError::Build(_))
+        ));
+        assert_eq!(attempts, super::MAX_SNAPSHOT_ENTRIES + 1);
+        assert!(store.stats().failure_overflow_latched);
+
+        for _ in 0..1_000 {
+            assert!(matches!(
+                store.prepare_with(overflow.clone(), Size::from((100, 80)), || {
+                    attempts += 1;
+                    Ok::<u8, &str>(1)
+                }),
+                Err(SnapshotPrepareError::Latched(
+                    SnapshotFailureReason::EntryLimit
+                ))
+            ));
+        }
+        assert_eq!(attempts, super::MAX_SNAPSHOT_ENTRIES + 1);
     }
 
     #[derive(Debug)]

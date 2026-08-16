@@ -1,0 +1,55 @@
+use crate::animation::{AnimationActivity, AnimationFamily, AnimationMember, AnimationOwner};
+
+use super::ShellState;
+
+impl ShellState {
+    pub(crate) fn animation_profile_activity(&self) -> AnimationActivity {
+        let mut members = Vec::new();
+        for view in &self.views {
+            if let Some(movement) = &view.movement {
+                members.push(AnimationMember {
+                    family: AnimationFamily::Move,
+                    owner: AnimationOwner::View(view.id().number()),
+                    generation: movement.generation().get(),
+                    output: movement.output_name().to_owned(),
+                });
+            }
+            if let Some(resize) = &view.resize {
+                members.push(AnimationMember {
+                    family: AnimationFamily::Resize,
+                    owner: AnimationOwner::View(view.id().number()),
+                    generation: resize.generation().get(),
+                    output: resize.output_name().to_owned(),
+                });
+            }
+            if let Some(open) = &view.open_fade {
+                members.push(AnimationMember {
+                    family: AnimationFamily::Open,
+                    owner: AnimationOwner::View(view.id().number()),
+                    generation: open.generation().get(),
+                    output: open.output_name().to_owned(),
+                });
+            }
+        }
+        members.extend(
+            self.closing_presentations
+                .iter()
+                .map(|closing| AnimationMember {
+                    family: AnimationFamily::Close,
+                    owner: AnimationOwner::View(closing.view_id.number()),
+                    generation: closing.fade.generation().get(),
+                    output: closing.output_name.clone(),
+                }),
+        );
+        members.extend(self.workspace_transitions.iter().map(|transition| {
+            let output = transition.output_name().to_owned();
+            AnimationMember {
+                family: AnimationFamily::Workspace,
+                owner: AnimationOwner::Output(output.clone()),
+                generation: transition.generation().get(),
+                output,
+            }
+        }));
+        AnimationActivity { members }
+    }
+}

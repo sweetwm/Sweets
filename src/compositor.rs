@@ -444,6 +444,9 @@ impl State {
             .nested_mut()
             .map(|backend| backend.output().clone())
             .ok_or_else(|| RuntimeError::message("native backend cannot render a nested frame"))?;
+        if self.animation_profile_enabled() {
+            self.retain_animation_profile_outputs(&[output.name()]);
+        }
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(&output, now);
         self.prepare_output_timing(&output, target);
@@ -530,6 +533,16 @@ impl State {
             }
             self.output_frame_no_damage(&output, now);
         }
+        self.record_animation_profile(
+            &output.name(),
+            status.submitted,
+            animation_fallback_count(
+                status.resize_failed,
+                status.opening_failed,
+                status.closing_failed,
+            ),
+            status.animation_resources,
+        );
         Ok(())
     }
 
@@ -544,6 +557,14 @@ impl State {
                 (output, target)
             })
             .collect::<Vec<_>>();
+        if self.animation_profile_enabled() {
+            self.retain_animation_profile_outputs(
+                &output_targets
+                    .iter()
+                    .map(|(output, _)| output.name())
+                    .collect::<Vec<_>>(),
+            );
+        }
         for (output, target) in &output_targets {
             self.prepare_output_timing(output, *target);
             self.prepare_window_move_frame(&output.name(), *target);
@@ -609,6 +630,11 @@ impl State {
             );
         }
         self.refresh_on_demand_adaptive_sync();
+        let mut animation_fallbacks = animation_fallback_count(
+            status.resize_failed,
+            status.opening_failed,
+            status.closing_failed,
+        );
         for output in &status.queued_outputs {
             if self.accept_window_move_frame(&output.name()) {
                 self.request_redraw();
@@ -627,6 +653,16 @@ impl State {
             }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
+            let resources = status
+                .animation_resources
+                .iter()
+                .find_map(|(candidate, resources)| (candidate == output).then_some(*resources));
+            self.record_animation_profile(
+                &output.name(),
+                true,
+                std::mem::take(&mut animation_fallbacks),
+                resources,
+            );
         }
         for output in &status.no_damage_outputs {
             if self.accept_window_move_frame(&output.name()) {
@@ -645,6 +681,16 @@ impl State {
                 self.request_redraw();
             }
             self.output_frame_no_damage(output, now);
+            let resources = status
+                .animation_resources
+                .iter()
+                .find_map(|(candidate, resources)| (candidate == output).then_some(*resources));
+            self.record_animation_profile(
+                &output.name(),
+                false,
+                std::mem::take(&mut animation_fallbacks),
+                resources,
+            );
         }
         Ok(status)
     }
@@ -1077,6 +1123,10 @@ impl State {
             }
         }
     }
+}
+
+fn animation_fallback_count(resize: bool, opening: bool, closing: bool) -> u64 {
+    u64::from(resize) + u64::from(opening) + u64::from(closing)
 }
 
 struct QueuedAction {

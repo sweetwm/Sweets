@@ -43,6 +43,10 @@ pub(super) struct CloseFadeSceneSample {
 }
 
 impl WindowCloseFade {
+    pub(super) fn generation(&self) -> TransitionGeneration {
+        self.generation
+    }
+
     pub(super) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,

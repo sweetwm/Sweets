@@ -58,6 +58,34 @@ use super::{
 };
 
 impl State {
+    pub(crate) fn animation_profile_enabled(&self) -> bool {
+        self.animation_profiler.enabled()
+    }
+
+    pub(crate) fn record_animation_profile(
+        &mut self,
+        output_name: &str,
+        submitted: bool,
+        fallbacks: u64,
+        resources: Option<crate::rendering::AnimationSnapshotStats>,
+    ) {
+        if !self.animation_profiler.enabled() {
+            return;
+        }
+        let activity = self.shell.animation_profile_activity();
+        self.animation_profiler.record_frame(
+            output_name,
+            submitted,
+            fallbacks,
+            activity,
+            resources,
+        );
+    }
+
+    pub(crate) fn retain_animation_profile_outputs(&mut self, outputs: &[String]) {
+        self.animation_profiler.retain_outputs(outputs);
+    }
+
     pub(crate) fn install_runtime(&mut self, runtime: crate::compositor::RuntimeData) {
         assert!(
             self.runtime.is_none(),
@@ -235,6 +263,7 @@ impl State {
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
+            animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             redraw_requested: false,
             xwayland_shell: config.xwayland().enabled().then(|| {

@@ -415,6 +415,7 @@ impl NestedBackend {
             resize_failed,
             opening_failed,
             closing_failed,
+            animation_resources: self.cursor_renderer.animation_snapshot_stats(),
             ..NestedRenderStatus::default()
         };
         if let Some(damage) = result.damage {
@@ -471,6 +472,7 @@ pub(crate) struct NestedRenderStatus {
     pub(crate) resize_failed: bool,
     pub(crate) opening_failed: bool,
     pub(crate) closing_failed: bool,
+    pub(crate) animation_resources: Option<crate::rendering::AnimationSnapshotStats>,
 }
 
 fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {

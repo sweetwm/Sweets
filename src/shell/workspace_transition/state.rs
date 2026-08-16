@@ -166,8 +166,12 @@ impl WorkspaceTransition {
         }
     }
 
-    pub(super) fn output_name(&self) -> &str {
+    pub(in crate::shell) fn output_name(&self) -> &str {
         &self.output_name
+    }
+
+    pub(in crate::shell) fn generation(&self) -> crate::animation::TransitionGeneration {
+        self.generation
     }
 
     pub(super) fn has_pending_sample(&self) -> bool {

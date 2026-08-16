@@ -31,6 +31,17 @@ use super::{
 
 pub(super) struct CloseSnapshotCache {
     snapshots: RefCell<HashMap<ViewId, CachedSnapshot>>,
+    stats: RefCell<CloseSnapshotStats>,
+    profile: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct CloseSnapshotStats {
+    pub(super) created: u64,
+    pub(super) reused: u64,
+    pub(super) released: u64,
+    pub(super) live_entries: usize,
+    pub(super) max_live_entries: usize,
 }
 
 pub(super) struct SnapshotRefresh {
@@ -93,9 +104,11 @@ enum CachedRenderElement {
 }
 
 impl CloseSnapshotCache {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(profile: bool) -> Self {
         Self {
             snapshots: RefCell::new(HashMap::new()),
+            stats: RefCell::new(CloseSnapshotStats::default()),
+            profile,
         }
     }
 
@@ -111,6 +124,10 @@ impl CloseSnapshotCache {
         let snapshot = snapshots
             .get(&view_id)
             .filter(|snapshot| snapshot.has_content)?;
+        if self.profile {
+            let mut stats = self.stats.borrow_mut();
+            stats.reused = stats.reused.saturating_add(1);
+        }
         Some(
             snapshot
                 .elements
@@ -127,12 +144,30 @@ impl CloseSnapshotCache {
             return;
         }
         let mut snapshots = self.snapshots.borrow_mut();
+        let before = self
+            .profile
+            .then(|| snapshots.keys().copied().collect::<HashSet<_>>());
         for (owner, snapshot) in refresh.entries {
             if snapshot.has_content {
                 snapshots.insert(owner, snapshot);
             }
         }
         snapshots.retain(|owner, _| refresh.retained.contains(owner));
+        if let Some(before) = before {
+            let created = snapshots
+                .keys()
+                .filter(|owner| !before.contains(owner))
+                .count();
+            let released = before
+                .iter()
+                .filter(|owner| !snapshots.contains_key(owner))
+                .count();
+            let mut stats = self.stats.borrow_mut();
+            stats.created = stats.created.saturating_add(created as u64);
+            stats.released = stats.released.saturating_add(released as u64);
+            stats.live_entries = snapshots.len();
+            stats.max_live_entries = stats.max_live_entries.max(snapshots.len());
+        }
     }
 
     pub(super) fn content_elements(
@@ -195,6 +230,7 @@ impl CloseSnapshotCache {
             None,
         );
         let mut snapshots = self.snapshots.borrow_mut();
+        let existed = self.profile && snapshots.contains_key(&view_id);
         let borders = snapshots
             .get(&view_id)
             .into_iter()
@@ -222,6 +258,24 @@ impl CloseSnapshotCache {
                 has_content: true,
             },
         );
+        if self.profile {
+            let mut stats = self.stats.borrow_mut();
+            if existed {
+                stats.reused = stats.reused.saturating_add(1);
+            } else {
+                stats.created = stats.created.saturating_add(1);
+            }
+            stats.live_entries = snapshots.len();
+            stats.max_live_entries = stats.max_live_entries.max(snapshots.len());
+        }
+    }
+
+    pub(super) fn stats(&self) -> CloseSnapshotStats {
+        if self.profile {
+            *self.stats.borrow()
+        } else {
+            CloseSnapshotStats::default()
+        }
     }
 }
 

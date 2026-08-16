@@ -256,7 +256,7 @@ mod tests {
                 .expect("valid timeline")
                 .expect("enabled non-zero timeline");
 
-        for step in 1..=64 {
+        for step in 1..=4_096 {
             let sample = Duration::from_millis(step * 3);
             let source = timeline.value(sample).expect("finite source");
             let target = if step % 2 == 0 { 100.0 } else { -100.0 };

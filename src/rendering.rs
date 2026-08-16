@@ -46,6 +46,7 @@ mod snapshot;
 mod surface_tree;
 
 use animation_snapshot::AnimationSnapshotCache;
+pub(crate) use animation_snapshot::AnimationSnapshotStats;
 use blur::{AlphaMaskCache, BlurRenderElement, OptimizedBlurCache};
 pub(crate) use blur::{MAX_EXPANDED_RADIUS, OptimizedBlurStats};
 pub(crate) use capture::{
@@ -114,6 +115,7 @@ pub(crate) struct CursorRenderer {
     opening: RefCell<OpeningRenderCache>,
     resize: RefCell<ResizeRenderCache>,
     closing_failed: Cell<bool>,
+    profile_animations: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -146,11 +148,14 @@ impl RenderTarget {
 
 impl CursorRenderer {
     pub(crate) fn new() -> Self {
+        let profile_animations = std::env::var_os("SWEETS_PROFILE_RENDER")
+            .and_then(|value| value.into_string().ok())
+            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
         Self {
             fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
-            close_snapshots: CloseSnapshotCache::new(),
+            close_snapshots: CloseSnapshotCache::new(profile_animations),
             white: white_pixel_buffer(),
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
@@ -158,6 +163,7 @@ impl CursorRenderer {
             opening: RefCell::new(OpeningRenderCache::default()),
             resize: RefCell::new(ResizeRenderCache::default()),
             closing_failed: Cell::new(false),
+            profile_animations,
         }
     }
 
@@ -658,6 +664,22 @@ impl CursorRenderer {
 
     pub(crate) fn optimized_blur_stats(&self) -> OptimizedBlurStats {
         self.optimized_blur.borrow().stats()
+    }
+
+    pub(crate) fn animation_snapshot_stats(&self) -> Option<AnimationSnapshotStats> {
+        if !self.profile_animations {
+            return None;
+        }
+        let mut snapshots = self.animation_snapshots.borrow_mut();
+        snapshots.maintain();
+        let mut stats = snapshots.stats();
+        let close = self.close_snapshots.stats();
+        stats.close_created = close.created;
+        stats.close_reused = close.reused;
+        stats.close_released = close.released;
+        stats.live_close_entries = close.live_entries;
+        stats.max_live_close_entries = close.max_live_entries;
+        Some(stats)
     }
 }
 
