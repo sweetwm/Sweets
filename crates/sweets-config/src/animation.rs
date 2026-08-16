@@ -111,7 +111,7 @@ impl Default for AnimationSpec {
     }
 }
 
-/// Whole-window visual selected for an opening transition.
+/// Whole-window visual selected for an opening or closing transition.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WindowAnimationType {
     #[default]
@@ -163,15 +163,15 @@ impl Default for WindowAnimationScale {
     }
 }
 
-/// Opening settings retain effect-specific tuning beside common timing.
+/// Window transition settings retain effect-specific tuning beside common timing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WindowOpenAnimationSpec {
+pub struct WindowAnimationSpec {
     animation: AnimationSpec,
     effect: WindowAnimationType,
     scale: WindowAnimationScale,
 }
 
-impl WindowOpenAnimationSpec {
+impl WindowAnimationSpec {
     pub const fn animation(self) -> AnimationSpec {
         self.animation
     }
@@ -209,7 +209,7 @@ impl WindowOpenAnimationSpec {
     }
 }
 
-impl Default for WindowOpenAnimationSpec {
+impl Default for WindowAnimationSpec {
     fn default() -> Self {
         Self {
             animation: AnimationSpec::with_duration(160),
@@ -218,6 +218,9 @@ impl Default for WindowOpenAnimationSpec {
         }
     }
 }
+
+/// Compatibility name retained for the already-public opening policy.
+pub type WindowOpenAnimationSpec = WindowAnimationSpec;
 
 /// Direction selected for a future workspace-switch transition
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -300,7 +303,7 @@ pub struct AnimationsConfig {
     window_move: AnimationSpec,
     window_resize: AnimationSpec,
     window_open: WindowOpenAnimationSpec,
-    window_close: AnimationSpec,
+    window_close: WindowAnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
 }
 
@@ -321,7 +324,7 @@ impl AnimationsConfig {
         self.window_open
     }
 
-    pub const fn window_close(self) -> AnimationSpec {
+    pub const fn window_close(self) -> WindowAnimationSpec {
         self.window_close
     }
 
@@ -345,7 +348,7 @@ impl AnimationsConfig {
         &mut self.window_open
     }
 
-    pub(crate) fn window_close_mut(&mut self) -> &mut AnimationSpec {
+    pub(crate) fn window_close_mut(&mut self) -> &mut WindowAnimationSpec {
         &mut self.window_close
     }
 
@@ -361,7 +364,7 @@ impl Default for AnimationsConfig {
             window_move: AnimationSpec::with_duration(220),
             window_resize: AnimationSpec::with_duration(220),
             window_open: WindowOpenAnimationSpec::default(),
-            window_close: AnimationSpec::with_duration(160),
+            window_close: WindowAnimationSpec::default(),
             workspace_switch: WorkspaceAnimationSpec::default(),
         }
     }

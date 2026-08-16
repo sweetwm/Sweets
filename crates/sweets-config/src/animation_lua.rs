@@ -46,11 +46,12 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
             "animations.window_resize",
             next.window_resize_mut(),
         ),
-        "window_open" => parse_window_open(
+        "window_open" => parse_window_effect(
             table_value(value, "animations.window_open")?,
+            "animations.window_open",
             next.window_open_mut(),
         ),
-        "window_close" => parse_common(
+        "window_close" => parse_window_effect(
             table_value(value, "animations.window_close")?,
             "animations.window_close",
             next.window_close_mut(),
@@ -65,36 +66,35 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
     Ok(())
 }
 
-fn parse_window_open(table: Table, spec: &mut crate::WindowOpenAnimationSpec) -> mlua::Result<()> {
-    for_each_field(table, "animations.window_open", |key, value| {
-        match key.as_str() {
-            "enabled" | "duration" | "curve" => {
-                parse_common_field(&key, value, "animations.window_open", spec.animation_mut())
-            }
-            "type" => {
-                let value = string_value(value, "animations.window_open.type")?;
-                let effect = WindowAnimationType::parse(&value).ok_or_else(|| {
-                    schema_error("animations.window_open.type must be fade or zoom")
-                })?;
-                spec.set_effect(effect);
-                Ok(())
-            }
-            "scale" => {
-                let value = number_value(value, "animations.window_open.scale")?;
-                let scale = WindowAnimationScale::new(value).ok_or_else(|| {
-                    schema_error(format!(
-                        "animations.window_open.scale must be finite and between {} and {}",
-                        WindowAnimationScale::MIN,
-                        WindowAnimationScale::MAX
-                    ))
-                })?;
-                spec.set_scale(scale);
-                Ok(())
-            }
-            _ => Err(schema_error(format!(
-                "unknown animations.window_open field `{key}`"
-            ))),
+fn parse_window_effect(
+    table: Table,
+    section: &str,
+    spec: &mut crate::WindowAnimationSpec,
+) -> mlua::Result<()> {
+    for_each_field(table, section, |key, value| match key.as_str() {
+        "enabled" | "duration" | "curve" => {
+            parse_common_field(&key, value, section, spec.animation_mut())
         }
+        "type" => {
+            let value = string_value(value, &format!("{section}.type"))?;
+            let effect = WindowAnimationType::parse(&value)
+                .ok_or_else(|| schema_error(format!("{section}.type must be fade or zoom")))?;
+            spec.set_effect(effect);
+            Ok(())
+        }
+        "scale" => {
+            let value = number_value(value, &format!("{section}.scale"))?;
+            let scale = WindowAnimationScale::new(value).ok_or_else(|| {
+                schema_error(format!(
+                    "{section}.scale must be finite and between {} and {}",
+                    WindowAnimationScale::MIN,
+                    WindowAnimationScale::MAX
+                ))
+            })?;
+            spec.set_scale(scale);
+            Ok(())
+        }
+        _ => Err(schema_error(format!("unknown {section} field `{key}`"))),
     })
 }
 
