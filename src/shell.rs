@@ -32,6 +32,8 @@ mod lifecycle;
 mod movement;
 mod open_fade;
 mod opening;
+#[cfg(test)]
+mod phase10_lab;
 mod pointer;
 mod popup;
 mod relayout;
