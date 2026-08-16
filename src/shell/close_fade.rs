@@ -16,6 +16,7 @@ const MAX_RUNNING_CLOSES_PER_OUTPUT: usize = 32;
 struct PendingCloseSample {
     frame: AnimationFrameSample,
     alpha: f32,
+    scale: f64,
     endpoint: bool,
 }
 
@@ -30,16 +31,22 @@ pub(super) struct WindowCloseFade {
     generation: TransitionGeneration,
     outer: LayoutRect,
     accepted_alpha: f32,
+    accepted_scale: f64,
     pending: Option<PendingCloseSample>,
     phase: ClosePhase,
-    spec: Option<sweets_config::AnimationSpec>,
+    spec: Option<sweets_config::WindowAnimationSpec>,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct CloseFadeSceneSample {
+    pub(super) generation: TransitionGeneration,
+    pub(super) outer: LayoutRect,
+    pub(super) geometry_outer: LayoutRect,
     pub(super) alpha: f32,
+    pub(super) scale: f64,
+    pub(super) effect: sweets_config::WindowAnimationType,
 }
 
 impl WindowCloseFade {
@@ -50,12 +57,13 @@ impl WindowCloseFade {
     pub(super) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,
-        spec: Option<sweets_config::AnimationSpec>,
+        spec: Option<sweets_config::WindowAnimationSpec>,
     ) -> Self {
         Self {
             generation,
             outer,
             accepted_alpha: 1.0,
+            accepted_scale: 1.0,
             pending: None,
             phase: ClosePhase::Waiting,
             spec,
@@ -80,18 +88,20 @@ impl WindowCloseFade {
         if self.pending.is_some() {
             return false;
         }
-        let (alpha, endpoint) = match self.phase {
+        let (progress, endpoint) = match self.phase {
             ClosePhase::Waiting => return false,
-            ClosePhase::Source => (1.0, false),
+            ClosePhase::Source => (0.0, false),
             ClosePhase::Running(timeline) => (
-                (1.0 - timeline.bounded_progress(sampled_at)) as f32,
+                timeline.bounded_progress(sampled_at),
                 timeline.is_done(sampled_at),
             ),
         };
+        let alpha = (1.0 - progress) as f32;
         self.damage_commit.increment();
         self.pending = Some(PendingCloseSample {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             alpha: alpha.clamp(0.0, 1.0),
+            scale: closing_scale(self.spec, progress),
             endpoint,
         });
         true
@@ -105,23 +115,32 @@ impl WindowCloseFade {
             return false;
         }
         self.accepted_alpha = pending.alpha;
+        self.accepted_scale = pending.scale;
         match self.phase {
             ClosePhase::Source => {
                 let timeline = self.spec.and_then(|spec| {
-                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), spec)
-                        .ok()
-                        .flatten()
+                    Timeline::from_config(
+                        true,
+                        0.0,
+                        1.0,
+                        pending.frame.sampled_at(),
+                        spec.animation(),
+                    )
+                    .ok()
+                    .flatten()
                 });
                 if let Some(timeline) = timeline {
                     self.phase = ClosePhase::Running(timeline);
                     false
                 } else {
                     self.accepted_alpha = 0.0;
+                    self.accepted_scale = self.spec.map_or(1.0, |spec| spec.scale().value());
                     true
                 }
             }
             ClosePhase::Running(_) if pending.endpoint => {
                 self.accepted_alpha = 0.0;
+                self.accepted_scale = self.spec.map_or(1.0, |spec| spec.scale().value());
                 true
             }
             ClosePhase::Running(_) => false,
@@ -130,10 +149,25 @@ impl WindowCloseFade {
     }
 
     fn scene_sample(&self) -> CloseFadeSceneSample {
+        let (alpha, scale) = self
+            .pending
+            .map_or((self.accepted_alpha, self.accepted_scale), |pending| {
+                (pending.alpha, pending.scale)
+            });
         CloseFadeSceneSample {
-            alpha: self
-                .pending
-                .map_or(self.accepted_alpha, |pending| pending.alpha),
+            generation: self.generation,
+            outer: self.outer,
+            geometry_outer: super::open_fade::scale_layout_rect_about(
+                self.outer, self.outer, scale,
+            )
+            .unwrap_or(self.outer),
+            alpha,
+            scale,
+            effect: self
+                .spec
+                .map_or(sweets_config::WindowAnimationType::Fade, |spec| {
+                    spec.effect()
+                }),
         }
     }
 
@@ -156,6 +190,16 @@ impl WindowCloseFade {
     fn disable(&mut self) {
         self.spec = None;
     }
+}
+
+fn closing_scale(spec: Option<sweets_config::WindowAnimationSpec>, progress: f64) -> f64 {
+    let Some(spec) = spec.filter(|spec| spec.effect() == sweets_config::WindowAnimationType::Zoom)
+    else {
+        return 1.0;
+    };
+    let progress = progress.clamp(0.0, 1.0);
+    let target = spec.scale().value();
+    (1.0 + (target - 1.0) * progress).clamp(target, 1.0)
 }
 
 impl ClosingPresentation {
@@ -269,12 +313,22 @@ mod tests {
     use crate::{animation::TransitionGeneration, layout::LayoutRect};
     use std::time::Duration;
 
-    fn spec() -> sweets_config::AnimationSpec {
+    fn spec() -> sweets_config::WindowAnimationSpec {
         sweets_config::load_source(
             std::path::Path::new("/test/close.lua"),
             b"sweets.animations({ window_close = { duration = 100, curve = { 0, 0, 1, 1 } } })",
         )
         .expect("valid animation config")
+        .animations()
+        .window_close()
+    }
+
+    fn zoom_spec() -> sweets_config::WindowAnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/close-zoom.lua"),
+            b"sweets.animations({ window_close = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid close zoom config")
         .animations()
         .window_close()
     }
@@ -296,6 +350,36 @@ mod tests {
         assert!(!close.accept());
         assert!(close.prepare(Duration::from_millis(100)));
         assert_eq!(close.scene_sample().alpha, 0.0);
+        assert!(close.accept());
+    }
+
+    #[test]
+    fn closing_zoom_uses_one_uniform_source_midpoint_and_endpoint() {
+        let mut close = WindowCloseFade::new(
+            TransitionGeneration::FIRST,
+            LayoutRect::new((10, 20), (100, 80)),
+            Some(zoom_spec()),
+        );
+        assert!(close.begin());
+        assert!(close.prepare(Duration::ZERO));
+        let source = close.scene_sample();
+        assert_eq!(source.alpha, 1.0);
+        assert_eq!(source.scale, 1.0);
+        assert_eq!(source.geometry_outer, source.outer);
+        assert!(!close.accept());
+
+        assert!(close.prepare(Duration::from_millis(50)));
+        let midpoint = close.scene_sample();
+        assert!((midpoint.alpha - 0.5).abs() < f32::EPSILON);
+        assert!((midpoint.scale - 0.9).abs() < f64::EPSILON);
+        assert_eq!(midpoint.geometry_outer, LayoutRect::new((15, 24), (90, 72)));
+        assert!(!close.accept());
+
+        assert!(close.prepare(Duration::from_millis(100)));
+        let endpoint = close.scene_sample();
+        assert_eq!(endpoint.alpha, 0.0);
+        assert_eq!(endpoint.scale, 0.8);
+        assert_eq!(endpoint.geometry_outer, LayoutRect::new((20, 28), (80, 64)));
         assert!(close.accept());
     }
 }

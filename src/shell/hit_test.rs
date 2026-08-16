@@ -152,8 +152,12 @@ pub(crate) struct SceneMemory {
 #[derive(Clone)]
 pub(crate) struct SceneCloseFade {
     pub(crate) view_id: crate::desktop::ViewId,
+    pub(crate) generation: crate::animation::TransitionGeneration,
     pub(crate) output_name: String,
+    pub(crate) outer: LayoutRect,
+    pub(crate) geometry_outer: LayoutRect,
     pub(crate) alpha: f32,
+    pub(crate) effect: sweets_config::WindowAnimationType,
     pub(crate) effects: Vec<SceneBlur>,
     pub(crate) special: bool,
 }
@@ -420,13 +424,18 @@ impl ShellState {
                 .cloned()
                 .map(|mut effect| {
                     effect.alpha *= sample.alpha;
+                    project_opening_blur(&mut effect, sample.outer, sample.scale);
                     effect
                 })
                 .collect();
             elements.push(SceneElement::CloseFade(Box::new(SceneCloseFade {
                 view_id: closing.view_id,
+                generation: sample.generation,
                 output_name: closing.output_name.clone(),
+                outer: sample.outer,
+                geometry_outer: sample.geometry_outer,
                 alpha: sample.alpha,
+                effect: sample.effect,
                 effects,
                 special: closing.special,
             })));

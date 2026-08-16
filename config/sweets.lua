@@ -261,6 +261,8 @@ sweets.animations({
     },
     window_close = {
         enabled = true,
+        type = "fade", -- fade | zoom
+        scale = 0.8,
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },

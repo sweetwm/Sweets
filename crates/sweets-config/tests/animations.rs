@@ -28,6 +28,11 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         WindowAnimationScale::DEFAULT
     );
     assert_eq!(defaults.window_close().duration().milliseconds(), 160);
+    assert_eq!(defaults.window_close().effect(), WindowAnimationType::Fade);
+    assert_eq!(
+        defaults.window_close().scale(),
+        WindowAnimationScale::DEFAULT
+    );
     assert_eq!(defaults.workspace_switch().duration().milliseconds(), 220);
     assert_eq!(
         defaults.workspace_switch().direction(),
@@ -63,6 +68,8 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
                 },
                 window_close = {
                     enabled = false,
+                    type = "zoom",
+                    scale = 1.0,
                     duration = 4999,
                     curve = { 0.1, 2.0, 0.9, -2.0 },
                 },
@@ -88,6 +95,11 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
     assert_eq!(animations.window_open().effect(), WindowAnimationType::Zoom);
     assert_eq!(animations.window_open().scale().value(), 0.1);
     assert_eq!(animations.window_close().duration().milliseconds(), 4999);
+    assert_eq!(
+        animations.window_close().effect(),
+        WindowAnimationType::Zoom
+    );
+    assert_eq!(animations.window_close().scale().value(), 1.0);
     assert_eq!(animations.workspace_switch().duration().milliseconds(), 42);
     assert_eq!(
         animations.workspace_switch().direction(),
@@ -166,6 +178,11 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_open = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_open = { scale = 1.01 } })"#,
         r#"sweets.animations({ window_open = { scale = 0/0 } })"#,
+        r#"sweets.animations({ window_close = { type = "slide" } })"#,
+        r#"sweets.animations({ window_close = { initial_scale = 0.8 } })"#,
+        r#"sweets.animations({ window_close = { scale = 0.09 } })"#,
+        r#"sweets.animations({ window_close = { scale = 1.01 } })"#,
+        r#"sweets.animations({ window_close = { scale = 0/0 } })"#,
         r#"sweets.animations({ window_move = { duration = -1 } })"#,
         r#"sweets.animations({ window_move = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = 1.5 } })"#,

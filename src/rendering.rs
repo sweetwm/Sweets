@@ -35,6 +35,7 @@ use crate::{
 mod animation_snapshot;
 mod blur;
 mod capture;
+mod closing;
 mod constant_alpha;
 mod cursor_scale;
 mod damage;
@@ -57,6 +58,7 @@ pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,
 };
+use closing::ClosingRenderCache;
 pub(crate) use constant_alpha::surface_tree_constant_alpha_is_opaque;
 use cursor_scale::{ScaledXwaylandCursor, scale_for_buffer, scale_shader};
 use damage::{FullCommitDamage, requires_full_commit_damage};
@@ -112,6 +114,7 @@ pub(crate) struct CursorRenderer {
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
     close_snapshots: CloseSnapshotCache,
+    closing: RefCell<ClosingRenderCache>,
     white: MemoryRenderBuffer,
     optimized_blur: RefCell<OptimizedBlurCache>,
     alpha_masks: RefCell<AlphaMaskCache>,
@@ -301,6 +304,7 @@ impl CursorRenderer {
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
             close_snapshots: CloseSnapshotCache::new(profile_animations),
+            closing: RefCell::new(ClosingRenderCache::default()),
             white: white_pixel_buffer(),
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
@@ -321,6 +325,7 @@ impl CursorRenderer {
     ) -> Vec<SceneRenderElement> {
         self.alpha_masks.borrow_mut().begin_frame();
         self.opening.borrow_mut().begin_frame(output.name);
+        self.closing.borrow_mut().begin_frame(output.name);
         self.resize.borrow_mut().begin_frame();
         let optimized = self.prepare_optimized_blur(renderer, scene, output);
         // Prepare every resize member before emitting any of them. If one
@@ -398,11 +403,11 @@ impl CursorRenderer {
                 }
                 SceneElement::CloseFade(close) => {
                     snapshot_refresh.retain(close.view_id);
-                    let rendered = self.close_snapshots.render(
+                    let rendered = self.closing.borrow_mut().render(
                         renderer,
-                        close.view_id,
-                        close.alpha,
-                        output.scale,
+                        &self.close_snapshots,
+                        close,
+                        output,
                         &self.white,
                     );
                     if let Some(rendered) = rendered {
@@ -675,6 +680,9 @@ impl CursorRenderer {
             output.name,
             output.target,
         );
+        self.closing
+            .borrow_mut()
+            .finish_frame(output.name, output.target);
         self.resize
             .borrow_mut()
             .finish_frame(&mut self.animation_snapshots.borrow_mut());
