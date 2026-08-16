@@ -218,10 +218,11 @@ impl CursorRenderer {
                     }
                     let mut support = if succeeded {
                         resize
-                            .blur
+                            .protocol_blurs
                             .iter()
                             .cloned()
                             .map(SceneElement::Blur)
+                            .chain(resize.blur.iter().cloned().map(SceneElement::Blur))
                             .chain(resize.borders.iter().cloned().map(SceneElement::Border))
                             .collect::<Vec<_>>()
                     } else {

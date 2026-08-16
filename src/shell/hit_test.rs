@@ -166,6 +166,7 @@ pub(crate) struct SceneResize {
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) destination: SceneSurface,
     pub(crate) content_revision: u64,
+    pub(crate) protocol_blurs: Vec<SceneBlur>,
     pub(crate) blur: Option<SceneBlur>,
     pub(crate) borders: Vec<SceneBorder>,
     pub(crate) fallback_borders: Vec<SceneBorder>,
@@ -246,7 +247,11 @@ impl SceneElement {
         match self {
             Self::Blur(_) => true,
             Self::Surface(surface) => surface.has_protocol_blur(),
-            Self::Resize(resize) => resize.blur.is_some() || resize.destination.has_protocol_blur(),
+            Self::Resize(resize) => {
+                !resize.protocol_blurs.is_empty()
+                    || resize.blur.is_some()
+                    || resize.destination.has_protocol_blur()
+            }
             _ => false,
         }
     }
@@ -394,6 +399,17 @@ impl ShellState {
                 let mut destination =
                     frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
                 destination.snapshot_owner = None;
+                let protocol_blurs = destination
+                    .retained_protocol_blurs()
+                    .into_iter()
+                    .filter_map(|effect| {
+                        effect.projected_resize(
+                            sample.target.content,
+                            sample.geometry.content,
+                            sample.radius,
+                        )
+                    })
+                    .collect();
                 let color = self.border_color(id, visually_focused).as_f32().into();
                 let borders = self.views[index]
                     .border_elements(
@@ -440,6 +456,7 @@ impl ShellState {
                     radius: sample.radius,
                     destination,
                     content_revision: self.views[index].content_revision(),
+                    protocol_blurs,
                     blur,
                     borders,
                     fallback_borders: resize_fallback_borders(

@@ -108,9 +108,10 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
                 }
             }
             SceneElement::Resize(resize) => {
-                if let Some(effect) = resize
-                    .blur
-                    .as_ref()
+                for effect in resize
+                    .protocol_blurs
+                    .iter()
+                    .chain(resize.blur.iter())
                     .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
                 {
                     saw_demand = true;
