@@ -436,12 +436,16 @@ impl ShellState {
 
     pub(super) fn presented_target(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {
         let view = self.views.iter().find(|view| view.id() == view_id)?;
-        view.presented_target().or_else(|| {
+        let logical = || {
             Some((
                 self.desktop.target(view_id)?,
                 self.desktop.content_target(view_id)?,
             ))
-        })
+        };
+        let move_overlay = (self.desktop.move_overlay() == Some(view_id))
+            .then(logical)
+            .flatten();
+        select_presented_target(move_overlay, view.presented_target(), logical())
     }
 
     pub(super) fn presented_output_name(&self, view_id: ViewId) -> Option<&str> {
@@ -824,6 +828,14 @@ impl ShellState {
     }
 }
 
+fn select_presented_target(
+    move_overlay: Option<(LayoutRect, LayoutRect)>,
+    held: Option<(LayoutRect, LayoutRect)>,
+    logical: Option<(LayoutRect, LayoutRect)>,
+) -> Option<(LayoutRect, LayoutRect)> {
+    move_overlay.or(held).or(logical)
+}
+
 fn move_overlay_order(
     order: impl Iterator<Item = ViewId>,
     overlay: Option<ViewId>,
@@ -865,7 +877,7 @@ mod tests {
 
     use super::{
         ActiveResizeTransaction, SpecialPresentation, move_overlay_order,
-        same_presentation_membership, x11_covering_target,
+        same_presentation_membership, select_presented_target, x11_covering_target,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
@@ -909,6 +921,31 @@ mod tests {
         assert_eq!(
             move_overlay_order(grouped_order.into_iter(), Some(dragged)).collect::<Vec<_>>(),
             vec![dragged, destination, source_sibling]
+        );
+    }
+
+    #[test]
+    fn active_move_geometry_is_not_masked_by_a_held_transaction() {
+        let moving = (
+            LayoutRect::new((340, 180), (420, 260)),
+            LayoutRect::new((344, 184), (412, 252)),
+        );
+        let held = (
+            LayoutRect::new((500, 300), (420, 260)),
+            LayoutRect::new((504, 304), (412, 252)),
+        );
+        let logical = (
+            LayoutRect::new((0, 0), (420, 260)),
+            LayoutRect::new((4, 4), (412, 252)),
+        );
+
+        assert_eq!(
+            select_presented_target(Some(moving), Some(held), Some(logical)),
+            Some(moving)
+        );
+        assert_eq!(
+            select_presented_target(None, Some(held), Some(logical)),
+            Some(held)
         );
     }
 

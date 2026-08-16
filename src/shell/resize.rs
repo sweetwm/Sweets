@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use smithay::{
     backend::renderer::{element::Id, utils::CommitCounter},
-    utils::{Logical, Rectangle},
+    utils::{Logical, Point, Rectangle},
 };
 
 use crate::{
@@ -20,6 +20,15 @@ use super::{ShellState, appearance::PresentedAppearance, hit_test::SceneDamage};
 pub(super) struct ResizeGeometry {
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
+}
+
+impl ResizeGeometry {
+    fn translated(self, offset: Point<i32, Logical>) -> Self {
+        Self {
+            outer: translate_rect(self.outer, offset),
+            content: translate_rect(self.content, offset),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -85,6 +94,27 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
+}
+
+impl ResizeSceneSample {
+    fn translated_to(self, visual: LayoutRect) -> Self {
+        let offset = Point::from((
+            visual
+                .location
+                .0
+                .saturating_sub(self.geometry.outer.location.0),
+            visual
+                .location
+                .1
+                .saturating_sub(self.geometry.outer.location.1),
+        ));
+        Self {
+            source: self.source.translated(offset),
+            target: self.target.translated(offset),
+            geometry: self.geometry.translated(offset),
+            ..self
+        }
+    }
 }
 
 impl WindowResize {
@@ -376,12 +406,17 @@ impl ShellState {
     }
 
     pub(super) fn resize_scene_sample(&self, id: ViewId) -> Option<ResizeSceneSample> {
-        self.views
+        let sample = self
+            .views
             .iter()
             .find(|view| view.id() == id)?
             .resize
             .as_ref()
-            .map(WindowResize::scene_sample)
+            .map(WindowResize::scene_sample)?;
+        let move_target = (self.desktop.move_overlay() == Some(id))
+            .then(|| self.desktop.target(id))
+            .flatten();
+        Some(move_target.map_or(sample, |target| sample.translated_to(target)))
     }
 
     pub(super) fn resize_damage(&self, id: ViewId) -> Option<SceneDamage> {
@@ -483,6 +518,16 @@ fn union(first: LayoutRect, second: LayoutRect, expansion: i32) -> Rectangle<i32
     )
 }
 
+fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
+    LayoutRect::new(
+        (
+            rect.location.0.saturating_add(offset.x),
+            rect.location.1.saturating_add(offset.y),
+        ),
+        rect.size,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -561,6 +606,66 @@ mod tests {
         assert!(resize.mark_materialized());
         assert!(resize.materialized);
         assert!(!resize.mark_materialized());
+    }
+
+    #[test]
+    fn held_resize_snapshot_follows_grab_without_waiting_for_its_endpoint() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((40, 50), (408, 308), (400, 300));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let mut resize = WindowResize::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            source,
+            target,
+            appearance.into(),
+            appearance.into(),
+            spec(),
+        );
+        resize.prepare(Duration::ZERO);
+        assert!(!resize.accept());
+        resize.prepare(Duration::from_millis(40));
+        assert!(!resize.accept());
+        assert!(resize.mark_materialized());
+        resize.phase = super::ResizePhase::Held;
+        let accepted = resize.scene_sample();
+        assert_ne!(accepted.geometry, target);
+
+        let visual = LayoutRect::new((300, 240), accepted.geometry.outer.size);
+        let moved = accepted.translated_to(visual);
+        let offset = (
+            visual.location.0 - accepted.geometry.outer.location.0,
+            visual.location.1 - accepted.geometry.outer.location.1,
+        );
+
+        assert_eq!(moved.geometry.outer, visual);
+        assert_eq!(
+            moved.geometry.content.location,
+            (
+                accepted.geometry.content.location.0 + offset.0,
+                accepted.geometry.content.location.1 + offset.1,
+            )
+        );
+        assert_eq!(
+            moved.source.outer.location,
+            (
+                accepted.source.outer.location.0 + offset.0,
+                accepted.source.outer.location.1 + offset.1,
+            )
+        );
+        assert_eq!(
+            moved.target.outer.location,
+            (
+                accepted.target.outer.location.0 + offset.0,
+                accepted.target.outer.location.1 + offset.1,
+            )
+        );
+        assert!(resize.materialized);
     }
 
     #[test]
