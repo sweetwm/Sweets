@@ -66,6 +66,7 @@ impl ShellState {
             .map(|view| view.id())?;
         self.settle_window_movements();
         self.settle_window_resizes();
+        self.settle_workspace_transitions();
         if !self.desktop.is_floating(id) {
             let grab = match kind {
                 GrabKind::Move => {

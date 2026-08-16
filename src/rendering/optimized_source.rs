@@ -308,6 +308,7 @@ mod tests {
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
+            exclusive_output: false,
             special: false,
         }
     }

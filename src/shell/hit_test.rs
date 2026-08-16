@@ -43,6 +43,7 @@ pub(crate) struct SceneSurface {
     pub(crate) opacity: f32,
     pub(crate) protocol_blur: Option<SceneProtocolBlur>,
     pub(crate) optimized_blur_source: bool,
+    pub(crate) exclusive_output: bool,
     pub(crate) special: bool,
 }
 
@@ -76,6 +77,7 @@ pub(crate) struct SceneBlur {
     pub(crate) alpha: f32,
     pub(crate) alpha_mask: Option<SceneBlurAlphaMask>,
     pub(crate) output_name: String,
+    pub(crate) exclusive_output: bool,
     pub(crate) special: bool,
 }
 
@@ -92,6 +94,9 @@ impl SceneSurface {
         output_name: &str,
         output_geometry: Rectangle<i32, Logical>,
     ) -> bool {
+        if self.exclusive_output && self.output_name != output_name {
+            return false;
+        }
         self.visibility
             .or(self.clip)
             .map_or(self.output_name == output_name, |geometry| {
@@ -115,6 +120,7 @@ pub(crate) struct SceneBorder {
     pub(crate) width: i32,
     pub(crate) primary: bool,
     pub(crate) output_name: String,
+    pub(crate) exclusive_output: bool,
     pub(crate) snapshot_owner: Option<crate::desktop::ViewId>,
     pub(crate) special: bool,
 }
@@ -125,6 +131,7 @@ pub(crate) struct SceneDamage {
     pub(crate) commit: CommitCounter,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) output_name: String,
+    pub(crate) exclusive_output: bool,
     pub(crate) special: bool,
 }
 
@@ -226,8 +233,14 @@ impl SceneElement {
     ) -> bool {
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
-            Self::Blur(blur) => blur.geometry.overlaps(output_geometry),
+            Self::Blur(blur) => {
+                (!blur.exclusive_output || blur.output_name == output_name)
+                    && blur.geometry.overlaps(output_geometry)
+            }
             Self::Border(border) => {
+                if border.exclusive_output && border.output_name != output_name {
+                    return false;
+                }
                 let geometry = if border.primary && !border.content_radius.is_zero() {
                     border.shape
                 } else {
@@ -251,7 +264,10 @@ impl SceneElement {
                     )
                     .overlaps(output_geometry)
             }
-            Self::Damage(damage) => damage.geometry.overlaps(output_geometry),
+            Self::Damage(damage) => {
+                (!damage.exclusive_output || damage.output_name == output_name)
+                    && damage.geometry.overlaps(output_geometry)
+            }
         }
     }
 
@@ -315,6 +331,7 @@ impl ShellState {
             color: self.special_dim,
             geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             snapshot_owner: None,
             shape: Rectangle::new(bounds.location.into(), bounds.size.into()),
             content_radius: sweets_config::CornerRadius::default(),
@@ -327,7 +344,8 @@ impl ShellState {
     pub(crate) fn scene_surfaces(&self) -> Vec<SceneSurface> {
         let mut scene = self.unmanaged_x11_scene_surfaces();
         scene.extend(
-            self.presentation_order()
+            self.visual_presentation_order()
+                .into_iter()
                 .filter_map(|id| {
                     let frame = self.window_visual_frame(id)?;
                     let appearance = frame.appearance();
@@ -347,7 +365,7 @@ impl ShellState {
                             SceneSurface {
                                 surface: popup.wl_surface().clone(),
                                 location: projection.surface_location,
-                                clip: None,
+                                clip: frame.output_clip(),
                                 visibility: Some(projection.visibility),
                                 output_name: frame.output_name().to_owned(),
                                 snapshot_owner: None,
@@ -356,6 +374,7 @@ impl ShellState {
                                 opacity,
                                 protocol_blur,
                                 optimized_blur_source: false,
+                                exclusive_output: frame.output_clip().is_some(),
                                 special: frame.special(),
                             }
                         })
@@ -376,7 +395,7 @@ impl ShellState {
     }
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
-        let ids = self.presentation_order().collect::<Vec<_>>();
+        let ids = self.visual_presentation_order();
         let visually_focused = self.visually_focused_view();
         let mut elements = self
             .unmanaged_x11_scene_surfaces()
@@ -431,6 +450,7 @@ impl ShellState {
             let appearance = frame.appearance();
             let radius = appearance.corner_radius();
             let snapshot_owner = frame.snapshot_owner();
+            let exclusive_output = frame.output_clip().is_some();
             let root = frame.root().clone();
             let special = frame.special();
             if let Some(sample) = self.resize_scene_sample(id) {
@@ -593,7 +613,7 @@ impl ShellState {
                 elements.push(SceneElement::Surface(SceneSurface {
                     surface: popup.wl_surface().clone(),
                     location: projection.surface_location,
-                    clip: None,
+                    clip: frame.output_clip(),
                     visibility: Some(projection.visibility),
                     output_name: output_name.clone(),
                     snapshot_owner: None,
@@ -602,6 +622,7 @@ impl ShellState {
                     opacity,
                     protocol_blur,
                     optimized_blur_source: false,
+                    exclusive_output,
                     special,
                 }));
                 if is_xdg {
@@ -616,7 +637,8 @@ impl ShellState {
                         &output_name,
                         special,
                     );
-                    if let Some(blur) = blur {
+                    if let Some(mut blur) = blur {
+                        blur.exclusive_output = exclusive_output;
                         elements.push(SceneElement::Blur(blur));
                     }
                 }
@@ -624,7 +646,10 @@ impl ShellState {
             elements.push(SceneElement::Surface(
                 frame.root_scene_surface(self.protocol_blur_for_appearance(appearance)),
             ));
-            if let Some(blur) = self.scene_blur_for_view(index, content, appearance, &output_name) {
+            if let Some(mut blur) =
+                self.scene_blur_for_view(index, content, appearance, &output_name)
+            {
+                blur.exclusive_output = exclusive_output;
                 elements.push(SceneElement::Blur(blur));
             }
             let color = self.border_color(id, visually_focused).as_f32().into();
@@ -634,20 +659,27 @@ impl ShellState {
                     .into_iter()
                     .map(|mut border| {
                         border.snapshot_owner = snapshot_owner;
+                        border.exclusive_output = exclusive_output;
                         border.special = special;
                         border
                     })
                     .map(SceneElement::Border),
             );
-            if let Some(damage) =
+            if let Some(mut damage) =
                 self.views[index].rounding_damage(radius, outer, &output_name, special)
             {
+                damage.exclusive_output = exclusive_output;
                 elements.push(SceneElement::Damage(damage));
             }
             if let Some(damage) = self.movement_damage(id) {
                 elements.push(SceneElement::Damage(damage));
             }
         }
+        elements.extend(
+            self.workspace_transition_damages()
+                .into_iter()
+                .map(SceneElement::Damage),
+        );
         elements
     }
 
@@ -760,7 +792,7 @@ impl ShellState {
         point: Point<f64, Logical>,
         include: impl Fn(ViewId) -> bool,
     ) -> Option<PointerTarget> {
-        for id in self.presentation_order() {
+        for id in self.visual_presentation_order() {
             if !include(id) {
                 continue;
             }
@@ -768,6 +800,12 @@ impl ShellState {
                 continue;
             };
             let geometry = frame.geometry();
+            if frame
+                .output_clip()
+                .is_some_and(|clip| !clip.to_f64().contains(point))
+            {
+                continue;
+            }
             let root = frame.root().clone();
             let content_rect = geometry.content_rectangle();
             let mut surfaces = PopupManager::popups_for_surface(&root)
@@ -859,6 +897,7 @@ fn resize_fallback_borders(
             width,
             primary: index == 0,
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             snapshot_owner: None,
             special,
         })
@@ -881,7 +920,8 @@ fn resolved_corner_radius(
 
 #[cfg(test)]
 mod tests {
-    use super::resolved_corner_radius;
+    use super::{SceneBlur, SceneBorder, SceneDamage, SceneElement, resolved_corner_radius};
+    use smithay::{backend::renderer::element::Id, utils::Rectangle};
     use sweets_config::CornerRadius;
 
     #[test]
@@ -914,5 +954,59 @@ mod tests {
             )
             .is_zero()
         );
+    }
+
+    #[test]
+    fn output_exclusive_animation_elements_never_enter_a_neighbor_scene() {
+        let geometry = Rectangle::new((0, 0).into(), (200, 100).into());
+        let elements = [
+            SceneElement::Damage(SceneDamage {
+                id: Id::new(),
+                commit: Default::default(),
+                geometry,
+                output_name: "left".to_owned(),
+                exclusive_output: true,
+                special: false,
+            }),
+            SceneElement::Border(SceneBorder {
+                id: Id::new(),
+                commit: Default::default(),
+                color: [1.0, 1.0, 1.0, 1.0].into(),
+                geometry,
+                shape: geometry,
+                content_radius: sweets_config::CornerRadius::default(),
+                width: 2,
+                primary: true,
+                output_name: "left".to_owned(),
+                exclusive_output: true,
+                snapshot_owner: None,
+                special: false,
+            }),
+            SceneElement::Blur(SceneBlur {
+                id: Id::new(),
+                commit: Default::default(),
+                geometry,
+                radius: sweets_config::CornerRadius::default(),
+                regions: None,
+                clip: None,
+                mode: sweets_config::BlurMode::Optimized,
+                strength: sweets_config::BlurStrength::DEFAULT,
+                noise: sweets_config::BlurNoise::DEFAULT,
+                alpha: 1.0,
+                alpha_mask: None,
+                output_name: "left".to_owned(),
+                exclusive_output: true,
+                special: false,
+            }),
+        ];
+        for element in elements {
+            assert!(
+                element.visible_on_output("left", Rectangle::new((0, 0).into(), (100, 100).into()))
+            );
+            assert!(
+                !element
+                    .visible_on_output("right", Rectangle::new((100, 0).into(), (100, 100).into()))
+            );
+        }
     }
 }

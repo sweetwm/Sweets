@@ -92,6 +92,7 @@ impl ViewVisual {
                     width,
                     primary: index == 0,
                     output_name: output_name.to_owned(),
+                    exclusive_output: false,
                     snapshot_owner: None,
                     special: false,
                 }
@@ -118,6 +119,7 @@ impl ViewVisual {
             commit: self.rounding_commit,
             geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             special,
         })
     }
@@ -146,6 +148,7 @@ impl ViewVisual {
             alpha: 1.0,
             alpha_mask: None,
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             special,
         }
     }

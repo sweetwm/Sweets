@@ -212,6 +212,7 @@ impl WindowResize {
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
             output_name: self.output_name.clone(),
+            exclusive_output: false,
             special,
         })
     }

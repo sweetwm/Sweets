@@ -99,6 +99,7 @@ pub(super) fn popup_blur_element(
             alpha: f32::from_bits(parameters.alpha_bits),
             alpha_mask: None,
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             special,
         })
     })
@@ -188,6 +189,7 @@ impl SceneSurface {
             alpha: config.alpha,
             alpha_mask: None,
             output_name: self.output_name.clone(),
+            exclusive_output: self.exclusive_output,
             special: self.special,
         })
     }
@@ -382,6 +384,7 @@ mod tests {
             alpha: 1.0,
             alpha_mask: None,
             output_name: "test".to_owned(),
+            exclusive_output: false,
             special: false,
         };
         let radius = sweets_config::CornerRadius::uniform(16);

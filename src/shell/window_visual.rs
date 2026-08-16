@@ -105,6 +105,7 @@ pub(crate) struct WindowVisualFrame<'a> {
     root: &'a WlSurface,
     geometry: WindowVisualGeometry,
     output_name: &'a str,
+    output_clip: Option<Rectangle<i32, Logical>>,
     appearance: PresentedAppearance,
     damage_policy: SurfaceDamagePolicy,
     snapshot_owner: Option<ViewId>,
@@ -126,6 +127,10 @@ impl WindowVisualFrame<'_> {
 
     pub(crate) fn output_name(&self) -> &str {
         self.output_name
+    }
+
+    pub(crate) const fn output_clip(&self) -> Option<Rectangle<i32, Logical>> {
+        self.output_clip
     }
 
     pub(super) const fn appearance(&self) -> PresentedAppearance {
@@ -165,10 +170,15 @@ impl WindowVisualFrame<'_> {
         protocol_blur: Option<SceneProtocolBlur>,
     ) -> SceneSurface {
         let content = self.geometry.content_rectangle();
+        let clip = self.output_clip.map_or(Some(content), |output| {
+            content
+                .intersection(output)
+                .or_else(|| Some(Rectangle::new(output.loc, (0, 0).into())))
+        });
         SceneSurface {
             surface: self.root.clone(),
             location: self.geometry.surface_location(),
-            clip: Some(content),
+            clip,
             visibility: None,
             output_name: self.output_name.to_owned(),
             snapshot_owner: self.snapshot_owner,
@@ -180,6 +190,7 @@ impl WindowVisualFrame<'_> {
             opacity: self.appearance.opacity(),
             protocol_blur,
             optimized_blur_source: false,
+            exclusive_output: self.output_clip.is_some(),
             special: self.special,
         }
     }
@@ -188,10 +199,16 @@ impl WindowVisualFrame<'_> {
     /// rounding, borders, and backdrop effects remain frame metadata and are
     /// never baked into this surface tree
     pub(crate) fn snapshot_scene_surface(&self) -> SceneSurface {
+        let content = self.geometry.content_rectangle();
+        let clip = self.output_clip.map_or(Some(content), |output| {
+            content
+                .intersection(output)
+                .or_else(|| Some(Rectangle::new(output.loc, (0, 0).into())))
+        });
         SceneSurface {
             surface: self.root.clone(),
             location: self.geometry.surface_location(),
-            clip: Some(self.geometry.content_rectangle()),
+            clip,
             visibility: None,
             output_name: self.output_name.to_owned(),
             snapshot_owner: None,
@@ -200,6 +217,7 @@ impl WindowVisualFrame<'_> {
             opacity: 1.0,
             protocol_blur: None,
             optimized_blur_source: false,
+            exclusive_output: self.output_clip.is_some(),
             special: self.special,
         }
     }
@@ -223,11 +241,29 @@ impl ShellState {
         scene: bool,
     ) -> Option<WindowVisualFrame<'_>> {
         let view = self.views.iter().find(|view| view.id() == id)?;
-        let (outer, content) = self.presented_target(id)?;
-        let output_name = self.presented_output_name(id)?;
+        let workspace = self.workspace_visual_geometry(id, scene);
+        let (outer, content, output_name, output_clip) =
+            if let Some((outer, content, output_name, output_bounds)) = workspace {
+                (
+                    outer,
+                    content,
+                    output_name,
+                    Some(Rectangle::new(
+                        output_bounds.location.into(),
+                        output_bounds.size.into(),
+                    )),
+                )
+            } else {
+                let (outer, content) = self.presented_target(id)?;
+                (outer, content, self.presented_output_name(id)?, None)
+            };
         let appearance = self.presented_appearance(view);
-        let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content))
-            .translated(self.movement_offset(id, scene));
+        let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content));
+        let geometry = if workspace.is_some() {
+            geometry
+        } else {
+            geometry.translated(self.movement_offset(id, scene))
+        };
         let resize_snapshots_enabled = self.animations.enabled()
             && self.animations.window_resize().enabled()
             && !self.animations.window_resize().duration().is_zero();
@@ -245,6 +281,7 @@ impl ShellState {
             root: view.root_surface(),
             geometry,
             output_name,
+            output_clip,
             appearance,
             damage_policy: if view.is_x11() {
                 SurfaceDamagePolicy::FullOnFractionalScale

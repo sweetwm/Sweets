@@ -211,6 +211,7 @@ impl State {
             && !self.shell.window_move_paces_output(&output.name())
             && !self.shell.window_resize_paces_output(&output.name())
             && !self.shell.window_close_paces_output(&output.name())
+            && !self.shell.workspace_transition_paces_output(&output.name())
         {
             return;
         }

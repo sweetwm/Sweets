@@ -451,6 +451,7 @@ impl State {
         self.prepare_window_resize_frame(&output.name(), target);
         self.prepare_window_open_frame(&output.name(), target);
         self.prepare_window_close_frame(&output.name(), target);
+        self.prepare_workspace_transition_frame(&output.name(), target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -465,6 +466,7 @@ impl State {
                 self.settle_window_resizes();
                 self.settle_window_open_fades();
                 self.settle_window_close_fades();
+                self.settle_workspace_transitions();
                 return Err(error).context("rendering the nested output");
             }
         };
@@ -497,6 +499,9 @@ impl State {
             if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
                 self.request_redraw();
             }
+            if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
             if let Some(states) = status.states.as_ref() {
                 self.record_output_render_submission(&output, states);
             }
@@ -518,6 +523,9 @@ impl State {
                 self.request_redraw();
             }
             if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(&output, now);
@@ -542,6 +550,7 @@ impl State {
             self.prepare_window_resize_frame(&output.name(), *target);
             self.prepare_window_open_frame(&output.name(), *target);
             self.prepare_window_close_frame(&output.name(), *target);
+            self.prepare_workspace_transition_frame(&output.name(), *target);
         }
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
@@ -558,6 +567,7 @@ impl State {
                 self.settle_window_resizes();
                 self.settle_window_open_fades();
                 self.settle_window_close_fades();
+                self.settle_workspace_transitions();
                 return Err(error).context("rendering native outputs");
             }
         };
@@ -567,6 +577,7 @@ impl State {
             self.settle_window_resizes();
             self.settle_window_open_fades();
             self.settle_window_close_fades();
+            self.settle_workspace_transitions();
             self.suspend_native_session_policy();
             return Ok(status);
         }
@@ -611,6 +622,9 @@ impl State {
             if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
                 self.request_redraw();
             }
+            if self.accept_workspace_transition_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
         }
@@ -625,6 +639,9 @@ impl State {
                 self.request_redraw();
             }
             if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if self.accept_workspace_transition_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(output, now);
@@ -659,6 +676,7 @@ impl State {
         self.settle_window_resizes();
         self.settle_window_open_fades();
         self.settle_window_close_fades();
+        self.settle_workspace_transitions();
         self.suspend_capture();
         self.capture_engine.invalidate();
         self.suspend_native_pointer_interactions();
@@ -675,6 +693,7 @@ impl State {
         self.settle_window_resizes();
         self.settle_window_open_fades();
         self.settle_window_close_fades();
+        self.settle_workspace_transitions();
         self.capture_engine.invalidate();
         self.backend.invalidate_scene_resources();
     }

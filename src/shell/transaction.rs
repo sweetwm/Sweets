@@ -35,6 +35,15 @@ impl ShellState {
     }
 
     pub(super) fn capture_resize_presentation(&mut self) {
+        self.settle_workspace_transitions();
+        self.capture_resize_presentation_inner();
+    }
+
+    pub(super) fn capture_workspace_switch_presentation(&mut self) {
+        self.capture_resize_presentation_inner();
+    }
+
+    fn capture_resize_presentation_inner(&mut self) {
         if self.resize_transactions.is_active() {
             return;
         }
@@ -239,6 +248,7 @@ impl ShellState {
             opacity: appearance.opacity(),
             protocol_blur: self.protocol_blur_for_appearance(appearance),
             optimized_blur_source: false,
+            exclusive_output: false,
             special: self.presented_is_special(view_id),
         };
         let mut effects = root_scene.retained_protocol_blurs();
@@ -522,6 +532,8 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         if targets.is_empty() {
+            let source_order = self.presentation_order().collect::<Vec<_>>();
+            let target_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
             self.suppress_move_animation_until_transaction_idle = false;
             self.resize_transactions.queued = false;
             if let Some(barrier) = queued_barrier {
@@ -530,6 +542,7 @@ impl ShellState {
             }
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
+            self.handoff_workspace_switches(&source_order, &target_order);
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
             return;
@@ -665,6 +678,14 @@ impl ShellState {
         let target_order = active.order.clone();
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
+        if queued_completion && !self.pending_workspace_switches.is_empty() {
+            self.resize_transactions
+                .release_clients(active.blocked_clients);
+            self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
+            self.resize_transactions.queued = false;
+            self.begin_resize_transaction();
+            return;
+        }
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);
@@ -682,9 +703,20 @@ impl ShellState {
                 }
             }
         }
-        let opening_topology =
-            self.begin_ready_open_fades(&source_order, &target_order, !timed_out);
-        if animate_completion {
+        let workspace_animation = if timed_out {
+            self.settle_workspace_transitions();
+            false
+        } else {
+            self.handoff_workspace_switches(&source_order, &target_order)
+        };
+        let opening_topology = if workspace_animation {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            false
+        } else {
+            self.begin_ready_open_fades(&source_order, &target_order, !timed_out)
+        };
+        if animate_completion && !workspace_animation {
             let changed = candidates
                 .iter()
                 .filter(

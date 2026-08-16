@@ -140,6 +140,7 @@ impl WindowCloseFade {
             commit: self.damage_commit,
             geometry: super::open_fade::expanded(self.outer, crate::rendering::MAX_EXPANDED_RADIUS),
             output_name: output_name.to_owned(),
+            exclusive_output: false,
             special,
         })
     }

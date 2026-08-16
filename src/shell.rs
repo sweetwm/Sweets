@@ -39,6 +39,7 @@ mod transaction;
 mod view;
 mod visual;
 mod window_visual;
+mod workspace_transition;
 mod x11;
 
 pub(crate) use capture::ViewCaptureScene;
@@ -106,8 +107,11 @@ pub(crate) struct ShellState {
     next_relayout_generation: crate::animation::TransitionGeneration,
     next_open_generation: crate::animation::TransitionGeneration,
     next_close_generation: crate::animation::TransitionGeneration,
+    next_workspace_generation: crate::animation::TransitionGeneration,
     suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
+    workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
+    pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
     unmanaged_focus: Vec<x11::X11WindowId>,
@@ -180,8 +184,11 @@ impl ShellState {
             next_relayout_generation: crate::animation::TransitionGeneration::FIRST,
             next_open_generation: crate::animation::TransitionGeneration::FIRST,
             next_close_generation: crate::animation::TransitionGeneration::FIRST,
+            next_workspace_generation: crate::animation::TransitionGeneration::FIRST,
             suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
+            workspace_transitions: Vec::new(),
+            pending_workspace_switches: Vec::new(),
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
             unmanaged_focus: Vec::new(),
@@ -235,6 +242,7 @@ impl ShellState {
         self.settle_window_movements();
         self.settle_window_open_fades();
         self.settle_window_close_fades();
+        self.settle_workspace_transitions();
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;
@@ -751,10 +759,12 @@ impl ShellState {
     }
 
     pub(crate) fn switch_workspace(&mut self, workspace: WorkspaceId) -> WorkspaceActionOutcome {
-        self.capture_resize_presentation();
+        self.prepare_workspace_switch_intent();
+        self.capture_workspace_switch_presentation();
         let switched = self.desktop.switch_workspace(workspace);
         if switched {
             self.settle_window_close_fades();
+            self.finish_workspace_switch_intent();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
             if !self.resize_transactions.is_active() {
@@ -762,6 +772,7 @@ impl ShellState {
             }
             info!(workspace = workspace.number(), "switched workspace");
         } else {
+            self.settle_workspace_transitions();
             self.finish_resize_transactions();
         }
         WorkspaceActionOutcome {
@@ -774,11 +785,17 @@ impl ShellState {
         &mut self,
         workspace: WorkspaceId,
     ) -> WorkspaceActionOutcome {
-        self.capture_resize_presentation();
+        if self.workspace_move_follow {
+            self.prepare_workspace_switch_intent();
+            self.capture_workspace_switch_presentation();
+        } else {
+            self.capture_resize_presentation();
+        }
         if !self
             .desktop
             .move_focused_to_workspace(workspace, self.workspace_move_follow)
         {
+            self.settle_workspace_transitions();
             self.finish_resize_transactions();
             return WorkspaceActionOutcome {
                 focus: self.deliver_keyboard_focus(),
@@ -787,6 +804,7 @@ impl ShellState {
         }
         if self.workspace_move_follow {
             self.settle_window_close_fades();
+            self.finish_workspace_switch_intent();
         }
         self.stage_resize_transaction();
         info!(

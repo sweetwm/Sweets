@@ -164,6 +164,7 @@ impl WindowMovement {
             commit: self.damage_commit,
             geometry,
             output_name: self.output_name.clone(),
+            exclusive_output: false,
             special,
         })
     }
@@ -192,10 +193,14 @@ impl ShellState {
             || !animations.window_close().enabled()
             || animations.window_close().duration().is_zero();
         let close_changed = settle_close && self.disable_window_close_fades();
+        let settle_workspace = !animations.enabled()
+            || !animations.workspace_switch().enabled()
+            || animations.workspace_switch().duration().is_zero();
+        let workspace_changed = settle_workspace && self.settle_workspace_transitions();
         if settle || settle_resize {
-            self.settle_window_relayout() || open_changed || close_changed
+            self.settle_window_relayout() || open_changed || close_changed || workspace_changed
         } else {
-            open_changed || close_changed
+            open_changed || close_changed || workspace_changed
         }
     }
 
