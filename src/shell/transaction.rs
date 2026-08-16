@@ -455,7 +455,7 @@ impl ShellState {
         let queued_barrier = self.resize_transactions.queued_barrier.take();
         let queued_blocked_clients =
             std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
-        let presented_order = self.resize_transactions.presented_order.as_deref();
+        let presented_order = self.resize_transactions.presented_order.clone();
         let targets = self
             .views
             .iter()
@@ -468,8 +468,9 @@ impl ShellState {
                 };
                 // Equal geometry is not sufficient when a hidden view re-enters:
                 // its current client buffer may no longer cover the saved slot.
-                let entering_presentation =
-                    presented_order.is_some_and(|order| !order.contains(&id));
+                let entering_presentation = presented_order
+                    .as_deref()
+                    .is_some_and(|order| !order.contains(&id));
                 let presented = view
                     .presented_target()
                     .or_else(|| entering_presentation.then_some((target.outer, target.content)))?;
@@ -537,15 +538,25 @@ impl ShellState {
             }
         }
 
+        let order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let ready_membership = order
+            .iter()
+            .copied()
+            .filter(|id| !self.desktop.is_closing(*id))
+            .collect::<Vec<_>>();
+        let topology_changed = presented_order
+            .as_deref()
+            .is_some_and(|presented| !same_presentation_membership(presented, &ready_membership));
         let generation = self.resize_transactions.next_generation();
         let active = ActiveResizeTransaction {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
+            topology_changed,
             targets: targets
                 .into_iter()
                 .map(|(view_id, target, _, _)| (view_id, target))
                 .collect(),
-            order: self.desktop.stacking_top_to_bottom().collect(),
+            order,
             focus: self.desktop.focused(),
             special: self
                 .desktop
@@ -644,7 +655,9 @@ impl ShellState {
                     },
                 )
                 .collect::<Vec<_>>();
-            let resized = if let [candidate] = changed.as_slice() {
+            let resized = if !active.topology_changed
+                && let [candidate] = changed.as_slice()
+            {
                 let (
                     id,
                     source_outer,
@@ -780,6 +793,12 @@ fn move_overlay_order(
         .chain(order.filter(move |id| Some(*id) != overlay))
 }
 
+fn same_presentation_membership(source: &[ViewId], target: &[ViewId]) -> bool {
+    source.len() == target.len()
+        && source.iter().all(|id| target.contains(id))
+        && target.iter().all(|id| source.contains(id))
+}
+
 fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
     LayoutRect::new(
         target.location,
@@ -805,7 +824,8 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, move_overlay_order, x11_covering_target,
+        ActiveResizeTransaction, SpecialPresentation, move_overlay_order,
+        same_presentation_membership, x11_covering_target,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
@@ -853,6 +873,44 @@ mod tests {
     }
 
     #[test]
+    fn topology_change_is_not_an_isolated_window_resize() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+            crate::desktop::OutputIdentity::new("test", "test", "test", "test"),
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        let Some(first) = desktop.create_view(false) else {
+            return;
+        };
+        let Some(second) = desktop.create_view(false) else {
+            return;
+        };
+
+        assert!(same_presentation_membership(
+            &[first, second],
+            &[second, first]
+        ));
+        assert!(!same_presentation_membership(&[first], &[first, second]));
+        assert!(!same_presentation_membership(&[first, second], &[first]));
+
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+        let presented = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert!(desktop.begin_close_reflow(second));
+        let retained_render_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert!(same_presentation_membership(
+            &presented,
+            &retained_render_order
+        ));
+        let ready_membership = retained_render_order
+            .into_iter()
+            .filter(|id| !desktop.is_closing(*id))
+            .collect::<Vec<_>>();
+        assert!(!same_presentation_membership(&presented, &ready_membership));
+    }
+
+    #[test]
     fn x11_mixed_axis_resize_covers_held_and_target_presentations() {
         let held = LayoutRect::new((100, 50), (800, 700));
         let target = LayoutRect::new((200, 80), (1_000, 500));
@@ -875,6 +933,7 @@ mod tests {
         shell.resize_transactions.active = Some(ActiveResizeTransaction {
             generation: 1,
             barrier: Barrier::new(false),
+            topology_changed: false,
             targets: Vec::new(),
             order: Vec::new(),
             focus: None,
