@@ -231,9 +231,13 @@ impl ShellState {
         let resize_snapshots_enabled = self.animations.enabled()
             && self.animations.window_resize().enabled()
             && !self.animations.window_resize().duration().is_zero();
+        let close_snapshots_enabled = self.animations.enabled()
+            && self.animations.window_close().enabled()
+            && !self.animations.window_close().duration().is_zero();
         let snapshot_owner = ((!self.desktop.is_floating(id)
             || self.desktop.is_covering(id)
-            || resize_snapshots_enabled)
+            || resize_snapshots_enabled
+            || close_snapshots_enabled)
             && self.desktop.output_contains(output_name, geometry.outer()))
         .then_some(id);
         Some(WindowVisualFrame {

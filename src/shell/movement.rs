@@ -188,10 +188,14 @@ impl ShellState {
             || !animations.window_open().enabled()
             || animations.window_open().duration().is_zero();
         let open_changed = settle_open && self.settle_window_open_fades();
+        let settle_close = !animations.enabled()
+            || !animations.window_close().enabled()
+            || animations.window_close().duration().is_zero();
+        let close_changed = settle_close && self.disable_window_close_fades();
         if settle || settle_resize {
-            self.settle_window_relayout() || open_changed
+            self.settle_window_relayout() || open_changed || close_changed
         } else {
-            open_changed
+            open_changed || close_changed
         }
     }
 

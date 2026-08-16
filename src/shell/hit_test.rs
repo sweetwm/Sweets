@@ -143,11 +143,11 @@ pub(crate) struct SceneMemory {
 }
 
 #[derive(Clone)]
-pub(crate) struct SceneSnapshot {
+pub(crate) struct SceneCloseFade {
     pub(crate) view_id: crate::desktop::ViewId,
     pub(crate) output_name: String,
-    pub(crate) border_color: Color32F,
-    pub(crate) opacity: f32,
+    pub(crate) alpha: f32,
+    pub(crate) effects: Vec<SceneBlur>,
     pub(crate) special: bool,
 }
 
@@ -198,7 +198,7 @@ pub(crate) enum SceneElement {
     Border(SceneBorder),
     Solid(SceneSolid),
     Memory(SceneMemory),
-    Snapshot(SceneSnapshot),
+    CloseFade(Box<SceneCloseFade>),
     OpenFade(Box<SceneOpenFade>),
     Resize(Box<SceneResize>),
     Damage(SceneDamage),
@@ -212,7 +212,7 @@ impl SceneElement {
             Self::Border(border) => &border.output_name,
             Self::Solid(solid) => &solid.output_name,
             Self::Memory(memory) => &memory.output_name,
-            Self::Snapshot(snapshot) => &snapshot.output_name,
+            Self::CloseFade(close) => &close.output_name,
             Self::OpenFade(open) => &open.destination.output_name,
             Self::Resize(resize) => &resize.destination.output_name,
             Self::Damage(damage) => &damage.output_name,
@@ -237,7 +237,7 @@ impl SceneElement {
             }
             Self::Solid(solid) => solid.output_name == output_name,
             Self::Memory(memory) => memory.output_name == output_name,
-            Self::Snapshot(snapshot) => snapshot.output_name == output_name,
+            Self::CloseFade(close) => close.output_name == output_name,
             Self::OpenFade(open) => {
                 open.destination.output_name == output_name
                     && Rectangle::new(open.outer.location.into(), open.outer.size.into())
@@ -262,7 +262,7 @@ impl SceneElement {
             Self::Border(border) => border.special,
             Self::Solid(_) => false,
             Self::Memory(_) => false,
-            Self::Snapshot(snapshot) => snapshot.special,
+            Self::CloseFade(close) => close.special,
             Self::OpenFade(open) => open.special,
             Self::Resize(resize) => resize.special,
             Self::Damage(damage) => damage.special,
@@ -383,23 +383,30 @@ impl ShellState {
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
-        elements.extend(self.closing_presentations.iter().flat_map(|closing| {
-            let mut elements = vec![SceneElement::Snapshot(SceneSnapshot {
+        let mut closings = self.closing_presentations.iter().collect::<Vec<_>>();
+        closings.sort_by_key(|closing| closing.source_rank);
+        for closing in closings {
+            let sample = closing.scene_sample();
+            let effects = closing
+                .effects
+                .iter()
+                .cloned()
+                .map(|mut effect| {
+                    effect.alpha *= sample.alpha;
+                    effect
+                })
+                .collect();
+            elements.push(SceneElement::CloseFade(Box::new(SceneCloseFade {
                 view_id: closing.view_id,
                 output_name: closing.output_name.clone(),
-                border_color: super::border::resolved_border_color(
-                    self.border,
-                    visually_focused == Some(closing.view_id),
-                    closing.urgent,
-                )
-                .as_f32()
-                .into(),
-                opacity: closing.opacity,
-                special: self.presented_is_special(closing.view_id),
-            })];
-            elements.extend(closing.effects.iter().cloned().map(SceneElement::Blur));
-            elements
-        }));
+                alpha: sample.alpha,
+                effects,
+                special: closing.special,
+            })));
+            if let Some(damage) = self.close_fade_damage(closing.view_id) {
+                elements.push(SceneElement::Damage(damage));
+            }
+        }
         for id in ids {
             // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
             // Its renderer-owned snapshot replaces that buffer during the hold; drawing both

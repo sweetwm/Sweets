@@ -133,6 +133,18 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
                     }
                 }
             }
+            SceneElement::CloseFade(close) => {
+                for effect in close
+                    .effects
+                    .iter()
+                    .filter(|effect| effect.mode == sweets_config::BlurMode::Optimized)
+                {
+                    saw_demand = true;
+                    if effect_is_uncovered(effect, output, &opaque) {
+                        return OptimizedDemand::Visible(effect.strength);
+                    }
+                }
+            }
             _ => {}
         }
     }

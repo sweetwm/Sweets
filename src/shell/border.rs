@@ -9,7 +9,7 @@ impl ShellState {
             self.presented_focus(),
             self.closing_presentations
                 .iter()
-                .map(|closing| (closing.view_id, closing.held_focus)),
+                .map(|closing| (closing.view_id, closing.holds_visual_focus())),
         )
     }
 

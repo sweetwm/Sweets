@@ -384,6 +384,15 @@ impl State {
             .prepare_window_open_frame(output_name, sampled_at)
     }
 
+    pub(crate) fn prepare_window_close_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell
+            .prepare_window_close_frame(output_name, sampled_at)
+    }
+
     pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
         self.shell.accept_window_move_frame(output_name)
     }
@@ -394,6 +403,10 @@ impl State {
 
     pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
         self.shell.accept_window_open_frame(output_name)
+    }
+
+    pub(crate) fn accept_window_close_frame(&mut self, output_name: &str) -> bool {
+        self.shell.accept_window_close_frame(output_name)
     }
 
     pub(crate) fn materialize_window_resize_frame(&mut self, output_name: &str) -> bool {
@@ -414,6 +427,10 @@ impl State {
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
         self.shell.settle_window_open_fades()
+    }
+
+    pub(crate) fn settle_window_close_fades(&mut self) -> bool {
+        self.shell.settle_window_close_fades()
     }
 
     pub(crate) fn settle_window_relayout(&mut self) -> bool {

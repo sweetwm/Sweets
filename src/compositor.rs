@@ -450,6 +450,7 @@ impl State {
         self.prepare_window_move_frame(&output.name(), target);
         self.prepare_window_resize_frame(&output.name(), target);
         self.prepare_window_open_frame(&output.name(), target);
+        self.prepare_window_close_frame(&output.name(), target);
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
         let secure_scene = self.is_session_locked();
@@ -463,6 +464,7 @@ impl State {
                 self.settle_window_movements();
                 self.settle_window_resizes();
                 self.settle_window_open_fades();
+                self.settle_window_close_fades();
                 return Err(error).context("rendering the nested output");
             }
         };
@@ -473,6 +475,10 @@ impl State {
             self.resume_queued_resize_transaction();
             self.request_redraw();
         } else if self.materialize_window_resize_frame(&output.name()) {
+            self.request_redraw();
+        }
+        if status.closing_failed {
+            self.settle_window_close_fades();
             self.request_redraw();
         }
         if status.secure_presented {
@@ -486,6 +492,9 @@ impl State {
                 self.request_redraw();
             }
             if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
                 self.request_redraw();
             }
             if let Some(states) = status.states.as_ref() {
@@ -506,6 +515,9 @@ impl State {
                 self.request_redraw();
             }
             if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(&output, now);
@@ -529,6 +541,7 @@ impl State {
             self.prepare_window_move_frame(&output.name(), *target);
             self.prepare_window_resize_frame(&output.name(), *target);
             self.prepare_window_open_frame(&output.name(), *target);
+            self.prepare_window_close_frame(&output.name(), *target);
         }
         let surfaces = self.scene_elements();
         let cursor = self.cursor_snapshot();
@@ -544,6 +557,7 @@ impl State {
                 self.settle_window_movements();
                 self.settle_window_resizes();
                 self.settle_window_open_fades();
+                self.settle_window_close_fades();
                 return Err(error).context("rendering native outputs");
             }
         };
@@ -552,6 +566,7 @@ impl State {
             self.settle_window_movements();
             self.settle_window_resizes();
             self.settle_window_open_fades();
+            self.settle_window_close_fades();
             self.suspend_native_session_policy();
             return Ok(status);
         }
@@ -559,6 +574,10 @@ impl State {
             self.settle_window_relayout();
             self.settle_window_open_fades();
             self.resume_queued_resize_transaction();
+            self.request_redraw();
+        }
+        if status.closing_failed {
+            self.settle_window_close_fades();
             self.request_redraw();
         }
         if !status.resize_failed {
@@ -589,6 +608,9 @@ impl State {
             if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
                 self.request_redraw();
             }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
+                self.request_redraw();
+            }
             self.output_frame_submitted(output, now);
             self.send_frame_callbacks(output, callback_time);
         }
@@ -600,6 +622,9 @@ impl State {
                 self.request_redraw();
             }
             if !status.opening_failed && self.accept_window_open_frame(&output.name()) {
+                self.request_redraw();
+            }
+            if !status.closing_failed && self.accept_window_close_frame(&output.name()) {
                 self.request_redraw();
             }
             self.output_frame_no_damage(output, now);
@@ -633,6 +658,7 @@ impl State {
         self.settle_window_movements();
         self.settle_window_resizes();
         self.settle_window_open_fades();
+        self.settle_window_close_fades();
         self.suspend_capture();
         self.capture_engine.invalidate();
         self.suspend_native_pointer_interactions();
@@ -648,6 +674,7 @@ impl State {
         self.settle_window_movements();
         self.settle_window_resizes();
         self.settle_window_open_fades();
+        self.settle_window_close_fades();
         self.capture_engine.invalidate();
         self.backend.invalidate_scene_resources();
     }

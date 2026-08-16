@@ -1,0 +1,296 @@
+use std::time::Duration;
+
+use smithay::backend::renderer::{element::Id, utils::CommitCounter};
+
+use crate::{
+    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
+    desktop::ViewId,
+    layout::LayoutRect,
+};
+
+use super::{ClosingPresentation, ShellState, hit_test::SceneDamage};
+
+const MAX_RUNNING_CLOSES_PER_OUTPUT: usize = 32;
+
+#[derive(Clone, Copy, Debug)]
+struct PendingCloseSample {
+    frame: AnimationFrameSample,
+    alpha: f32,
+    endpoint: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum ClosePhase {
+    Waiting,
+    Source,
+    Running(Timeline),
+}
+
+pub(super) struct WindowCloseFade {
+    generation: TransitionGeneration,
+    outer: LayoutRect,
+    accepted_alpha: f32,
+    pending: Option<PendingCloseSample>,
+    phase: ClosePhase,
+    spec: Option<sweets_config::AnimationSpec>,
+    damage_id: Id,
+    damage_commit: CommitCounter,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct CloseFadeSceneSample {
+    pub(super) alpha: f32,
+}
+
+impl WindowCloseFade {
+    pub(super) fn new(
+        generation: TransitionGeneration,
+        outer: LayoutRect,
+        spec: Option<sweets_config::AnimationSpec>,
+    ) -> Self {
+        Self {
+            generation,
+            outer,
+            accepted_alpha: 1.0,
+            pending: None,
+            phase: ClosePhase::Waiting,
+            spec,
+            damage_id: Id::new(),
+            damage_commit: CommitCounter::default(),
+        }
+    }
+
+    fn begin(&mut self) -> bool {
+        let Some(spec) = self
+            .spec
+            .filter(|spec| spec.enabled() && !spec.duration().is_zero())
+        else {
+            return false;
+        };
+        self.spec = Some(spec);
+        self.phase = ClosePhase::Source;
+        true
+    }
+
+    fn prepare(&mut self, sampled_at: Duration) -> bool {
+        if self.pending.is_some() {
+            return false;
+        }
+        let (alpha, endpoint) = match self.phase {
+            ClosePhase::Waiting => return false,
+            ClosePhase::Source => (1.0, false),
+            ClosePhase::Running(timeline) => (
+                (1.0 - timeline.bounded_progress(sampled_at)) as f32,
+                timeline.is_done(sampled_at),
+            ),
+        };
+        self.damage_commit.increment();
+        self.pending = Some(PendingCloseSample {
+            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            alpha: alpha.clamp(0.0, 1.0),
+            endpoint,
+        });
+        true
+    }
+
+    fn accept(&mut self) -> bool {
+        let Some(pending) = self.pending.take() else {
+            return false;
+        };
+        if pending.frame.generation() != self.generation {
+            return false;
+        }
+        self.accepted_alpha = pending.alpha;
+        match self.phase {
+            ClosePhase::Source => {
+                let timeline = self.spec.and_then(|spec| {
+                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), spec)
+                        .ok()
+                        .flatten()
+                });
+                if let Some(timeline) = timeline {
+                    self.phase = ClosePhase::Running(timeline);
+                    false
+                } else {
+                    self.accepted_alpha = 0.0;
+                    true
+                }
+            }
+            ClosePhase::Running(_) if pending.endpoint => {
+                self.accepted_alpha = 0.0;
+                true
+            }
+            ClosePhase::Running(_) => false,
+            ClosePhase::Waiting => false,
+        }
+    }
+
+    fn scene_sample(&self) -> CloseFadeSceneSample {
+        CloseFadeSceneSample {
+            alpha: self
+                .pending
+                .map_or(self.accepted_alpha, |pending| pending.alpha),
+        }
+    }
+
+    fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
+        self.pending?;
+        Some(SceneDamage {
+            id: self.damage_id.clone(),
+            commit: self.damage_commit,
+            geometry: super::open_fade::expanded(self.outer, crate::rendering::MAX_EXPANDED_RADIUS),
+            output_name: output_name.to_owned(),
+            special,
+        })
+    }
+
+    fn is_waiting(&self) -> bool {
+        matches!(self.phase, ClosePhase::Waiting)
+    }
+
+    fn disable(&mut self) {
+        self.spec = None;
+    }
+}
+
+impl ClosingPresentation {
+    pub(super) fn barrier_is(&self, barrier: &smithay::wayland::compositor::Barrier) -> bool {
+        self.barrier.as_ref() == Some(barrier)
+    }
+
+    pub(super) fn holds_visual_focus(&self) -> bool {
+        self.held_focus && self.fade.is_waiting()
+    }
+
+    pub(super) fn scene_sample(&self) -> CloseFadeSceneSample {
+        self.fade.scene_sample()
+    }
+}
+
+impl ShellState {
+    pub(super) fn handoff_close_presentations(
+        &mut self,
+        barrier: &smithay::wayland::compositor::Barrier,
+    ) -> bool {
+        let mut changed = false;
+        let mut running = self
+            .closing_presentations
+            .iter()
+            .filter(|closing| !closing.fade.is_waiting())
+            .fold(
+                std::collections::HashMap::<String, usize>::new(),
+                |mut counts, closing| {
+                    *counts.entry(closing.output_name.clone()).or_default() += 1;
+                    counts
+                },
+            );
+        self.closing_presentations.retain_mut(|closing| {
+            if !closing.barrier_is(barrier) {
+                return true;
+            }
+            closing.barrier = None;
+            changed = true;
+            let count = running.entry(closing.output_name.clone()).or_default();
+            if *count >= MAX_RUNNING_CLOSES_PER_OUTPUT || !closing.fade.begin() {
+                return false;
+            }
+            *count += 1;
+            true
+        });
+        changed
+    }
+
+    pub(crate) fn prepare_window_close_frame(
+        &mut self,
+        output_name: &str,
+        sampled_at: Duration,
+    ) -> bool {
+        let mut prepared = false;
+        for closing in &mut self.closing_presentations {
+            if closing.output_name == output_name {
+                prepared |= closing.fade.prepare(sampled_at);
+            }
+        }
+        prepared
+    }
+
+    pub(crate) fn accept_window_close_frame(&mut self, output_name: &str) -> bool {
+        let accepted = self
+            .closing_presentations
+            .iter()
+            .any(|closing| closing.output_name == output_name && closing.fade.pending.is_some());
+        self.closing_presentations
+            .retain_mut(|closing| closing.output_name != output_name || !closing.fade.accept());
+        accepted
+    }
+
+    pub(crate) fn window_close_paces_output(&self, output_name: &str) -> bool {
+        self.closing_presentations
+            .iter()
+            .any(|closing| closing.output_name == output_name && !closing.fade.is_waiting())
+    }
+
+    pub(crate) fn settle_window_close_fades(&mut self) -> bool {
+        let changed = !self.closing_presentations.is_empty();
+        self.closing_presentations.clear();
+        changed
+    }
+
+    pub(super) fn disable_window_close_fades(&mut self) -> bool {
+        let before = self.closing_presentations.len();
+        self.closing_presentations.retain_mut(|closing| {
+            if closing.fade.is_waiting() {
+                closing.fade.disable();
+                true
+            } else {
+                false
+            }
+        });
+        before != self.closing_presentations.len()
+    }
+
+    pub(super) fn close_fade_damage(&self, view_id: ViewId) -> Option<SceneDamage> {
+        let closing = self
+            .closing_presentations
+            .iter()
+            .find(|closing| closing.view_id == view_id)?;
+        closing.fade.damage(&closing.output_name, closing.special)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WindowCloseFade;
+    use crate::{animation::TransitionGeneration, layout::LayoutRect};
+    use std::time::Duration;
+
+    fn spec() -> sweets_config::AnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/close.lua"),
+            b"sweets.animations({ window_close = { duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid animation config")
+        .animations()
+        .window_close()
+    }
+
+    #[test]
+    fn close_waits_for_handoff_then_fades_from_exact_source_to_zero() {
+        let mut close = WindowCloseFade::new(
+            TransitionGeneration::FIRST,
+            LayoutRect::new((10, 20), (100, 80)),
+            Some(spec()),
+        );
+        assert!(!close.prepare(Duration::ZERO));
+        assert!(close.begin());
+        assert!(close.prepare(Duration::ZERO));
+        assert_eq!(close.scene_sample().alpha, 1.0);
+        assert!(!close.accept());
+        assert!(close.prepare(Duration::from_millis(50)));
+        assert!((close.scene_sample().alpha - 0.5).abs() < f32::EPSILON);
+        assert!(!close.accept());
+        assert!(close.prepare(Duration::from_millis(100)));
+        assert_eq!(close.scene_sample().alpha, 0.0);
+        assert!(close.accept());
+    }
+}

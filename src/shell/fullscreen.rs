@@ -219,9 +219,13 @@ impl ShellState {
         };
         if let Some(workspace) = self.desktop.workspace_for_view(id) {
             if let Some(workspace) = workspace.numbered() {
-                self.desktop.switch_workspace(workspace);
+                if self.desktop.switch_workspace(workspace) {
+                    self.settle_window_close_fades();
+                }
             } else {
-                self.desktop.show_special_workspace();
+                if self.desktop.show_special_workspace() {
+                    self.settle_window_close_fades();
+                }
             }
         }
         self.desktop.focus(id);

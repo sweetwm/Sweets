@@ -352,7 +352,7 @@ fn coordinated_open_membership(
             .all(|id| pending.contains(id))
 }
 
-fn expanded(
+pub(super) fn expanded(
     rect: LayoutRect,
     amount: i32,
 ) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {

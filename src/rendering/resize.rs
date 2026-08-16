@@ -229,13 +229,17 @@ impl ResizeRenderCache {
                 continue;
             };
             let _copy_complete = pending.sync.is_reached();
-            close.replace_resize_content(
+            close.replace_accepted_content(
                 renderer,
-                entry.view_id,
-                pending.texture.clone(),
-                pending.content,
-                pending.output_geometry,
-                pending.output_scale,
+                super::snapshot::SnapshotContentReplacement {
+                    view_id: entry.view_id,
+                    texture: pending.texture.clone(),
+                    content: pending.content,
+                    output_geometry: pending.output_geometry,
+                    output_scale: pending.output_scale,
+                    opacity: pending.opacity,
+                    radius: pending.radius,
+                },
             );
             entry.accepted = Some(AcceptedResizeTexture {
                 texture: pending.texture,

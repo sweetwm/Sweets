@@ -86,6 +86,7 @@ pub(super) struct OutputRenderResult {
     pub(super) state: Option<OutputRenderState>,
     pub(super) resize_failed: bool,
     pub(super) opening_failed: bool,
+    pub(super) closing_failed: bool,
 }
 
 const QUEUE_RETRY_LIMIT: u8 = 3;
@@ -454,6 +455,7 @@ impl NativeOutput {
             state: None,
             resize_failed: false,
             opening_failed: false,
+            closing_failed: false,
         })
     }
 

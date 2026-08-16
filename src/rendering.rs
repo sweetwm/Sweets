@@ -1,4 +1,7 @@
-use std::{cell::RefCell, collections::VecDeque};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+};
 
 use smithay::{
     backend::{
@@ -110,6 +113,7 @@ pub(crate) struct CursorRenderer {
     animation_snapshots: RefCell<AnimationSnapshotCache>,
     opening: RefCell<OpeningRenderCache>,
     resize: RefCell<ResizeRenderCache>,
+    closing_failed: Cell<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -153,6 +157,7 @@ impl CursorRenderer {
             animation_snapshots: RefCell::new(AnimationSnapshotCache::default()),
             opening: RefCell::new(OpeningRenderCache::default()),
             resize: RefCell::new(ResizeRenderCache::default()),
+            closing_failed: Cell::new(false),
         }
     }
 
@@ -239,16 +244,23 @@ impl CursorRenderer {
                         elements.push(element.into());
                     }
                 }
-                SceneElement::Snapshot(snapshot) => {
-                    snapshot_refresh.retain(snapshot.view_id);
-                    elements.extend(self.close_snapshots.render(
+                SceneElement::CloseFade(close) => {
+                    snapshot_refresh.retain(close.view_id);
+                    let rendered = self.close_snapshots.render(
                         renderer,
-                        snapshot.view_id,
-                        snapshot.opacity,
+                        close.view_id,
+                        close.alpha,
                         output.scale,
-                        snapshot.border_color,
                         &self.white,
-                    ));
+                    );
+                    if let Some(rendered) = rendered {
+                        elements.extend(rendered);
+                        for effect in close.effects.iter().rev() {
+                            queue.push_front(SceneElement::Blur(effect.clone()));
+                        }
+                    } else if output.target == RenderTarget::Display {
+                        self.closing_failed.set(true);
+                    }
                 }
                 SceneElement::OpenFade(open) => {
                     let rendered = prepared_openings
@@ -260,7 +272,6 @@ impl CursorRenderer {
                     let succeeded = rendered.is_some() && !animation_batch_failed;
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
-                        snapshot_refresh.cache_external_opacity(open.view_id, 1.0);
                     }
                     let mut support = if succeeded {
                         open.protocol_blurs
@@ -509,7 +520,6 @@ impl CursorRenderer {
                                     fitted_radius(rounding.radius, rounding.geometry.size.to_f64()),
                                 )
                             }),
-                            opacity: surface.opacity,
                         },
                     );
                     let full_commit_damage =
@@ -635,6 +645,10 @@ impl CursorRenderer {
 
     pub(crate) fn take_opening_failure(&self) -> bool {
         self.opening.borrow_mut().take_failed()
+    }
+
+    pub(crate) fn take_closing_failure(&self) -> bool {
+        self.closing_failed.replace(false)
     }
 
     pub(crate) fn release_optimized_blur(&self) {

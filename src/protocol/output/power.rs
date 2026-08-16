@@ -174,6 +174,7 @@ impl State {
             self.settle_window_movements();
             self.settle_window_resizes();
             self.settle_window_open_fades();
+            self.settle_window_close_fades();
             self.release_unpresented_timing(crate::frame::monotonic_now());
         }
     }
@@ -191,6 +192,7 @@ impl State {
             self.settle_window_movements();
             self.settle_window_resizes();
             self.settle_window_open_fades();
+            self.settle_window_close_fades();
             self.release_unpresented_timing(crate::frame::monotonic_now());
             self.cancel_dnd_grab();
         }

@@ -35,6 +35,8 @@ struct PendingOpeningTexture {
     content: Rectangle<i32, Logical>,
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
+    opacity: f32,
+    radius: sweets_config::CornerRadius,
 }
 
 impl OpeningRenderCache {
@@ -72,6 +74,8 @@ impl OpeningRenderCache {
                             ),
                             output_geometry: output.geometry,
                             output_scale: output.scale,
+                            opacity: (open.opacity * open.fade).clamp(0.0, 1.0),
+                            radius: open.radius,
                         },
                     );
                 }
@@ -135,13 +139,17 @@ impl OpeningRenderCache {
             let Some(pending) = self.pending.remove(&key) else {
                 continue;
             };
-            close.replace_resize_content(
+            close.replace_accepted_content(
                 renderer,
-                key.0,
-                pending.texture,
-                pending.content,
-                pending.output_geometry,
-                pending.output_scale,
+                super::snapshot::SnapshotContentReplacement {
+                    view_id: key.0,
+                    texture: pending.texture,
+                    content: pending.content,
+                    output_geometry: pending.output_geometry,
+                    output_scale: pending.output_scale,
+                    opacity: pending.opacity,
+                    radius: pending.radius,
+                },
             );
         }
     }

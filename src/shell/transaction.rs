@@ -144,8 +144,6 @@ impl ShellState {
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         let opening_fade = self.take_open_fade_for_close(view_id);
-        self.settle_window_movements();
-        self.settle_window_resizes();
         if !self.desktop.is_visible(view_id)
             || !self
                 .presentation_order()
@@ -153,15 +151,30 @@ impl ShellState {
         {
             return None;
         }
+        // Freeze the last accepted move/resize geometry into presented_target
+        // before retiring its transition. The renderer close cache contains
+        // pixels and border at that same submitted geometry; sampling the
+        // logical target here would detach effects and damage from the image.
         self.capture_resize_presentation();
+        self.settle_window_movements();
+        self.settle_window_resizes();
+        let source_rank = self
+            .presentation_order()
+            .position(|candidate| candidate == view_id)?;
+        let (outer, _) = self.presented_target(view_id)?;
         let output_name = self.presented_output_name(view_id).map(str::to_owned)?;
         let held_focus = self
             .presented_focus()
             .unwrap_or_else(|| self.desktop.focused())
             == Some(view_id);
-        let urgent = self.desktop.is_urgent(view_id);
-        let (opacity, effects) =
-            self.capture_closing_visuals(view_id, &output_name, opening_fade)?;
+        let special = self.presented_is_special(view_id);
+        let effects = self.capture_closing_visuals(view_id, &output_name, opening_fade)?;
+        let close_spec = self.animations.window_close();
+        let fade_spec =
+            (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
+                .then_some(close_spec);
+        let generation = self.next_close_generation;
+        self.next_close_generation = self.next_close_generation.next();
 
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();
@@ -172,29 +185,28 @@ impl ShellState {
         let barrier = if self.resize_transactions.is_active() {
             self.resize_transactions.queue_latest_with_blocker(client)
         } else {
+            let barrier = self.resize_transactions.queue_latest_with_blocker(client);
             self.begin_resize_transaction();
-            let active = self.resize_transactions.active.as_mut()?;
-            if let Some(client) = client {
-                active.blocked_clients.record(client);
-            }
-            active.barrier.clone()
+            barrier
         };
+        self.closing_presentations.push(super::ClosingPresentation {
+            view_id,
+            output_name,
+            barrier: Some(barrier.clone()),
+            held_focus,
+            source_rank,
+            special,
+            effects,
+            fade: super::close_fade::WindowCloseFade::new(generation, outer, fade_spec),
+        });
         if barrier.is_signaled() {
+            self.handoff_close_presentations(&barrier);
             trace!(
                 ?view_id,
                 "close presentation completed without an asynchronous hold"
             );
             return None;
         }
-        self.closing_presentations.push(super::ClosingPresentation {
-            view_id,
-            output_name,
-            barrier: barrier.clone(),
-            held_focus,
-            urgent,
-            opacity,
-            effects,
-        });
         trace!(
             ?view_id,
             "holding closing presentation for workspace reflow"
@@ -207,7 +219,7 @@ impl ShellState {
         view_id: ViewId,
         output_name: &str,
         transient_alpha: f32,
-    ) -> Option<(f32, Vec<super::SceneBlur>)> {
+    ) -> Option<Vec<super::SceneBlur>> {
         let (_, content) = self.presented_target(view_id)?;
         let index = self.views.iter().position(|view| view.id() == view_id)?;
         let appearance = self.presented_appearance(&self.views[index]);
@@ -238,7 +250,7 @@ impl ShellState {
         for effect in &mut effects {
             effect.alpha *= transient_alpha;
         }
-        Some((appearance.opacity() * transient_alpha, effects))
+        Some(effects)
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
@@ -513,9 +525,8 @@ impl ShellState {
             self.suppress_move_animation_until_transaction_idle = false;
             self.resize_transactions.queued = false;
             if let Some(barrier) = queued_barrier {
-                self.closing_presentations
-                    .retain(|closing| closing.barrier != barrier);
                 barrier.signal();
+                self.handoff_close_presentations(&barrier);
             }
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
@@ -653,8 +664,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         let target_order = active.order.clone();
         active.barrier.signal();
-        self.closing_presentations
-            .retain(|closing| closing.barrier != active.barrier);
+        self.handoff_close_presentations(&active.barrier);
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);

@@ -381,7 +381,7 @@ impl NestedBackend {
             return Ok(NestedRenderStatus::default());
         }
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
-        let (result, resize_failed, opening_failed) = {
+        let (result, resize_failed, opening_failed, closing_failed) = {
             let (renderer, mut framebuffer) = self
                 .graphics
                 .bind()
@@ -407,12 +407,14 @@ impl NestedBackend {
                 .context("rendering the nested output")?;
             let resize_failed = self.cursor_renderer.take_resize_failure();
             let opening_failed = self.cursor_renderer.take_opening_failure();
-            (result, resize_failed, opening_failed)
+            let closing_failed = self.cursor_renderer.take_closing_failure();
+            (result, resize_failed, opening_failed, closing_failed)
         };
 
         let mut status = NestedRenderStatus {
             resize_failed,
             opening_failed,
+            closing_failed,
             ..NestedRenderStatus::default()
         };
         if let Some(damage) = result.damage {
@@ -468,6 +470,7 @@ pub(crate) struct NestedRenderStatus {
     pub(crate) states: Option<smithay::backend::renderer::element::RenderElementStates>,
     pub(crate) resize_failed: bool,
     pub(crate) opening_failed: bool,
+    pub(crate) closing_failed: bool,
 }
 
 fn desired_transform(transform: sweets_config::MonitorTransform) -> Transform {
