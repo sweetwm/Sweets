@@ -136,8 +136,8 @@ impl State {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
-        if state == ButtonState::Pressed && self.shell.settle_window_open_zooms() {
-            // Until inverse-transform hit testing is proven, an opening zoom
+        if state == ButtonState::Pressed && self.shell.settle_window_open_transforms() {
+            // Until inverse-transform hit testing is proven, an opening transform
             // yields to the first genuine button before focus or grab routing.
             self.request_redraw();
         }

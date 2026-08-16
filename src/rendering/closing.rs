@@ -68,21 +68,21 @@ impl ClosingRenderCache {
         let key = (close.view_id, close.generation);
         self.live.insert(key);
         self.active.insert(key, close.output_name.clone());
-        match self.render_zoom(renderer, snapshots, close, output, white) {
+        match self.render_transform(renderer, snapshots, close, output, white) {
             Ok(element) => Some(vec![element]),
             Err(error) => {
                 warn!(
                     view = ?close.view_id,
                     generation = close.generation.get(),
                     %error,
-                    "window closing zoom fell back to immediate release"
+                    "window closing transform fell back to immediate release"
                 );
                 None
             }
         }
     }
 
-    fn render_zoom(
+    fn render_transform(
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &CloseSnapshotCache,

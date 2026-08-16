@@ -17,6 +17,7 @@ struct PendingCloseSample {
     frame: AnimationFrameSample,
     alpha: f32,
     scale: f64,
+    offset: (i32, i32),
     endpoint: bool,
 }
 
@@ -32,6 +33,7 @@ pub(super) struct WindowCloseFade {
     outer: LayoutRect,
     accepted_alpha: f32,
     accepted_scale: f64,
+    accepted_offset: (i32, i32),
     pending: Option<PendingCloseSample>,
     phase: ClosePhase,
     spec: Option<sweets_config::WindowAnimationSpec>,
@@ -46,6 +48,7 @@ pub(super) struct CloseFadeSceneSample {
     pub(super) geometry_outer: LayoutRect,
     pub(super) alpha: f32,
     pub(super) scale: f64,
+    pub(super) offset: (i32, i32),
     pub(super) effect: sweets_config::WindowAnimationType,
 }
 
@@ -64,6 +67,7 @@ impl WindowCloseFade {
             outer,
             accepted_alpha: 1.0,
             accepted_scale: 1.0,
+            accepted_offset: (0, 0),
             pending: None,
             phase: ClosePhase::Waiting,
             spec,
@@ -102,6 +106,7 @@ impl WindowCloseFade {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             alpha: alpha.clamp(0.0, 1.0),
             scale: closing_scale(self.spec, progress),
+            offset: closing_offset(self.spec, progress),
             endpoint,
         });
         true
@@ -116,6 +121,7 @@ impl WindowCloseFade {
         }
         self.accepted_alpha = pending.alpha;
         self.accepted_scale = pending.scale;
+        self.accepted_offset = pending.offset;
         match self.phase {
             ClosePhase::Source => {
                 let timeline = self.spec.and_then(|spec| {
@@ -134,13 +140,15 @@ impl WindowCloseFade {
                     false
                 } else {
                     self.accepted_alpha = 0.0;
-                    self.accepted_scale = self.spec.map_or(1.0, |spec| spec.scale().value());
+                    self.accepted_scale = closing_scale(self.spec, 1.0);
+                    self.accepted_offset = closing_endpoint_offset(self.spec);
                     true
                 }
             }
             ClosePhase::Running(_) if pending.endpoint => {
                 self.accepted_alpha = 0.0;
-                self.accepted_scale = self.spec.map_or(1.0, |spec| spec.scale().value());
+                self.accepted_scale = closing_scale(self.spec, 1.0);
+                self.accepted_offset = closing_endpoint_offset(self.spec);
                 true
             }
             ClosePhase::Running(_) => false,
@@ -149,20 +157,24 @@ impl WindowCloseFade {
     }
 
     fn scene_sample(&self) -> CloseFadeSceneSample {
-        let (alpha, scale) = self
-            .pending
-            .map_or((self.accepted_alpha, self.accepted_scale), |pending| {
-                (pending.alpha, pending.scale)
-            });
+        let (alpha, scale, offset) = self.pending.map_or(
+            (
+                self.accepted_alpha,
+                self.accepted_scale,
+                self.accepted_offset,
+            ),
+            |pending| (pending.alpha, pending.scale, pending.offset),
+        );
         CloseFadeSceneSample {
             generation: self.generation,
             outer: self.outer,
-            geometry_outer: super::open_fade::scale_layout_rect_about(
-                self.outer, self.outer, scale,
+            geometry_outer: super::open_fade::transform_layout_rect(
+                self.outer, self.outer, scale, offset,
             )
             .unwrap_or(self.outer),
             alpha,
             scale,
+            offset,
             effect: self
                 .spec
                 .map_or(sweets_config::WindowAnimationType::Fade, |spec| {
@@ -176,9 +188,13 @@ impl WindowCloseFade {
         Some(SceneDamage {
             id: self.damage_id.clone(),
             commit: self.damage_commit,
-            geometry: super::open_fade::expanded(self.outer, crate::rendering::MAX_EXPANDED_RADIUS),
+            geometry: super::open_fade::transition_damage_bounds(
+                self.outer,
+                closing_endpoint_offset(self.spec),
+                crate::rendering::MAX_EXPANDED_RADIUS,
+            ),
             output_name: output_name.to_owned(),
-            exclusive_output: false,
+            exclusive_output: true,
             special,
         })
     }
@@ -200,6 +216,23 @@ fn closing_scale(spec: Option<sweets_config::WindowAnimationSpec>, progress: f64
     let progress = progress.clamp(0.0, 1.0);
     let target = spec.scale().value();
     (1.0 + (target - 1.0) * progress).clamp(target, 1.0)
+}
+
+fn closing_offset(spec: Option<sweets_config::WindowAnimationSpec>, progress: f64) -> (i32, i32) {
+    let Some(spec) = spec.filter(|spec| spec.effect() == sweets_config::WindowAnimationType::Slide)
+    else {
+        return (0, 0);
+    };
+    let endpoint = spec.direction().offset(spec.distance());
+    let factor = progress.clamp(0.0, 1.0);
+    let interpolate = |value: i32| (f64::from(value) * factor).round() as i32;
+    (interpolate(endpoint.0), interpolate(endpoint.1))
+}
+
+fn closing_endpoint_offset(spec: Option<sweets_config::WindowAnimationSpec>) -> (i32, i32) {
+    spec.filter(|spec| spec.effect() == sweets_config::WindowAnimationType::Slide)
+        .map(|spec| spec.direction().offset(spec.distance()))
+        .unwrap_or((0, 0))
 }
 
 impl ClosingPresentation {
@@ -333,6 +366,16 @@ mod tests {
         .window_close()
     }
 
+    fn slide_spec() -> sweets_config::WindowAnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/close-slide.lua"),
+            b"sweets.animations({ window_close = { type = 'slide', direction = 'up', distance = 48, duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid close slide config")
+        .animations()
+        .window_close()
+    }
+
     #[test]
     fn close_waits_for_handoff_then_fades_from_exact_source_to_zero() {
         let mut close = WindowCloseFade::new(
@@ -380,6 +423,42 @@ mod tests {
         assert_eq!(endpoint.alpha, 0.0);
         assert_eq!(endpoint.scale, 0.8);
         assert_eq!(endpoint.geometry_outer, LayoutRect::new((20, 28), (80, 64)));
+        assert!(close.accept());
+    }
+
+    #[test]
+    fn closing_slide_translates_rigidly_to_its_hidden_endpoint() {
+        let mut close = WindowCloseFade::new(
+            TransitionGeneration::FIRST,
+            LayoutRect::new((10, 20), (100, 80)),
+            Some(slide_spec()),
+        );
+        assert!(close.begin());
+        assert!(close.prepare(Duration::ZERO));
+        let source = close.scene_sample();
+        assert_eq!(source.offset, (0, 0));
+        assert_eq!(source.scale, 1.0);
+        assert_eq!(source.geometry_outer, source.outer);
+        assert!(!close.accept());
+
+        assert!(close.prepare(Duration::from_millis(50)));
+        let midpoint = close.scene_sample();
+        assert_eq!(midpoint.offset, (0, -24));
+        assert_eq!(midpoint.scale, 1.0);
+        assert_eq!(
+            midpoint.geometry_outer,
+            LayoutRect::new((10, -4), (100, 80))
+        );
+        assert!(!close.accept());
+
+        assert!(close.prepare(Duration::from_millis(100)));
+        let endpoint = close.scene_sample();
+        assert_eq!(endpoint.offset, (0, -48));
+        assert_eq!(endpoint.scale, 1.0);
+        assert_eq!(
+            endpoint.geometry_outer,
+            LayoutRect::new((10, -28), (100, 80))
+        );
         assert!(close.accept());
     }
 }

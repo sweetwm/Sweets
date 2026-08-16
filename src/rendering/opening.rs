@@ -32,7 +32,7 @@ pub(super) struct OpeningRenderCache {
     active: HashMap<(ViewId, TransitionGeneration), String>,
     live: HashSet<(ViewId, TransitionGeneration)>,
     pending: HashMap<(ViewId, TransitionGeneration), PendingOpeningTexture>,
-    zoom_objects: HashMap<(ViewId, TransitionGeneration), CachedZoomObject>,
+    transform_objects: HashMap<(ViewId, TransitionGeneration), CachedTransformObject>,
     failed: bool,
 }
 
@@ -54,7 +54,7 @@ struct OpeningResizeSource {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct ZoomQualification {
+struct TransformQualification {
     output_name: String,
     output_geometry: Rectangle<i32, Logical>,
     output_scale_bits: u64,
@@ -66,8 +66,8 @@ struct ZoomQualification {
     border_commits: Vec<CommitCounter>,
 }
 
-struct CachedZoomObject {
-    qualification: ZoomQualification,
+struct CachedTransformObject {
+    qualification: TransformQualification,
     texture: GlesTexture,
     content: GlesTexture,
 }
@@ -99,7 +99,10 @@ impl OpeningRenderCache {
                 prepare_fade(renderer, snapshots, open, output)
             }
             sweets_config::WindowAnimationType::Zoom => {
-                self.prepare_zoom(renderer, snapshots, white, open, output)
+                self.prepare_transform(renderer, snapshots, white, open, output)
+            }
+            sweets_config::WindowAnimationType::Slide => {
+                self.prepare_transform(renderer, snapshots, white, open, output)
             }
         };
         match prepared {
@@ -137,7 +140,7 @@ impl OpeningRenderCache {
         }
     }
 
-    fn prepare_zoom(
+    fn prepare_transform(
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
@@ -153,7 +156,7 @@ impl OpeningRenderCache {
             return Err(OpeningRenderError::InvalidGeometry);
         }
         let key = (open.view_id, open.generation);
-        let qualification = ZoomQualification {
+        let qualification = TransformQualification {
             output_name: open.destination.output_name.clone(),
             output_geometry: output.geometry,
             output_scale_bits: output.scale.to_bits(),
@@ -169,7 +172,7 @@ impl OpeningRenderCache {
                 .collect(),
         };
         let rebuild = self
-            .zoom_objects
+            .transform_objects
             .get(&key)
             .is_none_or(|cached| cached.qualification != qualification);
         if rebuild {
@@ -201,9 +204,9 @@ impl OpeningRenderCache {
                 &elements,
             )
             .map_err(OpeningRenderError::Composition)?;
-            self.zoom_objects.insert(
+            self.transform_objects.insert(
                 key,
-                CachedZoomObject {
+                CachedTransformObject {
                     qualification: qualification.clone(),
                     texture,
                     content,
@@ -211,7 +214,7 @@ impl OpeningRenderCache {
             );
         }
         let (texture, content) = self
-            .zoom_objects
+            .transform_objects
             .get(&key)
             .map(|cached| (cached.texture.clone(), cached.content.clone()))
             .ok_or(OpeningRenderError::InvalidGeometry)?;
@@ -264,7 +267,7 @@ impl OpeningRenderCache {
         for (view, generation) in retired {
             snapshots.release_transition(view, generation);
             self.active.remove(&(view, generation));
-            self.zoom_objects.remove(&(view, generation));
+            self.transform_objects.remove(&(view, generation));
         }
         snapshots.maintain();
     }
