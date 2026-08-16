@@ -383,12 +383,24 @@ impl State {
         self.shell.accept_window_resize_frame(output_name)
     }
 
+    pub(crate) fn materialize_window_resize_frame(&mut self, output_name: &str) -> bool {
+        self.shell.materialize_window_resize_frame(output_name)
+    }
+
+    pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
+        self.shell.resume_queued_resize_transaction()
+    }
+
     pub(crate) fn settle_window_movements(&mut self) -> bool {
         self.shell.settle_window_movements()
     }
 
     pub(crate) fn settle_window_resizes(&mut self) -> bool {
         self.shell.settle_window_resizes()
+    }
+
+    pub(crate) fn settle_window_relayout(&mut self) -> bool {
+        self.shell.settle_window_relayout()
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {

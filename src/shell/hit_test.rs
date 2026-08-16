@@ -398,6 +398,16 @@ impl ShellState {
             if let Some(sample) = self.resize_scene_sample(id) {
                 let mut destination =
                     frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                // The held presentation can be rewritten to the last accepted
+                // mixed geometry as soon as a newer action arrives. The live
+                // client buffer still belongs to this transition's immutable
+                // target, so qualify and place its destination snapshot from
+                // that target rather than from the mutable presentation hold.
+                destination.location = self.views[index].surface_location(sample.target.content);
+                destination.clip = Some(Rectangle::new(
+                    sample.target.content.location.into(),
+                    sample.target.content.size.into(),
+                ));
                 destination.snapshot_owner = None;
                 let protocol_blurs = destination
                     .retained_protocol_blurs()

@@ -9,7 +9,7 @@ use tracing::{debug, trace};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
-use super::{SceneSurface, ShellState, SurfaceDamagePolicy};
+use super::{SceneSurface, ShellState, SurfaceDamagePolicy, relayout::ReadyRelayoutCandidate};
 
 mod readiness;
 mod state;
@@ -89,7 +89,27 @@ impl ShellState {
             self.resize_transactions.queue_latest();
             return;
         }
+        // A newly completed snapshot relayout is not interruptible until its
+        // first renderer-owned destination copy exists. Coalesce any actions
+        // arriving in that short window and configure only the latest target
+        // after the frame is materialized.
+        if !self.resize_destination_is_materialized() {
+            self.resize_transactions.queue_latest();
+            return;
+        }
         self.begin_resize_transaction();
+    }
+
+    pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
+        if self.resize_transactions.is_active()
+            || !self.resize_transactions.queued
+            || !self.resize_destination_is_materialized()
+        {
+            return false;
+        }
+        self.resize_transactions.queued = false;
+        self.begin_resize_transaction();
+        true
     }
 
     pub(crate) fn handle_close_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
@@ -407,8 +427,8 @@ impl ShellState {
     pub(super) fn presentation_order(&self) -> std::vec::IntoIter<ViewId> {
         let order = if let Some(presented) = &self.resize_transactions.presented_order {
             presented.clone()
-        } else if let Some(movement) = self.movement_presentation_order() {
-            movement
+        } else if let Some(relayout) = self.relayout_presentation_order() {
+            relayout
         } else {
             self.desktop.stacking_top_to_bottom().collect()
         };
@@ -655,69 +675,39 @@ impl ShellState {
                     },
                 )
                 .collect::<Vec<_>>();
-            let resized = if !active.topology_changed
-                && let [candidate] = changed.as_slice()
-            {
-                let (
-                    id,
-                    source_outer,
-                    source_content,
-                    source_output,
-                    source_visual,
-                    target_outer,
-                    target_content,
-                    target_visual,
-                ) = (**candidate).clone();
-                self.begin_ready_window_resize(
-                    id,
-                    source_outer,
-                    source_content,
-                    source_output.clone(),
-                    source_visual,
-                    target_outer,
-                    target_content,
-                    target_visual,
-                    !timed_out,
-                )
-            } else {
-                false
-            };
-            if resized {
-                self.settle_window_movements();
-            } else {
-                self.settle_window_resizes();
-                self.begin_ready_window_movements(
-                    source_order,
-                    target_order,
-                    candidates
-                        .into_iter()
-                        .map(
-                            |(
-                                id,
-                                source_outer,
-                                source_content,
-                                source_output,
-                                _,
-                                target_outer,
-                                target_content,
-                                _,
-                            )| {
-                                (
-                                    id,
-                                    source_outer,
-                                    source_content,
-                                    source_output,
-                                    target_outer,
-                                    target_content,
-                                )
-                            },
-                        )
-                        .collect(),
-                );
-            }
+            self.begin_ready_relayout(
+                source_order,
+                target_order,
+                changed
+                    .into_iter()
+                    .map(|candidate| {
+                        let (
+                            id,
+                            source_outer,
+                            source_content,
+                            source_output,
+                            source_visual,
+                            target_outer,
+                            target_content,
+                            target_visual,
+                        ) = (*candidate).clone();
+                        ReadyRelayoutCandidate {
+                            id,
+                            source_outer,
+                            source_content,
+                            source_output,
+                            source_visual,
+                            target_outer,
+                            target_content,
+                            target_visual,
+                        }
+                    })
+                    .collect(),
+                active.topology_changed,
+                !timed_out,
+            );
         } else {
-            self.settle_window_movements();
-            self.settle_window_resizes();
+            self.settle_window_relayout();
         }
         self.reconfigure_popups_for_output();
         self.resize_transactions

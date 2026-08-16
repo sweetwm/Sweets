@@ -466,7 +466,10 @@ impl State {
         };
         let callback_time = backend.elapsed();
         if status.resize_failed {
-            self.settle_window_resizes();
+            self.settle_window_relayout();
+            self.resume_queued_resize_transaction();
+            self.request_redraw();
+        } else if self.materialize_window_resize_frame(&output.name()) {
             self.request_redraw();
         }
         if status.secure_presented {
@@ -541,8 +544,16 @@ impl State {
             return Ok(status);
         }
         if status.resize_failed {
-            self.settle_window_resizes();
+            self.settle_window_relayout();
+            self.resume_queued_resize_transaction();
             self.request_redraw();
+        }
+        if !status.resize_failed {
+            for (output, _) in &output_targets {
+                if self.materialize_window_resize_frame(&output.name()) {
+                    self.request_redraw();
+                }
+            }
         }
         for frame in &status.frame_states {
             let submitted = status.queued_outputs.contains(&frame.output);

@@ -62,6 +62,7 @@ pub(super) struct WindowResize {
     accepted: ResizeGeometry,
     accepted_progress: f64,
     pending: Option<PendingResizeSample>,
+    materialized: bool,
     phase: ResizePhase,
     spec: sweets_config::AnimationSpec,
     damage_id: Id,
@@ -80,7 +81,7 @@ pub(crate) struct ResizeSceneSample {
 }
 
 impl WindowResize {
-    fn new(
+    pub(super) fn new(
         generation: TransitionGeneration,
         output_name: String,
         source: ResizeGeometry,
@@ -99,6 +100,7 @@ impl WindowResize {
             accepted: source,
             accepted_progress: 0.0,
             pending: None,
+            materialized: false,
             phase: ResizePhase::Source,
             spec,
             damage_id: Id::new(),
@@ -203,6 +205,20 @@ impl WindowResize {
             special,
         })
     }
+
+    pub(super) fn is_source_phase(&self) -> bool {
+        matches!(self.phase, ResizePhase::Source)
+    }
+
+    pub(super) fn scene_is_endpoint(&self) -> bool {
+        self.pending.is_some_and(|sample| sample.endpoint)
+    }
+
+    fn mark_materialized(&mut self) -> bool {
+        let changed = !self.materialized;
+        self.materialized = true;
+        changed
+    }
 }
 
 impl ShellState {
@@ -216,11 +232,15 @@ impl ShellState {
         output_name: &str,
         sampled_at: Duration,
     ) -> bool {
-        self.views.iter_mut().any(|view| {
-            view.resize.as_mut().is_some_and(|resize| {
-                resize.output_name == output_name && resize.prepare(sampled_at)
-            })
-        })
+        let mut prepared = false;
+        for view in &mut self.views {
+            if let Some(resize) = &mut view.resize
+                && resize.output_name == output_name
+            {
+                prepared |= resize.prepare(sampled_at);
+            }
+        }
+        prepared
     }
 
     pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
@@ -243,6 +263,30 @@ impl ShellState {
             }
         }
         accepted
+    }
+
+    /// Records that the renderer has captured and presented this generation's
+    /// source/destination pair. Until this fence, a newer resize transaction
+    /// must not configure the same clients: doing so can replace a ready
+    /// destination buffer before the renderer has taken its immutable copy.
+    pub(crate) fn materialize_window_resize_frame(&mut self, output_name: &str) -> bool {
+        let mut changed = false;
+        for resize in self
+            .views
+            .iter_mut()
+            .filter_map(|view| view.resize.as_mut())
+            .filter(|resize| resize.output_name == output_name)
+        {
+            changed |= resize.mark_materialized();
+        }
+        self.resume_queued_resize_transaction() || changed
+    }
+
+    pub(super) fn resize_destination_is_materialized(&self) -> bool {
+        self.views
+            .iter()
+            .filter_map(|view| view.resize.as_ref())
+            .all(|resize| resize.materialized)
     }
 
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
@@ -270,73 +314,8 @@ impl ShellState {
         for view in &mut self.views {
             view.resize = None;
         }
+        self.prune_relayout_batch();
         changed
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn begin_ready_window_resize(
-        &mut self,
-        id: ViewId,
-        source_outer: LayoutRect,
-        source_content: LayoutRect,
-        source_output: String,
-        source_visual: ResizeVisual,
-        target_outer: LayoutRect,
-        target_content: LayoutRect,
-        target_visual: ResizeVisual,
-        covering_ready: bool,
-    ) -> bool {
-        let spec = self.animations.window_resize();
-        let enabled = self.animations.enabled()
-            && spec.enabled()
-            && !spec.duration().is_zero()
-            && covering_ready;
-        let compatible = enabled
-            && source_output == self.desktop.output_name_for_view(id).unwrap_or_default()
-            && source_outer.size.0 > 0
-            && source_outer.size.1 > 0
-            && source_content.size.0 > 0
-            && source_content.size.1 > 0
-            && target_outer.size.0 > 0
-            && target_outer.size.1 > 0
-            && target_content.size.0 > 0
-            && target_content.size.1 > 0
-            && (source_outer.size != target_outer.size
-                || source_content.size != target_content.size)
-            && self.desktop.is_visible(id);
-        if compatible {
-            for view in &mut self.views {
-                if view.id() != id {
-                    view.resize = None;
-                }
-            }
-        }
-        let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
-            return false;
-        };
-        if !compatible {
-            view.resize = None;
-            return false;
-        }
-        let generation = self.next_resize_generation;
-        self.next_resize_generation = self.next_resize_generation.next();
-        view.movement = None;
-        view.resize = Some(WindowResize::new(
-            generation,
-            source_output,
-            ResizeGeometry {
-                outer: source_outer,
-                content: source_content,
-            },
-            ResizeGeometry {
-                outer: target_outer,
-                content: target_content,
-            },
-            source_visual,
-            target_visual,
-            spec,
-        ));
-        true
     }
 
     pub(super) fn resize_accepted_target(
@@ -520,6 +499,32 @@ mod tests {
     }
 
     #[test]
+    fn destination_materialization_is_a_one_way_first_frame_fence() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((40, 50), (408, 308), (400, 300));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let mut resize = WindowResize::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            source,
+            target,
+            appearance.into(),
+            appearance.into(),
+            spec(),
+        );
+
+        assert!(!resize.materialized);
+        assert!(resize.mark_materialized());
+        assert!(resize.materialized);
+        assert!(!resize.mark_materialized());
+    }
+
+    #[test]
     fn mixed_axis_geometry_and_radii_are_bounded() {
         let source = geometry((100, 80), (408, 208), (400, 200));
         let target = geometry((20, 120), (208, 408), (200, 400));
@@ -535,5 +540,78 @@ mod tests {
             .corners(),
             [20, 20, 20, 20]
         );
+    }
+
+    #[test]
+    fn batch_members_share_source_progress_and_interruption_samples() {
+        let first_source = geometry((10, 20), (208, 158), (200, 150));
+        let first_target = geometry((40, 60), (408, 308), (400, 300));
+        let second_source = geometry((500, 20), (408, 308), (400, 300));
+        let second_target = geometry((300, 60), (208, 158), (200, 150));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let visual = appearance.into();
+        let generation = TransitionGeneration::FIRST;
+        let mut first = WindowResize::new(
+            generation,
+            "test".to_owned(),
+            first_source,
+            first_target,
+            visual,
+            visual,
+            spec(),
+        );
+        let mut second = WindowResize::new(
+            generation,
+            "test".to_owned(),
+            second_source,
+            second_target,
+            visual,
+            visual,
+            spec(),
+        );
+
+        for resize in [&mut first, &mut second] {
+            assert!(resize.prepare(Duration::ZERO));
+            assert!(!resize.accept());
+            assert!(resize.prepare(Duration::from_millis(40)));
+        }
+        assert_eq!(
+            first.scene_sample().progress,
+            second.scene_sample().progress
+        );
+        assert!((first.scene_sample().progress - 0.4).abs() < 0.000_001);
+        assert!(!first.accept());
+        assert!(!second.accept());
+
+        let first_accepted = first.accepted;
+        let second_accepted = second.accepted;
+        let next_generation = generation.next();
+        let mut first_reverse = WindowResize::new(
+            next_generation,
+            "test".to_owned(),
+            first_accepted,
+            first_source,
+            visual,
+            visual,
+            spec(),
+        );
+        let mut second_reverse = WindowResize::new(
+            next_generation,
+            "test".to_owned(),
+            second_accepted,
+            second_source,
+            visual,
+            visual,
+            spec(),
+        );
+        assert!(first_reverse.prepare(Duration::from_millis(41)));
+        assert!(second_reverse.prepare(Duration::from_millis(41)));
+        assert_eq!(first_reverse.scene_sample().geometry, first_accepted);
+        assert_eq!(second_reverse.scene_sample().geometry, second_accepted);
     }
 }

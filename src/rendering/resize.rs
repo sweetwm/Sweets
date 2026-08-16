@@ -30,6 +30,7 @@ use crate::{
     shell::{SceneResize, SurfaceDamagePolicy},
 };
 
+use super::animation_snapshot::AnimationSnapshotError;
 use super::{
     SceneOutput, SceneRenderElement,
     animation_snapshot::{
@@ -299,6 +300,10 @@ impl ResizeRenderCache {
     pub(super) fn take_failed(&mut self) -> bool {
         std::mem::take(&mut self.failed)
     }
+
+    pub(super) const fn has_failed(&self) -> bool {
+        self.failed
+    }
 }
 
 fn prepare_destination(
@@ -326,7 +331,7 @@ fn prepare_destination(
             SceneAnimationSnapshotRequest { descriptor, scene },
         )
         .map(|snapshot| snapshot.ordered_texture().clone())
-        .map_err(|_| ResizeRenderError::DestinationSnapshot)
+        .map_err(ResizeRenderError::DestinationSnapshot)
 }
 
 fn snapshot_descriptor(
@@ -591,11 +596,11 @@ impl RenderElement<GlesRenderer> for DualTextureMixElement {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum ResizeRenderError {
     InvalidGeometry,
     SourceSnapshot,
-    DestinationSnapshot,
+    DestinationSnapshot(AnimationSnapshotError),
     Shader,
     Renderer,
 }
@@ -605,7 +610,9 @@ impl std::fmt::Display for ResizeRenderError {
         formatter.write_str(match self {
             Self::InvalidGeometry => "invalid intermediate geometry",
             Self::SourceSnapshot => "source snapshot is unavailable",
-            Self::DestinationSnapshot => "destination snapshot is unavailable",
+            Self::DestinationSnapshot(error) => {
+                return write!(formatter, "destination snapshot is unavailable: {error}");
+            }
             Self::Shader => "resize shader is unavailable",
             Self::Renderer => "renderer could not prepare the resize texture",
         })

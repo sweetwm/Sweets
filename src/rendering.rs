@@ -162,6 +162,29 @@ impl CursorRenderer {
         self.alpha_masks.borrow_mut().begin_frame();
         self.resize.borrow_mut().begin_frame();
         let optimized = self.prepare_optimized_blur(renderer, scene, output);
+        // Prepare every resize member before emitting any of them. If one
+        // snapshot/shader path fails, the complete relayout frame uses ready
+        // live targets instead of mixing successful animated siblings with one
+        // fallback endpoint.
+        let mut prepared_resizes = scene
+            .iter()
+            .filter_map(|element| match element {
+                SceneElement::Resize(resize)
+                    if element.visible_on_output(output.name, output.geometry) =>
+                {
+                    let rendered = self.resize.borrow_mut().render(
+                        renderer,
+                        &mut self.animation_snapshots.borrow_mut(),
+                        &self.close_snapshots,
+                        resize,
+                        output,
+                    );
+                    Some((resize.view_id, resize.generation, rendered))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let resize_batch_failed = self.resize.borrow().has_failed();
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -205,15 +228,14 @@ impl CursorRenderer {
                     ));
                 }
                 SceneElement::Resize(resize) => {
-                    let rendered = self.resize.borrow_mut().render(
-                        renderer,
-                        &mut self.animation_snapshots.borrow_mut(),
-                        &self.close_snapshots,
-                        resize,
-                        output,
-                    );
-                    let succeeded = rendered.is_some();
-                    if let Some(rendered) = rendered {
+                    let rendered = prepared_resizes
+                        .iter_mut()
+                        .find(|(view_id, generation, _)| {
+                            *view_id == resize.view_id && *generation == resize.generation
+                        })
+                        .and_then(|(_, _, rendered)| rendered.take());
+                    let succeeded = rendered.is_some() && !resize_batch_failed;
+                    if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);
                     }
                     let mut support = if succeeded {

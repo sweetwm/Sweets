@@ -14,9 +14,9 @@ use crate::{
 use super::{ShellState, hit_test::SceneDamage};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct MoveGeometry {
-    outer: LayoutRect,
-    content: LayoutRect,
+pub(super) struct MoveGeometry {
+    pub(super) outer: LayoutRect,
+    pub(super) content: LayoutRect,
 }
 
 impl MoveGeometry {
@@ -55,7 +55,7 @@ pub(super) struct WindowMovement {
 }
 
 impl WindowMovement {
-    fn new(
+    pub(super) fn new(
         generation: TransitionGeneration,
         output_name: String,
         source: MoveGeometry,
@@ -137,8 +137,12 @@ impl WindowMovement {
         self.pending.map_or(self.accepted, |sample| sample.geometry)
     }
 
-    fn scene_is_endpoint(&self) -> bool {
+    pub(super) fn scene_is_endpoint(&self) -> bool {
         self.pending.is_some_and(|sample| sample.endpoint)
+    }
+
+    pub(super) fn is_source_phase(&self) -> bool {
+        matches!(self.phase, MovePhase::Source)
     }
 
     fn output_name(&self) -> &str {
@@ -165,13 +169,6 @@ impl WindowMovement {
     }
 }
 
-#[derive(Default)]
-pub(super) struct MovementBatch {
-    source_order: Vec<ViewId>,
-    target_order: Vec<ViewId>,
-    members: Vec<ViewId>,
-}
-
 impl ShellState {
     pub(crate) fn replace_animations_config(
         &mut self,
@@ -187,7 +184,11 @@ impl ShellState {
             || !animations.window_resize().enabled()
             || animations.window_resize().duration().is_zero();
         self.animations = animations;
-        (settle && self.settle_window_movements()) | (settle_resize && self.settle_window_resizes())
+        if settle || settle_resize {
+            self.settle_window_relayout()
+        } else {
+            false
+        }
     }
 
     pub(crate) fn prepare_window_move_frame(
@@ -226,7 +227,7 @@ impl ShellState {
                 view.movement = None;
             }
         }
-        self.prune_movement_batch();
+        self.prune_relayout_batch();
         accepted
     }
 
@@ -247,120 +248,8 @@ impl ShellState {
         for view in &mut self.views {
             view.movement = None;
         }
-        self.movement_batch = MovementBatch::default();
+        self.prune_relayout_batch();
         changed
-    }
-
-    pub(super) fn begin_ready_window_movements(
-        &mut self,
-        source_order: Vec<ViewId>,
-        target_order: Vec<ViewId>,
-        candidates: Vec<(
-            ViewId,
-            LayoutRect,
-            LayoutRect,
-            String,
-            LayoutRect,
-            LayoutRect,
-        )>,
-    ) {
-        let spec = self.animations.window_move();
-        let enabled = self.animations.enabled() && spec.enabled() && !spec.duration().is_zero();
-        let generation = self.next_move_generation;
-        self.next_move_generation = self.next_move_generation.next();
-        let mut members = Vec::new();
-        for (id, source_outer, source_content, source_output, target_outer, target_content) in
-            candidates
-        {
-            let compatible = enabled
-                && source_output == self.desktop.output_name_for_view(id).unwrap_or_default()
-                && source_outer.size == target_outer.size
-                && source_content.size == target_content.size
-                && translation(source_outer, target_outer)
-                    == translation(source_content, target_content)
-                && source_outer.location != target_outer.location
-                && self.desktop.is_visible(id);
-            let Some(view) = self.views.iter_mut().find(|view| view.id() == id) else {
-                continue;
-            };
-            if !compatible {
-                view.movement = None;
-                continue;
-            }
-            let source = MoveGeometry {
-                outer: source_outer,
-                content: source_content,
-            };
-            let target = MoveGeometry {
-                outer: target_outer,
-                content: target_content,
-            };
-            view.movement = Some(WindowMovement::new(
-                generation,
-                source_output,
-                source,
-                target,
-                spec,
-            ));
-            members.push(id);
-        }
-        members = self
-            .views
-            .iter()
-            .filter(|view| view.movement.is_some())
-            .map(|view| view.id())
-            .collect();
-        if members.is_empty() {
-            self.prune_movement_batch();
-            return;
-        }
-        self.movement_batch = MovementBatch {
-            source_order,
-            target_order,
-            members,
-        };
-    }
-
-    pub(super) fn movement_presentation_order(&self) -> Option<Vec<ViewId>> {
-        if self.movement_batch.members.is_empty() {
-            return None;
-        }
-        let source_pending = self.movement_batch.members.iter().any(|id| {
-            self.views
-                .iter()
-                .find(|view| view.id() == *id)
-                .and_then(|view| view.movement.as_ref())
-                .is_some_and(|movement| matches!(movement.phase, MovePhase::Source))
-        });
-        if source_pending {
-            return Some(self.movement_batch.source_order.clone());
-        }
-        let overlay = self
-            .movement_batch
-            .source_order
-            .iter()
-            .copied()
-            .filter(|id| {
-                self.views
-                    .iter()
-                    .find(|view| view.id() == *id)
-                    .and_then(|view| view.movement.as_ref())
-                    .is_some_and(|movement| !movement.scene_is_endpoint())
-            })
-            .collect::<Vec<_>>();
-        Some(
-            overlay
-                .iter()
-                .copied()
-                .chain(
-                    self.movement_batch
-                        .target_order
-                        .iter()
-                        .copied()
-                        .filter(|id| !overlay.contains(id)),
-                )
-                .collect(),
-        )
     }
 
     pub(super) fn movement_accepted_target(
@@ -411,18 +300,6 @@ impl ShellState {
             .as_ref()?
             .damage(self.presented_is_special(id))
     }
-
-    fn prune_movement_batch(&mut self) {
-        self.movement_batch.members.retain(|id| {
-            self.views
-                .iter()
-                .find(|view| view.id() == *id)
-                .is_some_and(|view| view.movement.is_some())
-        });
-        if self.movement_batch.members.is_empty() {
-            self.movement_batch = MovementBatch::default();
-        }
-    }
 }
 
 fn interpolate_geometry(
@@ -437,13 +314,6 @@ fn interpolate_geometry(
         y.saturating_sub(source.outer.location.1),
     ));
     Ok(source.translated(offset))
-}
-
-fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
-    (
-        target.location.0.saturating_sub(source.location.0),
-        target.location.1.saturating_sub(source.location.1),
-    )
 }
 
 fn translated(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {

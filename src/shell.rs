@@ -31,6 +31,7 @@ mod movement;
 mod opening;
 mod pointer;
 mod popup;
+mod relayout;
 mod resize;
 mod transaction;
 mod view;
@@ -59,11 +60,11 @@ pub(crate) struct WorkspaceActionOutcome {
 use appearance::AppearanceRuleSet;
 pub(crate) use layer::{LayerAppearanceUpdate, LayerScene, LayerShellSnapshot};
 pub(crate) use lifecycle::{MappedToplevel, ToplevelMapKind};
-use movement::MovementBatch;
 pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
+use relayout::RelayoutBatch;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 pub(crate) use view::ViewKind;
@@ -98,9 +99,8 @@ pub(crate) struct ShellState {
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
-    movement_batch: MovementBatch,
-    next_move_generation: crate::animation::TransitionGeneration,
-    next_resize_generation: crate::animation::TransitionGeneration,
+    relayout_batch: RelayoutBatch,
+    next_relayout_generation: crate::animation::TransitionGeneration,
     suppress_move_animation_until_transaction_idle: bool,
     closing_presentations: Vec<ClosingPresentation>,
     pending_x11: Vec<x11::PendingX11View>,
@@ -170,9 +170,8 @@ impl ShellState {
             floating_resize: None,
             tiled_resize: None,
             resize_transactions: Default::default(),
-            movement_batch: Default::default(),
-            next_move_generation: crate::animation::TransitionGeneration::FIRST,
-            next_resize_generation: crate::animation::TransitionGeneration::FIRST,
+            relayout_batch: Default::default(),
+            next_relayout_generation: crate::animation::TransitionGeneration::FIRST,
             suppress_move_animation_until_transaction_idle: false,
             closing_presentations: Vec::new(),
             pending_x11: Vec::new(),
