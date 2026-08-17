@@ -56,6 +56,30 @@ impl ShellState {
         self.capture_resize_presentation_inner();
     }
 
+    /// Keeps the pointer-controlled source visible after the tiled move overlay
+    /// is cleared, including when an older sibling transaction is still active
+    /// and the general capture path deliberately cannot replace its hold.
+    pub(super) fn retain_tiled_drop_release_presentation(
+        &mut self,
+        view_id: ViewId,
+        outer: LayoutRect,
+    ) {
+        let content = outer.inset(self.desktop.border_width(view_id));
+        let Some(output_name) = self
+            .desktop
+            .output_name_for_view(view_id)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let Some(appearance) = self.current_presented_appearance(view_id, outer) else {
+            return;
+        };
+        if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
+            view.set_presented_target(outer, content, output_name, appearance);
+        }
+    }
+
     /// Captures the source presentation for a newly mapped window.
     ///
     /// An opening zoom is an outer transform around the complete window. Its
@@ -1329,7 +1353,7 @@ mod tests {
     };
     use crate::desktop::{DesktopState, ViewId};
     use crate::layout::LayoutRect;
-    use crate::shell::ShellState;
+    use crate::shell::{LayoutRepositionPolicy, ShellState};
 
     #[test]
     fn held_special_overlay_remains_display_only_after_logical_hide() {
@@ -1655,7 +1679,7 @@ mod tests {
             special_overlay: None,
             waiting: Vec::new(),
             blocked_clients: Default::default(),
-            layout_reposition: false,
+            layout_reposition: LayoutRepositionPolicy::Disabled,
         });
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());

@@ -13,6 +13,29 @@ enum RelayoutPrimitive {
     Resize,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) enum LayoutRepositionPolicy {
+    #[default]
+    Disabled,
+    Fallback,
+    ForceMouseDrop {
+        view_id: ViewId,
+        source_location: (i32, i32),
+    },
+}
+
+impl LayoutRepositionPolicy {
+    fn forced_source_location(self, view_id: ViewId) -> Option<(i32, i32)> {
+        match self {
+            Self::ForceMouseDrop {
+                view_id: owner,
+                source_location,
+            } if owner == view_id => Some(source_location),
+            Self::Disabled | Self::Fallback | Self::ForceMouseDrop { .. } => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct ReadyRelayoutCandidate {
     pub(super) id: ViewId,
@@ -54,7 +77,7 @@ impl ShellState {
         candidates: Vec<ReadyRelayoutCandidate>,
         topology: ReadyRelayoutTopology,
         covering_ready: bool,
-        allow_layout_reposition: bool,
+        layout_reposition: LayoutRepositionPolicy,
     ) -> bool {
         let (topology_changed, maximize_cover) = match topology {
             ReadyRelayoutTopology::Stable => (false, None),
@@ -63,7 +86,13 @@ impl ShellState {
         };
         let changed = candidates
             .into_iter()
-            .filter_map(|candidate| {
+            .filter_map(|mut candidate| {
+                (candidate.source_outer, candidate.source_content) = forced_source_geometry(
+                    layout_reposition,
+                    candidate.id,
+                    candidate.source_outer,
+                    candidate.source_content,
+                );
                 classify_geometry(
                     candidate.source_outer,
                     candidate.source_content,
@@ -113,16 +142,17 @@ impl ShellState {
         let resize_spec = self.animations.window_resize();
         let common_ready =
             self.animations.enabled() && covering_ready && !topology_changed && geometry_valid;
-        let natural_enabled = common_ready
+        let natural_available = common_ready
             && frozen_content_valid
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
-        let position_only = !natural_enabled
-            && allow_layout_reposition
-            && common_ready
-            && move_spec.enabled()
-            && !move_spec.duration().is_zero();
-        if !natural_enabled && !position_only {
+        let position_only_available =
+            common_ready && move_spec.enabled() && !move_spec.duration().is_zero();
+        let Some(position_only) = select_relayout_admission(
+            natural_available,
+            position_only_available,
+            layout_reposition,
+        ) else {
             debug!(
                 members = changed.len(),
                 topology_changed,
@@ -136,12 +166,13 @@ impl ShellState {
                 move_duration_ms = move_spec.duration().milliseconds(),
                 resize_enabled = resize_spec.enabled(),
                 resize_duration_ms = resize_spec.duration().milliseconds(),
-                allow_layout_reposition,
+                ?layout_reposition,
                 "relayout admission selected the immediate fallback"
             );
             self.settle_window_relayout();
             return false;
-        }
+        };
+        let natural_enabled = !position_only;
 
         // A natural mixed batch uses the resize timeline and snapshot primitive
         // for every member. If an explicit layout change cannot preserve one
@@ -353,6 +384,41 @@ impl ShellState {
     }
 }
 
+fn select_relayout_admission(
+    natural_available: bool,
+    position_only_available: bool,
+    policy: LayoutRepositionPolicy,
+) -> Option<bool> {
+    match policy {
+        LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
+        LayoutRepositionPolicy::Fallback if natural_available => Some(false),
+        LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::ForceMouseDrop { .. } => {
+            position_only_available.then_some(true)
+        }
+    }
+}
+
+fn forced_source_geometry(
+    policy: LayoutRepositionPolicy,
+    view_id: ViewId,
+    mut outer: LayoutRect,
+    mut content: LayoutRect,
+) -> (LayoutRect, LayoutRect) {
+    let Some(source_location) = policy.forced_source_location(view_id) else {
+        return (outer, content);
+    };
+    let offset = (
+        source_location.0.saturating_sub(outer.location.0),
+        source_location.1.saturating_sub(outer.location.1),
+    );
+    outer.location = source_location;
+    content.location = (
+        content.location.0.saturating_add(offset.0),
+        content.location.1.saturating_add(offset.1),
+    );
+    (outer, content)
+}
+
 fn classify_geometry(
     source_outer: LayoutRect,
     source_content: LayoutRect,
@@ -441,10 +507,63 @@ fn compose_relayout_order(
 #[cfg(test)]
 mod tests {
     use super::{
-        RelayoutPrimitive, classify_geometry, compose_relayout_order, reposition_geometry,
+        LayoutRepositionPolicy, RelayoutPrimitive, classify_geometry, compose_relayout_order,
+        forced_source_geometry, reposition_geometry, select_relayout_admission,
     };
     use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
     use crate::{desktop::DesktopState, layout::LayoutRect};
+
+    #[test]
+    fn mouse_drop_force_does_not_change_ordinary_relayout_admission() {
+        let view_id = crate::desktop::ViewId::for_test(1);
+        let force = LayoutRepositionPolicy::ForceMouseDrop {
+            view_id,
+            source_location: (600, 160),
+        };
+        assert_eq!(
+            select_relayout_admission(true, true, LayoutRepositionPolicy::Disabled),
+            Some(false)
+        );
+        assert_eq!(
+            select_relayout_admission(true, true, LayoutRepositionPolicy::Fallback),
+            Some(false)
+        );
+        assert_eq!(select_relayout_admission(true, true, force), Some(true));
+        assert_eq!(
+            select_relayout_admission(false, true, LayoutRepositionPolicy::Fallback),
+            Some(true)
+        );
+        assert_eq!(select_relayout_admission(true, false, force), None);
+    }
+
+    #[test]
+    fn mouse_drop_release_location_replaces_a_stale_held_tile_source() {
+        let view_id = crate::desktop::ViewId::for_test(1);
+        let stale_outer = LayoutRect::new((20, 40), (500, 700));
+        let stale_content = LayoutRect::new((24, 44), (492, 692));
+        let released = (640, 180);
+        let (outer, content) = forced_source_geometry(
+            LayoutRepositionPolicy::ForceMouseDrop {
+                view_id,
+                source_location: released,
+            },
+            view_id,
+            stale_outer,
+            stale_content,
+        );
+
+        assert_eq!(outer, LayoutRect::new(released, (500, 700)));
+        assert_eq!(content, LayoutRect::new((644, 184), (492, 692)));
+        assert_eq!(
+            forced_source_geometry(
+                LayoutRepositionPolicy::Disabled,
+                view_id,
+                stale_outer,
+                stale_content,
+            ),
+            (stale_outer, stale_content)
+        );
+    }
 
     #[test]
     fn equal_slot_reorder_uses_the_live_movement_primitive() {
@@ -484,6 +603,35 @@ mod tests {
         assert_eq!(source.content, LayoutRect::new((104, 204), (692, 292)));
         assert_eq!(target.outer, LayoutRect::new((500, 40), (700, 300)));
         assert_eq!(target.content, LayoutRect::new((504, 44), (692, 292)));
+        assert_eq!(source.outer.size, target.outer.size);
+        assert_eq!(source.content.size, target.content.size);
+    }
+
+    #[test]
+    fn opposing_axis_tiled_drop_moves_final_size_from_the_released_overlay() {
+        let released_overlay = LayoutRect::new((540, 140), (300, 584));
+        let new_stack = LayoutRect::new((316, 300), (476, 292));
+        let new_content = LayoutRect::new((320, 304), (468, 284));
+
+        assert!(
+            frozen_resize_content(
+                ResizeGeometry {
+                    outer: released_overlay,
+                    content: released_overlay.inset(4),
+                },
+                ResizeGeometry {
+                    outer: new_stack,
+                    content: new_content,
+                },
+            )
+            .is_none()
+        );
+
+        let (source, target) = reposition_geometry(released_overlay, new_stack, new_content);
+        assert_eq!(source.outer, LayoutRect::new((540, 140), (476, 292)));
+        assert_eq!(source.content, LayoutRect::new((544, 144), (468, 284)));
+        assert_eq!(target.outer, new_stack);
+        assert_eq!(target.content, new_content);
         assert_eq!(source.outer.size, target.outer.size);
         assert_eq!(source.content.size, target.content.size);
     }
