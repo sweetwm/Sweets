@@ -113,6 +113,7 @@ pub(crate) struct ShellState {
     next_close_generation: crate::animation::TransitionGeneration,
     next_workspace_generation: crate::animation::TransitionGeneration,
     closing_presentations: Vec<ClosingPresentation>,
+    vacated_slot_presentations: Vec<VacatedSlotPresentation>,
     minimize_presentations: Vec<MinimizePresentation>,
     workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
     pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
@@ -147,6 +148,18 @@ pub(super) struct ClosingPresentation {
     barrier: Option<Barrier>,
     held_focus: bool,
     source_rank: usize,
+    special: bool,
+    effects: Vec<SceneBlur>,
+    fade: close_fade::WindowCloseFade,
+}
+
+/// A frozen copy of a tiled root left in its source slot while the live root
+/// follows an interactive move. It retires with the sibling reflow barrier, so
+/// client configure latency can never expose the vacated workspace area.
+pub(super) struct VacatedSlotPresentation {
+    view_id: crate::desktop::ViewId,
+    output_name: String,
+    barrier: Barrier,
     special: bool,
     effects: Vec<SceneBlur>,
     fade: close_fade::WindowCloseFade,
@@ -201,6 +214,7 @@ impl ShellState {
             next_close_generation: crate::animation::TransitionGeneration::FIRST,
             next_workspace_generation: crate::animation::TransitionGeneration::FIRST,
             closing_presentations: Vec::new(),
+            vacated_slot_presentations: Vec::new(),
             minimize_presentations: Vec::new(),
             workspace_transitions: Vec::new(),
             pending_workspace_switches: Vec::new(),

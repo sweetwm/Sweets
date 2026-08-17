@@ -4,6 +4,27 @@ use crate::{
 };
 
 #[test]
+fn tiled_drag_covers_only_a_slot_that_other_tiles_will_reflow_into() {
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![OutputDescriptor::test(
+        "test",
+        LayoutRect::new((0, 0), (1000, 600)),
+    )]);
+    let first = desktop.create_view(false).expect("first view");
+    assert!(desktop.map_view(first));
+    assert!(!desktop.tiled_move_needs_vacated_cover(first));
+
+    let second = desktop.create_view(false).expect("second view");
+    assert!(desktop.map_view(second));
+    assert!(desktop.tiled_move_needs_vacated_cover(first));
+    assert!(desktop.tiled_move_needs_vacated_cover(second));
+
+    assert!(desktop.set_view_floating(second, true, (500, 300)));
+    assert!(!desktop.tiled_move_needs_vacated_cover(first));
+    assert!(!desktop.tiled_move_needs_vacated_cover(second));
+}
+
+#[test]
 fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
     let mut desktop = DesktopState::default();
     desktop.sync_outputs(vec![OutputDescriptor::test(

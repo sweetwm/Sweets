@@ -57,6 +57,29 @@ impl DesktopState {
         true
     }
 
+    /// Whether lifting this tiled view would expose a source slot while other
+    /// tiled views wait for their client-ready reflow.
+    pub(crate) fn tiled_move_needs_vacated_cover(&self, id: ViewId) -> bool {
+        let Some(view) = self.view(id) else {
+            return false;
+        };
+        if view.lifecycle != ViewLifecycle::Mapped
+            || view.mode != ViewMode::Tiled
+            || view.presentation != ViewPresentation::Normal
+            || view.minimized
+        {
+            return false;
+        }
+        let workspace = view.workspace;
+        self.workspace(workspace).is_some_and(|workspace| {
+            workspace
+                .tiled_order
+                .iter()
+                .copied()
+                .any(|candidate| candidate != id && self.participates_in_tiled_layout(candidate))
+        })
+    }
+
     #[cfg(test)]
     pub(crate) fn begin_tiled_move(
         &mut self,

@@ -160,6 +160,7 @@ pub(crate) struct SceneCloseFade {
     pub(crate) effect: sweets_config::WindowAnimationType,
     pub(crate) effects: Vec<SceneBlur>,
     pub(crate) special: bool,
+    pub(crate) failure_is_fatal: bool,
 }
 
 #[derive(Clone)]
@@ -469,6 +470,7 @@ impl ShellState {
                 effect: sample.effect,
                 effects,
                 special,
+                failure_is_fatal: true,
             })));
             if let Some(damage) = damage {
                 elements.push(SceneElement::Damage(damage));
@@ -541,7 +543,7 @@ impl ShellState {
                     )
                     .into_iter()
                     .map(|mut border| {
-                        border.snapshot_owner = Some(id);
+                        border.snapshot_owner = snapshot_owner;
                         border.special = special;
                         border
                     })
@@ -608,7 +610,7 @@ impl ShellState {
                     .border_elements(outer, content, color, &output_name, radius)
                     .into_iter()
                     .map(|mut border| {
-                        border.snapshot_owner = Some(id);
+                        border.snapshot_owner = snapshot_owner;
                         border.special = special;
                         border
                     })
@@ -737,6 +739,35 @@ impl ShellState {
             if let Some(damage) = self.movement_damage(id) {
                 elements.push(SceneElement::Damage(damage));
             }
+        }
+        // A tiled interactive move renders its live root above every ordinary
+        // window. Keep the frozen source-slot cover below live roots so the
+        // configure wait cannot expose wallpaper and the dragged object never
+        // appears beneath its own retained copy.
+        for presentation in &self.vacated_slot_presentations {
+            let sample = presentation.scene_sample();
+            let effects = presentation
+                .effects
+                .iter()
+                .cloned()
+                .map(|mut effect| {
+                    effect.alpha *= sample.alpha;
+                    project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
+                    effect
+                })
+                .collect();
+            elements.push(SceneElement::CloseFade(Box::new(SceneCloseFade {
+                view_id: presentation.view_id,
+                generation: sample.generation,
+                output_name: presentation.output_name.clone(),
+                outer: sample.outer,
+                geometry_outer: sample.geometry_outer,
+                alpha: sample.alpha,
+                effect: sample.effect,
+                effects,
+                special: presentation.special,
+                failure_is_fatal: false,
+            })));
         }
         elements.extend(
             self.workspace_transition_damages()

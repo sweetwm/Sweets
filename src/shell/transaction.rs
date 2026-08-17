@@ -232,6 +232,55 @@ impl ShellState {
         true
     }
 
+    /// Keeps the source tile visually covered while the live root is lifted
+    /// into the interactive-move overlay and its siblings wait for configure.
+    /// The renderer already retains a whole-object snapshot for every tiled
+    /// root; this presentation freezes that copy until the reflow barrier.
+    pub(super) fn begin_vacated_slot_presentation(&mut self, view_id: ViewId) -> bool {
+        if let Some(index) = self
+            .vacated_slot_presentations
+            .iter()
+            .position(|presentation| presentation.view_id == view_id)
+        {
+            let barrier = self.resize_transactions.queue_latest_with_blocker(None);
+            self.vacated_slot_presentations[index].barrier = barrier;
+            return true;
+        }
+        let Some((outer, content, output_name)) = self.views.iter().find_map(|view| {
+            (view.id() == view_id).then(|| {
+                let (outer, content) = view.presented_target()?;
+                Some((outer, content, view.presented_output_name()?.to_owned()))
+            })?
+        }) else {
+            return false;
+        };
+        let handoff = super::open_fade::OpenCloseHandoff {
+            alpha: 1.0,
+            outer,
+            content,
+            anchor: outer,
+            scale: 1.0,
+            offset: (0, 0),
+        };
+        let Some(effects) = self.capture_closing_visuals(view_id, &output_name, &handoff) else {
+            return false;
+        };
+        let special = self.presented_is_special(view_id);
+        let generation = self.next_close_generation;
+        self.next_close_generation = self.next_close_generation.next();
+        let barrier = self.resize_transactions.queue_latest_with_blocker(None);
+        self.vacated_slot_presentations
+            .push(super::VacatedSlotPresentation {
+                view_id,
+                output_name,
+                barrier,
+                special,
+                effects,
+                fade: super::close_fade::WindowCloseFade::new(generation, outer, None),
+            });
+        true
+    }
+
     pub(crate) fn handle_close_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
         if !has_pending_buffer_removal(surface) {
             return ResizeCommitAction::None;
