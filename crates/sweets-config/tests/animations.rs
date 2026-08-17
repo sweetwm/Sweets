@@ -52,6 +52,22 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
         defaults.window_close().distance(),
         WindowAnimationDistance::DEFAULT
     );
+    assert_eq!(
+        defaults.window_minimize().effect(),
+        WindowAnimationType::Fade
+    );
+    assert_eq!(
+        defaults.window_minimize().scale(),
+        WindowAnimationScale::DEFAULT
+    );
+    assert_eq!(
+        defaults.window_minimize().direction(),
+        WindowAnimationDirection::Down
+    );
+    assert_eq!(
+        defaults.window_minimize().distance(),
+        WindowAnimationDistance::DEFAULT
+    );
     assert_eq!(defaults.workspace_switch().duration().milliseconds(), 220);
     assert_eq!(
         defaults.workspace_switch().direction(),
@@ -94,6 +110,10 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
                 },
                 window_minimize = {
                     enabled = false,
+                    type = "slide",
+                    scale = 0.6,
+                    direction = "right",
+                    distance = 4096,
                     duration = 275,
                     curve = { 0, 0, 1, 1 },
                 },
@@ -126,6 +146,16 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
     assert_eq!(animations.window_close().scale().value(), 1.0);
     assert!(!animations.window_minimize().enabled());
     assert_eq!(animations.window_minimize().duration().milliseconds(), 275);
+    assert_eq!(
+        animations.window_minimize().effect(),
+        WindowAnimationType::Slide
+    );
+    assert_eq!(animations.window_minimize().scale().value(), 0.6);
+    assert_eq!(
+        animations.window_minimize().direction(),
+        WindowAnimationDirection::Right
+    );
+    assert_eq!(animations.window_minimize().distance().value(), 4096);
     assert_eq!(
         animations.window_minimize().curve().control_points(),
         [0.0, 0.0, 1.0, 1.0]
@@ -169,7 +199,7 @@ fn omitted_animation_fields_inherit_typed_defaults() -> Result<(), sweets_config
 }
 
 #[test]
-fn opening_and_closing_slide_tuning_is_independent() -> Result<(), sweets_config::ConfigError> {
+fn opening_closing_and_minimize_tuning_is_independent() -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
         source(),
         br#"
@@ -183,6 +213,12 @@ fn opening_and_closing_slide_tuning_is_independent() -> Result<(), sweets_config
                     type = "slide",
                     direction = "up",
                     distance = 4096,
+                },
+                window_minimize = {
+                    type = "zoom",
+                    scale = 0.65,
+                    direction = "right",
+                    distance = 96,
                 },
             })
         "#,
@@ -206,6 +242,16 @@ fn opening_and_closing_slide_tuning_is_independent() -> Result<(), sweets_config
         WindowAnimationDirection::Up
     );
     assert_eq!(animations.window_close().distance().value(), 4096);
+    assert_eq!(
+        animations.window_minimize().effect(),
+        WindowAnimationType::Zoom
+    );
+    assert_eq!(animations.window_minimize().scale().value(), 0.65);
+    assert_eq!(
+        animations.window_minimize().direction(),
+        WindowAnimationDirection::Right
+    );
+    assert_eq!(animations.window_minimize().distance().value(), 96);
     Ok(())
 }
 
@@ -271,7 +317,10 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_close = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_close = { scale = 1.01 } })"#,
         r#"sweets.animations({ window_close = { scale = 0/0 } })"#,
-        r#"sweets.animations({ window_minimize = { type = "zoom" } })"#,
+        r#"sweets.animations({ window_minimize = { type = "spin" } })"#,
+        r#"sweets.animations({ window_minimize = { direction = "diagonal" } })"#,
+        r#"sweets.animations({ window_minimize = { distance = 4097 } })"#,
+        r#"sweets.animations({ window_minimize = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_minimize = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = -1 } })"#,
         r#"sweets.animations({ window_move = { duration = 5001 } })"#,

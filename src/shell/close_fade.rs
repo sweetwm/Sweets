@@ -209,29 +209,19 @@ impl WindowCloseFade {
 }
 
 fn closing_scale(spec: Option<sweets_config::WindowAnimationSpec>, progress: f64) -> f64 {
-    let Some(spec) = spec.filter(|spec| spec.effect() == sweets_config::WindowAnimationType::Zoom)
-    else {
-        return 1.0;
-    };
-    let progress = progress.clamp(0.0, 1.0);
-    let target = spec.scale().value();
-    (1.0 + (target - 1.0) * progress).clamp(target, 1.0)
+    spec.map_or(1.0, |spec| {
+        super::open_fade::whole_object_scale(spec, 1.0 - progress.clamp(0.0, 1.0))
+    })
 }
 
 fn closing_offset(spec: Option<sweets_config::WindowAnimationSpec>, progress: f64) -> (i32, i32) {
-    let Some(spec) = spec.filter(|spec| spec.effect() == sweets_config::WindowAnimationType::Slide)
-    else {
-        return (0, 0);
-    };
-    let endpoint = spec.direction().offset(spec.distance());
-    let factor = progress.clamp(0.0, 1.0);
-    let interpolate = |value: i32| (f64::from(value) * factor).round() as i32;
-    (interpolate(endpoint.0), interpolate(endpoint.1))
+    spec.map_or((0, 0), |spec| {
+        super::open_fade::whole_object_offset(spec, 1.0 - progress.clamp(0.0, 1.0))
+    })
 }
 
 fn closing_endpoint_offset(spec: Option<sweets_config::WindowAnimationSpec>) -> (i32, i32) {
-    spec.filter(|spec| spec.effect() == sweets_config::WindowAnimationType::Slide)
-        .map(|spec| spec.direction().offset(spec.distance()))
+    spec.map(super::open_fade::whole_object_endpoint_offset)
         .unwrap_or((0, 0))
 }
 
