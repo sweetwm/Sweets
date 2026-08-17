@@ -73,6 +73,7 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
 pub(crate) struct ResizeTransactions {
     pub(super) active: Option<ActiveResizeTransaction>,
     pub(super) queued: bool,
+    pub(super) interactive_resize_pending: bool,
     pub(super) queued_barrier: Option<Barrier>,
     pub(super) queued_blocked_clients: BlockedClients,
     pub(super) deferred_configure: bool,
@@ -90,6 +91,7 @@ impl Default for ResizeTransactions {
         Self {
             active: None,
             queued: false,
+            interactive_resize_pending: false,
             queued_barrier: None,
             queued_blocked_clients: BlockedClients::default(),
             deferred_configure: false,
@@ -114,7 +116,7 @@ impl ResizeTransactions {
     }
 
     pub(super) fn queue_latest(&mut self) {
-        self.queued = true;
+        self.queue_latest_with_blocker(None);
     }
 
     pub(super) fn queue_latest_with_blocker(&mut self, client: Option<Client>) -> Barrier {
@@ -122,6 +124,12 @@ impl ResizeTransactions {
         if let Some(client) = client {
             self.queued_blocked_clients.record(client);
         }
+        self.queued_barrier
+            .get_or_insert_with(|| Barrier::new(false))
+            .clone()
+    }
+
+    pub(super) fn queued_barrier(&mut self) -> Barrier {
         self.queued_barrier
             .get_or_insert_with(|| Barrier::new(false))
             .clone()
@@ -153,7 +161,7 @@ impl ResizeTransactions {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
-    use super::record_unique;
+    use super::{ResizeTransactions, record_unique};
 
     #[derive(Clone, Copy, Eq, PartialEq)]
     struct SimulatedClient(u8);
@@ -171,5 +179,19 @@ mod tests {
         barrier.signal();
         assert_eq!(std::mem::take(&mut release_owners).len(), 1);
         assert!(release_owners.is_empty());
+    }
+
+    #[test]
+    fn rapid_transactions_share_one_latest_barrier() {
+        let mut transactions = ResizeTransactions::default();
+
+        transactions.queue_latest();
+        let first = transactions.queued_barrier();
+        transactions.queue_latest();
+        let second = transactions.queued_barrier();
+
+        assert_eq!(first, second);
+        assert!(transactions.queued);
+        assert!(!first.is_signaled());
     }
 }

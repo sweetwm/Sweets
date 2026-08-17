@@ -250,6 +250,18 @@ impl MinimizePresentation {
 }
 
 impl ShellState {
+    pub(super) fn rebind_minimize_transaction(&mut self, from: &Barrier, to: &Barrier) -> bool {
+        let mut changed = false;
+        for presentation in &mut self.minimize_presentations {
+            changed |= super::transaction::rebind_barrier(&mut presentation.barrier, from, to);
+        }
+        for view in &mut self.views {
+            changed |=
+                super::transaction::rebind_barrier(&mut view.pending_restore_barrier, from, to);
+        }
+        changed
+    }
+
     pub(super) fn minimize_animation_is_admitted(&self) -> bool {
         admit_minimize_animation(
             self.resize_transactions.is_active(),

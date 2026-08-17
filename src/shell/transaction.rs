@@ -104,6 +104,13 @@ impl ShellState {
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
+        if self.interactive_resize_is_active() {
+            // Pointer release clears the live grab before the final client-
+            // ready transaction necessarily completes. Retain direct ownership
+            // until the complete transaction chain drains so that release can
+            // never turn its final geometry into a cosmetic relayout.
+            self.resize_transactions.interactive_resize_pending = true;
+        }
         if self.resize_transactions.is_active() {
             self.resize_transactions.queue_latest();
             return;
@@ -300,9 +307,21 @@ impl ShellState {
             self.resize_transactions.deferred_configure = false;
             self.sync_toplevel_configures_now();
         }
-        if self.tiled_resize.is_none() && self.floating_resize.is_none() {
+        if held_transaction_chain_is_idle(
+            self.resize_transactions.queued,
+            self.direct_manipulation_is_active(),
+        ) {
             self.clear_presented_targets();
+            self.resize_transactions.interactive_resize_pending = false;
         }
+    }
+
+    fn interactive_resize_is_active(&self) -> bool {
+        self.tiled_resize.is_some() || self.floating_resize.is_some()
+    }
+
+    fn direct_manipulation_is_active(&self) -> bool {
+        self.interactive_resize_is_active() || self.desktop.move_overlay().is_some()
     }
 
     pub(crate) fn handle_resize_pre_commit(&mut self, surface: &WlSurface) -> ResizeCommitAction {
@@ -568,7 +587,6 @@ impl ShellState {
         if targets.is_empty() {
             let source_order = self.presentation_order().collect::<Vec<_>>();
             let target_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-            self.suppress_move_animation_until_transaction_idle = false;
             self.resize_transactions.queued = false;
             let barrier = queued_barrier.unwrap_or_else(|| Barrier::new(false));
             barrier.signal();
@@ -685,10 +703,34 @@ impl ShellState {
         }
 
         let queued_completion = self.resize_transactions.queued;
-        self.suppress_move_animation_until_transaction_idle |= queued_completion;
-        let animate_completion = !self.suppress_move_animation_until_transaction_idle;
+        let interactive_resize = interactive_resize_completion(
+            self.interactive_resize_is_active(),
+            self.resize_transactions.interactive_resize_pending,
+        );
+        let direct_manipulation = direct_manipulation_completion(
+            interactive_resize,
+            self.desktop.move_overlay().is_some(),
+        );
         if timed_out {
             self.log_resize_transaction_timeout(&active);
+        }
+        if should_skip_superseded_completion(queued_completion, direct_manipulation) {
+            // Nothing from this superseded transaction has reached the
+            // renderer-owned animation handoff. Keep the last presentation
+            // the user actually saw and transfer lifecycle owners directly to
+            // the newest barrier. Direct pointer manipulation is deliberately
+            // excluded: every ready intermediate target must become visible so
+            // the grab continues to track physical input.
+            let next_barrier = self.resize_transactions.queued_barrier();
+            self.rebind_close_presentations(&active.barrier, &next_barrier);
+            self.rebind_minimize_transaction(&active.barrier, &next_barrier);
+            active.barrier.signal();
+            self.resize_transactions
+                .release_clients(active.blocked_clients);
+            self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
+            self.resize_transactions.queued = false;
+            self.begin_resize_transaction();
+            return;
         }
         let source_order = self.presentation_order().collect::<Vec<_>>();
         let candidates = active
@@ -724,14 +766,6 @@ impl ShellState {
         let target_order = active.order.clone();
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
-        if queued_completion && !self.pending_workspace_switches.is_empty() {
-            self.resize_transactions
-                .release_clients(active.blocked_clients);
-            self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
-            self.resize_transactions.queued = false;
-            self.begin_resize_transaction();
-            return;
-        }
         self.resize_transactions.presented_order = Some(active.order);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);
@@ -762,7 +796,7 @@ impl ShellState {
         } else {
             self.begin_ready_open_fades(&source_order, &target_order, !timed_out, &active.barrier)
         };
-        if animate_completion && !workspace_animation {
+        if should_begin_relayout(workspace_animation, interactive_resize) {
             let changed = candidates
                 .iter()
                 .filter(
@@ -817,7 +851,6 @@ impl ShellState {
         } else {
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
-            self.suppress_move_animation_until_transaction_idle = false;
         }
     }
 
@@ -871,6 +904,14 @@ impl ShellState {
     }
 }
 
+pub(super) fn rebind_barrier(barrier: &mut Option<Barrier>, from: &Barrier, to: &Barrier) -> bool {
+    if barrier.as_ref() != Some(from) {
+        return false;
+    }
+    *barrier = Some(to.clone());
+    true
+}
+
 fn select_presented_target(
     move_overlay: Option<(LayoutRect, LayoutRect)>,
     held: Option<(LayoutRect, LayoutRect)>,
@@ -892,6 +933,26 @@ fn same_presentation_membership(source: &[ViewId], target: &[ViewId]) -> bool {
     source.len() == target.len()
         && source.iter().all(|id| target.contains(id))
         && target.iter().all(|id| source.contains(id))
+}
+
+fn should_skip_superseded_completion(queued: bool, direct_manipulation: bool) -> bool {
+    queued && !direct_manipulation
+}
+
+fn interactive_resize_completion(grab_active: bool, pending_chain: bool) -> bool {
+    grab_active || pending_chain
+}
+
+fn direct_manipulation_completion(interactive_resize: bool, move_overlay: bool) -> bool {
+    interactive_resize || move_overlay
+}
+
+fn should_begin_relayout(workspace_animation: bool, interactive_resize: bool) -> bool {
+    !workspace_animation && !interactive_resize
+}
+
+fn held_transaction_chain_is_idle(queued: bool, direct_manipulation_active: bool) -> bool {
+    !queued && !direct_manipulation_active
 }
 
 fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
@@ -919,8 +980,10 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, move_overlay_order,
-        same_presentation_membership, select_presented_target, x11_covering_target,
+        ActiveResizeTransaction, SpecialPresentation, direct_manipulation_completion,
+        held_transaction_chain_is_idle, interactive_resize_completion, move_overlay_order,
+        rebind_barrier, same_presentation_membership, select_presented_target,
+        should_begin_relayout, should_skip_superseded_completion, x11_covering_target,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
@@ -1065,5 +1128,45 @@ mod tests {
         });
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());
+    }
+
+    #[test]
+    fn superseded_owner_rebinds_directly_to_the_latest_barrier() {
+        let first = Barrier::new(false);
+        let latest = Barrier::new(false);
+        let unrelated = Barrier::new(false);
+        let mut owner = Some(first.clone());
+
+        assert!(!rebind_barrier(&mut owner, &unrelated, &latest));
+        assert_eq!(owner.as_ref(), Some(&first));
+        assert!(rebind_barrier(&mut owner, &first, &latest));
+        assert_eq!(owner.as_ref(), Some(&latest));
+
+        first.signal();
+        assert!(first.is_signaled());
+        assert!(!latest.is_signaled());
+    }
+
+    #[test]
+    fn direct_manipulation_publishes_queued_intermediate_targets() {
+        assert!(should_skip_superseded_completion(true, false));
+        assert!(!should_skip_superseded_completion(true, true));
+        assert!(!should_skip_superseded_completion(false, true));
+    }
+
+    #[test]
+    fn pointer_release_keeps_the_final_completion_direct() {
+        assert!(interactive_resize_completion(true, false));
+        assert!(interactive_resize_completion(false, true));
+        assert!(!interactive_resize_completion(false, false));
+        assert!(!held_transaction_chain_is_idle(true, false));
+        assert!(held_transaction_chain_is_idle(false, false));
+    }
+
+    #[test]
+    fn tiled_move_keeps_sibling_relayout_eligible() {
+        assert!(direct_manipulation_completion(false, true));
+        assert!(should_begin_relayout(false, false));
+        assert!(!should_begin_relayout(false, true));
     }
 }

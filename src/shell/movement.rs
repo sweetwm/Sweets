@@ -183,30 +183,20 @@ impl ShellState {
             return false;
         }
         let previous = self.animations;
-        let settle = !animations.enabled()
-            || !animations.window_move().enabled()
-            || animations.window_move().duration().is_zero();
-        let settle_resize = !animations.enabled()
-            || !animations.window_resize().enabled()
-            || animations.window_resize().duration().is_zero();
+        let master_disabled = !animations.enabled();
+        let settle = master_disabled || previous.window_move() != animations.window_move();
+        let settle_resize =
+            master_disabled || previous.window_resize() != animations.window_resize();
         self.animations = animations;
-        let settle_open = !animations.enabled()
-            || !animations.window_open().enabled()
-            || animations.window_open().duration().is_zero()
-            || previous.window_open().effect() != animations.window_open().effect();
+        let settle_open = master_disabled || previous.window_open() != animations.window_open();
         let open_changed = settle_open && self.settle_window_open_fades();
-        let settle_close = !animations.enabled()
-            || !animations.window_close().enabled()
-            || animations.window_close().duration().is_zero()
-            || previous.window_close().effect() != animations.window_close().effect();
+        let settle_close = master_disabled || previous.window_close() != animations.window_close();
         let close_changed = settle_close && self.disable_window_close_fades();
-        let settle_minimize = !animations.enabled()
-            || !animations.window_minimize().enabled()
-            || animations.window_minimize().duration().is_zero();
+        let settle_minimize =
+            master_disabled || previous.window_minimize() != animations.window_minimize();
         let minimize_changed = settle_minimize && self.settle_window_minimize_fades();
-        let settle_workspace = !animations.enabled()
-            || !animations.workspace_switch().enabled()
-            || animations.workspace_switch().duration().is_zero();
+        let settle_workspace =
+            master_disabled || previous.workspace_switch() != animations.workspace_switch();
         let workspace_changed = settle_workspace && self.settle_workspace_transitions();
         if settle || settle_resize {
             self.settle_window_relayout()
