@@ -36,6 +36,10 @@ impl ShellState {
         self.resize_transactions.is_active()
     }
 
+    pub(super) fn deferred_map_capture_is_pending(&self) -> bool {
+        self.resize_transactions.deferred_map_capture
+    }
+
     pub(super) fn reconfigure_popups_if_transaction_idle(&mut self) -> bool {
         if self.resize_transactions.is_active() {
             return false;
@@ -49,6 +53,60 @@ impl ShellState {
         self.capture_resize_presentation_inner();
     }
 
+    /// Captures the source presentation for a newly mapped window.
+    ///
+    /// An opening zoom is an outer transform around the complete window. Its
+    /// accepted geometry is not necessarily a representable frozen-resize
+    /// source for the next tiled topology (one axis may grow while the other
+    /// shrinks). In that case, retain membership but leave any current resize
+    /// running. The latest coalesced map is captured once the opening owner
+    /// reaches its endpoint.
+    pub(super) fn capture_map_resize_presentation(&mut self) {
+        self.settle_workspace_transitions();
+        if self.opening_presentation_is_active() {
+            self.request_rapid_map_open_handoff();
+            if !self.resize_transactions.is_active() {
+                self.capture_presentation_membership();
+                self.seed_deferred_map_source_targets();
+            }
+            self.resize_transactions.deferred_map_capture = true;
+            debug!("deferred map capture behind an active opening presentation");
+            return;
+        }
+        self.capture_resize_presentation_inner();
+    }
+
+    /// Pins the pre-map logical endpoints without settling any live animation.
+    /// `presented_target` normally disappears when a transaction hands off to
+    /// an opening owner, so allowing it to fall back to the newly mutated
+    /// desktop geometry would retire that owner and expose the new layout.
+    fn seed_deferred_map_source_targets(&mut self) {
+        let ids = self
+            .resize_transactions
+            .presented_order
+            .clone()
+            .unwrap_or_default();
+        let targets = ids
+            .into_iter()
+            .filter_map(|id| {
+                let view = self.views.iter().find(|view| view.id() == id)?;
+                if view.presented_target().is_some() {
+                    return None;
+                }
+                let outer = self.desktop.target(id)?;
+                let content = self.desktop.content_target(id)?;
+                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
+                let appearance = self.current_presented_appearance(id, outer)?;
+                Some((id, outer, content, output_name, appearance))
+            })
+            .collect::<Vec<_>>();
+        for (id, outer, content, output_name, appearance) in targets {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                view.set_presented_target(outer, content, output_name, appearance);
+            }
+        }
+    }
+
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
         self.capture_resize_presentation_inner();
     }
@@ -57,16 +115,7 @@ impl ShellState {
         if self.resize_transactions.is_active() {
             return;
         }
-        self.resize_transactions.presented_order = Some(self.presentation_order().collect());
-        self.resize_transactions.presented_focus = Some(self.desktop.focused());
-        self.resize_transactions.presented_special = Some(
-            self.desktop
-                .stacking_top_to_bottom()
-                .filter(|id| self.desktop.special_workspace_contains(*id))
-                .collect(),
-        );
-        self.resize_transactions.presented_special_overlay =
-            Some(self.current_special_presentation());
+        self.capture_presentation_membership();
         let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
         let targets = ids
             .into_iter()
@@ -75,6 +124,11 @@ impl ShellState {
                     .resize_accepted_target(id)
                     .or_else(|| self.movement_accepted_target(id))
                     .map(|(outer, content, output)| (outer, content, output.to_owned()))
+                    .or_else(|| {
+                        let view = self.views.iter().find(|view| view.id() == id)?;
+                        let (outer, content) = view.presented_target()?;
+                        Some((outer, content, view.presented_output_name()?.to_owned()))
+                    })
                     .or_else(|| {
                         Some((
                             self.desktop.target(id)?,
@@ -103,6 +157,19 @@ impl ShellState {
         self.hold_window_resizes();
     }
 
+    fn capture_presentation_membership(&mut self) {
+        self.resize_transactions.presented_order = Some(self.presentation_order().collect());
+        self.resize_transactions.presented_focus = Some(self.desktop.focused());
+        self.resize_transactions.presented_special = Some(
+            self.desktop
+                .stacking_top_to_bottom()
+                .filter(|id| self.desktop.special_workspace_contains(*id))
+                .collect(),
+        );
+        self.resize_transactions.presented_special_overlay =
+            Some(self.current_special_presentation());
+    }
+
     pub(super) fn stage_resize_transaction(&mut self) {
         if self.interactive_resize_is_active() {
             // Pointer release clears the live grab before the final client-
@@ -115,11 +182,17 @@ impl ShellState {
             self.resize_transactions.queue_latest();
             return;
         }
-        // A newly completed snapshot relayout is not interruptible until its
-        // first renderer-owned destination copy exists. Coalesce any actions
+        if self.resize_transactions.deferred_map_capture {
+            self.resize_transactions.queue_latest();
+            return;
+        }
+        // A newly completed snapshot relayout or opening is not interruptible
+        // until its first renderer-owned copy exists. Coalesce any actions
         // arriving in that short window and configure only the latest target
-        // after the frame is materialized.
-        if !self.resize_destination_is_materialized() {
+        // after every required frame is materialized.
+        if !self.resize_destination_is_materialized()
+            || !self.opening_presentations_are_materialized()
+        {
             self.resize_transactions.queue_latest();
             return;
         }
@@ -137,9 +210,20 @@ impl ShellState {
     }
 
     pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
-        if self.resize_transactions.is_active()
-            || !self.resize_transactions.queued
-            || !self.resize_destination_is_materialized()
+        if self.resize_transactions.is_active() || !self.resize_transactions.queued {
+            return false;
+        }
+        if self.resize_transactions.deferred_map_capture {
+            if self.opening_presentation_is_active() {
+                trace!("queued map capture is still waiting for the opening endpoint");
+                return false;
+            }
+            debug!("capturing queued map topology after the opening endpoint");
+            self.resize_transactions.deferred_map_capture = false;
+            self.capture_resize_presentation_inner();
+        }
+        if !self.resize_destination_is_materialized()
+            || !self.opening_presentations_are_materialized()
         {
             return false;
         }
@@ -728,8 +812,7 @@ impl ShellState {
             self.resize_transactions
                 .release_clients(active.blocked_clients);
             self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
-            self.resize_transactions.queued = false;
-            self.begin_resize_transaction();
+            self.resume_queued_resize_transaction();
             return;
         }
         let source_order = self.presentation_order().collect::<Vec<_>>();
@@ -799,6 +882,13 @@ impl ShellState {
         if should_begin_relayout(workspace_animation, interactive_resize) {
             let changed = candidates
                 .iter()
+                // A relayout may only transform objects that belonged to the
+                // displayed source presentation. Newly visible windows own
+                // their opening/restore effect (or appear ready at the final
+                // target when that family is disabled); treating their seeded
+                // final target as an old visual source can invalidate the
+                // complete sibling resize batch during rapid maps.
+                .filter(|(id, ..)| participates_in_relayout(&source_order, *id))
                 .filter(
                     |(_, source_outer, source_content, _, _, target_outer, target_content, _)| {
                         source_outer != target_outer || source_content != target_content
@@ -846,8 +936,7 @@ impl ShellState {
         self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
 
         if self.resize_transactions.queued {
-            self.resize_transactions.queued = false;
-            self.begin_resize_transaction();
+            self.resume_queued_resize_transaction();
         } else {
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
@@ -951,6 +1040,10 @@ fn should_begin_relayout(workspace_animation: bool, interactive_resize: bool) ->
     !workspace_animation && !interactive_resize
 }
 
+fn participates_in_relayout(source_order: &[ViewId], candidate: ViewId) -> bool {
+    source_order.contains(&candidate)
+}
+
 fn held_transaction_chain_is_idle(queued: bool, direct_manipulation_active: bool) -> bool {
     !queued && !direct_manipulation_active
 }
@@ -982,8 +1075,9 @@ mod tests {
     use super::{
         ActiveResizeTransaction, SpecialPresentation, direct_manipulation_completion,
         held_transaction_chain_is_idle, interactive_resize_completion, move_overlay_order,
-        rebind_barrier, same_presentation_membership, select_presented_target,
-        should_begin_relayout, should_skip_superseded_completion, x11_covering_target,
+        participates_in_relayout, rebind_barrier, same_presentation_membership,
+        select_presented_target, should_begin_relayout, should_skip_superseded_completion,
+        x11_covering_target,
     };
     use crate::desktop::DesktopState;
     use crate::layout::LayoutRect;
@@ -1168,5 +1262,16 @@ mod tests {
         assert!(direct_manipulation_completion(false, true));
         assert!(should_begin_relayout(false, false));
         assert!(!should_begin_relayout(false, true));
+    }
+
+    #[test]
+    fn coalesced_opening_relayout_contains_only_previously_displayed_windows() {
+        let mut desktop = DesktopState::default();
+        let existing = desktop.create_view(false).expect("existing view");
+        let newcomer = desktop.create_view(false).expect("new view");
+        let source_order = [existing];
+
+        assert!(participates_in_relayout(&source_order, existing));
+        assert!(!participates_in_relayout(&source_order, newcomer));
     }
 }

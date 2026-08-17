@@ -1,4 +1,5 @@
 use crate::{desktop::ViewId, layout::LayoutRect};
+use tracing::debug;
 
 use super::{
     ShellState,
@@ -54,6 +55,7 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         if changed.is_empty() {
+            debug!("relayout admission skipped because no displayed source geometry changed");
             self.settle_window_relayout();
             return false;
         }
@@ -102,6 +104,22 @@ impl ShellState {
             && move_spec.enabled()
             && !move_spec.duration().is_zero();
         if !natural_enabled && !position_only {
+            debug!(
+                members = changed.len(),
+                topology_changed,
+                covering_ready,
+                geometry_valid,
+                frozen_content_valid,
+                needs_move,
+                needs_resize,
+                animations_enabled = self.animations.enabled(),
+                move_enabled = move_spec.enabled(),
+                move_duration_ms = move_spec.duration().milliseconds(),
+                resize_enabled = resize_spec.enabled(),
+                resize_duration_ms = resize_spec.duration().milliseconds(),
+                allow_layout_reposition,
+                "relayout admission selected the immediate fallback"
+            );
             self.settle_window_relayout();
             return false;
         }
@@ -212,6 +230,10 @@ impl ShellState {
             target_order,
             members,
         };
+        debug!(
+            members = self.relayout_batch.members.len(),
+            needs_move, needs_resize, position_only, "admitted coordinated relayout"
+        );
         true
     }
 

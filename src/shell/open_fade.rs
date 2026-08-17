@@ -4,7 +4,7 @@ use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 use smithay::wayland::compositor::Barrier;
 
 use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
+    animation::{AnimationFrameSample, Timeline, TimingFunction, TransitionGeneration},
     desktop::ViewId,
     layout::LayoutRect,
 };
@@ -24,7 +24,10 @@ struct PendingOpenSample {
 enum OpenPhase {
     Source,
     Running(Timeline),
+    RapidHandoff(Timeline),
 }
+
+const RAPID_MAP_HANDOFF_MAX: Duration = Duration::from_millis(48);
 
 pub(super) struct WindowOpenFade {
     generation: TransitionGeneration,
@@ -35,6 +38,9 @@ pub(super) struct WindowOpenFade {
     accepted_scale: f64,
     accepted_offset: (i32, i32),
     pending: Option<PendingOpenSample>,
+    materialized: bool,
+    rapid_handoff_requested: bool,
+    accepted_at: Duration,
     phase: OpenPhase,
     spec: OpenFadeSpec,
     damage_id: Id,
@@ -155,6 +161,9 @@ impl WindowOpenFade {
             accepted_scale: opening_scale(spec, 0.0),
             accepted_offset: opening_offset(spec, 0.0),
             pending: None,
+            materialized: false,
+            rapid_handoff_requested: false,
+            accepted_at: Duration::ZERO,
             phase: OpenPhase::Source,
             spec,
             damage_id: Id::new(),
@@ -168,8 +177,8 @@ impl WindowOpenFade {
         }
         let (progress, endpoint) = match self.phase {
             OpenPhase::Source => (0.0, false),
-            OpenPhase::Running(timeline) => (
-                timeline.bounded_progress(sampled_at),
+            OpenPhase::Running(timeline) | OpenPhase::RapidHandoff(timeline) => (
+                timeline.bounded_value(sampled_at).unwrap_or(1.0),
                 timeline.is_done(sampled_at),
             ),
         };
@@ -192,22 +201,36 @@ impl WindowOpenFade {
         if pending.frame.generation() != self.generation {
             return false;
         }
+        // The renderer accepts its immutable opening texture before this
+        // frame sample is committed. A later relayout may only take ownership
+        // after that texture exists, otherwise a rapid second map has no
+        // source image and forces the complete resize batch to fall back.
+        self.materialized = true;
         self.accepted_fade = pending.fade;
         self.accepted_scale = pending.scale;
         self.accepted_offset = pending.offset;
+        self.accepted_at = pending.frame.sampled_at();
         match self.phase {
             OpenPhase::Source => {
-                let timeline = Timeline::from_config(
-                    true,
-                    0.0,
-                    1.0,
-                    pending.frame.sampled_at(),
-                    self.spec.visual.animation(),
-                )
-                .ok()
-                .flatten();
+                let timeline = if self.rapid_handoff_requested {
+                    rapid_handoff_timeline(0.0, pending.frame.sampled_at())
+                } else {
+                    Timeline::from_config(
+                        true,
+                        0.0,
+                        1.0,
+                        pending.frame.sampled_at(),
+                        self.spec.visual.animation(),
+                    )
+                    .ok()
+                    .flatten()
+                };
                 if let Some(timeline) = timeline {
-                    self.phase = OpenPhase::Running(timeline);
+                    self.phase = if self.rapid_handoff_requested {
+                        OpenPhase::RapidHandoff(timeline)
+                    } else {
+                        OpenPhase::Running(timeline)
+                    };
                     false
                 } else {
                     self.accepted_fade = 1.0;
@@ -222,7 +245,37 @@ impl WindowOpenFade {
                 self.accepted_offset = (0, 0);
                 true
             }
+            OpenPhase::Running(_) if self.rapid_handoff_requested => {
+                self.phase = OpenPhase::RapidHandoff(
+                    rapid_handoff_timeline(
+                        f64::from(self.accepted_fade),
+                        pending.frame.sampled_at(),
+                    )
+                    .expect("rapid opening handoff has a non-zero bounded duration"),
+                );
+                false
+            }
             OpenPhase::Running(_) => false,
+            OpenPhase::RapidHandoff(_) if pending.endpoint => {
+                self.accepted_fade = 1.0;
+                self.accepted_scale = 1.0;
+                self.accepted_offset = (0, 0);
+                true
+            }
+            OpenPhase::RapidHandoff(_) => false,
+        }
+    }
+
+    fn request_rapid_handoff(&mut self) {
+        if self.rapid_handoff_requested {
+            return;
+        }
+        self.rapid_handoff_requested = true;
+        if self.pending.is_none() && self.materialized {
+            self.phase = OpenPhase::RapidHandoff(
+                rapid_handoff_timeline(f64::from(self.accepted_fade), self.accepted_at)
+                    .expect("rapid opening handoff has a non-zero bounded duration"),
+            );
         }
     }
 
@@ -271,6 +324,10 @@ impl WindowOpenFade {
             fade: self.accepted_fade,
             scale: self.accepted_scale,
         }
+    }
+
+    fn is_materialized(&self) -> bool {
+        self.materialized
     }
 
     fn accepted_handoff(&self) -> OpenCloseHandoff {
@@ -442,12 +499,37 @@ impl ShellState {
                 let desktop_output = self.desktop.output_name_for_view(view.id());
                 let presented = self.presented_target(view.id());
                 let expected = Some((open.outer, open.content));
-                let invalid =
-                    !visible || desktop_output != Some(output_name) || presented != expected;
+                // A deferred rapid map deliberately changes logical geometry
+                // while the old opening endpoint remains the visible source.
+                // Its held membership and stored geometry stay authoritative
+                // until the endpoint handoff; only a real visibility/output
+                // ownership loss may retire it in that interval.
+                let geometry_lost = opening_geometry_lost(
+                    presented,
+                    expected,
+                    self.deferred_map_capture_is_pending(),
+                );
+                let invalid = !visible || desktop_output != Some(output_name) || geometry_lost;
                 invalid.then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in invalid {
+            let desktop_output = self.desktop.output_name_for_view(id);
+            let presented = self.presented_target(id);
+            let expected = self
+                .views
+                .iter()
+                .find(|view| view.id() == id)
+                .and_then(|view| view.open_fade.as_ref())
+                .map(|open| (open.outer, open.content));
+            tracing::debug!(
+                ?id,
+                output_name,
+                ?desktop_output,
+                ?presented,
+                ?expected,
+                "retiring an opening presentation whose ownership geometry changed"
+            );
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
                 view.open_fade = None;
             }
@@ -473,16 +555,52 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| {
+                let id = view.id();
                 let open = view.open_fade.as_mut()?;
-                (open.output_name == output_name && open.accept()).then_some(view.id())
+                if open.output_name != output_name || !open.accept() {
+                    return None;
+                }
+                Some((id, open.outer, open.content, open.output_name.clone()))
             })
             .collect::<Vec<_>>();
-        for id in completed {
+        for (id, outer, content, open_output) in completed {
+            let appearance = self
+                .deferred_map_capture_is_pending()
+                .then(|| self.current_presented_appearance(id, outer))
+                .flatten();
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                if let Some(appearance) = appearance {
+                    view.set_presented_target(outer, content, open_output, appearance);
+                }
                 view.open_fade = None;
             }
         }
-        accepted
+        let resumed = self.resume_queued_resize_transaction();
+        accepted || resumed
+    }
+
+    /// Returns true once every live opening owner has submitted at least one
+    /// renderer-owned frame. That accepted image is the only valid source for
+    /// an opening-to-resize interruption.
+    pub(super) fn opening_presentations_are_materialized(&self) -> bool {
+        self.views
+            .iter()
+            .filter_map(|view| view.open_fade.as_ref())
+            .all(WindowOpenFade::is_materialized)
+    }
+
+    pub(super) fn opening_presentation_is_active(&self) -> bool {
+        self.views.iter().any(|view| view.open_fade.is_some())
+    }
+
+    pub(super) fn request_rapid_map_open_handoff(&mut self) {
+        for open in self
+            .views
+            .iter_mut()
+            .filter_map(|view| view.open_fade.as_mut())
+        {
+            open.request_rapid_handoff();
+        }
     }
 
     pub(crate) fn window_open_paces_output(&self, output_name: &str) -> bool {
@@ -596,6 +714,24 @@ impl ShellState {
         }
         changed
     }
+}
+
+fn opening_geometry_lost(
+    presented: Option<(LayoutRect, LayoutRect)>,
+    expected: Option<(LayoutRect, LayoutRect)>,
+    deferred_map_capture: bool,
+) -> bool {
+    presented != expected && !deferred_map_capture
+}
+
+fn rapid_handoff_timeline(source: f64, start: Duration) -> Option<Timeline> {
+    let remaining = (1.0 - source.clamp(0.0, 1.0)).max(f64::EPSILON);
+    let duration = RAPID_MAP_HANDOFF_MAX
+        .mul_f64(remaining)
+        .max(Duration::from_millis(1));
+    Timeline::new(source, 1.0, start, duration, TimingFunction::Linear)
+        .ok()
+        .flatten()
 }
 
 fn opening_scale(spec: OpenFadeSpec, progress: f64) -> f64 {
@@ -759,8 +895,8 @@ pub(super) fn expanded(
 #[cfg(test)]
 mod tests {
     use super::{
-        WindowOpenFade, coordinated_open_membership, scale_layout_rect_about,
-        transition_damage_bounds,
+        WindowOpenFade, coordinated_open_membership, opening_geometry_lost,
+        scale_layout_rect_about, transition_damage_bounds,
     };
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
@@ -824,6 +960,78 @@ mod tests {
         assert!(open.prepare(Duration::from_millis(100)));
         assert_eq!(open.scene_sample().fade, 1.0);
         assert!(open.accept());
+    }
+
+    #[test]
+    fn opening_handoff_waits_for_first_accepted_frame() {
+        let mut open = WindowOpenFade::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            LayoutRect::new((10, 20), (100, 80)),
+            LayoutRect::new((12, 22), (96, 76)),
+            zoom_spec(),
+        );
+
+        assert!(!open.is_materialized());
+        assert!(open.prepare(Duration::ZERO));
+        assert!(!open.is_materialized());
+        assert!(!open.accept());
+        assert!(open.is_materialized());
+    }
+
+    #[test]
+    fn rapid_map_shortens_opening_without_restarting_or_extending() {
+        let mut open = WindowOpenFade::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            LayoutRect::new((10, 20), (100, 80)),
+            LayoutRect::new((12, 22), (96, 76)),
+            zoom_spec(),
+        );
+
+        assert!(open.prepare(Duration::ZERO));
+        assert!(!open.accept());
+        assert!(open.prepare(Duration::from_millis(50)));
+        assert!(!open.accept());
+        let accepted = open.accepted_fade;
+        open.request_rapid_handoff();
+
+        assert!(open.prepare(Duration::from_millis(50)));
+        assert_eq!(open.scene_sample().fade, accepted);
+        assert!(!open.accept());
+        assert!(open.prepare(Duration::from_millis(60)));
+        assert!(!open.accept());
+        open.request_rapid_handoff();
+        assert!(open.prepare(Duration::from_millis(74)));
+        assert_eq!(open.scene_sample().fade, 1.0);
+        assert!(open.accept());
+    }
+
+    #[test]
+    fn deferred_map_keeps_the_opening_endpoint_authoritative() {
+        let outer = LayoutRect::new((10, 20), (100, 80));
+        let content = LayoutRect::new((12, 22), (96, 76));
+        let logical_after_map = Some((
+            LayoutRect::new((10, 20), (50, 80)),
+            LayoutRect::new((12, 22), (46, 76)),
+        ));
+        let opening_endpoint = Some((outer, content));
+
+        assert!(opening_geometry_lost(
+            logical_after_map,
+            opening_endpoint,
+            false
+        ));
+        assert!(!opening_geometry_lost(
+            logical_after_map,
+            opening_endpoint,
+            true
+        ));
+        assert!(!opening_geometry_lost(
+            opening_endpoint,
+            opening_endpoint,
+            false
+        ));
     }
 
     #[test]
