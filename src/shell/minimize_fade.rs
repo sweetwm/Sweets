@@ -199,6 +199,10 @@ impl WindowMinimizeFade {
         matches!(self.phase, MinimizePhase::WaitingRestore)
     }
 
+    fn is_waiting_minimize(&self) -> bool {
+        matches!(self.phase, MinimizePhase::WaitingMinimize)
+    }
+
     fn scene_sample(&self) -> CloseFadeSceneSample {
         let (alpha, scale, offset) = self.pending.map_or(
             (
@@ -247,9 +251,21 @@ impl MinimizePresentation {
     fn barrier_is(&self, barrier: &Barrier) -> bool {
         self.barrier.as_ref() == Some(barrier)
     }
+
+    fn covers_removal_at(&self, barrier: &Barrier) -> bool {
+        self.barrier_is(barrier) && self.fade.is_waiting_minimize()
+    }
 }
 
 impl ShellState {
+    pub(super) fn detached_minimize_removals(&self, barrier: &Barrier) -> Vec<ViewId> {
+        self.minimize_presentations
+            .iter()
+            .filter(|presentation| presentation.covers_removal_at(barrier))
+            .map(|presentation| presentation.view_id)
+            .collect()
+    }
+
     pub(super) fn rebind_minimize_transaction(&mut self, from: &Barrier, to: &Barrier) -> bool {
         let mut changed = false;
         for presentation in &mut self.minimize_presentations {
@@ -697,6 +713,33 @@ mod tests {
         );
         assert_eq!(shell.minimize_presentations.len(), 1);
         assert!(shell.minimize_presentations[0].fade.prepare(Duration::ZERO));
+    }
+
+    #[test]
+    fn only_waiting_minimize_on_the_exact_barrier_covers_a_topology_removal() {
+        let current = Barrier::new(false);
+        let other = Barrier::new(false);
+        let view_id = crate::desktop::ViewId::for_test(1);
+        let mut shell = ShellState::default();
+        shell.minimize_presentations.push(MinimizePresentation {
+            view_id,
+            output_name: "nested".to_owned(),
+            barrier: Some(current.clone()),
+            source_rank: 0,
+            special: false,
+            effects: Vec::new(),
+            fade: WindowMinimizeFade::new(
+                TransitionGeneration::FIRST,
+                LayoutRect::new((10, 20), (100, 80)),
+                spec(),
+            ),
+        });
+
+        assert_eq!(shell.detached_minimize_removals(&current), vec![view_id]);
+        assert!(shell.detached_minimize_removals(&other).is_empty());
+
+        shell.minimize_presentations[0].fade.hold_for_restore();
+        assert!(shell.detached_minimize_removals(&current).is_empty());
     }
 
     #[test]
