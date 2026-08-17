@@ -328,6 +328,9 @@ pub(crate) struct PointerTarget {
 
 impl ShellState {
     pub(crate) fn special_workspace_presented_at(&self, point: Point<f64, Logical>) -> bool {
+        if !self.desktop.special_workspace_visible() {
+            return false;
+        }
         let Some((_, bounds)) = self.presented_special_output() else {
             return false;
         };
@@ -341,10 +344,13 @@ impl ShellState {
 
     pub(crate) fn special_dim_element(&self) -> Option<SceneElement> {
         let (output_name, bounds) = self.presented_special_output()?;
+        let visibility = self
+            .special_workspace_transition_visibility(true)
+            .unwrap_or(1.0);
         Some(SceneElement::Border(SceneBorder {
             id: self.special_dim_id.clone(),
             commit: self.special_dim_commit,
-            color: self.special_dim,
+            color: self.special_dim * visibility,
             geometry: Rectangle::new(bounds.location.into(), bounds.size.into()),
             output_name: output_name.to_owned(),
             exclusive_output: false,
@@ -595,6 +601,66 @@ impl ShellState {
                 if let Some(damage) = self.resize_damage(id) {
                     elements.push(SceneElement::Damage(damage));
                 }
+                continue;
+            }
+            if let Some(sample) = self.special_workspace_scene_sample(id) {
+                let destination =
+                    frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+                let mut protocol_blurs = destination.retained_protocol_blurs();
+                for effect in &mut protocol_blurs {
+                    effect.alpha *= sample.visibility;
+                    project_window_blur(effect, sample.outer, sample.scale, sample.offset);
+                }
+                let color = self.border_color(id, visually_focused).as_f32().into();
+                let fallback_borders = self.views[index]
+                    .border_elements(outer, content, color, &output_name, radius)
+                    .into_iter()
+                    .map(|mut border| {
+                        border.snapshot_owner = snapshot_owner;
+                        border.special = special;
+                        border
+                    })
+                    .collect::<Vec<_>>();
+                let borders = if sample.effect == sweets_config::WindowAnimationType::Fade {
+                    fallback_borders
+                        .iter()
+                        .cloned()
+                        .map(|mut border| {
+                            border.color = border.color * sample.visibility;
+                            border
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let fallback_blur =
+                    self.scene_blur_for_view(index, content, appearance, &output_name);
+                let blur = fallback_blur.clone().map(|mut blur| {
+                    blur.alpha *= sample.visibility;
+                    project_window_blur(&mut blur, sample.outer, sample.scale, sample.offset);
+                    blur
+                });
+                elements.push(SceneElement::OpenFade(Box::new(SceneOpenFade {
+                    view_id: id,
+                    generation: sample.generation,
+                    outer: sample.outer,
+                    content: sample.content,
+                    geometry_outer: sample.geometry_outer,
+                    geometry_content: sample.geometry_content,
+                    opacity: appearance.opacity(),
+                    radius,
+                    fade: sample.visibility,
+                    effect: sample.effect,
+                    destination,
+                    content_revision: self.views[index].content_revision(),
+                    visual_epoch: appearance.visual_epoch(),
+                    protocol_blurs,
+                    blur,
+                    fallback_blur,
+                    borders,
+                    fallback_borders,
+                    special,
+                })));
                 continue;
             }
             if let Some(sample) = self.open_fade_scene_sample(id) {

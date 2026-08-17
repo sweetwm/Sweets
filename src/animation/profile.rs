@@ -17,6 +17,7 @@ pub(crate) enum AnimationFamily {
     Close,
     Minimize,
     Workspace,
+    SpecialWorkspace,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

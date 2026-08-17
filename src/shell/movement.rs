@@ -195,17 +195,25 @@ impl ShellState {
         let settle_minimize =
             master_disabled || previous.window_minimize() != animations.window_minimize();
         let minimize_changed = settle_minimize && self.settle_window_minimize_fades();
+        let settle_special =
+            master_disabled || previous.special_workspace() != animations.special_workspace();
+        let special_changed = settle_special && self.settle_special_workspace_transition();
         let settle_workspace =
             master_disabled || previous.workspace_switch() != animations.workspace_switch();
-        let workspace_changed = settle_workspace && self.settle_workspace_transitions();
+        let workspace_changed = settle_workspace && self.settle_numbered_workspace_transitions();
         if settle || settle_resize {
             self.settle_window_relayout()
                 || open_changed
                 || close_changed
                 || minimize_changed
+                || special_changed
                 || workspace_changed
         } else {
-            open_changed || close_changed || minimize_changed || workspace_changed
+            open_changed
+                || close_changed
+                || minimize_changed
+                || special_changed
+                || workspace_changed
         }
     }
 

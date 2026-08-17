@@ -60,6 +60,18 @@ impl ShellState {
                 output,
             }
         }));
+        if let (Some(generation), Some((output, _))) = (
+            self.special_workspace_transition_generation(),
+            self.special_workspace_transition_output(),
+        ) {
+            let output = output.to_owned();
+            members.push(AnimationMember {
+                family: AnimationFamily::SpecialWorkspace,
+                owner: AnimationOwner::Output(output.clone()),
+                generation: generation.get(),
+                output,
+            });
+        }
         AnimationActivity { members }
     }
 }

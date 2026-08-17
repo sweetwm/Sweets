@@ -111,6 +111,12 @@ impl ShellState {
     }
 
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
+        self.settle_special_workspace_transition();
+        self.capture_resize_presentation_inner();
+    }
+
+    pub(super) fn capture_special_workspace_presentation(&mut self) {
+        self.settle_numbered_workspace_transitions();
         self.capture_resize_presentation_inner();
     }
 
@@ -169,14 +175,14 @@ impl ShellState {
                 .filter(|id| self.desktop.is_maximized(*id))
                 .collect(),
         );
+        let special = order
+            .iter()
+            .copied()
+            .filter(|id| self.presented_is_special(*id))
+            .collect();
         self.resize_transactions.presented_order = Some(order);
         self.resize_transactions.presented_focus = Some(self.desktop.focused());
-        self.resize_transactions.presented_special = Some(
-            self.desktop
-                .stacking_top_to_bottom()
-                .filter(|id| self.desktop.special_workspace_contains(*id))
-                .collect(),
-        );
+        self.resize_transactions.presented_special = Some(special);
         self.resize_transactions.presented_special_overlay =
             Some(self.current_special_presentation());
     }
@@ -686,16 +692,21 @@ impl ShellState {
     }
 
     pub(super) fn presented_is_special(&self, view_id: ViewId) -> bool {
-        self.resize_transactions
-            .presented_special
-            .as_ref()
-            .map_or_else(
-                || self.desktop.special_workspace_contains(view_id),
-                |special| special.contains(&view_id),
-            )
+        self.special_workspace_transition_contains(view_id)
+            || self
+                .resize_transactions
+                .presented_special
+                .as_ref()
+                .map_or_else(
+                    || self.desktop.special_workspace_contains(view_id),
+                    |special| special.contains(&view_id),
+                )
     }
 
     pub(super) fn presented_special_output(&self) -> Option<(&str, LayoutRect)> {
+        if let Some(presentation) = self.special_workspace_transition_output() {
+            return Some(presentation);
+        }
         if let Some(presented) = &self.resize_transactions.presented_special_overlay {
             return presented
                 .as_ref()
@@ -756,9 +767,13 @@ impl ShellState {
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
             let workspace_animation = self.handoff_workspace_switches(&source_order, &target_order);
+            let special_workspace_animation =
+                self.handoff_special_workspace_transition(&source_order, &target_order);
             if workspace_animation {
                 self.settle_window_relayout();
                 self.settle_window_open_fades();
+            } else if special_workspace_animation {
+                self.settle_window_relayout();
             } else {
                 self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
             }
@@ -982,15 +997,25 @@ impl ShellState {
                 }
             }
         }
-        let workspace_animation = if timed_out {
+        let numbered_workspace_animation = if timed_out {
             self.settle_workspace_transitions();
             false
         } else {
             self.handoff_workspace_switches(&source_order, &target_order)
         };
-        let opening_topology = if workspace_animation {
+        let special_workspace_animation = if timed_out {
+            self.settle_special_workspace_transition();
+            false
+        } else {
+            self.handoff_special_workspace_transition(&source_order, &target_order)
+        };
+        let workspace_animation = numbered_workspace_animation || special_workspace_animation;
+        let opening_topology = if numbered_workspace_animation {
             self.settle_window_relayout();
             self.settle_window_open_fades();
+            false
+        } else if special_workspace_animation {
+            self.settle_window_relayout();
             false
         } else {
             self.begin_ready_open_fades(&source_order, &target_order, !timed_out, &active.barrier)
@@ -1287,7 +1312,7 @@ mod tests {
     use crate::shell::ShellState;
 
     #[test]
-    fn held_special_overlay_visibility_overrides_mutated_logical_state() {
+    fn held_special_overlay_remains_display_only_after_logical_hide() {
         let mut shell = ShellState::default();
         shell.resize_transactions.presented_special_overlay = Some(Some(SpecialPresentation {
             output_name: "held".to_owned(),
@@ -1297,8 +1322,8 @@ mod tests {
             shell.presented_special_output(),
             Some(("held", LayoutRect::new((10, 20), (800, 600))))
         );
-        assert!(shell.special_workspace_presented_at((10.0, 20.0).into()));
-        assert!(shell.special_workspace_presented_at((809.9, 619.9).into()));
+        assert!(!shell.special_workspace_presented_at((10.0, 20.0).into()));
+        assert!(!shell.special_workspace_presented_at((809.9, 619.9).into()));
         assert!(!shell.special_workspace_presented_at((810.0, 620.0).into()));
         assert!(!shell.special_workspace_presented_at((900.0, 100.0).into()));
 

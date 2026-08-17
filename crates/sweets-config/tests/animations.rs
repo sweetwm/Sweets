@@ -20,6 +20,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     assert!(defaults.window_open().enabled());
     assert!(defaults.window_close().enabled());
     assert!(defaults.window_minimize().enabled());
+    assert!(defaults.special_workspace().enabled());
     assert!(defaults.workspace_switch().enabled());
     assert_eq!(defaults.window_move().duration().milliseconds(), 220);
     assert_eq!(defaults.window_resize().duration().milliseconds(), 220);
@@ -39,6 +40,7 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     );
     assert_eq!(defaults.window_close().duration().milliseconds(), 160);
     assert_eq!(defaults.window_minimize().duration().milliseconds(), 160);
+    assert_eq!(defaults.special_workspace().duration().milliseconds(), 220);
     assert_eq!(defaults.window_close().effect(), WindowAnimationType::Fade);
     assert_eq!(
         defaults.window_close().scale(),
@@ -66,6 +68,22 @@ fn animation_defaults_are_authoritative_and_master_disabled() {
     );
     assert_eq!(
         defaults.window_minimize().distance(),
+        WindowAnimationDistance::DEFAULT
+    );
+    assert_eq!(
+        defaults.special_workspace().effect(),
+        WindowAnimationType::Fade
+    );
+    assert_eq!(
+        defaults.special_workspace().scale(),
+        WindowAnimationScale::DEFAULT
+    );
+    assert_eq!(
+        defaults.special_workspace().direction(),
+        WindowAnimationDirection::Down
+    );
+    assert_eq!(
+        defaults.special_workspace().distance(),
         WindowAnimationDistance::DEFAULT
     );
     assert_eq!(defaults.workspace_switch().duration().milliseconds(), 220);
@@ -117,6 +135,15 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
                     duration = 275,
                     curve = { 0, 0, 1, 1 },
                 },
+                special_workspace = {
+                    enabled = false,
+                    type = "zoom",
+                    scale = 0.55,
+                    direction = "left",
+                    distance = 72,
+                    duration = 333,
+                    curve = { 0.2, 0.3, 0.7, 0.8 },
+                },
                 workspace_switch = {
                     enabled = false,
                     duration = 42,
@@ -160,6 +187,25 @@ fn complete_animation_table_uses_numeric_typed_bounded_values()
         animations.window_minimize().curve().control_points(),
         [0.0, 0.0, 1.0, 1.0]
     );
+    assert!(!animations.special_workspace().enabled());
+    assert_eq!(
+        animations.special_workspace().duration().milliseconds(),
+        333
+    );
+    assert_eq!(
+        animations.special_workspace().effect(),
+        WindowAnimationType::Zoom
+    );
+    assert_eq!(animations.special_workspace().scale().value(), 0.55);
+    assert_eq!(
+        animations.special_workspace().direction(),
+        WindowAnimationDirection::Left
+    );
+    assert_eq!(animations.special_workspace().distance().value(), 72);
+    assert_eq!(
+        animations.special_workspace().curve().control_points(),
+        [0.2, 0.3, 0.7, 0.8]
+    );
     assert_eq!(animations.workspace_switch().duration().milliseconds(), 42);
     assert_eq!(
         animations.workspace_switch().direction(),
@@ -186,6 +232,7 @@ fn omitted_animation_fields_inherit_typed_defaults() -> Result<(), sweets_config
     assert_eq!(animations.window_resize(), defaults.window_resize());
     assert_eq!(animations.window_open(), defaults.window_open());
     assert_eq!(animations.window_minimize(), defaults.window_minimize());
+    assert_eq!(animations.special_workspace(), defaults.special_workspace());
     assert!(!animations.window_close().enabled());
     assert_eq!(
         animations.window_close().duration(),
@@ -199,7 +246,7 @@ fn omitted_animation_fields_inherit_typed_defaults() -> Result<(), sweets_config
 }
 
 #[test]
-fn opening_closing_and_minimize_tuning_is_independent() -> Result<(), sweets_config::ConfigError> {
+fn window_and_special_workspace_tuning_is_independent() -> Result<(), sweets_config::ConfigError> {
     let config = load_source(
         source(),
         br#"
@@ -219,6 +266,12 @@ fn opening_closing_and_minimize_tuning_is_independent() -> Result<(), sweets_con
                     scale = 0.65,
                     direction = "right",
                     distance = 96,
+                },
+                special_workspace = {
+                    type = "slide",
+                    scale = 0.45,
+                    direction = "down",
+                    distance = 128,
                 },
             })
         "#,
@@ -252,6 +305,16 @@ fn opening_closing_and_minimize_tuning_is_independent() -> Result<(), sweets_con
         WindowAnimationDirection::Right
     );
     assert_eq!(animations.window_minimize().distance().value(), 96);
+    assert_eq!(
+        animations.special_workspace().effect(),
+        WindowAnimationType::Slide
+    );
+    assert_eq!(animations.special_workspace().scale().value(), 0.45);
+    assert_eq!(
+        animations.special_workspace().direction(),
+        WindowAnimationDirection::Down
+    );
+    assert_eq!(animations.special_workspace().distance().value(), 128);
     Ok(())
 }
 
@@ -322,6 +385,11 @@ fn malformed_animation_configuration_rejects_the_complete_candidate() {
         r#"sweets.animations({ window_minimize = { distance = 4097 } })"#,
         r#"sweets.animations({ window_minimize = { scale = 0.09 } })"#,
         r#"sweets.animations({ window_minimize = { duration = 5001 } })"#,
+        r#"sweets.animations({ special_workspace = { type = "spin" } })"#,
+        r#"sweets.animations({ special_workspace = { direction = "diagonal" } })"#,
+        r#"sweets.animations({ special_workspace = { distance = 4097 } })"#,
+        r#"sweets.animations({ special_workspace = { scale = 0.09 } })"#,
+        r#"sweets.animations({ special_workspace = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = -1 } })"#,
         r#"sweets.animations({ window_move = { duration = 5001 } })"#,
         r#"sweets.animations({ window_move = { duration = 1.5 } })"#,

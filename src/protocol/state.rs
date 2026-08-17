@@ -479,6 +479,10 @@ impl State {
         self.shell.settle_workspace_transitions()
     }
 
+    pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {
+        self.shell.settle_special_workspace_transition()
+    }
+
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
         self.shell.settle_window_relayout()
     }
