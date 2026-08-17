@@ -246,6 +246,16 @@ pub struct WindowAnimationSpec {
 }
 
 impl WindowAnimationSpec {
+    const fn with_duration(milliseconds: u16) -> Self {
+        Self {
+            animation: AnimationSpec::with_duration(milliseconds),
+            effect: WindowAnimationType::Fade,
+            scale: WindowAnimationScale::DEFAULT,
+            direction: WindowAnimationDirection::Down,
+            distance: WindowAnimationDistance::DEFAULT,
+        }
+    }
+
     pub const fn animation(self) -> AnimationSpec {
         self.animation
     }
@@ -301,18 +311,68 @@ impl WindowAnimationSpec {
 
 impl Default for WindowAnimationSpec {
     fn default() -> Self {
-        Self {
-            animation: AnimationSpec::with_duration(160),
-            effect: WindowAnimationType::Fade,
-            scale: WindowAnimationScale::DEFAULT,
-            direction: WindowAnimationDirection::Down,
-            distance: WindowAnimationDistance::DEFAULT,
-        }
+        Self::with_duration(160)
     }
 }
 
 /// Compatibility name retained for the already-public opening policy.
 pub type WindowOpenAnimationSpec = WindowAnimationSpec;
+
+/// Whole-overlay visual settings for showing or hiding the special workspace.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SpecialWorkspaceAnimationSpec {
+    visual: WindowAnimationSpec,
+}
+
+impl SpecialWorkspaceAnimationSpec {
+    pub const fn visual(self) -> WindowAnimationSpec {
+        self.visual
+    }
+
+    pub const fn animation(self) -> AnimationSpec {
+        self.visual.animation()
+    }
+
+    pub const fn enabled(self) -> bool {
+        self.visual.enabled()
+    }
+
+    pub const fn duration(self) -> AnimationDuration {
+        self.visual.duration()
+    }
+
+    pub const fn curve(self) -> AnimationCurve {
+        self.visual.curve()
+    }
+
+    pub const fn effect(self) -> WindowAnimationType {
+        self.visual.effect()
+    }
+
+    pub const fn scale(self) -> WindowAnimationScale {
+        self.visual.scale()
+    }
+
+    pub const fn direction(self) -> WindowAnimationDirection {
+        self.visual.direction()
+    }
+
+    pub const fn distance(self) -> WindowAnimationDistance {
+        self.visual.distance()
+    }
+
+    pub(crate) fn visual_mut(&mut self) -> &mut WindowAnimationSpec {
+        &mut self.visual
+    }
+}
+
+impl Default for SpecialWorkspaceAnimationSpec {
+    fn default() -> Self {
+        Self {
+            visual: WindowAnimationSpec::with_duration(220),
+        }
+    }
+}
 
 /// Direction selected for a future workspace-switch transition
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -397,6 +457,7 @@ pub struct AnimationsConfig {
     window_open: WindowOpenAnimationSpec,
     window_close: WindowAnimationSpec,
     window_minimize: WindowAnimationSpec,
+    special_workspace: SpecialWorkspaceAnimationSpec,
     workspace_switch: WorkspaceAnimationSpec,
 }
 
@@ -423,6 +484,10 @@ impl AnimationsConfig {
 
     pub const fn window_minimize(self) -> WindowAnimationSpec {
         self.window_minimize
+    }
+
+    pub const fn special_workspace(self) -> SpecialWorkspaceAnimationSpec {
+        self.special_workspace
     }
 
     pub const fn workspace_switch(self) -> WorkspaceAnimationSpec {
@@ -453,6 +518,10 @@ impl AnimationsConfig {
         &mut self.window_minimize
     }
 
+    pub(crate) fn special_workspace_mut(&mut self) -> &mut SpecialWorkspaceAnimationSpec {
+        &mut self.special_workspace
+    }
+
     pub(crate) fn workspace_switch_mut(&mut self) -> &mut WorkspaceAnimationSpec {
         &mut self.workspace_switch
     }
@@ -467,6 +536,7 @@ impl Default for AnimationsConfig {
             window_open: WindowOpenAnimationSpec::default(),
             window_close: WindowAnimationSpec::default(),
             window_minimize: WindowAnimationSpec::default(),
+            special_workspace: SpecialWorkspaceAnimationSpec::default(),
             workspace_switch: WorkspaceAnimationSpec::default(),
         }
     }

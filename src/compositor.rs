@@ -477,6 +477,9 @@ impl State {
         if status.resize_failed || status.opening_failed {
             self.settle_window_relayout();
             self.settle_window_open_fades();
+            if status.opening_failed {
+                self.settle_special_workspace_transition();
+            }
             self.resume_queued_resize_transaction();
             self.request_redraw();
         } else if self.materialize_window_resize_frame(&output.name()) {
@@ -605,6 +608,9 @@ impl State {
         if status.resize_failed || status.opening_failed {
             self.settle_window_relayout();
             self.settle_window_open_fades();
+            if status.opening_failed {
+                self.settle_special_workspace_transition();
+            }
             self.resume_queued_resize_transaction();
             self.request_redraw();
         }

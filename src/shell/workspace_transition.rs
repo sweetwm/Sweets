@@ -28,12 +28,12 @@ impl ShellState {
             || spec.duration().is_zero()
             || self.desktop.special_workspace_active()
         {
-            self.settle_workspace_transitions();
+            self.settle_numbered_workspace_transitions();
             return;
         }
         let Some((source, output_name, output_bounds)) = self.desktop.selected_workspace_context()
         else {
-            self.settle_workspace_transitions();
+            self.settle_numbered_workspace_transitions();
             return;
         };
         if self
@@ -56,7 +56,7 @@ impl ShellState {
     pub(super) fn finish_workspace_switch_intent(&mut self) -> bool {
         let Some((target, output_name, output_bounds)) = self.desktop.selected_workspace_context()
         else {
-            self.settle_workspace_transitions();
+            self.settle_numbered_workspace_transitions();
             return false;
         };
         let Some(intent) = self
@@ -64,11 +64,11 @@ impl ShellState {
             .iter_mut()
             .find(|intent| intent.output_name == output_name)
         else {
-            self.settle_workspace_transitions();
+            self.settle_numbered_workspace_transitions();
             return false;
         };
         if intent.source == target || intent.output_bounds != output_bounds {
-            self.settle_workspace_transitions();
+            self.settle_numbered_workspace_transitions();
             return false;
         }
         intent.target = target;
@@ -124,10 +124,12 @@ impl ShellState {
         output_name: &str,
         sampled_at: Duration,
     ) -> bool {
-        self.workspace_transitions
+        let numbered = self
+            .workspace_transitions
             .iter_mut()
             .filter(|transition| transition.output_name() == output_name)
-            .any(|transition| transition.prepare(sampled_at))
+            .any(|transition| transition.prepare(sampled_at));
+        self.prepare_special_workspace_transition_frame(output_name, sampled_at) || numbered
     }
 
     pub(crate) fn accept_workspace_transition_frame(&mut self, output_name: &str) -> bool {
@@ -137,16 +139,22 @@ impl ShellState {
         self.workspace_transitions.retain_mut(|transition| {
             transition.output_name() != output_name || !transition.accept()
         });
-        accepted
+        self.accept_special_workspace_transition_frame(output_name) || accepted
     }
 
     pub(crate) fn workspace_transition_paces_output(&self, output_name: &str) -> bool {
-        self.workspace_transitions
-            .iter()
-            .any(|transition| transition.output_name() == output_name)
+        self.special_workspace_transition_paces_output(output_name)
+            || self
+                .workspace_transitions
+                .iter()
+                .any(|transition| transition.output_name() == output_name)
     }
 
     pub(crate) fn settle_workspace_transitions(&mut self) -> bool {
+        self.settle_special_workspace_transition() | self.settle_numbered_workspace_transitions()
+    }
+
+    pub(super) fn settle_numbered_workspace_transitions(&mut self) -> bool {
         let changed =
             !self.workspace_transitions.is_empty() || !self.pending_workspace_switches.is_empty();
         self.workspace_transitions.clear();
@@ -159,21 +167,27 @@ impl ShellState {
         id: ViewId,
         scene: bool,
     ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
-        self.workspace_transitions
-            .iter()
-            .find_map(|transition| transition.geometry(id, scene))
+        self.special_workspace_transition_geometry(id).or_else(|| {
+            self.workspace_transitions
+                .iter()
+                .find_map(|transition| transition.geometry(id, scene))
+        })
     }
 
     pub(super) fn visual_presentation_order(&self) -> Vec<ViewId> {
         let ready = self.presentation_order().collect::<Vec<_>>();
-        self.workspace_transitions
-            .iter()
-            .flat_map(WorkspaceTransition::order)
-            .chain(ready.into_iter().filter(|id| {
-                !self
-                    .workspace_transitions
+        self.special_workspace_transition_order()
+            .chain(
+                self.workspace_transitions
                     .iter()
-                    .any(|transition| transition.contains(*id))
+                    .flat_map(WorkspaceTransition::order),
+            )
+            .chain(ready.into_iter().filter(|id| {
+                !self.special_workspace_transition_contains(*id)
+                    && !self
+                        .workspace_transitions
+                        .iter()
+                        .any(|transition| transition.contains(*id))
             }))
             .collect()
     }
@@ -182,6 +196,7 @@ impl ShellState {
         self.workspace_transitions
             .iter()
             .filter_map(WorkspaceTransition::damage)
+            .chain(self.special_workspace_transition_damage())
             .collect()
     }
 }

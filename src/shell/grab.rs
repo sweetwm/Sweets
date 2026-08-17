@@ -60,6 +60,7 @@ impl ShellState {
         source: WindowGrabSource,
     ) -> Option<WindowGrabStart> {
         self.settle_window_open_transforms();
+        self.settle_special_workspace_transform();
         let id = self
             .views
             .iter()

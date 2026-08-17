@@ -39,6 +39,7 @@ mod pointer;
 mod popup;
 mod relayout;
 mod resize;
+mod special_workspace_transition;
 mod transaction;
 mod view;
 mod visual;
@@ -117,6 +118,9 @@ pub(crate) struct ShellState {
     minimize_presentations: Vec<MinimizePresentation>,
     workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
     pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
+    special_workspace_transition: Option<special_workspace_transition::SpecialWorkspaceTransition>,
+    pending_special_workspace_transition:
+        Option<special_workspace_transition::SpecialWorkspaceIntent>,
     pending_layout_reposition: bool,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
@@ -218,6 +222,8 @@ impl ShellState {
             minimize_presentations: Vec::new(),
             workspace_transitions: Vec::new(),
             pending_workspace_switches: Vec::new(),
+            special_workspace_transition: None,
+            pending_special_workspace_transition: None,
             pending_layout_reposition: false,
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
@@ -887,9 +893,11 @@ impl ShellState {
     }
 
     pub(crate) fn toggle_special_workspace(&mut self) -> WorkspaceActionOutcome {
-        self.capture_resize_presentation();
+        let showing = !self.desktop.special_workspace_visible();
+        self.capture_special_workspace_presentation();
         let switched = self.desktop.toggle_special_workspace();
         if switched {
+            self.queue_special_workspace_transition(showing);
             self.settle_window_close_fades();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();

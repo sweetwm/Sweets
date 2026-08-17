@@ -285,6 +285,15 @@ sweets.animations({
         direction = "auto",
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },
+    special_workspace = {
+        enabled = true,
+        type = "fade", -- fade | zoom | slide
+        scale = 0.8,
+        direction = "down",
+        distance = 48,
+        duration = 220,
+        curve = { 0.33, 1.0, 0.68, 1.0 },
+    },
 })
 
 -- === Rules and effects ===
