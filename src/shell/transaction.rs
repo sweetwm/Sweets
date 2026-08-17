@@ -970,13 +970,13 @@ impl ShellState {
             .filter(|closing| closing.barrier_is(&active.barrier))
             .map(|closing| closing.view_id)
             .collect::<Vec<_>>();
-        let ready_target_order = target_order
-            .iter()
-            .copied()
-            .filter(|id| !detached_closing.contains(id))
-            .collect::<Vec<_>>();
-        let closing_topology_covered =
-            covered_topology_removal(&source_order, &ready_target_order, &detached_closing);
+        let detached_minimizing = self.detached_minimize_removals(&active.barrier);
+        let removal_topology_covered = covered_detached_topology_removal(
+            &source_order,
+            &target_order,
+            &detached_closing,
+            &detached_minimizing,
+        );
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
         self.resize_transactions.presented_order = Some(active.order);
@@ -1038,7 +1038,7 @@ impl ShellState {
                 .collect::<Vec<_>>();
             let topology = if let Some(transition) = maximize_cover {
                 ReadyRelayoutTopology::MaximizeCover(transition)
-            } else if active.topology_changed && !opening_topology && !closing_topology_covered {
+            } else if active.topology_changed && !opening_topology && !removal_topology_covered {
                 ReadyRelayoutTopology::Unsafe
             } else {
                 ReadyRelayoutTopology::Stable
@@ -1193,6 +1193,25 @@ fn covered_topology_removal(source: &[ViewId], target: &[ViewId], detached: &[Vi
     !removed.is_empty() && removed.iter().all(|id| detached.contains(id))
 }
 
+fn covered_detached_topology_removal(
+    source: &[ViewId],
+    target: &[ViewId],
+    detached_closing: &[ViewId],
+    detached_minimizing: &[ViewId],
+) -> bool {
+    let detached = detached_closing
+        .iter()
+        .chain(detached_minimizing)
+        .copied()
+        .collect::<Vec<_>>();
+    let ready_target = target
+        .iter()
+        .copied()
+        .filter(|id| !detached.contains(id))
+        .collect::<Vec<_>>();
+    covered_topology_removal(source, &ready_target, &detached)
+}
+
 fn classify_maximize_cover_transition(
     source: &[ViewId],
     target: &[ViewId],
@@ -1301,7 +1320,8 @@ mod tests {
 
     use super::{
         ActiveResizeTransaction, SpecialPresentation, classify_maximize_cover_transition,
-        covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
+        covered_detached_topology_removal, covered_topology_removal,
+        direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
         select_presented_target, should_begin_relayout, should_skip_superseded_completion,
@@ -1445,6 +1465,25 @@ mod tests {
         assert!(!covered_topology_removal(
             &[first, second, third],
             &[third, second, first],
+            &[],
+        ));
+
+        assert!(covered_detached_topology_removal(
+            &[first, second, third],
+            &[first, third],
+            &[],
+            &[second],
+        ));
+        assert!(covered_detached_topology_removal(
+            &[first, second, third],
+            &[first, third],
+            &[second],
+            &[],
+        ));
+        assert!(!covered_detached_topology_removal(
+            &[first, second, third],
+            &[first, third],
+            &[],
             &[],
         ));
     }
