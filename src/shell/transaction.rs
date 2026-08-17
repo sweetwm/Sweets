@@ -351,13 +351,8 @@ impl ShellState {
         }
 
         let client = block_commit.then(|| surface.client()).flatten();
-        let barrier = if self.resize_transactions.is_active() {
-            self.resize_transactions.queue_latest_with_blocker(client)
-        } else {
-            let barrier = self.resize_transactions.queue_latest_with_blocker(client);
-            self.begin_resize_transaction();
-            barrier
-        };
+        let begin_transaction = !self.resize_transactions.is_active();
+        let barrier = self.resize_transactions.queue_latest_with_blocker(client);
         self.closing_presentations.push(super::ClosingPresentation {
             view_id,
             output_name,
@@ -368,6 +363,12 @@ impl ShellState {
             effects,
             fade: super::close_fade::WindowCloseFade::new(generation, outer, fade_spec),
         });
+        // Install the detached owner before a transaction that has no configure
+        // participants can complete synchronously. Relayout admission must be
+        // able to prove that every removed source member is already covered.
+        if begin_transaction {
+            self.begin_resize_transaction();
+        }
         if barrier.is_signaled() {
             self.handoff_close_presentations(&barrier);
             trace!(
@@ -597,6 +598,7 @@ impl ShellState {
         if self.resize_transactions.presented_focus == Some(Some(view_id)) {
             self.resize_transactions.presented_focus = Some(current_focus);
         }
+        let presented_order = self.resize_transactions.presented_order.clone();
         let Some(active) = self.resize_transactions.active.as_mut() else {
             return;
         };
@@ -609,6 +611,19 @@ impl ShellState {
         if active.focus == Some(view_id) {
             active.focus = current_focus;
         }
+        // Resource destruction can remove the detached close owner from both
+        // held and target orders before the survivor transaction completes.
+        // Recompute membership from the orders that still exist; retaining the
+        // original topology bit would misclassify a survivor-only resize as an
+        // uncovered removal and force its immediate endpoint.
+        let ready_membership = active
+            .order
+            .iter()
+            .copied()
+            .filter(|id| !self.desktop.is_closing(*id))
+            .collect::<Vec<_>>();
+        active.topology_changed =
+            presentation_membership_changed(presented_order.as_deref(), &ready_membership);
         if active.waiting.is_empty() {
             let generation = active.generation;
             self.complete_resize_transaction(generation, false);
@@ -784,9 +799,8 @@ impl ShellState {
             .copied()
             .filter(|id| !self.desktop.is_closing(*id))
             .collect::<Vec<_>>();
-        let topology_changed = presented_order
-            .as_deref()
-            .is_some_and(|presented| !same_presentation_membership(presented, &ready_membership));
+        let topology_changed =
+            presentation_membership_changed(presented_order.as_deref(), &ready_membership);
         let generation = self.resize_transactions.next_generation();
         let active = ActiveResizeTransaction {
             generation,
@@ -896,6 +910,19 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         let target_order = active.order.clone();
+        let detached_closing = self
+            .closing_presentations
+            .iter()
+            .filter(|closing| closing.barrier_is(&active.barrier))
+            .map(|closing| closing.view_id)
+            .collect::<Vec<_>>();
+        let ready_target_order = target_order
+            .iter()
+            .copied()
+            .filter(|id| !detached_closing.contains(id))
+            .collect::<Vec<_>>();
+        let closing_topology_covered =
+            covered_topology_removal(&source_order, &ready_target_order, &detached_closing);
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
         self.resize_transactions.presented_order = Some(active.order);
@@ -972,7 +999,7 @@ impl ShellState {
                         }
                     })
                     .collect(),
-                active.topology_changed && !opening_topology,
+                active.topology_changed && !opening_topology && !closing_topology_covered,
                 !timed_out,
                 active.layout_reposition,
             );
@@ -1073,6 +1100,26 @@ fn same_presentation_membership(source: &[ViewId], target: &[ViewId]) -> bool {
         && target.iter().all(|id| source.contains(id))
 }
 
+fn presentation_membership_changed(presented: Option<&[ViewId]>, ready: &[ViewId]) -> bool {
+    presented.is_some_and(|presented| !same_presentation_membership(presented, ready))
+}
+
+/// A detached close snapshot makes a removal-only membership change safe for
+/// survivor relayout. Any added or otherwise uncovered member keeps the
+/// conservative topology fallback.
+fn covered_topology_removal(source: &[ViewId], target: &[ViewId], detached: &[ViewId]) -> bool {
+    if same_presentation_membership(source, target) || target.iter().any(|id| !source.contains(id))
+    {
+        return false;
+    }
+    let removed = source
+        .iter()
+        .copied()
+        .filter(|id| !target.contains(id))
+        .collect::<Vec<_>>();
+    !removed.is_empty() && removed.iter().all(|id| detached.contains(id))
+}
+
 fn should_skip_superseded_completion(queued: bool, direct_manipulation: bool) -> bool {
     queued && !direct_manipulation
 }
@@ -1122,13 +1169,14 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, direct_manipulation_completion,
-        held_transaction_chain_is_idle, interactive_resize_completion, move_overlay_order,
-        participates_in_relayout, rebind_barrier, same_presentation_membership,
+        ActiveResizeTransaction, SpecialPresentation, covered_topology_removal,
+        direct_manipulation_completion, held_transaction_chain_is_idle,
+        interactive_resize_completion, move_overlay_order, participates_in_relayout,
+        presentation_membership_changed, rebind_barrier, same_presentation_membership,
         select_presented_target, should_begin_relayout, should_skip_superseded_completion,
         x11_covering_target,
     };
-    use crate::desktop::DesktopState;
+    use crate::desktop::{DesktopState, ViewId};
     use crate::layout::LayoutRect;
     use crate::shell::ShellState;
 
@@ -1234,6 +1282,57 @@ mod tests {
             .filter(|id| !desktop.is_closing(*id))
             .collect::<Vec<_>>();
         assert!(!same_presentation_membership(&presented, &ready_membership));
+    }
+
+    #[test]
+    fn only_snapshot_covered_removals_admit_topology_relayout() {
+        let first = ViewId::for_test(1);
+        let second = ViewId::for_test(2);
+        let third = ViewId::for_test(3);
+        let newcomer = ViewId::for_test(4);
+
+        assert!(covered_topology_removal(
+            &[first, second, third],
+            &[first, third],
+            &[second],
+        ));
+        assert!(covered_topology_removal(
+            &[first, second, third],
+            &[first],
+            &[second, third],
+        ));
+        assert!(!covered_topology_removal(
+            &[first, second, third],
+            &[first, third],
+            &[],
+        ));
+        assert!(!covered_topology_removal(
+            &[first, second, third],
+            &[first, third, newcomer],
+            &[second],
+        ));
+        assert!(!covered_topology_removal(
+            &[first, second, third],
+            &[third, second, first],
+            &[],
+        ));
+    }
+
+    #[test]
+    fn forgetting_detached_close_member_recomputes_survivor_membership() {
+        let first = ViewId::for_test(1);
+        let closing = ViewId::for_test(2);
+        let newcomer = ViewId::for_test(3);
+
+        assert!(presentation_membership_changed(
+            Some(&[first, closing]),
+            &[first],
+        ));
+        assert!(!presentation_membership_changed(Some(&[first]), &[first],));
+        assert!(presentation_membership_changed(
+            Some(&[first]),
+            &[first, newcomer],
+        ));
     }
 
     #[test]
