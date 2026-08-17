@@ -80,6 +80,7 @@ impl ShellState {
             let grab = match kind {
                 GrabKind::Move => {
                     let visual_origin = self.presented_target(id)?.0;
+                    let cover_vacated_slot = self.desktop.tiled_move_needs_vacated_cover(id);
                     let anchor = match source {
                         WindowGrabSource::Compositor { pointer } if self.drag_center_cursor => {
                             TiledMoveAnchor::CenterAt(pointer)
@@ -95,6 +96,9 @@ impl ShellState {
                         self.finish_resize_transactions();
                         return None;
                     };
+                    if cover_vacated_slot {
+                        self.begin_vacated_slot_presentation(id);
+                    }
                     self.stage_resize_transaction();
                     Some(WindowGrabStart::Tiled(grab))
                 }

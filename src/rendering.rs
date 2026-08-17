@@ -415,7 +415,7 @@ impl CursorRenderer {
                         for effect in close.effects.iter().rev() {
                             queue.push_front(SceneElement::Blur(effect.clone()));
                         }
-                    } else if output.target == RenderTarget::Display {
+                    } else if close.failure_is_fatal && output.target == RenderTarget::Display {
                         self.closing_failed.set(true);
                     }
                 }

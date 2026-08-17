@@ -239,6 +239,12 @@ impl ClosingPresentation {
     }
 }
 
+impl super::VacatedSlotPresentation {
+    pub(super) fn scene_sample(&self) -> CloseFadeSceneSample {
+        self.fade.scene_sample()
+    }
+}
+
 impl ShellState {
     pub(super) fn rebind_close_presentations(
         &mut self,
@@ -249,6 +255,12 @@ impl ShellState {
         for closing in &mut self.closing_presentations {
             changed |= super::transaction::rebind_barrier(&mut closing.barrier, from, to);
         }
+        for presentation in &mut self.vacated_slot_presentations {
+            if presentation.barrier == *from {
+                presentation.barrier = to.clone();
+                changed = true;
+            }
+        }
         changed
     }
 
@@ -256,7 +268,10 @@ impl ShellState {
         &mut self,
         barrier: &smithay::wayland::compositor::Barrier,
     ) -> bool {
-        let mut changed = false;
+        let before = self.vacated_slot_presentations.len();
+        self.vacated_slot_presentations
+            .retain(|presentation| presentation.barrier != *barrier);
+        let mut changed = before != self.vacated_slot_presentations.len();
         let mut running = self
             .closing_presentations
             .iter()
@@ -330,11 +345,19 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_close_fades(&mut self) -> bool {
-        let changed =
-            !self.closing_presentations.is_empty() || !self.minimize_presentations.is_empty();
+        let changed = !self.closing_presentations.is_empty()
+            || !self.minimize_presentations.is_empty()
+            || !self.vacated_slot_presentations.is_empty();
         self.closing_presentations.clear();
         self.minimize_presentations.clear();
+        self.vacated_slot_presentations.clear();
         changed
+    }
+
+    pub(super) fn has_vacated_slot_presentation(&self, view_id: ViewId) -> bool {
+        self.vacated_slot_presentations
+            .iter()
+            .any(|presentation| presentation.view_id == view_id)
     }
 
     pub(super) fn disable_window_close_fades(&mut self) -> bool {
@@ -363,6 +386,7 @@ impl ShellState {
 mod tests {
     use super::WindowCloseFade;
     use crate::{animation::TransitionGeneration, layout::LayoutRect};
+    use smithay::wayland::compositor::Barrier;
     use std::time::Duration;
 
     fn spec() -> sweets_config::WindowAnimationSpec {
@@ -413,6 +437,32 @@ mod tests {
         assert!(close.prepare(Duration::from_millis(100)));
         assert_eq!(close.scene_sample().alpha, 0.0);
         assert!(close.accept());
+    }
+
+    #[test]
+    fn vacated_slot_cover_follows_the_latest_reflow_barrier() {
+        let mut shell = crate::shell::ShellState::default();
+        let view_id = crate::desktop::ViewId::for_test(7);
+        let source = LayoutRect::new((10, 20), (100, 80));
+        let first = Barrier::new(false);
+        let latest = Barrier::new(false);
+        shell
+            .vacated_slot_presentations
+            .push(crate::shell::VacatedSlotPresentation {
+                view_id,
+                output_name: "test".to_owned(),
+                barrier: first.clone(),
+                special: false,
+                effects: Vec::new(),
+                fade: WindowCloseFade::new(TransitionGeneration::FIRST, source, None),
+            });
+
+        assert!(shell.has_vacated_slot_presentation(view_id));
+        assert!(shell.rebind_close_presentations(&first, &latest));
+        assert!(!shell.handoff_close_presentations(&first));
+        assert!(shell.has_vacated_slot_presentation(view_id));
+        assert!(shell.handoff_close_presentations(&latest));
+        assert!(!shell.has_vacated_slot_presentation(view_id));
     }
 
     #[test]
