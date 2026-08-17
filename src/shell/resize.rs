@@ -327,6 +327,7 @@ impl ShellState {
                 view.resize = None;
             }
         }
+        self.prune_relayout_batch();
         accepted
     }
 

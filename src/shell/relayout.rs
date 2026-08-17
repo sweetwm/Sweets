@@ -30,6 +30,20 @@ pub(super) struct RelayoutBatch {
     source_order: Vec<ViewId>,
     target_order: Vec<ViewId>,
     members: Vec<ViewId>,
+    maximize_cover: Option<MaximizeCoverTransition>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct MaximizeCoverTransition {
+    pub(super) view_id: ViewId,
+    pub(super) entering: bool,
+    pub(super) retained_background: Vec<ViewId>,
+}
+
+pub(super) enum ReadyRelayoutTopology {
+    Stable,
+    Unsafe,
+    MaximizeCover(MaximizeCoverTransition),
 }
 
 impl ShellState {
@@ -38,10 +52,15 @@ impl ShellState {
         source_order: Vec<ViewId>,
         target_order: Vec<ViewId>,
         candidates: Vec<ReadyRelayoutCandidate>,
-        topology_changed: bool,
+        topology: ReadyRelayoutTopology,
         covering_ready: bool,
         allow_layout_reposition: bool,
     ) -> bool {
+        let (topology_changed, maximize_cover) = match topology {
+            ReadyRelayoutTopology::Stable => (false, None),
+            ReadyRelayoutTopology::Unsafe => (true, None),
+            ReadyRelayoutTopology::MaximizeCover(transition) => (false, Some(transition)),
+        };
         let changed = candidates
             .into_iter()
             .filter_map(|candidate| {
@@ -229,6 +248,7 @@ impl ShellState {
             source_order,
             target_order,
             members,
+            maximize_cover,
         };
         debug!(
             members = self.relayout_batch.members.len(),
@@ -273,6 +293,7 @@ impl ShellState {
                 &self.relayout_batch.source_order,
                 &self.relayout_batch.target_order,
                 &[],
+                &[],
                 true,
             ));
         }
@@ -300,8 +321,23 @@ impl ShellState {
             &self.relayout_batch.source_order,
             &self.relayout_batch.target_order,
             &overlay,
+            self.relayout_batch
+                .maximize_cover
+                .as_ref()
+                .filter(|transition| transition.entering)
+                .map_or(&[], |transition| transition.retained_background.as_slice()),
             false,
         ))
+    }
+
+    /// Maximize cover backgrounds are display-only. Input follows the logical
+    /// target membership, so a sibling retained under the growing cover cannot
+    /// receive pointer focus or clicks.
+    pub(super) fn maximize_cover_input_order(&self) -> Option<Vec<ViewId>> {
+        self.relayout_batch
+            .maximize_cover
+            .as_ref()
+            .map(|_| self.relayout_batch.target_order.clone())
     }
 
     pub(super) fn prune_relayout_batch(&mut self) {
@@ -383,6 +419,7 @@ fn compose_relayout_order(
     source: &[ViewId],
     target: &[ViewId],
     overlay: &[ViewId],
+    retained_background: &[ViewId],
     source_pending: bool,
 ) -> Vec<ViewId> {
     if source_pending {
@@ -392,6 +429,12 @@ fn compose_relayout_order(
         .iter()
         .copied()
         .chain(target.iter().copied().filter(|id| !overlay.contains(id)))
+        .chain(
+            retained_background
+                .iter()
+                .copied()
+                .filter(|id| !overlay.contains(id) && !target.contains(id)),
+        )
         .collect()
 }
 
@@ -476,11 +519,21 @@ mod tests {
         let source = [first, second, third];
         let target = [third, second, first];
 
-        assert_eq!(compose_relayout_order(&source, &target, &[], true), source);
         assert_eq!(
-            compose_relayout_order(&source, &target, &[first, third], false),
+            compose_relayout_order(&source, &target, &[], &[], true),
+            source
+        );
+        assert_eq!(
+            compose_relayout_order(&source, &target, &[first, third], &[], false),
             [first, third, second]
         );
-        assert_eq!(compose_relayout_order(&source, &target, &[], false), target);
+        assert_eq!(
+            compose_relayout_order(&source, &target, &[], &[], false),
+            target
+        );
+        assert_eq!(
+            compose_relayout_order(&source, &[third], &[third], &[first, second], false),
+            [third, first, second]
+        );
     }
 }
