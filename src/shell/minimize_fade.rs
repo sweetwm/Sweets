@@ -23,6 +23,8 @@ fn admit_minimize_animation(transaction_active: bool, destination_materialized: 
 struct PendingMinimizeSample {
     frame: AnimationFrameSample,
     alpha: f32,
+    scale: f64,
+    offset: (i32, i32),
     endpoint: bool,
 }
 
@@ -39,9 +41,11 @@ pub(super) struct WindowMinimizeFade {
     generation: TransitionGeneration,
     outer: LayoutRect,
     accepted_alpha: f32,
+    accepted_scale: f64,
+    accepted_offset: (i32, i32),
     pending: Option<PendingMinimizeSample>,
     phase: MinimizePhase,
-    spec: sweets_config::AnimationSpec,
+    spec: sweets_config::WindowAnimationSpec,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -54,12 +58,14 @@ impl WindowMinimizeFade {
     pub(super) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,
-        spec: sweets_config::AnimationSpec,
+        spec: sweets_config::WindowAnimationSpec,
     ) -> Self {
         Self {
             generation,
             outer,
             accepted_alpha: 1.0,
+            accepted_scale: 1.0,
+            accepted_offset: (0, 0),
             pending: None,
             phase: MinimizePhase::WaitingMinimize,
             spec,
@@ -117,6 +123,8 @@ impl WindowMinimizeFade {
         self.pending = Some(PendingMinimizeSample {
             frame: AnimationFrameSample::new(self.generation, sampled_at),
             alpha: alpha.clamp(0.0, 1.0),
+            scale: super::open_fade::whole_object_scale(self.spec, f64::from(alpha)),
+            offset: super::open_fade::whole_object_offset(self.spec, f64::from(alpha)),
             endpoint,
         });
         true
@@ -131,11 +139,19 @@ impl WindowMinimizeFade {
             return false;
         }
         self.accepted_alpha = pending.alpha;
+        self.accepted_scale = pending.scale;
+        self.accepted_offset = pending.offset;
         let target = match self.phase {
             MinimizePhase::SourceMinimize => Some((0.0, false)),
             MinimizePhase::SourceRestore => Some((1.0, true)),
             MinimizePhase::Running { restoring, .. } if pending.endpoint => {
                 self.accepted_alpha = if restoring { 1.0 } else { 0.0 };
+                self.accepted_scale =
+                    super::open_fade::whole_object_scale(self.spec, f64::from(self.accepted_alpha));
+                self.accepted_offset = super::open_fade::whole_object_offset(
+                    self.spec,
+                    f64::from(self.accepted_alpha),
+                );
                 return true;
             }
             _ => None,
@@ -148,7 +164,7 @@ impl WindowMinimizeFade {
             f64::from(self.accepted_alpha),
             target,
             pending.frame.sampled_at(),
-            self.spec,
+            self.spec.animation(),
         )
         .ok()
         .flatten();
@@ -160,6 +176,10 @@ impl WindowMinimizeFade {
             false
         } else {
             self.accepted_alpha = target as f32;
+            self.accepted_scale =
+                super::open_fade::whole_object_scale(self.spec, f64::from(self.accepted_alpha));
+            self.accepted_offset =
+                super::open_fade::whole_object_offset(self.spec, f64::from(self.accepted_alpha));
             true
         }
     }
@@ -180,17 +200,25 @@ impl WindowMinimizeFade {
     }
 
     fn scene_sample(&self) -> CloseFadeSceneSample {
-        let alpha = self
-            .pending
-            .map_or(self.accepted_alpha, |sample| sample.alpha);
+        let (alpha, scale, offset) = self.pending.map_or(
+            (
+                self.accepted_alpha,
+                self.accepted_scale,
+                self.accepted_offset,
+            ),
+            |sample| (sample.alpha, sample.scale, sample.offset),
+        );
         CloseFadeSceneSample {
             generation: self.generation,
             outer: self.outer,
-            geometry_outer: self.outer,
+            geometry_outer: super::open_fade::transform_layout_rect(
+                self.outer, self.outer, scale, offset,
+            )
+            .unwrap_or(self.outer),
             alpha,
-            scale: 1.0,
-            offset: (0, 0),
-            effect: sweets_config::WindowAnimationType::Fade,
+            scale,
+            offset,
+            effect: self.spec.effect(),
         }
     }
 
@@ -201,7 +229,7 @@ impl WindowMinimizeFade {
             commit: self.damage_commit,
             geometry: super::open_fade::transition_damage_bounds(
                 self.outer,
-                (0, 0),
+                super::open_fade::whole_object_endpoint_offset(self.spec),
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
             output_name: output_name.to_owned(),
@@ -465,12 +493,35 @@ mod tests {
     use crate::{animation::TransitionGeneration, layout::LayoutRect};
     use std::time::Duration;
 
-    fn spec() -> sweets_config::AnimationSpec {
+    fn spec() -> sweets_config::WindowAnimationSpec {
         sweets_config::load_source(
             std::path::Path::new("/test/minimize.lua"),
             b"sweets.animations({ window_minimize = { duration = 100, curve = { 0, 0, 1, 1 } } })",
         )
         .expect("valid animation config")
+        .animations()
+        .window_minimize()
+    }
+
+    fn zoom_spec() -> sweets_config::WindowAnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/minimize-zoom.lua"),
+            b"sweets.animations({ window_minimize = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid minimize zoom config")
+        .animations()
+        .window_minimize()
+    }
+
+    fn slide_spec(direction: &str) -> sweets_config::WindowAnimationSpec {
+        let source = format!(
+            "sweets.animations({{ window_minimize = {{ type = 'slide', direction = '{direction}', distance = 48, duration = 100, curve = {{ 0, 0, 1, 1 }} }} }})"
+        );
+        sweets_config::load_source(
+            std::path::Path::new("/test/minimize-slide.lua"),
+            source.as_bytes(),
+        )
+        .expect("valid minimize slide config")
         .animations()
         .window_minimize()
     }
@@ -519,6 +570,83 @@ mod tests {
         assert!(fade.prepare(Duration::from_millis(100)));
         assert_eq!(fade.scene_sample().alpha, 0.0);
         assert!(fade.accept());
+    }
+
+    #[test]
+    fn minimize_zoom_reverses_every_component_from_the_accepted_sample() {
+        let mut fade = WindowMinimizeFade::new(
+            TransitionGeneration::FIRST,
+            LayoutRect::new((10, 20), (100, 80)),
+            zoom_spec(),
+        );
+        assert!(fade.begin_minimize());
+        assert!(fade.prepare(Duration::ZERO));
+        assert!(!fade.accept());
+
+        assert!(fade.prepare(Duration::from_millis(50)));
+        let midpoint = fade.scene_sample();
+        assert!((midpoint.alpha - 0.5).abs() < f32::EPSILON);
+        assert!((midpoint.scale - 0.9).abs() < f64::EPSILON);
+        assert_eq!(midpoint.geometry_outer, LayoutRect::new((15, 24), (90, 72)));
+        assert!(!fade.accept());
+
+        fade.hold_for_restore();
+        let held = fade.scene_sample();
+        assert_eq!(held.alpha, midpoint.alpha);
+        assert_eq!(held.scale, midpoint.scale);
+        assert_eq!(held.offset, midpoint.offset);
+        assert_eq!(held.geometry_outer, midpoint.geometry_outer);
+        assert!(fade.begin_restore());
+        assert!(fade.prepare(Duration::from_millis(60)));
+        let reversed_source = fade.scene_sample();
+        assert_eq!(reversed_source.alpha, midpoint.alpha);
+        assert_eq!(reversed_source.scale, midpoint.scale);
+        assert_eq!(reversed_source.geometry_outer, midpoint.geometry_outer);
+        assert!(!fade.accept());
+
+        assert!(fade.prepare(Duration::from_millis(110)));
+        let reverse_midpoint = fade.scene_sample();
+        assert!((reverse_midpoint.alpha - 0.75).abs() < f32::EPSILON);
+        assert!((reverse_midpoint.scale - 0.95).abs() < f64::EPSILON);
+        assert_eq!(
+            reverse_midpoint.geometry_outer,
+            LayoutRect::new((13, 22), (95, 76))
+        );
+    }
+
+    #[test]
+    fn minimize_slide_uses_one_rigid_pose_for_every_direction() {
+        for (direction, endpoint) in [
+            ("left", (-48, 0)),
+            ("right", (48, 0)),
+            ("up", (0, -48)),
+            ("down", (0, 48)),
+        ] {
+            let mut fade = WindowMinimizeFade::new(
+                TransitionGeneration::FIRST,
+                LayoutRect::new((10, 20), (100, 80)),
+                slide_spec(direction),
+            );
+            assert!(fade.begin_minimize());
+            assert!(fade.prepare(Duration::ZERO));
+            assert!(!fade.accept());
+
+            assert!(fade.prepare(Duration::from_millis(50)));
+            let midpoint = fade.scene_sample();
+            assert_eq!(midpoint.offset, (endpoint.0 / 2, endpoint.1 / 2));
+            assert_eq!(midpoint.scale, 1.0);
+            assert_eq!(
+                midpoint.geometry_outer,
+                LayoutRect::new((10 + endpoint.0 / 2, 20 + endpoint.1 / 2), (100, 80))
+            );
+            assert!(!fade.accept());
+
+            fade.hold_for_restore();
+            assert_eq!(fade.scene_sample().offset, midpoint.offset);
+            assert!(fade.begin_restore());
+            assert!(fade.prepare(Duration::from_millis(60)));
+            assert_eq!(fade.scene_sample().offset, midpoint.offset);
+        }
     }
 
     #[test]

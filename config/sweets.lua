@@ -272,6 +272,10 @@ sweets.animations({
     },
     window_minimize = {
         enabled = true,
+        type = "fade", -- fade | zoom | slide
+        scale = 0.8,
+        direction = "down",
+        distance = 48,
         duration = 160,
         curve = { 0.33, 1.0, 0.68, 1.0 },
     },

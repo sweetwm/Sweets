@@ -43,34 +43,21 @@ pub(super) struct WindowOpenFade {
 
 #[derive(Clone, Copy, Debug)]
 struct OpenFadeSpec {
-    animation: sweets_config::AnimationSpec,
-    effect: sweets_config::WindowAnimationType,
-    scale: sweets_config::WindowAnimationScale,
-    direction: sweets_config::WindowAnimationDirection,
-    distance: sweets_config::WindowAnimationDistance,
+    visual: sweets_config::WindowAnimationSpec,
     restore: bool,
 }
 
 impl OpenFadeSpec {
     fn opening(spec: sweets_config::WindowOpenAnimationSpec) -> Self {
         Self {
-            animation: spec.animation(),
-            effect: spec.effect(),
-            scale: spec.scale(),
-            direction: spec.direction(),
-            distance: spec.distance(),
+            visual: spec,
             restore: false,
         }
     }
 
-    fn restore(animation: sweets_config::AnimationSpec) -> Self {
-        let defaults = sweets_config::WindowAnimationSpec::default();
+    fn restore(spec: sweets_config::WindowAnimationSpec) -> Self {
         Self {
-            animation,
-            effect: sweets_config::WindowAnimationType::Fade,
-            scale: defaults.scale(),
-            direction: defaults.direction(),
-            distance: defaults.distance(),
+            visual: spec,
             restore: true,
         }
     }
@@ -141,7 +128,7 @@ impl WindowOpenFade {
         output_name: String,
         outer: LayoutRect,
         content: LayoutRect,
-        spec: sweets_config::AnimationSpec,
+        spec: sweets_config::WindowAnimationSpec,
     ) -> Self {
         Self::from_spec(
             generation,
@@ -215,7 +202,7 @@ impl WindowOpenFade {
                     0.0,
                     1.0,
                     pending.frame.sampled_at(),
-                    self.spec.animation,
+                    self.spec.visual.animation(),
                 )
                 .ok()
                 .flatten();
@@ -261,7 +248,7 @@ impl WindowOpenFade {
             fade,
             scale,
             offset,
-            effect: self.spec.effect,
+            effect: self.spec.visual.effect(),
         }
     }
 
@@ -557,7 +544,7 @@ impl ShellState {
             .find(|view| view.id() == id)?
             .open_fade
             .as_ref()
-            .filter(|open| open.spec.effect != sweets_config::WindowAnimationType::Fade)
+            .filter(|open| open.spec.visual.effect() != sweets_config::WindowAnimationType::Fade)
             .map(WindowOpenFade::accepted_presentation)
     }
 
@@ -600,11 +587,9 @@ impl ShellState {
     pub(crate) fn settle_window_open_transforms(&mut self) -> bool {
         let mut changed = false;
         for view in &mut self.views {
-            if view
-                .open_fade
-                .as_ref()
-                .is_some_and(|open| open.spec.effect != sweets_config::WindowAnimationType::Fade)
-            {
+            if view.open_fade.as_ref().is_some_and(|open| {
+                open.spec.visual.effect() != sweets_config::WindowAnimationType::Fade
+            }) {
                 view.open_fade = None;
                 changed = true;
             }
@@ -614,27 +599,42 @@ impl ShellState {
 }
 
 fn opening_scale(spec: OpenFadeSpec, progress: f64) -> f64 {
-    if spec.effect != sweets_config::WindowAnimationType::Zoom {
-        return 1.0;
-    }
-    let progress = progress.clamp(0.0, 1.0);
-    let source = spec.scale.value();
-    (source + (1.0 - source) * progress).clamp(source, 1.0)
+    whole_object_scale(spec.visual, progress)
 }
 
 fn opening_offset(spec: OpenFadeSpec, progress: f64) -> (i32, i32) {
-    if spec.effect != sweets_config::WindowAnimationType::Slide {
-        return (0, 0);
-    }
-    interpolate_offset(
-        spec.direction.offset(spec.distance),
-        1.0 - progress.clamp(0.0, 1.0),
-    )
+    whole_object_offset(spec.visual, progress)
 }
 
 fn opening_endpoint_offset(spec: OpenFadeSpec) -> (i32, i32) {
-    if spec.effect == sweets_config::WindowAnimationType::Slide {
-        spec.direction.offset(spec.distance)
+    whole_object_endpoint_offset(spec.visual)
+}
+
+pub(super) fn whole_object_scale(spec: sweets_config::WindowAnimationSpec, visibility: f64) -> f64 {
+    if spec.effect() != sweets_config::WindowAnimationType::Zoom {
+        return 1.0;
+    }
+    let visibility = visibility.clamp(0.0, 1.0);
+    let hidden = spec.scale().value();
+    (hidden + (1.0 - hidden) * visibility).clamp(hidden, 1.0)
+}
+
+pub(super) fn whole_object_offset(
+    spec: sweets_config::WindowAnimationSpec,
+    visibility: f64,
+) -> (i32, i32) {
+    if spec.effect() != sweets_config::WindowAnimationType::Slide {
+        return (0, 0);
+    }
+    interpolate_offset(
+        spec.direction().offset(spec.distance()),
+        1.0 - visibility.clamp(0.0, 1.0),
+    )
+}
+
+pub(super) fn whole_object_endpoint_offset(spec: sweets_config::WindowAnimationSpec) -> (i32, i32) {
+    if spec.effect() == sweets_config::WindowAnimationType::Slide {
+        spec.direction().offset(spec.distance())
     } else {
         (0, 0)
     }
@@ -795,6 +795,16 @@ mod tests {
         .window_open()
     }
 
+    fn minimize_zoom_spec() -> sweets_config::WindowAnimationSpec {
+        sweets_config::load_source(
+            std::path::Path::new("/test/restore-zoom.lua"),
+            b"sweets.animations({ window_minimize = { type = 'zoom', scale = 0.7, duration = 100, curve = { 0, 0, 1, 1 } } })",
+        )
+        .expect("valid restore zoom animation config")
+        .animations()
+        .window_minimize()
+    }
+
     #[test]
     fn first_accepted_frame_is_invisible_then_reaches_exact_endpoint() {
         let mut open = WindowOpenFade::new(
@@ -854,6 +864,34 @@ mod tests {
             LayoutRect::new((10, 20), (100, 80))
         );
         assert!(open.accept());
+    }
+
+    #[test]
+    fn incompatible_restore_uses_the_configured_minimize_hidden_pose() {
+        let mut restore = WindowOpenFade::new_restore(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            LayoutRect::new((10, 20), (100, 80)),
+            LayoutRect::new((12, 22), (96, 76)),
+            minimize_zoom_spec(),
+        );
+        assert!(restore.is_restore());
+        assert!(restore.prepare(Duration::ZERO));
+        let source = restore.scene_sample();
+        assert_eq!(source.fade, 0.0);
+        assert!((source.scale - 0.7).abs() < f64::EPSILON);
+        assert_eq!(source.geometry_outer, LayoutRect::new((25, 32), (70, 56)));
+        assert!(!restore.accept());
+
+        assert!(restore.prepare(Duration::from_millis(100)));
+        let endpoint = restore.scene_sample();
+        assert_eq!(endpoint.fade, 1.0);
+        assert_eq!(endpoint.scale, 1.0);
+        assert_eq!(
+            endpoint.geometry_outer,
+            LayoutRect::new((10, 20), (100, 80))
+        );
+        assert!(restore.accept());
     }
 
     #[test]
