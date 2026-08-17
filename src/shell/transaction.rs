@@ -9,7 +9,10 @@ use tracing::{debug, trace};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
-use super::{SceneSurface, ShellState, SurfaceDamagePolicy, relayout::ReadyRelayoutCandidate};
+use super::{
+    SceneSurface, ShellState, SurfaceDamagePolicy,
+    relayout::{MaximizeCoverTransition, ReadyRelayoutCandidate, ReadyRelayoutTopology},
+};
 
 mod readiness;
 mod state;
@@ -158,7 +161,15 @@ impl ShellState {
     }
 
     fn capture_presentation_membership(&mut self) {
-        self.resize_transactions.presented_order = Some(self.presentation_order().collect());
+        let order = self.presentation_order().collect::<Vec<_>>();
+        self.resize_transactions.presented_maximized = Some(
+            order
+                .iter()
+                .copied()
+                .filter(|id| self.desktop.is_maximized(*id))
+                .collect(),
+        );
+        self.resize_transactions.presented_order = Some(order);
         self.resize_transactions.presented_focus = Some(self.desktop.focused());
         self.resize_transactions.presented_special = Some(
             self.desktop
@@ -595,6 +606,9 @@ impl ShellState {
         if let Some(order) = self.resize_transactions.presented_order.as_mut() {
             order.retain(|candidate| *candidate != view_id);
         }
+        if let Some(maximized) = self.resize_transactions.presented_maximized.as_mut() {
+            maximized.retain(|candidate| *candidate != view_id);
+        }
         if self.resize_transactions.presented_focus == Some(Some(view_id)) {
             self.resize_transactions.presented_focus = Some(current_focus);
         }
@@ -910,6 +924,31 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         let target_order = active.order.clone();
+        let source_maximized = self
+            .resize_transactions
+            .presented_maximized
+            .clone()
+            .unwrap_or_default();
+        let target_maximized = target_order
+            .iter()
+            .copied()
+            .filter(|id| self.desktop.is_maximized(*id))
+            .collect::<Vec<_>>();
+        let maximize_cover = classify_maximize_cover_transition(
+            &source_order,
+            &target_order,
+            &source_maximized,
+            &target_maximized,
+            |first, second| {
+                self.desktop.workspace_for_view(first) == self.desktop.workspace_for_view(second)
+            },
+            |id| {
+                self.desktop.is_mapped(id)
+                    && !self.desktop.is_closing(id)
+                    && !self.desktop.is_minimized(id)
+                    && self.views.iter().any(|view| view.id() == id)
+            },
+        );
         let detached_closing = self
             .closing_presentations
             .iter()
@@ -926,6 +965,7 @@ impl ShellState {
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
         self.resize_transactions.presented_order = Some(active.order);
+        self.resize_transactions.presented_maximized = Some(target_maximized);
         self.resize_transactions.presented_focus = Some(active.focus);
         self.resize_transactions.presented_special = Some(active.special);
         self.resize_transactions.presented_special_overlay = Some(active.special_overlay);
@@ -971,6 +1011,13 @@ impl ShellState {
                     },
                 )
                 .collect::<Vec<_>>();
+            let topology = if let Some(transition) = maximize_cover {
+                ReadyRelayoutTopology::MaximizeCover(transition)
+            } else if active.topology_changed && !opening_topology && !closing_topology_covered {
+                ReadyRelayoutTopology::Unsafe
+            } else {
+                ReadyRelayoutTopology::Stable
+            };
             self.begin_ready_relayout(
                 source_order,
                 target_order,
@@ -999,7 +1046,7 @@ impl ShellState {
                         }
                     })
                     .collect(),
-                active.topology_changed && !opening_topology && !closing_topology_covered,
+                topology,
                 !timed_out,
                 active.layout_reposition,
             );
@@ -1063,6 +1110,7 @@ impl ShellState {
             }
         }
         self.resize_transactions.presented_order = None;
+        self.resize_transactions.presented_maximized = None;
         self.resize_transactions.presented_focus = None;
         self.resize_transactions.presented_special = None;
         self.resize_transactions.presented_special_overlay = None;
@@ -1120,6 +1168,64 @@ fn covered_topology_removal(source: &[ViewId], target: &[ViewId], detached: &[Vi
     !removed.is_empty() && removed.iter().all(|id| detached.contains(id))
 }
 
+fn classify_maximize_cover_transition(
+    source: &[ViewId],
+    target: &[ViewId],
+    source_maximized: &[ViewId],
+    target_maximized: &[ViewId],
+    same_workspace: impl Fn(ViewId, ViewId) -> bool,
+    eligible: impl Fn(ViewId) -> bool,
+) -> Option<MaximizeCoverTransition> {
+    let entered = target_maximized
+        .iter()
+        .copied()
+        .filter(|id| !source_maximized.contains(id))
+        .collect::<Vec<_>>();
+    let exited = source_maximized
+        .iter()
+        .copied()
+        .filter(|id| !target_maximized.contains(id))
+        .collect::<Vec<_>>();
+    let (view_id, entering) = match (entered.as_slice(), exited.as_slice()) {
+        ([view_id], []) => (*view_id, true),
+        ([], [view_id]) => (*view_id, false),
+        _ => return None,
+    };
+    if !source.contains(&view_id) || !target.contains(&view_id) {
+        return None;
+    }
+    let removed = source
+        .iter()
+        .copied()
+        .filter(|id| !target.contains(id))
+        .collect::<Vec<_>>();
+    let added = target
+        .iter()
+        .copied()
+        .filter(|id| !source.contains(id))
+        .collect::<Vec<_>>();
+    let changed = if entering {
+        if !added.is_empty() || removed.is_empty() {
+            return None;
+        }
+        &removed
+    } else {
+        if !removed.is_empty() || added.is_empty() {
+            return None;
+        }
+        &added
+    };
+    (eligible(view_id)
+        && changed
+            .iter()
+            .all(|id| eligible(*id) && same_workspace(view_id, *id)))
+    .then_some(MaximizeCoverTransition {
+        view_id,
+        entering,
+        retained_background: if entering { removed } else { Vec::new() },
+    })
+}
+
 fn should_skip_superseded_completion(queued: bool, direct_manipulation: bool) -> bool {
     queued && !direct_manipulation
 }
@@ -1169,8 +1275,8 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, covered_topology_removal,
-        direct_manipulation_completion, held_transaction_chain_is_idle,
+        ActiveResizeTransaction, SpecialPresentation, classify_maximize_cover_transition,
+        covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
         select_presented_target, should_begin_relayout, should_skip_superseded_completion,
@@ -1316,6 +1422,125 @@ mod tests {
             &[third, second, first],
             &[],
         ));
+    }
+
+    #[test]
+    fn maximize_cover_classification_is_exact_and_directional() {
+        let cover = ViewId::for_test(1);
+        let sibling = ViewId::for_test(2);
+        let other_output = ViewId::for_test(3);
+        let same_workspace = |first: ViewId, second: ViewId| {
+            ((first == cover || first == sibling) && (second == cover || second == sibling))
+                || (first == other_output && second == other_output)
+        };
+
+        let entering = classify_maximize_cover_transition(
+            &[cover, sibling, other_output],
+            &[cover, other_output],
+            &[],
+            &[cover],
+            same_workspace,
+            |_| true,
+        )
+        .expect("covered maximize entry");
+        assert_eq!(entering.view_id, cover);
+        assert!(entering.entering);
+        assert_eq!(entering.retained_background, [sibling]);
+
+        let exiting = classify_maximize_cover_transition(
+            &[cover, other_output],
+            &[cover, sibling, other_output],
+            &[cover],
+            &[],
+            same_workspace,
+            |_| true,
+        )
+        .expect("prepared maximize exit");
+        assert_eq!(exiting.view_id, cover);
+        assert!(!exiting.entering);
+        assert!(exiting.retained_background.is_empty());
+
+        assert!(
+            classify_maximize_cover_transition(
+                &[cover, sibling],
+                &[cover, other_output],
+                &[],
+                &[cover],
+                same_workspace,
+                |_| true,
+            )
+            .is_none()
+        );
+        assert!(
+            classify_maximize_cover_transition(
+                &[cover, sibling],
+                &[cover],
+                &[],
+                &[],
+                same_workspace,
+                |_| true,
+            )
+            .is_none()
+        );
+        assert!(
+            classify_maximize_cover_transition(
+                &[cover, sibling],
+                &[cover],
+                &[],
+                &[cover],
+                same_workspace,
+                |id| id != sibling,
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn tiled_maximize_membership_forms_a_reversible_cover_transition() {
+        let mut desktop = DesktopState::default();
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::new(
+            crate::desktop::OutputIdentity::new("test", "test", "test", "test"),
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (1200, 800)),
+        )]);
+        let first = desktop.create_view(false).expect("first view");
+        let maximized = desktop.create_view(false).expect("maximized view");
+        let third = desktop.create_view(false).expect("third view");
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(maximized));
+        assert!(desktop.map_view(third));
+        assert!(desktop.focus(maximized));
+
+        let tiled_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        assert!(desktop.set_maximized(maximized, true));
+        let cover_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let entering = classify_maximize_cover_transition(
+            &tiled_order,
+            &cover_order,
+            &[],
+            &[maximized],
+            |left, right| desktop.workspace_for_view(left) == desktop.workspace_for_view(right),
+            |id| desktop.is_mapped(id) && !desktop.is_closing(id),
+        )
+        .expect("maximize entry");
+        assert!(entering.entering);
+        assert_eq!(entering.view_id, maximized);
+        assert_eq!(entering.retained_background.len(), 2);
+
+        assert!(desktop.set_maximized(maximized, false));
+        let restored_order = desktop.stacking_top_to_bottom().collect::<Vec<_>>();
+        let exiting = classify_maximize_cover_transition(
+            &cover_order,
+            &restored_order,
+            &[maximized],
+            &[],
+            |left, right| desktop.workspace_for_view(left) == desktop.workspace_for_view(right),
+            |id| desktop.is_mapped(id) && !desktop.is_closing(id),
+        )
+        .expect("maximize exit");
+        assert!(!exiting.entering);
+        assert_eq!(exiting.view_id, maximized);
+        assert!(exiting.retained_background.is_empty());
     }
 
     #[test]

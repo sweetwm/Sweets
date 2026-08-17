@@ -886,7 +886,10 @@ impl ShellState {
         point: Point<f64, Logical>,
         include: impl Fn(ViewId) -> bool,
     ) -> Option<PointerTarget> {
-        for id in self.visual_presentation_order() {
+        let order = self
+            .maximize_cover_input_order()
+            .unwrap_or_else(|| self.visual_presentation_order());
+        for id in order {
             if !include(id) {
                 continue;
             }
