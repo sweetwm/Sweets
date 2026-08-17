@@ -1,9 +1,3 @@
-//! Phase 10 Slice 0 diagnostic-only layout and pixel-policy lab.
-//!
-//! This module is compiled only by the test target. It deliberately uses the
-//! real desktop layout policy and the Phase 9 natural-size snapshot predicate,
-//! but it is not a production animation path.
-
 use std::{collections::BTreeSet, error::Error, fmt::Write as _, path::Path};
 
 use crate::{
@@ -563,6 +557,236 @@ fn write_pixel_policy_raster(path: &Path) -> Result<(), Box<dyn Error>> {
     bytes.reserve(pixels.len() * 3);
     for pixel in pixels {
         bytes.extend_from_slice(&pixel);
+    }
+    std::fs::write(path, bytes)?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "original-resolution Slice 6 proof images are generated explicitly"]
+fn phase10_slice6_flattened_slide_original_resolution_raster() -> Result<(), Box<dyn Error>> {
+    let source = flattened_layout_layer(LayoutKind::Tile, MasterPosition::Left);
+    let grid = flattened_layout_layer(LayoutKind::Grid, MasterPosition::Left);
+    let top = flattened_layout_layer(LayoutKind::Tile, MasterPosition::Top);
+    let width = LAB_BOUNDS.size.0 as usize;
+
+    let images = [
+        (
+            "/tmp/sweets-phase10-slice6-tile-source.ppm",
+            compose_live_scene(&source, width),
+        ),
+        (
+            "/tmp/sweets-phase10-slice6-tile-grid-slide-25.ppm",
+            flattened_slide(&source, &grid, width / 4),
+        ),
+        (
+            "/tmp/sweets-phase10-slice6-tile-grid-slide-50.ppm",
+            flattened_slide(&source, &grid, width / 2),
+        ),
+        (
+            "/tmp/sweets-phase10-slice6-tile-grid-slide-75.ppm",
+            flattened_slide(&source, &grid, width * 3 / 4),
+        ),
+        (
+            "/tmp/sweets-phase10-slice6-grid-destination.ppm",
+            compose_live_scene(&grid, width),
+        ),
+        (
+            "/tmp/sweets-phase10-slice6-master-left-top-slide-50.ppm",
+            flattened_slide(&source, &top, width / 2),
+        ),
+    ];
+
+    for (path, pixels) in images {
+        write_ppm(Path::new(path), LAB_BOUNDS.size, &pixels)?;
+        println!("Slice 6 proof raster: {path}");
+    }
+
+    for (index, source_layout) in LayoutKind::ALL.iter().copied().enumerate() {
+        let target_layout = LayoutKind::ALL[(index + 1) % LayoutKind::ALL.len()];
+        let source = flattened_layout_layer(source_layout, MasterPosition::Left);
+        let destination = flattened_layout_layer(target_layout, MasterPosition::Left);
+        let path = format!(
+            "/tmp/sweets-phase10-slice6-layout-{}-{}-slide-50.ppm",
+            source_layout.name(),
+            target_layout.name()
+        );
+        let pixels = flattened_slide(&source, &destination, width / 2);
+        write_ppm(Path::new(&path), LAB_BOUNDS.size, &pixels)?;
+        println!("Slice 6 layout-cycle proof raster: {path}");
+    }
+
+    let positions = [
+        MasterPosition::Left,
+        MasterPosition::Top,
+        MasterPosition::Right,
+        MasterPosition::Bottom,
+    ];
+    for (index, source_position) in positions.iter().copied().enumerate() {
+        let target_position = positions[(index + 1) % positions.len()];
+        let source = flattened_layout_layer(LayoutKind::Tile, source_position);
+        let destination = flattened_layout_layer(LayoutKind::Tile, target_position);
+        let path = format!(
+            "/tmp/sweets-phase10-slice6-master-{:?}-{:?}-slide-50.ppm",
+            source_position, target_position
+        )
+        .to_lowercase();
+        let pixels = flattened_slide(&source, &destination, width / 2);
+        write_ppm(Path::new(&path), LAB_BOUNDS.size, &pixels)?;
+        println!("Slice 6 master-cycle proof raster: {path}");
+    }
+    Ok(())
+}
+
+fn flattened_layout_layer(layout: LayoutKind, master: MasterPosition) -> Vec<Pixel> {
+    let (desktop, views) = desktop(layout, master, 6);
+    let slots = slots(&desktop, &views);
+    let width = LAB_BOUNDS.size.0 as usize;
+    let height = LAB_BOUNDS.size.1 as usize;
+    let mut pixels = Vec::with_capacity(width * height);
+
+    for y in 0..height {
+        for x in 0..width {
+            let mut pixel = checker(x, y);
+            for (revision, slot) in slots.iter().filter(|slot| slot.visible).enumerate() {
+                let (outer_x, outer_y) = slot.outer.location;
+                let (outer_w, outer_h) = slot.outer.size;
+                let x_i32 = x as i32;
+                let y_i32 = y as i32;
+                if x_i32 < outer_x
+                    || y_i32 < outer_y
+                    || x_i32 >= outer_x.saturating_add(outer_w)
+                    || y_i32 >= outer_y.saturating_add(outer_h)
+                {
+                    continue;
+                }
+                let local_x = (x_i32 - outer_x) as usize;
+                let local_y = (y_i32 - outer_y) as usize;
+                if let Some(window) = flattened_window_pixel(
+                    (outer_w as usize, outer_h as usize),
+                    (local_x, local_y),
+                    (x, y),
+                    revision,
+                ) {
+                    pixel = window;
+                }
+            }
+            pixels.push(pixel);
+        }
+    }
+    pixels
+}
+
+fn flattened_window_pixel(
+    size: (usize, usize),
+    local: (usize, usize),
+    output: (usize, usize),
+    revision: usize,
+) -> Option<Pixel> {
+    let (x, y) = local;
+    let radius = 18_usize.min(size.0 / 2).min(size.1 / 2);
+    let corner = |coordinate: usize, extent: usize| {
+        if coordinate < radius {
+            radius - coordinate
+        } else if coordinate + radius >= extent {
+            coordinate + radius + 1 - extent
+        } else {
+            0
+        }
+    };
+    let corner_x = corner(x, size.0);
+    let corner_y = corner(y, size.1);
+    if corner_x > 0
+        && corner_y > 0
+        && corner_x.saturating_mul(corner_x) + corner_y.saturating_mul(corner_y)
+            > radius.saturating_mul(radius)
+    {
+        return None;
+    }
+    let border = 5;
+    if x < border || y < border || x + border >= size.0 || y + border >= size.1 {
+        return Some(Pixel([0.72, 0.25, 0.95]));
+    }
+
+    // This is already-flattened translucent client content over its qualified
+    // blurred lower scene. Re-compositing it over a live lower scene would
+    // double the alpha, so the Slice 6 candidate treats this as an opaque
+    // complete output pixel.
+    let mut color = blurred_checker(output.0, output.1).blend(Pixel([0.08, 0.09, 0.12]), 0.78);
+    let line = y.saturating_sub(20) % 14;
+    let run = x.saturating_add(revision * 23) % (61 + revision * 7);
+    if y > 20 && line < 2 && run < 42 {
+        color = color.blend(Pixel([0.63, 0.90, 0.92]), 0.88);
+    }
+    if x > size.0 * 3 / 5 && x < size.0 * 9 / 10 && y > size.1 * 2 / 3 && y < size.1 * 9 / 10 {
+        color = color.blend(Pixel([0.98, 0.64, 0.18]), 0.78);
+    }
+    Some(color)
+}
+
+fn flattened_slide(source: &[Pixel], destination: &[Pixel], seam: usize) -> Vec<Pixel> {
+    let width = LAB_BOUNDS.size.0 as usize;
+    let seam = seam.min(width);
+    let selected = (0..source.len())
+        .map(|index| {
+            let x = index % width;
+            let row = index / width;
+            if x < seam {
+                destination[row * width + x + width - seam]
+            } else {
+                source[row * width + x - seam]
+            }
+        })
+        .collect::<Vec<_>>();
+    compose_live_scene(&selected, width)
+}
+
+fn compose_live_scene(flattened: &[Pixel], width: usize) -> Vec<Pixel> {
+    flattened
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(index, mut pixel)| {
+            let x = index % width;
+            let y = index / width;
+
+            // A live translucent floating object remains above the flattened
+            // layout pair and is intentionally identical in every frame.
+            let float = (430..770).contains(&x) && (320..570).contains(&y);
+            if float {
+                let border = !(438..762).contains(&x) || !(328..562).contains(&y);
+                pixel = if border {
+                    Pixel([0.12, 0.86, 0.60])
+                } else {
+                    pixel.blend(Pixel([0.10, 0.12, 0.16]), 0.86)
+                };
+                if (350..352).contains(&y) && ((x + 17) % 53) < 36 {
+                    pixel = pixel.blend(Pixel([0.92, 0.96, 0.98]), 0.92);
+                }
+            }
+
+            // Upper layer and cursor markers must also stay outside the pair.
+            if y < 24 {
+                pixel = Pixel([0.04, 0.045, 0.06]);
+            }
+            if (995..1007).contains(&x) && (680..684).contains(&y)
+                || (999..1003).contains(&x) && (676..688).contains(&y)
+            {
+                pixel = Pixel([1.0, 1.0, 1.0]);
+            }
+            pixel
+        })
+        .collect()
+}
+
+fn write_ppm(path: &Path, size: (i32, i32), pixels: &[Pixel]) -> Result<(), Box<dyn Error>> {
+    let width = size.0 as usize;
+    let height = size.1 as usize;
+    assert_eq!(pixels.len(), width * height);
+    let mut bytes = format!("P6\n{width} {height}\n255\n").into_bytes();
+    bytes.reserve(pixels.len() * 3);
+    for pixel in pixels {
+        bytes.extend_from_slice(&pixel.bytes());
     }
     std::fs::write(path, bytes)?;
     Ok(())

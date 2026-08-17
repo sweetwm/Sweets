@@ -533,6 +533,7 @@ impl ShellState {
     }
 
     fn begin_resize_transaction(&mut self) {
+        let layout_reposition = std::mem::take(&mut self.pending_layout_reposition);
         let queued_barrier = self.resize_transactions.queued_barrier.take();
         let queued_blocked_clients =
             std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
@@ -654,6 +655,7 @@ impl ShellState {
             special_overlay: self.current_special_presentation(),
             waiting,
             blocked_clients: queued_blocked_clients,
+            layout_reposition,
         };
         let waiting = active.waiting.len();
         self.resize_transactions.active = Some(active);
@@ -799,6 +801,7 @@ impl ShellState {
                     .collect(),
                 active.topology_changed && !opening_topology,
                 !timed_out,
+                active.layout_reposition,
             );
         } else {
             self.settle_window_relayout();
@@ -1058,6 +1061,7 @@ mod tests {
             special_overlay: None,
             waiting: Vec::new(),
             blocked_clients: Default::default(),
+            layout_reposition: false,
         });
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());

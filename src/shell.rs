@@ -117,6 +117,7 @@ pub(crate) struct ShellState {
     minimize_presentations: Vec<MinimizePresentation>,
     workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
     pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
+    pending_layout_reposition: bool,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
     unmanaged_focus: Vec<x11::X11WindowId>,
@@ -205,6 +206,7 @@ impl ShellState {
             minimize_presentations: Vec::new(),
             workspace_transitions: Vec::new(),
             pending_workspace_switches: Vec::new(),
+            pending_layout_reposition: false,
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
             unmanaged_focus: Vec::new(),
@@ -703,7 +705,9 @@ impl ShellState {
 
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
+        self.pending_layout_reposition = true;
         if !self.desktop.cycle_master_position(direction) {
+            self.pending_layout_reposition = false;
             self.finish_resize_transactions();
             return false;
         }
@@ -713,7 +717,9 @@ impl ShellState {
 
     pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
+        self.pending_layout_reposition = true;
         if !self.desktop.cycle_layout(direction) {
+            self.pending_layout_reposition = false;
             self.finish_resize_transactions();
             return false;
         }
@@ -723,7 +729,9 @@ impl ShellState {
 
     pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) -> bool {
         self.capture_resize_presentation();
+        self.pending_layout_reposition = true;
         if !self.desktop.reset_layout(scope) {
+            self.pending_layout_reposition = false;
             self.finish_resize_transactions();
             return false;
         }
@@ -733,7 +741,9 @@ impl ShellState {
 
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         self.capture_resize_presentation();
+        self.pending_layout_reposition = true;
         if !self.desktop.set_layout(layout) {
+            self.pending_layout_reposition = false;
             self.finish_resize_transactions();
             return false;
         }

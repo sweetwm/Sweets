@@ -39,6 +39,7 @@ impl ShellState {
         candidates: Vec<ReadyRelayoutCandidate>,
         topology_changed: bool,
         covering_ready: bool,
+        allow_layout_reposition: bool,
     ) -> bool {
         let changed = candidates
             .into_iter()
@@ -89,31 +90,62 @@ impl ShellState {
             });
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
-        let enabled = self.animations.enabled()
-            && covering_ready
-            && !topology_changed
-            && geometry_valid
+        let common_ready =
+            self.animations.enabled() && covering_ready && !topology_changed && geometry_valid;
+        let natural_enabled = common_ready
             && frozen_content_valid
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
-        if !enabled {
+        let position_only = !natural_enabled
+            && allow_layout_reposition
+            && common_ready
+            && move_spec.enabled()
+            && !move_spec.duration().is_zero();
+        if !natural_enabled && !position_only {
             self.settle_window_relayout();
             return false;
         }
 
-        // A mixed batch uses the resize timeline and snapshot primitive for
-        // every member. This keeps one clock and makes renderer fallback
-        // atomic instead of mixing live translations with failed snapshots.
+        // A natural mixed batch uses the resize timeline and snapshot primitive
+        // for every member. If an explicit layout change cannot preserve one
+        // frozen natural-size image, the bounded fallback keeps final ready
+        // windows at their natural size and translates only their position.
         let generation = self.next_relayout_generation;
         self.next_relayout_generation = self.next_relayout_generation.next();
-        let spec = if needs_resize { resize_spec } else { move_spec };
-        let expected_members = changed.len();
+        let spec = if natural_enabled && needs_resize {
+            resize_spec
+        } else {
+            move_spec
+        };
+        let expected_members = changed
+            .iter()
+            .filter(|(candidate, _)| {
+                !position_only || {
+                    let (source, target) = reposition_geometry(
+                        candidate.source_outer,
+                        candidate.target_outer,
+                        candidate.target_content,
+                    );
+                    source != target
+                }
+            })
+            .count();
         for view in &mut self.views {
             view.movement = None;
             view.resize = None;
         }
         let mut members = Vec::with_capacity(changed.len());
         for (candidate, primitive) in changed {
+            let position_geometry = position_only.then(|| {
+                reposition_geometry(
+                    candidate.source_outer,
+                    candidate.target_outer,
+                    candidate.target_content,
+                )
+            });
+            if position_geometry.is_some_and(|(source, target)| source == target) {
+                continue;
+            }
             let Some(view) = self.views.iter_mut().find(|view| view.id() == candidate.id) else {
                 continue;
             };
@@ -122,7 +154,15 @@ impl ShellState {
             // the last accepted zoom frame, so the opening owner must not
             // continue pacing or apply its transform a second time.
             view.open_fade = None;
-            if needs_resize {
+            if let Some((source, target)) = position_geometry {
+                view.movement = Some(WindowMovement::new(
+                    generation,
+                    candidate.source_output,
+                    source,
+                    target,
+                    spec,
+                ));
+            } else if needs_resize {
                 view.resize = Some(WindowResize::new(
                     generation,
                     candidate.source_output,
@@ -285,6 +325,38 @@ fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
     )
 }
 
+fn reposition_geometry(
+    source_outer: LayoutRect,
+    target_outer: LayoutRect,
+    target_content: LayoutRect,
+) -> (MoveGeometry, MoveGeometry) {
+    let offset = (
+        source_outer
+            .location
+            .0
+            .saturating_sub(target_outer.location.0),
+        source_outer
+            .location
+            .1
+            .saturating_sub(target_outer.location.1),
+    );
+    let source = MoveGeometry {
+        outer: LayoutRect::new(source_outer.location, target_outer.size),
+        content: LayoutRect::new(
+            (
+                target_content.location.0.saturating_add(offset.0),
+                target_content.location.1.saturating_add(offset.1),
+            ),
+            target_content.size,
+        ),
+    };
+    let target = MoveGeometry {
+        outer: target_outer,
+        content: target_content,
+    };
+    (source, target)
+}
+
 fn compose_relayout_order(
     source: &[ViewId],
     target: &[ViewId],
@@ -303,7 +375,10 @@ fn compose_relayout_order(
 
 #[cfg(test)]
 mod tests {
-    use super::{RelayoutPrimitive, classify_geometry, compose_relayout_order};
+    use super::{
+        RelayoutPrimitive, classify_geometry, compose_relayout_order, reposition_geometry,
+    };
+    use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
     #[test]
@@ -317,6 +392,35 @@ mod tests {
             ),
             Some(RelayoutPrimitive::Move)
         );
+    }
+
+    #[test]
+    fn layout_reposition_uses_final_natural_size_at_the_old_slot_origin() {
+        let old_outer = LayoutRect::new((100, 200), (300, 700));
+        let old_content = LayoutRect::new((104, 204), (292, 692));
+        let new_outer = LayoutRect::new((500, 40), (700, 300));
+        let new_content = LayoutRect::new((504, 44), (692, 292));
+        assert!(
+            frozen_resize_content(
+                ResizeGeometry {
+                    outer: old_outer,
+                    content: old_content,
+                },
+                ResizeGeometry {
+                    outer: new_outer,
+                    content: new_content,
+                },
+            )
+            .is_none()
+        );
+        let (source, target) = reposition_geometry(old_outer, new_outer, new_content);
+
+        assert_eq!(source.outer, LayoutRect::new((100, 200), (700, 300)));
+        assert_eq!(source.content, LayoutRect::new((104, 204), (692, 292)));
+        assert_eq!(target.outer, LayoutRect::new((500, 40), (700, 300)));
+        assert_eq!(target.content, LayoutRect::new((504, 44), (692, 292)));
+        assert_eq!(source.outer.size, target.outer.size);
+        assert_eq!(source.content.size, target.content.size);
     }
 
     #[test]
