@@ -40,7 +40,7 @@ pub(super) struct ActiveResizeTransaction {
     pub(super) special_overlay: Option<SpecialPresentation>,
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
     pub(super) blocked_clients: BlockedClients,
-    pub(super) layout_reposition: bool,
+    pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
 }
 
 #[derive(Default)]

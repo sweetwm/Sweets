@@ -33,6 +33,7 @@ impl DesktopState {
             );
             return Some(TiledMoveFinish {
                 workspace_changed: changed,
+                released_outer: visual_target,
             });
         }
 
@@ -40,6 +41,7 @@ impl DesktopState {
         self.retile_workspace(grab.workspace);
         Some(TiledMoveFinish {
             workspace_changed: false,
+            released_outer: visual_target,
         })
     }
 

@@ -49,16 +49,22 @@ fn tiled_drag_reflows_vacated_slot_and_places_without_floating() {
         desktop.target(left),
         Some(LayoutRect::new((-150, -200), (500, 600)))
     );
-    assert!(desktop.update_tiled_move(&grab, (650, 200)));
+    assert!(desktop.update_tiled_move(&grab, (650, 120)));
     assert!(!desktop.is_floating(left));
     assert_eq!(
         desktop.target(left),
-        Some(LayoutRect::new((500, 0), (500, 600)))
+        Some(LayoutRect::new((500, -80), (500, 600)))
     );
 
     let finish = desktop.finish_tiled_move(&grab, (750.0, 300.0));
-    assert!(finish.is_some());
-    assert!(!finish.is_some_and(|finish| finish.workspace_changed));
+    let Some(finish) = finish else {
+        panic!("same-workspace tiled move should finish");
+    };
+    assert!(!finish.workspace_changed);
+    assert_eq!(
+        finish.released_outer,
+        LayoutRect::new((500, -80), (500, 600))
+    );
     assert!(!desktop.is_floating(left));
     assert_eq!(
         desktop.target(right),

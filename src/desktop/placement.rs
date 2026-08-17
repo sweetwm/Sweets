@@ -28,6 +28,7 @@ pub(crate) enum TiledMoveAnchor {
 
 pub(crate) struct TiledMoveFinish {
     pub(crate) workspace_changed: bool,
+    pub(crate) released_outer: LayoutRect,
 }
 
 impl TiledMove {

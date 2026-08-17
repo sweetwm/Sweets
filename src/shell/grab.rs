@@ -185,10 +185,20 @@ impl ShellState {
         let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
             self.capture_resize_presentation();
-            topology_changed = self
-                .desktop
-                .finish_tiled_move(grab, point)
-                .is_some_and(|finish| finish.workspace_changed);
+            let finish = self.desktop.finish_tiled_move(grab, point);
+            let workspace_changed = finish.as_ref().map(|finish| finish.workspace_changed);
+            topology_changed = workspace_changed.unwrap_or(false);
+            if let Some(finish) = finish.as_ref().filter(|finish| !finish.workspace_changed) {
+                self.retain_tiled_drop_release_presentation(view_id, finish.released_outer);
+            }
+            // A same-workspace drop starts from the pointer-controlled overlay,
+            // not the last tiled slot. Hand it off as complete final-size
+            // movement so the general resize snapshot path remains untouched.
+            self.pending_layout_reposition = tiled_drop_reposition(
+                view_id,
+                workspace_changed,
+                finish.as_ref().map(|finish| finish.released_outer),
+            );
             self.stage_resize_transaction();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
             self.tiled_resize = None;
@@ -281,5 +291,50 @@ impl ShellState {
         {
             self.reconfigure_popups_for_output();
         }
+    }
+}
+
+fn tiled_drop_reposition(
+    view_id: crate::desktop::ViewId,
+    workspace_changed: Option<bool>,
+    released_outer: Option<crate::layout::LayoutRect>,
+) -> super::relayout::LayoutRepositionPolicy {
+    match (workspace_changed, released_outer) {
+        (Some(false), Some(released_outer)) => {
+            super::relayout::LayoutRepositionPolicy::ForceMouseDrop {
+                view_id,
+                source_location: released_outer.location,
+            }
+        }
+        (Some(true), _) | (Some(false), None) | (None, _) => {
+            super::relayout::LayoutRepositionPolicy::Disabled
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::relayout::LayoutRepositionPolicy, tiled_drop_reposition};
+    use crate::layout::LayoutRect;
+
+    #[test]
+    fn only_a_successful_same_workspace_tiled_drop_forces_position_handoff() {
+        let view_id = crate::desktop::ViewId::for_test(1);
+        let released_outer = LayoutRect::new((640, 180), (480, 720));
+        assert_eq!(
+            tiled_drop_reposition(view_id, Some(false), Some(released_outer)),
+            LayoutRepositionPolicy::ForceMouseDrop {
+                view_id,
+                source_location: released_outer.location,
+            }
+        );
+        assert_eq!(
+            tiled_drop_reposition(view_id, Some(true), Some(released_outer)),
+            LayoutRepositionPolicy::Disabled
+        );
+        assert_eq!(
+            tiled_drop_reposition(view_id, None, None),
+            LayoutRepositionPolicy::Disabled
+        );
     }
 }

@@ -120,7 +120,7 @@ impl ResizeRenderCache {
         let index = if let Some(index) = entry_index {
             index
         } else {
-            let source = self
+            let accepted_source = self
                 .entries
                 .iter()
                 .filter(|entry| entry.view_id == resize.view_id)
@@ -132,23 +132,24 @@ impl ResizeRenderCache {
                             resize.source_content.size.into(),
                         )
                 })
-                .map(|accepted| accepted.texture.clone())
-                .or_else(|| {
-                    let elements = close.content_elements(resize.view_id, output.scale);
-                    let descriptor = snapshot_descriptor(
-                        resize,
-                        AnimationSnapshotRole::Source,
-                        resize.source_outer,
-                        resize.source_content,
-                        0,
-                        output,
-                    );
-                    snapshots
-                        .prepare_cached(renderer, descriptor, elements)
-                        .ok()
-                        .map(|snapshot| snapshot.ordered_texture().clone())
-                })
-                .ok_or(ResizeRenderError::SourceSnapshot)?;
+                .map(|accepted| accepted.texture.clone());
+            let source = if let Some(source) = accepted_source {
+                source
+            } else {
+                let elements = close.content_elements(resize.view_id, output.scale);
+                let descriptor = snapshot_descriptor(
+                    resize,
+                    AnimationSnapshotRole::Source,
+                    resize.source_outer,
+                    resize.source_content,
+                    0,
+                    output,
+                );
+                snapshots
+                    .prepare_cached(renderer, descriptor, elements)
+                    .map(|snapshot| snapshot.ordered_texture().clone())
+                    .map_err(ResizeRenderError::SourceSnapshot)?
+            };
             let destination = prepare_destination(renderer, snapshots, resize, output)?;
             self.entries.push(ResizeEntry {
                 view_id: resize.view_id,
@@ -460,7 +461,7 @@ pub(super) fn resize_texture_element(
 enum ResizeRenderError {
     InvalidGeometry,
     FrozenContentCoverage,
-    SourceSnapshot,
+    SourceSnapshot(AnimationSnapshotError),
     DestinationSnapshot(AnimationSnapshotError),
     Shader,
     Renderer,
@@ -471,7 +472,9 @@ impl std::fmt::Display for ResizeRenderError {
         formatter.write_str(match self {
             Self::InvalidGeometry => "invalid intermediate geometry",
             Self::FrozenContentCoverage => "frozen content does not cover intermediate geometry",
-            Self::SourceSnapshot => "source snapshot is unavailable",
+            Self::SourceSnapshot(error) => {
+                return write!(formatter, "source snapshot is unavailable: {error}");
+            }
             Self::DestinationSnapshot(error) => {
                 return write!(formatter, "destination snapshot is unavailable: {error}");
             }

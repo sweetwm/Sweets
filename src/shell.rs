@@ -73,7 +73,7 @@ pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
-use relayout::RelayoutBatch;
+use relayout::{LayoutRepositionPolicy, RelayoutBatch};
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 pub(crate) use view::ViewKind;
@@ -121,7 +121,7 @@ pub(crate) struct ShellState {
     special_workspace_transition: Option<special_workspace_transition::SpecialWorkspaceTransition>,
     pending_special_workspace_transition:
         Option<special_workspace_transition::SpecialWorkspaceIntent>,
-    pending_layout_reposition: bool,
+    pending_layout_reposition: LayoutRepositionPolicy,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
     unmanaged_focus: Vec<x11::X11WindowId>,
@@ -224,7 +224,7 @@ impl ShellState {
             pending_workspace_switches: Vec::new(),
             special_workspace_transition: None,
             pending_special_workspace_transition: None,
-            pending_layout_reposition: false,
+            pending_layout_reposition: LayoutRepositionPolicy::Disabled,
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
             unmanaged_focus: Vec::new(),
@@ -723,9 +723,9 @@ impl ShellState {
 
     pub(crate) fn cycle_master_position(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = true;
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.cycle_master_position(direction) {
-            self.pending_layout_reposition = false;
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
@@ -735,9 +735,9 @@ impl ShellState {
 
     pub(crate) fn cycle_layout(&mut self, direction: CycleDirection) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = true;
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.cycle_layout(direction) {
-            self.pending_layout_reposition = false;
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
@@ -747,9 +747,9 @@ impl ShellState {
 
     pub(crate) fn reset_layout(&mut self, scope: LayoutResetScope) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = true;
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.reset_layout(scope) {
-            self.pending_layout_reposition = false;
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
@@ -759,9 +759,9 @@ impl ShellState {
 
     pub(crate) fn set_layout(&mut self, layout: sweets_config::LayoutKind) -> bool {
         self.capture_resize_presentation();
-        self.pending_layout_reposition = true;
+        self.pending_layout_reposition = LayoutRepositionPolicy::Fallback;
         if !self.desktop.set_layout(layout) {
-            self.pending_layout_reposition = false;
+            self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
             self.finish_resize_transactions();
             return false;
         }
