@@ -240,6 +240,18 @@ impl ClosingPresentation {
 }
 
 impl ShellState {
+    pub(super) fn rebind_close_presentations(
+        &mut self,
+        from: &smithay::wayland::compositor::Barrier,
+        to: &smithay::wayland::compositor::Barrier,
+    ) -> bool {
+        let mut changed = false;
+        for closing in &mut self.closing_presentations {
+            changed |= super::transaction::rebind_barrier(&mut closing.barrier, from, to);
+        }
+        changed
+    }
+
     pub(super) fn handoff_close_presentations(
         &mut self,
         barrier: &smithay::wayland::compositor::Barrier,
