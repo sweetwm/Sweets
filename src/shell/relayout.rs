@@ -190,6 +190,7 @@ impl ShellState {
             .filter(|(candidate, _)| {
                 !position_only || {
                     let (source, target) = reposition_geometry(
+                        layout_reposition,
                         candidate.source_outer,
                         candidate.target_outer,
                         candidate.target_content,
@@ -206,6 +207,7 @@ impl ShellState {
         for (candidate, primitive) in changed {
             let position_geometry = position_only.then(|| {
                 reposition_geometry(
+                    layout_reposition,
                     candidate.source_outer,
                     candidate.target_outer,
                     candidate.target_content,
@@ -450,22 +452,18 @@ fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
 }
 
 fn reposition_geometry(
+    policy: LayoutRepositionPolicy,
     source_outer: LayoutRect,
     target_outer: LayoutRect,
     target_content: LayoutRect,
 ) -> (MoveGeometry, MoveGeometry) {
+    let source_location = reposition_source_location(policy, source_outer, target_outer);
     let offset = (
-        source_outer
-            .location
-            .0
-            .saturating_sub(target_outer.location.0),
-        source_outer
-            .location
-            .1
-            .saturating_sub(target_outer.location.1),
+        source_location.0.saturating_sub(target_outer.location.0),
+        source_location.1.saturating_sub(target_outer.location.1),
     );
     let source = MoveGeometry {
-        outer: LayoutRect::new(source_outer.location, target_outer.size),
+        outer: LayoutRect::new(source_location, target_outer.size),
         content: LayoutRect::new(
             (
                 target_content.location.0.saturating_add(offset.0),
@@ -479,6 +477,38 @@ fn reposition_geometry(
         content: target_content,
     };
     (source, target)
+}
+
+/// A position-only fallback normally starts the complete final-size object at
+/// the old slot origin. Adjacent master positions can share that origin while
+/// changing aspect ratio, which would otherwise make the owner appear at its
+/// endpoint immediately. On only those explicit layout operations, center the
+/// final-size proxy along each axis where it fits inside the old slot. The
+/// growing axis keeps the shared edge, so the complete object stays bounded by
+/// the old/final slot union and translates without stretching. Pointer drops
+/// retain their exact release origin.
+fn reposition_source_location(
+    policy: LayoutRepositionPolicy,
+    source: LayoutRect,
+    target: LayoutRect,
+) -> (i32, i32) {
+    if policy != LayoutRepositionPolicy::Fallback
+        || source.location != target.location
+        || source.size == target.size
+    {
+        return source.location;
+    }
+    let centered_axis = |location: i32, source_size: i32, target_size: i32| {
+        if target_size < source_size {
+            location.saturating_add(source_size.saturating_sub(target_size) / 2)
+        } else {
+            location
+        }
+    };
+    (
+        centered_axis(source.location.0, source.size.0, target.size.0),
+        centered_axis(source.location.1, source.size.1, target.size.1),
+    )
 }
 
 fn compose_relayout_order(
@@ -597,7 +627,12 @@ mod tests {
             )
             .is_none()
         );
-        let (source, target) = reposition_geometry(old_outer, new_outer, new_content);
+        let (source, target) = reposition_geometry(
+            LayoutRepositionPolicy::Fallback,
+            old_outer,
+            new_outer,
+            new_content,
+        );
 
         assert_eq!(source.outer, LayoutRect::new((100, 200), (700, 300)));
         assert_eq!(source.content, LayoutRect::new((104, 204), (692, 292)));
@@ -605,6 +640,29 @@ mod tests {
         assert_eq!(target.content, LayoutRect::new((504, 44), (692, 292)));
         assert_eq!(source.outer.size, target.outer.size);
         assert_eq!(source.content.size, target.content.size);
+    }
+
+    #[test]
+    fn shared_origin_master_rotation_moves_along_the_contained_axis() {
+        let shared_origin = (0, 0);
+        let left = LayoutRect::new(shared_origin, (400, 800));
+        let top = LayoutRect::new(shared_origin, (800, 400));
+        let top_content = top.inset(4);
+
+        let (left_to_top, top_target) =
+            reposition_geometry(LayoutRepositionPolicy::Fallback, left, top, top_content);
+        assert_eq!(left_to_top.outer, LayoutRect::new((0, 200), (800, 400)));
+        assert_eq!(left_to_top.content, LayoutRect::new((4, 204), (792, 392)));
+        assert_eq!(top_target.outer, top);
+        assert_ne!(left_to_top, top_target);
+
+        let left_content = left.inset(4);
+        let (top_to_left, left_target) =
+            reposition_geometry(LayoutRepositionPolicy::Fallback, top, left, left_content);
+        assert_eq!(top_to_left.outer, LayoutRect::new((200, 0), (400, 800)));
+        assert_eq!(top_to_left.content, LayoutRect::new((204, 4), (392, 792)));
+        assert_eq!(left_target.outer, left);
+        assert_ne!(top_to_left, left_target);
     }
 
     #[test]
@@ -627,7 +685,15 @@ mod tests {
             .is_none()
         );
 
-        let (source, target) = reposition_geometry(released_overlay, new_stack, new_content);
+        let (source, target) = reposition_geometry(
+            LayoutRepositionPolicy::ForceMouseDrop {
+                view_id: crate::desktop::ViewId::for_test(1),
+                source_location: released_overlay.location,
+            },
+            released_overlay,
+            new_stack,
+            new_content,
+        );
         assert_eq!(source.outer, LayoutRect::new((540, 140), (476, 292)));
         assert_eq!(source.content, LayoutRect::new((544, 144), (468, 284)));
         assert_eq!(target.outer, new_stack);
