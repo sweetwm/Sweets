@@ -578,7 +578,7 @@ impl ShellState {
                 .flatten();
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
                 if let Some(appearance) = appearance {
-                    view.set_presented_target(outer, content, open_output, appearance);
+                    view.set_presented_target(outer, content, open_output, false, appearance);
                 }
                 view.open_fade = None;
             }

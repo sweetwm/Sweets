@@ -71,6 +71,13 @@ impl LayoutRepositionPolicy {
             } if owner == view_id
         )
     }
+
+    fn movement_is_output_exclusive(self, view_id: ViewId) -> bool {
+        !matches!(
+            self,
+            Self::KeyboardOutputMove { view_id: owner } if owner == view_id
+        )
+    }
 }
 
 pub(super) fn keyboard_output_reposition(
@@ -294,7 +301,7 @@ impl ShellState {
                 view.movement = Some(
                     WindowMovement::new(generation, candidate.source_output, source, target, spec)
                         .with_exclusive_output(
-                            layout_reposition.owns_cross_output_presentation(candidate.id),
+                            layout_reposition.movement_is_output_exclusive(candidate.id),
                         ),
                 );
             } else if needs_resize {
@@ -314,19 +321,24 @@ impl ShellState {
                     spec,
                 ));
             } else if primitive == RelayoutPrimitive::Move {
-                view.movement = Some(WindowMovement::new(
-                    generation,
-                    candidate.source_output,
-                    MoveGeometry {
-                        outer: candidate.source_outer,
-                        content: candidate.source_content,
-                    },
-                    MoveGeometry {
-                        outer: candidate.target_outer,
-                        content: candidate.target_content,
-                    },
-                    spec,
-                ));
+                view.movement = Some(
+                    WindowMovement::new(
+                        generation,
+                        candidate.source_output,
+                        MoveGeometry {
+                            outer: candidate.source_outer,
+                            content: candidate.source_content,
+                        },
+                        MoveGeometry {
+                            outer: candidate.target_outer,
+                            content: candidate.target_content,
+                        },
+                        spec,
+                    )
+                    .with_exclusive_output(
+                        layout_reposition.movement_is_output_exclusive(candidate.id),
+                    ),
+                );
             }
             members.push(candidate.id);
         }
@@ -368,7 +380,7 @@ impl ShellState {
         changed
     }
 
-    pub(super) fn cross_output_drop_owns_presentation(&self, view_id: ViewId) -> bool {
+    pub(super) fn movement_owns_output_presentation(&self, view_id: ViewId) -> bool {
         self.pending_layout_reposition
             .owns_cross_output_presentation(view_id)
             || self
@@ -378,8 +390,12 @@ impl ShellState {
                 .views
                 .iter()
                 .find(|view| view.id() == view_id)
-                .and_then(|view| view.movement.as_ref())
-                .is_some_and(WindowMovement::exclusive_output)
+                .is_some_and(|view| {
+                    live_or_retained_output_exclusive(
+                        view.movement.as_ref().map(WindowMovement::exclusive_output),
+                        view.presented_output_exclusive(),
+                    )
+                })
     }
 
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
@@ -637,13 +653,17 @@ fn compose_relayout_order(
         .collect()
 }
 
+fn live_or_retained_output_exclusive(live: Option<bool>, retained: bool) -> bool {
+    live.unwrap_or(retained)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         LayoutRepositionPolicy, RelayoutPrimitive, candidate_output_ownership_is_valid,
         classify_geometry, compose_relayout_order, forced_source_geometry,
-        keyboard_output_reposition, relayout_output_set_is_valid, reposition_geometry,
-        select_relayout_admission,
+        keyboard_output_reposition, live_or_retained_output_exclusive,
+        relayout_output_set_is_valid, reposition_geometry, select_relayout_admission,
     };
     use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -734,6 +754,11 @@ mod tests {
             "DP-4",
             None
         ));
+        assert!(LayoutRepositionPolicy::Disabled.movement_is_output_exclusive(moved));
+        assert!(LayoutRepositionPolicy::Fallback.movement_is_output_exclusive(moved));
+        assert!(mouse_drop.movement_is_output_exclusive(moved));
+        assert!(!keyboard_move.movement_is_output_exclusive(moved));
+        assert!(keyboard_move.movement_is_output_exclusive(survivor));
     }
 
     #[test]
@@ -765,6 +790,14 @@ mod tests {
             keyboard_output_reposition(Some(moved), Some("DP-4"), None),
             LayoutRepositionPolicy::Disabled
         );
+    }
+
+    #[test]
+    fn interrupted_movement_retains_its_output_boundary_until_the_next_owner() {
+        assert!(live_or_retained_output_exclusive(None, true));
+        assert!(live_or_retained_output_exclusive(Some(true), false));
+        assert!(!live_or_retained_output_exclusive(Some(false), true));
+        assert!(!live_or_retained_output_exclusive(None, false));
     }
 
     #[test]

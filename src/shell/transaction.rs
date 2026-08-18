@@ -87,8 +87,9 @@ impl ShellState {
         let Some(appearance) = self.current_presented_appearance(view_id, outer) else {
             return;
         };
+        let output_exclusive = self.movement_owns_output_presentation(view_id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
-            view.set_presented_target(outer, content, output_name, appearance);
+            view.set_presented_target(outer, content, output_name, output_exclusive, appearance);
         }
     }
 
@@ -141,7 +142,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         for (id, outer, content, output_name, appearance) in targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.set_presented_target(outer, content, output_name, appearance);
+                view.set_presented_target(outer, content, output_name, false, appearance);
             }
         }
     }
@@ -165,20 +166,32 @@ impl ShellState {
         let targets = ids
             .into_iter()
             .filter_map(|id| {
-                let (outer, content, output_name) = self
+                let (outer, content, output_name, output_exclusive) = self
                     .resize_accepted_target(id)
-                    .or_else(|| self.movement_accepted_target(id))
-                    .map(|(outer, content, output)| (outer, content, output.to_owned()))
+                    .map(|(outer, content, output)| (outer, content, output.to_owned(), false))
+                    .or_else(|| {
+                        self.movement_accepted_target(id).map(
+                            |(outer, content, output, output_exclusive)| {
+                                (outer, content, output.to_owned(), output_exclusive)
+                            },
+                        )
+                    })
                     .or_else(|| {
                         let view = self.views.iter().find(|view| view.id() == id)?;
                         let (outer, content) = view.presented_target()?;
-                        Some((outer, content, view.presented_output_name()?.to_owned()))
+                        Some((
+                            outer,
+                            content,
+                            view.presented_output_name()?.to_owned(),
+                            view.presented_output_exclusive(),
+                        ))
                     })
                     .or_else(|| {
                         Some((
                             self.desktop.target(id)?,
                             self.desktop.content_target(id)?,
                             self.desktop.output_name_for_view(id)?.to_owned(),
+                            false,
                         ))
                     })?;
                 Some((
@@ -186,13 +199,20 @@ impl ShellState {
                     outer,
                     content,
                     output_name,
+                    output_exclusive,
                     self.current_presented_appearance(id, outer)?,
                 ))
             })
             .collect::<Vec<_>>();
-        for (id, outer, content, output_name, appearance) in targets {
+        for (id, outer, content, output_name, output_exclusive, appearance) in targets {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.set_presented_target(outer, content, output_name, appearance);
+                view.set_presented_target(
+                    outer,
+                    content,
+                    output_name,
+                    output_exclusive,
+                    appearance,
+                );
             }
         }
         // A new held transaction starts from pixels the user actually saw
@@ -1040,6 +1060,7 @@ impl ShellState {
                         target.outer,
                         target.content,
                         target.output_name,
+                        false,
                         appearance,
                     );
                 }

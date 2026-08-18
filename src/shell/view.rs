@@ -43,6 +43,7 @@ pub(super) struct View {
     committed_geometry: Option<Rectangle<i32, Logical>>,
     presented_target: Option<(LayoutRect, LayoutRect)>,
     presented_output_name: Option<String>,
+    presented_output_exclusive: bool,
     presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
@@ -69,6 +70,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            presented_output_exclusive: false,
             presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
@@ -101,6 +103,7 @@ impl View {
             committed_geometry: None,
             presented_target: None,
             presented_output_name: None,
+            presented_output_exclusive: false,
             presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
@@ -325,15 +328,21 @@ impl View {
         self.presented_output_name.as_deref()
     }
 
+    pub(super) const fn presented_output_exclusive(&self) -> bool {
+        self.presented_output_exclusive
+    }
+
     pub(super) fn set_presented_target(
         &mut self,
         outer: LayoutRect,
         content: LayoutRect,
         output_name: String,
+        output_exclusive: bool,
         appearance: PresentedAppearance,
     ) {
         self.presented_target = Some((outer, content));
         self.presented_output_name = Some(output_name);
+        self.presented_output_exclusive = output_exclusive;
         self.presented_appearance = Some(appearance);
     }
 
@@ -354,6 +363,7 @@ impl View {
     pub(super) fn clear_presented_target(&mut self) {
         self.presented_target = None;
         self.presented_output_name = None;
+        self.presented_output_exclusive = false;
         self.presented_appearance = None;
     }
 

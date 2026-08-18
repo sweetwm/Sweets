@@ -106,6 +106,7 @@ pub(crate) struct WindowVisualFrame<'a> {
     geometry: WindowVisualGeometry,
     output_name: &'a str,
     output_clip: Option<Rectangle<i32, Logical>>,
+    snapshot_output_clip: Option<Rectangle<i32, Logical>>,
     appearance: PresentedAppearance,
     damage_policy: SurfaceDamagePolicy,
     snapshot_owner: Option<ViewId>,
@@ -200,7 +201,7 @@ impl WindowVisualFrame<'_> {
     /// never baked into this surface tree
     pub(crate) fn snapshot_scene_surface(&self) -> SceneSurface {
         let content = self.geometry.content_rectangle();
-        let clip = self.output_clip.map_or(Some(content), |output| {
+        let clip = self.snapshot_output_clip.map_or(Some(content), |output| {
             content
                 .intersection(output)
                 .or_else(|| Some(Rectangle::new(output.loc, (0, 0).into())))
@@ -217,7 +218,7 @@ impl WindowVisualFrame<'_> {
             opacity: 1.0,
             protocol_blur: None,
             optimized_blur_source: false,
-            exclusive_output: self.output_clip.is_some(),
+            exclusive_output: self.snapshot_output_clip.is_some(),
             special: self.special,
         }
     }
@@ -257,9 +258,9 @@ impl ShellState {
                 let (outer, content) = self.presented_target(id)?;
                 (outer, content, self.presented_output_name(id)?, None)
             };
-        let output_clip = managed_output_clip(
+        let clips = managed_output_clips(
             workspace_output_clip,
-            self.cross_output_drop_owns_presentation(id),
+            self.movement_owns_output_presentation(id),
             self.desktop.output_bounds(output_name),
         );
         let appearance = self.presented_appearance(view);
@@ -291,7 +292,8 @@ impl ShellState {
             root: view.root_surface(),
             geometry,
             output_name,
-            output_clip,
+            output_clip: clips.presentation,
+            snapshot_output_clip: clips.snapshot,
             appearance,
             damage_policy: if view.is_x11() {
                 SurfaceDamagePolicy::FullOnFractionalScale
@@ -304,18 +306,28 @@ impl ShellState {
     }
 }
 
-fn managed_output_clip(
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ManagedOutputClips {
+    presentation: Option<Rectangle<i32, Logical>>,
+    snapshot: Option<Rectangle<i32, Logical>>,
+}
+
+fn managed_output_clips(
     workspace_clip: Option<Rectangle<i32, Logical>>,
-    cross_output_owned: bool,
+    movement_owned: bool,
     owner_bounds: Option<LayoutRect>,
-) -> Option<Rectangle<i32, Logical>> {
-    workspace_clip.or_else(|| {
-        if !cross_output_owned {
+) -> ManagedOutputClips {
+    let presentation = workspace_clip.or_else(|| {
+        if !movement_owned {
             return None;
         }
         let bounds = owner_bounds?;
         Some(Rectangle::new(bounds.location.into(), bounds.size.into()))
-    })
+    });
+    ManagedOutputClips {
+        presentation,
+        snapshot: workspace_clip,
+    }
 }
 
 fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
@@ -332,7 +344,7 @@ fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
 mod tests {
     use smithay::utils::{Logical, Point, Rectangle};
 
-    use super::{WindowVisualGeometry, managed_output_clip};
+    use super::{ManagedOutputClips, WindowVisualGeometry, managed_output_clips};
     use crate::layout::LayoutRect;
 
     #[test]
@@ -400,17 +412,29 @@ mod tests {
     }
 
     #[test]
-    fn only_cross_output_drop_presentations_receive_the_managed_output_clip() {
+    fn movement_clip_is_display_only_while_workspace_clip_owns_both_paths() {
         let owner = LayoutRect::new((1920, 0), (2560, 1440));
-        assert_eq!(managed_output_clip(None, false, Some(owner)), None);
         assert_eq!(
-            managed_output_clip(None, true, Some(owner)),
-            Some(Rectangle::new(owner.location.into(), owner.size.into()))
+            managed_output_clips(None, false, Some(owner)),
+            ManagedOutputClips {
+                presentation: None,
+                snapshot: None,
+            }
+        );
+        assert_eq!(
+            managed_output_clips(None, true, Some(owner)),
+            ManagedOutputClips {
+                presentation: Some(Rectangle::new(owner.location.into(), owner.size.into())),
+                snapshot: None,
+            }
         );
         let transition_clip = Rectangle::new((0, 0).into(), (1920, 1080).into());
         assert_eq!(
-            managed_output_clip(Some(transition_clip), true, None),
-            Some(transition_clip)
+            managed_output_clips(Some(transition_clip), true, None),
+            ManagedOutputClips {
+                presentation: Some(transition_clip),
+                snapshot: Some(transition_clip),
+            }
         );
     }
 }
