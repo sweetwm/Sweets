@@ -296,6 +296,7 @@ impl ShellState {
             return false;
         };
         let handoff = super::open_fade::OpenCloseHandoff {
+            interrupted_opening: false,
             alpha: 1.0,
             outer,
             content,
@@ -365,6 +366,17 @@ impl ShellState {
         // before retiring its transition. The renderer close cache contains
         // pixels and border at that same submitted geometry; sampling the
         // logical target here would detach effects and damage from the image.
+        //
+        // A close during the newcomer's opening is the one exception: its
+        // siblings may still own the coordinated map reflow. Interrupting
+        // that reflow and immediately freezing another growth destination can
+        // preserve a target-sized buffer whose newly exposed pixels have not
+        // yet appeared on screen. Normalize only that superseded sibling
+        // reflow first. The closing object keeps its accepted opening pose in
+        // `opening`, so the open-to-close handoff remains continuous.
+        if opening.interrupted_opening {
+            self.settle_window_relayout();
+        }
         self.capture_resize_presentation();
         self.settle_window_movements();
         self.settle_window_resizes();

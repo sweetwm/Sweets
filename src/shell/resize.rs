@@ -14,7 +14,10 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::{ShellState, appearance::PresentedAppearance, hit_test::SceneDamage};
+use super::{
+    SceneBlur, ShellState, appearance::PresentedAppearance, effect::RetainedProtocolBlurs,
+    hit_test::SceneDamage,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ResizeGeometry {
@@ -97,6 +100,7 @@ pub(super) struct WindowResize {
     materialized: bool,
     phase: ResizePhase,
     spec: sweets_config::AnimationSpec,
+    protocol_blurs: RetainedProtocolBlurs,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -167,9 +171,14 @@ impl WindowResize {
             materialized: false,
             phase: ResizePhase::Source,
             spec,
+            protocol_blurs: RetainedProtocolBlurs::default(),
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
         }
+    }
+
+    pub(super) fn retained_protocol_blurs(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
+        self.protocol_blurs.resolve(candidate)
     }
 
     fn prepare(&mut self, sampled_at: Duration) -> bool {
