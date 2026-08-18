@@ -292,7 +292,7 @@ impl ShellState {
     pub(super) fn movement_accepted_target(
         &self,
         id: ViewId,
-    ) -> Option<(LayoutRect, LayoutRect, &str)> {
+    ) -> Option<(LayoutRect, LayoutRect, &str, bool)> {
         let movement = self
             .views
             .iter()
@@ -300,7 +300,12 @@ impl ShellState {
             .movement
             .as_ref()?;
         let geometry = movement.accepted_geometry();
-        Some((geometry.outer, geometry.content, movement.output_name()))
+        Some((
+            geometry.outer,
+            geometry.content,
+            movement.output_name(),
+            movement.exclusive_output(),
+        ))
     }
 
     pub(super) fn movement_offset(&self, id: ViewId, scene: bool) -> Point<i32, Logical> {
