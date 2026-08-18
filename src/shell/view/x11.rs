@@ -227,6 +227,10 @@ impl X11View {
         self.commit_epoch = self.commit_epoch.saturating_add(1);
     }
 
+    pub(super) const fn applied_commit_epoch(&self) -> u64 {
+        self.commit_epoch
+    }
+
     pub(super) fn next_commit_epoch(&self) -> u64 {
         self.commit_epoch.saturating_add(1)
     }

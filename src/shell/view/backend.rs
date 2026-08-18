@@ -178,6 +178,24 @@ impl ViewBackend {
         }
     }
 
+    pub(super) fn applied_commit_evidence(
+        &self,
+        content_size: Option<(i32, i32)>,
+    ) -> Option<CommitEvidence> {
+        match self {
+            Self::Xdg(view) => view
+                .last_acked_serial()
+                .map(|acknowledged| CommitEvidence::Xdg {
+                    acknowledged,
+                    content_size,
+                }),
+            Self::X11(view) => Some(CommitEvidence::X11 {
+                commit_epoch: view.applied_commit_epoch(),
+                content_size,
+            }),
+        }
+    }
+
     pub(super) fn pending_commit_evidence(
         &self,
         content_size: Option<(i32, i32)>,

@@ -312,6 +312,14 @@ impl View {
         self.content_revision
     }
 
+    /// Evidence from the commit Smithay has already applied. Unlike
+    /// [`Self::pending_commit_evidence`] this cannot be invalidated by another
+    /// blocker holding the same commit, so it is the only proof that the
+    /// renderer may sample the client's new content.
+    pub(super) fn applied_commit_evidence(&self) -> Option<CommitEvidence> {
+        self.backend.applied_commit_evidence(self.committed_size())
+    }
+
     pub(super) fn pending_commit_evidence(&self) -> Option<CommitEvidence> {
         self.backend.pending_commit_evidence(
             self.backend

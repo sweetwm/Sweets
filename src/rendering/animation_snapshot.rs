@@ -632,12 +632,16 @@ impl AnimationSnapshotCache {
             descriptor.output_geometry,
             descriptor.output_scale,
         );
-        let root_geometry = tree
-            .nodes
-            .first()
-            .map(|node| node.surface.geometry(Scale::from(descriptor.output_scale)));
+        // The snapshot copies every renderable node cropped to this clip, and
+        // the committed XDG window geometry the configure fence already
+        // accepted is bounded by the same tree. A client may compose its
+        // accepted rectangle from ordinary descendants — Chromium keeps a small
+        // root and presents its window from a subsurface — so admitting only
+        // the root node would reject a complete committed window that the
+        // snapshot can render in full.
+        let committed_extent = committed_tree_extent(&tree, descriptor.output_scale);
         let incoming_covers =
-            root_geometry.is_some_and(|geometry| geometry.contains_rect(physical_clip));
+            committed_extent.is_some_and(|extent| extent.contains_rect(physical_clip));
         match destination_commit_policy(existing_revision, key.content_revision, incoming_covers) {
             DestinationCommitPolicy::RetainCovering => {
                 let index = existing.unwrap_or_else(|| unreachable!());
@@ -645,12 +649,24 @@ impl AnimationSnapshotCache {
                 tracing::debug!(
                     scene_location = ?request.scene.location,
                     clip = ?physical_clip,
-                    ?root_geometry,
+                    ?committed_extent,
                     "retaining the last covering resize destination after a non-covering commit"
                 );
                 return Ok(&mut self.snapshots.entries[index].value);
             }
             DestinationCommitPolicy::Reject => {
+                // Keep the exact geometry that failed: a future discrepancy is
+                // otherwise indistinguishable between a stale client revision
+                // and a coverage rule that disagrees with the configure fence.
+                tracing::debug!(
+                    view = ?descriptor.view_id,
+                    role = ?descriptor.role,
+                    nodes = tree.nodes.len(),
+                    scene_location = ?request.scene.location,
+                    clip = ?physical_clip,
+                    ?committed_extent,
+                    "managed content does not cover the requested animation snapshot"
+                );
                 return Err(AnimationSnapshotError::Render(
                     SnapshotRenderError::IncompleteContent,
                 ));
@@ -851,6 +867,29 @@ where
     Ok((texture, sync))
 }
 
+/// Physical extent of every renderable node in one committed managed surface
+/// tree. This is the renderer's view of the same rectangle that
+/// `window_geometry` derives from the surface-tree bounding box, so snapshot
+/// admission and the configure fence cannot disagree about coverage.
+fn committed_tree_extent(
+    tree: &surface_tree::SnapshotSurfaceTree,
+    output_scale: f64,
+) -> Option<Rectangle<i32, Physical>> {
+    merged_extent(
+        tree.nodes
+            .iter()
+            .map(|node| node.surface.geometry(Scale::from(output_scale))),
+    )
+}
+
+fn merged_extent(
+    geometries: impl IntoIterator<Item = Rectangle<i32, Physical>>,
+) -> Option<Rectangle<i32, Physical>> {
+    geometries
+        .into_iter()
+        .reduce(|extent, geometry| extent.merge(geometry))
+}
+
 #[derive(Debug)]
 pub(crate) enum AnimationSnapshotError {
     Rejected(SnapshotFailureReason),
@@ -908,9 +947,8 @@ impl fmt::Display for SnapshotRenderError {
             Self::EmptyContent => {
                 formatter.write_str("managed surface tree has no renderable content")
             }
-            Self::IncompleteContent => {
-                formatter.write_str("managed root does not cover the requested snapshot")
-            }
+            Self::IncompleteContent => formatter
+                .write_str("committed managed content does not cover the requested snapshot"),
             Self::Renderer { operation, source } => write!(formatter, "{operation}: {source}"),
         }
     }
@@ -965,9 +1003,29 @@ mod tests {
     use super::{
         AnimationSnapshotRole, DestinationCommitPolicy, SnapshotCopyCompletion,
         SnapshotFailureReason, SnapshotKey, SnapshotPrepareError, SnapshotQualification,
-        SnapshotStore, destination_commit_policy, render_snapshot_elements,
+        SnapshotStore, destination_commit_policy, merged_extent, render_snapshot_elements,
     };
     use crate::{animation::TransitionGeneration, desktop::ViewId};
+
+    #[test]
+    fn committed_descendants_complete_a_root_that_alone_misses_the_clip() {
+        // Chromium keeps a small root surface and presents its window from an
+        // ordinary subsurface, so root-only admission rejects a window the
+        // configure fence already accepted and the snapshot can draw in full.
+        let clip = Rectangle::new((21, 21).into(), (906, 2076).into());
+        let root = Rectangle::new((426, 135).into(), (501, 282).into());
+        let descendant = Rectangle::new((6, 6).into(), (936, 2106).into());
+
+        assert!(!root.contains_rect(clip));
+        let extent = merged_extent([root, descendant]).expect("a non-empty tree has an extent");
+        assert!(extent.contains_rect(clip));
+
+        // A tree that genuinely stops short of the clip is still rejected.
+        let short = Rectangle::new((21, 21).into(), (906, 1023).into());
+        let extent = merged_extent([short]).expect("a non-empty tree has an extent");
+        assert!(!extent.contains_rect(clip));
+        assert_eq!(merged_extent(std::iter::empty()), None);
+    }
 
     fn qualification(generation: u64) -> SnapshotQualification {
         SnapshotQualification {
