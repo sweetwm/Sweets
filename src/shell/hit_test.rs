@@ -527,8 +527,13 @@ impl ShellState {
                     sample.target.content.size.into(),
                 ));
                 destination.snapshot_owner = None;
-                let protocol_blurs = destination
-                    .retained_protocol_blurs()
+                let protocol_blurs = self.views[index]
+                    .resize
+                    .as_ref()
+                    .map(|resize| {
+                        resize.retained_protocol_blurs(destination.retained_protocol_blurs())
+                    })
+                    .unwrap_or_default()
                     .into_iter()
                     .filter_map(|effect| {
                         effect.projected_resize(
@@ -666,7 +671,11 @@ impl ShellState {
             if let Some(sample) = self.open_fade_scene_sample(id) {
                 let destination =
                     frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-                let mut protocol_blurs = destination.retained_protocol_blurs();
+                let mut protocol_blurs = self.views[index]
+                    .open_fade
+                    .as_ref()
+                    .map(|open| open.retained_protocol_blurs(destination.retained_protocol_blurs()))
+                    .unwrap_or_default();
                 for effect in &mut protocol_blurs {
                     effect.alpha *= sample.fade;
                     project_window_blur(effect, sample.outer, sample.scale, sample.offset);

@@ -9,7 +9,7 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::{ShellState, hit_test::SceneDamage};
+use super::{SceneBlur, ShellState, effect::RetainedProtocolBlurs, hit_test::SceneDamage};
 
 #[derive(Clone, Copy, Debug)]
 struct PendingOpenSample {
@@ -43,6 +43,7 @@ pub(super) struct WindowOpenFade {
     accepted_at: Duration,
     phase: OpenPhase,
     spec: OpenFadeSpec,
+    protocol_blurs: RetainedProtocolBlurs,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -92,6 +93,7 @@ pub(super) struct OpenAcceptedPresentation {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OpenCloseHandoff {
+    pub(super) interrupted_opening: bool,
     pub(super) alpha: f32,
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
@@ -166,9 +168,14 @@ impl WindowOpenFade {
             accepted_at: Duration::ZERO,
             phase: OpenPhase::Source,
             spec,
+            protocol_blurs: RetainedProtocolBlurs::default(),
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
         }
+    }
+
+    pub(super) fn retained_protocol_blurs(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
+        self.protocol_blurs.resolve(candidate)
     }
 
     fn prepare(&mut self, sampled_at: Duration) -> bool {
@@ -339,6 +346,7 @@ impl WindowOpenFade {
         )
         .unwrap_or(self.outer);
         OpenCloseHandoff {
+            interrupted_opening: true,
             alpha: self.accepted_fade,
             outer,
             content: self.content,
@@ -675,6 +683,7 @@ impl ShellState {
 
     pub(super) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
         let fallback = OpenCloseHandoff {
+            interrupted_opening: false,
             alpha: 1.0,
             outer: self
                 .desktop
@@ -1148,6 +1157,7 @@ mod tests {
         );
         assert!(!open.accept());
         let interrupted = open.accepted_handoff();
+        assert!(interrupted.interrupted_opening);
         assert_eq!(interrupted.outer, midpoint.geometry_outer);
         assert_eq!(interrupted.offset, midpoint.offset);
 

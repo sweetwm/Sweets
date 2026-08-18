@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    cell::OnceCell,
+    sync::{Arc, Mutex},
+};
 
 use smithay::{
     backend::renderer::{
@@ -267,6 +270,20 @@ impl SceneBlur {
     }
 }
 
+/// Retains the protocol-effect geometry admitted with one synchronized visual
+/// transition. A later superseded client commit may carry a smaller surface
+/// tree while the renderer deliberately keeps the last covering destination
+/// texture. Effects must follow that same retained destination rather than
+/// exposing the newly uncovered area behind translucent client pixels.
+#[derive(Default)]
+pub(super) struct RetainedProtocolBlurs(OnceCell<Vec<SceneBlur>>);
+
+impl RetainedProtocolBlurs {
+    pub(super) fn resolve(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
+        self.0.get_or_init(|| candidate).clone()
+    }
+}
+
 fn project_resize_rect(
     rect: Rectangle<i32, Logical>,
     target: Rectangle<i32, Logical>,
@@ -352,7 +369,7 @@ mod tests {
 
     use smithay::{backend::renderer::element::Id, utils::Rectangle};
 
-    use super::{SceneBlur, popup_blur_alpha};
+    use super::{RetainedProtocolBlurs, SceneBlur, popup_blur_alpha};
     use crate::layout::LayoutRect;
 
     #[test]
@@ -361,6 +378,22 @@ mod tests {
             let opacity = sweets_config::ViewOpacity::new(opacity).expect("valid opacity");
             assert_eq!(popup_blur_alpha(opacity), 1.0);
         }
+    }
+
+    #[test]
+    fn transition_retains_the_first_covering_protocol_effect_geometry() {
+        let retained = RetainedProtocolBlurs::default();
+        let covering = test_blur(Rectangle::new((10, 20).into(), (600, 400).into()));
+        let superseded = test_blur(Rectangle::new((10, 20).into(), (600, 180).into()));
+
+        assert_eq!(
+            retained.resolve(vec![covering.clone()])[0].geometry,
+            covering.geometry
+        );
+        assert_eq!(
+            retained.resolve(vec![superseded])[0].geometry,
+            covering.geometry
+        );
     }
 
     #[test]
@@ -433,5 +466,24 @@ mod tests {
 
         assert_eq!(left.loc.x.saturating_add(left.size.w), right.loc.x);
         assert_eq!(right.loc.x.saturating_add(right.size.w), 15);
+    }
+
+    fn test_blur(geometry: Rectangle<i32, smithay::utils::Logical>) -> SceneBlur {
+        SceneBlur {
+            id: Id::new(),
+            commit: Default::default(),
+            geometry,
+            radius: sweets_config::CornerRadius::default(),
+            regions: Some(Arc::new(vec![geometry])),
+            clip: None,
+            mode: sweets_config::BlurMode::Scene,
+            strength: sweets_config::BlurStrength::new(8).expect("valid strength"),
+            noise: sweets_config::BlurNoise::new(0.0).expect("valid noise"),
+            alpha: 1.0,
+            alpha_mask: None,
+            output_name: "test".to_owned(),
+            exclusive_output: false,
+            special: false,
+        }
     }
 }
