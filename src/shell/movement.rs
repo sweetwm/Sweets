@@ -50,6 +50,7 @@ pub(super) struct WindowMovement {
     pending: Option<PendingMoveSample>,
     phase: MovePhase,
     spec: sweets_config::AnimationSpec,
+    exclusive_output: bool,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -71,9 +72,19 @@ impl WindowMovement {
             pending: None,
             phase: MovePhase::Source,
             spec,
+            exclusive_output: false,
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
         }
+    }
+
+    pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
+        self.exclusive_output = exclusive_output;
+        self
+    }
+
+    pub(super) fn exclusive_output(&self) -> bool {
+        self.exclusive_output
     }
 
     fn prepare(&mut self, sampled_at: Duration) -> bool {
@@ -168,7 +179,7 @@ impl WindowMovement {
             commit: self.damage_commit,
             geometry,
             output_name: self.output_name.clone(),
-            exclusive_output: false,
+            exclusive_output: self.exclusive_output,
             special,
         })
     }
@@ -449,6 +460,23 @@ mod tests {
         let damage = movement.damage(false).expect("prepared movement damage");
         assert_eq!(damage.geometry.loc, (50, 50).into());
         assert_eq!(damage.geometry.size, (550, 380).into());
+        assert!(!damage.exclusive_output);
+
+        let mut exclusive = WindowMovement::new(
+            TransitionGeneration::FIRST,
+            "destination".to_owned(),
+            source,
+            target,
+            spec(),
+        )
+        .with_exclusive_output(true);
+        exclusive.prepare(Duration::ZERO);
+        assert!(
+            exclusive
+                .damage(false)
+                .expect("prepared exclusive movement damage")
+                .exclusive_output
+        );
     }
 
     #[test]

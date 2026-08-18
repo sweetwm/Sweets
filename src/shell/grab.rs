@@ -188,10 +188,10 @@ impl ShellState {
             let finish = self.desktop.finish_tiled_move(grab, point);
             let workspace_changed = finish.as_ref().map(|finish| finish.workspace_changed);
             topology_changed = workspace_changed.unwrap_or(false);
-            if let Some(finish) = finish.as_ref().filter(|finish| !finish.workspace_changed) {
+            if let Some(finish) = finish.as_ref() {
                 self.retain_tiled_drop_release_presentation(view_id, finish.released_outer);
             }
-            // A same-workspace drop starts from the pointer-controlled overlay,
+            // A successful drop starts from the pointer-controlled overlay,
             // not the last tiled slot. Hand it off as complete final-size
             // movement so the general resize snapshot path remains untouched.
             self.pending_layout_reposition = tiled_drop_reposition(
@@ -300,15 +300,14 @@ fn tiled_drop_reposition(
     released_outer: Option<crate::layout::LayoutRect>,
 ) -> super::relayout::LayoutRepositionPolicy {
     match (workspace_changed, released_outer) {
-        (Some(false), Some(released_outer)) => {
+        (Some(_), Some(released_outer)) => {
             super::relayout::LayoutRepositionPolicy::ForceMouseDrop {
                 view_id,
                 source_location: released_outer.location,
+                cross_output: workspace_changed == Some(true),
             }
         }
-        (Some(true), _) | (Some(false), None) | (None, _) => {
-            super::relayout::LayoutRepositionPolicy::Disabled
-        }
+        (Some(_), None) | (None, _) => super::relayout::LayoutRepositionPolicy::Disabled,
     }
 }
 
@@ -318,7 +317,7 @@ mod tests {
     use crate::layout::LayoutRect;
 
     #[test]
-    fn only_a_successful_same_workspace_tiled_drop_forces_position_handoff() {
+    fn every_successful_tiled_drop_forces_position_handoff() {
         let view_id = crate::desktop::ViewId::for_test(1);
         let released_outer = LayoutRect::new((640, 180), (480, 720));
         assert_eq!(
@@ -326,11 +325,16 @@ mod tests {
             LayoutRepositionPolicy::ForceMouseDrop {
                 view_id,
                 source_location: released_outer.location,
+                cross_output: false,
             }
         );
         assert_eq!(
             tiled_drop_reposition(view_id, Some(true), Some(released_outer)),
-            LayoutRepositionPolicy::Disabled
+            LayoutRepositionPolicy::ForceMouseDrop {
+                view_id,
+                source_location: released_outer.location,
+                cross_output: true,
+            }
         );
         assert_eq!(
             tiled_drop_reposition(view_id, None, None),

@@ -21,6 +21,7 @@ pub(super) enum LayoutRepositionPolicy {
     ForceMouseDrop {
         view_id: ViewId,
         source_location: (i32, i32),
+        cross_output: bool,
     },
 }
 
@@ -30,9 +31,31 @@ impl LayoutRepositionPolicy {
             Self::ForceMouseDrop {
                 view_id: owner,
                 source_location,
+                ..
             } if owner == view_id => Some(source_location),
             Self::Disabled | Self::Fallback | Self::ForceMouseDrop { .. } => None,
         }
+    }
+
+    fn permits_multi_output(self) -> bool {
+        matches!(
+            self,
+            Self::ForceMouseDrop {
+                cross_output: true,
+                ..
+            }
+        )
+    }
+
+    fn owns_cross_output_presentation(self, view_id: ViewId) -> bool {
+        matches!(
+            self,
+            Self::ForceMouseDrop {
+                view_id: owner,
+                cross_output: true,
+                ..
+            } if owner == view_id
+        )
     }
 }
 
@@ -108,16 +131,23 @@ impl ShellState {
             return false;
         }
 
-        let output = changed[0].0.source_output.as_str();
-        let geometry_valid = changed.iter().all(|(candidate, _)| {
-            positive(candidate.source_outer)
-                && positive(candidate.source_content)
-                && positive(candidate.target_outer)
-                && positive(candidate.target_content)
-                && candidate.source_output == output
-                && self.desktop.output_name_for_view(candidate.id) == Some(output)
-                && self.desktop.is_visible(candidate.id)
-        });
+        let outputs = changed
+            .iter()
+            .map(|(candidate, _)| candidate.source_output.as_str())
+            .collect::<Vec<_>>();
+        let output_set_valid = relayout_output_set_is_valid(layout_reposition, &outputs);
+        let geometry_valid = output_set_valid
+            && changed.iter().all(|(candidate, _)| {
+                positive(candidate.source_outer)
+                    && positive(candidate.source_content)
+                    && positive(candidate.target_outer)
+                    && positive(candidate.target_content)
+                    && candidate_output_ownership_is_stable(
+                        &candidate.source_output,
+                        self.desktop.output_name_for_view(candidate.id),
+                    )
+                    && self.desktop.is_visible(candidate.id)
+            });
         let needs_resize = changed
             .iter()
             .any(|(_, primitive)| *primitive == RelayoutPrimitive::Resize);
@@ -225,13 +255,12 @@ impl ShellState {
             // continue pacing or apply its transform a second time.
             view.open_fade = None;
             if let Some((source, target)) = position_geometry {
-                view.movement = Some(WindowMovement::new(
-                    generation,
-                    candidate.source_output,
-                    source,
-                    target,
-                    spec,
-                ));
+                view.movement = Some(
+                    WindowMovement::new(generation, candidate.source_output, source, target, spec)
+                        .with_exclusive_output(
+                            layout_reposition.owns_cross_output_presentation(candidate.id),
+                        ),
+                );
             } else if needs_resize {
                 view.resize = Some(WindowResize::new(
                     generation,
@@ -301,6 +330,20 @@ impl ShellState {
         }
         self.relayout_batch = RelayoutBatch::default();
         changed
+    }
+
+    pub(super) fn cross_output_drop_owns_presentation(&self, view_id: ViewId) -> bool {
+        self.pending_layout_reposition
+            .owns_cross_output_presentation(view_id)
+            || self
+                .active_layout_reposition_policy()
+                .is_some_and(|policy| policy.owns_cross_output_presentation(view_id))
+            || self
+                .views
+                .iter()
+                .find(|view| view.id() == view_id)
+                .and_then(|view| view.movement.as_ref())
+                .is_some_and(WindowMovement::exclusive_output)
     }
 
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
@@ -444,6 +487,23 @@ fn positive(rect: LayoutRect) -> bool {
     rect.size.0 > 0 && rect.size.1 > 0
 }
 
+fn candidate_output_ownership_is_stable(source: &str, target: Option<&str>) -> bool {
+    target == Some(source)
+}
+
+fn relayout_output_set_is_valid(policy: LayoutRepositionPolicy, outputs: &[&str]) -> bool {
+    let Some(first) = outputs.first().copied() else {
+        return false;
+    };
+    let Some(second) = outputs.iter().copied().find(|output| *output != first) else {
+        return true;
+    };
+    policy.permits_multi_output()
+        && outputs
+            .iter()
+            .all(|output| *output == first || *output == second)
+}
+
 fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
     (
         target.location.0.saturating_sub(source.location.0),
@@ -537,8 +597,9 @@ fn compose_relayout_order(
 #[cfg(test)]
 mod tests {
     use super::{
-        LayoutRepositionPolicy, RelayoutPrimitive, classify_geometry, compose_relayout_order,
-        forced_source_geometry, reposition_geometry, select_relayout_admission,
+        LayoutRepositionPolicy, RelayoutPrimitive, candidate_output_ownership_is_stable,
+        classify_geometry, compose_relayout_order, forced_source_geometry,
+        relayout_output_set_is_valid, reposition_geometry, select_relayout_admission,
     };
     use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -549,6 +610,7 @@ mod tests {
         let force = LayoutRepositionPolicy::ForceMouseDrop {
             view_id,
             source_location: (600, 160),
+            cross_output: false,
         };
         assert_eq!(
             select_relayout_admission(true, true, LayoutRepositionPolicy::Disabled),
@@ -567,6 +629,38 @@ mod tests {
     }
 
     #[test]
+    fn only_mouse_drop_relayout_may_span_stably_owned_outputs() {
+        let mouse_drop = LayoutRepositionPolicy::ForceMouseDrop {
+            view_id: crate::desktop::ViewId::for_test(1),
+            source_location: (1920, 120),
+            cross_output: true,
+        };
+        assert!(mouse_drop.permits_multi_output());
+        assert!(!LayoutRepositionPolicy::Disabled.permits_multi_output());
+        assert!(!LayoutRepositionPolicy::Fallback.permits_multi_output());
+        assert!(relayout_output_set_is_valid(
+            mouse_drop,
+            &["DP-4", "DP-1", "DP-4"]
+        ));
+        assert!(!relayout_output_set_is_valid(
+            mouse_drop,
+            &["DP-4", "DP-1", "HDMI-A-1"]
+        ));
+        assert!(!relayout_output_set_is_valid(
+            LayoutRepositionPolicy::ForceMouseDrop {
+                view_id: crate::desktop::ViewId::for_test(1),
+                source_location: (640, 120),
+                cross_output: false,
+            },
+            &["DP-4", "DP-1"]
+        ));
+        assert!(candidate_output_ownership_is_stable("DP-4", Some("DP-4")));
+        assert!(candidate_output_ownership_is_stable("DP-1", Some("DP-1")));
+        assert!(!candidate_output_ownership_is_stable("DP-4", Some("DP-1")));
+        assert!(!candidate_output_ownership_is_stable("DP-4", None));
+    }
+
+    #[test]
     fn mouse_drop_release_location_replaces_a_stale_held_tile_source() {
         let view_id = crate::desktop::ViewId::for_test(1);
         let stale_outer = LayoutRect::new((20, 40), (500, 700));
@@ -576,6 +670,7 @@ mod tests {
             LayoutRepositionPolicy::ForceMouseDrop {
                 view_id,
                 source_location: released,
+                cross_output: false,
             },
             view_id,
             stale_outer,
@@ -689,6 +784,7 @@ mod tests {
             LayoutRepositionPolicy::ForceMouseDrop {
                 view_id: crate::desktop::ViewId::for_test(1),
                 source_location: released_overlay.location,
+                cross_output: false,
             },
             released_overlay,
             new_stack,

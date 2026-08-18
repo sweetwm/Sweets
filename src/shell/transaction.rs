@@ -11,7 +11,10 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
     SceneSurface, ShellState, SurfaceDamagePolicy,
-    relayout::{MaximizeCoverTransition, ReadyRelayoutCandidate, ReadyRelayoutTopology},
+    relayout::{
+        LayoutRepositionPolicy, MaximizeCoverTransition, ReadyRelayoutCandidate,
+        ReadyRelayoutTopology,
+    },
 };
 
 mod readiness;
@@ -25,6 +28,13 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl ShellState {
+    pub(super) fn active_layout_reposition_policy(&self) -> Option<LayoutRepositionPolicy> {
+        self.resize_transactions
+            .active
+            .as_ref()
+            .map(|active| active.layout_reposition)
+    }
+
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
         self.resize_transactions.presented_order = Some(Vec::new());
@@ -58,7 +68,9 @@ impl ShellState {
 
     /// Keeps the pointer-controlled source visible after the tiled move overlay
     /// is cleared, including when an older sibling transaction is still active
-    /// and the general capture path deliberately cannot replace its hold.
+    /// and the general capture path deliberately cannot replace its hold. The
+    /// output is read after placement so a cross-output release transfers
+    /// presentation ownership instead of exposing the old source-output hold.
     pub(super) fn retain_tiled_drop_release_presentation(
         &mut self,
         view_id: ViewId,
