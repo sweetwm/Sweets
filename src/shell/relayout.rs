@@ -240,6 +240,18 @@ impl ShellState {
                 resize_enabled = resize_spec.enabled(),
                 resize_duration_ms = resize_spec.duration().milliseconds(),
                 ?layout_reposition,
+                // The rejected candidate geometry is the only way to tell a
+                // mixed-axis source from an output or visibility rejection
+                // without another instrumented build.
+                candidates = ?changed
+                    .iter()
+                    .map(|(candidate, primitive)| (
+                        candidate.id,
+                        candidate.source_content.size,
+                        candidate.target_content.size,
+                        *primitive,
+                    ))
+                    .collect::<Vec<_>>(),
                 "relayout admission selected the immediate fallback"
             );
             self.settle_window_relayout();

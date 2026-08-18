@@ -38,7 +38,18 @@ pub(super) struct ActiveResizeTransaction {
     pub(super) focus: Option<ViewId>,
     pub(super) special: Vec<ViewId>,
     pub(super) special_overlay: Option<SpecialPresentation>,
+    /// Participants whose pending commit has not yet satisfied the fence.
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
+    /// Participants whose pending commit satisfied the fence but whose surface
+    /// state Smithay has not applied yet. A pre-commit hook observes pending
+    /// state, and another blocker on the same commit (an explicit-sync acquire
+    /// point, or this transaction's own barrier) can defer its application past
+    /// the next render, so the renderer must not sample them until they land.
+    pub(super) applying: Vec<super::readiness::ConfigureParticipant>,
+    /// Every participant has satisfied its fence, the barrier is signaled and
+    /// the blocked clients are queued for release. Only the applied commits
+    /// remain outstanding.
+    pub(super) staged: bool,
     pub(super) blocked_clients: BlockedClients,
     pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
 }

@@ -20,7 +20,10 @@ use super::{
 mod readiness;
 mod state;
 
-use readiness::{ConfigureParticipant, entering_requires_resend, paces_presented_output};
+use readiness::{
+    ConfigureParticipant, paces_presented_output, requires_configure_resend,
+    staged_handoff_is_ready,
+};
 pub(super) use state::ResizeTransactions;
 use state::{ActiveResizeTransaction, PresentedTarget, SpecialPresentation};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -556,7 +559,7 @@ impl ShellState {
         let Some(evidence) = self.views[view_index].pending_commit_evidence() else {
             return ResizeCommitAction::None;
         };
-        let generation = {
+        let (generation, blocked) = {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return ResizeCommitAction::None;
             };
@@ -580,6 +583,13 @@ impl ShellState {
                 generation = active.generation,
                 "resize transaction participant is ready"
             );
+            // A pre-commit hook only proves that the *pending* state covers the
+            // target. Smithay applies it after every blocker on the same commit
+            // clears, and an explicit-sync acquire point registered earlier in
+            // this hook can hold it past the next render. Track the participant
+            // until its commit is applied so the renderer never samples the
+            // previous buffer for the animation destination.
+            active.applying.push(participant);
             if !active.waiting.is_empty() {
                 if is_x11 {
                     // Every X11 root belongs to the same Wayland client. The
@@ -593,10 +603,59 @@ impl ShellState {
                 }
                 return ResizeCommitAction::Block(active.barrier.clone());
             }
+            active.staged = true;
+            active.barrier.signal();
+            let blocked = std::mem::take(&mut active.blocked_clients);
+            let generation = active.generation;
+            (generation, blocked)
+        };
+        // Release the participants held behind the barrier now so their queued
+        // commits can be applied in this dispatch round. The transaction stays
+        // active, and its bounded timeout keeps running, until every applied
+        // commit is observed.
+        self.resize_transactions.release_clients(blocked);
+        trace!(
+            generation,
+            applying = self
+                .resize_transactions
+                .active
+                .as_ref()
+                .map_or(0, |active| active.applying.len()),
+            "staged synchronized resize transaction"
+        );
+        ResizeCommitAction::None
+    }
+
+    /// Observes a surface commit that Smithay has already applied. A staged
+    /// transaction hands off only once every participant's committed content
+    /// covers its target, so the renderer's destination snapshot cannot be
+    /// built from a superseded buffer.
+    pub(super) fn handle_resize_applied_commit(&mut self, view_id: ViewId) {
+        let Some(evidence) = self
+            .views
+            .iter()
+            .find(|view| view.id() == view_id)
+            .and_then(super::View::applied_commit_evidence)
+        else {
+            return;
+        };
+        let generation = {
+            let Some(active) = self.resize_transactions.active.as_mut() else {
+                return;
+            };
+            let Some(index) = active.applying.iter().position(|participant| {
+                participant.view_id == view_id && participant.is_ready(evidence)
+            }) else {
+                return;
+            };
+            active.applying.remove(index);
+            if !staged_handoff_is_ready(active.staged, active.waiting.len(), active.applying.len())
+            {
+                return;
+            }
             active.generation
         };
         self.complete_resize_transaction(generation, false);
-        ResizeCommitAction::None
     }
 
     pub(crate) fn take_resize_transaction_timer_update(&mut self) -> ResizeTransactionTimerUpdate {
@@ -637,6 +696,7 @@ impl ShellState {
             active
                 .waiting
                 .iter()
+                .chain(active.applying.iter())
                 .any(|participant| participant.view_id == view.id()),
             view.presented_output_name(),
             output_name,
@@ -650,6 +710,7 @@ impl ShellState {
         active
             .waiting
             .iter()
+            .chain(active.applying.iter())
             .filter_map(|participant| {
                 let view = self
                     .views
@@ -665,14 +726,18 @@ impl ShellState {
         let Some(active) = self.resize_transactions.active.as_ref() else {
             return false;
         };
-        active.waiting.iter().any(|participant| {
-            self.views
-                .iter()
-                .find(|view| view.id() == participant.view_id)
-                .is_some_and(|view| {
-                    paces_presented_output(true, view.presented_output_name(), output_name)
-                })
-        })
+        active
+            .waiting
+            .iter()
+            .chain(active.applying.iter())
+            .any(|participant| {
+                self.views
+                    .iter()
+                    .find(|view| view.id() == participant.view_id)
+                    .is_some_and(|view| {
+                        paces_presented_output(true, view.presented_output_name(), output_name)
+                    })
+            })
     }
 
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
@@ -693,6 +758,9 @@ impl ShellState {
         active
             .waiting
             .retain(|participant| participant.view_id != view_id);
+        active
+            .applying
+            .retain(|participant| participant.view_id != view_id);
         active.targets.retain(|(id, _)| *id != view_id);
         active.order.retain(|candidate| *candidate != view_id);
         active.special.retain(|candidate| *candidate != view_id);
@@ -712,7 +780,7 @@ impl ShellState {
             .collect::<Vec<_>>();
         active.topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
-        if active.waiting.is_empty() {
+        if active.waiting.is_empty() && active.applying.is_empty() {
             let generation = active.generation;
             self.complete_resize_transaction(generation, false);
         }
@@ -866,8 +934,13 @@ impl ShellState {
                 Some(target.content),
                 x11_protocol_target,
             );
-            if entering_requires_resend(*entering_presentation, target.content.size, committed_size)
-                && emission.is_none()
+            if emission.is_none()
+                && requires_configure_resend(
+                    *entering_presentation,
+                    size_changed,
+                    target.content.size,
+                    committed_size,
+                )
             {
                 emission = self
                     .views
@@ -916,6 +989,8 @@ impl ShellState {
                 .collect(),
             special_overlay: self.current_special_presentation(),
             waiting,
+            applying: Vec::new(),
+            staged: false,
             blocked_clients: queued_blocked_clients,
             layout_reposition,
         };
@@ -1723,6 +1798,8 @@ mod tests {
             special: Vec::new(),
             special_overlay: None,
             waiting: Vec::new(),
+            applying: Vec::new(),
+            staged: false,
             blocked_clients: Default::default(),
             layout_reposition: LayoutRepositionPolicy::Disabled,
         });

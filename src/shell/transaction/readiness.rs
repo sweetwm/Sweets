@@ -13,12 +13,29 @@ impl ConfigureParticipant {
     }
 }
 
-pub(super) fn entering_requires_resend(
+/// A coalesced or timed-out round can leave the cached configure equal to the
+/// target while the client still presents the previous slot, so
+/// `sync_configure` emits nothing and the round would complete with no fence.
+/// Resend the cached configure once at that transaction boundary whenever a
+/// size-changing or entering participant's committed content cannot cover its
+/// target.
+pub(super) fn requires_configure_resend(
     entering_presentation: bool,
+    size_changed: bool,
     target_size: (i32, i32),
     committed_size: Option<(i32, i32)>,
 ) -> bool {
-    entering_presentation && !content_covers(target_size, committed_size)
+    (entering_presentation || size_changed) && !content_covers(target_size, committed_size)
+}
+
+/// A staged transaction may hand off to the renderer only once every
+/// participant's commit has been applied. Completing at the pre-commit boundary
+/// instead lets another blocker on the same commit - an explicit-sync acquire
+/// point, or this transaction's own barrier - hold the client's new buffer past
+/// the next render, so the animation destination is built from the previous
+/// slot and the whole relayout falls back to instant placement.
+pub(super) fn staged_handoff_is_ready(staged: bool, waiting: usize, applying: usize) -> bool {
+    staged && waiting == 0 && applying == 0
 }
 
 pub(super) fn paces_presented_output(
@@ -31,20 +48,56 @@ pub(super) fn paces_presented_output(
 
 #[cfg(test)]
 mod tests {
-    use super::{entering_requires_resend, paces_presented_output};
+    use super::{paces_presented_output, requires_configure_resend, staged_handoff_is_ready};
 
     #[test]
     fn entering_presentation_requires_covering_content_even_at_the_same_layout_size() {
-        assert!(entering_requires_resend(
+        assert!(requires_configure_resend(
             true,
+            false,
             (1_000, 1_000),
             Some((560, 400))
         ));
-        assert!(!entering_requires_resend(
+        assert!(!requires_configure_resend(
             true,
+            false,
             (1_000, 1_000),
             Some((1_000, 1_000))
         ));
+    }
+
+    #[test]
+    fn a_visible_growth_without_covering_content_is_resent_once() {
+        // An idempotent cached configure would otherwise leave this round
+        // without a fence and hand a superseded buffer to the renderer.
+        assert!(requires_configure_resend(
+            false,
+            true,
+            (1_000, 1_000),
+            Some((1_000, 380))
+        ));
+        // A covered shrink and stable geometry stay idempotent.
+        assert!(!requires_configure_resend(
+            false,
+            true,
+            (600, 400),
+            Some((1_000, 1_000))
+        ));
+        assert!(!requires_configure_resend(
+            false,
+            false,
+            (1_000, 1_000),
+            Some((1_000, 380))
+        ));
+    }
+
+    #[test]
+    fn a_staged_transaction_waits_for_every_applied_commit() {
+        // Pending evidence alone must never reach the renderer handoff.
+        assert!(!staged_handoff_is_ready(true, 0, 1));
+        assert!(!staged_handoff_is_ready(false, 0, 0));
+        assert!(!staged_handoff_is_ready(true, 1, 0));
+        assert!(staged_handoff_is_ready(true, 0, 0));
     }
 
     #[test]
