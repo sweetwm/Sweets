@@ -23,6 +23,9 @@ pub(super) enum LayoutRepositionPolicy {
         source_location: (i32, i32),
         cross_output: bool,
     },
+    KeyboardOutputMove {
+        view_id: ViewId,
+    },
 }
 
 impl LayoutRepositionPolicy {
@@ -33,7 +36,10 @@ impl LayoutRepositionPolicy {
                 source_location,
                 ..
             } if owner == view_id => Some(source_location),
-            Self::Disabled | Self::Fallback | Self::ForceMouseDrop { .. } => None,
+            Self::Disabled
+            | Self::Fallback
+            | Self::ForceMouseDrop { .. }
+            | Self::KeyboardOutputMove { .. } => None,
         }
     }
 
@@ -43,7 +49,15 @@ impl LayoutRepositionPolicy {
             Self::ForceMouseDrop {
                 cross_output: true,
                 ..
-            }
+            } | Self::KeyboardOutputMove { .. }
+        )
+    }
+
+    fn permits_output_transfer(self, view_id: ViewId, source: &str, target: Option<&str>) -> bool {
+        matches!(
+            self,
+            Self::KeyboardOutputMove { view_id: owner }
+                if owner == view_id && target.is_some_and(|target| target != source)
         )
     }
 
@@ -56,6 +70,19 @@ impl LayoutRepositionPolicy {
                 ..
             } if owner == view_id
         )
+    }
+}
+
+pub(super) fn keyboard_output_reposition(
+    view_id: Option<ViewId>,
+    source_output: Option<&str>,
+    target_output: Option<&str>,
+) -> LayoutRepositionPolicy {
+    match (view_id, source_output, target_output) {
+        (Some(view_id), Some(source), Some(target)) if source != target => {
+            LayoutRepositionPolicy::KeyboardOutputMove { view_id }
+        }
+        _ => LayoutRepositionPolicy::Disabled,
     }
 }
 
@@ -133,7 +160,14 @@ impl ShellState {
 
         let outputs = changed
             .iter()
-            .map(|(candidate, _)| candidate.source_output.as_str())
+            .flat_map(|(candidate, _)| {
+                [
+                    Some(candidate.source_output.as_str()),
+                    self.desktop.output_name_for_view(candidate.id),
+                ]
+                .into_iter()
+                .flatten()
+            })
             .collect::<Vec<_>>();
         let output_set_valid = relayout_output_set_is_valid(layout_reposition, &outputs);
         let geometry_valid = output_set_valid
@@ -142,7 +176,9 @@ impl ShellState {
                     && positive(candidate.source_content)
                     && positive(candidate.target_outer)
                     && positive(candidate.target_content)
-                    && candidate_output_ownership_is_stable(
+                    && candidate_output_ownership_is_valid(
+                        layout_reposition,
+                        candidate.id,
                         &candidate.source_output,
                         self.desktop.output_name_for_view(candidate.id),
                     )
@@ -437,7 +473,9 @@ fn select_relayout_admission(
     match policy {
         LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
         LayoutRepositionPolicy::Fallback if natural_available => Some(false),
-        LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::ForceMouseDrop { .. } => {
+        LayoutRepositionPolicy::Fallback
+        | LayoutRepositionPolicy::ForceMouseDrop { .. }
+        | LayoutRepositionPolicy::KeyboardOutputMove { .. } => {
             position_only_available.then_some(true)
         }
     }
@@ -487,8 +525,13 @@ fn positive(rect: LayoutRect) -> bool {
     rect.size.0 > 0 && rect.size.1 > 0
 }
 
-fn candidate_output_ownership_is_stable(source: &str, target: Option<&str>) -> bool {
-    target == Some(source)
+fn candidate_output_ownership_is_valid(
+    policy: LayoutRepositionPolicy,
+    view_id: ViewId,
+    source: &str,
+    target: Option<&str>,
+) -> bool {
+    target == Some(source) || policy.permits_output_transfer(view_id, source, target)
 }
 
 fn relayout_output_set_is_valid(policy: LayoutRepositionPolicy, outputs: &[&str]) -> bool {
@@ -597,9 +640,10 @@ fn compose_relayout_order(
 #[cfg(test)]
 mod tests {
     use super::{
-        LayoutRepositionPolicy, RelayoutPrimitive, candidate_output_ownership_is_stable,
+        LayoutRepositionPolicy, RelayoutPrimitive, candidate_output_ownership_is_valid,
         classify_geometry, compose_relayout_order, forced_source_geometry,
-        relayout_output_set_is_valid, reposition_geometry, select_relayout_admission,
+        keyboard_output_reposition, relayout_output_set_is_valid, reposition_geometry,
+        select_relayout_admission,
     };
     use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -629,13 +673,17 @@ mod tests {
     }
 
     #[test]
-    fn only_mouse_drop_relayout_may_span_stably_owned_outputs() {
+    fn only_qualified_cross_output_policies_may_span_bounded_output_owners() {
+        let moved = crate::desktop::ViewId::for_test(1);
+        let survivor = crate::desktop::ViewId::for_test(2);
         let mouse_drop = LayoutRepositionPolicy::ForceMouseDrop {
-            view_id: crate::desktop::ViewId::for_test(1),
+            view_id: moved,
             source_location: (1920, 120),
             cross_output: true,
         };
+        let keyboard_move = LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved };
         assert!(mouse_drop.permits_multi_output());
+        assert!(keyboard_move.permits_multi_output());
         assert!(!LayoutRepositionPolicy::Disabled.permits_multi_output());
         assert!(!LayoutRepositionPolicy::Fallback.permits_multi_output());
         assert!(relayout_output_set_is_valid(
@@ -654,10 +702,69 @@ mod tests {
             },
             &["DP-4", "DP-1"]
         ));
-        assert!(candidate_output_ownership_is_stable("DP-4", Some("DP-4")));
-        assert!(candidate_output_ownership_is_stable("DP-1", Some("DP-1")));
-        assert!(!candidate_output_ownership_is_stable("DP-4", Some("DP-1")));
-        assert!(!candidate_output_ownership_is_stable("DP-4", None));
+        assert!(relayout_output_set_is_valid(
+            keyboard_move,
+            &["DP-4", "DP-1", "DP-4"]
+        ));
+        assert!(!relayout_output_set_is_valid(
+            keyboard_move,
+            &["DP-4", "DP-1", "HDMI-A-1"]
+        ));
+        assert!(candidate_output_ownership_is_valid(
+            LayoutRepositionPolicy::Disabled,
+            survivor,
+            "DP-4",
+            Some("DP-4")
+        ));
+        assert!(candidate_output_ownership_is_valid(
+            keyboard_move,
+            moved,
+            "DP-4",
+            Some("DP-1")
+        ));
+        assert!(!candidate_output_ownership_is_valid(
+            keyboard_move,
+            survivor,
+            "DP-4",
+            Some("DP-1")
+        ));
+        assert!(!candidate_output_ownership_is_valid(
+            keyboard_move,
+            moved,
+            "DP-4",
+            None
+        ));
+    }
+
+    #[test]
+    fn keyboard_output_move_uses_complete_final_size_at_the_held_source_origin() {
+        let moved = crate::desktop::ViewId::for_test(1);
+        let source = LayoutRect::new((100, 80), (620, 700));
+        let target = LayoutRect::new((1928, 8), (1264, 884));
+        let target_content = LayoutRect::new((1931, 11), (1258, 878));
+        let (proxy, endpoint) = reposition_geometry(
+            LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved },
+            source,
+            target,
+            target_content,
+        );
+        assert_eq!(proxy.outer, LayoutRect::new(source.location, target.size));
+        assert_eq!(proxy.content.size, target_content.size);
+        assert_eq!(proxy.content.location, (103, 83));
+        assert_eq!(endpoint.outer, target);
+        assert_eq!(endpoint.content, target_content);
+        assert_eq!(
+            keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-1")),
+            LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved }
+        );
+        assert_eq!(
+            keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-4")),
+            LayoutRepositionPolicy::Disabled
+        );
+        assert_eq!(
+            keyboard_output_reposition(Some(moved), Some("DP-4"), None),
+            LayoutRepositionPolicy::Disabled
+        );
     }
 
     #[test]
