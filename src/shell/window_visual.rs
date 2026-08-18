@@ -242,7 +242,7 @@ impl ShellState {
     ) -> Option<WindowVisualFrame<'_>> {
         let view = self.views.iter().find(|view| view.id() == id)?;
         let workspace = self.workspace_visual_geometry(id, scene);
-        let (outer, content, output_name, output_clip) =
+        let (outer, content, output_name, workspace_output_clip) =
             if let Some((outer, content, output_name, output_bounds)) = workspace {
                 (
                     outer,
@@ -257,6 +257,11 @@ impl ShellState {
                 let (outer, content) = self.presented_target(id)?;
                 (outer, content, self.presented_output_name(id)?, None)
             };
+        let output_clip = managed_output_clip(
+            workspace_output_clip,
+            self.cross_output_drop_owns_presentation(id),
+            self.desktop.output_bounds(output_name),
+        );
         let appearance = self.presented_appearance(view);
         let geometry = WindowVisualGeometry::new(outer, content, view.surface_location(content));
         let geometry = if workspace.is_some() {
@@ -299,6 +304,20 @@ impl ShellState {
     }
 }
 
+fn managed_output_clip(
+    workspace_clip: Option<Rectangle<i32, Logical>>,
+    cross_output_owned: bool,
+    owner_bounds: Option<LayoutRect>,
+) -> Option<Rectangle<i32, Logical>> {
+    workspace_clip.or_else(|| {
+        if !cross_output_owned {
+            return None;
+        }
+        let bounds = owner_bounds?;
+        Some(Rectangle::new(bounds.location.into(), bounds.size.into()))
+    })
+}
+
 fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
     LayoutRect::new(
         (
@@ -313,7 +332,7 @@ fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
 mod tests {
     use smithay::utils::{Logical, Point, Rectangle};
 
-    use super::WindowVisualGeometry;
+    use super::{WindowVisualGeometry, managed_output_clip};
     use crate::layout::LayoutRect;
 
     #[test]
@@ -377,6 +396,21 @@ mod tests {
                 )
                 .surface_location,
             Point::from((215, 128))
+        );
+    }
+
+    #[test]
+    fn only_cross_output_drop_presentations_receive_the_managed_output_clip() {
+        let owner = LayoutRect::new((1920, 0), (2560, 1440));
+        assert_eq!(managed_output_clip(None, false, Some(owner)), None);
+        assert_eq!(
+            managed_output_clip(None, true, Some(owner)),
+            Some(Rectangle::new(owner.location.into(), owner.size.into()))
+        );
+        let transition_clip = Rectangle::new((0, 0).into(), (1920, 1080).into());
+        assert_eq!(
+            managed_output_clip(Some(transition_clip), true, None),
+            Some(transition_clip)
         );
     }
 }

@@ -65,6 +65,13 @@ impl DesktopState {
             .is_some_and(|output| contains_rect(output.bounds, geometry))
     }
 
+    pub(crate) fn output_bounds(&self, output_name: &str) -> Option<LayoutRect> {
+        self.outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .map(|output| output.bounds)
+    }
+
     pub(crate) fn selected_output_bounds(&self) -> Option<LayoutRect> {
         let selected = self.selected_output?;
         self.outputs
