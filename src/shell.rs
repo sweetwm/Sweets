@@ -646,11 +646,16 @@ impl ShellState {
         &mut self,
         direction: Direction,
     ) -> Option<KeyboardFocusChange> {
+        let moved = self.desktop.focused();
+        let source_output = moved
+            .and_then(|id| self.desktop.output_name_for_view(id))
+            .map(str::to_owned);
         self.capture_resize_presentation();
         if !self.desktop.move_focused_to_output(direction) {
             self.finish_resize_transactions();
             return self.deliver_keyboard_focus();
         }
+        self.qualify_keyboard_output_move(moved, source_output);
         self.stage_resize_transaction();
         self.deliver_keyboard_focus()
     }
@@ -660,11 +665,13 @@ impl ShellState {
         id: ViewId,
         direction: Direction,
     ) -> (bool, Option<KeyboardFocusChange>) {
+        let source_output = self.desktop.output_name_for_view(id).map(str::to_owned);
         self.capture_resize_presentation();
         if !self.desktop.move_view_to_output(id, direction) {
             self.finish_resize_transactions();
             return (false, self.deliver_keyboard_focus());
         }
+        self.qualify_keyboard_output_move(Some(id), source_output);
         self.stage_resize_transaction();
         (true, self.deliver_keyboard_focus())
     }
@@ -674,9 +681,11 @@ impl ShellState {
         id: ViewId,
         output_name: &str,
     ) -> (Option<bool>, Option<KeyboardFocusChange>) {
+        let source_output = self.desktop.output_name_for_view(id).map(str::to_owned);
         self.capture_resize_presentation();
         let changed = self.desktop.move_view_to_output_name(id, output_name);
         if changed == Some(true) {
+            self.qualify_keyboard_output_move(Some(id), source_output);
             self.stage_resize_transaction();
         } else {
             self.finish_resize_transactions();
@@ -695,6 +704,10 @@ impl ShellState {
     }
 
     pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {
+        let moved = self.desktop.focused();
+        let source_output = moved
+            .and_then(|id| self.desktop.output_name_for_view(id))
+            .map(str::to_owned);
         let geometry = self.committed_tiled_geometry();
         self.capture_resize_presentation();
         if !self
@@ -704,8 +717,19 @@ impl ShellState {
             self.finish_resize_transactions();
             return false;
         }
+        self.qualify_keyboard_output_move(moved, source_output);
         self.stage_resize_transaction();
         true
+    }
+
+    fn qualify_keyboard_output_move(
+        &mut self,
+        view_id: Option<ViewId>,
+        source_output: Option<String>,
+    ) {
+        let target_output = view_id.and_then(|id| self.desktop.output_name_for_view(id));
+        self.pending_layout_reposition =
+            relayout::keyboard_output_reposition(view_id, source_output.as_deref(), target_output);
     }
 
     pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) -> bool {
