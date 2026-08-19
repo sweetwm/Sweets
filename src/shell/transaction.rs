@@ -23,10 +23,9 @@ mod state;
 
 use readiness::{
     ConfigureParticipant, configure_is_stale, paces_presented_output, requires_configure_resend,
-    staged_handoff_is_ready,
 };
 pub(super) use state::ResizeTransactions;
-use state::{ActiveResizeTransaction, PresentedTarget, SpecialPresentation};
+use state::{PresentedTarget, SpecialPresentation, Transition};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
@@ -590,9 +589,10 @@ impl ShellState {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return ResizeCommitAction::None;
             };
-            let Some(index) = active.waiting.iter().position(|participant| {
-                participant.view_id == view_id && participant.is_ready(evidence)
-            }) else {
+            // Tracked until the commit is applied: a pre-commit hook proves
+            // only that the pending state covers the target, and another
+            // blocker on the same commit can hold it past the next render.
+            let Some(fence) = active.satisfy_pending(view_id, evidence) else {
                 trace!(
                     ?view_id,
                     ?evidence,
@@ -600,24 +600,15 @@ impl ShellState {
                 );
                 return ResizeCommitAction::None;
             };
-
-            let participant = active.waiting.remove(index);
             trace!(
                 ?view_id,
-                required = ?participant.fence,
+                required = ?fence,
                 committed = ?evidence,
-                remaining = active.waiting.len(),
+                remaining = active.waiting_len(),
                 generation = active.generation,
                 "resize transaction participant is ready"
             );
-            // A pre-commit hook only proves that the *pending* state covers the
-            // target. Smithay applies it after every blocker on the same commit
-            // clears, and an explicit-sync acquire point registered earlier in
-            // this hook can hold it past the next render. Track the participant
-            // until its commit is applied so the renderer never samples the
-            // previous buffer for the animation destination.
-            active.applying.push(participant);
-            if !active.waiting.is_empty() {
+            if !active.waiting_is_empty() {
                 if is_x11 {
                     // Every X11 root belongs to the same Wayland client. The
                     // growth configure covers the held and target axes, so the
@@ -630,10 +621,10 @@ impl ShellState {
                 }
                 return ResizeCommitAction::Block(active.barrier.clone());
             }
-            active.staged = true;
-            active.barrier.signal();
-            let blocked = std::mem::take(&mut active.blocked_clients);
             let generation = active.generation;
+            let Some(blocked) = active.stage() else {
+                return ResizeCommitAction::None;
+            };
             (generation, blocked)
         };
         // Release the participants held behind the barrier now so their queued
@@ -647,7 +638,7 @@ impl ShellState {
                 .resize_transactions
                 .active
                 .as_ref()
-                .map_or(0, |active| active.applying.len()),
+                .map_or(0, Transition::applying_len),
             "staged synchronized resize transaction"
         );
         ResizeCommitAction::None
@@ -670,14 +661,10 @@ impl ShellState {
             let Some(active) = self.resize_transactions.active.as_mut() else {
                 return;
             };
-            let Some(index) = active.applying.iter().position(|participant| {
-                participant.view_id == view_id && participant.is_ready(evidence)
-            }) else {
+            if !active.retire_applied(view_id, evidence) {
                 return;
-            };
-            active.applying.remove(index);
-            if !staged_handoff_is_ready(active.staged, active.waiting.len(), active.applying.len())
-            {
+            }
+            if !active.is_ready_for_handoff() {
                 return;
             }
             active.generation
@@ -721,9 +708,7 @@ impl ShellState {
         };
         paces_presented_output(
             active
-                .waiting
-                .iter()
-                .chain(active.applying.iter())
+                .pacing_participants()
                 .any(|participant| participant.view_id == view.id()),
             self.resize_transactions
                 .presented
@@ -738,9 +723,7 @@ impl ShellState {
             return Vec::new();
         };
         active
-            .waiting
-            .iter()
-            .chain(active.applying.iter())
+            .pacing_participants()
             .filter_map(|participant| {
                 let view = self
                     .views
@@ -763,25 +746,21 @@ impl ShellState {
         let Some(active) = self.resize_transactions.active.as_ref() else {
             return false;
         };
-        active
-            .waiting
-            .iter()
-            .chain(active.applying.iter())
-            .any(|participant| {
-                self.views
-                    .iter()
-                    .find(|view| view.id() == participant.view_id)
-                    .is_some_and(|_| {
-                        paces_presented_output(
-                            true,
-                            self.resize_transactions
-                                .presented
-                                .view(participant.view_id)
-                                .map(scene::PresentedView::output_name),
-                            output_name,
-                        )
-                    })
-            })
+        active.pacing_participants().any(|participant| {
+            self.views
+                .iter()
+                .find(|view| view.id() == participant.view_id)
+                .is_some_and(|_| {
+                    paces_presented_output(
+                        true,
+                        self.resize_transactions
+                            .presented
+                            .view(participant.view_id)
+                            .map(scene::PresentedView::output_name),
+                        output_name,
+                    )
+                })
+        })
     }
 
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
@@ -798,32 +777,22 @@ impl ShellState {
         let Some(active) = self.resize_transactions.active.as_mut() else {
             return;
         };
-        active
-            .waiting
-            .retain(|participant| participant.view_id != view_id);
-        active
-            .applying
-            .retain(|participant| participant.view_id != view_id);
-        active.targets.retain(|(id, _)| *id != view_id);
-        active.order.retain(|candidate| *candidate != view_id);
-        active.special.retain(|candidate| *candidate != view_id);
-        if active.focus == Some(view_id) {
-            active.focus = current_focus;
-        }
+        active.forget(view_id, current_focus);
         // Resource destruction can remove the detached close owner from both
         // held and target orders before the survivor transaction completes.
         // Recompute membership from the orders that still exist; retaining the
         // original topology bit would misclassify a survivor-only resize as an
         // uncovered removal and force its immediate endpoint.
         let ready_membership = active
-            .order
+            .target
+            .order()
             .iter()
             .copied()
             .filter(|id| !self.desktop.is_closing(*id))
             .collect::<Vec<_>>();
         active.topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
-        if active.waiting.is_empty() && active.applying.is_empty() {
+        if active.waiting_is_empty() && active.applying_len() == 0 {
             let generation = active.generation;
             self.complete_resize_transaction(generation, false);
         }
@@ -1119,7 +1088,7 @@ impl ShellState {
         let topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
         let generation = self.resize_transactions.next_generation();
-        let active = ActiveResizeTransaction {
+        let active = Transition {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
             topology_changed,
@@ -1127,21 +1096,22 @@ impl ShellState {
                 .into_iter()
                 .map(|(view_id, target, ..)| (view_id, target))
                 .collect(),
-            order,
-            focus: self.desktop.focused(),
-            special: self
-                .desktop
-                .stacking_top_to_bottom()
-                .filter(|id| self.desktop.special_workspace_contains(*id))
-                .collect(),
-            special_overlay: self.current_special_presentation(),
+            target: scene::TargetMembership::new(
+                order,
+                self.desktop.focused(),
+                self.desktop
+                    .stacking_top_to_bottom()
+                    .filter(|id| self.desktop.special_workspace_contains(*id))
+                    .collect(),
+                self.current_special_presentation(),
+            ),
             waiting,
             applying: Vec::new(),
             staged: false,
             blocked_clients: queued_blocked_clients,
             layout_reposition,
         };
-        let waiting = active.waiting.len();
+        let waiting = active.waiting_len();
         self.resize_transactions.active = Some(active);
         self.resize_transactions.queued = false;
         if waiting == 0 {
@@ -1228,7 +1198,7 @@ impl ShellState {
                 ))
             })
             .collect::<Vec<_>>();
-        let target_order = active.order.clone();
+        let target_order = active.target.order().to_vec();
         let source_maximized = self
             .resize_transactions
             .presented
@@ -1270,12 +1240,13 @@ impl ShellState {
         );
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
+        let (order, focus, special, special_overlay) = active.target.into_hold_parts();
         self.resize_transactions.presented.hold(
-            active.order,
-            active.focus,
+            order,
+            focus,
             target_maximized,
-            active.special,
-            active.special_overlay,
+            special,
+            special_overlay,
         );
         for (view_id, target) in active.targets {
             let appearance = self.current_presented_appearance(view_id, target.outer);
@@ -1386,13 +1357,13 @@ impl ShellState {
         }
     }
 
-    fn log_resize_transaction_timeout(&self, active: &ActiveResizeTransaction) {
+    fn log_resize_transaction_timeout(&self, active: &Transition) {
         // A timeout means the user saw a degraded transition. The summary has
         // to survive the default session filter; the per-participant detail
         // below stays at debug.
         info!(
             generation = active.generation,
-            waiting = active.waiting.len(),
+            waiting = active.waiting_len(),
             "resize transaction timed out"
         );
         for participant in &active.waiting {
@@ -1640,8 +1611,9 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
+    use super::scene;
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, classify_maximize_cover_transition,
+        SpecialPresentation, Transition, classify_maximize_cover_transition,
         covered_detached_topology_removal, covered_topology_removal,
         direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
@@ -1977,15 +1949,12 @@ mod tests {
         let mut shell = ShellState::default();
         assert!(shell.reconfigure_popups_if_transaction_idle());
 
-        shell.resize_transactions.active = Some(ActiveResizeTransaction {
+        shell.resize_transactions.active = Some(Transition {
             generation: 1,
             barrier: Barrier::new(false),
             topology_changed: false,
             targets: Vec::new(),
-            order: Vec::new(),
-            focus: None,
-            special: Vec::new(),
-            special_overlay: None,
+            target: scene::TargetMembership::default(),
             waiting: Vec::new(),
             applying: Vec::new(),
             staged: false,

@@ -54,6 +54,63 @@ impl PresentedView {
     }
 }
 
+/// The membership a transition is moving toward.
+///
+/// Maximized cover and per-view appearance are deliberately absent. Both are
+/// resolved at handoff rather than at admission, because a live appearance
+/// reload during the round must reach the target; freezing them here would
+/// silently pin the desktop to the styling that existed when the round opened.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct TargetMembership {
+    order: Vec<ViewId>,
+    focus: Option<ViewId>,
+    special: Vec<ViewId>,
+    special_overlay: Option<SpecialPresentation>,
+}
+
+impl TargetMembership {
+    pub(super) const fn new(
+        order: Vec<ViewId>,
+        focus: Option<ViewId>,
+        special: Vec<ViewId>,
+        special_overlay: Option<SpecialPresentation>,
+    ) -> Self {
+        Self {
+            order,
+            focus,
+            special,
+            special_overlay,
+        }
+    }
+
+    pub(super) fn order(&self) -> &[ViewId] {
+        &self.order
+    }
+
+    /// Consumes the membership at handoff, where the caller supplies the
+    /// maximized cover it resolves from live state.
+    pub(super) fn into_hold_parts(
+        self,
+    ) -> (
+        Vec<ViewId>,
+        Option<ViewId>,
+        Vec<ViewId>,
+        Option<SpecialPresentation>,
+    ) {
+        (self.order, self.focus, self.special, self.special_overlay)
+    }
+
+    /// Removes a destroyed view from every part of the target together, for
+    /// the same reason [`PresentedScene::forget`] exists.
+    pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
+        self.order.retain(|candidate| *candidate != view_id);
+        self.special.retain(|candidate| *candidate != view_id);
+        if self.focus == Some(view_id) {
+            self.focus = replacement_focus;
+        }
+    }
+}
+
 /// The global half of the sample, present only while a chain holds the desktop.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct HeldSample {

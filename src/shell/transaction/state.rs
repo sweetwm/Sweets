@@ -29,15 +29,17 @@ pub(super) struct SpecialPresentation {
     pub(super) bounds: LayoutRect,
 }
 
-pub(super) struct ActiveResizeTransaction {
+/// One held-presentation transition: the desktop is moving from the presented
+/// sample toward `target`, and nothing it produces reaches the renderer until
+/// every participant is ready or the bounded deadline expires.
+pub(super) struct Transition {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) topology_changed: bool,
+    /// Per-view destination geometry. Appearance is resolved at handoff.
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
-    pub(super) order: Vec<ViewId>,
-    pub(super) focus: Option<ViewId>,
-    pub(super) special: Vec<ViewId>,
-    pub(super) special_overlay: Option<SpecialPresentation>,
+    /// Membership the desktop is moving toward.
+    pub(super) target: super::scene::TargetMembership,
     /// Participants whose pending commit has not yet satisfied the fence.
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
     /// Participants whose pending commit satisfied the fence but whose surface
@@ -52,6 +54,94 @@ pub(super) struct ActiveResizeTransaction {
     pub(super) staged: bool,
     pub(super) blocked_clients: BlockedClients,
     pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
+}
+
+impl Transition {
+    /// Moves one participant from waiting to applying.
+    ///
+    /// A pre-commit hook proves only that the *pending* state covers the
+    /// target; Smithay applies it once every blocker on that commit clears.
+    /// The participant is therefore tracked until its commit lands, and it
+    /// never travels back to waiting.
+    pub(super) fn satisfy_pending(
+        &mut self,
+        view_id: ViewId,
+        evidence: super::super::view::CommitEvidence,
+    ) -> Option<super::super::view::ConfigureFence> {
+        let index = self.waiting.iter().position(|participant| {
+            participant.view_id == view_id && participant.is_ready(evidence)
+        })?;
+        let participant = self.waiting.remove(index);
+        let fence = participant.fence;
+        self.applying.push(participant);
+        Some(fence)
+    }
+
+    /// Retires a participant whose applied commit satisfies its fence.
+    pub(super) fn retire_applied(
+        &mut self,
+        view_id: ViewId,
+        evidence: super::super::view::CommitEvidence,
+    ) -> bool {
+        let Some(index) = self.applying.iter().position(|participant| {
+            participant.view_id == view_id && participant.is_ready(evidence)
+        }) else {
+            return false;
+        };
+        self.applying.remove(index);
+        true
+    }
+
+    pub(super) fn waiting_is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+
+    pub(super) fn waiting_len(&self) -> usize {
+        self.waiting.len()
+    }
+
+    pub(super) fn applying_len(&self) -> usize {
+        self.applying.len()
+    }
+
+    /// Signals the barrier and hands back the clients whose commits it held.
+    ///
+    /// Only valid once nothing is waiting: staging early would release a
+    /// blocked client before the round it belongs to is complete.
+    pub(super) fn stage(&mut self) -> Option<BlockedClients> {
+        if !self.waiting.is_empty() {
+            return None;
+        }
+        self.staged = true;
+        self.barrier.signal();
+        Some(std::mem::take(&mut self.blocked_clients))
+    }
+
+    /// A staged round hands off only once every applied commit has landed.
+    pub(super) fn is_ready_for_handoff(&self) -> bool {
+        super::readiness::staged_handoff_is_ready(
+            self.staged,
+            self.waiting.len(),
+            self.applying.len(),
+        )
+    }
+
+    /// Every participant still pacing its held output, waiting or applying.
+    pub(super) fn pacing_participants(
+        &self,
+    ) -> impl Iterator<Item = &super::readiness::ConfigureParticipant> {
+        self.waiting.iter().chain(self.applying.iter())
+    }
+
+    /// Drops a destroyed view from every part of the round together.
+    pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
+        self.waiting
+            .retain(|participant| participant.view_id != view_id);
+        self.applying
+            .retain(|participant| participant.view_id != view_id);
+        self.targets.retain(|(id, _)| *id != view_id);
+        self.target.forget(view_id, replacement_focus);
+    }
 }
 
 #[derive(Default)]
@@ -82,7 +172,7 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
 }
 
 pub(crate) struct ResizeTransactions {
-    pub(super) active: Option<ActiveResizeTransaction>,
+    pub(super) active: Option<Transition>,
     pub(super) queued: bool,
     /// A map arrived while an opening transform still owned the visual source.
     /// Keep the current resize running and capture the newest topology only
