@@ -328,7 +328,10 @@ pub(in crate::shell) fn expanded(
 
 #[cfg(test)]
 mod tests {
-    use super::{MotionAccept, MotionCore, MotionPhase};
+    use super::{
+        MotionAccept, MotionCore, MotionPhase, scale_layout_rect_about, transition_damage_bounds,
+    };
+    use crate::layout::LayoutRect;
     use std::time::Duration;
 
     #[test]
@@ -375,5 +378,26 @@ mod tests {
             Duration::ZERO,
         );
         assert_eq!(core.accept_frame(stale, true), MotionAccept::Rejected);
+    }
+
+    #[test]
+    fn uniform_projection_keeps_content_and_outer_on_one_center() {
+        let outer = LayoutRect::new((10, 20), (100, 80));
+        let content = LayoutRect::new((12, 22), (96, 76));
+        assert_eq!(
+            scale_layout_rect_about(content, outer, 0.8),
+            Some(LayoutRect::new((22, 30), (76, 60)))
+        );
+        assert_eq!(scale_layout_rect_about(outer, outer, 1.0), Some(outer));
+        assert!(scale_layout_rect_about(outer, outer, f64::NAN).is_none());
+        assert!(scale_layout_rect_about(outer, outer, 0.0).is_none());
+    }
+
+    #[test]
+    fn slide_damage_covers_the_complete_swept_extent() {
+        assert_eq!(
+            transition_damage_bounds(LayoutRect::new((10, 20), (100, 80)), (-48, 0), 8),
+            smithay::utils::Rectangle::new((-46, 12).into(), (164, 96).into())
+        );
     }
 }

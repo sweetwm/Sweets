@@ -53,7 +53,7 @@ pub(super) struct View {
     /// The view's geometry motion, if one is running. See
     /// [`super::motion::GeometryMotion`] for why this is one field.
     pub(super) motion: Option<super::motion::GeometryMotion>,
-    pub(super) open_fade: Option<super::open_fade::WindowOpenFade>,
+    pub(super) open_fade: Option<super::open_fade::OpeningPresentation>,
     content_revision: u64,
 }
 
