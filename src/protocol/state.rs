@@ -263,6 +263,7 @@ impl State {
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
+            deferred_commits: None,
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             redraw_requested: false,
@@ -485,6 +486,25 @@ impl State {
 
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
         self.shell.settle_window_relayout()
+    }
+
+    /// Applies commits held back by the explicit-sync emulation.
+    ///
+    /// Runs once per turn before dispatching clients, so a buffered commit
+    /// lands one full render after it arrived, exactly as an acquire fence
+    /// would delay it.
+    pub(crate) fn release_deferred_commits(&mut self) {
+        let Some(deferred) = self.deferred_commits.as_mut() else {
+            return;
+        };
+        let clients = deferred.release();
+        if clients.is_empty() {
+            return;
+        }
+        let display = self.display_handle.clone();
+        for client in clients {
+            super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
+        }
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {

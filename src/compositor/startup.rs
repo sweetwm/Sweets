@@ -203,6 +203,11 @@ impl Runtime {
                 Backend::Native(Box::new(backend))
             }
         };
+        compositor.deferred_commits =
+            crate::protocol::surface::deferred_commit::DeferredCommits::from_env(matches!(
+                mode,
+                BackendMode::Native
+            ));
         let mut backend = StartupBackend::new(backend, native_sources, event_loop.handle());
         if let Some(feedback) = backend.dmabuf_feedback() {
             compositor.install_dmabuf_global(&feedback);

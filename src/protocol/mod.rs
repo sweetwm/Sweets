@@ -63,7 +63,7 @@ mod scene;
 mod session;
 mod shell;
 mod state;
-mod surface;
+pub(crate) mod surface;
 mod xwayland;
 
 pub(crate) use output::frame::FrameTimerUpdate;
@@ -160,6 +160,8 @@ pub(crate) struct State {
     retired_output_globals: Vec<GlobalId>,
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,
+    /// Test-only explicit-sync emulation; `None` in every real session.
+    pub(crate) deferred_commits: Option<surface::deferred_commit::DeferredCommits>,
     animation_profiler: crate::animation::AnimationProfiler,
     config_error_bars: crate::notify::ConfigErrorBars,
     redraw_requested: bool,

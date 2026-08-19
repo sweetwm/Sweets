@@ -440,6 +440,27 @@ impl State {
 
     /// Renders every powered headless output through the ordinary per-output
     /// frame path used by the display backends.
+    /// Presents one pending redraw request through the active backend.
+    fn service_redraw(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
+        if !self.take_redraw_requested() {
+            return Ok(());
+        }
+        match self.backend {
+            Backend::Native(_) => {
+                let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
+            }
+            // The headless backend has no display to schedule against, so its
+            // frames are produced synchronously here. That is also what makes
+            // an automated run deterministic.
+            Backend::Headless(_) => self.render_headless_outputs()?,
+            Backend::Nested(_) => self.backend.request_redraw(),
+        }
+        Ok(())
+    }
+
     fn render_headless_outputs(&mut self) -> Result<(), RuntimeError> {
         let outputs = self
             .backend
@@ -901,17 +922,16 @@ impl State {
         self.cleanup_popups();
         self.release_unpresented_timing(crate::frame::monotonic_now());
         self.request_config_error_bar_render();
-        if self.take_redraw_requested() {
-            match self.backend {
-                Backend::Native(_) => {
-                    let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
-                }
-                // The headless backend has no display to schedule against, so
-                // its frames are produced synchronously here. That is also what
-                // makes an automated run deterministic.
-                Backend::Headless(_) => self.render_headless_outputs()?,
-                Backend::Nested(_) => self.backend.request_redraw(),
-            }
+        self.service_redraw(loop_handle)?;
+        // A deferred commit is applied only after a render has gone out, which
+        // is what an acquire fence does on real hardware. Releasing here rather
+        // than at the start of the next turn keeps the emulation self-driving:
+        // the event loop has no wakeup source of its own once every client is
+        // blocked. The second service call presents whatever the release
+        // applied.
+        if self.deferred_commits.is_some() {
+            self.release_deferred_commits();
+            self.service_redraw(loop_handle)?;
         }
         self.update_frame_timers(loop_handle);
         self.update_commit_timing_timer(loop_handle);
