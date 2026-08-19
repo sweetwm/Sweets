@@ -1,16 +1,19 @@
-use std::time::Duration;
+//! Ownership policy for minimize and restore images.
+//!
+//! Minimize holds the last presented pixels of a window that is leaving the
+//! desktop, and restore reverses the same held image back into it. Both use the
+//! shared transition in [`super::visibility_fade`]; this module owns admission,
+//! barrier binding, and the reversal rules that make a rapid toggle continue
+//! from the sample the user last saw.
 
-use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 use smithay::wayland::compositor::Barrier;
 
-use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
-    desktop::ViewId,
-    layout::LayoutRect,
-};
+use crate::desktop::ViewId;
 
 use super::{
-    MinimizePresentation, ShellState, close_fade::CloseFadeSceneSample, hit_test::SceneDamage,
+    MinimizePresentation, ShellState,
+    hit_test::SceneDamage,
+    visibility_fade::{VisibilityDirection, VisibilitySceneSample, WindowVisibilityFade},
 };
 
 const MAX_RUNNING_MINIMIZES_PER_OUTPUT: usize = 32;
@@ -19,232 +22,8 @@ fn admit_minimize_animation(transaction_active: bool, destination_materialized: 
     !transaction_active && destination_materialized
 }
 
-#[derive(Clone, Copy, Debug)]
-struct PendingMinimizeSample {
-    frame: AnimationFrameSample,
-    alpha: f32,
-    scale: f64,
-    offset: (i32, i32),
-    endpoint: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum MinimizePhase {
-    WaitingMinimize,
-    SourceMinimize,
-    Running { timeline: Timeline, restoring: bool },
-    WaitingRestore,
-    SourceRestore,
-}
-
-pub(super) struct WindowMinimizeFade {
-    generation: TransitionGeneration,
-    outer: LayoutRect,
-    accepted_alpha: f32,
-    accepted_scale: f64,
-    accepted_offset: (i32, i32),
-    pending: Option<PendingMinimizeSample>,
-    phase: MinimizePhase,
-    spec: sweets_config::WindowAnimationSpec,
-    damage_id: Id,
-    damage_commit: CommitCounter,
-}
-
-impl WindowMinimizeFade {
-    pub(super) fn generation(&self) -> TransitionGeneration {
-        self.generation
-    }
-
-    pub(super) fn new(
-        generation: TransitionGeneration,
-        outer: LayoutRect,
-        spec: sweets_config::WindowAnimationSpec,
-    ) -> Self {
-        Self {
-            generation,
-            outer,
-            accepted_alpha: 1.0,
-            accepted_scale: 1.0,
-            accepted_offset: (0, 0),
-            pending: None,
-            phase: MinimizePhase::WaitingMinimize,
-            spec,
-            damage_id: Id::new(),
-            damage_commit: CommitCounter::default(),
-        }
-    }
-
-    fn begin_minimize(&mut self) -> bool {
-        if !matches!(self.phase, MinimizePhase::WaitingMinimize) {
-            return false;
-        }
-        self.phase = MinimizePhase::SourceMinimize;
-        true
-    }
-
-    fn hold_for_restore(&mut self) {
-        self.pending = None;
-        self.phase = MinimizePhase::WaitingRestore;
-    }
-
-    fn hold_for_minimize(&mut self) {
-        self.pending = None;
-        self.phase = MinimizePhase::WaitingMinimize;
-    }
-
-    fn begin_restore(&mut self) -> bool {
-        if !matches!(self.phase, MinimizePhase::WaitingRestore) {
-            return false;
-        }
-        self.phase = MinimizePhase::SourceRestore;
-        true
-    }
-
-    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
-            return false;
-        }
-        let (alpha, endpoint) = match self.phase {
-            MinimizePhase::WaitingMinimize | MinimizePhase::WaitingRestore => return false,
-            MinimizePhase::SourceMinimize | MinimizePhase::SourceRestore => {
-                (self.accepted_alpha, false)
-            }
-            MinimizePhase::Running {
-                timeline,
-                restoring,
-            } => (
-                timeline
-                    .bounded_value(sampled_at)
-                    .unwrap_or(if restoring { 1.0 } else { 0.0 }) as f32,
-                timeline.is_done(sampled_at),
-            ),
-        };
-        self.damage_commit.increment();
-        self.pending = Some(PendingMinimizeSample {
-            frame: AnimationFrameSample::new(self.generation, sampled_at),
-            alpha: alpha.clamp(0.0, 1.0),
-            scale: super::open_fade::whole_object_scale(self.spec, f64::from(alpha)),
-            offset: super::open_fade::whole_object_offset(self.spec, f64::from(alpha)),
-            endpoint,
-        });
-        true
-    }
-
-    /// Returns true once either hidden or restored endpoint is accepted.
-    pub(super) fn accept(&mut self) -> bool {
-        let Some(pending) = self.pending.take() else {
-            return false;
-        };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        self.accepted_alpha = pending.alpha;
-        self.accepted_scale = pending.scale;
-        self.accepted_offset = pending.offset;
-        let target = match self.phase {
-            MinimizePhase::SourceMinimize => Some((0.0, false)),
-            MinimizePhase::SourceRestore => Some((1.0, true)),
-            MinimizePhase::Running { restoring, .. } if pending.endpoint => {
-                self.accepted_alpha = if restoring { 1.0 } else { 0.0 };
-                self.accepted_scale =
-                    super::open_fade::whole_object_scale(self.spec, f64::from(self.accepted_alpha));
-                self.accepted_offset = super::open_fade::whole_object_offset(
-                    self.spec,
-                    f64::from(self.accepted_alpha),
-                );
-                return true;
-            }
-            _ => None,
-        };
-        let Some((target, restoring)) = target else {
-            return false;
-        };
-        let timeline = Timeline::from_config(
-            true,
-            f64::from(self.accepted_alpha),
-            target,
-            pending.frame.sampled_at(),
-            self.spec.animation(),
-        )
-        .ok()
-        .flatten();
-        if let Some(timeline) = timeline {
-            self.phase = MinimizePhase::Running {
-                timeline,
-                restoring,
-            };
-            false
-        } else {
-            self.accepted_alpha = target as f32;
-            self.accepted_scale =
-                super::open_fade::whole_object_scale(self.spec, f64::from(self.accepted_alpha));
-            self.accepted_offset =
-                super::open_fade::whole_object_offset(self.spec, f64::from(self.accepted_alpha));
-            true
-        }
-    }
-
-    pub(super) fn is_waiting(&self) -> bool {
-        matches!(
-            self.phase,
-            MinimizePhase::WaitingMinimize | MinimizePhase::WaitingRestore
-        )
-    }
-
-    pub(super) fn has_pending(&self) -> bool {
-        self.pending.is_some()
-    }
-
-    fn is_waiting_restore(&self) -> bool {
-        matches!(self.phase, MinimizePhase::WaitingRestore)
-    }
-
-    fn is_waiting_minimize(&self) -> bool {
-        matches!(self.phase, MinimizePhase::WaitingMinimize)
-    }
-
-    fn scene_sample(&self) -> CloseFadeSceneSample {
-        let (alpha, scale, offset) = self.pending.map_or(
-            (
-                self.accepted_alpha,
-                self.accepted_scale,
-                self.accepted_offset,
-            ),
-            |sample| (sample.alpha, sample.scale, sample.offset),
-        );
-        CloseFadeSceneSample {
-            generation: self.generation,
-            outer: self.outer,
-            geometry_outer: super::open_fade::transform_layout_rect(
-                self.outer, self.outer, scale, offset,
-            )
-            .unwrap_or(self.outer),
-            alpha,
-            scale,
-            offset,
-            effect: self.spec.effect(),
-        }
-    }
-
-    fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
-        self.pending?;
-        Some(SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
-            geometry: super::open_fade::transition_damage_bounds(
-                self.outer,
-                super::open_fade::whole_object_endpoint_offset(self.spec),
-                crate::rendering::MAX_EXPANDED_RADIUS,
-            ),
-            output_name: output_name.to_owned(),
-            exclusive_output: true,
-            special,
-        })
-    }
-}
-
 impl MinimizePresentation {
-    pub(super) fn scene_sample(&self) -> CloseFadeSceneSample {
+    pub(super) fn scene_sample(&self) -> VisibilitySceneSample {
         self.fade.scene_sample()
     }
 
@@ -253,7 +32,7 @@ impl MinimizePresentation {
     }
 
     fn covers_removal_at(&self, barrier: &Barrier) -> bool {
-        self.barrier_is(barrier) && self.fade.is_waiting_minimize()
+        self.barrier_is(barrier) && self.fade.is_waiting_for(VisibilityDirection::Out)
     }
 }
 
@@ -321,7 +100,7 @@ impl ShellState {
             .iter_mut()
             .find(|presentation| presentation.view_id == id)
         {
-            presentation.fade.hold_for_minimize();
+            presentation.fade.hold_for(VisibilityDirection::Out);
             presentation.barrier = None;
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
                 view.pending_restore_fade = false;
@@ -365,7 +144,7 @@ impl ShellState {
             source_rank,
             special,
             effects,
-            fade: WindowMinimizeFade::new(generation, opening.outer, spec),
+            fade: WindowVisibilityFade::new(generation, opening.outer, Some(spec)),
         });
         true
     }
@@ -398,8 +177,8 @@ impl ShellState {
             return false;
         };
         presentation.barrier = None;
-        presentation.fade.hold_for_minimize();
-        presentation.fade.begin_minimize()
+        presentation.fade.hold_for(VisibilityDirection::Out);
+        presentation.fade.begin(VisibilityDirection::Out)
     }
 
     pub(super) fn settle_window_minimize_fades(&mut self) -> bool {
@@ -464,23 +243,26 @@ impl ShellState {
             if !covering_ready {
                 return false;
             }
-            if matches!(presentation.fade.phase, MinimizePhase::WaitingMinimize) {
+            if presentation.fade.is_waiting_for(VisibilityDirection::Out) {
                 let count = running.entry(presentation.output_name.clone()).or_default();
-                if *count >= MAX_RUNNING_MINIMIZES_PER_OUTPUT || !presentation.fade.begin_minimize()
+                if *count >= MAX_RUNNING_MINIMIZES_PER_OUTPUT
+                    || !presentation.fade.begin(VisibilityDirection::Out)
                 {
                     return false;
                 }
                 *count += 1;
                 return true;
             }
-            if presentation.fade.is_waiting_restore() && added.contains(&presentation.view_id) {
+            if presentation.fade.is_waiting_for(VisibilityDirection::In)
+                && added.contains(&presentation.view_id)
+            {
                 let compatible = targets
                     .iter()
                     .find(|(id, _, _)| *id == presentation.view_id)
                     .is_some_and(|(_, outer, output)| {
-                        *outer == presentation.fade.outer && *output == presentation.output_name
+                        *outer == presentation.fade.outer() && *output == presentation.output_name
                     });
-                if compatible && presentation.fade.begin_restore() {
+                if compatible && presentation.fade.begin(VisibilityDirection::In) {
                     handled_restores.push(presentation.view_id);
                     return true;
                 }
@@ -498,7 +280,7 @@ impl ShellState {
         else {
             return false;
         };
-        presentation.fade.hold_for_restore();
+        presentation.fade.hold_for(VisibilityDirection::In);
         true
     }
 
@@ -517,7 +299,10 @@ impl ShellState {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
-    use super::{MinimizePresentation, ShellState, WindowMinimizeFade, admit_minimize_animation};
+    use super::{
+        MinimizePresentation, ShellState, VisibilityDirection, WindowVisibilityFade,
+        admit_minimize_animation,
+    };
     use crate::{animation::TransitionGeneration, layout::LayoutRect};
     use std::time::Duration;
 
@@ -531,149 +316,19 @@ mod tests {
         .window_minimize()
     }
 
-    fn zoom_spec() -> sweets_config::WindowAnimationSpec {
-        sweets_config::load_source(
-            std::path::Path::new("/test/minimize-zoom.lua"),
-            b"sweets.animations({ window_minimize = { type = 'zoom', scale = 0.8, duration = 100, curve = { 0, 0, 1, 1 } } })",
-        )
-        .expect("valid minimize zoom config")
-        .animations()
-        .window_minimize()
-    }
-
-    fn slide_spec(direction: &str) -> sweets_config::WindowAnimationSpec {
-        let source = format!(
-            "sweets.animations({{ window_minimize = {{ type = 'slide', direction = '{direction}', distance = 48, duration = 100, curve = {{ 0, 0, 1, 1 }} }} }})"
-        );
-        sweets_config::load_source(
-            std::path::Path::new("/test/minimize-slide.lua"),
-            source.as_bytes(),
-        )
-        .expect("valid minimize slide config")
-        .animations()
-        .window_minimize()
-    }
-
-    #[test]
-    fn minimize_reverses_from_last_accepted_alpha() {
-        let mut fade = WindowMinimizeFade::new(
-            TransitionGeneration::FIRST,
-            LayoutRect::new((10, 20), (100, 80)),
-            spec(),
-        );
-        assert!(fade.begin_minimize());
-        assert!(fade.prepare(Duration::ZERO));
-        assert_eq!(fade.scene_sample().alpha, 1.0);
-        assert!(!fade.accept());
-        assert!(fade.prepare(Duration::from_millis(50)));
-        assert!((fade.scene_sample().alpha - 0.5).abs() < f32::EPSILON);
-        assert!(!fade.accept());
-
-        fade.hold_for_restore();
-        assert_eq!(fade.scene_sample().alpha, 0.5);
-        assert!(fade.begin_restore());
-        assert!(fade.prepare(Duration::from_millis(60)));
-        assert_eq!(fade.scene_sample().alpha, 0.5);
-        assert!(!fade.accept());
-        assert!(fade.prepare(Duration::from_millis(110)));
-        assert!((fade.scene_sample().alpha - 0.75).abs() < f32::EPSILON);
-        assert!(!fade.accept());
-        assert!(fade.prepare(Duration::from_millis(160)));
-        assert_eq!(fade.scene_sample().alpha, 1.0);
-        assert!(fade.accept());
-    }
-
-    #[test]
-    fn minimize_waits_for_ready_handoff_and_releases_at_zero() {
-        let mut fade = WindowMinimizeFade::new(
-            TransitionGeneration::FIRST,
-            LayoutRect::new((10, 20), (100, 80)),
-            spec(),
-        );
-        assert!(!fade.prepare(Duration::ZERO));
-        assert!(fade.begin_minimize());
-        assert!(fade.prepare(Duration::ZERO));
-        assert_eq!(fade.scene_sample().alpha, 1.0);
-        assert!(!fade.accept());
-        assert!(fade.prepare(Duration::from_millis(100)));
-        assert_eq!(fade.scene_sample().alpha, 0.0);
-        assert!(fade.accept());
-    }
-
-    #[test]
-    fn minimize_zoom_reverses_every_component_from_the_accepted_sample() {
-        let mut fade = WindowMinimizeFade::new(
-            TransitionGeneration::FIRST,
-            LayoutRect::new((10, 20), (100, 80)),
-            zoom_spec(),
-        );
-        assert!(fade.begin_minimize());
-        assert!(fade.prepare(Duration::ZERO));
-        assert!(!fade.accept());
-
-        assert!(fade.prepare(Duration::from_millis(50)));
-        let midpoint = fade.scene_sample();
-        assert!((midpoint.alpha - 0.5).abs() < f32::EPSILON);
-        assert!((midpoint.scale - 0.9).abs() < f64::EPSILON);
-        assert_eq!(midpoint.geometry_outer, LayoutRect::new((15, 24), (90, 72)));
-        assert!(!fade.accept());
-
-        fade.hold_for_restore();
-        let held = fade.scene_sample();
-        assert_eq!(held.alpha, midpoint.alpha);
-        assert_eq!(held.scale, midpoint.scale);
-        assert_eq!(held.offset, midpoint.offset);
-        assert_eq!(held.geometry_outer, midpoint.geometry_outer);
-        assert!(fade.begin_restore());
-        assert!(fade.prepare(Duration::from_millis(60)));
-        let reversed_source = fade.scene_sample();
-        assert_eq!(reversed_source.alpha, midpoint.alpha);
-        assert_eq!(reversed_source.scale, midpoint.scale);
-        assert_eq!(reversed_source.geometry_outer, midpoint.geometry_outer);
-        assert!(!fade.accept());
-
-        assert!(fade.prepare(Duration::from_millis(110)));
-        let reverse_midpoint = fade.scene_sample();
-        assert!((reverse_midpoint.alpha - 0.75).abs() < f32::EPSILON);
-        assert!((reverse_midpoint.scale - 0.95).abs() < f64::EPSILON);
-        assert_eq!(
-            reverse_midpoint.geometry_outer,
-            LayoutRect::new((13, 22), (95, 76))
-        );
-    }
-
-    #[test]
-    fn minimize_slide_uses_one_rigid_pose_for_every_direction() {
-        for (direction, endpoint) in [
-            ("left", (-48, 0)),
-            ("right", (48, 0)),
-            ("up", (0, -48)),
-            ("down", (0, 48)),
-        ] {
-            let mut fade = WindowMinimizeFade::new(
+    fn presentation(barrier: Option<Barrier>, view: u64) -> MinimizePresentation {
+        MinimizePresentation {
+            view_id: crate::desktop::ViewId::for_test(view),
+            output_name: "nested".to_owned(),
+            barrier,
+            source_rank: 0,
+            special: false,
+            effects: Vec::new(),
+            fade: WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,
                 LayoutRect::new((10, 20), (100, 80)),
-                slide_spec(direction),
-            );
-            assert!(fade.begin_minimize());
-            assert!(fade.prepare(Duration::ZERO));
-            assert!(!fade.accept());
-
-            assert!(fade.prepare(Duration::from_millis(50)));
-            let midpoint = fade.scene_sample();
-            assert_eq!(midpoint.offset, (endpoint.0 / 2, endpoint.1 / 2));
-            assert_eq!(midpoint.scale, 1.0);
-            assert_eq!(
-                midpoint.geometry_outer,
-                LayoutRect::new((10 + endpoint.0 / 2, 20 + endpoint.1 / 2), (100, 80))
-            );
-            assert!(!fade.accept());
-
-            fade.hold_for_restore();
-            assert_eq!(fade.scene_sample().offset, midpoint.offset);
-            assert!(fade.begin_restore());
-            assert!(fade.prepare(Duration::from_millis(60)));
-            assert_eq!(fade.scene_sample().offset, midpoint.offset);
+                Some(spec()),
+            ),
         }
     }
 
@@ -682,19 +337,9 @@ mod tests {
         let old = Barrier::new(false);
         let latest = Barrier::new(false);
         let mut shell = ShellState::default();
-        shell.minimize_presentations.push(MinimizePresentation {
-            view_id: crate::desktop::ViewId::for_test(1),
-            output_name: "nested".to_owned(),
-            barrier: Some(latest.clone()),
-            source_rank: 0,
-            special: false,
-            effects: Vec::new(),
-            fade: WindowMinimizeFade::new(
-                TransitionGeneration::FIRST,
-                LayoutRect::new((10, 20), (100, 80)),
-                spec(),
-            ),
-        });
+        shell
+            .minimize_presentations
+            .push(presentation(Some(latest.clone()), 1));
 
         old.signal();
         assert!(
@@ -719,26 +364,18 @@ mod tests {
     fn only_waiting_minimize_on_the_exact_barrier_covers_a_topology_removal() {
         let current = Barrier::new(false);
         let other = Barrier::new(false);
-        let view_id = crate::desktop::ViewId::for_test(1);
         let mut shell = ShellState::default();
-        shell.minimize_presentations.push(MinimizePresentation {
-            view_id,
-            output_name: "nested".to_owned(),
-            barrier: Some(current.clone()),
-            source_rank: 0,
-            special: false,
-            effects: Vec::new(),
-            fade: WindowMinimizeFade::new(
-                TransitionGeneration::FIRST,
-                LayoutRect::new((10, 20), (100, 80)),
-                spec(),
-            ),
-        });
+        shell
+            .minimize_presentations
+            .push(presentation(Some(current.clone()), 1));
+        let view_id = shell.minimize_presentations[0].view_id;
 
         assert_eq!(shell.detached_minimize_removals(&current), vec![view_id]);
         assert!(shell.detached_minimize_removals(&other).is_empty());
 
-        shell.minimize_presentations[0].fade.hold_for_restore();
+        shell.minimize_presentations[0]
+            .fade
+            .hold_for(VisibilityDirection::In);
         assert!(shell.detached_minimize_removals(&current).is_empty());
     }
 

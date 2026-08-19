@@ -42,6 +42,7 @@ mod resize;
 mod special_workspace_transition;
 mod transaction;
 mod view;
+mod visibility_fade;
 mod visual;
 mod window_visual;
 mod workspace_transition;
@@ -154,7 +155,7 @@ pub(super) struct ClosingPresentation {
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    fade: close_fade::WindowCloseFade,
+    fade: visibility_fade::WindowVisibilityFade,
 }
 
 /// A frozen copy of a tiled root left in its source slot while the live root
@@ -166,7 +167,7 @@ pub(super) struct VacatedSlotPresentation {
     barrier: Barrier,
     special: bool,
     effects: Vec<SceneBlur>,
-    fade: close_fade::WindowCloseFade,
+    fade: visibility_fade::WindowVisibilityFade,
 }
 
 pub(super) struct MinimizePresentation {
@@ -176,7 +177,7 @@ pub(super) struct MinimizePresentation {
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
-    fade: minimize_fade::WindowMinimizeFade,
+    fade: visibility_fade::WindowVisibilityFade,
 }
 
 impl Default for ShellState {

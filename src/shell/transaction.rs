@@ -353,7 +353,7 @@ impl ShellState {
                 barrier,
                 special,
                 effects,
-                fade: super::close_fade::WindowCloseFade::new(generation, outer, None),
+                fade: super::visibility_fade::WindowVisibilityFade::new(generation, outer, None),
             });
         true
     }
@@ -449,7 +449,7 @@ impl ShellState {
             source_rank,
             special,
             effects,
-            fade: super::close_fade::WindowCloseFade::new(generation, outer, fade_spec),
+            fade: super::visibility_fade::WindowVisibilityFade::new(generation, outer, fade_spec),
         });
         // Install the detached owner before a transaction that has no configure
         // participants can complete synchronously. Relayout admission must be
