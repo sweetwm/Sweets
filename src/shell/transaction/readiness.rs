@@ -28,6 +28,25 @@ pub(super) fn requires_configure_resend(
     (entering_presentation || size_changed) && !content_covers(target_size, committed_size)
 }
 
+/// A superseded round keeps the older held presentation as its source but has
+/// already emitted its own configures. When the coalesced round settles back on
+/// exactly that presentation, comparing presented against target geometry finds
+/// no change and the client is left living on the intermediate configure
+/// forever. The last configure a view actually sent is therefore part of the
+/// participant decision, not only what the user last saw.
+///
+/// This applies to displayed views only. An entering view proves readiness
+/// through committed coverage instead, and a view entering a hidden workspace
+/// receives no frame callbacks, so fencing its stale configure would hold the
+/// whole visible round until the bounded timeout.
+pub(super) fn configure_is_stale(
+    entering_presentation: bool,
+    configured_size: Option<(i32, i32)>,
+    protocol_target_size: (i32, i32),
+) -> bool {
+    !entering_presentation && configured_size.is_some_and(|size| size != protocol_target_size)
+}
+
 /// A staged transaction may hand off to the renderer only once every
 /// participant's commit has been applied. Completing at the pre-commit boundary
 /// instead lets another blocker on the same commit - an explicit-sync acquire
@@ -48,7 +67,10 @@ pub(super) fn paces_presented_output(
 
 #[cfg(test)]
 mod tests {
-    use super::{paces_presented_output, requires_configure_resend, staged_handoff_is_ready};
+    use super::{
+        configure_is_stale, paces_presented_output, requires_configure_resend,
+        staged_handoff_is_ready,
+    };
 
     #[test]
     fn entering_presentation_requires_covering_content_even_at_the_same_layout_size() {
@@ -89,6 +111,19 @@ mod tests {
             (1_000, 1_000),
             Some((1_000, 380))
         ));
+    }
+
+    #[test]
+    fn a_superseded_configure_keeps_its_displayed_view_in_the_next_round() {
+        // The reversal settles on the held presentation, so only the emitted
+        // intermediate configure proves the client still owns the wrong size.
+        assert!(configure_is_stale(false, Some((918, 1_035)), (918, 2_090)));
+        assert!(!configure_is_stale(false, Some((918, 2_090)), (918, 2_090)));
+        // A view that has never been configured keeps its existing admission.
+        assert!(!configure_is_stale(false, None, (918, 2_090)));
+        // An entering view proves readiness through committed coverage, and a
+        // hidden destination would never answer a configure fence.
+        assert!(!configure_is_stale(true, Some((918, 1_035)), (918, 2_090)));
     }
 
     #[test]

@@ -308,6 +308,12 @@ impl View {
             .map(|geometry| (geometry.size.w, geometry.size.h))
     }
 
+    /// Size carried by the last configure this view actually sent, which the
+    /// held presentation deliberately does not track.
+    pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
+        self.backend.configured_content_size()
+    }
+
     pub(super) const fn content_revision(&self) -> u64 {
         self.content_revision
     }

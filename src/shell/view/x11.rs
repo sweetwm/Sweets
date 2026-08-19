@@ -176,6 +176,14 @@ impl X11View {
         })
     }
 
+    /// Size carried by the last geometry configure this view actually sent.
+    /// The held presentation cannot answer this question: a superseded
+    /// transaction can emit a configure whose round never reaches the
+    /// renderer.
+    pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
+        self.configured_target.flatten().map(|target| target.size)
+    }
+
     pub(super) fn send_configure(&self) {
         if let Err(error) = self.surface.configure(None) {
             debug!(%error, window = self.window_id(), "failed to send synthetic X11 configure");

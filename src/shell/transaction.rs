@@ -21,7 +21,7 @@ mod readiness;
 mod state;
 
 use readiness::{
-    ConfigureParticipant, paces_presented_output, requires_configure_resend,
+    ConfigureParticipant, configure_is_stale, paces_presented_output, requires_configure_resend,
     staged_handoff_is_ready,
 };
 pub(super) use state::ResizeTransactions;
@@ -887,10 +887,27 @@ impl ShellState {
                 let presented_output = view
                     .presented_output_name()
                     .unwrap_or(target.output_name.as_str());
+                // A superseded round already configured this view even though
+                // nothing it produced was ever presented. Geometry that settles
+                // back on the held presentation would otherwise leave the
+                // client owning that intermediate configure permanently.
+                let stale_configure = self.desktop.is_visible(id)
+                    && configure_is_stale(
+                        entering_presentation,
+                        view.configured_content_size(),
+                        protocol_target_size(view.is_x11(), presented.1, target.content),
+                    );
                 (presented != (target.outer, target.content)
                     || presented_output != target.output_name
-                    || entering_presentation)
-                    .then_some((id, target, presented, entering_presentation))
+                    || entering_presentation
+                    || stale_configure)
+                    .then_some((
+                        id,
+                        target,
+                        presented,
+                        entering_presentation,
+                        stale_configure,
+                    ))
             })
             .collect::<Vec<_>>();
         if targets.is_empty() {
@@ -919,8 +936,7 @@ impl ShellState {
         }
 
         let mut waiting = Vec::new();
-        for (view_id, target, presented, entering_presentation) in &targets {
-            let size_changed = presented.1.size != target.content.size;
+        for (view_id, target, presented, entering_presentation, stale_configure) in &targets {
             let view = self.views.iter().find(|view| view.id() == *view_id);
             let committed_size = view.and_then(|view| view.committed_size());
             let x11_protocol_target = view
@@ -929,6 +945,9 @@ impl ShellState {
             let required_size = x11_protocol_target
                 .map(|target| target.size)
                 .unwrap_or(target.content.size);
+            // A stale configure is a size change from the client's point of
+            // view even when the held presentation already matches the target.
+            let size_changed = presented.1.size != target.content.size || *stale_configure;
             let mut emission = self.sync_toplevel_configure_to_with_x11_target(
                 *view_id,
                 Some(target.content),
@@ -948,7 +967,14 @@ impl ShellState {
                     .find(|view| view.id() == *view_id)
                     .and_then(|view| view.resend_configure());
             }
+            // A destination outside the visible presentation cannot answer a
+            // fence. It receives no frame callbacks, so a client may
+            // acknowledge the configure and redraw only once it is shown
+            // again; holding the visible round for it would spend the whole
+            // bounded timeout without changing one presented pixel. The reveal
+            // path fences it as an entering participant instead.
             if let Some(emission) = emission
+                && self.desktop.is_visible(*view_id)
                 && emission.requires_fence(
                     size_changed,
                     *entering_presentation,
@@ -978,7 +1004,7 @@ impl ShellState {
             topology_changed,
             targets: targets
                 .into_iter()
-                .map(|(view_id, target, _, _)| (view_id, target))
+                .map(|(view_id, target, ..)| (view_id, target))
                 .collect(),
             order,
             focus: self.desktop.focused(),
@@ -1436,6 +1462,21 @@ fn participates_in_relayout(source_order: &[ViewId], candidate: ViewId) -> bool 
 
 fn held_transaction_chain_is_idle(queued: bool, direct_manipulation_active: bool) -> bool {
     !queued && !direct_manipulation_active
+}
+
+/// Size the next configure would carry for one participant. X11 roots are
+/// configured with a rectangle covering both the held and target geometry, so
+/// they cannot be compared against the target content size directly.
+fn protocol_target_size(
+    is_x11: bool,
+    presented_content: LayoutRect,
+    target: LayoutRect,
+) -> (i32, i32) {
+    if is_x11 {
+        x11_covering_target(presented_content, target).size
+    } else {
+        target.size
+    }
 }
 
 fn x11_covering_target(held: LayoutRect, target: LayoutRect) -> LayoutRect {
