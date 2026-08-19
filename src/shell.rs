@@ -35,6 +35,7 @@ mod motion;
 mod movement;
 mod open_fade;
 mod opening;
+mod ownership;
 #[cfg(test)]
 mod phase10_lab;
 mod pointer;
@@ -76,7 +77,7 @@ pub(crate) use opening::OpeningRuleSnapshot;
 use opening::{OpeningDecision, OpeningRuleSet};
 use popup::Popup;
 pub(crate) use popup::PopupConstraint;
-use relayout::{LayoutRepositionPolicy, RelayoutBatch};
+use relayout::LayoutRepositionPolicy;
 pub(crate) use transaction::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 use view::View;
 pub(crate) use view::ViewKind;
@@ -111,7 +112,6 @@ pub(crate) struct ShellState {
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
     resize_transactions: transaction::ResizeTransactions,
-    relayout_batch: RelayoutBatch,
     next_relayout_generation: crate::animation::TransitionGeneration,
     next_open_generation: crate::animation::TransitionGeneration,
     next_close_generation: crate::animation::TransitionGeneration,
@@ -216,7 +216,6 @@ impl ShellState {
             floating_resize: None,
             tiled_resize: None,
             resize_transactions: Default::default(),
-            relayout_batch: Default::default(),
             next_relayout_generation: crate::animation::TransitionGeneration::FIRST,
             next_open_generation: crate::animation::TransitionGeneration::FIRST,
             next_close_generation: crate::animation::TransitionGeneration::FIRST,

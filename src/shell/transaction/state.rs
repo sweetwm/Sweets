@@ -186,6 +186,11 @@ pub(crate) struct ResizeTransactions {
     /// view's presented geometry. See [`super::scene::PresentedScene`] for why
     /// both halves are one value.
     pub(super) presented: super::scene::PresentedScene,
+    /// The visual phase that follows a completed round: which views are
+    /// animating toward the target together. It lives here rather than beside
+    /// the transaction because it is the same transition seen after handoff,
+    /// and merging the two lifetimes is the next consolidation step.
+    pub(in crate::shell) batch: super::super::relayout::RelayoutBatch,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
@@ -202,6 +207,7 @@ impl Default for ResizeTransactions {
             queued_blocked_clients: BlockedClients::default(),
             deferred_configure: false,
             presented: super::scene::PresentedScene::default(),
+            batch: super::super::relayout::RelayoutBatch::default(),
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),

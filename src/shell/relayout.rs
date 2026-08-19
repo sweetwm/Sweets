@@ -389,14 +389,14 @@ impl ShellState {
             self.settle_window_relayout();
             return false;
         }
-        self.relayout_batch = RelayoutBatch {
+        self.resize_transactions.batch = RelayoutBatch {
             source_order,
             target_order,
             members,
             maximize_cover,
         };
         debug!(
-            members = self.relayout_batch.members.len(),
+            members = self.resize_transactions.batch.members.len(),
             needs_move, needs_resize, position_only, "admitted coordinated relayout"
         );
         true
@@ -407,7 +407,7 @@ impl ShellState {
         for view in &mut self.views {
             view.motion = None;
         }
-        self.relayout_batch = RelayoutBatch::default();
+        self.resize_transactions.batch = RelayoutBatch::default();
         changed
     }
 
@@ -433,10 +433,10 @@ impl ShellState {
     }
 
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
-        if self.relayout_batch.members.is_empty() {
+        if self.resize_transactions.batch.members.is_empty() {
             return None;
         }
-        let source_pending = self.relayout_batch.members.iter().any(|id| {
+        let source_pending = self.resize_transactions.batch.members.iter().any(|id| {
             self.views
                 .iter()
                 .find(|view| view.id() == *id)
@@ -448,15 +448,16 @@ impl ShellState {
         });
         if source_pending {
             return Some(compose_relayout_order(
-                &self.relayout_batch.source_order,
-                &self.relayout_batch.target_order,
+                &self.resize_transactions.batch.source_order,
+                &self.resize_transactions.batch.target_order,
                 &[],
                 &[],
                 true,
             ));
         }
         let overlay = self
-            .relayout_batch
+            .resize_transactions
+            .batch
             .source_order
             .iter()
             .copied()
@@ -472,10 +473,11 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         Some(compose_relayout_order(
-            &self.relayout_batch.source_order,
-            &self.relayout_batch.target_order,
+            &self.resize_transactions.batch.source_order,
+            &self.resize_transactions.batch.target_order,
             &overlay,
-            self.relayout_batch
+            self.resize_transactions
+                .batch
                 .maximize_cover
                 .as_ref()
                 .filter(|transition| transition.entering)
@@ -488,14 +490,15 @@ impl ShellState {
     /// target membership, so a sibling retained under the growing cover cannot
     /// receive pointer focus or clicks.
     pub(super) fn maximize_cover_input_order(&self) -> Option<Vec<ViewId>> {
-        self.relayout_batch
+        self.resize_transactions
+            .batch
             .maximize_cover
             .as_ref()
-            .map(|_| self.relayout_batch.target_order.clone())
+            .map(|_| self.resize_transactions.batch.target_order.clone())
     }
 
     pub(super) fn prune_relayout_batch(&mut self) {
-        self.relayout_batch.members.retain(|id| {
+        self.resize_transactions.batch.members.retain(|id| {
             self.views
                 .iter()
                 .find(|view| view.id() == *id)
@@ -509,8 +512,8 @@ impl ShellState {
                             .is_some_and(|motion| motion.as_resize().is_some())
                 })
         });
-        if self.relayout_batch.members.is_empty() {
-            self.relayout_batch = RelayoutBatch::default();
+        if self.resize_transactions.batch.members.is_empty() {
+            self.resize_transactions.batch = RelayoutBatch::default();
         }
     }
 }

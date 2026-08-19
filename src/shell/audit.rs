@@ -182,24 +182,6 @@ impl super::ShellState {
         }
     }
 
-    /// True when no transaction, transition or direct manipulation owns the
-    /// presentation, so every visible view should already agree with its
-    /// protocol state.
-    fn presentation_is_settled(&self) -> bool {
-        !self.presentation_transaction_is_active()
-            && !self.resize_transaction_is_queued()
-            && !self.opening_presentation_is_active()
-            && self.closing_presentations.is_empty()
-            && self.minimize_presentations.is_empty()
-            && self.vacated_slot_presentations.is_empty()
-            && self.workspace_transitions.is_empty()
-            && self.special_workspace_transition.is_none()
-            && self.desktop.move_overlay().is_none()
-            && self.tiled_resize.is_none()
-            && self.floating_resize.is_none()
-            && self.views.iter().all(|view| view.motion.is_none())
-    }
-
     pub(super) fn forget_audited_view(&mut self, view_id: ViewId) {
         self.presentation_audit.forget(view_id);
     }
