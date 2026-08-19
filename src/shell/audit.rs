@@ -9,13 +9,25 @@
 //! This module observes only. It applies no policy, sends no configure and
 //! schedules no redraw, so a finding can never change what the user sees.
 
+use std::time::{Duration, Instant};
+
 use tracing::{debug, info, warn};
 
+use super::ownership::PresentationOwner;
 use crate::desktop::ViewId;
 
 /// Upper bound on retained findings. Windows are already bounded, but the
 /// audit must never become the thing that grows without limit.
 const MAX_FINDINGS: usize = 64;
+
+/// Longest a bounded transition may legitimately hold the presentation.
+///
+/// A protocol round is bounded by its 300 ms deadline and an animation by the
+/// 5 s configuration maximum, so a hold beyond this is a defect rather than a
+/// slow desktop. Reporting it matters because every other finding in this
+/// module observes only settled state: a presentation that never settles makes
+/// the whole audit silent, which reads exactly like a healthy desktop.
+const MAX_HELD_PRESENTATION: Duration = Duration::from_secs(20);
 
 /// One settled managed view as the audit sees it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -91,6 +103,9 @@ struct RetainedFinding {
 #[derive(Default)]
 pub(super) struct PresentationAudit {
     retained: Vec<RetainedFinding>,
+    /// When the current uninterrupted hold began, if the desktop is held.
+    held_since: Option<Instant>,
+    held_reported: bool,
 }
 
 impl PresentationAudit {
@@ -143,6 +158,37 @@ impl PresentationAudit {
         reports
     }
 
+    /// Observes one sweep that found the desktop held, and returns how long
+    /// the hold has lasted once it passes the bound.
+    ///
+    /// The clock spans owner changes on purpose: a chain that hands from one
+    /// owner to the next without ever settling is exactly the failure worth
+    /// reporting. It is reported once per hold, and direct manipulation is
+    /// excluded because a pointer grab legitimately lasts as long as the user
+    /// drags.
+    fn observe_held(&mut self, owner: PresentationOwner, now: Instant) -> Option<Duration> {
+        if owner.is_direct_manipulation() {
+            self.release();
+            return None;
+        }
+        let since = *self.held_since.get_or_insert(now);
+        let held = now.saturating_duration_since(since);
+        if held < MAX_HELD_PRESENTATION || self.held_reported {
+            return None;
+        }
+        self.held_reported = true;
+        Some(held)
+    }
+
+    /// Observes one sweep that found the desktop settled.
+    fn release(&mut self) {
+        if self.held_reported {
+            debug!("held presentation released");
+        }
+        self.held_since = None;
+        self.held_reported = false;
+    }
+
     /// Drops retained state for a view that no longer exists.
     pub(super) fn forget(&mut self, view_id: ViewId) {
         self.retained.retain(|retained| retained.view_id != view_id);
@@ -152,14 +198,25 @@ impl PresentationAudit {
 impl super::ShellState {
     /// Audits the settled desktop and reports any confirmed divergence.
     ///
-    /// Runs only at the two discrete moments where the presentation is known
-    /// to be at rest: after the transaction chain drains, and before the next
-    /// capture mutates it. It never runs per frame, per commit or per motion
-    /// event.
+    /// Runs only at the two discrete moments where the presentation may be at
+    /// rest: after the transaction chain drains, and before the next capture
+    /// mutates it. It never runs per frame, per commit or per motion event.
+    ///
+    /// A sweep that finds an owner still holding the desktop cannot compare
+    /// anything - that is the point of a held presentation - so it observes
+    /// how long the hold has lasted instead.
     pub(super) fn audit_settled_presentation(&mut self) {
-        if !self.presentation_is_settled() {
+        if let Some(owner) = self.presentation_owner() {
+            if let Some(held) = self.presentation_audit.observe_held(owner, Instant::now()) {
+                warn!(
+                    ?owner,
+                    held_ms = held.as_millis(),
+                    "presentation held far longer than any bounded transition"
+                );
+            }
             return;
         }
+        self.presentation_audit.release();
         let samples = self
             .views
             .iter()
@@ -215,7 +272,12 @@ pub(super) fn report(sample: AuditSample, finding: AuditFinding) {
 
 #[cfg(test)]
 mod tests {
-    use super::{AuditFinding, AuditSample, PresentationAudit, classify};
+    use std::time::{Duration, Instant};
+
+    use super::{
+        AuditFinding, AuditSample, MAX_HELD_PRESENTATION, PresentationAudit, PresentationOwner,
+        classify,
+    };
     use crate::desktop::ViewId;
 
     fn sample(
@@ -293,6 +355,72 @@ mod tests {
             audit
                 .observe(&[sample(Some((918, 2_090)), Some((918, 2_090)), 3)])
                 .is_empty()
+        );
+    }
+
+    /// A desktop that never settles is the one state every other finding here
+    /// is blind to, so the hold is reported once and only after the bound.
+    #[test]
+    fn a_hold_past_the_bound_reports_once_and_resets_when_released() {
+        let mut audit = PresentationAudit::default();
+        let start = Instant::now();
+        assert!(
+            audit
+                .observe_held(PresentationOwner::QueuedTransaction, start)
+                .is_none()
+        );
+        assert!(
+            audit
+                .observe_held(
+                    PresentationOwner::QueuedTransaction,
+                    start + MAX_HELD_PRESENTATION - Duration::from_millis(1),
+                )
+                .is_none()
+        );
+        assert!(
+            audit
+                .observe_held(
+                    PresentationOwner::GeometryMotion,
+                    start + MAX_HELD_PRESENTATION,
+                )
+                .is_some()
+        );
+        assert!(
+            audit
+                .observe_held(
+                    PresentationOwner::GeometryMotion,
+                    start + MAX_HELD_PRESENTATION * 2,
+                )
+                .is_none()
+        );
+        audit.release();
+        assert!(
+            audit
+                .observe_held(
+                    PresentationOwner::QueuedTransaction,
+                    start + MAX_HELD_PRESENTATION * 2,
+                )
+                .is_none()
+        );
+    }
+
+    /// A pointer grab has no bounded duration, so it must never be reported.
+    #[test]
+    fn direct_manipulation_never_reports_a_hold() {
+        let mut audit = PresentationAudit::default();
+        let start = Instant::now();
+        assert!(
+            audit
+                .observe_held(PresentationOwner::InteractiveResize, start)
+                .is_none()
+        );
+        assert!(
+            audit
+                .observe_held(
+                    PresentationOwner::InteractiveResize,
+                    start + MAX_HELD_PRESENTATION * 3,
+                )
+                .is_none()
         );
     }
 }

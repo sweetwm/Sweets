@@ -512,6 +512,26 @@ impl State {
             }
         };
         let callback_time = self.backend.elapsed();
+        // A headless frame is complete when `render` returns, so this is the
+        // same boundary the display backends use: the renderer has taken its
+        // immutable source/destination copy, which is what releases a round
+        // queued behind a live resize. Without it a queued round can never
+        // resume, and the desktop stays held with no timeout and no warning.
+        if status.resize_failed || status.opening_failed {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            if status.opening_failed {
+                self.settle_special_workspace_transition();
+            }
+            self.resume_queued_resize_transaction();
+            self.request_redraw();
+        } else if self.materialize_window_resize_frame(&name) {
+            self.request_redraw();
+        }
+        if status.closing_failed {
+            self.settle_window_close_fades();
+            self.request_redraw();
+        }
         if self.accept_window_move_frame(&name) {
             self.request_redraw();
         }

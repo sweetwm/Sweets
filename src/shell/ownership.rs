@@ -36,6 +36,16 @@ pub(super) enum PresentationOwner {
     GeometryMotion,
 }
 
+impl PresentationOwner {
+    /// True when a person is holding the presentation through physical input.
+    ///
+    /// Direct manipulation has no bounded duration by design: the grab lasts
+    /// as long as the user drags, so it is never evidence of a stuck desktop.
+    pub(super) const fn is_direct_manipulation(self) -> bool {
+        matches!(self, Self::MoveOverlay | Self::InteractiveResize)
+    }
+}
+
 impl ShellState {
     /// The subsystem currently holding the presentation, if any.
     ///
@@ -76,11 +86,5 @@ impl ShellState {
             return Some(PresentationOwner::GeometryMotion);
         }
         None
-    }
-
-    /// True when nothing holds the presentation, so every visible view should
-    /// already agree with its protocol state.
-    pub(super) fn presentation_is_settled(&self) -> bool {
-        self.presentation_owner().is_none()
     }
 }
