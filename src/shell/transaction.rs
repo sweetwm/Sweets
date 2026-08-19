@@ -5,7 +5,7 @@ use smithay::{
     utils::Rectangle,
     wayland::compositor::{Barrier, BufferAssignment, SurfaceAttributes, with_states},
 };
-use tracing::{debug, trace};
+use tracing::{debug, info, trace};
 
 use crate::{desktop::ViewId, layout::LayoutRect};
 
@@ -50,6 +50,10 @@ impl ShellState {
 
     pub(crate) fn presentation_transaction_is_active(&self) -> bool {
         self.resize_transactions.is_active()
+    }
+
+    pub(super) fn resize_transaction_is_queued(&self) -> bool {
+        self.resize_transactions.queued
     }
 
     pub(super) fn deferred_map_capture_is_pending(&self) -> bool {
@@ -164,6 +168,10 @@ impl ShellState {
         if self.resize_transactions.is_active() {
             return;
         }
+        // Audit before this capture mutates the settled state, so a divergence
+        // left by the previous round is confirmed against unchanged client
+        // content rather than against the topology about to replace it.
+        self.audit_settled_presentation();
         self.capture_presentation_membership();
         let ids = self.views.iter().map(|view| view.id()).collect::<Vec<_>>();
         let targets = ids
@@ -525,6 +533,10 @@ impl ShellState {
         if self.resize_transactions.is_active() {
             return;
         }
+        // The chain has drained, so every visible view should already agree
+        // with its protocol state. This is the first of the audit's two
+        // settled observations; the next capture confirms it.
+        self.audit_settled_presentation();
         if self.resize_transactions.deferred_configure {
             self.resize_transactions.deferred_configure = false;
             self.sync_toplevel_configures_now();
@@ -741,6 +753,7 @@ impl ShellState {
     }
 
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
+        self.forget_audited_view(view_id);
         let current_focus = self.desktop.focused();
         if let Some(order) = self.resize_transactions.presented_order.as_mut() {
             order.retain(|candidate| *candidate != view_id);
@@ -1262,7 +1275,10 @@ impl ShellState {
     }
 
     fn log_resize_transaction_timeout(&self, active: &ActiveResizeTransaction) {
-        debug!(
+        // A timeout means the user saw a degraded transition. The summary has
+        // to survive the default session filter; the per-participant detail
+        // below stays at debug.
+        info!(
             generation = active.generation,
             waiting = active.waiting.len(),
             "resize transaction timed out"

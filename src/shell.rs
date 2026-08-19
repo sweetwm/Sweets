@@ -17,6 +17,7 @@ use crate::{
 
 mod animation_profile;
 pub(crate) mod appearance;
+mod audit;
 mod border;
 mod capture;
 mod close_fade;
@@ -141,6 +142,7 @@ pub(crate) struct ShellState {
     drag_center_cursor: bool,
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
+    presentation_audit: audit::PresentationAudit,
 }
 
 struct FloatingResize {
@@ -244,6 +246,7 @@ impl ShellState {
             drag_center_cursor: config.general().drag_center_cursor(),
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
             appearance_rules: AppearanceRuleSet::new(0, config.window_rules()),
+            presentation_audit: audit::PresentationAudit::default(),
         }
     }
 
