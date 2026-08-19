@@ -15,7 +15,7 @@ use smithay::{reexports::wayland_server::Display, wayland::socket::ListeningSock
 use tracing::{debug, info, warn};
 
 use crate::{
-    backend::{Backend, BackendMode, NativeBackend, NestedBackend},
+    backend::{Backend, BackendMode, HeadlessBackend, NativeBackend, NestedBackend},
     capture::CaptureEngine,
     config::{ActiveConfig, ConfigWatcher, ReloadWorker},
     cursor::{CursorThemeState, CursorWorker},
@@ -164,6 +164,22 @@ impl Runtime {
                     })
                     .map_err(calloop::Error::from)
                     .context("registering the nested backend with the event loop")?;
+                backend
+            }
+            BackendMode::Headless => {
+                let specs = crate::backend::headless_output_specs()
+                    .context("reading the headless output configuration")?;
+                let mut backend = Backend::Headless(Box::new(
+                    HeadlessBackend::new(&specs, config.general().background().as_f32())
+                        .context("creating the headless backend")?,
+                ));
+                let placements = backend
+                    .resolve_output_placements(config.monitor_rules())
+                    .context("resolving configured output positions")?;
+                backend.apply_output_placements(&placements);
+                compositor.sync_outputs(&display.handle(), backend.outputs());
+                compositor.sync_output_power_modes(&backend.output_power_states());
+                backend.request_redraw();
                 backend
             }
             BackendMode::Native => {

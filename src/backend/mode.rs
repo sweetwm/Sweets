@@ -4,6 +4,8 @@ use std::{env, error::Error, fmt};
 pub(crate) enum BackendMode {
     Nested,
     Native,
+    /// Offscreen multi-output backend used by automated presentation tests.
+    Headless,
 }
 
 impl BackendMode {
@@ -19,15 +21,59 @@ impl BackendMode {
         match value {
             "" | "nested" => Ok(Self::Nested),
             "native" => Ok(Self::Native),
+            "headless" => Ok(Self::Headless),
             value => Err(BackendModeError::Unknown(value.to_owned())),
         }
     }
+}
+
+/// Parses `SWEETS_HEADLESS_OUTPUTS`, for example
+/// `DP-1:2560x1440@1,DP-2:3840x2160@1.5`. An absent variable yields one
+/// 1920x1080 output at scale 1, which keeps the simple single-output case
+/// free of configuration.
+pub(crate) fn headless_output_specs()
+-> Result<Vec<super::headless::HeadlessOutputSpec>, BackendModeError> {
+    let value = match env::var("SWEETS_HEADLESS_OUTPUTS") {
+        Ok(value) if !value.trim().is_empty() => value,
+        Ok(_) | Err(env::VarError::NotPresent) => String::from("HEADLESS-1:1920x1080@1"),
+        Err(error) => return Err(BackendModeError::Unreadable(error)),
+    };
+    value.split(',').map(parse_output_spec).collect()
+}
+
+fn parse_output_spec(entry: &str) -> Result<super::headless::HeadlessOutputSpec, BackendModeError> {
+    let invalid = || BackendModeError::InvalidOutputs(entry.to_owned());
+    let (name, geometry) = entry.trim().split_once(':').ok_or_else(invalid)?;
+    let (size, scale) = geometry.split_once('@').ok_or_else(invalid)?;
+    let (width, height) = size.split_once('x').ok_or_else(invalid)?;
+    let width = width.trim().parse::<i32>().map_err(|_| invalid())?;
+    let height = height.trim().parse::<i32>().map_err(|_| invalid())?;
+    let scale = scale.trim().parse::<f64>().map_err(|_| invalid())?;
+    if name.trim().is_empty() || width <= 0 || height <= 0 {
+        return Err(invalid());
+    }
+    let units = (scale * 120.0).round();
+    if !units.is_finite() || units <= 0.0 || units > f64::from(u16::MAX) {
+        return Err(invalid());
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "bounds are checked immediately above"
+    )]
+    let scale = sweets_config::MonitorScale::from_units(units as u16).ok_or_else(invalid)?;
+    Ok(super::headless::HeadlessOutputSpec {
+        name: name.trim().to_owned(),
+        size: (width, height).into(),
+        scale,
+    })
 }
 
 #[derive(Debug)]
 pub(crate) enum BackendModeError {
     Unknown(String),
     Unreadable(env::VarError),
+    InvalidOutputs(String),
 }
 
 impl fmt::Display for BackendModeError {
@@ -35,9 +81,13 @@ impl fmt::Display for BackendModeError {
         match self {
             Self::Unknown(value) => write!(
                 formatter,
-                "unknown SWEETS_BACKEND value '{value}'; expected 'nested' or 'native'"
+                "unknown SWEETS_BACKEND value '{value}'; expected 'nested', 'native', or 'headless'"
             ),
             Self::Unreadable(error) => write!(formatter, "could not read SWEETS_BACKEND: {error}"),
+            Self::InvalidOutputs(entry) => write!(
+                formatter,
+                "invalid SWEETS_HEADLESS_OUTPUTS entry '{entry}'; expected NAME:WIDTHxHEIGHT@SCALE"
+            ),
         }
     }
 }
@@ -45,7 +95,7 @@ impl fmt::Display for BackendModeError {
 impl Error for BackendModeError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Unknown(_) => None,
+            Self::Unknown(_) | Self::InvalidOutputs(_) => None,
             Self::Unreadable(error) => Some(error),
         }
     }

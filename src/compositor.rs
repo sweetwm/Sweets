@@ -438,6 +438,101 @@ impl State {
         });
     }
 
+    /// Renders every powered headless output through the ordinary per-output
+    /// frame path used by the display backends.
+    fn render_headless_outputs(&mut self) -> Result<(), RuntimeError> {
+        let outputs = self
+            .backend
+            .outputs()
+            .into_iter()
+            .map(|(output, _)| output)
+            .collect::<Vec<_>>();
+        if self.animation_profile_enabled() {
+            let names = outputs
+                .iter()
+                .map(smithay::output::Output::name)
+                .collect::<Vec<_>>();
+            self.retain_animation_profile_outputs(&names);
+        }
+        for output in outputs {
+            self.render_headless_output(&output)?;
+        }
+        Ok(())
+    }
+
+    fn render_headless_output(
+        &mut self,
+        output: &smithay::output::Output,
+    ) -> Result<(), RuntimeError> {
+        let name = output.name();
+        let now = crate::frame::monotonic_now();
+        let target = self.output_frame_target(output, now);
+        self.prepare_output_timing(output, target);
+        self.prepare_window_move_frame(&name, target);
+        self.prepare_window_resize_frame(&name, target);
+        self.prepare_window_open_frame(&name, target);
+        self.prepare_window_close_frame(&name, target);
+        self.prepare_workspace_transition_frame(&name, target);
+        let surfaces = self.scene_elements();
+        let cursor = self.cursor_snapshot();
+        let secure_scene = self.is_session_locked();
+        let Backend::Headless(backend) = &mut self.backend else {
+            return Ok(());
+        };
+        let status = match backend.render(&name, &surfaces, &cursor, secure_scene) {
+            Ok(status) => status,
+            Err(error) => {
+                self.settle_window_movements();
+                self.settle_window_resizes();
+                self.settle_window_open_fades();
+                self.settle_window_close_fades();
+                self.settle_workspace_transitions();
+                return Err(error).context("rendering a headless output");
+            }
+        };
+        let callback_time = self.backend.elapsed();
+        if self.accept_window_move_frame(&name) {
+            self.request_redraw();
+        }
+        if !status.resize_failed && self.accept_window_resize_frame(&name) {
+            self.request_redraw();
+        }
+        if !status.opening_failed && self.accept_window_open_frame(&name) {
+            self.request_redraw();
+        }
+        if !status.closing_failed && self.accept_window_close_frame(&name) {
+            self.request_redraw();
+        }
+        if self.accept_workspace_transition_frame(&name) {
+            self.request_redraw();
+        }
+        if status.submitted {
+            if let Some(states) = status.states.as_ref() {
+                self.record_output_render_submission(output, states);
+            }
+            self.output_frame_submitted(output, now);
+            self.output_frame_presented(
+                output,
+                status.presented_at.unwrap_or(now),
+                status.presentation_sequence,
+            );
+            self.send_frame_callbacks(output, callback_time);
+        } else {
+            self.output_frame_no_damage(output, now);
+        }
+        self.record_animation_profile(
+            &name,
+            status.submitted,
+            animation_fallback_count(
+                status.resize_failed,
+                status.opening_failed,
+                status.closing_failed,
+            ),
+            Some(status.animation_resources),
+        );
+        Ok(())
+    }
+
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
         let output = self
             .backend
@@ -807,10 +902,15 @@ impl State {
         self.release_unpresented_timing(crate::frame::monotonic_now());
         self.request_config_error_bar_render();
         if self.take_redraw_requested() {
-            if matches!(self.backend, Backend::Native(_)) {
-                let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
-            } else {
-                self.backend.request_redraw();
+            match self.backend {
+                Backend::Native(_) => {
+                    let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
+                }
+                // The headless backend has no display to schedule against, so
+                // its frames are produced synchronously here. That is also what
+                // makes an automated run deterministic.
+                Backend::Headless(_) => self.render_headless_outputs()?,
+                Backend::Nested(_) => self.backend.request_redraw(),
             }
         }
         self.update_frame_timers(loop_handle);
