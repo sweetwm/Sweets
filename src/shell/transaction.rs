@@ -18,6 +18,7 @@ use super::{
 };
 
 mod readiness;
+mod scene;
 mod state;
 
 use readiness::{
@@ -40,12 +41,12 @@ impl ShellState {
 
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
-        self.resize_transactions.presented_order = Some(Vec::new());
+        self.resize_transactions.presented = Some(scene::PresentedScene::default());
     }
 
     #[cfg(test)]
     pub(super) fn has_held_presentation_for_test(&self) -> bool {
-        self.resize_transactions.presented_order.is_some()
+        self.resize_transactions.presented.is_some()
     }
 
     pub(crate) fn presentation_transaction_is_active(&self) -> bool {
@@ -130,8 +131,9 @@ impl ShellState {
     fn seed_deferred_map_source_targets(&mut self) {
         let ids = self
             .resize_transactions
-            .presented_order
-            .clone()
+            .presented
+            .as_ref()
+            .map(|presented| presented.order().to_vec())
             .unwrap_or_default();
         let targets = ids
             .into_iter()
@@ -235,23 +237,23 @@ impl ShellState {
 
     fn capture_presentation_membership(&mut self) {
         let order = self.presentation_order().collect::<Vec<_>>();
-        self.resize_transactions.presented_maximized = Some(
-            order
-                .iter()
-                .copied()
-                .filter(|id| self.desktop.is_maximized(*id))
-                .collect(),
-        );
+        let maximized = order
+            .iter()
+            .copied()
+            .filter(|id| self.desktop.is_maximized(*id))
+            .collect();
         let special = order
             .iter()
             .copied()
             .filter(|id| self.presented_is_special(*id))
             .collect();
-        self.resize_transactions.presented_order = Some(order);
-        self.resize_transactions.presented_focus = Some(self.desktop.focused());
-        self.resize_transactions.presented_special = Some(special);
-        self.resize_transactions.presented_special_overlay =
-            Some(self.current_special_presentation());
+        self.resize_transactions.presented = Some(scene::PresentedScene::new(
+            order,
+            self.desktop.focused(),
+            maximized,
+            special,
+            self.current_special_presentation(),
+        ));
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -755,16 +757,14 @@ impl ShellState {
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
         self.forget_audited_view(view_id);
         let current_focus = self.desktop.focused();
-        if let Some(order) = self.resize_transactions.presented_order.as_mut() {
-            order.retain(|candidate| *candidate != view_id);
+        if let Some(presented) = self.resize_transactions.presented.as_mut() {
+            presented.forget(view_id, current_focus);
         }
-        if let Some(maximized) = self.resize_transactions.presented_maximized.as_mut() {
-            maximized.retain(|candidate| *candidate != view_id);
-        }
-        if self.resize_transactions.presented_focus == Some(Some(view_id)) {
-            self.resize_transactions.presented_focus = Some(current_focus);
-        }
-        let presented_order = self.resize_transactions.presented_order.clone();
+        let presented_order = self
+            .resize_transactions
+            .presented
+            .as_ref()
+            .map(|presented| presented.order().to_vec());
         let Some(active) = self.resize_transactions.active.as_mut() else {
             return;
         };
@@ -822,8 +822,8 @@ impl ShellState {
     }
 
     pub(super) fn presentation_order(&self) -> std::vec::IntoIter<ViewId> {
-        let order = if let Some(presented) = &self.resize_transactions.presented_order {
-            presented.clone()
+        let order = if let Some(presented) = &self.resize_transactions.presented {
+            presented.order().to_vec()
         } else if let Some(relayout) = self.relayout_presentation_order() {
             relayout
         } else {
@@ -837,28 +837,27 @@ impl ShellState {
     }
 
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
-        self.resize_transactions.presented_focus
+        self.resize_transactions
+            .presented
+            .as_ref()
+            .map(scene::PresentedScene::focus)
     }
 
     pub(super) fn presented_is_special(&self, view_id: ViewId) -> bool {
         self.special_workspace_transition_contains(view_id)
-            || self
-                .resize_transactions
-                .presented_special
-                .as_ref()
-                .map_or_else(
-                    || self.desktop.special_workspace_contains(view_id),
-                    |special| special.contains(&view_id),
-                )
+            || self.resize_transactions.presented.as_ref().map_or_else(
+                || self.desktop.special_workspace_contains(view_id),
+                |presented| presented.is_special(view_id),
+            )
     }
 
     pub(super) fn presented_special_output(&self) -> Option<(&str, LayoutRect)> {
         if let Some(presentation) = self.special_workspace_transition_output() {
             return Some(presentation);
         }
-        if let Some(presented) = &self.resize_transactions.presented_special_overlay {
+        if let Some(presented) = &self.resize_transactions.presented {
             return presented
-                .as_ref()
+                .special_overlay()
                 .map(|presentation| (presentation.output_name.as_str(), presentation.bounds));
         }
         self.desktop.special_workspace_output()
@@ -878,7 +877,11 @@ impl ShellState {
         let queued_barrier = self.resize_transactions.queued_barrier.take();
         let queued_blocked_clients =
             std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
-        let presented_order = self.resize_transactions.presented_order.clone();
+        let presented_order = self
+            .resize_transactions
+            .presented
+            .as_ref()
+            .map(|presented| presented.order().to_vec());
         let targets = self
             .views
             .iter()
@@ -1123,8 +1126,9 @@ impl ShellState {
         let target_order = active.order.clone();
         let source_maximized = self
             .resize_transactions
-            .presented_maximized
-            .clone()
+            .presented
+            .as_ref()
+            .map(|presented| presented.maximized().to_vec())
             .unwrap_or_default();
         let target_maximized = target_order
             .iter()
@@ -1161,11 +1165,13 @@ impl ShellState {
         );
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
-        self.resize_transactions.presented_order = Some(active.order);
-        self.resize_transactions.presented_maximized = Some(target_maximized);
-        self.resize_transactions.presented_focus = Some(active.focus);
-        self.resize_transactions.presented_special = Some(active.special);
-        self.resize_transactions.presented_special_overlay = Some(active.special_overlay);
+        self.resize_transactions.presented = Some(scene::PresentedScene::new(
+            active.order,
+            active.focus,
+            target_maximized,
+            active.special,
+            active.special_overlay,
+        ));
         for (view_id, target) in active.targets {
             let appearance = self.current_presented_appearance(view_id, target.outer);
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
@@ -1320,11 +1326,7 @@ impl ShellState {
                 view.clear_presented_target();
             }
         }
-        self.resize_transactions.presented_order = None;
-        self.resize_transactions.presented_maximized = None;
-        self.resize_transactions.presented_focus = None;
-        self.resize_transactions.presented_special = None;
-        self.resize_transactions.presented_special_overlay = None;
+        self.resize_transactions.presented = None;
     }
 }
 
@@ -1519,6 +1521,7 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
+    use super::scene;
     use super::{
         ActiveResizeTransaction, SpecialPresentation, classify_maximize_cover_transition,
         covered_detached_topology_removal, covered_topology_removal,
@@ -1535,10 +1538,12 @@ mod tests {
     #[test]
     fn held_special_overlay_remains_display_only_after_logical_hide() {
         let mut shell = ShellState::default();
-        shell.resize_transactions.presented_special_overlay = Some(Some(SpecialPresentation {
-            output_name: "held".to_owned(),
-            bounds: LayoutRect::new((10, 20), (800, 600)),
-        }));
+        shell.resize_transactions.presented = Some(scene::PresentedScene::with_special_overlay(
+            SpecialPresentation {
+                output_name: "held".to_owned(),
+                bounds: LayoutRect::new((10, 20), (800, 600)),
+            },
+        ));
         assert_eq!(
             shell.presented_special_output(),
             Some(("held", LayoutRect::new((10, 20), (800, 600))))
@@ -1548,7 +1553,9 @@ mod tests {
         assert!(!shell.special_workspace_presented_at((810.0, 620.0).into()));
         assert!(!shell.special_workspace_presented_at((900.0, 100.0).into()));
 
-        shell.resize_transactions.presented_special_overlay = Some(None);
+        // A held sample with no overlay: the special workspace was hidden
+        // while the sample still describes the visible desktop.
+        shell.resize_transactions.presented = Some(scene::PresentedScene::default());
         assert_eq!(shell.presented_special_output(), None);
         assert!(!shell.special_workspace_presented_at((100.0, 100.0).into()));
     }
