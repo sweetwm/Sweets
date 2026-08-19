@@ -25,7 +25,7 @@ use readiness::{
     ConfigureParticipant, configure_is_stale, paces_presented_output, requires_configure_resend,
 };
 pub(super) use state::ResizeTransactions;
-use state::{PresentedTarget, SpecialPresentation, Transition};
+use state::{PresentedTarget, ProtocolTransition, SpecialPresentation, Transition};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
@@ -35,6 +35,7 @@ impl ShellState {
         self.resize_transactions
             .active
             .as_ref()
+            .and_then(Transition::as_protocol)
             .map(|active| active.layout_reposition)
     }
 
@@ -52,6 +53,41 @@ impl ShellState {
 
     pub(crate) fn presentation_transaction_is_active(&self) -> bool {
         self.resize_transactions.is_active()
+    }
+
+    /// The animating members of the transition, if it has handed off.
+    pub(in crate::shell) fn visual_batch(&self) -> Option<&super::relayout::RelayoutBatch> {
+        self.resize_transactions
+            .active
+            .as_ref()
+            .and_then(Transition::as_visual)
+    }
+
+    pub(in crate::shell) fn visual_batch_mut(
+        &mut self,
+    ) -> Option<&mut super::relayout::RelayoutBatch> {
+        self.resize_transactions
+            .active
+            .as_mut()
+            .and_then(Transition::as_visual_mut)
+    }
+
+    /// Installs the visual phase of the transition that just handed off.
+    pub(in crate::shell) fn install_visual_phase(&mut self, batch: super::relayout::RelayoutBatch) {
+        self.resize_transactions.active = Some(Transition::Visual(batch));
+    }
+
+    /// Retires the visual phase. A protocol round is never dropped here: the
+    /// two phases share one slot precisely because they never overlap.
+    pub(in crate::shell) fn clear_visual_phase(&mut self) {
+        if self
+            .resize_transactions
+            .active
+            .as_ref()
+            .is_some_and(|transition| transition.as_visual().is_some())
+        {
+            self.resize_transactions.active = None;
+        }
     }
 
     pub(super) fn resize_transaction_is_queued(&self) -> bool {
@@ -586,7 +622,12 @@ impl ShellState {
             return ResizeCommitAction::None;
         };
         let (generation, blocked) = {
-            let Some(active) = self.resize_transactions.active.as_mut() else {
+            let Some(active) = self
+                .resize_transactions
+                .active
+                .as_mut()
+                .and_then(Transition::as_protocol_mut)
+            else {
                 return ResizeCommitAction::None;
             };
             // Tracked until the commit is applied: a pre-commit hook proves
@@ -638,7 +679,8 @@ impl ShellState {
                 .resize_transactions
                 .active
                 .as_ref()
-                .map_or(0, Transition::applying_len),
+                .and_then(Transition::as_protocol)
+                .map_or(0, ProtocolTransition::applying_len),
             "staged synchronized resize transaction"
         );
         ResizeCommitAction::None
@@ -658,7 +700,12 @@ impl ShellState {
             return;
         };
         let generation = {
-            let Some(active) = self.resize_transactions.active.as_mut() else {
+            let Some(active) = self
+                .resize_transactions
+                .active
+                .as_mut()
+                .and_then(Transition::as_protocol_mut)
+            else {
                 return;
             };
             if !active.retire_applied(view_id, evidence) {
@@ -681,6 +728,7 @@ impl ShellState {
             .resize_transactions
             .active
             .as_ref()
+            .and_then(Transition::as_protocol)
             .map(|active| active.generation);
         if current == Some(generation) {
             self.complete_resize_transaction(generation, true);
@@ -696,7 +744,12 @@ impl ShellState {
         surface: &WlSurface,
         output_name: &str,
     ) -> bool {
-        let Some(active) = self.resize_transactions.active.as_ref() else {
+        let Some(active) = self
+            .resize_transactions
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+        else {
             return false;
         };
         let Some(view) = self
@@ -719,7 +772,12 @@ impl ShellState {
     }
 
     pub(crate) fn resize_transaction_pacing_surfaces(&self, output_name: &str) -> Vec<WlSurface> {
-        let Some(active) = self.resize_transactions.active.as_ref() else {
+        let Some(active) = self
+            .resize_transactions
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+        else {
             return Vec::new();
         };
         active
@@ -743,7 +801,12 @@ impl ShellState {
     }
 
     pub(crate) fn resize_transaction_paces_output(&self, output_name: &str) -> bool {
-        let Some(active) = self.resize_transactions.active.as_ref() else {
+        let Some(active) = self
+            .resize_transactions
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+        else {
             return false;
         };
         active.pacing_participants().any(|participant| {
@@ -774,7 +837,12 @@ impl ShellState {
             .presented
             .order()
             .map(<[ViewId]>::to_vec);
-        let Some(active) = self.resize_transactions.active.as_mut() else {
+        let Some(active) = self
+            .resize_transactions
+            .active
+            .as_mut()
+            .and_then(Transition::as_protocol_mut)
+        else {
             return;
         };
         active.forget(view_id, current_focus);
@@ -1088,7 +1156,7 @@ impl ShellState {
         let topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
         let generation = self.resize_transactions.next_generation();
-        let active = Transition {
+        let active = ProtocolTransition {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
             topology_changed,
@@ -1112,7 +1180,7 @@ impl ShellState {
             layout_reposition,
         };
         let waiting = active.waiting_len();
-        self.resize_transactions.active = Some(active);
+        self.resize_transactions.active = Some(Transition::Protocol(active));
         self.resize_transactions.queued = false;
         if waiting == 0 {
             self.complete_resize_transaction(generation, false);
@@ -1130,11 +1198,11 @@ impl ShellState {
     }
 
     fn complete_resize_transaction(&mut self, generation: u64, timed_out: bool) {
-        let Some(active) = self.resize_transactions.active.take() else {
+        let Some(Transition::Protocol(active)) = self.resize_transactions.active.take() else {
             return;
         };
         if active.generation != generation {
-            self.resize_transactions.active = Some(active);
+            self.resize_transactions.active = Some(Transition::Protocol(active));
             return;
         }
 
@@ -1357,7 +1425,7 @@ impl ShellState {
         }
     }
 
-    fn log_resize_transaction_timeout(&self, active: &Transition) {
+    fn log_resize_transaction_timeout(&self, active: &ProtocolTransition) {
         // A timeout means the user saw a degraded transition. The summary has
         // to survive the default session filter; the per-participant detail
         // below stays at debug.
@@ -1613,7 +1681,7 @@ mod tests {
 
     use super::scene;
     use super::{
-        SpecialPresentation, Transition, classify_maximize_cover_transition,
+        ProtocolTransition, SpecialPresentation, Transition, classify_maximize_cover_transition,
         covered_detached_topology_removal, covered_topology_removal,
         direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
@@ -1949,7 +2017,7 @@ mod tests {
         let mut shell = ShellState::default();
         assert!(shell.reconfigure_popups_if_transaction_idle());
 
-        shell.resize_transactions.active = Some(Transition {
+        shell.resize_transactions.active = Some(Transition::Protocol(ProtocolTransition {
             generation: 1,
             barrier: Barrier::new(false),
             topology_changed: false,
@@ -1960,7 +2028,7 @@ mod tests {
             staged: false,
             blocked_clients: Default::default(),
             layout_reposition: LayoutRepositionPolicy::Disabled,
-        });
+        }));
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());
     }

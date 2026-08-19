@@ -389,16 +389,17 @@ impl ShellState {
             self.settle_window_relayout();
             return false;
         }
-        self.resize_transactions.batch = RelayoutBatch {
+        let batch = RelayoutBatch {
             source_order,
             target_order,
             members,
             maximize_cover,
         };
         debug!(
-            members = self.resize_transactions.batch.members.len(),
+            members = batch.members.len(),
             needs_move, needs_resize, position_only, "admitted coordinated relayout"
         );
+        self.install_visual_phase(batch);
         true
     }
 
@@ -407,7 +408,7 @@ impl ShellState {
         for view in &mut self.views {
             view.motion = None;
         }
-        self.resize_transactions.batch = RelayoutBatch::default();
+        self.clear_visual_phase();
         changed
     }
 
@@ -433,10 +434,11 @@ impl ShellState {
     }
 
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
-        if self.resize_transactions.batch.members.is_empty() {
+        let batch = self.visual_batch()?;
+        if batch.members.is_empty() {
             return None;
         }
-        let source_pending = self.resize_transactions.batch.members.iter().any(|id| {
+        let source_pending = batch.members.iter().any(|id| {
             self.views
                 .iter()
                 .find(|view| view.id() == *id)
@@ -448,16 +450,14 @@ impl ShellState {
         });
         if source_pending {
             return Some(compose_relayout_order(
-                &self.resize_transactions.batch.source_order,
-                &self.resize_transactions.batch.target_order,
+                &batch.source_order,
+                &batch.target_order,
                 &[],
                 &[],
                 true,
             ));
         }
-        let overlay = self
-            .resize_transactions
-            .batch
+        let overlay = batch
             .source_order
             .iter()
             .copied()
@@ -473,11 +473,10 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         Some(compose_relayout_order(
-            &self.resize_transactions.batch.source_order,
-            &self.resize_transactions.batch.target_order,
+            &batch.source_order,
+            &batch.target_order,
             &overlay,
-            self.resize_transactions
-                .batch
+            batch
                 .maximize_cover
                 .as_ref()
                 .filter(|transition| transition.entering)
@@ -490,30 +489,26 @@ impl ShellState {
     /// target membership, so a sibling retained under the growing cover cannot
     /// receive pointer focus or clicks.
     pub(super) fn maximize_cover_input_order(&self) -> Option<Vec<ViewId>> {
-        self.resize_transactions
-            .batch
+        let batch = self.visual_batch()?;
+        batch
             .maximize_cover
             .as_ref()
-            .map(|_| self.resize_transactions.batch.target_order.clone())
+            .map(|_| batch.target_order.clone())
     }
 
     pub(super) fn prune_relayout_batch(&mut self) {
-        self.resize_transactions.batch.members.retain(|id| {
-            self.views
-                .iter()
-                .find(|view| view.id() == *id)
-                .is_some_and(|view| {
-                    view.motion
-                        .as_ref()
-                        .is_some_and(|motion| motion.as_move().is_some())
-                        || view
-                            .motion
-                            .as_ref()
-                            .is_some_and(|motion| motion.as_resize().is_some())
-                })
-        });
-        if self.resize_transactions.batch.members.is_empty() {
-            self.resize_transactions.batch = RelayoutBatch::default();
+        let animating = self
+            .views
+            .iter()
+            .filter(|view| view.motion.is_some())
+            .map(super::View::id)
+            .collect::<Vec<_>>();
+        let Some(batch) = self.visual_batch_mut() else {
+            return;
+        };
+        batch.members.retain(|id| animating.contains(id));
+        if batch.members.is_empty() {
+            self.clear_visual_phase();
         }
     }
 }

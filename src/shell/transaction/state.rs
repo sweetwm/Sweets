@@ -29,10 +29,54 @@ pub(super) struct SpecialPresentation {
     pub(super) bounds: LayoutRect,
 }
 
-/// One held-presentation transition: the desktop is moving from the presented
-/// sample toward `target`, and nothing it produces reaches the renderer until
-/// every participant is ready or the bounded deadline expires.
-pub(super) struct Transition {
+/// One held-presentation transition, in whichever phase it currently occupies.
+///
+/// A transition fences its participants, hands off, then animates them toward
+/// the target. Those phases are strictly sequential - a measured run installed
+/// twenty-six visual phases and never began a protocol round while one was
+/// live - so they share one slot. Holding them apart in two fields left that
+/// sequencing as an emergent property that nothing enforced; one slot makes an
+/// overlap unrepresentable.
+pub(super) enum Transition {
+    /// Fencing participants. Nothing it has produced has reached the renderer.
+    Protocol(ProtocolTransition),
+    /// Handed off. Its members are animating toward the target.
+    Visual(super::super::relayout::RelayoutBatch),
+}
+
+impl Transition {
+    pub(super) const fn as_protocol(&self) -> Option<&ProtocolTransition> {
+        match self {
+            Self::Protocol(protocol) => Some(protocol),
+            Self::Visual(_) => None,
+        }
+    }
+
+    pub(super) const fn as_protocol_mut(&mut self) -> Option<&mut ProtocolTransition> {
+        match self {
+            Self::Protocol(protocol) => Some(protocol),
+            Self::Visual(_) => None,
+        }
+    }
+
+    pub(super) const fn as_visual(&self) -> Option<&super::super::relayout::RelayoutBatch> {
+        match self {
+            Self::Visual(batch) => Some(batch),
+            Self::Protocol(_) => None,
+        }
+    }
+
+    pub(super) const fn as_visual_mut(
+        &mut self,
+    ) -> Option<&mut super::super::relayout::RelayoutBatch> {
+        match self {
+            Self::Visual(batch) => Some(batch),
+            Self::Protocol(_) => None,
+        }
+    }
+}
+
+pub(super) struct ProtocolTransition {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) topology_changed: bool,
@@ -56,7 +100,7 @@ pub(super) struct Transition {
     pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
 }
 
-impl Transition {
+impl ProtocolTransition {
     /// Moves one participant from waiting to applying.
     ///
     /// A pre-commit hook proves only that the *pending* state covers the
@@ -186,11 +230,6 @@ pub(crate) struct ResizeTransactions {
     /// view's presented geometry. See [`super::scene::PresentedScene`] for why
     /// both halves are one value.
     pub(super) presented: super::scene::PresentedScene,
-    /// The visual phase that follows a completed round: which views are
-    /// animating toward the target together. It lives here rather than beside
-    /// the transaction because it is the same transition seen after handoff,
-    /// and merging the two lifetimes is the next consolidation step.
-    pub(in crate::shell) batch: super::super::relayout::RelayoutBatch,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
@@ -207,7 +246,6 @@ impl Default for ResizeTransactions {
             queued_blocked_clients: BlockedClients::default(),
             deferred_configure: false,
             presented: super::scene::PresentedScene::default(),
-            batch: super::super::relayout::RelayoutBatch::default(),
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),
@@ -216,8 +254,14 @@ impl Default for ResizeTransactions {
 }
 
 impl ResizeTransactions {
+    /// True while a protocol round is fencing. The visual phase that follows
+    /// handoff deliberately does not count: nineteen callers use this to decide
+    /// whether to queue rather than start another round, and an animation must
+    /// not block that.
     pub(crate) fn is_active(&self) -> bool {
-        self.active.is_some()
+        self.active
+            .as_ref()
+            .is_some_and(|transition| matches!(transition, super::state::Transition::Protocol(_)))
     }
 
     pub(crate) fn defer_configure(&mut self) {
