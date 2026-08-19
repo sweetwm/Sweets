@@ -90,6 +90,19 @@ impl XdgView {
             .flatten()
     }
 
+    /// Size carried by the last configure this view actually sent.
+    ///
+    /// The held presentation records what the user last saw, which is not the
+    /// same thing: a superseded transaction can emit a configure whose round
+    /// never reaches the renderer. Comparing this cached size against the next
+    /// protocol target is the only way to notice that the client is living on
+    /// an intermediate configure.
+    pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
+        self.configured
+            .and_then(|configuration| configuration.size)
+            .map(|size| (size.w, size.h))
+    }
+
     pub(super) fn send_configure(&self) {
         self.surface.send_configure();
     }

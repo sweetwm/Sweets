@@ -103,6 +103,13 @@ impl ViewBackend {
         }
     }
 
+    pub(super) fn configured_content_size(&self) -> Option<(i32, i32)> {
+        match self {
+            Self::Xdg(view) => view.configured_content_size(),
+            Self::X11(view) => view.configured_content_size(),
+        }
+    }
+
     pub(super) fn send_configure(&self) {
         match self {
             Self::Xdg(view) => view.send_configure(),
