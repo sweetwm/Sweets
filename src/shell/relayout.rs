@@ -72,6 +72,16 @@ impl LayoutRepositionPolicy {
         )
     }
 
+    /// The moved window of a keyboard cross-output move places directly.
+    ///
+    /// keeps cross-output managed-window migration immediate until
+    /// output-qualified ownership is proven, and forcing the whole batch to the
+    /// position-only primitive to carry that one window also translated every
+    /// same-output survivor from a slot it never occupied.
+    fn migrates_immediately(self, view_id: ViewId) -> bool {
+        matches!(self, Self::KeyboardOutputMove { view_id: owner } if owner == view_id)
+    }
+
     fn movement_is_output_exclusive(self, view_id: ViewId) -> bool {
         !matches!(
             self,
@@ -158,6 +168,11 @@ impl ShellState {
                 )
                 .map(|primitive| (candidate, primitive))
             })
+            .collect::<Vec<_>>();
+        // The migrating window is placed directly; only its survivors animate.
+        let changed = changed
+            .into_iter()
+            .filter(|(candidate, _)| !layout_reposition.migrates_immediately(candidate.id))
             .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because no displayed source geometry changed");
@@ -500,7 +515,14 @@ fn select_relayout_admission(
 ) -> Option<bool> {
     match policy {
         LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
-        LayoutRepositionPolicy::Fallback if natural_available => Some(false),
+        // A surviving batch is ordinary same-output relayout, so it prefers the
+        // natural primitive exactly like the bounded fallback does. Only the
+        // pointer drop owns a genuinely position-only object.
+        LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::KeyboardOutputMove { .. }
+            if natural_available =>
+        {
+            Some(false)
+        }
         LayoutRepositionPolicy::Fallback
         | LayoutRepositionPolicy::ForceMouseDrop { .. }
         | LayoutRepositionPolicy::KeyboardOutputMove { .. } => {
@@ -702,6 +724,35 @@ mod tests {
             Some(true)
         );
         assert_eq!(select_relayout_admission(true, false, force), None);
+    }
+
+    #[test]
+    fn a_keyboard_output_move_places_its_own_window_and_animates_survivors_naturally() {
+        let moved = crate::desktop::ViewId::for_test(1);
+        let survivor = crate::desktop::ViewId::for_test(2);
+        let policy = LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved };
+        // The migrating window is placed directly; survivors stay in the batch.
+        assert!(policy.migrates_immediately(moved));
+        assert!(!policy.migrates_immediately(survivor));
+        assert!(!LayoutRepositionPolicy::Fallback.migrates_immediately(moved));
+        // A surviving batch resizes naturally instead of translating a
+        // final-size object from a slot it never occupied.
+        assert_eq!(select_relayout_admission(true, true, policy), Some(false));
+        // Position-only remains the bounded fallback when natural is not
+        // representable, and a pointer drop keeps its position-only object.
+        assert_eq!(select_relayout_admission(false, true, policy), Some(true));
+        assert_eq!(
+            select_relayout_admission(
+                true,
+                true,
+                LayoutRepositionPolicy::ForceMouseDrop {
+                    view_id: moved,
+                    source_location: (1_920, 120),
+                    cross_output: true,
+                }
+            ),
+            Some(true)
+        );
     }
 
     #[test]
