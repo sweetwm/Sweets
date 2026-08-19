@@ -228,10 +228,11 @@ impl ShellState {
             .views
             .iter()
             .filter_map(|view| {
+                let id = view.id();
                 Some((
-                    view.id(),
-                    view.presented_target()?.0,
-                    view.presented_output_name()?.to_owned(),
+                    id,
+                    self.presented_view_target(id)?.0,
+                    self.presented_output_name(id)?.to_owned(),
                 ))
             })
             .collect::<Vec<_>>();

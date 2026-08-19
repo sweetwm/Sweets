@@ -452,15 +452,12 @@ impl ShellState {
             if !family_enabled {
                 continue;
             }
-            let Some((outer, content, output_name)) = self.views.iter().find_map(|view| {
-                (view.id() == *id).then(|| {
-                    Some((
-                        view.presented_target()?.0,
-                        view.presented_target()?.1,
-                        view.presented_output_name()?.to_owned(),
-                    ))
-                })?
-            }) else {
+            let Some((outer, content, output_name)) =
+                self.presented_view_target(*id)
+                    .and_then(|(outer, content)| {
+                        Some((outer, content, self.presented_output_name(*id)?.to_owned()))
+                    })
+            else {
                 continue;
             };
             if !positive(outer)
@@ -576,10 +573,10 @@ impl ShellState {
                 .deferred_map_capture_is_pending()
                 .then(|| self.current_presented_appearance(id, outer))
                 .flatten();
+            if let Some(appearance) = appearance {
+                self.set_presented_view(id, outer, content, open_output, false, appearance);
+            }
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                if let Some(appearance) = appearance {
-                    view.set_presented_target(outer, content, open_output, false, appearance);
-                }
                 view.open_fade = None;
             }
         }

@@ -75,10 +75,7 @@ impl ShellState {
         } else if self.desktop.is_minimized(id) {
             // An unconstrained configure lets a hidden client replace the reusable
             // slot-sized buffer with an arbitrary fallback before restore.
-            self.views
-                .iter()
-                .find(|view| view.id() == id)
-                .and_then(|view| view.presented_target().map(|(_, content)| content))
+            self.presented_view_target(id).map(|(_, content)| content)
         } else {
             self.desktop.content_target(id)
         };

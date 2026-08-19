@@ -92,9 +92,10 @@ pub(crate) struct ResizeTransactions {
     pub(super) queued_barrier: Option<Barrier>,
     pub(super) queued_blocked_clients: BlockedClients,
     pub(super) deferred_configure: bool,
-    /// The complete last presented sample, or `None` when nothing is held.
-    /// See [`super::scene::PresentedScene`] for why these facts are one value.
-    pub(super) presented: Option<super::scene::PresentedScene>,
+    /// The complete last presented sample: the held global half and every
+    /// view's presented geometry. See [`super::scene::PresentedScene`] for why
+    /// both halves are one value.
+    pub(super) presented: super::scene::PresentedScene,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
@@ -110,7 +111,7 @@ impl Default for ResizeTransactions {
             queued_barrier: None,
             queued_blocked_clients: BlockedClients::default(),
             deferred_configure: false,
-            presented: None,
+            presented: super::scene::PresentedScene::default(),
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),

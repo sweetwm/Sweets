@@ -420,7 +420,7 @@ impl ShellState {
                 .is_some_and(|view| {
                     live_or_retained_output_exclusive(
                         view.movement.as_ref().map(WindowMovement::exclusive_output),
-                        view.presented_output_exclusive(),
+                        self.presented_view_output_exclusive(view_id),
                     )
                 })
     }
