@@ -20,6 +20,7 @@ use std::time::Duration;
 use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 
 use crate::animation::{AnimationFrameSample, Timeline, TransitionGeneration};
+use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum MotionPhase {
@@ -181,6 +182,148 @@ impl GeometryMotion {
             Self::Move(_) => None,
         }
     }
+}
+
+/// Whole-object transform math shared by every transition that scales, slides
+/// or fades a complete window.
+///
+/// This lived in the opening module, which meant the visibility fade, the
+/// special-workspace transition and hit testing all depended on one feature's
+/// module for shared geometry. It belongs beside the shared machine instead.
+pub(in crate::shell) fn whole_object_scale(
+    spec: sweets_config::WindowAnimationSpec,
+    visibility: f64,
+) -> f64 {
+    if spec.effect() != sweets_config::WindowAnimationType::Zoom {
+        return 1.0;
+    }
+    let visibility = visibility.clamp(0.0, 1.0);
+    let hidden = spec.scale().value();
+    (hidden + (1.0 - hidden) * visibility).clamp(hidden, 1.0)
+}
+
+pub(in crate::shell) fn whole_object_offset(
+    spec: sweets_config::WindowAnimationSpec,
+    visibility: f64,
+) -> (i32, i32) {
+    if spec.effect() != sweets_config::WindowAnimationType::Slide {
+        return (0, 0);
+    }
+    interpolate_offset(
+        spec.direction().offset(spec.distance()),
+        1.0 - visibility.clamp(0.0, 1.0),
+    )
+}
+
+pub(in crate::shell) fn whole_object_endpoint_offset(
+    spec: sweets_config::WindowAnimationSpec,
+) -> (i32, i32) {
+    if spec.effect() == sweets_config::WindowAnimationType::Slide {
+        spec.direction().offset(spec.distance())
+    } else {
+        (0, 0)
+    }
+}
+
+pub(in crate::shell) fn transform_layout_rect(
+    rect: LayoutRect,
+    anchor: LayoutRect,
+    scale: f64,
+    offset: (i32, i32),
+) -> Option<LayoutRect> {
+    let scaled = scale_layout_rect_about(rect, anchor, scale)?;
+    Some(LayoutRect::new(
+        (
+            scaled.location.0.checked_add(offset.0)?,
+            scaled.location.1.checked_add(offset.1)?,
+        ),
+        scaled.size,
+    ))
+}
+
+pub(in crate::shell) fn transition_damage_bounds(
+    outer: LayoutRect,
+    endpoint_offset: (i32, i32),
+    expansion: i32,
+) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
+    let endpoint = transform_layout_rect(outer, outer, 1.0, endpoint_offset).unwrap_or(outer);
+    let left = outer.location.0.min(endpoint.location.0);
+    let top = outer.location.1.min(endpoint.location.1);
+    let right = outer
+        .location
+        .0
+        .saturating_add(outer.size.0)
+        .max(endpoint.location.0.saturating_add(endpoint.size.0));
+    let bottom = outer
+        .location
+        .1
+        .saturating_add(outer.size.1)
+        .max(endpoint.location.1.saturating_add(endpoint.size.1));
+    expanded(
+        LayoutRect::new(
+            (left, top),
+            (right.saturating_sub(left), bottom.saturating_sub(top)),
+        ),
+        expansion,
+    )
+}
+
+pub(in crate::shell) fn scale_layout_rect_about(
+    rect: LayoutRect,
+    anchor: LayoutRect,
+    scale: f64,
+) -> Option<LayoutRect> {
+    if !scale.is_finite() || scale <= 0.0 || !positive(rect) || !positive(anchor) {
+        return None;
+    }
+    let center = (
+        f64::from(anchor.location.0) + f64::from(anchor.size.0) / 2.0,
+        f64::from(anchor.location.1) + f64::from(anchor.size.1) / 2.0,
+    );
+    let start = (
+        center.0 + (f64::from(rect.location.0) - center.0) * scale,
+        center.1 + (f64::from(rect.location.1) - center.1) * scale,
+    );
+    let end = (
+        center.0 + (f64::from(rect.location.0.saturating_add(rect.size.0)) - center.0) * scale,
+        center.1 + (f64::from(rect.location.1.saturating_add(rect.size.1)) - center.1) * scale,
+    );
+    let [left, top, right, bottom] = [start.0, start.1, end.0, end.1].map(|value| {
+        (value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX))
+            .then_some(value.round() as i32)
+    });
+    let (left, top, right, bottom) = (left?, top?, right?, bottom?);
+    let width = right.checked_sub(left)?;
+    let height = bottom.checked_sub(top)?;
+    (width > 0 && height > 0).then_some(LayoutRect::new((left, top), (width, height)))
+}
+
+pub(in crate::shell) fn interpolate_offset(endpoint: (i32, i32), factor: f64) -> (i32, i32) {
+    let factor = factor.clamp(0.0, 1.0);
+    let interpolate = |value: i32| (f64::from(value) * factor).round() as i32;
+    (interpolate(endpoint.0), interpolate(endpoint.1))
+}
+
+pub(in crate::shell) fn positive(rect: LayoutRect) -> bool {
+    rect.size.0 > 0 && rect.size.1 > 0
+}
+
+pub(in crate::shell) fn expanded(
+    rect: LayoutRect,
+    amount: i32,
+) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
+    smithay::utils::Rectangle::new(
+        (
+            rect.location.0.saturating_sub(amount),
+            rect.location.1.saturating_sub(amount),
+        )
+            .into(),
+        (
+            rect.size.0.saturating_add(amount.saturating_mul(2)),
+            rect.size.1.saturating_add(amount.saturating_mul(2)),
+        )
+            .into(),
+    )
 }
 
 #[cfg(test)]

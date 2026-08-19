@@ -9,7 +9,15 @@ use crate::{
     layout::LayoutRect,
 };
 
-use super::{SceneBlur, ShellState, effect::RetainedProtocolBlurs, hit_test::SceneDamage};
+use super::{
+    SceneBlur, ShellState,
+    effect::RetainedProtocolBlurs,
+    hit_test::SceneDamage,
+    motion::{
+        positive, transform_layout_rect, transition_damage_bounds, whole_object_endpoint_offset,
+        whole_object_offset, whole_object_scale,
+    },
+};
 
 #[derive(Clone, Copy, Debug)]
 struct PendingOpenSample {
@@ -752,119 +760,6 @@ fn opening_endpoint_offset(spec: OpenFadeSpec) -> (i32, i32) {
     whole_object_endpoint_offset(spec.visual)
 }
 
-pub(super) fn whole_object_scale(spec: sweets_config::WindowAnimationSpec, visibility: f64) -> f64 {
-    if spec.effect() != sweets_config::WindowAnimationType::Zoom {
-        return 1.0;
-    }
-    let visibility = visibility.clamp(0.0, 1.0);
-    let hidden = spec.scale().value();
-    (hidden + (1.0 - hidden) * visibility).clamp(hidden, 1.0)
-}
-
-pub(super) fn whole_object_offset(
-    spec: sweets_config::WindowAnimationSpec,
-    visibility: f64,
-) -> (i32, i32) {
-    if spec.effect() != sweets_config::WindowAnimationType::Slide {
-        return (0, 0);
-    }
-    interpolate_offset(
-        spec.direction().offset(spec.distance()),
-        1.0 - visibility.clamp(0.0, 1.0),
-    )
-}
-
-pub(super) fn whole_object_endpoint_offset(spec: sweets_config::WindowAnimationSpec) -> (i32, i32) {
-    if spec.effect() == sweets_config::WindowAnimationType::Slide {
-        spec.direction().offset(spec.distance())
-    } else {
-        (0, 0)
-    }
-}
-
-pub(super) fn transform_layout_rect(
-    rect: LayoutRect,
-    anchor: LayoutRect,
-    scale: f64,
-    offset: (i32, i32),
-) -> Option<LayoutRect> {
-    let scaled = scale_layout_rect_about(rect, anchor, scale)?;
-    Some(LayoutRect::new(
-        (
-            scaled.location.0.checked_add(offset.0)?,
-            scaled.location.1.checked_add(offset.1)?,
-        ),
-        scaled.size,
-    ))
-}
-
-fn interpolate_offset(endpoint: (i32, i32), factor: f64) -> (i32, i32) {
-    let factor = factor.clamp(0.0, 1.0);
-    let interpolate = |value: i32| (f64::from(value) * factor).round() as i32;
-    (interpolate(endpoint.0), interpolate(endpoint.1))
-}
-
-pub(super) fn transition_damage_bounds(
-    outer: LayoutRect,
-    endpoint_offset: (i32, i32),
-    expansion: i32,
-) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
-    let endpoint = transform_layout_rect(outer, outer, 1.0, endpoint_offset).unwrap_or(outer);
-    let left = outer.location.0.min(endpoint.location.0);
-    let top = outer.location.1.min(endpoint.location.1);
-    let right = outer
-        .location
-        .0
-        .saturating_add(outer.size.0)
-        .max(endpoint.location.0.saturating_add(endpoint.size.0));
-    let bottom = outer
-        .location
-        .1
-        .saturating_add(outer.size.1)
-        .max(endpoint.location.1.saturating_add(endpoint.size.1));
-    expanded(
-        LayoutRect::new(
-            (left, top),
-            (right.saturating_sub(left), bottom.saturating_sub(top)),
-        ),
-        expansion,
-    )
-}
-
-pub(super) fn scale_layout_rect_about(
-    rect: LayoutRect,
-    anchor: LayoutRect,
-    scale: f64,
-) -> Option<LayoutRect> {
-    if !scale.is_finite() || scale <= 0.0 || !positive(rect) || !positive(anchor) {
-        return None;
-    }
-    let center = (
-        f64::from(anchor.location.0) + f64::from(anchor.size.0) / 2.0,
-        f64::from(anchor.location.1) + f64::from(anchor.size.1) / 2.0,
-    );
-    let start = (
-        center.0 + (f64::from(rect.location.0) - center.0) * scale,
-        center.1 + (f64::from(rect.location.1) - center.1) * scale,
-    );
-    let end = (
-        center.0 + (f64::from(rect.location.0.saturating_add(rect.size.0)) - center.0) * scale,
-        center.1 + (f64::from(rect.location.1.saturating_add(rect.size.1)) - center.1) * scale,
-    );
-    let [left, top, right, bottom] = [start.0, start.1, end.0, end.1].map(|value| {
-        (value.is_finite() && value >= f64::from(i32::MIN) && value <= f64::from(i32::MAX))
-            .then_some(value.round() as i32)
-    });
-    let (left, top, right, bottom) = (left?, top?, right?, bottom?);
-    let width = right.checked_sub(left)?;
-    let height = bottom.checked_sub(top)?;
-    (width > 0 && height > 0).then_some(LayoutRect::new((left, top), (width, height)))
-}
-
-fn positive(rect: LayoutRect) -> bool {
-    rect.size.0 > 0 && rect.size.1 > 0
-}
-
 fn coordinated_open_membership(
     source: &[ViewId],
     target: &[ViewId],
@@ -880,30 +775,10 @@ fn coordinated_open_membership(
             .all(|id| pending.contains(id))
 }
 
-pub(super) fn expanded(
-    rect: LayoutRect,
-    amount: i32,
-) -> smithay::utils::Rectangle<i32, smithay::utils::Logical> {
-    smithay::utils::Rectangle::new(
-        (
-            rect.location.0.saturating_sub(amount),
-            rect.location.1.saturating_sub(amount),
-        )
-            .into(),
-        (
-            rect.size.0.saturating_add(amount.saturating_mul(2)),
-            rect.size.1.saturating_add(amount.saturating_mul(2)),
-        )
-            .into(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        WindowOpenFade, coordinated_open_membership, opening_geometry_lost,
-        scale_layout_rect_about, transition_damage_bounds,
-    };
+    use super::super::motion::{scale_layout_rect_about, transition_damage_bounds};
+    use super::{WindowOpenFade, coordinated_open_membership, opening_geometry_lost};
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
 

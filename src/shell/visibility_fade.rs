@@ -240,7 +240,7 @@ impl WindowVisibilityFade {
         VisibilitySceneSample {
             generation: self.generation,
             outer: self.outer,
-            geometry_outer: super::open_fade::transform_layout_rect(
+            geometry_outer: super::motion::transform_layout_rect(
                 self.outer, self.outer, scale, offset,
             )
             .unwrap_or(self.outer),
@@ -260,7 +260,7 @@ impl WindowVisibilityFade {
         Some(SceneDamage {
             id: self.damage_id.clone(),
             commit: self.damage_commit,
-            geometry: super::open_fade::transition_damage_bounds(
+            geometry: super::motion::transition_damage_bounds(
                 self.outer,
                 visibility_endpoint_offset(self.spec),
                 crate::rendering::MAX_EXPANDED_RADIUS,
@@ -274,7 +274,7 @@ impl WindowVisibilityFade {
 
 fn visibility_scale(spec: Option<sweets_config::WindowAnimationSpec>, visibility: f64) -> f64 {
     spec.map_or(1.0, |spec| {
-        super::open_fade::whole_object_scale(spec, visibility)
+        super::motion::whole_object_scale(spec, visibility)
     })
 }
 
@@ -283,12 +283,12 @@ fn visibility_offset(
     visibility: f64,
 ) -> (i32, i32) {
     spec.map_or((0, 0), |spec| {
-        super::open_fade::whole_object_offset(spec, visibility)
+        super::motion::whole_object_offset(spec, visibility)
     })
 }
 
 fn visibility_endpoint_offset(spec: Option<sweets_config::WindowAnimationSpec>) -> (i32, i32) {
-    spec.map_or((0, 0), super::open_fade::whole_object_endpoint_offset)
+    spec.map_or((0, 0), super::motion::whole_object_endpoint_offset)
 }
 
 #[cfg(test)]

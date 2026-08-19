@@ -12,7 +12,7 @@ use crate::{
 use super::{
     ShellState,
     hit_test::SceneDamage,
-    open_fade::{transform_layout_rect, whole_object_offset, whole_object_scale},
+    motion::{transform_layout_rect, whole_object_offset, whole_object_scale},
 };
 
 #[derive(Clone)]

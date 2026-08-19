@@ -1049,7 +1049,7 @@ pub(super) fn project_window_blur(
         return;
     }
     let project = |geometry: Rectangle<i32, Logical>| {
-        super::open_fade::transform_layout_rect(
+        super::motion::transform_layout_rect(
             LayoutRect::new(
                 (geometry.loc.x, geometry.loc.y),
                 (geometry.size.w, geometry.size.h),
@@ -1079,7 +1079,7 @@ pub(super) fn project_window_blur(
     }
     effect.radius = scaled_corner_radius(effect.radius, scale);
     if let Some(mask) = effect.alpha_mask.as_mut()
-        && let Some(location) = super::open_fade::transform_layout_rect(
+        && let Some(location) = super::motion::transform_layout_rect(
             LayoutRect::new((mask.location.x, mask.location.y), (1, 1)),
             anchor,
             scale,
