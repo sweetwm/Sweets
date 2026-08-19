@@ -504,6 +504,9 @@ mod tests {
 
     #[test]
     fn frozen_content_is_cropped_one_to_one_without_blending_or_stretching() {
+        let _gpu = crate::rendering::RASTER_GPU
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(mut renderer) = surfaceless_renderer() else {
             eprintln!("EGL surfaceless rendering unavailable; frozen resize lab skipped");
             return;

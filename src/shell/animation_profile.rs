@@ -1,12 +1,12 @@
 use crate::animation::{AnimationActivity, AnimationFamily, AnimationMember, AnimationOwner};
 
-use super::ShellState;
+use super::{ShellState, motion::GeometryMotion};
 
 impl ShellState {
     pub(crate) fn animation_profile_activity(&self) -> AnimationActivity {
         let mut members = Vec::new();
         for view in &self.views {
-            if let Some(movement) = &view.movement {
+            if let Some(movement) = view.motion.as_ref().and_then(GeometryMotion::as_move) {
                 members.push(AnimationMember {
                     family: AnimationFamily::Move,
                     owner: AnimationOwner::View(view.id().number()),
@@ -14,7 +14,7 @@ impl ShellState {
                     output: movement.output_name().to_owned(),
                 });
             }
-            if let Some(resize) = &view.resize {
+            if let Some(resize) = view.motion.as_ref().and_then(GeometryMotion::as_resize) {
                 members.push(AnimationMember {
                     family: AnimationFamily::Resize,
                     owner: AnimationOwner::View(view.id().number()),

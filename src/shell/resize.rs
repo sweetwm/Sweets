@@ -1,22 +1,21 @@
 use std::time::Duration;
 
-use smithay::{
-    backend::renderer::{element::Id, utils::CommitCounter},
-    utils::{Logical, Point, Rectangle},
-};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
     animation::{
-        AnimationFrameSample, Timeline, TransitionGeneration, interpolate_i32,
-        interpolate_nonnegative_i32,
+        AnimationFrameSample, TransitionGeneration, interpolate_i32, interpolate_nonnegative_i32,
     },
     desktop::ViewId,
     layout::LayoutRect,
 };
 
 use super::{
-    SceneBlur, ShellState, appearance::PresentedAppearance, effect::RetainedProtocolBlurs,
+    SceneBlur, ShellState,
+    appearance::PresentedAppearance,
+    effect::RetainedProtocolBlurs,
     hit_test::SceneDamage,
+    motion::{GeometryMotion, MotionAccept, MotionCore},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,16 +78,8 @@ struct PendingResizeSample {
     endpoint: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum ResizePhase {
-    Source,
-    Running(Timeline),
-    Held,
-}
-
 pub(super) struct WindowResize {
-    generation: TransitionGeneration,
-    output_name: String,
+    core: MotionCore,
     source: ResizeGeometry,
     target: ResizeGeometry,
     source_visual: ResizeVisual,
@@ -98,11 +89,7 @@ pub(super) struct WindowResize {
     accepted_progress: f64,
     pending: Option<PendingResizeSample>,
     materialized: bool,
-    phase: ResizePhase,
-    spec: sweets_config::AnimationSpec,
     protocol_blurs: RetainedProtocolBlurs,
-    damage_id: Id,
-    damage_commit: CommitCounter,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -138,12 +125,12 @@ impl ResizeSceneSample {
 }
 
 impl WindowResize {
-    pub(super) fn generation(&self) -> TransitionGeneration {
-        self.generation
+    pub(super) const fn generation(&self) -> TransitionGeneration {
+        self.core.generation()
     }
 
     pub(super) fn output_name(&self) -> &str {
-        &self.output_name
+        self.core.output_name()
     }
 
     pub(super) fn new(
@@ -158,8 +145,7 @@ impl WindowResize {
         let frozen_content = frozen_resize_content(source, target)
             .expect("resize animation admission requires one covering endpoint");
         Self {
-            generation,
-            output_name,
+            core: MotionCore::new(generation, output_name, spec),
             source,
             target,
             source_visual,
@@ -169,11 +155,7 @@ impl WindowResize {
             accepted_progress: 0.0,
             pending: None,
             materialized: false,
-            phase: ResizePhase::Source,
-            spec,
             protocol_blurs: RetainedProtocolBlurs::default(),
-            damage_id: Id::new(),
-            damage_commit: CommitCounter::default(),
         }
     }
 
@@ -185,19 +167,16 @@ impl WindowResize {
         if self.pending.is_some() {
             return false;
         }
-        let (geometry, progress, endpoint) = match self.phase {
-            ResizePhase::Source => (self.source, 0.0, false),
-            ResizePhase::Running(timeline) => {
-                let progress = timeline.bounded_progress(sampled_at);
-                let geometry =
-                    interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target);
-                (geometry, progress, timeline.is_done(sampled_at))
-            }
-            ResizePhase::Held => return false,
+        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
+            return false;
         };
-        self.damage_commit.increment();
+        let geometry = if self.core.is_source_phase() {
+            self.source
+        } else {
+            interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
+        };
         self.pending = Some(PendingResizeSample {
-            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            frame: self.core.frame(sampled_at),
             geometry,
             progress,
             endpoint,
@@ -209,33 +188,19 @@ impl WindowResize {
         let Some(pending) = self.pending.take() else {
             return false;
         };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        self.accepted = pending.geometry;
-        self.accepted_progress = pending.progress;
-        match self.phase {
-            ResizePhase::Source => {
-                let timeline =
-                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
-                        .ok()
-                        .flatten();
-                if let Some(timeline) = timeline {
-                    self.phase = ResizePhase::Running(timeline);
-                    false
-                } else {
-                    self.accepted = self.target;
-                    self.accepted_progress = 1.0;
-                    true
-                }
+        let (accepted_geometry, accepted_progress) = (pending.geometry, pending.progress);
+        match self.core.accept_frame(pending.frame, pending.endpoint) {
+            MotionAccept::Rejected => false,
+            MotionAccept::Running => {
+                self.accepted = accepted_geometry;
+                self.accepted_progress = accepted_progress;
+                false
             }
-            ResizePhase::Running(_) if pending.endpoint => {
+            MotionAccept::Endpoint => {
                 self.accepted = self.target;
                 self.accepted_progress = 1.0;
                 true
             }
-            ResizePhase::Running(_) => false,
-            ResizePhase::Held => false,
         }
     }
 
@@ -246,7 +211,7 @@ impl WindowResize {
                 (sample.geometry, sample.progress)
             });
         ResizeSceneSample {
-            generation: self.generation,
+            generation: self.core.generation(),
             source: self.source,
             target: self.target,
             geometry,
@@ -267,21 +232,21 @@ impl WindowResize {
     fn damage(&self, special: bool) -> Option<SceneDamage> {
         let pending = self.pending?;
         Some(SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
+            id: self.core.damage_id().clone(),
+            commit: self.core.damage_commit(),
             geometry: union(
                 self.accepted.outer,
                 pending.geometry.outer,
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
-            output_name: self.output_name.clone(),
+            output_name: self.core.output_name().to_owned(),
             exclusive_output: false,
             special,
         })
     }
 
-    pub(super) fn is_source_phase(&self) -> bool {
-        matches!(self.phase, ResizePhase::Source)
+    pub(super) const fn is_source_phase(&self) -> bool {
+        self.core.is_source_phase()
     }
 
     pub(super) fn scene_is_endpoint(&self) -> bool {
@@ -308,8 +273,8 @@ impl ShellState {
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(resize) = &mut view.resize
-                && resize.output_name == output_name
+            if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut)
+                && resize.output_name() == output_name
             {
                 prepared |= resize.prepare(sampled_at);
             }
@@ -319,21 +284,24 @@ impl ShellState {
 
     pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
         let accepted = self.views.iter().any(|view| {
-            view.resize
+            view.motion
                 .as_ref()
-                .is_some_and(|resize| resize.output_name == output_name && resize.pending.is_some())
+                .and_then(GeometryMotion::as_resize)
+                .is_some_and(|resize| {
+                    resize.output_name() == output_name && resize.pending.is_some()
+                })
         });
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
-                let resize = view.resize.as_mut()?;
-                (resize.output_name == output_name && resize.accept()).then_some(view.id())
+                let resize = view.motion.as_mut()?.as_resize_mut()?;
+                (resize.output_name() == output_name && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.resize = None;
+                view.motion = None;
             }
         }
         self.prune_relayout_batch();
@@ -349,8 +317,8 @@ impl ShellState {
         for resize in self
             .views
             .iter_mut()
-            .filter_map(|view| view.resize.as_mut())
-            .filter(|resize| resize.output_name == output_name)
+            .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
+            .filter(|resize| resize.output_name() == output_name)
         {
             changed |= resize.mark_materialized();
         }
@@ -360,24 +328,25 @@ impl ShellState {
     pub(super) fn resize_destination_is_materialized(&self) -> bool {
         self.views
             .iter()
-            .filter_map(|view| view.resize.as_ref())
+            .filter_map(|view| view.motion.as_ref().and_then(GeometryMotion::as_resize))
             .all(|resize| resize.materialized)
     }
 
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
         self.views.iter().any(|view| {
-            view.resize.as_ref().is_some_and(|resize| {
-                resize.output_name == output_name && !matches!(resize.phase, ResizePhase::Held)
-            })
+            view.motion
+                .as_ref()
+                .and_then(GeometryMotion::as_resize)
+                .is_some_and(|resize| resize.output_name() == output_name && !resize.core.is_held())
         })
     }
 
     pub(super) fn hold_window_resizes(&mut self) -> bool {
         let mut changed = false;
         for view in &mut self.views {
-            if let Some(resize) = &mut view.resize {
+            if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut) {
                 resize.pending = None;
-                resize.phase = ResizePhase::Held;
+                resize.core.hold();
                 changed = true;
             }
         }
@@ -385,9 +354,17 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_resizes(&mut self) -> bool {
-        let changed = self.views.iter().any(|view| view.resize.is_some());
+        // Only resizes settle here; a movement on another view keeps running.
+        let mut changed = false;
         for view in &mut self.views {
-            view.resize = None;
+            if view
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.as_resize().is_some())
+            {
+                view.motion = None;
+                changed = true;
+            }
         }
         self.prune_relayout_batch();
         changed
@@ -401,12 +378,13 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .resize
-            .as_ref()?;
+            .motion
+            .as_ref()?
+            .as_resize()?;
         Some((
             resize.accepted.outer,
             resize.accepted.content,
-            &resize.output_name,
+            resize.output_name(),
         ))
     }
 
@@ -415,8 +393,9 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .resize
-            .as_ref()?;
+            .motion
+            .as_ref()?
+            .as_resize()?;
         Some(ResizeVisual {
             opacity: interpolate_f32(
                 resize.source_visual.opacity,
@@ -436,8 +415,9 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .resize
+            .motion
             .as_ref()
+            .and_then(GeometryMotion::as_resize)
             .map(WindowResize::scene_sample)?;
         let move_target = (self.desktop.move_overlay() == Some(id))
             .then(|| self.desktop.target(id))
@@ -447,7 +427,10 @@ impl ShellState {
 
     pub(super) fn resize_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
-        view.resize.as_ref()?.damage(self.presented_is_special(id))
+        view.motion
+            .as_ref()?
+            .as_resize()?
+            .damage(self.presented_is_special(id))
     }
 }
 
@@ -670,7 +653,7 @@ mod tests {
         resize.prepare(Duration::from_millis(40));
         assert!(!resize.accept());
         assert!(resize.mark_materialized());
-        resize.phase = super::ResizePhase::Held;
+        resize.core.hold();
         let accepted = resize.scene_sample();
         assert_ne!(accepted.geometry, target);
 

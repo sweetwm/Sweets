@@ -3,6 +3,7 @@ use tracing::debug;
 
 use super::{
     ShellState,
+    motion::GeometryMotion,
     movement::{MoveGeometry, WindowMovement},
     resize::{ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content},
 };
@@ -300,8 +301,7 @@ impl ShellState {
             })
             .count();
         for view in &mut self.views {
-            view.movement = None;
-            view.resize = None;
+            view.motion = None;
         }
         let mut members = Vec::with_capacity(changed.len());
         for (candidate, primitive) in changed {
@@ -325,14 +325,14 @@ impl ShellState {
             // continue pacing or apply its transform a second time.
             view.open_fade = None;
             if let Some((source, target)) = position_geometry {
-                view.movement = Some(
+                view.motion = Some(GeometryMotion::Move(
                     WindowMovement::new(generation, candidate.source_output, source, target, spec)
                         .with_exclusive_output(
                             layout_reposition.movement_is_output_exclusive(candidate.id),
                         ),
-                );
+                ));
             } else if needs_resize {
-                view.resize = Some(WindowResize::new(
+                view.motion = Some(GeometryMotion::Resize(WindowResize::new(
                     generation,
                     candidate.source_output,
                     ResizeGeometry {
@@ -346,9 +346,9 @@ impl ShellState {
                     candidate.source_visual,
                     candidate.target_visual,
                     spec,
-                ));
+                )));
             } else if primitive == RelayoutPrimitive::Move {
-                view.movement = Some(
+                view.motion = Some(GeometryMotion::Move(
                     WindowMovement::new(
                         generation,
                         candidate.source_output,
@@ -365,7 +365,7 @@ impl ShellState {
                     .with_exclusive_output(
                         layout_reposition.movement_is_output_exclusive(candidate.id),
                     ),
-                );
+                ));
             }
             members.push(candidate.id);
         }
@@ -374,7 +374,15 @@ impl ShellState {
                 != self
                     .views
                     .iter()
-                    .filter(|view| view.movement.is_some() || view.resize.is_some())
+                    .filter(|view| {
+                        view.motion
+                            .as_ref()
+                            .is_some_and(|motion| motion.as_move().is_some())
+                            || view
+                                .motion
+                                .as_ref()
+                                .is_some_and(|motion| motion.as_resize().is_some())
+                    })
                     .count()
             || members.is_empty()
         {
@@ -395,13 +403,9 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
-        let changed = self
-            .views
-            .iter()
-            .any(|view| view.movement.is_some() || view.resize.is_some());
+        let changed = self.views.iter().any(|view| view.motion.is_some());
         for view in &mut self.views {
-            view.movement = None;
-            view.resize = None;
+            view.motion = None;
         }
         self.relayout_batch = RelayoutBatch::default();
         changed
@@ -419,7 +423,10 @@ impl ShellState {
                 .find(|view| view.id() == view_id)
                 .is_some_and(|view| {
                     live_or_retained_output_exclusive(
-                        view.movement.as_ref().map(WindowMovement::exclusive_output),
+                        view.motion
+                            .as_ref()
+                            .and_then(GeometryMotion::as_move)
+                            .map(WindowMovement::exclusive_output),
                         self.presented_view_output_exclusive(view_id),
                     )
                 })
@@ -433,14 +440,10 @@ impl ShellState {
             self.views
                 .iter()
                 .find(|view| view.id() == *id)
-                .is_some_and(|view| {
-                    view.movement
-                        .as_ref()
-                        .is_some_and(WindowMovement::is_source_phase)
-                        || view
-                            .resize
-                            .as_ref()
-                            .is_some_and(WindowResize::is_source_phase)
+                .is_some_and(|view| match view.motion.as_ref() {
+                    Some(GeometryMotion::Move(movement)) => movement.is_source_phase(),
+                    Some(GeometryMotion::Resize(resize)) => resize.is_source_phase(),
+                    None => false,
                 })
         });
         if source_pending {
@@ -461,14 +464,10 @@ impl ShellState {
                 self.views
                     .iter()
                     .find(|view| view.id() == *id)
-                    .is_some_and(|view| {
-                        view.movement
-                            .as_ref()
-                            .is_some_and(|movement| !movement.scene_is_endpoint())
-                            || view
-                                .resize
-                                .as_ref()
-                                .is_some_and(|resize| !resize.scene_is_endpoint())
+                    .is_some_and(|view| match view.motion.as_ref() {
+                        Some(GeometryMotion::Move(movement)) => !movement.scene_is_endpoint(),
+                        Some(GeometryMotion::Resize(resize)) => !resize.scene_is_endpoint(),
+                        None => false,
                     })
             })
             .collect::<Vec<_>>();
@@ -500,7 +499,15 @@ impl ShellState {
             self.views
                 .iter()
                 .find(|view| view.id() == *id)
-                .is_some_and(|view| view.movement.is_some() || view.resize.is_some())
+                .is_some_and(|view| {
+                    view.motion
+                        .as_ref()
+                        .is_some_and(|motion| motion.as_move().is_some())
+                        || view
+                            .motion
+                            .as_ref()
+                            .is_some_and(|motion| motion.as_resize().is_some())
+                })
         });
         if self.relayout_batch.members.is_empty() {
             self.relayout_batch = RelayoutBatch::default();

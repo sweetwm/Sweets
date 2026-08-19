@@ -197,10 +197,7 @@ impl super::ShellState {
             && self.desktop.move_overlay().is_none()
             && self.tiled_resize.is_none()
             && self.floating_resize.is_none()
-            && self
-                .views
-                .iter()
-                .all(|view| view.movement.is_none() && view.resize.is_none())
+            && self.views.iter().all(|view| view.motion.is_none())
     }
 
     pub(super) fn forget_audited_view(&mut self, view_id: ViewId) {

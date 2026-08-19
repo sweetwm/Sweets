@@ -50,8 +50,9 @@ pub(super) struct View {
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
-    pub(super) movement: Option<super::movement::WindowMovement>,
-    pub(super) resize: Option<super::resize::WindowResize>,
+    /// The view's geometry motion, if one is running. See
+    /// [`super::motion::GeometryMotion`] for why this is one field.
+    pub(super) motion: Option<super::motion::GeometryMotion>,
     pub(super) open_fade: Option<super::open_fade::WindowOpenFade>,
     content_revision: u64,
 }
@@ -73,8 +74,7 @@ impl View {
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
-            movement: None,
-            resize: None,
+            motion: None,
             open_fade: None,
             content_revision: 0,
         }
@@ -102,8 +102,7 @@ impl View {
             appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
-            movement: None,
-            resize: None,
+            motion: None,
             open_fade: None,
             content_revision: 0,
         }

@@ -1,17 +1,18 @@
 use std::time::Duration;
 
-use smithay::{
-    backend::renderer::{element::Id, utils::CommitCounter},
-    utils::{Logical, Point, Rectangle},
-};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration, interpolate_i32},
+    animation::{AnimationFrameSample, TransitionGeneration, interpolate_i32},
     desktop::ViewId,
     layout::LayoutRect,
 };
 
-use super::{ShellState, hit_test::SceneDamage};
+use super::{
+    ShellState,
+    hit_test::SceneDamage,
+    motion::{GeometryMotion, MotionAccept, MotionCore},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct MoveGeometry {
@@ -35,24 +36,13 @@ struct PendingMoveSample {
     endpoint: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum MovePhase {
-    Source,
-    Running(Timeline),
-}
-
 pub(super) struct WindowMovement {
-    generation: TransitionGeneration,
-    output_name: String,
+    core: MotionCore,
     source: MoveGeometry,
     target: MoveGeometry,
     accepted: MoveGeometry,
     pending: Option<PendingMoveSample>,
-    phase: MovePhase,
-    spec: sweets_config::AnimationSpec,
     exclusive_output: bool,
-    damage_id: Id,
-    damage_commit: CommitCounter,
 }
 
 impl WindowMovement {
@@ -64,17 +54,12 @@ impl WindowMovement {
         spec: sweets_config::AnimationSpec,
     ) -> Self {
         Self {
-            generation,
-            output_name,
+            core: MotionCore::new(generation, output_name, spec),
             source,
             target,
             accepted: source,
             pending: None,
-            phase: MovePhase::Source,
-            spec,
             exclusive_output: false,
-            damage_id: Id::new(),
-            damage_commit: CommitCounter::default(),
         }
     }
 
@@ -91,18 +76,16 @@ impl WindowMovement {
         if self.pending.is_some() {
             return false;
         }
-        let (geometry, endpoint) = match self.phase {
-            MovePhase::Source => (self.source, false),
-            MovePhase::Running(timeline) => {
-                let progress = timeline.bounded_progress(sampled_at);
-                let geometry =
-                    interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target);
-                (geometry, timeline.is_done(sampled_at))
-            }
+        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
+            return false;
         };
-        self.damage_commit.increment();
+        let geometry = if self.core.is_source_phase() {
+            self.source
+        } else {
+            interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
+        };
         self.pending = Some(PendingMoveSample {
-            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            frame: self.core.frame(sampled_at),
             geometry,
             endpoint,
         });
@@ -114,29 +97,17 @@ impl WindowMovement {
         let Some(pending) = self.pending.take() else {
             return false;
         };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        self.accepted = pending.geometry;
-        match self.phase {
-            MovePhase::Source => {
-                let timeline =
-                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
-                        .ok()
-                        .flatten();
-                if let Some(timeline) = timeline {
-                    self.phase = MovePhase::Running(timeline);
-                    false
-                } else {
-                    self.accepted = self.target;
-                    true
-                }
+        let accepted_geometry = pending.geometry;
+        match self.core.accept_frame(pending.frame, pending.endpoint) {
+            MotionAccept::Rejected => false,
+            MotionAccept::Running => {
+                self.accepted = accepted_geometry;
+                false
             }
-            MovePhase::Running(_) if pending.endpoint => {
+            MotionAccept::Endpoint => {
                 self.accepted = self.target;
                 true
             }
-            MovePhase::Running(_) => false,
         }
     }
 
@@ -152,16 +123,16 @@ impl WindowMovement {
         self.pending.is_some_and(|sample| sample.endpoint)
     }
 
-    pub(super) fn is_source_phase(&self) -> bool {
-        matches!(self.phase, MovePhase::Source)
+    pub(super) const fn is_source_phase(&self) -> bool {
+        self.core.is_source_phase()
     }
 
-    pub(super) fn generation(&self) -> TransitionGeneration {
-        self.generation
+    pub(super) const fn generation(&self) -> TransitionGeneration {
+        self.core.generation()
     }
 
     pub(super) fn output_name(&self) -> &str {
-        &self.output_name
+        self.core.output_name()
     }
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
@@ -175,10 +146,10 @@ impl WindowMovement {
             crate::rendering::MAX_EXPANDED_RADIUS,
         );
         Some(SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
+            id: self.core.damage_id().clone(),
+            commit: self.core.damage_commit(),
             geometry,
-            output_name: self.output_name.clone(),
+            output_name: self.core.output_name().to_owned(),
             exclusive_output: self.exclusive_output,
             special,
         })
@@ -235,7 +206,7 @@ impl ShellState {
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(movement) = &mut view.movement
+            if let Some(movement) = view.motion.as_mut().and_then(GeometryMotion::as_move_mut)
                 && movement.output_name() == output_name
             {
                 prepared |= movement.prepare(sampled_at);
@@ -247,21 +218,24 @@ impl ShellState {
     /// Accepts one frozen output sample and returns whether cleanup or progress needs a frame
     pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
         let accepted = self.views.iter().any(|view| {
-            view.movement.as_ref().is_some_and(|movement| {
-                movement.output_name() == output_name && movement.pending.is_some()
-            })
+            view.motion
+                .as_ref()
+                .and_then(GeometryMotion::as_move)
+                .is_some_and(|movement| {
+                    movement.output_name() == output_name && movement.pending.is_some()
+                })
         });
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
-                let movement = view.movement.as_mut()?;
+                let movement = view.motion.as_mut()?.as_move_mut()?;
                 (movement.output_name() == output_name && movement.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.movement = None;
+                view.motion = None;
             }
         }
         self.prune_relayout_batch();
@@ -270,8 +244,9 @@ impl ShellState {
 
     pub(crate) fn window_move_paces_output(&self, output_name: &str) -> bool {
         self.views.iter().any(|view| {
-            view.movement
+            view.motion
                 .as_ref()
+                .and_then(GeometryMotion::as_move)
                 .is_some_and(|movement| movement.output_name() == output_name)
         })
     }
@@ -281,9 +256,18 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_movements(&mut self) -> bool {
-        let changed = self.views.iter().any(|view| view.movement.is_some());
+        // Only movements settle here; a resize motion on another view keeps
+        // running, exactly as it did when the two lived in separate fields.
+        let mut changed = false;
         for view in &mut self.views {
-            view.movement = None;
+            if view
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.as_move().is_some())
+            {
+                view.motion = None;
+                changed = true;
+            }
         }
         self.prune_relayout_batch();
         changed
@@ -297,8 +281,9 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .movement
-            .as_ref()?;
+            .motion
+            .as_ref()?
+            .as_move()?;
         let geometry = movement.accepted_geometry();
         Some((
             geometry.outer,
@@ -313,7 +298,7 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)
-            .and_then(|view| view.movement.as_ref())
+            .and_then(|view| view.motion.as_ref().and_then(GeometryMotion::as_move))
         else {
             return Point::from((0, 0));
         };
@@ -338,8 +323,9 @@ impl ShellState {
 
     pub(super) fn movement_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
-        view.movement
+        view.motion
             .as_ref()?
+            .as_move()?
             .damage(self.presented_is_special(id))
     }
 }

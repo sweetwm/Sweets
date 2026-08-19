@@ -528,8 +528,9 @@ impl ShellState {
                 ));
                 destination.snapshot_owner = None;
                 let protocol_blurs = self.views[index]
-                    .resize
+                    .motion
                     .as_ref()
+                    .and_then(crate::shell::motion::GeometryMotion::as_resize)
                     .map(|resize| {
                         resize.retained_protocol_blurs(destination.retained_protocol_blurs())
                     })

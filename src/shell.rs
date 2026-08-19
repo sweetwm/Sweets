@@ -31,6 +31,7 @@ mod hit_test;
 mod layer;
 mod lifecycle;
 mod minimize_fade;
+mod motion;
 mod movement;
 mod open_fade;
 mod opening;
