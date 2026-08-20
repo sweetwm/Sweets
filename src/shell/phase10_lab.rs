@@ -5,7 +5,7 @@ use crate::{
     layout::{LayoutBorder, LayoutGaps, LayoutKind, LayoutRect, MasterPosition, MasterRatio},
 };
 
-use super::resize::{ResizeGeometry, frozen_resize_content};
+use super::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
 
 const LAB_BOUNDS: LayoutRect = LayoutRect {
     location: (0, 0),
@@ -120,7 +120,7 @@ fn classify(source: &[Slot], target: &[Slot]) -> Admission {
         }
 
         resized = true;
-        if frozen_resize_content(
+        if resize_content_path(
             ResizeGeometry {
                 outer: source.outer,
                 content: source.content,
@@ -129,8 +129,7 @@ fn classify(source: &[Slot], target: &[Slot]) -> Admission {
                 outer: target.outer,
                 content: target.content,
             },
-        )
-        .is_none()
+        ) == ResizeContentPath::Mixed
         {
             return Admission::OpposingAxis;
         }
@@ -260,7 +259,10 @@ fn phase10_pixel_policy_lab_pins_the_opposing_axis_boundary() {
         outer: LayoutRect::new((0, 0), (808, 408)),
         content: LayoutRect::new((4, 4), (800, 400)),
     };
-    assert!(frozen_resize_content(source, target).is_none());
+    assert_eq!(
+        resize_content_path(source, target),
+        ResizeContentPath::Mixed
+    );
 
     let midpoint = (600_f64, 600_f64);
     let source_scale = (midpoint.0 / 400., midpoint.1 / 800.);
@@ -279,8 +281,16 @@ fn phase10_pixel_policy_lab_pins_the_opposing_axis_boundary() {
         outer: LayoutRect::new((0, 0), (408, 408)),
         content: LayoutRect::new((4, 4), (400, 400)),
     };
-    assert!(frozen_resize_content(source, intersection).is_some());
-    assert!(frozen_resize_content(intersection, target).is_some());
+    // The detour a mixed-axis resize now takes: each half is covered by one
+    // endpoint's own frame, so neither is ever scaled to fill.
+    assert_ne!(
+        resize_content_path(source, intersection),
+        ResizeContentPath::Mixed
+    );
+    assert_ne!(
+        resize_content_path(intersection, target),
+        ResizeContentPath::Mixed
+    );
 
     for seam in 0..=1200_i32 {
         let outgoing = (seam, 1200);

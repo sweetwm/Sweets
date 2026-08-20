@@ -419,6 +419,9 @@ impl ShellState {
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         let ids = self.visual_presentation_order();
         let visually_focused = self.visually_focused_view();
+        // Off in an ordinary session; see `audit::CoverageProbe`.
+        let probing = self.drawn_coverage_probe_is_enabled();
+        let mut drawn = Vec::new();
         let mut elements = self
             .unmanaged_x11_scene_surfaces()
             .into_iter()
@@ -684,6 +687,17 @@ impl ShellState {
                 }
                 continue;
             }
+            // Only this path draws the view from its live surface. Every branch
+            // above submits a renderer-owned image whose size is the transition's
+            // own, so comparing those against the client's current commit would
+            // report a resize animation as a defect.
+            if probing {
+                drawn.push(super::audit::DrawnSample {
+                    view_id: id,
+                    drawn_size: content.size,
+                    committed_size: self.views[index].committed_size(),
+                });
+            }
             for (popup, offset) in PopupManager::popups_for_surface(&root)
                 .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
             {
@@ -774,6 +788,9 @@ impl ShellState {
                 .into_iter()
                 .map(SceneElement::Damage),
         );
+        if probing {
+            self.observe_drawn_coverage(&drawn);
+        }
         elements
     }
 

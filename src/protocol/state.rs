@@ -364,6 +364,12 @@ impl State {
         self.cleanup_popups();
     }
 
+    /// True while a staged presentation round is mid-swap. See
+    /// `ShellState::presentation_swap_is_incomplete`.
+    pub(crate) fn presentation_swap_is_incomplete(&self) -> bool {
+        self.shell.presentation_swap_is_incomplete()
+    }
+
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
         std::mem::take(&mut self.redraw_requested)
     }

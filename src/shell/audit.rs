@@ -103,6 +103,7 @@ struct RetainedFinding {
 #[derive(Default)]
 pub(super) struct PresentationAudit {
     retained: Vec<RetainedFinding>,
+    coverage: CoverageProbe,
     /// When the current uninterrupted hold began, if the desktop is held.
     held_since: Option<Instant>,
     held_reported: bool,
@@ -192,6 +193,75 @@ impl PresentationAudit {
     /// Drops retained state for a view that no longer exists.
     pub(super) fn forget(&mut self, view_id: ViewId) {
         self.retained.retain(|retained| retained.view_id != view_id);
+        self.coverage.forget(view_id);
+    }
+}
+
+/// One drawn view as the transition-coverage probe sees it.
+///
+/// Only views drawn from their live surface are sampled. A view a transition is
+/// drawing from a renderer-owned image has the transition's own geometry, not
+/// its client's, so comparing the two would report every shrink animation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct DrawnSample {
+    pub(super) view_id: ViewId,
+    /// Content rectangle this frame is actually drawing the view at.
+    pub(super) drawn_size: (i32, i32),
+    /// Size the client has actually committed.
+    pub(super) committed_size: Option<(i32, i32)>,
+}
+
+/// Opt-in observation of the frames the settled audit is blind to.
+///
+/// The settled sweep runs when the transaction chain drains, so it never sees a
+/// frame drawn while a transition owns the presentation - and that is exactly
+/// where a commit released early leaves a window drawn inside a slot its new
+/// buffer no longer covers. Two such defects survived every automated check in
+/// this tree because the mixed frames are one or two frames long and no capture
+/// is fast enough to catch them. This probe compares the two sizes on the frame
+/// itself, which is per drawn view per frame, so it stays off unless
+/// `SWEETS_DEBUG_PRESENTATION_COVERAGE` is `1`.
+#[derive(Default)]
+struct CoverageProbe {
+    reported: Vec<DrawnSample>,
+}
+
+impl CoverageProbe {
+    fn enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            let enabled = std::env::var_os("SWEETS_DEBUG_PRESENTATION_COVERAGE")
+                .and_then(|value| value.into_string().ok())
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+            if enabled {
+                info!(
+                    "presentation coverage probe enabled; every frame is checked and the \
+                     result is bounded and reported once per distinct mismatch"
+                );
+            }
+            enabled
+        })
+    }
+
+    /// Reports each distinct mismatch once, so a transition that spans many
+    /// frames produces one line rather than one per frame.
+    ///
+    /// A mismatch it cannot record is not reported either: this runs per frame,
+    /// and a saturated table would otherwise turn into a per-frame log.
+    fn observe(&mut self, sample: DrawnSample) -> bool {
+        if !positive(sample.drawn_size)
+            || covers(sample.drawn_size, sample.committed_size)
+            || self.reported.contains(&sample)
+            || self.reported.len() >= MAX_FINDINGS
+        {
+            return false;
+        }
+        self.reported.push(sample);
+        true
+    }
+
+    fn forget(&mut self, view_id: ViewId) {
+        self.reported.retain(|sample| sample.view_id != view_id);
     }
 }
 
@@ -241,6 +311,31 @@ impl super::ShellState {
 
     pub(super) fn forget_audited_view(&mut self, view_id: ViewId) {
         self.presentation_audit.forget(view_id);
+    }
+
+    /// True when the transition-coverage probe is switched on for this session.
+    ///
+    /// Checked before the scene collects anything so an ordinary session pays
+    /// one boolean per frame.
+    pub(super) fn drawn_coverage_probe_is_enabled(&self) -> bool {
+        CoverageProbe::enabled()
+    }
+
+    /// Reports drawn views whose committed content no longer covers the
+    /// geometry this frame is drawing them at.
+    pub(super) fn observe_drawn_coverage(&mut self, samples: &[DrawnSample]) {
+        let held = self.presentation_owner();
+        for sample in samples {
+            if self.presentation_audit.coverage.observe(*sample) {
+                warn!(
+                    view = ?sample.view_id,
+                    drawn = ?sample.drawn_size,
+                    committed = ?sample.committed_size,
+                    owner = ?held,
+                    "drawn geometry is not covered by the client's committed content"
+                );
+            }
+        }
     }
 }
 

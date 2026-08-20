@@ -499,11 +499,21 @@ impl State {
             }
             feedback.presented::<_, Monotonic>(time, refresh, sequence, flags);
         }
-        if completion.redraw_pending
-            && let Err(error) = self.render_native_outputs_with_queue_recovery(loop_handle)
-        {
-            error!(%error, "native redraw after page flip failed");
-            self.fatal_error = Some(error);
+        // The vblank path is the compositor's ordinary steady-state redraw, so
+        // it observes the same mid-swap hold as the request funnel: a released
+        // round whose last commits are still queued behind their acquire points
+        // has no coherent frame to draw. Recovery and queue-retry redraws
+        // deliberately do not check it; they exist to get a display working
+        // again. See `ShellState::presentation_swap_is_incomplete`.
+        if completion.redraw_pending {
+            if self.presentation_swap_is_incomplete() {
+                // Keep the request rather than the frame: it is answered by the
+                // ordinary funnel as soon as the round hands off.
+                self.request_redraw();
+            } else if let Err(error) = self.render_native_outputs_with_queue_recovery(loop_handle) {
+                error!(%error, "native redraw after page flip failed");
+                self.fatal_error = Some(error);
+            }
         }
     }
 

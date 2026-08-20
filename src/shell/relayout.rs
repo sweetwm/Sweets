@@ -5,7 +5,7 @@ use super::{
     ShellState,
     motion::GeometryMotion,
     movement::{MoveGeometry, WindowMovement},
-    resize::{ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content},
+    resize::{ResizeGeometry, ResizeVisual, WindowResize},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -213,26 +213,11 @@ impl ShellState {
         let needs_move = changed
             .iter()
             .any(|(_, primitive)| *primitive == RelayoutPrimitive::Move);
-        let frozen_content_valid = !needs_resize
-            || changed.iter().all(|(candidate, _)| {
-                frozen_resize_content(
-                    ResizeGeometry {
-                        outer: candidate.source_outer,
-                        content: candidate.source_content,
-                    },
-                    ResizeGeometry {
-                        outer: candidate.target_outer,
-                        content: candidate.target_content,
-                    },
-                )
-                .is_some()
-            });
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
         let common_ready =
             self.animations.enabled() && covering_ready && !topology_changed && geometry_valid;
         let natural_available = common_ready
-            && frozen_content_valid
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
         let position_only_available =
@@ -247,7 +232,6 @@ impl ShellState {
                 topology_changed,
                 covering_ready,
                 geometry_valid,
-                frozen_content_valid,
                 needs_move,
                 needs_resize,
                 animations_enabled = self.animations.enabled(),
@@ -703,7 +687,7 @@ mod tests {
         keyboard_output_reposition, live_or_retained_output_exclusive,
         relayout_output_set_is_valid, reposition_geometry, select_relayout_admission,
     };
-    use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
+    use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
     #[test]
@@ -916,8 +900,8 @@ mod tests {
         let old_content = LayoutRect::new((104, 204), (292, 692));
         let new_outer = LayoutRect::new((500, 40), (700, 300));
         let new_content = LayoutRect::new((504, 44), (692, 292));
-        assert!(
-            frozen_resize_content(
+        assert_eq!(
+            resize_content_path(
                 ResizeGeometry {
                     outer: old_outer,
                     content: old_content,
@@ -926,8 +910,8 @@ mod tests {
                     outer: new_outer,
                     content: new_content,
                 },
-            )
-            .is_none()
+            ),
+            ResizeContentPath::Mixed
         );
         let (source, target) = reposition_geometry(
             LayoutRepositionPolicy::Fallback,
@@ -973,8 +957,8 @@ mod tests {
         let new_stack = LayoutRect::new((316, 300), (476, 292));
         let new_content = LayoutRect::new((320, 304), (468, 284));
 
-        assert!(
-            frozen_resize_content(
+        assert_eq!(
+            resize_content_path(
                 ResizeGeometry {
                     outer: released_overlay,
                     content: released_overlay.inset(4),
@@ -983,8 +967,8 @@ mod tests {
                     outer: new_stack,
                     content: new_content,
                 },
-            )
-            .is_none()
+            ),
+            ResizeContentPath::Mixed
         );
 
         let (source, target) = reposition_geometry(

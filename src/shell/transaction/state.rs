@@ -161,6 +161,12 @@ impl ProtocolTransition {
         Some(std::mem::take(&mut self.blocked_clients))
     }
 
+    /// True once the barrier is signaled but some participant's commit has not
+    /// been applied yet. See `ShellState::presentation_swap_is_incomplete`.
+    pub(super) fn swap_is_incomplete(&self) -> bool {
+        super::readiness::staged_swap_is_incomplete(self.staged, self.applying.len())
+    }
+
     /// A staged round hands off only once every applied commit has landed.
     pub(super) fn is_ready_for_handoff(&self) -> bool {
         super::readiness::staged_handoff_is_ready(

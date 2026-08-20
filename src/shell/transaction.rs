@@ -55,6 +55,29 @@ impl ShellState {
         self.presentation.is_active()
     }
 
+    /// True while a staged round has released its participants but at least one
+    /// of their commits has not been applied yet.
+    ///
+    /// Staging signals the barrier and queues every held client for release, so
+    /// a participant whose commit carries no other blocker is applied in that
+    /// same turn. A participant whose commit also carries an explicit-sync
+    /// acquire point is applied only once its fence signals, which is normally
+    /// a frame later. Between those two moments the desktop is mid-swap: the
+    /// participants that landed already own their target buffer while the
+    /// presentation still holds the source geometry, so a window that shrank
+    /// no longer covers the slot it is drawn in. There is nothing to draw that
+    /// frame that is not a mixture, and the last complete presentation is the
+    /// renderer's source of truth until the replacement is ready, so the
+    /// compositor keeps the frame it already has. The round's bounded timeout
+    /// is the backstop.
+    pub(crate) fn presentation_swap_is_incomplete(&self) -> bool {
+        self.presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+            .is_some_and(ProtocolTransition::swap_is_incomplete)
+    }
+
     /// The animating members of the transition, if it has handed off.
     pub(in crate::shell) fn visual_batch(&self) -> Option<&super::relayout::RelayoutBatch> {
         self.presentation
@@ -1184,6 +1207,44 @@ impl ShellState {
         );
     }
 
+    /// Moves the hold onto the topology a superseded round's clients already
+    /// committed, without starting anything moving toward it.
+    ///
+    /// The round reached its fence, so every participant's buffer covers this
+    /// round's target and nothing else. Releasing those commits under the older
+    /// hold would draw each window that shrank inside a slot it no longer
+    /// covers, which is the wallpaper gap a coalesced reversal used to show.
+    /// The animation is still skipped: a newer request has already replaced
+    /// this target, and the successor round captures this topology as its own
+    /// source.
+    fn advance_hold_to_superseded_targets(&mut self, active: &ProtocolTransition) {
+        let (order, focus, special, special_overlay) = active.target.clone_hold_parts();
+        let maximized = order
+            .iter()
+            .copied()
+            .filter(|id| self.desktop.is_maximized(*id))
+            .collect::<Vec<_>>();
+        self.presentation
+            .presented
+            .hold(order, focus, maximized, special, special_overlay);
+        for (view_id, target) in &active.targets {
+            if !self.views.iter().any(|view| view.id() == *view_id) {
+                continue;
+            }
+            let Some(appearance) = self.current_presented_appearance(*view_id, target.outer) else {
+                continue;
+            };
+            self.presentation.presented.set_view(
+                *view_id,
+                target.outer,
+                target.content,
+                target.output_name.clone(),
+                false,
+                appearance,
+            );
+        }
+    }
+
     fn complete_resize_transaction(&mut self, generation: u64, timed_out: bool) {
         let Some(Transition::Protocol(active)) = self.presentation.active.take() else {
             return;
@@ -1205,6 +1266,7 @@ impl ShellState {
         if timed_out {
             self.log_resize_transaction_timeout(&active);
         }
+        let ready = active.is_ready_for_handoff();
         if should_skip_superseded_completion(queued_completion, direct_manipulation) {
             // Nothing from this superseded transaction has reached the
             // renderer-owned animation handoff. Keep the last presentation
@@ -1214,6 +1276,16 @@ impl ShellState {
             // the grab continues to track physical input.
             let next_barrier = self.presentation.queued_barrier();
             self.rebind_outgoing_presentations(&active.barrier, &next_barrier);
+            // A round that reached its handoff fence owns content the clients
+            // have already committed, and releasing it replaces every buffer
+            // the old hold was drawn from. Keeping the older geometry would
+            // then draw each window that shrank inside a slot it no longer
+            // covers, so the hold advances to the topology those buffers
+            // actually describe. Only the animation is skipped: nothing should
+            // move toward a target a newer request has already replaced.
+            if ready {
+                self.advance_hold_to_superseded_targets(&active);
+            }
             active.barrier.signal();
             self.presentation.release_clients(active.blocked_clients);
             self.presentation.timer_update = ResizeTransactionTimerUpdate::Cancel;

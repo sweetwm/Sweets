@@ -438,13 +438,20 @@ impl State {
         });
     }
 
-    /// Renders every powered headless output through the ordinary per-output
-    /// frame path used by the display backends.
     /// Presents one pending redraw request through the active backend.
     fn service_redraw(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
+        if self.presentation_swap_is_incomplete() {
+            // The desktop is mid-swap: some participants of the released round
+            // own their target buffer while others are still queued behind an
+            // acquire point, and the presentation still holds the source
+            // geometry. Every frame drawable now is a mixture, so keep the one
+            // already on screen. The request is deliberately not consumed, and
+            // the round's bounded timeout is the backstop.
+            return Ok(());
+        }
         if !self.take_redraw_requested() {
             return Ok(());
         }
@@ -461,6 +468,8 @@ impl State {
         Ok(())
     }
 
+    /// Renders every powered headless output through the ordinary per-output
+    /// frame path used by the display backends.
     fn render_headless_outputs(&mut self) -> Result<(), RuntimeError> {
         let outputs = self
             .backend
