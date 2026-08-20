@@ -11,9 +11,8 @@ use smithay::wayland::compositor::Barrier;
 use crate::desktop::ViewId;
 
 use super::{
-    MinimizePresentation, ShellState,
-    hit_test::SceneDamage,
-    visibility_fade::{VisibilityDirection, VisibilitySceneSample, WindowVisibilityFade},
+    OutgoingKind, OutgoingPresentation, ShellState,
+    visibility_fade::{VisibilityDirection, WindowVisibilityFade},
 };
 
 const MAX_RUNNING_MINIMIZES_PER_OUTPUT: usize = 32;
@@ -22,39 +21,18 @@ fn admit_minimize_animation(transaction_active: bool, destination_materialized: 
     !transaction_active && destination_materialized
 }
 
-impl MinimizePresentation {
-    pub(super) fn scene_sample(&self) -> VisibilitySceneSample {
-        self.fade.scene_sample()
-    }
-
-    fn barrier_is(&self, barrier: &Barrier) -> bool {
-        self.barrier.as_ref() == Some(barrier)
-    }
-
+impl OutgoingPresentation {
     fn covers_removal_at(&self, barrier: &Barrier) -> bool {
-        self.barrier_is(barrier) && self.fade.is_waiting_for(VisibilityDirection::Out)
+        self.barrier_is(barrier) && self.is_waiting_for(VisibilityDirection::Out)
     }
 }
 
 impl ShellState {
     pub(super) fn detached_minimize_removals(&self, barrier: &Barrier) -> Vec<ViewId> {
-        self.minimize_presentations
-            .iter()
+        self.outgoing_of(OutgoingKind::is_minimizing)
             .filter(|presentation| presentation.covers_removal_at(barrier))
-            .map(|presentation| presentation.view_id)
+            .map(OutgoingPresentation::view_id)
             .collect()
-    }
-
-    pub(super) fn rebind_minimize_transaction(&mut self, from: &Barrier, to: &Barrier) -> bool {
-        let mut changed = false;
-        for presentation in &mut self.minimize_presentations {
-            changed |= super::transaction::rebind_barrier(&mut presentation.barrier, from, to);
-        }
-        for view in &mut self.views {
-            changed |=
-                super::transaction::rebind_barrier(&mut view.pending_restore_barrier, from, to);
-        }
-        changed
     }
 
     pub(super) fn minimize_animation_is_admitted(&self) -> bool {
@@ -65,10 +43,11 @@ impl ShellState {
     }
 
     pub(super) fn settle_minimize_transition(&mut self, id: ViewId) -> bool {
-        let before = self.minimize_presentations.len();
-        self.minimize_presentations
-            .retain(|presentation| presentation.view_id != id);
-        let mut changed = before != self.minimize_presentations.len();
+        let before = self.outgoing_presentations.len();
+        self.outgoing_presentations.retain(|presentation| {
+            !presentation.kind().is_minimizing() || presentation.view_id() != id
+        });
+        let mut changed = before != self.outgoing_presentations.len();
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             changed |= view.pending_restore_fade || view.pending_restore_barrier.is_some();
             view.pending_restore_fade = false;
@@ -95,13 +74,15 @@ impl ShellState {
         {
             return false;
         }
-        if let Some(presentation) = self
-            .minimize_presentations
-            .iter_mut()
-            .find(|presentation| presentation.view_id == id)
-        {
-            presentation.fade.hold_for(VisibilityDirection::Out);
-            presentation.barrier = None;
+        let reversed = self
+            .outgoing_of_mut(OutgoingKind::is_minimizing)
+            .find(|presentation| presentation.view_id() == id)
+            .map(|presentation| {
+                presentation.hold_for(VisibilityDirection::Out);
+                presentation.unbind();
+            })
+            .is_some();
+        if reversed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
                 view.pending_restore_fade = false;
                 view.pending_restore_barrier = None;
@@ -127,9 +108,8 @@ impl ShellState {
             return false;
         };
         if self
-            .minimize_presentations
-            .iter()
-            .filter(|presentation| presentation.output_name == output_name)
+            .outgoing_of(OutgoingKind::is_minimizing)
+            .filter(|presentation| presentation.output_name() == output_name)
             .count()
             >= MAX_RUNNING_MINIMIZES_PER_OUTPUT
         {
@@ -137,15 +117,16 @@ impl ShellState {
         }
         let generation = self.next_close_generation;
         self.next_close_generation = self.next_close_generation.next();
-        self.minimize_presentations.push(MinimizePresentation {
-            view_id: id,
+        self.outgoing_presentations.push(OutgoingPresentation::new(
+            id,
             output_name,
-            barrier: None,
+            OutgoingKind::Minimizing,
+            None,
             source_rank,
             special,
             effects,
-            fade: WindowVisibilityFade::new(generation, opening.outer, Some(spec)),
-        });
+            WindowVisibilityFade::new(generation, opening.outer, Some(spec)),
+        ));
         true
     }
 
@@ -170,20 +151,21 @@ impl ShellState {
     /// finish without retaining a waiting state.
     pub(super) fn close_minimize_presentation(&mut self, id: ViewId) -> bool {
         let Some(presentation) = self
-            .minimize_presentations
-            .iter_mut()
-            .find(|presentation| presentation.view_id == id)
+            .outgoing_of_mut(OutgoingKind::is_minimizing)
+            .find(|presentation| presentation.view_id() == id)
         else {
             return false;
         };
-        presentation.barrier = None;
-        presentation.fade.hold_for(VisibilityDirection::Out);
-        presentation.fade.begin(VisibilityDirection::Out)
+        presentation.unbind();
+        presentation.hold_for(VisibilityDirection::Out);
+        presentation.begin(VisibilityDirection::Out)
     }
 
     pub(super) fn settle_window_minimize_fades(&mut self) -> bool {
-        let changed = !self.minimize_presentations.is_empty();
-        self.minimize_presentations.clear();
+        let before = self.outgoing_presentations.len();
+        self.outgoing_presentations
+            .retain(|presentation| !presentation.kind().is_minimizing());
+        let changed = before != self.outgoing_presentations.len();
         self.settle_window_restore_fades() || changed
     }
 
@@ -200,11 +182,10 @@ impl ShellState {
             view.pending_restore_barrier = Some(barrier.clone());
         }
         if let Some(presentation) = self
-            .minimize_presentations
-            .iter_mut()
-            .find(|presentation| presentation.view_id == id)
+            .outgoing_of_mut(OutgoingKind::is_minimizing)
+            .find(|presentation| presentation.view_id() == id)
         {
-            presentation.barrier = Some(barrier);
+            presentation.rebind(Some(barrier));
         }
     }
 
@@ -219,9 +200,11 @@ impl ShellState {
     ) -> Vec<ViewId> {
         let mut handled_restores = Vec::new();
         let mut running = std::collections::HashMap::<String, usize>::new();
-        for presentation in &self.minimize_presentations {
-            if !presentation.barrier_is(barrier) && !presentation.fade.is_waiting() {
-                *running.entry(presentation.output_name.clone()).or_default() += 1;
+        for presentation in self.outgoing_of(OutgoingKind::is_minimizing) {
+            if !presentation.barrier_is(barrier) && !presentation.is_waiting() {
+                *running
+                    .entry(presentation.output_name().to_owned())
+                    .or_default() += 1;
             }
         }
         let targets = self
@@ -236,35 +219,37 @@ impl ShellState {
                 ))
             })
             .collect::<Vec<_>>();
-        self.minimize_presentations.retain_mut(|presentation| {
-            if !presentation.barrier_is(barrier) {
+        self.outgoing_presentations.retain_mut(|presentation| {
+            if !presentation.kind().is_minimizing() || !presentation.barrier_is(barrier) {
                 return true;
             }
-            presentation.barrier = None;
+            presentation.unbind();
             if !covering_ready {
                 return false;
             }
-            if presentation.fade.is_waiting_for(VisibilityDirection::Out) {
-                let count = running.entry(presentation.output_name.clone()).or_default();
+            if presentation.is_waiting_for(VisibilityDirection::Out) {
+                let count = running
+                    .entry(presentation.output_name().to_owned())
+                    .or_default();
                 if *count >= MAX_RUNNING_MINIMIZES_PER_OUTPUT
-                    || !presentation.fade.begin(VisibilityDirection::Out)
+                    || !presentation.begin(VisibilityDirection::Out)
                 {
                     return false;
                 }
                 *count += 1;
                 return true;
             }
-            if presentation.fade.is_waiting_for(VisibilityDirection::In)
-                && added.contains(&presentation.view_id)
+            if presentation.is_waiting_for(VisibilityDirection::In)
+                && added.contains(&presentation.view_id())
             {
                 let compatible = targets
                     .iter()
-                    .find(|(id, _, _)| *id == presentation.view_id)
+                    .find(|(id, _, _)| *id == presentation.view_id())
                     .is_some_and(|(_, outer, output)| {
-                        *outer == presentation.fade.outer() && *output == presentation.output_name
+                        *outer == presentation.outer() && output == presentation.output_name()
                     });
-                if compatible && presentation.fade.begin(VisibilityDirection::In) {
-                    handled_restores.push(presentation.view_id);
+                if compatible && presentation.begin(VisibilityDirection::In) {
+                    handled_restores.push(presentation.view_id());
                     return true;
                 }
             }
@@ -275,24 +260,13 @@ impl ShellState {
 
     pub(super) fn hold_minimize_for_restore(&mut self, id: ViewId) -> bool {
         let Some(presentation) = self
-            .minimize_presentations
-            .iter_mut()
-            .find(|presentation| presentation.view_id == id)
+            .outgoing_of_mut(OutgoingKind::is_minimizing)
+            .find(|presentation| presentation.view_id() == id)
         else {
             return false;
         };
-        presentation.fade.hold_for(VisibilityDirection::In);
+        presentation.hold_for(VisibilityDirection::In);
         true
-    }
-
-    pub(super) fn minimize_fade_damage(&self, view_id: ViewId) -> Option<SceneDamage> {
-        let presentation = self
-            .minimize_presentations
-            .iter()
-            .find(|presentation| presentation.view_id == view_id)?;
-        presentation
-            .fade
-            .damage(&presentation.output_name, presentation.special)
     }
 }
 
@@ -301,7 +275,7 @@ mod tests {
     use smithay::wayland::compositor::Barrier;
 
     use super::{
-        MinimizePresentation, ShellState, VisibilityDirection, WindowVisibilityFade,
+        OutgoingKind, OutgoingPresentation, ShellState, VisibilityDirection, WindowVisibilityFade,
         admit_minimize_animation,
     };
     use crate::{animation::TransitionGeneration, layout::LayoutRect};
@@ -317,20 +291,21 @@ mod tests {
         .window_minimize()
     }
 
-    fn presentation(barrier: Option<Barrier>, view: u64) -> MinimizePresentation {
-        MinimizePresentation {
-            view_id: crate::desktop::ViewId::for_test(view),
-            output_name: "nested".to_owned(),
+    fn presentation(barrier: Option<Barrier>, view: u64) -> OutgoingPresentation {
+        OutgoingPresentation::new(
+            crate::desktop::ViewId::for_test(view),
+            "nested".to_owned(),
+            OutgoingKind::Minimizing,
             barrier,
-            source_rank: 0,
-            special: false,
-            effects: Vec::new(),
-            fade: WindowVisibilityFade::new(
+            0,
+            false,
+            Vec::new(),
+            WindowVisibilityFade::new(
                 TransitionGeneration::FIRST,
                 LayoutRect::new((10, 20), (100, 80)),
                 Some(spec()),
             ),
-        }
+        )
     }
 
     #[test]
@@ -339,7 +314,7 @@ mod tests {
         let latest = Barrier::new(false);
         let mut shell = ShellState::default();
         shell
-            .minimize_presentations
+            .outgoing_presentations
             .push(presentation(Some(latest.clone()), 1));
 
         old.signal();
@@ -348,8 +323,8 @@ mod tests {
                 .handoff_ready_minimize_transaction(&old, &[], true)
                 .is_empty()
         );
-        assert_eq!(shell.minimize_presentations.len(), 1);
-        assert!(!shell.minimize_presentations[0].fade.prepare(Duration::ZERO));
+        assert_eq!(shell.outgoing_presentations.len(), 1);
+        assert!(!shell.outgoing_presentations[0].prepare(Duration::ZERO));
 
         latest.signal();
         assert!(
@@ -357,8 +332,8 @@ mod tests {
                 .handoff_ready_minimize_transaction(&latest, &[], true)
                 .is_empty()
         );
-        assert_eq!(shell.minimize_presentations.len(), 1);
-        assert!(shell.minimize_presentations[0].fade.prepare(Duration::ZERO));
+        assert_eq!(shell.outgoing_presentations.len(), 1);
+        assert!(shell.outgoing_presentations[0].prepare(Duration::ZERO));
     }
 
     #[test]
@@ -367,16 +342,14 @@ mod tests {
         let other = Barrier::new(false);
         let mut shell = ShellState::default();
         shell
-            .minimize_presentations
+            .outgoing_presentations
             .push(presentation(Some(current.clone()), 1));
-        let view_id = shell.minimize_presentations[0].view_id;
+        let view_id = shell.outgoing_presentations[0].view_id();
 
         assert_eq!(shell.detached_minimize_removals(&current), vec![view_id]);
         assert!(shell.detached_minimize_removals(&other).is_empty());
 
-        shell.minimize_presentations[0]
-            .fade
-            .hold_for(VisibilityDirection::In);
+        shell.outgoing_presentations[0].hold_for(VisibilityDirection::In);
         assert!(shell.detached_minimize_removals(&current).is_empty());
     }
 

@@ -117,12 +117,28 @@ impl WindowVisibilityFade {
         outer: LayoutRect,
         spec: sweets_config::WindowAnimationSpec,
     ) -> Self {
+        Self::travelling(generation, outer, spec, 0.0, VisibilityDirection::In)
+    }
+
+    /// A presentation already travelling from a known visibility.
+    ///
+    /// A group transition that reverses mid-flight resumes this way: its
+    /// replacement starts from the sample the user last saw rather than from a
+    /// fresh endpoint, which is the same rule [`Self::hold_for`] gives the
+    /// transitions that can outlive their reversal.
+    pub(super) fn travelling(
+        generation: TransitionGeneration,
+        outer: LayoutRect,
+        spec: sweets_config::WindowAnimationSpec,
+        from: f32,
+        direction: VisibilityDirection,
+    ) -> Self {
         Self::at(
             generation,
             outer,
             Some(spec),
-            0.0,
-            VisibilityPhase::Source(VisibilityDirection::In),
+            from,
+            VisibilityPhase::Source(direction),
         )
     }
 
@@ -386,15 +402,31 @@ impl WindowVisibilityFade {
     }
 
     pub(super) fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
-        self.pending?;
-        Some(SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
-            geometry: super::motion::transition_damage_bounds(
+        self.damage_over(
+            super::motion::transition_damage_bounds(
                 self.outer,
                 visibility_endpoint_offset(self.spec),
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
+            output_name,
+            special,
+        )
+    }
+
+    /// Damage over an explicit extent, for a transition whose swept area is
+    /// not derived from one window rectangle - a whole-output overlay moves
+    /// every window it covers.
+    pub(super) fn damage_over(
+        &self,
+        geometry: smithay::utils::Rectangle<i32, smithay::utils::Logical>,
+        output_name: &str,
+        special: bool,
+    ) -> Option<SceneDamage> {
+        self.pending?;
+        Some(SceneDamage {
+            id: self.damage_id.clone(),
+            commit: self.damage_commit,
+            geometry,
             output_name: output_name.to_owned(),
             exclusive_output: true,
             special,

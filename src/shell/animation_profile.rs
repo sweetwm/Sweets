@@ -31,26 +31,16 @@ impl ShellState {
                 });
             }
         }
-        members.extend(
-            self.closing_presentations
-                .iter()
-                .map(|closing| AnimationMember {
-                    family: AnimationFamily::Close,
-                    owner: AnimationOwner::View(closing.view_id.number()),
-                    generation: closing.fade.generation().get(),
-                    output: closing.output_name.clone(),
-                }),
-        );
-        members.extend(
-            self.minimize_presentations
-                .iter()
-                .map(|presentation| AnimationMember {
-                    family: AnimationFamily::Minimize,
-                    owner: AnimationOwner::View(presentation.view_id.number()),
-                    generation: presentation.fade.generation().get(),
-                    output: presentation.output_name.clone(),
-                }),
-        );
+        members.extend(self.outgoing().map(|presentation| AnimationMember {
+            family: if presentation.kind().is_minimizing() {
+                AnimationFamily::Minimize
+            } else {
+                AnimationFamily::Close
+            },
+            owner: AnimationOwner::View(presentation.view_id().number()),
+            generation: presentation.generation().get(),
+            output: presentation.output_name().to_owned(),
+        }));
         members.extend(self.workspace_transitions.iter().map(|transition| {
             let output = transition.output_name().to_owned();
             AnimationMember {

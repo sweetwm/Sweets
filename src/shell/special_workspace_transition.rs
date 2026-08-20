@@ -1,18 +1,14 @@
 use std::time::Duration;
 
-use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 use smithay::utils::Rectangle;
 
-use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
-    desktop::ViewId,
-    layout::LayoutRect,
-};
+use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
 
 use super::{
     ShellState,
     hit_test::SceneDamage,
-    motion::{transform_layout_rect, whole_object_offset, whole_object_scale},
+    motion::transform_layout_rect,
+    visibility_fade::{VisibilityDirection, WindowVisibilityFade},
 };
 
 #[derive(Clone)]
@@ -193,19 +189,6 @@ pub(super) struct SpecialWorkspaceVisual {
 }
 
 #[derive(Clone, Copy, Debug)]
-struct PendingSpecialWorkspaceSample {
-    frame: AnimationFrameSample,
-    visibility: f32,
-    endpoint: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-enum SpecialWorkspacePhase {
-    Source,
-    Running(Timeline),
-}
-
-#[derive(Clone, Copy, Debug)]
 pub(super) struct SpecialWorkspaceSceneSample {
     pub(super) generation: TransitionGeneration,
     pub(super) outer: LayoutRect,
@@ -218,18 +201,17 @@ pub(super) struct SpecialWorkspaceSceneSample {
     pub(super) effect: sweets_config::WindowAnimationType,
 }
 
+/// Showing or hiding the special workspace moves every window it holds
+/// between present and hidden together, which is the visibility transition
+/// applied to a group rather than to one image. The shared machine in
+/// [`super::visibility_fade`] carries the timing and the whole-object sample;
+/// this type owns the membership, the output it covers, and the per-window
+/// projection of that one sample.
 pub(super) struct SpecialWorkspaceTransition {
-    generation: TransitionGeneration,
     output_name: String,
     output_bounds: LayoutRect,
     visuals: Vec<SpecialWorkspaceVisual>,
-    showing: bool,
-    accepted_visibility: f32,
-    pending: Option<PendingSpecialWorkspaceSample>,
-    phase: SpecialWorkspacePhase,
-    spec: sweets_config::SpecialWorkspaceAnimationSpec,
-    damage_id: Id,
-    damage_commit: CommitCounter,
+    fade: WindowVisibilityFade,
 }
 
 impl SpecialWorkspaceTransition {
@@ -242,83 +224,39 @@ impl SpecialWorkspaceTransition {
         if intent.output_bounds.size.0 <= 0 || intent.output_bounds.size.1 <= 0 {
             return None;
         }
-        let accepted_visibility = previous
+        // A reversal that finds a compatible transition still running resumes
+        // from the sample the user last saw, not from a fresh endpoint.
+        let from = previous
             .filter(|previous| previous.compatible_with(&intent, &visuals))
             .map_or(if intent.showing { 0.0 } else { 1.0 }, |previous| {
-                previous.accepted_visibility
+                previous.visibility(false)
             });
+        let direction = if intent.showing {
+            VisibilityDirection::In
+        } else {
+            VisibilityDirection::Out
+        };
         Some(Self {
-            generation,
             output_name: intent.output_name,
             output_bounds: intent.output_bounds,
             visuals,
-            showing: intent.showing,
-            accepted_visibility,
-            pending: None,
-            phase: SpecialWorkspacePhase::Source,
-            spec: intent.spec,
-            damage_id: Id::new(),
-            damage_commit: CommitCounter::default(),
+            fade: WindowVisibilityFade::travelling(
+                generation,
+                intent.output_bounds,
+                intent.spec.visual(),
+                from,
+                direction,
+            ),
         })
     }
 
     pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
-            return false;
-        }
-        let (visibility, endpoint) = match self.phase {
-            SpecialWorkspacePhase::Source => (self.accepted_visibility, false),
-            SpecialWorkspacePhase::Running(timeline) => (
-                timeline
-                    .bounded_value(sampled_at)
-                    .unwrap_or(if self.showing { 1.0 } else { 0.0 }) as f32,
-                timeline.is_done(sampled_at),
-            ),
-        };
-        self.damage_commit.increment();
-        self.pending = Some(PendingSpecialWorkspaceSample {
-            frame: AnimationFrameSample::new(self.generation, sampled_at),
-            visibility: visibility.clamp(0.0, 1.0),
-            endpoint,
-        });
-        true
+        self.fade.prepare(sampled_at)
     }
 
     /// Returns true once the visible or hidden endpoint has been accepted.
     pub(super) fn accept(&mut self) -> bool {
-        let Some(pending) = self.pending.take() else {
-            return false;
-        };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        self.accepted_visibility = pending.visibility;
-        match self.phase {
-            SpecialWorkspacePhase::Source => {
-                let target = if self.showing { 1.0 } else { 0.0 };
-                let timeline = Timeline::from_config(
-                    true,
-                    f64::from(self.accepted_visibility),
-                    target,
-                    pending.frame.sampled_at(),
-                    self.spec.animation(),
-                )
-                .ok()
-                .flatten();
-                if let Some(timeline) = timeline {
-                    self.phase = SpecialWorkspacePhase::Running(timeline);
-                    false
-                } else {
-                    self.accepted_visibility = target as f32;
-                    true
-                }
-            }
-            SpecialWorkspacePhase::Running(_) if pending.endpoint => {
-                self.accepted_visibility = if self.showing { 1.0 } else { 0.0 };
-                true
-            }
-            SpecialWorkspacePhase::Running(_) => false,
-        }
+        self.fade.accept()
     }
 
     pub(super) fn output_name(&self) -> &str {
@@ -330,11 +268,11 @@ impl SpecialWorkspaceTransition {
     }
 
     pub(super) const fn generation(&self) -> TransitionGeneration {
-        self.generation
+        self.fade.generation()
     }
 
-    pub(super) fn has_pending_sample(&self) -> bool {
-        self.pending.is_some()
+    pub(super) const fn has_pending_sample(&self) -> bool {
+        self.fade.has_pending()
     }
 
     pub(super) fn contains(&self, id: ViewId) -> bool {
@@ -352,52 +290,62 @@ impl SpecialWorkspaceTransition {
         self.visuals.iter().map(|visual| visual.id)
     }
 
+    /// The scene sample includes the frame in flight; the accepted one is the
+    /// last the renderer took, which is what an interruption must resume from.
     pub(super) fn visibility(&self, scene: bool) -> f32 {
         if scene {
-            self.pending
-                .map_or(self.accepted_visibility, |sample| sample.visibility)
+            self.fade.scene_sample().alpha
         } else {
-            self.accepted_visibility
+            self.fade.accepted_sample().alpha
         }
     }
 
+    /// Projects the one whole-object sample onto a member of the group. Each
+    /// window scales and slides about its own rectangle, so the shared sample
+    /// supplies the progress and every window supplies its own anchor.
     pub(super) fn scene_sample(&self, id: ViewId) -> Option<SpecialWorkspaceSceneSample> {
         let visual = self.visuals.iter().find(|visual| visual.id == id)?;
-        let visibility = self.visibility(true);
-        let visual_spec = self.spec.visual();
-        let scale = whole_object_scale(visual_spec, f64::from(visibility));
-        let offset = whole_object_offset(visual_spec, f64::from(visibility));
+        let sample = self.fade.scene_sample();
         Some(SpecialWorkspaceSceneSample {
-            generation: self.generation,
+            generation: sample.generation,
             outer: visual.outer,
             content: visual.content,
-            geometry_outer: transform_layout_rect(visual.outer, visual.outer, scale, offset)
-                .unwrap_or(visual.outer),
-            geometry_content: transform_layout_rect(visual.content, visual.outer, scale, offset)
-                .unwrap_or(visual.content),
-            visibility,
-            scale,
-            offset,
-            effect: self.spec.effect(),
+            geometry_outer: transform_layout_rect(
+                visual.outer,
+                visual.outer,
+                sample.scale,
+                sample.offset,
+            )
+            .unwrap_or(visual.outer),
+            geometry_content: transform_layout_rect(
+                visual.content,
+                visual.outer,
+                sample.scale,
+                sample.offset,
+            )
+            .unwrap_or(visual.content),
+            visibility: sample.alpha,
+            scale: sample.scale,
+            offset: sample.offset,
+            effect: sample.effect,
         })
     }
 
+    /// The overlay covers its whole output, so its damage is the output rather
+    /// than any one window's swept extent.
     pub(super) fn damage(&self) -> Option<SceneDamage> {
-        self.pending.map(|_| SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
-            geometry: Rectangle::new(
+        self.fade.damage_over(
+            Rectangle::new(
                 self.output_bounds.location.into(),
                 self.output_bounds.size.into(),
             ),
-            output_name: self.output_name.clone(),
-            exclusive_output: true,
-            special: false,
-        })
+            &self.output_name,
+            false,
+        )
     }
 
     fn is_transform(&self) -> bool {
-        self.spec.effect() != sweets_config::WindowAnimationType::Fade
+        self.fade.effect() != sweets_config::WindowAnimationType::Fade
     }
 
     fn compatible_with(

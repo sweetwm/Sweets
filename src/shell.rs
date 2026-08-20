@@ -20,7 +20,6 @@ pub(crate) mod appearance;
 mod audit;
 mod border;
 mod capture;
-mod close_fade;
 mod config;
 mod configure;
 mod dialog;
@@ -35,6 +34,7 @@ mod motion;
 mod movement;
 mod open_fade;
 mod opening;
+mod outgoing;
 mod ownership;
 #[cfg(test)]
 mod phase10_lab;
@@ -116,9 +116,7 @@ pub(crate) struct ShellState {
     next_open_generation: crate::animation::TransitionGeneration,
     next_close_generation: crate::animation::TransitionGeneration,
     next_workspace_generation: crate::animation::TransitionGeneration,
-    closing_presentations: Vec<ClosingPresentation>,
-    vacated_slot_presentations: Vec<VacatedSlotPresentation>,
-    minimize_presentations: Vec<MinimizePresentation>,
+    outgoing_presentations: Vec<OutgoingPresentation>,
     workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
     pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
     special_workspace_transition: Option<special_workspace_transition::SpecialWorkspaceTransition>,
@@ -150,37 +148,61 @@ struct FloatingResize {
     view_id: crate::desktop::ViewId,
 }
 
-pub(super) struct ClosingPresentation {
+/// One presentation whose view is in the source scene and absent from the
+/// target, held from a renderer-owned image until a barrier releases it.
+///
+/// Closing windows, minimizing windows and vacated tile covers are the same
+/// thing seen from three policies. None can be drawn from a live surface any
+/// more, all hold still until the reflow that replaces them is ready, and all
+/// retire at a barrier. Only [`OutgoingKind`] and the policy that admits them
+/// differ, so they share one list, one frame hook and one retirement path.
+pub(super) struct OutgoingPresentation {
     view_id: crate::desktop::ViewId,
     output_name: String,
+    kind: OutgoingKind,
     barrier: Option<Barrier>,
-    held_focus: bool,
+    /// Where the view sat in the source presentation order, which is the order
+    /// these images keep among themselves once they are detached from it.
     source_rank: usize,
     special: bool,
     effects: Vec<SceneBlur>,
     fade: visibility_fade::WindowVisibilityFade,
 }
 
-/// A frozen copy of a tiled root left in its source slot while the live root
-/// follows an interactive move. It retires with the sibling reflow barrier, so
-/// client configure latency can never expose the vacated workspace area.
-pub(super) struct VacatedSlotPresentation {
-    view_id: crate::desktop::ViewId,
-    output_name: String,
-    barrier: Barrier,
-    special: bool,
-    effects: Vec<SceneBlur>,
-    fade: visibility_fade::WindowVisibilityFade,
+/// Which policy owns an outgoing presentation, and the state only it needs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum OutgoingKind {
+    /// A window that has closed. `held_focus` keeps the visual focus border on
+    /// this image until the survivor's final geometry is presented.
+    Closing { held_focus: bool },
+    /// A window that has minimized, and that a rapid toggle may reverse.
+    Minimizing,
+    /// A frozen copy of a tiled root left in its source slot while the live
+    /// root follows an interactive move. It never travels: it holds still and
+    /// retires with the sibling reflow barrier, so client configure latency
+    /// cannot expose the vacated workspace area.
+    VacatedSlot,
 }
 
-pub(super) struct MinimizePresentation {
-    view_id: crate::desktop::ViewId,
-    output_name: String,
-    barrier: Option<Barrier>,
-    source_rank: usize,
-    special: bool,
-    effects: Vec<SceneBlur>,
-    fade: visibility_fade::WindowVisibilityFade,
+impl OutgoingKind {
+    /// True for an image detached from the scene, which draws above live
+    /// content. A vacated cover instead draws below live roots, because the
+    /// window it copies is still on screen following the pointer.
+    pub(super) const fn is_detached(self) -> bool {
+        matches!(self, Self::Closing { .. } | Self::Minimizing)
+    }
+
+    pub(super) const fn is_closing(self) -> bool {
+        matches!(self, Self::Closing { .. })
+    }
+
+    pub(super) const fn is_minimizing(self) -> bool {
+        matches!(self, Self::Minimizing)
+    }
+
+    pub(super) const fn is_vacated_slot(self) -> bool {
+        matches!(self, Self::VacatedSlot)
+    }
 }
 
 impl Default for ShellState {
@@ -220,9 +242,7 @@ impl ShellState {
             next_open_generation: crate::animation::TransitionGeneration::FIRST,
             next_close_generation: crate::animation::TransitionGeneration::FIRST,
             next_workspace_generation: crate::animation::TransitionGeneration::FIRST,
-            closing_presentations: Vec::new(),
-            vacated_slot_presentations: Vec::new(),
-            minimize_presentations: Vec::new(),
+            outgoing_presentations: Vec::new(),
             workspace_transitions: Vec::new(),
             pending_workspace_switches: Vec::new(),
             special_workspace_transition: None,

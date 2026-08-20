@@ -424,76 +424,22 @@ impl ShellState {
             .into_iter()
             .map(SceneElement::Surface)
             .collect::<Vec<_>>();
-        enum Detached<'a> {
-            Closing(&'a super::ClosingPresentation),
-            Minimizing(&'a super::MinimizePresentation),
-        }
+        // Detached images keep the order they had in the source scene, so a
+        // closing window never jumps above a sibling it was drawn under.
         let mut detached = self
-            .closing_presentations
-            .iter()
-            .map(Detached::Closing)
-            .chain(self.minimize_presentations.iter().map(Detached::Minimizing))
+            .outgoing_of(super::OutgoingKind::is_detached)
             .collect::<Vec<_>>();
-        detached.sort_by_key(|presentation| match presentation {
-            Detached::Closing(presentation) => presentation.source_rank,
-            Detached::Minimizing(presentation) => presentation.source_rank,
-        });
+        detached.sort_by_key(|presentation| presentation.source_rank());
         for presentation in detached {
-            let (view_id, output_name, special, effects, sample, damage) = match presentation {
-                Detached::Closing(presentation) => (
-                    presentation.view_id,
-                    &presentation.output_name,
-                    presentation.special,
-                    &presentation.effects,
-                    presentation.scene_sample(),
-                    self.close_fade_damage(presentation.view_id),
-                ),
-                Detached::Minimizing(presentation) => (
-                    presentation.view_id,
-                    &presentation.output_name,
-                    presentation.special,
-                    &presentation.effects,
-                    presentation.scene_sample(),
-                    self.minimize_fade_damage(presentation.view_id),
-                ),
-            };
-            let effects = effects
-                .iter()
-                .cloned()
-                .map(|mut effect| {
-                    effect.alpha *= sample.alpha;
-                    project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
-                    effect
-                })
-                .collect();
-            elements.push(SceneElement::CloseFade(Box::new(SceneCloseFade {
-                view_id,
-                generation: sample.generation,
-                output_name: output_name.clone(),
-                outer: sample.outer,
-                geometry_outer: sample.geometry_outer,
-                alpha: sample.alpha,
-                effect: sample.effect,
-                effects,
-                special,
-                failure_is_fatal: true,
-            })));
-            if let Some(damage) = damage {
-                elements.push(SceneElement::Damage(damage));
-            }
+            elements.extend(self.outgoing_scene_elements(presentation, true));
         }
         for id in ids {
             // The blocked NULL-buffer commit leaves the closing surface's last buffer live.
             // Its renderer-owned snapshot replaces that buffer during the hold; drawing both
             // would composite translucent clients twice in the same slot.
             if self
-                .closing_presentations
-                .iter()
-                .any(|closing| closing.view_id == id)
-                || self
-                    .minimize_presentations
-                    .iter()
-                    .any(|minimizing| minimizing.view_id == id)
+                .outgoing_of(super::OutgoingKind::is_detached)
+                .any(|presentation| presentation.view_id() == id)
             {
                 continue;
             }
@@ -820,30 +766,8 @@ impl ShellState {
         // window. Keep the frozen source-slot cover below live roots so the
         // configure wait cannot expose wallpaper and the dragged object never
         // appears beneath its own retained copy.
-        for presentation in &self.vacated_slot_presentations {
-            let sample = presentation.scene_sample();
-            let effects = presentation
-                .effects
-                .iter()
-                .cloned()
-                .map(|mut effect| {
-                    effect.alpha *= sample.alpha;
-                    project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
-                    effect
-                })
-                .collect();
-            elements.push(SceneElement::CloseFade(Box::new(SceneCloseFade {
-                view_id: presentation.view_id,
-                generation: sample.generation,
-                output_name: presentation.output_name.clone(),
-                outer: sample.outer,
-                geometry_outer: sample.geometry_outer,
-                alpha: sample.alpha,
-                effect: sample.effect,
-                effects,
-                special: presentation.special,
-                failure_is_fatal: false,
-            })));
+        for presentation in self.outgoing_of(super::OutgoingKind::is_vacated_slot) {
+            elements.extend(self.outgoing_scene_elements(presentation, false));
         }
         elements.extend(
             self.workspace_transition_damages()

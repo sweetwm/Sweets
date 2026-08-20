@@ -23,9 +23,9 @@ pub(super) enum PresentationOwner {
     /// A round is coalesced behind the active one.
     QueuedTransaction,
     Opening,
-    Closing,
-    Minimize,
-    VacatedSlot,
+    /// A held image of something that has left the scene: a closing window, a
+    /// minimizing window, or a vacated tile cover.
+    Outgoing,
     WorkspaceTransition,
     SpecialWorkspace,
     /// An interactive move overlay owns the dragged window.
@@ -61,14 +61,8 @@ impl ShellState {
         if self.opening_presentation_is_active() {
             return Some(PresentationOwner::Opening);
         }
-        if !self.closing_presentations.is_empty() {
-            return Some(PresentationOwner::Closing);
-        }
-        if !self.minimize_presentations.is_empty() {
-            return Some(PresentationOwner::Minimize);
-        }
-        if !self.vacated_slot_presentations.is_empty() {
-            return Some(PresentationOwner::VacatedSlot);
+        if !self.outgoing_presentations.is_empty() {
+            return Some(PresentationOwner::Outgoing);
         }
         if !self.workspace_transitions.is_empty() {
             return Some(PresentationOwner::WorkspaceTransition);

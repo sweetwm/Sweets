@@ -368,13 +368,11 @@ impl ShellState {
     /// The renderer already retains a whole-object snapshot for every tiled
     /// root; this presentation freezes that copy until the reflow barrier.
     pub(super) fn begin_vacated_slot_presentation(&mut self, view_id: ViewId) -> bool {
-        if let Some(index) = self
-            .vacated_slot_presentations
-            .iter()
-            .position(|presentation| presentation.view_id == view_id)
-        {
+        if let Some(index) = self.outgoing_presentations.iter().position(|presentation| {
+            presentation.kind().is_vacated_slot() && presentation.view_id() == view_id
+        }) {
             let barrier = self.resize_transactions.queue_latest_with_blocker(None);
-            self.vacated_slot_presentations[index].barrier = barrier;
+            self.outgoing_presentations[index].rebind(Some(barrier));
             return true;
         }
         let Some((outer, content, output_name)) = self
@@ -404,15 +402,17 @@ impl ShellState {
         let generation = self.next_close_generation;
         self.next_close_generation = self.next_close_generation.next();
         let barrier = self.resize_transactions.queue_latest_with_blocker(None);
-        self.vacated_slot_presentations
-            .push(super::VacatedSlotPresentation {
+        self.outgoing_presentations
+            .push(super::OutgoingPresentation::new(
                 view_id,
                 output_name,
-                barrier,
+                super::OutgoingKind::VacatedSlot,
+                Some(barrier),
+                0,
                 special,
                 effects,
-                fade: super::visibility_fade::WindowVisibilityFade::new(generation, outer, None),
-            });
+                super::visibility_fade::WindowVisibilityFade::new(generation, outer, None),
+            ));
         true
     }
 
@@ -499,16 +499,17 @@ impl ShellState {
         let client = block_commit.then(|| surface.client()).flatten();
         let begin_transaction = !self.resize_transactions.is_active();
         let barrier = self.resize_transactions.queue_latest_with_blocker(client);
-        self.closing_presentations.push(super::ClosingPresentation {
-            view_id,
-            output_name,
-            barrier: Some(barrier.clone()),
-            held_focus,
-            source_rank,
-            special,
-            effects,
-            fade: super::visibility_fade::WindowVisibilityFade::new(generation, outer, fade_spec),
-        });
+        self.outgoing_presentations
+            .push(super::OutgoingPresentation::new(
+                view_id,
+                output_name,
+                super::OutgoingKind::Closing { held_focus },
+                Some(barrier.clone()),
+                source_rank,
+                special,
+                effects,
+                super::visibility_fade::WindowVisibilityFade::new(generation, outer, fade_spec),
+            ));
         // Install the detached owner before a transaction that has no configure
         // participants can complete synchronously. Relayout admission must be
         // able to prove that every removed source member is already covered.
@@ -1226,8 +1227,7 @@ impl ShellState {
             // excluded: every ready intermediate target must become visible so
             // the grab continues to track physical input.
             let next_barrier = self.resize_transactions.queued_barrier();
-            self.rebind_close_presentations(&active.barrier, &next_barrier);
-            self.rebind_minimize_transaction(&active.barrier, &next_barrier);
+            self.rebind_outgoing_presentations(&active.barrier, &next_barrier);
             active.barrier.signal();
             self.resize_transactions
                 .release_clients(active.blocked_clients);
@@ -1294,10 +1294,9 @@ impl ShellState {
             },
         );
         let detached_closing = self
-            .closing_presentations
-            .iter()
+            .outgoing_of(super::OutgoingKind::is_closing)
             .filter(|closing| closing.barrier_is(&active.barrier))
-            .map(|closing| closing.view_id)
+            .map(super::OutgoingPresentation::view_id)
             .collect::<Vec<_>>();
         let detached_minimizing = self.detached_minimize_removals(&active.barrier);
         let removal_topology_covered = covered_detached_topology_removal(

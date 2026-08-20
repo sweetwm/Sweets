@@ -1,18 +1,16 @@
 use std::time::Duration;
 
-use smithay::{
-    backend::renderer::{element::Id, utils::CommitCounter},
-    utils::{Logical, Point, Rectangle},
-};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration, interpolate_i32},
+    animation::{AnimationFrameSample, TransitionGeneration, interpolate_i32},
     desktop::ViewId,
     layout::LayoutRect,
 };
 
 use super::WorkspaceSwitchIntent;
 use crate::shell::hit_test::SceneDamage;
+use crate::shell::motion::{MotionAccept, MotionCore};
 
 #[derive(Clone, Copy)]
 struct WorkspaceVisual {
@@ -30,24 +28,18 @@ struct PendingWorkspaceSample {
     endpoint: bool,
 }
 
-#[derive(Clone, Copy)]
-enum WorkspacePhase {
-    Source,
-    Running(Timeline),
-}
-
+/// A numbered workspace switch slides two whole memberships across one
+/// output: the outgoing workspace leaves, the incoming one arrives, and both
+/// ride one clock. The timing, identity and damage bookkeeping is the same
+/// [`MotionCore`] every geometry motion uses; only the per-view offsets and
+/// the membership are this transition's own.
 pub(in crate::shell) struct WorkspaceTransition {
-    generation: TransitionGeneration,
-    output_name: String,
+    core: MotionCore,
     output_bounds: LayoutRect,
     source: Vec<WorkspaceVisual>,
     target: Vec<WorkspaceVisual>,
     accepted_progress: f64,
     pending: Option<PendingWorkspaceSample>,
-    phase: WorkspacePhase,
-    spec: sweets_config::AnimationSpec,
-    damage_id: Id,
-    damage_commit: CommitCounter,
 }
 
 impl WorkspaceTransition {
@@ -102,17 +94,12 @@ impl WorkspaceTransition {
             })
             .collect();
         Some(Self {
-            generation,
-            output_name: intent.output_name,
+            core: MotionCore::new(generation, intent.output_name, intent.spec),
             output_bounds: intent.output_bounds,
             source,
             target,
             accepted_progress: 0.0,
             pending: None,
-            phase: WorkspacePhase::Source,
-            spec: intent.spec,
-            damage_id: Id::new(),
-            damage_commit: CommitCounter::default(),
         })
     }
 
@@ -120,58 +107,41 @@ impl WorkspaceTransition {
         if self.pending.is_some() {
             return false;
         }
-        let (progress, endpoint) = match self.phase {
-            WorkspacePhase::Source => (0.0, false),
-            WorkspacePhase::Running(timeline) => (
-                timeline.bounded_progress(sampled_at),
-                timeline.is_done(sampled_at),
-            ),
+        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
+            return false;
         };
-        self.damage_commit.increment();
         self.pending = Some(PendingWorkspaceSample {
-            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            frame: self.core.frame(sampled_at),
             progress,
             endpoint,
         });
         true
     }
 
+    /// Returns true once the exact destination frame has been accepted.
     pub(super) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        self.accepted_progress = pending.progress;
-        match self.phase {
-            WorkspacePhase::Source => {
-                let timeline =
-                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
-                        .ok()
-                        .flatten();
-                if let Some(timeline) = timeline {
-                    self.phase = WorkspacePhase::Running(timeline);
-                    false
-                } else {
-                    self.accepted_progress = 1.0;
-                    true
-                }
+        match self.core.accept_frame(pending.frame, pending.endpoint) {
+            MotionAccept::Rejected => false,
+            MotionAccept::Running => {
+                self.accepted_progress = pending.progress;
+                false
             }
-            WorkspacePhase::Running(_) if pending.endpoint => {
+            MotionAccept::Endpoint => {
                 self.accepted_progress = 1.0;
                 true
             }
-            WorkspacePhase::Running(_) => false,
         }
     }
 
     pub(in crate::shell) fn output_name(&self) -> &str {
-        &self.output_name
+        self.core.output_name()
     }
 
-    pub(in crate::shell) fn generation(&self) -> crate::animation::TransitionGeneration {
-        self.generation
+    pub(in crate::shell) const fn generation(&self) -> crate::animation::TransitionGeneration {
+        self.core.generation()
     }
 
     pub(super) fn has_pending_sample(&self) -> bool {
@@ -189,7 +159,7 @@ impl WorkspaceTransition {
     ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
         let visual = self.visual(id)?;
         let (outer, content) = visual.geometry(self.progress(scene));
-        Some((outer, content, &self.output_name, self.output_bounds))
+        Some((outer, content, self.core.output_name(), self.output_bounds))
     }
 
     pub(super) fn order(&self) -> impl Iterator<Item = ViewId> + '_ {
@@ -199,15 +169,16 @@ impl WorkspaceTransition {
             .chain(self.target.iter().map(|visual| visual.id))
     }
 
+    /// The switch sweeps the whole output, so that is its damage.
     pub(super) fn damage(&self) -> Option<SceneDamage> {
         self.pending.map(|_| SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
+            id: self.core.damage_id().clone(),
+            commit: self.core.damage_commit(),
             geometry: Rectangle::new(
                 self.output_bounds.location.into(),
                 self.output_bounds.size.into(),
             ),
-            output_name: self.output_name.clone(),
+            output_name: self.core.output_name().to_owned(),
             exclusive_output: true,
             special: false,
         })
