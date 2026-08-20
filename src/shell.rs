@@ -299,10 +299,7 @@ impl ShellState {
     }
 
     pub(crate) fn sync_output_topology(&mut self, outputs: Vec<OutputDescriptor>) {
-        self.settle_window_movements();
-        self.settle_window_open_fades();
-        self.settle_window_close_fades();
-        self.settle_workspace_transitions();
+        self.settle_visual_presentation();
         let coordinates = x11::X11CoordinateSpace::from_outputs(&outputs);
         if coordinates != self.x11_coordinates {
             self.x11_coordinates = coordinates;

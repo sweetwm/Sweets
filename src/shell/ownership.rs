@@ -14,6 +14,23 @@
 //! and deliberately not for the animation that follows it.
 
 use super::ShellState;
+use crate::desktop::ViewId;
+
+/// Which workspace transition a handoff started, if any.
+///
+/// The two families were asked separately and answered with a bool each, which
+/// left the caller holding two flags that can both be true and a branch to
+/// decide what that means. One question with one answer removes the pair: a
+/// numbered slide also cancels opening fades, a special overlay does not, and
+/// a slide wins when a round somehow started both.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WorkspaceHandoff {
+    None,
+    /// A numbered workspace slid across an output.
+    Numbered,
+    /// The special workspace overlay appeared or left.
+    Special,
+}
 
 /// One subsystem holding the presentation between settled states.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,5 +97,90 @@ impl ShellState {
             return Some(PresentationOwner::GeometryMotion);
         }
         None
+    }
+
+    /// Settles every cosmetic transition to its target at once.
+    ///
+    /// Renderer loss, session deactivation, output topology changes, output
+    /// power loss and session lock all need the desktop to stop animating and
+    /// show its target immediately. Every one of those call sites used to
+    /// enumerate the families by hand, and the lists had already drifted: one
+    /// forgot resizes, so a live resize survived an output topology change
+    /// that had just invalidated the geometry it was travelling towards.
+    ///
+    /// The enumeration now exists once, directly below the one that answers
+    /// which owner holds the presentation, because they are the same list read
+    /// two ways. Adding an owner means adding it to both, in one place.
+    ///
+    /// `Transaction`, `QueuedTransaction`, `MoveOverlay` and
+    /// `InteractiveResize` are deliberately absent: a protocol round must
+    /// complete or reach its own deadline, and a pointer grab belongs to the
+    /// user rather than to a renderer failure.
+    pub(crate) fn settle_visual_presentation(&mut self) -> bool {
+        // `settle_window_relayout` covers both geometry motions and the visual
+        // phase that owns them.
+        let mut changed = self.settle_window_relayout();
+        changed |= self.settle_window_open_fades();
+        changed |= self.settle_window_close_fades();
+        changed |= self.settle_workspace_transitions();
+        changed
+    }
+
+    /// Starts whichever workspace transition this round made ready.
+    ///
+    /// `timed_out` settles both families instead, because a degraded round
+    /// must reach its target rather than animate towards it.
+    pub(super) fn handoff_workspace_transitions(
+        &mut self,
+        source_order: &[ViewId],
+        target_order: &[ViewId],
+        timed_out: bool,
+    ) -> WorkspaceHandoff {
+        if timed_out {
+            self.settle_workspace_transitions();
+            return WorkspaceHandoff::None;
+        }
+        let numbered = self.handoff_workspace_switches(source_order, target_order);
+        let special = self.handoff_special_workspace_transition(source_order, target_order);
+        if numbered {
+            WorkspaceHandoff::Numbered
+        } else if special {
+            WorkspaceHandoff::Special
+        } else {
+            WorkspaceHandoff::None
+        }
+    }
+
+    /// Settles every transition presenting a transformed sample.
+    ///
+    /// Hit testing cannot invert a scale or a slide, so a window drawn away
+    /// from its layout rectangle cannot be clicked where it appears. Rather
+    /// than route a button through a transform, the first genuine press
+    /// settles those transitions and lets the click land on the settled
+    /// desktop. A fade needs no such rule: it never moves what it draws, and
+    /// neither does a numbered workspace slide, whose hit testing already
+    /// reads the accepted geometry rather than the sample on screen.
+    ///
+    /// This was one rule written once per family, called in pairs at both of
+    /// its call sites. It is a question about a property of the presentation,
+    /// not about which family owns it.
+    pub(crate) fn settle_transformed_presentations(&mut self) -> bool {
+        let mut changed = false;
+        for view in &mut self.views {
+            if view
+                .open_fade
+                .as_ref()
+                .is_some_and(super::open_fade::OpeningPresentation::is_transformed)
+            {
+                view.open_fade = None;
+                changed = true;
+            }
+        }
+        if self.special_workspace_transition.as_ref().is_some_and(
+            super::special_workspace_transition::SpecialWorkspaceTransition::is_transform,
+        ) {
+            changed |= self.settle_special_workspace_transition();
+        }
+        changed
     }
 }

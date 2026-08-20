@@ -1078,16 +1078,18 @@ impl ShellState {
             self.handoff_close_presentations(&barrier);
             self.resize_transactions
                 .release_clients(queued_blocked_clients);
-            let workspace_animation = self.handoff_workspace_switches(&source_order, &target_order);
-            let special_workspace_animation =
-                self.handoff_special_workspace_transition(&source_order, &target_order);
-            if workspace_animation {
-                self.settle_window_relayout();
-                self.settle_window_open_fades();
-            } else if special_workspace_animation {
-                self.settle_window_relayout();
-            } else {
-                self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
+            let workspace = self.handoff_workspace_transitions(&source_order, &target_order, false);
+            match workspace {
+                super::ownership::WorkspaceHandoff::Numbered => {
+                    self.settle_window_relayout();
+                    self.settle_window_open_fades();
+                }
+                super::ownership::WorkspaceHandoff::Special => {
+                    self.settle_window_relayout();
+                }
+                super::ownership::WorkspaceHandoff::None => {
+                    self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
+                }
             }
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
@@ -1330,28 +1332,24 @@ impl ShellState {
                 }
             }
         }
-        let numbered_workspace_animation = if timed_out {
-            self.settle_workspace_transitions();
-            false
-        } else {
-            self.handoff_workspace_switches(&source_order, &target_order)
-        };
-        let special_workspace_animation = if timed_out {
-            self.settle_special_workspace_transition();
-            false
-        } else {
-            self.handoff_special_workspace_transition(&source_order, &target_order)
-        };
-        let workspace_animation = numbered_workspace_animation || special_workspace_animation;
-        let opening_topology = if numbered_workspace_animation {
-            self.settle_window_relayout();
-            self.settle_window_open_fades();
-            false
-        } else if special_workspace_animation {
-            self.settle_window_relayout();
-            false
-        } else {
-            self.begin_ready_open_fades(&source_order, &target_order, !timed_out, &active.barrier)
+        let workspace = self.handoff_workspace_transitions(&source_order, &target_order, timed_out);
+        let workspace_animation = workspace != super::ownership::WorkspaceHandoff::None;
+        let opening_topology = match workspace {
+            super::ownership::WorkspaceHandoff::Numbered => {
+                self.settle_window_relayout();
+                self.settle_window_open_fades();
+                false
+            }
+            super::ownership::WorkspaceHandoff::Special => {
+                self.settle_window_relayout();
+                false
+            }
+            super::ownership::WorkspaceHandoff::None => self.begin_ready_open_fades(
+                &source_order,
+                &target_order,
+                !timed_out,
+                &active.barrier,
+            ),
         };
         if should_begin_relayout(workspace_animation, interactive_resize) {
             let changed = candidates

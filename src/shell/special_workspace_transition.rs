@@ -79,17 +79,6 @@ impl ShellState {
         active || pending
     }
 
-    pub(crate) fn settle_special_workspace_transform(&mut self) -> bool {
-        if self
-            .special_workspace_transition
-            .as_ref()
-            .is_none_or(|transition| !transition.is_transform())
-        {
-            return false;
-        }
-        self.settle_special_workspace_transition()
-    }
-
     pub(super) fn special_workspace_transition_geometry(
         &self,
         id: ViewId,
@@ -344,7 +333,7 @@ impl SpecialWorkspaceTransition {
         )
     }
 
-    fn is_transform(&self) -> bool {
+    pub(super) fn is_transform(&self) -> bool {
         self.fade.effect() != sweets_config::WindowAnimationType::Fade
     }
 

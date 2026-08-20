@@ -113,6 +113,12 @@ impl OpeningPresentation {
         self.fade.effect()
     }
 
+    /// True when this opening draws its window away from its layout rectangle,
+    /// which is what hit testing cannot invert.
+    pub(super) fn is_transformed(&self) -> bool {
+        self.effect() != sweets_config::WindowAnimationType::Fade
+    }
+
     pub(super) fn retained_protocol_blurs(&self, candidate: Vec<SceneBlur>) -> Vec<SceneBlur> {
         self.protocol_blurs.resolve(candidate)
     }
@@ -532,21 +538,6 @@ impl ShellState {
         view.open_fade
             .take()
             .map_or(fallback, |open| open.accepted_handoff())
-    }
-
-    pub(crate) fn settle_window_open_transforms(&mut self) -> bool {
-        let mut changed = false;
-        for view in &mut self.views {
-            if view
-                .open_fade
-                .as_ref()
-                .is_some_and(|open| open.effect() != sweets_config::WindowAnimationType::Fade)
-            {
-                view.open_fade = None;
-                changed = true;
-            }
-        }
-        changed
     }
 }
 

@@ -460,12 +460,10 @@ impl State {
         self.shell.resume_queued_resize_transaction()
     }
 
-    pub(crate) fn settle_window_movements(&mut self) -> bool {
-        self.shell.settle_window_movements()
-    }
-
-    pub(crate) fn settle_window_resizes(&mut self) -> bool {
-        self.shell.settle_window_resizes()
+    /// Settles every cosmetic transition at once. The families it covers, and
+    /// the ones it deliberately leaves alone, are named where it is defined.
+    pub(crate) fn settle_visual_presentation(&mut self) -> bool {
+        self.shell.settle_visual_presentation()
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
@@ -474,10 +472,6 @@ impl State {
 
     pub(crate) fn settle_window_close_fades(&mut self) -> bool {
         self.shell.settle_window_close_fades()
-    }
-
-    pub(crate) fn settle_workspace_transitions(&mut self) -> bool {
-        self.shell.settle_workspace_transitions()
     }
 
     pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {

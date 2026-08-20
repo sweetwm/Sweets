@@ -56,11 +56,7 @@ impl State {
 
     pub(crate) fn scene_elements(&mut self) -> Vec<SceneElement> {
         if self.is_session_locked() {
-            self.shell.settle_window_movements();
-            self.shell.settle_window_resizes();
-            self.shell.settle_window_open_fades();
-            self.shell.settle_window_close_fades();
-            self.shell.settle_workspace_transitions();
+            self.shell.settle_visual_presentation();
             return self.session_lock_scene_elements();
         }
         let fullscreen_outputs = self

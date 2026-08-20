@@ -503,11 +503,7 @@ impl State {
         let status = match backend.render(&name, &surfaces, &cursor, secure_scene) {
             Ok(status) => status,
             Err(error) => {
-                self.settle_window_movements();
-                self.settle_window_resizes();
-                self.settle_window_open_fades();
-                self.settle_window_close_fades();
-                self.settle_workspace_transitions();
+                self.settle_visual_presentation();
                 return Err(error).context("rendering a headless output");
             }
         };
@@ -601,11 +597,7 @@ impl State {
         let status = match backend.render(&surfaces, &cursor, secure_scene) {
             Ok(status) => status,
             Err(error) => {
-                self.settle_window_movements();
-                self.settle_window_resizes();
-                self.settle_window_open_fades();
-                self.settle_window_close_fades();
-                self.settle_workspace_transitions();
+                self.settle_visual_presentation();
                 return Err(error).context("rendering the nested output");
             }
         };
@@ -723,21 +715,13 @@ impl State {
         let status = match backend.render(&surfaces, &cursor, secure_scene, &fullscreen_outputs) {
             Ok(status) => status,
             Err(error) => {
-                self.settle_window_movements();
-                self.settle_window_resizes();
-                self.settle_window_open_fades();
-                self.settle_window_close_fades();
-                self.settle_workspace_transitions();
+                self.settle_visual_presentation();
                 return Err(error).context("rendering native outputs");
             }
         };
         let callback_time = backend.elapsed();
         if status.session_deactivated {
-            self.settle_window_movements();
-            self.settle_window_resizes();
-            self.settle_window_open_fades();
-            self.settle_window_close_fades();
-            self.settle_workspace_transitions();
+            self.settle_visual_presentation();
             self.suspend_native_session_policy();
             return Ok(status);
         }
@@ -860,11 +844,7 @@ impl State {
     }
 
     fn suspend_native_session_policy(&mut self) {
-        self.settle_window_movements();
-        self.settle_window_resizes();
-        self.settle_window_open_fades();
-        self.settle_window_close_fades();
-        self.settle_workspace_transitions();
+        self.settle_visual_presentation();
         self.suspend_capture();
         self.capture_engine.invalidate();
         self.suspend_native_pointer_interactions();
@@ -877,11 +857,7 @@ impl State {
     }
 
     pub(crate) fn invalidate_capture_and_scene_resources(&mut self) {
-        self.settle_window_movements();
-        self.settle_window_resizes();
-        self.settle_window_open_fades();
-        self.settle_window_close_fades();
-        self.settle_workspace_transitions();
+        self.settle_visual_presentation();
         self.capture_engine.invalidate();
         self.backend.invalidate_scene_resources();
     }

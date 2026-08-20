@@ -59,8 +59,7 @@ impl ShellState {
         kind: GrabKind,
         source: WindowGrabSource,
     ) -> Option<WindowGrabStart> {
-        self.settle_window_open_transforms();
-        self.settle_special_workspace_transform();
+        self.settle_transformed_presentations();
         let id = self
             .views
             .iter()
