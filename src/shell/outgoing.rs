@@ -135,14 +135,15 @@ impl OutgoingPresentation {
 
 impl ShellState {
     pub(super) fn outgoing(&self) -> impl Iterator<Item = &OutgoingPresentation> {
-        self.outgoing_presentations.iter()
+        self.presentation.outgoing.iter()
     }
 
     pub(super) fn outgoing_of(
         &self,
         kind: fn(OutgoingKind) -> bool,
     ) -> impl Iterator<Item = &OutgoingPresentation> {
-        self.outgoing_presentations
+        self.presentation
+            .outgoing
             .iter()
             .filter(move |presentation| kind(presentation.kind))
     }
@@ -151,7 +152,8 @@ impl ShellState {
         &mut self,
         kind: fn(OutgoingKind) -> bool,
     ) -> impl Iterator<Item = &mut OutgoingPresentation> {
-        self.outgoing_presentations
+        self.presentation
+            .outgoing
             .iter_mut()
             .filter(move |presentation| kind(presentation.kind))
     }
@@ -161,7 +163,7 @@ impl ShellState {
     /// needs.
     pub(super) fn rebind_outgoing_presentations(&mut self, from: &Barrier, to: &Barrier) -> bool {
         let mut changed = false;
-        for presentation in &mut self.outgoing_presentations {
+        for presentation in &mut self.presentation.outgoing {
             changed |= super::transaction::rebind_barrier(&mut presentation.barrier, from, to);
         }
         for view in &mut self.views {
@@ -179,7 +181,8 @@ impl ShellState {
     pub(super) fn handoff_close_presentations(&mut self, barrier: &Barrier) -> bool {
         let mut changed = false;
         let mut running = self
-            .outgoing_presentations
+            .presentation
+            .outgoing
             .iter()
             .filter(|presentation| {
                 presentation.kind.is_closing() && !presentation.fade.is_waiting()
@@ -191,7 +194,7 @@ impl ShellState {
                     counts
                 },
             );
-        self.outgoing_presentations.retain_mut(|presentation| {
+        self.presentation.outgoing.retain_mut(|presentation| {
             if !presentation.kind.is_closing() && !presentation.kind.is_vacated_slot() {
                 return true;
             }
@@ -221,7 +224,7 @@ impl ShellState {
         sampled_at: Duration,
     ) -> bool {
         let mut prepared = false;
-        for presentation in &mut self.outgoing_presentations {
+        for presentation in &mut self.presentation.outgoing {
             if presentation.output_name == output_name {
                 prepared |= presentation.fade.prepare(sampled_at);
             }
@@ -230,29 +233,29 @@ impl ShellState {
     }
 
     pub(crate) fn accept_window_close_frame(&mut self, output_name: &str) -> bool {
-        let accepted = self.outgoing_presentations.iter().any(|presentation| {
+        let accepted = self.presentation.outgoing.iter().any(|presentation| {
             presentation.output_name == output_name && presentation.fade.has_pending()
         });
-        self.outgoing_presentations.retain_mut(|presentation| {
+        self.presentation.outgoing.retain_mut(|presentation| {
             presentation.output_name != output_name || !presentation.fade.accept()
         });
         accepted
     }
 
     pub(crate) fn window_close_paces_output(&self, output_name: &str) -> bool {
-        self.outgoing_presentations.iter().any(|presentation| {
+        self.presentation.outgoing.iter().any(|presentation| {
             presentation.output_name == output_name && !presentation.fade.is_waiting()
         })
     }
 
     pub(crate) fn settle_window_close_fades(&mut self) -> bool {
-        let changed = !self.outgoing_presentations.is_empty();
-        self.outgoing_presentations.clear();
+        let changed = !self.presentation.outgoing.is_empty();
+        self.presentation.outgoing.clear();
         changed
     }
 
     pub(super) fn has_vacated_slot_presentation(&self, view_id: ViewId) -> bool {
-        self.outgoing_presentations.iter().any(|presentation| {
+        self.presentation.outgoing.iter().any(|presentation| {
             presentation.kind.is_vacated_slot() && presentation.view_id == view_id
         })
     }
@@ -260,8 +263,8 @@ impl ShellState {
     /// Drops every closing image that has not been released yet, and lets the
     /// ones already travelling finish.
     pub(super) fn disable_window_close_fades(&mut self) -> bool {
-        let before = self.outgoing_presentations.len();
-        self.outgoing_presentations.retain_mut(|presentation| {
+        let before = self.presentation.outgoing.len();
+        self.presentation.outgoing.retain_mut(|presentation| {
             if !presentation.kind.is_closing() {
                 return true;
             }
@@ -272,7 +275,7 @@ impl ShellState {
                 false
             }
         });
-        before != self.outgoing_presentations.len()
+        before != self.presentation.outgoing.len()
     }
 
     /// The scene elements for one outgoing image: its held pixels, the
@@ -359,7 +362,8 @@ mod tests {
         let first = Barrier::new(false);
         let latest = Barrier::new(false);
         shell
-            .outgoing_presentations
+            .presentation
+            .outgoing
             .push(cover(OutgoingKind::VacatedSlot, &first));
 
         assert!(shell.has_vacated_slot_presentation(view_id));
@@ -377,19 +381,22 @@ mod tests {
         let mut shell = crate::shell::ShellState::default();
         let barrier = Barrier::new(false);
         shell
-            .outgoing_presentations
+            .presentation
+            .outgoing
             .push(cover(OutgoingKind::VacatedSlot, &barrier));
         shell
-            .outgoing_presentations
+            .presentation
+            .outgoing
             .push(cover(OutgoingKind::Closing { held_focus: false }, &barrier));
         shell
-            .outgoing_presentations
+            .presentation
+            .outgoing
             .push(cover(OutgoingKind::Minimizing, &barrier));
 
         assert!(shell.handoff_close_presentations(&barrier));
         // The cover is gone, the close could not animate without a spec, and
         // the minimizing image is untouched because minimize owns its handoff.
-        assert_eq!(shell.outgoing_presentations.len(), 1);
-        assert!(shell.outgoing_presentations[0].kind.is_minimizing());
+        assert_eq!(shell.presentation.outgoing.len(), 1);
+        assert!(shell.presentation.outgoing[0].kind.is_minimizing());
     }
 }

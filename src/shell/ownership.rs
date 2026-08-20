@@ -1,12 +1,17 @@
-//! Who currently owns the presentation.
+//! Who currently owns the presentation, and how each owner lets go.
 //!
-//! Between two settled desktops something holds what the user sees, and until
-//! the consolidation finishes that something can be one of several subsystems.
+//! Between two settled desktops something holds what the user sees. Every
+//! member of that set now lives in one [`super::transaction::Presentation`],
+//! but they are still distinguishable, and deliberately so: naming which one
+//! holds the desktop is what turns a frozen screen into a one-line diagnosis.
+//!
 //! The list below is the whole set. It previously existed only as a twelve
 //! clause condition inside the settled-presentation audit, which meant every
 //! new owner had to remember to add itself there: forgetting made the audit
 //! silently stop observing during that owner's transitions, leaving a detector
-//! with a hole in it.
+//! with a hole in it. The two questions asked of the set - who holds it, and
+//! how it settles - are now written from the same enumeration, so a new owner
+//! fails to compile until both are answered.
 //!
 //! This asks a different question from
 //! [`super::ShellState::presentation_transaction_is_active`], which is the
@@ -18,6 +23,11 @@ use crate::desktop::ViewId;
 
 /// The family a capture belongs to.
 ///
+/// A capture opens a new transition, and section 4.4 of the transition design
+/// says a new transition supersedes the active one. Everything the incoming
+/// capture does not own therefore settles first, so no stale sample is carried
+/// into the round about to open. Only the family opening the round keeps its
+/// own transition, because that transition is what the round is for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CaptureSource {
     /// An ordinary topology change: layout, resize, open, close or migration.
@@ -64,6 +74,39 @@ pub(super) enum PresentationOwner {
 }
 
 impl PresentationOwner {
+    /// Every owner, so the settle path can be driven from the same list the
+    /// owner question is answered from.
+    const EVERY: [Self; 9] = [
+        Self::Transaction,
+        Self::QueuedTransaction,
+        Self::Opening,
+        Self::Outgoing,
+        Self::WorkspaceTransition,
+        Self::SpecialWorkspace,
+        Self::MoveOverlay,
+        Self::InteractiveResize,
+        Self::GeometryMotion,
+    ];
+
+    /// True when this owner lets go because the desktop was told to stop
+    /// animating, rather than on its own terms.
+    ///
+    /// A protocol round completes or reaches its deadline, and a pointer grab
+    /// belongs to the user; everything else is cosmetic and settles.
+    const fn settles_with_the_desktop(self) -> bool {
+        match self {
+            Self::Transaction
+            | Self::QueuedTransaction
+            | Self::MoveOverlay
+            | Self::InteractiveResize => false,
+            Self::Opening
+            | Self::Outgoing
+            | Self::WorkspaceTransition
+            | Self::SpecialWorkspace
+            | Self::GeometryMotion => true,
+        }
+    }
+
     /// True when a person is holding the presentation through physical input.
     ///
     /// Direct manipulation has no bounded duration by design: the grab lasts
@@ -88,13 +131,13 @@ impl ShellState {
         if self.opening_presentation_is_active() {
             return Some(PresentationOwner::Opening);
         }
-        if !self.outgoing_presentations.is_empty() {
+        if !self.presentation.outgoing.is_empty() {
             return Some(PresentationOwner::Outgoing);
         }
-        if !self.workspace_transitions.is_empty() {
+        if !self.presentation.workspaces.is_empty() {
             return Some(PresentationOwner::WorkspaceTransition);
         }
-        if self.special_workspace_transition.is_some() {
+        if self.presentation.special.is_some() {
             return Some(PresentationOwner::SpecialWorkspace);
         }
         if self.desktop.move_overlay().is_some() {
@@ -127,12 +170,27 @@ impl ShellState {
     /// complete or reach its own deadline, and a pointer grab belongs to the
     /// user rather than to a renderer failure.
     pub(crate) fn settle_visual_presentation(&mut self) -> bool {
-        // `settle_window_relayout` covers both geometry motions and the visual
-        // phase that owns them.
-        let mut changed = self.settle_window_relayout();
-        changed |= self.settle_window_open_fades();
-        changed |= self.settle_window_close_fades();
-        changed |= self.settle_workspace_transitions();
+        let mut changed = false;
+        for owner in PresentationOwner::EVERY {
+            changed |= match owner {
+                // A round and a grab are not this function's to end.
+                PresentationOwner::Transaction
+                | PresentationOwner::QueuedTransaction
+                | PresentationOwner::MoveOverlay
+                | PresentationOwner::InteractiveResize => {
+                    debug_assert!(!owner.settles_with_the_desktop());
+                    false
+                }
+                PresentationOwner::Opening => self.settle_window_open_fades(),
+                PresentationOwner::Outgoing => self.settle_window_close_fades(),
+                PresentationOwner::WorkspaceTransition => {
+                    self.settle_numbered_workspace_transitions()
+                }
+                PresentationOwner::SpecialWorkspace => self.settle_special_workspace_transition(),
+                // Covers both geometry motions and the visual phase owning them.
+                PresentationOwner::GeometryMotion => self.settle_window_relayout(),
+            };
+        }
         changed
     }
 
@@ -172,8 +230,9 @@ impl ShellState {
     /// the view and the role, so this makes an existing key unambiguous rather
     /// than changing what it distinguishes.
     pub(super) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
-        let generation = self.next_transition_generation;
-        self.next_transition_generation = self.next_transition_generation.next();
+        let generation = self.presentation.next_transition_generation;
+        self.presentation.next_transition_generation =
+            self.presentation.next_transition_generation.next();
         generation
     }
 
@@ -217,7 +276,7 @@ impl ShellState {
                 changed = true;
             }
         }
-        if self.special_workspace_transition.as_ref().is_some_and(
+        if self.presentation.special.as_ref().is_some_and(
             super::special_workspace_transition::SpecialWorkspaceTransition::is_transform,
         ) {
             changed |= self.settle_special_workspace_transition();

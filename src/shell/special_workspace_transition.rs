@@ -35,7 +35,7 @@ impl ShellState {
             self.settle_special_workspace_transition();
             return;
         };
-        self.pending_special_workspace_transition = Some(SpecialWorkspaceIntent {
+        self.presentation.pending_special = Some(SpecialWorkspaceIntent {
             showing,
             output_name: output_name.to_owned(),
             output_bounds,
@@ -48,7 +48,7 @@ impl ShellState {
         source_order: &[ViewId],
         target_order: &[ViewId],
     ) -> bool {
-        let Some(intent) = self.pending_special_workspace_transition.take() else {
+        let Some(intent) = self.presentation.pending_special.take() else {
             return false;
         };
         let order = if intent.showing {
@@ -65,16 +65,16 @@ impl ShellState {
                 Some(SpecialWorkspaceVisual { id, outer, content })
             })
             .collect::<Vec<_>>();
-        let previous = self.special_workspace_transition.take();
+        let previous = self.presentation.special.take();
         let generation = self.next_generation();
-        self.special_workspace_transition =
+        self.presentation.special =
             SpecialWorkspaceTransition::new(generation, intent, visuals, previous.as_ref());
-        self.special_workspace_transition.is_some()
+        self.presentation.special.is_some()
     }
 
     pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {
-        let active = self.special_workspace_transition.take().is_some();
-        let pending = self.pending_special_workspace_transition.take().is_some();
+        let active = self.presentation.special.take().is_some();
+        let pending = self.presentation.pending_special.take().is_some();
         active || pending
     }
 
@@ -82,7 +82,7 @@ impl ShellState {
         &self,
         id: ViewId,
     ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
-        let transition = self.special_workspace_transition.as_ref()?;
+        let transition = self.presentation.special.as_ref()?;
         let (outer, content) = transition.geometry(id)?;
         Some((
             outer,
@@ -96,29 +96,33 @@ impl ShellState {
         &self,
         id: ViewId,
     ) -> Option<SpecialWorkspaceSceneSample> {
-        self.special_workspace_transition.as_ref()?.scene_sample(id)
+        self.presentation.special.as_ref()?.scene_sample(id)
     }
 
     pub(super) fn special_workspace_transition_contains(&self, id: ViewId) -> bool {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .as_ref()
             .is_some_and(|transition| transition.contains(id))
     }
 
     pub(super) fn special_workspace_transition_order(&self) -> impl Iterator<Item = ViewId> + '_ {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .iter()
             .flat_map(SpecialWorkspaceTransition::order)
     }
 
     pub(super) fn special_workspace_transition_output(&self) -> Option<(&str, LayoutRect)> {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .as_ref()
             .map(|transition| (transition.output_name(), transition.output_bounds()))
     }
 
     pub(super) fn special_workspace_transition_visibility(&self, scene: bool) -> Option<f32> {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .as_ref()
             .map(|transition| transition.visibility(scene))
     }
@@ -128,7 +132,8 @@ impl ShellState {
         output_name: &str,
         sampled_at: Duration,
     ) -> bool {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .as_mut()
             .filter(|transition| transition.output_name() == output_name)
             .is_some_and(|transition| transition.prepare(sampled_at))
@@ -136,34 +141,38 @@ impl ShellState {
 
     pub(super) fn accept_special_workspace_transition_frame(&mut self, output_name: &str) -> bool {
         let accepted = self
-            .special_workspace_transition
+            .presentation
+            .special
             .as_ref()
             .is_some_and(|transition| {
                 transition.output_name() == output_name && transition.has_pending_sample()
             });
         let completed = self
-            .special_workspace_transition
+            .presentation
+            .special
             .as_mut()
             .filter(|transition| transition.output_name() == output_name)
             .is_some_and(SpecialWorkspaceTransition::accept);
         if completed {
-            self.special_workspace_transition = None;
+            self.presentation.special = None;
         }
         accepted
     }
 
     pub(super) fn special_workspace_transition_paces_output(&self, output_name: &str) -> bool {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .as_ref()
             .is_some_and(|transition| transition.output_name() == output_name)
     }
 
     pub(super) fn special_workspace_transition_damage(&self) -> Option<SceneDamage> {
-        self.special_workspace_transition.as_ref()?.damage()
+        self.presentation.special.as_ref()?.damage()
     }
 
     pub(super) fn special_workspace_transition_generation(&self) -> Option<TransitionGeneration> {
-        self.special_workspace_transition
+        self.presentation
+            .special
             .as_ref()
             .map(SpecialWorkspaceTransition::generation)
     }

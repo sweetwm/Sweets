@@ -41,7 +41,7 @@ impl ShellState {
             generation: presentation.generation().get(),
             output: presentation.output_name().to_owned(),
         }));
-        members.extend(self.workspace_transitions.iter().map(|transition| {
+        members.extend(self.presentation.workspaces.iter().map(|transition| {
             let output = transition.output_name().to_owned();
             AnimationMember {
                 family: AnimationFamily::Workspace,

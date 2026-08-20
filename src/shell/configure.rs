@@ -21,8 +21,8 @@ impl ShellState {
     }
 
     pub(super) fn sync_toplevel_configures(&mut self) -> bool {
-        if self.resize_transactions.is_active() {
-            self.resize_transactions.defer_configure();
+        if self.presentation.is_active() {
+            self.presentation.defer_configure();
             return false;
         }
         self.sync_toplevel_configures_now()
@@ -65,8 +65,8 @@ impl ShellState {
     }
 
     pub(super) fn sync_toplevel_configure(&mut self, id: crate::desktop::ViewId) -> bool {
-        if self.resize_transactions.is_active() {
-            self.resize_transactions.defer_configure();
+        if self.presentation.is_active() {
+            self.presentation.defer_configure();
             return false;
         }
         let mapped = self.desktop.is_mapped(id);

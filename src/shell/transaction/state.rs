@@ -215,7 +215,18 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
     true
 }
 
-pub(crate) struct ResizeTransactions {
+/// Everything the desktop is presenting, and everything moving it.
+///
+/// These members have three genuinely different lifetimes, and naming them
+/// together is the point rather than a compromise. The held sample lives while
+/// a chain holds the desktop and is released when it drains. An outgoing image
+/// is released by its barrier, which a superseded round hands to its successor,
+/// so it can outlive the round that created it. A group transition is created
+/// at a handoff and runs to its own endpoint. Collapsing three lifetimes into
+/// one value would hide that; collecting them behind one owner means the
+/// questions asked of all three - who holds the presentation, what settles it,
+/// what is on screen - are answered in one place and cannot miss a member.
+pub(crate) struct Presentation {
     pub(super) active: Option<Transition>,
     pub(super) queued: bool,
     /// A map arrived while an opening transform still owned the visual source.
@@ -230,12 +241,27 @@ pub(crate) struct ResizeTransactions {
     /// view's presented geometry. See [`super::scene::PresentedScene`] for why
     /// both halves are one value.
     pub(super) presented: super::scene::PresentedScene,
+    /// Renderer-owned images of windows that have left the scene, each held
+    /// until the barrier that replaces it is ready.
+    pub(in crate::shell) outgoing: Vec<crate::shell::OutgoingPresentation>,
+    /// Numbered workspace slides, at most one per output, and the switches
+    /// waiting for a handoff to start one.
+    pub(in crate::shell) workspaces: Vec<crate::shell::workspace_transition::WorkspaceTransition>,
+    pub(in crate::shell) pending_workspaces:
+        Vec<crate::shell::workspace_transition::WorkspaceSwitchIntent>,
+    /// The special workspace overlay, and the toggle waiting to start one.
+    pub(in crate::shell) special:
+        Option<crate::shell::special_workspace_transition::SpecialWorkspaceTransition>,
+    pub(in crate::shell) pending_special:
+        Option<crate::shell::special_workspace_transition::SpecialWorkspaceIntent>,
+    /// One sequence for every transition generation the desktop issues.
+    pub(in crate::shell) next_transition_generation: crate::animation::TransitionGeneration,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
 }
 
-impl Default for ResizeTransactions {
+impl Default for Presentation {
     fn default() -> Self {
         Self {
             active: None,
@@ -246,6 +272,12 @@ impl Default for ResizeTransactions {
             queued_blocked_clients: BlockedClients::default(),
             deferred_configure: false,
             presented: super::scene::PresentedScene::default(),
+            outgoing: Vec::new(),
+            workspaces: Vec::new(),
+            pending_workspaces: Vec::new(),
+            special: None,
+            pending_special: None,
+            next_transition_generation: crate::animation::TransitionGeneration::FIRST,
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),
@@ -253,7 +285,7 @@ impl Default for ResizeTransactions {
     }
 }
 
-impl ResizeTransactions {
+impl Presentation {
     /// True while a protocol round is fencing. The visual phase that follows
     /// handoff deliberately does not count: nineteen callers use this to decide
     /// whether to queue rather than start another round, and an animation must
@@ -314,7 +346,7 @@ impl ResizeTransactions {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
-    use super::{ResizeTransactions, record_unique};
+    use super::{Presentation, record_unique};
 
     #[derive(Clone, Copy, Eq, PartialEq)]
     struct SimulatedClient(u8);
@@ -336,7 +368,7 @@ mod tests {
 
     #[test]
     fn rapid_transactions_share_one_latest_barrier() {
-        let mut transactions = ResizeTransactions::default();
+        let mut transactions = Presentation::default();
 
         transactions.queue_latest();
         let first = transactions.queued_barrier();
@@ -350,9 +382,9 @@ mod tests {
 
     #[test]
     fn deferred_map_capture_is_independent_from_the_latest_barrier() {
-        let mut transactions = ResizeTransactions {
+        let mut transactions = Presentation {
             deferred_map_capture: true,
-            ..ResizeTransactions::default()
+            ..Presentation::default()
         };
         transactions.queue_latest();
 

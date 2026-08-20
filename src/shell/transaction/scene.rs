@@ -3,7 +3,7 @@
 //! The sample has two halves that were previously stored apart. The global
 //! half - membership, focus, maximized cover, special membership and the
 //! special overlay - lived as five independently nullable fields on
-//! `ResizeTransactions`. The per-view half - outer and content geometry,
+//! `Presentation`. The per-view half - outer and content geometry,
 //! visual output, output exclusivity and appearance - lived on each `View`.
 //! Nothing tied them together, so every capture, handoff and teardown path had
 //! to keep two descriptions of the visible desktop in step by hand, and any

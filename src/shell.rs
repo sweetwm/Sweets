@@ -111,14 +111,7 @@ pub(crate) struct ShellState {
     delivered_focus: Option<WlSurface>,
     floating_resize: Option<FloatingResize>,
     tiled_resize: Option<crate::desktop::ViewId>,
-    resize_transactions: transaction::ResizeTransactions,
-    next_transition_generation: crate::animation::TransitionGeneration,
-    outgoing_presentations: Vec<OutgoingPresentation>,
-    workspace_transitions: Vec<workspace_transition::WorkspaceTransition>,
-    pending_workspace_switches: Vec<workspace_transition::WorkspaceSwitchIntent>,
-    special_workspace_transition: Option<special_workspace_transition::SpecialWorkspaceTransition>,
-    pending_special_workspace_transition:
-        Option<special_workspace_transition::SpecialWorkspaceIntent>,
+    presentation: transaction::Presentation,
     pending_layout_reposition: LayoutRepositionPolicy,
     pending_x11: Vec<x11::PendingX11View>,
     unmanaged_x11: Vec<x11::UnmanagedX11>,
@@ -234,13 +227,7 @@ impl ShellState {
             delivered_focus: None,
             floating_resize: None,
             tiled_resize: None,
-            resize_transactions: Default::default(),
-            next_transition_generation: crate::animation::TransitionGeneration::FIRST,
-            outgoing_presentations: Vec::new(),
-            workspace_transitions: Vec::new(),
-            pending_workspace_switches: Vec::new(),
-            special_workspace_transition: None,
-            pending_special_workspace_transition: None,
+            presentation: Default::default(),
             pending_layout_reposition: LayoutRepositionPolicy::Disabled,
             pending_x11: Vec::new(),
             unmanaged_x11: Vec::new(),
@@ -862,7 +849,7 @@ impl ShellState {
             self.finish_workspace_switch_intent();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
-            if !self.resize_transactions.is_active() {
+            if !self.presentation.is_active() {
                 self.reconfigure_popups_for_output();
             }
             info!(workspace = workspace.number(), "switched workspace");
@@ -940,7 +927,7 @@ impl ShellState {
             self.settle_window_close_fades();
             self.stage_resize_transaction();
             self.sync_toplevel_configures();
-            if !self.resize_transactions.is_active() {
+            if !self.presentation.is_active() {
                 self.reconfigure_popups_for_output();
             }
             info!(
