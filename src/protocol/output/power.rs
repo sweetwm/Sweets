@@ -171,11 +171,7 @@ impl State {
             released_output |= !powered;
         }
         if released_output {
-            self.settle_window_movements();
-            self.settle_window_resizes();
-            self.settle_window_open_fades();
-            self.settle_window_close_fades();
-            self.settle_workspace_transitions();
+            self.settle_visual_presentation();
             self.release_unpresented_timing(crate::frame::monotonic_now());
         }
     }
@@ -190,11 +186,7 @@ impl State {
         if powered {
             self.redraw_requested = true;
         } else {
-            self.settle_window_movements();
-            self.settle_window_resizes();
-            self.settle_window_open_fades();
-            self.settle_window_close_fades();
-            self.settle_workspace_transitions();
+            self.settle_visual_presentation();
             self.release_unpresented_timing(crate::frame::monotonic_now());
             self.cancel_dnd_grab();
         }

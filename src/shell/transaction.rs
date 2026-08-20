@@ -18,50 +18,111 @@ use super::{
 };
 
 mod readiness;
+mod scene;
 mod state;
 
 use readiness::{
     ConfigureParticipant, configure_is_stale, paces_presented_output, requires_configure_resend,
-    staged_handoff_is_ready,
 };
-pub(super) use state::ResizeTransactions;
-use state::{ActiveResizeTransaction, PresentedTarget, SpecialPresentation};
+pub(super) use state::Presentation;
+use state::{PresentedTarget, ProtocolTransition, SpecialPresentation, Transition};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl ShellState {
     pub(super) fn active_layout_reposition_policy(&self) -> Option<LayoutRepositionPolicy> {
-        self.resize_transactions
+        self.presentation
             .active
             .as_ref()
+            .and_then(Transition::as_protocol)
             .map(|active| active.layout_reposition)
     }
 
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
-        self.resize_transactions.presented_order = Some(Vec::new());
+        self.presentation
+            .presented
+            .hold(Vec::new(), None, Vec::new(), Vec::new(), None);
     }
 
     #[cfg(test)]
     pub(super) fn has_held_presentation_for_test(&self) -> bool {
-        self.resize_transactions.presented_order.is_some()
+        self.presentation.presented.is_held()
     }
 
     pub(crate) fn presentation_transaction_is_active(&self) -> bool {
-        self.resize_transactions.is_active()
+        self.presentation.is_active()
+    }
+
+    /// True while a staged round has released its participants but at least one
+    /// of their commits has not been applied yet.
+    ///
+    /// Staging signals the barrier and queues every held client for release, so
+    /// a participant whose commit carries no other blocker is applied in that
+    /// same turn. A participant whose commit also carries an explicit-sync
+    /// acquire point is applied only once its fence signals, which is normally
+    /// a frame later. Between those two moments the desktop is mid-swap: the
+    /// participants that landed already own their target buffer while the
+    /// presentation still holds the source geometry, so a window that shrank
+    /// no longer covers the slot it is drawn in. There is nothing to draw that
+    /// frame that is not a mixture, and the last complete presentation is the
+    /// renderer's source of truth until the replacement is ready, so the
+    /// compositor keeps the frame it already has. The round's bounded timeout
+    /// is the backstop.
+    pub(crate) fn presentation_swap_is_incomplete(&self) -> bool {
+        self.presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+            .is_some_and(ProtocolTransition::swap_is_incomplete)
+    }
+
+    /// The animating members of the transition, if it has handed off.
+    pub(in crate::shell) fn visual_batch(&self) -> Option<&super::relayout::RelayoutBatch> {
+        self.presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_visual)
+    }
+
+    pub(in crate::shell) fn visual_batch_mut(
+        &mut self,
+    ) -> Option<&mut super::relayout::RelayoutBatch> {
+        self.presentation
+            .active
+            .as_mut()
+            .and_then(Transition::as_visual_mut)
+    }
+
+    /// Installs the visual phase of the transition that just handed off.
+    pub(in crate::shell) fn install_visual_phase(&mut self, batch: super::relayout::RelayoutBatch) {
+        self.presentation.active = Some(Transition::Visual(batch));
+    }
+
+    /// Retires the visual phase. A protocol round is never dropped here: the
+    /// two phases share one slot precisely because they never overlap.
+    pub(in crate::shell) fn clear_visual_phase(&mut self) {
+        if self
+            .presentation
+            .active
+            .as_ref()
+            .is_some_and(|transition| transition.as_visual().is_some())
+        {
+            self.presentation.active = None;
+        }
     }
 
     pub(super) fn resize_transaction_is_queued(&self) -> bool {
-        self.resize_transactions.queued
+        self.presentation.queued
     }
 
     pub(super) fn deferred_map_capture_is_pending(&self) -> bool {
-        self.resize_transactions.deferred_map_capture
+        self.presentation.deferred_map_capture
     }
 
     pub(super) fn reconfigure_popups_if_transaction_idle(&mut self) -> bool {
-        if self.resize_transactions.is_active() {
+        if self.presentation.is_active() {
             return false;
         }
         self.reconfigure_popups_for_output();
@@ -69,7 +130,7 @@ impl ShellState {
     }
 
     pub(super) fn capture_resize_presentation(&mut self) {
-        self.settle_workspace_transitions();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::Topology);
         self.capture_resize_presentation_inner();
     }
 
@@ -95,9 +156,14 @@ impl ShellState {
             return;
         };
         let output_exclusive = self.movement_owns_output_presentation(view_id);
-        if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
-            view.set_presented_target(outer, content, output_name, output_exclusive, appearance);
-        }
+        self.presentation.presented.set_view(
+            view_id,
+            outer,
+            content,
+            output_name,
+            output_exclusive,
+            appearance,
+        );
     }
 
     /// Captures the source presentation for a newly mapped window.
@@ -109,14 +175,14 @@ impl ShellState {
     /// running. The latest coalesced map is captured once the opening owner
     /// reaches its endpoint.
     pub(super) fn capture_map_resize_presentation(&mut self) {
-        self.settle_workspace_transitions();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::Topology);
         if self.opening_presentation_is_active() {
             self.request_rapid_map_open_handoff();
-            if !self.resize_transactions.is_active() {
+            if !self.presentation.is_active() {
                 self.capture_presentation_membership();
                 self.seed_deferred_map_source_targets();
             }
-            self.resize_transactions.deferred_map_capture = true;
+            self.presentation.deferred_map_capture = true;
             debug!("deferred map capture behind an active opening presentation");
             return;
         }
@@ -129,15 +195,16 @@ impl ShellState {
     /// desktop geometry would retire that owner and expose the new layout.
     fn seed_deferred_map_source_targets(&mut self) {
         let ids = self
-            .resize_transactions
-            .presented_order
-            .clone()
+            .presentation
+            .presented
+            .order()
+            .map(<[crate::desktop::ViewId]>::to_vec)
             .unwrap_or_default();
         let targets = ids
             .into_iter()
             .filter_map(|id| {
-                let view = self.views.iter().find(|view| view.id() == id)?;
-                if view.presented_target().is_some() {
+                self.views.iter().find(|view| view.id() == id)?;
+                if self.presentation.presented.view(id).is_some() {
                     return None;
                 }
                 let outer = self.desktop.target(id)?;
@@ -148,24 +215,29 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for (id, outer, content, output_name, appearance) in targets {
-            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.set_presented_target(outer, content, output_name, false, appearance);
-            }
+            self.presentation.presented.set_view(
+                id,
+                outer,
+                content,
+                output_name,
+                false,
+                appearance,
+            );
         }
     }
 
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
-        self.settle_special_workspace_transition();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::NumberedWorkspace);
         self.capture_resize_presentation_inner();
     }
 
     pub(super) fn capture_special_workspace_presentation(&mut self) {
-        self.settle_numbered_workspace_transitions();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::SpecialWorkspace);
         self.capture_resize_presentation_inner();
     }
 
     fn capture_resize_presentation_inner(&mut self) {
-        if self.resize_transactions.is_active() {
+        if self.presentation.is_active() {
             return;
         }
         // Audit before this capture mutates the settled state, so a divergence
@@ -188,13 +260,14 @@ impl ShellState {
                         )
                     })
                     .or_else(|| {
-                        let view = self.views.iter().find(|view| view.id() == id)?;
-                        let (outer, content) = view.presented_target()?;
+                        self.views.iter().find(|view| view.id() == id)?;
+                        let presented = self.presentation.presented.view(id)?;
+                        let (outer, content) = presented.target();
                         Some((
                             outer,
                             content,
-                            view.presented_output_name()?.to_owned(),
-                            view.presented_output_exclusive(),
+                            presented.output_name().to_owned(),
+                            presented.output_exclusive(),
                         ))
                     })
                     .or_else(|| {
@@ -216,18 +289,17 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for (id, outer, content, output_name, output_exclusive, appearance) in targets {
-            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.set_presented_target(
-                    outer,
-                    content,
-                    output_name,
-                    output_exclusive,
-                    appearance,
-                );
-            }
+            self.presentation.presented.set_view(
+                id,
+                outer,
+                content,
+                output_name,
+                output_exclusive,
+                appearance,
+            );
         }
         // A new held transaction starts from pixels the user actually saw
-        // The accepted positions are now encoded in presented_target, so the
+        // The accepted positions are now encoded in the presented scene, so the
         // superseded transitions must not apply their offsets a second time
         self.settle_window_movements();
         self.hold_window_resizes();
@@ -235,23 +307,21 @@ impl ShellState {
 
     fn capture_presentation_membership(&mut self) {
         let order = self.presentation_order().collect::<Vec<_>>();
-        self.resize_transactions.presented_maximized = Some(
-            order
-                .iter()
-                .copied()
-                .filter(|id| self.desktop.is_maximized(*id))
-                .collect(),
-        );
+        let maximized = order
+            .iter()
+            .copied()
+            .filter(|id| self.desktop.is_maximized(*id))
+            .collect();
         let special = order
             .iter()
             .copied()
             .filter(|id| self.presented_is_special(*id))
             .collect();
-        self.resize_transactions.presented_order = Some(order);
-        self.resize_transactions.presented_focus = Some(self.desktop.focused());
-        self.resize_transactions.presented_special = Some(special);
-        self.resize_transactions.presented_special_overlay =
-            Some(self.current_special_presentation());
+        let focus = self.desktop.focused();
+        let overlay = self.current_special_presentation();
+        self.presentation
+            .presented
+            .hold(order, focus, maximized, special, overlay);
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -260,14 +330,14 @@ impl ShellState {
             // ready transaction necessarily completes. Retain direct ownership
             // until the complete transaction chain drains so that release can
             // never turn its final geometry into a cosmetic relayout.
-            self.resize_transactions.interactive_resize_pending = true;
+            self.presentation.interactive_resize_pending = true;
         }
-        if self.resize_transactions.is_active() {
-            self.resize_transactions.queue_latest();
+        if self.presentation.is_active() {
+            self.presentation.queue_latest();
             return;
         }
-        if self.resize_transactions.deferred_map_capture {
-            self.resize_transactions.queue_latest();
+        if self.presentation.deferred_map_capture {
+            self.presentation.queue_latest();
             return;
         }
         // A newly completed snapshot relayout or opening is not interruptible
@@ -277,16 +347,15 @@ impl ShellState {
         if !self.resize_destination_is_materialized()
             || !self.opening_presentations_are_materialized()
         {
-            self.resize_transactions.queue_latest();
+            self.presentation.queue_latest();
             return;
         }
         self.begin_resize_transaction();
     }
 
     pub(super) fn stage_minimize_transaction(&mut self, id: ViewId, restoring: bool) {
-        let begin_now =
-            !self.resize_transactions.is_active() && self.resize_destination_is_materialized();
-        let barrier = self.resize_transactions.queue_latest_with_blocker(None);
+        let begin_now = !self.presentation.is_active() && self.resize_destination_is_materialized();
+        let barrier = self.presentation.queue_latest_with_blocker(None);
         self.bind_minimize_transaction(id, restoring, barrier);
         if begin_now {
             self.begin_resize_transaction();
@@ -294,16 +363,16 @@ impl ShellState {
     }
 
     pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
-        if self.resize_transactions.is_active() || !self.resize_transactions.queued {
+        if self.presentation.is_active() || !self.presentation.queued {
             return false;
         }
-        if self.resize_transactions.deferred_map_capture {
+        if self.presentation.deferred_map_capture {
             if self.opening_presentation_is_active() {
                 trace!("queued map capture is still waiting for the opening endpoint");
                 return false;
             }
             debug!("capturing queued map topology after the opening endpoint");
-            self.resize_transactions.deferred_map_capture = false;
+            self.presentation.deferred_map_capture = false;
             self.capture_resize_presentation_inner();
         }
         if !self.resize_destination_is_materialized()
@@ -311,7 +380,7 @@ impl ShellState {
         {
             return false;
         }
-        self.resize_transactions.queued = false;
+        self.presentation.queued = false;
         self.begin_resize_transaction();
         true
     }
@@ -321,21 +390,19 @@ impl ShellState {
     /// The renderer already retains a whole-object snapshot for every tiled
     /// root; this presentation freezes that copy until the reflow barrier.
     pub(super) fn begin_vacated_slot_presentation(&mut self, view_id: ViewId) -> bool {
-        if let Some(index) = self
-            .vacated_slot_presentations
-            .iter()
-            .position(|presentation| presentation.view_id == view_id)
-        {
-            let barrier = self.resize_transactions.queue_latest_with_blocker(None);
-            self.vacated_slot_presentations[index].barrier = barrier;
+        if let Some(index) = self.presentation.outgoing.iter().position(|presentation| {
+            presentation.kind().is_vacated_slot() && presentation.view_id() == view_id
+        }) {
+            let barrier = self.presentation.queue_latest_with_blocker(None);
+            self.presentation.outgoing[index].rebind(Some(barrier));
             return true;
         }
-        let Some((outer, content, output_name)) = self.views.iter().find_map(|view| {
-            (view.id() == view_id).then(|| {
-                let (outer, content) = view.presented_target()?;
-                Some((outer, content, view.presented_output_name()?.to_owned()))
-            })?
-        }) else {
+        let Some((outer, content, output_name)) =
+            self.presentation.presented.view(view_id).map(|presented| {
+                let (outer, content) = presented.target();
+                (outer, content, presented.output_name().to_owned())
+            })
+        else {
             return false;
         };
         let handoff = super::open_fade::OpenCloseHandoff {
@@ -351,18 +418,20 @@ impl ShellState {
             return false;
         };
         let special = self.presented_is_special(view_id);
-        let generation = self.next_close_generation;
-        self.next_close_generation = self.next_close_generation.next();
-        let barrier = self.resize_transactions.queue_latest_with_blocker(None);
-        self.vacated_slot_presentations
-            .push(super::VacatedSlotPresentation {
+        let generation = self.next_generation();
+        let barrier = self.presentation.queue_latest_with_blocker(None);
+        self.presentation
+            .outgoing
+            .push(super::OutgoingPresentation::new(
                 view_id,
                 output_name,
-                barrier,
+                super::OutgoingKind::VacatedSlot,
+                Some(barrier),
+                0,
                 special,
                 effects,
-                fade: super::visibility_fade::WindowVisibilityFade::new(generation, outer, None),
-            });
+                super::visibility_fade::WindowVisibilityFade::new(generation, outer, None),
+            ));
         true
     }
 
@@ -438,8 +507,7 @@ impl ShellState {
         let fade_spec =
             (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
                 .then_some(close_spec);
-        let generation = self.next_close_generation;
-        self.next_close_generation = self.next_close_generation.next();
+        let generation = self.next_generation();
 
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();
@@ -447,18 +515,20 @@ impl ShellState {
         }
 
         let client = block_commit.then(|| surface.client()).flatten();
-        let begin_transaction = !self.resize_transactions.is_active();
-        let barrier = self.resize_transactions.queue_latest_with_blocker(client);
-        self.closing_presentations.push(super::ClosingPresentation {
-            view_id,
-            output_name,
-            barrier: Some(barrier.clone()),
-            held_focus,
-            source_rank,
-            special,
-            effects,
-            fade: super::visibility_fade::WindowVisibilityFade::new(generation, outer, fade_spec),
-        });
+        let begin_transaction = !self.presentation.is_active();
+        let barrier = self.presentation.queue_latest_with_blocker(client);
+        self.presentation
+            .outgoing
+            .push(super::OutgoingPresentation::new(
+                view_id,
+                output_name,
+                super::OutgoingKind::Closing { held_focus },
+                Some(barrier.clone()),
+                source_rank,
+                special,
+                effects,
+                super::visibility_fade::WindowVisibilityFade::new(generation, outer, fade_spec),
+            ));
         // Install the detached owner before a transaction that has no configure
         // participants can complete synchronously. Relayout admission must be
         // able to prove that every removed source member is already covered.
@@ -530,23 +600,23 @@ impl ShellState {
     }
 
     pub(super) fn finish_resize_transactions(&mut self) {
-        if self.resize_transactions.is_active() {
+        if self.presentation.is_active() {
             return;
         }
         // The chain has drained, so every visible view should already agree
         // with its protocol state. This is the first of the audit's two
         // settled observations; the next capture confirms it.
         self.audit_settled_presentation();
-        if self.resize_transactions.deferred_configure {
-            self.resize_transactions.deferred_configure = false;
+        if self.presentation.deferred_configure {
+            self.presentation.deferred_configure = false;
             self.sync_toplevel_configures_now();
         }
         if held_transaction_chain_is_idle(
-            self.resize_transactions.queued,
+            self.presentation.queued,
             self.direct_manipulation_is_active(),
         ) {
             self.clear_presented_targets();
-            self.resize_transactions.interactive_resize_pending = false;
+            self.presentation.interactive_resize_pending = false;
         }
     }
 
@@ -572,12 +642,18 @@ impl ShellState {
             return ResizeCommitAction::None;
         };
         let (generation, blocked) = {
-            let Some(active) = self.resize_transactions.active.as_mut() else {
+            let Some(active) = self
+                .presentation
+                .active
+                .as_mut()
+                .and_then(Transition::as_protocol_mut)
+            else {
                 return ResizeCommitAction::None;
             };
-            let Some(index) = active.waiting.iter().position(|participant| {
-                participant.view_id == view_id && participant.is_ready(evidence)
-            }) else {
+            // Tracked until the commit is applied: a pre-commit hook proves
+            // only that the pending state covers the target, and another
+            // blocker on the same commit can hold it past the next render.
+            let Some(fence) = active.satisfy_pending(view_id, evidence) else {
                 trace!(
                     ?view_id,
                     ?evidence,
@@ -585,24 +661,15 @@ impl ShellState {
                 );
                 return ResizeCommitAction::None;
             };
-
-            let participant = active.waiting.remove(index);
             trace!(
                 ?view_id,
-                required = ?participant.fence,
+                required = ?fence,
                 committed = ?evidence,
-                remaining = active.waiting.len(),
+                remaining = active.waiting_len(),
                 generation = active.generation,
                 "resize transaction participant is ready"
             );
-            // A pre-commit hook only proves that the *pending* state covers the
-            // target. Smithay applies it after every blocker on the same commit
-            // clears, and an explicit-sync acquire point registered earlier in
-            // this hook can hold it past the next render. Track the participant
-            // until its commit is applied so the renderer never samples the
-            // previous buffer for the animation destination.
-            active.applying.push(participant);
-            if !active.waiting.is_empty() {
+            if !active.waiting_is_empty() {
                 if is_x11 {
                     // Every X11 root belongs to the same Wayland client. The
                     // growth configure covers the held and target axes, so the
@@ -615,24 +682,25 @@ impl ShellState {
                 }
                 return ResizeCommitAction::Block(active.barrier.clone());
             }
-            active.staged = true;
-            active.barrier.signal();
-            let blocked = std::mem::take(&mut active.blocked_clients);
             let generation = active.generation;
+            let Some(blocked) = active.stage() else {
+                return ResizeCommitAction::None;
+            };
             (generation, blocked)
         };
         // Release the participants held behind the barrier now so their queued
         // commits can be applied in this dispatch round. The transaction stays
         // active, and its bounded timeout keeps running, until every applied
         // commit is observed.
-        self.resize_transactions.release_clients(blocked);
+        self.presentation.release_clients(blocked);
         trace!(
             generation,
             applying = self
-                .resize_transactions
+                .presentation
                 .active
                 .as_ref()
-                .map_or(0, |active| active.applying.len()),
+                .and_then(Transition::as_protocol)
+                .map_or(0, ProtocolTransition::applying_len),
             "staged synchronized resize transaction"
         );
         ResizeCommitAction::None
@@ -652,17 +720,18 @@ impl ShellState {
             return;
         };
         let generation = {
-            let Some(active) = self.resize_transactions.active.as_mut() else {
+            let Some(active) = self
+                .presentation
+                .active
+                .as_mut()
+                .and_then(Transition::as_protocol_mut)
+            else {
                 return;
             };
-            let Some(index) = active.applying.iter().position(|participant| {
-                participant.view_id == view_id && participant.is_ready(evidence)
-            }) else {
+            if !active.retire_applied(view_id, evidence) {
                 return;
-            };
-            active.applying.remove(index);
-            if !staged_handoff_is_ready(active.staged, active.waiting.len(), active.applying.len())
-            {
+            }
+            if !active.is_ready_for_handoff() {
                 return;
             }
             active.generation
@@ -671,14 +740,15 @@ impl ShellState {
     }
 
     pub(crate) fn take_resize_transaction_timer_update(&mut self) -> ResizeTransactionTimerUpdate {
-        self.resize_transactions.take_timer_update()
+        self.presentation.take_timer_update()
     }
 
     pub(crate) fn handle_resize_transaction_timeout(&mut self, generation: u64) {
         let current = self
-            .resize_transactions
+            .presentation
             .active
             .as_ref()
+            .and_then(Transition::as_protocol)
             .map(|active| active.generation);
         if current == Some(generation) {
             self.complete_resize_transaction(generation, true);
@@ -686,7 +756,7 @@ impl ShellState {
     }
 
     pub(crate) fn take_released_resize_clients(&mut self) -> Vec<Client> {
-        self.resize_transactions.take_released_clients()
+        self.presentation.take_released_clients()
     }
 
     pub(crate) fn resize_transaction_paces_surface_on_output(
@@ -694,7 +764,12 @@ impl ShellState {
         surface: &WlSurface,
         output_name: &str,
     ) -> bool {
-        let Some(active) = self.resize_transactions.active.as_ref() else {
+        let Some(active) = self
+            .presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+        else {
             return false;
         };
         let Some(view) = self
@@ -706,94 +781,100 @@ impl ShellState {
         };
         paces_presented_output(
             active
-                .waiting
-                .iter()
-                .chain(active.applying.iter())
+                .pacing_participants()
                 .any(|participant| participant.view_id == view.id()),
-            view.presented_output_name(),
+            self.presentation
+                .presented
+                .view(view.id())
+                .map(super::transaction::scene::PresentedView::output_name),
             output_name,
         )
     }
 
     pub(crate) fn resize_transaction_pacing_surfaces(&self, output_name: &str) -> Vec<WlSurface> {
-        let Some(active) = self.resize_transactions.active.as_ref() else {
+        let Some(active) = self
+            .presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+        else {
             return Vec::new();
         };
         active
-            .waiting
-            .iter()
-            .chain(active.applying.iter())
+            .pacing_participants()
             .filter_map(|participant| {
                 let view = self
                     .views
                     .iter()
                     .find(|view| view.id() == participant.view_id)?;
-                paces_presented_output(true, view.presented_output_name(), output_name)
-                    .then(|| view.root_surface().clone())
+                paces_presented_output(
+                    true,
+                    self.presentation
+                        .presented
+                        .view(participant.view_id)
+                        .map(scene::PresentedView::output_name),
+                    output_name,
+                )
+                .then(|| view.root_surface().clone())
             })
             .collect()
     }
 
     pub(crate) fn resize_transaction_paces_output(&self, output_name: &str) -> bool {
-        let Some(active) = self.resize_transactions.active.as_ref() else {
+        let Some(active) = self
+            .presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+        else {
             return false;
         };
-        active
-            .waiting
-            .iter()
-            .chain(active.applying.iter())
-            .any(|participant| {
-                self.views
-                    .iter()
-                    .find(|view| view.id() == participant.view_id)
-                    .is_some_and(|view| {
-                        paces_presented_output(true, view.presented_output_name(), output_name)
-                    })
-            })
+        active.pacing_participants().any(|participant| {
+            self.views
+                .iter()
+                .find(|view| view.id() == participant.view_id)
+                .is_some_and(|_| {
+                    paces_presented_output(
+                        true,
+                        self.presentation
+                            .presented
+                            .view(participant.view_id)
+                            .map(scene::PresentedView::output_name),
+                        output_name,
+                    )
+                })
+        })
     }
 
     pub(super) fn forget_resize_view(&mut self, view_id: ViewId) {
         self.forget_audited_view(view_id);
         let current_focus = self.desktop.focused();
-        if let Some(order) = self.resize_transactions.presented_order.as_mut() {
-            order.retain(|candidate| *candidate != view_id);
-        }
-        if let Some(maximized) = self.resize_transactions.presented_maximized.as_mut() {
-            maximized.retain(|candidate| *candidate != view_id);
-        }
-        if self.resize_transactions.presented_focus == Some(Some(view_id)) {
-            self.resize_transactions.presented_focus = Some(current_focus);
-        }
-        let presented_order = self.resize_transactions.presented_order.clone();
-        let Some(active) = self.resize_transactions.active.as_mut() else {
+        self.presentation.presented.forget(view_id, current_focus);
+        let presented_order = self.presentation.presented.order().map(<[ViewId]>::to_vec);
+        let Some(active) = self
+            .presentation
+            .active
+            .as_mut()
+            .and_then(Transition::as_protocol_mut)
+        else {
             return;
         };
-        active
-            .waiting
-            .retain(|participant| participant.view_id != view_id);
-        active
-            .applying
-            .retain(|participant| participant.view_id != view_id);
-        active.targets.retain(|(id, _)| *id != view_id);
-        active.order.retain(|candidate| *candidate != view_id);
-        active.special.retain(|candidate| *candidate != view_id);
-        if active.focus == Some(view_id) {
-            active.focus = current_focus;
-        }
+        active.forget(view_id, current_focus);
         // Resource destruction can remove the detached close owner from both
         // held and target orders before the survivor transaction completes.
         // Recompute membership from the orders that still exist; retaining the
         // original topology bit would misclassify a survivor-only resize as an
         // uncovered removal and force its immediate endpoint.
         let ready_membership = active
-            .order
+            .target
+            .order()
             .iter()
             .copied()
             .filter(|id| !self.desktop.is_closing(*id))
             .collect::<Vec<_>>();
         active.topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
-        if active.waiting.is_empty() && active.applying.is_empty() {
+        if active.waiting_is_empty() && active.applying_len() == 0 {
             let generation = active.generation;
             self.complete_resize_transaction(generation, false);
         }
@@ -810,20 +891,97 @@ impl ShellState {
         let move_overlay = (self.desktop.move_overlay() == Some(view_id))
             .then(logical)
             .flatten();
-        select_presented_target(move_overlay, view.presented_target(), logical())
+        let held = self
+            .presentation
+            .presented
+            .view(view_id)
+            .map(scene::PresentedView::target);
+        let _ = view;
+        select_presented_target(move_overlay, held, logical())
+    }
+
+    pub(super) fn set_presented_view(
+        &mut self,
+        view_id: ViewId,
+        outer: LayoutRect,
+        content: LayoutRect,
+        output_name: String,
+        output_exclusive: bool,
+        appearance: super::appearance::PresentedAppearance,
+    ) {
+        self.presentation.presented.set_view(
+            view_id,
+            outer,
+            content,
+            output_name,
+            output_exclusive,
+            appearance,
+        );
+    }
+
+    /// Restyles a held view without disturbing its geometry or the round.
+    pub(super) fn replace_presented_appearance_decision(
+        &mut self,
+        view_id: ViewId,
+        decision: super::appearance::AppearanceDecision,
+    ) {
+        self.presentation
+            .presented
+            .replace_appearance_decision(view_id, decision);
+    }
+
+    pub(super) fn replace_presented_appearance_blur(
+        &mut self,
+        view_id: ViewId,
+        blur: sweets_config::BlurConfig,
+        blur_epoch: u64,
+    ) {
+        self.presentation
+            .presented
+            .replace_appearance_blur(view_id, blur, blur_epoch);
+    }
+
+    /// The held geometry for one view, without the live fallbacks that
+    /// [`Self::presented_target`] applies.
+    pub(super) fn presented_view_target(
+        &self,
+        view_id: ViewId,
+    ) -> Option<(LayoutRect, LayoutRect)> {
+        self.presentation
+            .presented
+            .view(view_id)
+            .map(scene::PresentedView::target)
+    }
+
+    pub(super) fn presented_appearance_for(
+        &self,
+        view_id: ViewId,
+    ) -> Option<super::appearance::PresentedAppearance> {
+        self.presentation
+            .presented
+            .view(view_id)
+            .map(scene::PresentedView::appearance)
+    }
+
+    pub(super) fn presented_view_output_exclusive(&self, view_id: ViewId) -> bool {
+        self.presentation
+            .presented
+            .view(view_id)
+            .is_some_and(scene::PresentedView::output_exclusive)
     }
 
     pub(super) fn presented_output_name(&self, view_id: ViewId) -> Option<&str> {
-        self.views
-            .iter()
-            .find(|view| view.id() == view_id)?
-            .presented_output_name()
+        self.views.iter().find(|view| view.id() == view_id)?;
+        self.presentation
+            .presented
+            .view(view_id)
+            .map(scene::PresentedView::output_name)
             .or_else(|| self.desktop.output_name_for_view(view_id))
     }
 
     pub(super) fn presentation_order(&self) -> std::vec::IntoIter<ViewId> {
-        let order = if let Some(presented) = &self.resize_transactions.presented_order {
-            presented.clone()
+        let order = if let Some(presented) = self.presentation.presented.order() {
+            presented.to_vec()
         } else if let Some(relayout) = self.relayout_presentation_order() {
             relayout
         } else {
@@ -837,28 +995,24 @@ impl ShellState {
     }
 
     pub(super) fn presented_focus(&self) -> Option<Option<ViewId>> {
-        self.resize_transactions.presented_focus
+        self.presentation.presented.focus()
     }
 
     pub(super) fn presented_is_special(&self, view_id: ViewId) -> bool {
         self.special_workspace_transition_contains(view_id)
             || self
-                .resize_transactions
-                .presented_special
-                .as_ref()
-                .map_or_else(
-                    || self.desktop.special_workspace_contains(view_id),
-                    |special| special.contains(&view_id),
-                )
+                .presentation
+                .presented
+                .is_special(view_id)
+                .unwrap_or_else(|| self.desktop.special_workspace_contains(view_id))
     }
 
     pub(super) fn presented_special_output(&self) -> Option<(&str, LayoutRect)> {
         if let Some(presentation) = self.special_workspace_transition_output() {
             return Some(presentation);
         }
-        if let Some(presented) = &self.resize_transactions.presented_special_overlay {
-            return presented
-                .as_ref()
+        if let Some(overlay) = self.presentation.presented.special_overlay() {
+            return overlay
                 .map(|presentation| (presentation.output_name.as_str(), presentation.bounds));
         }
         self.desktop.special_workspace_output()
@@ -875,10 +1029,9 @@ impl ShellState {
 
     fn begin_resize_transaction(&mut self) {
         let layout_reposition = std::mem::take(&mut self.pending_layout_reposition);
-        let queued_barrier = self.resize_transactions.queued_barrier.take();
-        let queued_blocked_clients =
-            std::mem::take(&mut self.resize_transactions.queued_blocked_clients);
-        let presented_order = self.resize_transactions.presented_order.clone();
+        let queued_barrier = self.presentation.queued_barrier.take();
+        let queued_blocked_clients = std::mem::take(&mut self.presentation.queued_blocked_clients);
+        let presented_order = self.presentation.presented.order().map(<[ViewId]>::to_vec);
         let targets = self
             .views
             .iter()
@@ -894,11 +1047,12 @@ impl ShellState {
                 let entering_presentation = presented_order
                     .as_deref()
                     .is_some_and(|order| !order.contains(&id));
-                let presented = view
-                    .presented_target()
+                let held = self.presentation.presented.view(id);
+                let presented = held
+                    .map(scene::PresentedView::target)
                     .or_else(|| entering_presentation.then_some((target.outer, target.content)))?;
-                let presented_output = view
-                    .presented_output_name()
+                let presented_output = held
+                    .map(scene::PresentedView::output_name)
                     .unwrap_or(target.output_name.as_str());
                 // A superseded round already configured this view even though
                 // nothing it produced was ever presented. Geometry that settles
@@ -926,22 +1080,23 @@ impl ShellState {
         if targets.is_empty() {
             let source_order = self.presentation_order().collect::<Vec<_>>();
             let target_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
-            self.resize_transactions.queued = false;
+            self.presentation.queued = false;
             let barrier = queued_barrier.unwrap_or_else(|| Barrier::new(false));
             barrier.signal();
             self.handoff_close_presentations(&barrier);
-            self.resize_transactions
-                .release_clients(queued_blocked_clients);
-            let workspace_animation = self.handoff_workspace_switches(&source_order, &target_order);
-            let special_workspace_animation =
-                self.handoff_special_workspace_transition(&source_order, &target_order);
-            if workspace_animation {
-                self.settle_window_relayout();
-                self.settle_window_open_fades();
-            } else if special_workspace_animation {
-                self.settle_window_relayout();
-            } else {
-                self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
+            self.presentation.release_clients(queued_blocked_clients);
+            let workspace = self.handoff_workspace_transitions(&source_order, &target_order, false);
+            match workspace {
+                super::ownership::WorkspaceHandoff::Numbered => {
+                    self.settle_window_relayout();
+                    self.settle_window_open_fades();
+                }
+                super::ownership::WorkspaceHandoff::Special => {
+                    self.settle_window_relayout();
+                }
+                super::ownership::WorkspaceHandoff::None => {
+                    self.begin_ready_open_fades(&source_order, &target_order, true, &barrier);
+                }
             }
             self.finish_resize_transactions();
             self.flush_deferred_x11_configures();
@@ -1010,8 +1165,8 @@ impl ShellState {
             .collect::<Vec<_>>();
         let topology_changed =
             presentation_membership_changed(presented_order.as_deref(), &ready_membership);
-        let generation = self.resize_transactions.next_generation();
-        let active = ActiveResizeTransaction {
+        let generation = self.presentation.next_generation();
+        let active = ProtocolTransition {
             generation,
             barrier: queued_barrier.unwrap_or_else(|| Barrier::new(false)),
             topology_changed,
@@ -1019,29 +1174,30 @@ impl ShellState {
                 .into_iter()
                 .map(|(view_id, target, ..)| (view_id, target))
                 .collect(),
-            order,
-            focus: self.desktop.focused(),
-            special: self
-                .desktop
-                .stacking_top_to_bottom()
-                .filter(|id| self.desktop.special_workspace_contains(*id))
-                .collect(),
-            special_overlay: self.current_special_presentation(),
+            target: scene::TargetMembership::new(
+                order,
+                self.desktop.focused(),
+                self.desktop
+                    .stacking_top_to_bottom()
+                    .filter(|id| self.desktop.special_workspace_contains(*id))
+                    .collect(),
+                self.current_special_presentation(),
+            ),
             waiting,
             applying: Vec::new(),
             staged: false,
             blocked_clients: queued_blocked_clients,
             layout_reposition,
         };
-        let waiting = active.waiting.len();
-        self.resize_transactions.active = Some(active);
-        self.resize_transactions.queued = false;
+        let waiting = active.waiting_len();
+        self.presentation.active = Some(Transition::Protocol(active));
+        self.presentation.queued = false;
         if waiting == 0 {
             self.complete_resize_transaction(generation, false);
             return;
         }
 
-        self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Schedule {
+        self.presentation.timer_update = ResizeTransactionTimerUpdate::Schedule {
             generation,
             delay: RESIZE_TRANSACTION_TIMEOUT,
         };
@@ -1051,19 +1207,57 @@ impl ShellState {
         );
     }
 
+    /// Moves the hold onto the topology a superseded round's clients already
+    /// committed, without starting anything moving toward it.
+    ///
+    /// The round reached its fence, so every participant's buffer covers this
+    /// round's target and nothing else. Releasing those commits under the older
+    /// hold would draw each window that shrank inside a slot it no longer
+    /// covers, which is the wallpaper gap a coalesced reversal used to show.
+    /// The animation is still skipped: a newer request has already replaced
+    /// this target, and the successor round captures this topology as its own
+    /// source.
+    fn advance_hold_to_superseded_targets(&mut self, active: &ProtocolTransition) {
+        let (order, focus, special, special_overlay) = active.target.clone_hold_parts();
+        let maximized = order
+            .iter()
+            .copied()
+            .filter(|id| self.desktop.is_maximized(*id))
+            .collect::<Vec<_>>();
+        self.presentation
+            .presented
+            .hold(order, focus, maximized, special, special_overlay);
+        for (view_id, target) in &active.targets {
+            if !self.views.iter().any(|view| view.id() == *view_id) {
+                continue;
+            }
+            let Some(appearance) = self.current_presented_appearance(*view_id, target.outer) else {
+                continue;
+            };
+            self.presentation.presented.set_view(
+                *view_id,
+                target.outer,
+                target.content,
+                target.output_name.clone(),
+                false,
+                appearance,
+            );
+        }
+    }
+
     fn complete_resize_transaction(&mut self, generation: u64, timed_out: bool) {
-        let Some(active) = self.resize_transactions.active.take() else {
+        let Some(Transition::Protocol(active)) = self.presentation.active.take() else {
             return;
         };
         if active.generation != generation {
-            self.resize_transactions.active = Some(active);
+            self.presentation.active = Some(Transition::Protocol(active));
             return;
         }
 
-        let queued_completion = self.resize_transactions.queued;
+        let queued_completion = self.presentation.queued;
         let interactive_resize = interactive_resize_completion(
             self.interactive_resize_is_active(),
-            self.resize_transactions.interactive_resize_pending,
+            self.presentation.interactive_resize_pending,
         );
         let direct_manipulation = direct_manipulation_completion(
             interactive_resize,
@@ -1072,6 +1266,7 @@ impl ShellState {
         if timed_out {
             self.log_resize_transaction_timeout(&active);
         }
+        let ready = active.is_ready_for_handoff();
         if should_skip_superseded_completion(queued_completion, direct_manipulation) {
             // Nothing from this superseded transaction has reached the
             // renderer-owned animation handoff. Keep the last presentation
@@ -1079,13 +1274,21 @@ impl ShellState {
             // the newest barrier. Direct pointer manipulation is deliberately
             // excluded: every ready intermediate target must become visible so
             // the grab continues to track physical input.
-            let next_barrier = self.resize_transactions.queued_barrier();
-            self.rebind_close_presentations(&active.barrier, &next_barrier);
-            self.rebind_minimize_transaction(&active.barrier, &next_barrier);
+            let next_barrier = self.presentation.queued_barrier();
+            self.rebind_outgoing_presentations(&active.barrier, &next_barrier);
+            // A round that reached its handoff fence owns content the clients
+            // have already committed, and releasing it replaces every buffer
+            // the old hold was drawn from. Keeping the older geometry would
+            // then draw each window that shrank inside a slot it no longer
+            // covers, so the hold advances to the topology those buffers
+            // actually describe. Only the animation is skipped: nothing should
+            // move toward a target a newer request has already replaced.
+            if ready {
+                self.advance_hold_to_superseded_targets(&active);
+            }
             active.barrier.signal();
-            self.resize_transactions
-                .release_clients(active.blocked_clients);
-            self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
+            self.presentation.release_clients(active.blocked_clients);
+            self.presentation.timer_update = ResizeTransactionTimerUpdate::Cancel;
             self.resume_queued_resize_transaction();
             return;
         }
@@ -1120,11 +1323,12 @@ impl ShellState {
                 ))
             })
             .collect::<Vec<_>>();
-        let target_order = active.order.clone();
+        let target_order = active.target.order().to_vec();
         let source_maximized = self
-            .resize_transactions
-            .presented_maximized
-            .clone()
+            .presentation
+            .presented
+            .maximized()
+            .map(<[ViewId]>::to_vec)
             .unwrap_or_default();
         let target_maximized = target_order
             .iter()
@@ -1147,10 +1351,9 @@ impl ShellState {
             },
         );
         let detached_closing = self
-            .closing_presentations
-            .iter()
+            .outgoing_of(super::OutgoingKind::is_closing)
             .filter(|closing| closing.barrier_is(&active.barrier))
-            .map(|closing| closing.view_id)
+            .map(super::OutgoingPresentation::view_id)
             .collect::<Vec<_>>();
         let detached_minimizing = self.detached_minimize_removals(&active.barrier);
         let removal_topology_covered = covered_detached_topology_removal(
@@ -1161,16 +1364,16 @@ impl ShellState {
         );
         active.barrier.signal();
         self.handoff_close_presentations(&active.barrier);
-        self.resize_transactions.presented_order = Some(active.order);
-        self.resize_transactions.presented_maximized = Some(target_maximized);
-        self.resize_transactions.presented_focus = Some(active.focus);
-        self.resize_transactions.presented_special = Some(active.special);
-        self.resize_transactions.presented_special_overlay = Some(active.special_overlay);
+        let (order, focus, special, special_overlay) = active.target.into_hold_parts();
+        self.presentation
+            .presented
+            .hold(order, focus, target_maximized, special, special_overlay);
         for (view_id, target) in active.targets {
             let appearance = self.current_presented_appearance(view_id, target.outer);
-            if let Some(view) = self.views.iter_mut().find(|view| view.id() == view_id) {
+            if self.views.iter().any(|view| view.id() == view_id) {
                 if let Some(appearance) = appearance {
-                    view.set_presented_target(
+                    self.presentation.presented.set_view(
+                        view_id,
                         target.outer,
                         target.content,
                         target.output_name,
@@ -1180,28 +1383,24 @@ impl ShellState {
                 }
             }
         }
-        let numbered_workspace_animation = if timed_out {
-            self.settle_workspace_transitions();
-            false
-        } else {
-            self.handoff_workspace_switches(&source_order, &target_order)
-        };
-        let special_workspace_animation = if timed_out {
-            self.settle_special_workspace_transition();
-            false
-        } else {
-            self.handoff_special_workspace_transition(&source_order, &target_order)
-        };
-        let workspace_animation = numbered_workspace_animation || special_workspace_animation;
-        let opening_topology = if numbered_workspace_animation {
-            self.settle_window_relayout();
-            self.settle_window_open_fades();
-            false
-        } else if special_workspace_animation {
-            self.settle_window_relayout();
-            false
-        } else {
-            self.begin_ready_open_fades(&source_order, &target_order, !timed_out, &active.barrier)
+        let workspace = self.handoff_workspace_transitions(&source_order, &target_order, timed_out);
+        let workspace_animation = workspace != super::ownership::WorkspaceHandoff::None;
+        let opening_topology = match workspace {
+            super::ownership::WorkspaceHandoff::Numbered => {
+                self.settle_window_relayout();
+                self.settle_window_open_fades();
+                false
+            }
+            super::ownership::WorkspaceHandoff::Special => {
+                self.settle_window_relayout();
+                false
+            }
+            super::ownership::WorkspaceHandoff::None => self.begin_ready_open_fades(
+                &source_order,
+                &target_order,
+                !timed_out,
+                &active.barrier,
+            ),
         };
         if should_begin_relayout(workspace_animation, interactive_resize) {
             let changed = candidates
@@ -1262,11 +1461,10 @@ impl ShellState {
             self.settle_window_relayout();
         }
         self.reconfigure_popups_for_output();
-        self.resize_transactions
-            .release_clients(active.blocked_clients);
-        self.resize_transactions.timer_update = ResizeTransactionTimerUpdate::Cancel;
+        self.presentation.release_clients(active.blocked_clients);
+        self.presentation.timer_update = ResizeTransactionTimerUpdate::Cancel;
 
-        if self.resize_transactions.queued {
+        if self.presentation.queued {
             self.resume_queued_resize_transaction();
         } else {
             self.finish_resize_transactions();
@@ -1274,13 +1472,13 @@ impl ShellState {
         }
     }
 
-    fn log_resize_transaction_timeout(&self, active: &ActiveResizeTransaction) {
+    fn log_resize_transaction_timeout(&self, active: &ProtocolTransition) {
         // A timeout means the user saw a degraded transition. The summary has
         // to survive the default session filter; the per-participant detail
         // below stays at debug.
         info!(
             generation = active.generation,
-            waiting = active.waiting.len(),
+            waiting = active.waiting_len(),
             "resize transaction timed out"
         );
         for participant in &active.waiting {
@@ -1306,8 +1504,16 @@ impl ShellState {
                 target_outer = ?target.map(|target| target.outer),
                 target_content = ?target.map(|target| target.content),
                 target_output = ?target.map(|target| target.output_name.as_str()),
-                presented = ?view.and_then(|view| view.presented_target()),
-                presented_output = ?view.and_then(|view| view.presented_output_name()),
+                presented = ?self
+                    .presentation
+                    .presented
+                    .view(participant.view_id)
+                    .map(scene::PresentedView::target),
+                presented_output = ?self
+                    .presentation
+                    .presented
+                    .view(participant.view_id)
+                    .map(scene::PresentedView::output_name),
                 logical_output = ?self.desktop.output_name_for_view(participant.view_id),
                 "resize transaction participant remained unready"
             );
@@ -1315,16 +1521,17 @@ impl ShellState {
     }
 
     fn clear_presented_targets(&mut self) {
-        for view in &mut self.views {
-            if !self.desktop.is_minimized(view.id()) {
-                view.clear_presented_target();
-            }
-        }
-        self.resize_transactions.presented_order = None;
-        self.resize_transactions.presented_maximized = None;
-        self.resize_transactions.presented_focus = None;
-        self.resize_transactions.presented_special = None;
-        self.resize_transactions.presented_special_overlay = None;
+        // A minimized view keeps its geometry as a later restore source; see
+        // `PresentedScene::release_held`.
+        let minimized = self
+            .views
+            .iter()
+            .map(|view| view.id())
+            .filter(|id| self.desktop.is_minimized(*id))
+            .collect::<Vec<_>>();
+        self.presentation
+            .presented
+            .release_held(|view_id| minimized.contains(&view_id));
     }
 }
 
@@ -1519,8 +1726,9 @@ fn has_pending_buffer_removal(surface: &WlSurface) -> bool {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
+    use super::scene;
     use super::{
-        ActiveResizeTransaction, SpecialPresentation, classify_maximize_cover_transition,
+        ProtocolTransition, SpecialPresentation, Transition, classify_maximize_cover_transition,
         covered_detached_topology_removal, covered_topology_removal,
         direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
@@ -1535,10 +1743,16 @@ mod tests {
     #[test]
     fn held_special_overlay_remains_display_only_after_logical_hide() {
         let mut shell = ShellState::default();
-        shell.resize_transactions.presented_special_overlay = Some(Some(SpecialPresentation {
-            output_name: "held".to_owned(),
-            bounds: LayoutRect::new((10, 20), (800, 600)),
-        }));
+        shell.presentation.presented.hold(
+            Vec::new(),
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(SpecialPresentation {
+                output_name: "held".to_owned(),
+                bounds: LayoutRect::new((10, 20), (800, 600)),
+            }),
+        );
         assert_eq!(
             shell.presented_special_output(),
             Some(("held", LayoutRect::new((10, 20), (800, 600))))
@@ -1548,7 +1762,12 @@ mod tests {
         assert!(!shell.special_workspace_presented_at((810.0, 620.0).into()));
         assert!(!shell.special_workspace_presented_at((900.0, 100.0).into()));
 
-        shell.resize_transactions.presented_special_overlay = Some(None);
+        // A held sample with no overlay: the special workspace was hidden
+        // while the sample still describes the visible desktop.
+        shell
+            .presentation
+            .presented
+            .hold(Vec::new(), None, Vec::new(), Vec::new(), None);
         assert_eq!(shell.presented_special_output(), None);
         assert!(!shell.special_workspace_presented_at((100.0, 100.0).into()));
     }
@@ -1845,21 +2064,18 @@ mod tests {
         let mut shell = ShellState::default();
         assert!(shell.reconfigure_popups_if_transaction_idle());
 
-        shell.resize_transactions.active = Some(ActiveResizeTransaction {
+        shell.presentation.active = Some(Transition::Protocol(ProtocolTransition {
             generation: 1,
             barrier: Barrier::new(false),
             topology_changed: false,
             targets: Vec::new(),
-            order: Vec::new(),
-            focus: None,
-            special: Vec::new(),
-            special_overlay: None,
+            target: scene::TargetMembership::default(),
             waiting: Vec::new(),
             applying: Vec::new(),
             staged: false,
             blocked_clients: Default::default(),
             layout_reposition: LayoutRepositionPolicy::Disabled,
-        });
+        }));
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());
     }

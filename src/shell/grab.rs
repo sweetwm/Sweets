@@ -59,8 +59,7 @@ impl ShellState {
         kind: GrabKind,
         source: WindowGrabSource,
     ) -> Option<WindowGrabStart> {
-        self.settle_window_open_transforms();
-        self.settle_special_workspace_transform();
+        self.settle_transformed_presentations();
         let id = self
             .views
             .iter()
@@ -142,7 +141,7 @@ impl ShellState {
         let changed = match grab {
             WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
                 let changed = self.desktop.update_tiled_move(grab, delta);
-                if changed && self.resize_transactions.is_active() {
+                if changed && self.presentation.is_active() {
                     self.stage_resize_transaction();
                 }
                 changed

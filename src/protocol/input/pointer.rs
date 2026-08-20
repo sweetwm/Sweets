@@ -136,9 +136,8 @@ impl State {
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         self.input.record_pointer_button(button, state);
-        let settled_transform = state == ButtonState::Pressed
-            && (self.shell.settle_window_open_transforms()
-                | self.shell.settle_special_workspace_transform());
+        let settled_transform =
+            state == ButtonState::Pressed && self.shell.settle_transformed_presentations();
         if settled_transform {
             // Until inverse-transform hit testing is proven, an opening transform
             // yields to the first genuine button before focus or grab routing.

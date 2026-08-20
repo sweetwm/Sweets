@@ -37,20 +37,23 @@ impl ShellState {
             return;
         };
         if self
-            .pending_workspace_switches
+            .presentation
+            .pending_workspaces
             .iter()
             .any(|intent| intent.output_name == output_name)
         {
             return;
         }
-        self.pending_workspace_switches.push(WorkspaceSwitchIntent {
-            source,
-            target: source,
-            output_name,
-            output_bounds,
-            spec: spec.animation(),
-            direction: spec.direction(),
-        });
+        self.presentation
+            .pending_workspaces
+            .push(WorkspaceSwitchIntent {
+                source,
+                target: source,
+                output_name,
+                output_bounds,
+                spec: spec.animation(),
+                direction: spec.direction(),
+            });
     }
 
     pub(super) fn finish_workspace_switch_intent(&mut self) -> bool {
@@ -60,7 +63,8 @@ impl ShellState {
             return false;
         };
         let Some(intent) = self
-            .pending_workspace_switches
+            .presentation
+            .pending_workspaces
             .iter_mut()
             .find(|intent| intent.output_name == output_name)
         else {
@@ -80,23 +84,24 @@ impl ShellState {
         source_order: &[ViewId],
         target_order: &[ViewId],
     ) -> bool {
-        let intents = std::mem::take(&mut self.pending_workspace_switches);
+        let intents = std::mem::take(&mut self.presentation.pending_workspaces);
         let mut changed = false;
         for intent in intents {
             let source = self.workspace_visuals(source_order, intent.source);
             let target = self.workspace_visuals(target_order, intent.target);
+            let generation = self.next_generation();
             let previous = self
-                .workspace_transitions
+                .presentation
+                .workspaces
                 .iter()
                 .find(|transition| transition.output_name() == intent.output_name);
-            let generation = self.next_workspace_generation;
-            self.next_workspace_generation = self.next_workspace_generation.next();
             let transition =
                 WorkspaceTransition::new(generation, intent.clone(), source, target, previous);
-            self.workspace_transitions
+            self.presentation
+                .workspaces
                 .retain(|active| active.output_name() != intent.output_name);
             if let Some(transition) = transition {
-                self.workspace_transitions.push(transition);
+                self.presentation.workspaces.push(transition);
                 changed = true;
             }
         }
@@ -125,7 +130,8 @@ impl ShellState {
         sampled_at: Duration,
     ) -> bool {
         let numbered = self
-            .workspace_transitions
+            .presentation
+            .workspaces
             .iter_mut()
             .filter(|transition| transition.output_name() == output_name)
             .any(|transition| transition.prepare(sampled_at));
@@ -133,10 +139,10 @@ impl ShellState {
     }
 
     pub(crate) fn accept_workspace_transition_frame(&mut self, output_name: &str) -> bool {
-        let accepted = self.workspace_transitions.iter().any(|transition| {
+        let accepted = self.presentation.workspaces.iter().any(|transition| {
             transition.output_name() == output_name && transition.has_pending_sample()
         });
-        self.workspace_transitions.retain_mut(|transition| {
+        self.presentation.workspaces.retain_mut(|transition| {
             transition.output_name() != output_name || !transition.accept()
         });
         self.accept_special_workspace_transition_frame(output_name) || accepted
@@ -145,7 +151,8 @@ impl ShellState {
     pub(crate) fn workspace_transition_paces_output(&self, output_name: &str) -> bool {
         self.special_workspace_transition_paces_output(output_name)
             || self
-                .workspace_transitions
+                .presentation
+                .workspaces
                 .iter()
                 .any(|transition| transition.output_name() == output_name)
     }
@@ -155,10 +162,10 @@ impl ShellState {
     }
 
     pub(super) fn settle_numbered_workspace_transitions(&mut self) -> bool {
-        let changed =
-            !self.workspace_transitions.is_empty() || !self.pending_workspace_switches.is_empty();
-        self.workspace_transitions.clear();
-        self.pending_workspace_switches.clear();
+        let changed = !self.presentation.workspaces.is_empty()
+            || !self.presentation.pending_workspaces.is_empty();
+        self.presentation.workspaces.clear();
+        self.presentation.pending_workspaces.clear();
         changed
     }
 
@@ -168,7 +175,8 @@ impl ShellState {
         scene: bool,
     ) -> Option<(LayoutRect, LayoutRect, &str, LayoutRect)> {
         self.special_workspace_transition_geometry(id).or_else(|| {
-            self.workspace_transitions
+            self.presentation
+                .workspaces
                 .iter()
                 .find_map(|transition| transition.geometry(id, scene))
         })
@@ -178,14 +186,16 @@ impl ShellState {
         let ready = self.presentation_order().collect::<Vec<_>>();
         self.special_workspace_transition_order()
             .chain(
-                self.workspace_transitions
+                self.presentation
+                    .workspaces
                     .iter()
                     .flat_map(WorkspaceTransition::order),
             )
             .chain(ready.into_iter().filter(|id| {
                 !self.special_workspace_transition_contains(*id)
                     && !self
-                        .workspace_transitions
+                        .presentation
+                        .workspaces
                         .iter()
                         .any(|transition| transition.contains(*id))
             }))
@@ -193,7 +203,8 @@ impl ShellState {
     }
 
     pub(super) fn workspace_transition_damages(&self) -> Vec<SceneDamage> {
-        self.workspace_transitions
+        self.presentation
+            .workspaces
             .iter()
             .filter_map(WorkspaceTransition::damage)
             .chain(self.special_workspace_transition_damage())

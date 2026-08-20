@@ -1255,6 +1255,9 @@ mod tests {
 
     #[test]
     fn renderer_lab_prepares_isolated_alpha_preserving_textures_at_two_scales() {
+        let _gpu = crate::rendering::RASTER_GPU
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(mut renderer) = surfaceless_renderer() else {
             eprintln!("EGL surfaceless rendering unavailable; renderer snapshot lab skipped");
             return;

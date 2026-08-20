@@ -438,6 +438,147 @@ impl State {
         });
     }
 
+    /// Presents one pending redraw request through the active backend.
+    fn service_redraw(
+        &mut self,
+        loop_handle: &calloop::LoopHandle<'static, State>,
+    ) -> Result<(), RuntimeError> {
+        if self.presentation_swap_is_incomplete() {
+            // The desktop is mid-swap: some participants of the released round
+            // own their target buffer while others are still queued behind an
+            // acquire point, and the presentation still holds the source
+            // geometry. Every frame drawable now is a mixture, so keep the one
+            // already on screen. The request is deliberately not consumed, and
+            // the round's bounded timeout is the backstop.
+            return Ok(());
+        }
+        if !self.take_redraw_requested() {
+            return Ok(());
+        }
+        match self.backend {
+            Backend::Native(_) => {
+                let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
+            }
+            // The headless backend has no display to schedule against, so its
+            // frames are produced synchronously here. That is also what makes
+            // an automated run deterministic.
+            Backend::Headless(_) => self.render_headless_outputs()?,
+            Backend::Nested(_) => self.backend.request_redraw(),
+        }
+        Ok(())
+    }
+
+    /// Renders every powered headless output through the ordinary per-output
+    /// frame path used by the display backends.
+    fn render_headless_outputs(&mut self) -> Result<(), RuntimeError> {
+        let outputs = self
+            .backend
+            .outputs()
+            .into_iter()
+            .map(|(output, _)| output)
+            .collect::<Vec<_>>();
+        if self.animation_profile_enabled() {
+            let names = outputs
+                .iter()
+                .map(smithay::output::Output::name)
+                .collect::<Vec<_>>();
+            self.retain_animation_profile_outputs(&names);
+        }
+        for output in outputs {
+            self.render_headless_output(&output)?;
+        }
+        Ok(())
+    }
+
+    fn render_headless_output(
+        &mut self,
+        output: &smithay::output::Output,
+    ) -> Result<(), RuntimeError> {
+        let name = output.name();
+        let now = crate::frame::monotonic_now();
+        let target = self.output_frame_target(output, now);
+        self.prepare_output_timing(output, target);
+        self.prepare_window_move_frame(&name, target);
+        self.prepare_window_resize_frame(&name, target);
+        self.prepare_window_open_frame(&name, target);
+        self.prepare_window_close_frame(&name, target);
+        self.prepare_workspace_transition_frame(&name, target);
+        let surfaces = self.scene_elements();
+        let cursor = self.cursor_snapshot();
+        let secure_scene = self.is_session_locked();
+        let Backend::Headless(backend) = &mut self.backend else {
+            return Ok(());
+        };
+        let status = match backend.render(&name, &surfaces, &cursor, secure_scene) {
+            Ok(status) => status,
+            Err(error) => {
+                self.settle_visual_presentation();
+                return Err(error).context("rendering a headless output");
+            }
+        };
+        let callback_time = self.backend.elapsed();
+        // A headless frame is complete when `render` returns, so this is the
+        // same boundary the display backends use: the renderer has taken its
+        // immutable source/destination copy, which is what releases a round
+        // queued behind a live resize. Without it a queued round can never
+        // resume, and the desktop stays held with no timeout and no warning.
+        if status.resize_failed || status.opening_failed {
+            self.settle_window_relayout();
+            self.settle_window_open_fades();
+            if status.opening_failed {
+                self.settle_special_workspace_transition();
+            }
+            self.resume_queued_resize_transaction();
+            self.request_redraw();
+        } else if self.materialize_window_resize_frame(&name) {
+            self.request_redraw();
+        }
+        if status.closing_failed {
+            self.settle_window_close_fades();
+            self.request_redraw();
+        }
+        if self.accept_window_move_frame(&name) {
+            self.request_redraw();
+        }
+        if !status.resize_failed && self.accept_window_resize_frame(&name) {
+            self.request_redraw();
+        }
+        if !status.opening_failed && self.accept_window_open_frame(&name) {
+            self.request_redraw();
+        }
+        if !status.closing_failed && self.accept_window_close_frame(&name) {
+            self.request_redraw();
+        }
+        if self.accept_workspace_transition_frame(&name) {
+            self.request_redraw();
+        }
+        if status.submitted {
+            if let Some(states) = status.states.as_ref() {
+                self.record_output_render_submission(output, states);
+            }
+            self.output_frame_submitted(output, now);
+            self.output_frame_presented(
+                output,
+                status.presented_at.unwrap_or(now),
+                status.presentation_sequence,
+            );
+            self.send_frame_callbacks(output, callback_time);
+        } else {
+            self.output_frame_no_damage(output, now);
+        }
+        self.record_animation_profile(
+            &name,
+            status.submitted,
+            animation_fallback_count(
+                status.resize_failed,
+                status.opening_failed,
+                status.closing_failed,
+            ),
+            Some(status.animation_resources),
+        );
+        Ok(())
+    }
+
     fn render_nested_output(&mut self) -> Result<(), RuntimeError> {
         let output = self
             .backend
@@ -465,11 +606,7 @@ impl State {
         let status = match backend.render(&surfaces, &cursor, secure_scene) {
             Ok(status) => status,
             Err(error) => {
-                self.settle_window_movements();
-                self.settle_window_resizes();
-                self.settle_window_open_fades();
-                self.settle_window_close_fades();
-                self.settle_workspace_transitions();
+                self.settle_visual_presentation();
                 return Err(error).context("rendering the nested output");
             }
         };
@@ -587,21 +724,13 @@ impl State {
         let status = match backend.render(&surfaces, &cursor, secure_scene, &fullscreen_outputs) {
             Ok(status) => status,
             Err(error) => {
-                self.settle_window_movements();
-                self.settle_window_resizes();
-                self.settle_window_open_fades();
-                self.settle_window_close_fades();
-                self.settle_workspace_transitions();
+                self.settle_visual_presentation();
                 return Err(error).context("rendering native outputs");
             }
         };
         let callback_time = backend.elapsed();
         if status.session_deactivated {
-            self.settle_window_movements();
-            self.settle_window_resizes();
-            self.settle_window_open_fades();
-            self.settle_window_close_fades();
-            self.settle_workspace_transitions();
+            self.settle_visual_presentation();
             self.suspend_native_session_policy();
             return Ok(status);
         }
@@ -724,11 +853,7 @@ impl State {
     }
 
     fn suspend_native_session_policy(&mut self) {
-        self.settle_window_movements();
-        self.settle_window_resizes();
-        self.settle_window_open_fades();
-        self.settle_window_close_fades();
-        self.settle_workspace_transitions();
+        self.settle_visual_presentation();
         self.suspend_capture();
         self.capture_engine.invalidate();
         self.suspend_native_pointer_interactions();
@@ -741,11 +866,7 @@ impl State {
     }
 
     pub(crate) fn invalidate_capture_and_scene_resources(&mut self) {
-        self.settle_window_movements();
-        self.settle_window_resizes();
-        self.settle_window_open_fades();
-        self.settle_window_close_fades();
-        self.settle_workspace_transitions();
+        self.settle_visual_presentation();
         self.capture_engine.invalidate();
         self.backend.invalidate_scene_resources();
     }
@@ -806,12 +927,16 @@ impl State {
         self.cleanup_popups();
         self.release_unpresented_timing(crate::frame::monotonic_now());
         self.request_config_error_bar_render();
-        if self.take_redraw_requested() {
-            if matches!(self.backend, Backend::Native(_)) {
-                let _ = self.render_native_outputs_with_queue_recovery(loop_handle)?;
-            } else {
-                self.backend.request_redraw();
-            }
+        self.service_redraw(loop_handle)?;
+        // A deferred commit is applied only after a render has gone out, which
+        // is what an acquire fence does on real hardware. Releasing here rather
+        // than at the start of the next turn keeps the emulation self-driving:
+        // the event loop has no wakeup source of its own once every client is
+        // blocked. The second service call presents whatever the release
+        // applied.
+        if self.deferred_commits.is_some() {
+            self.release_deferred_commits();
+            self.service_redraw(loop_handle)?;
         }
         self.update_frame_timers(loop_handle);
         self.update_commit_timing_timer(loop_handle);

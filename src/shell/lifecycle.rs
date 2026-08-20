@@ -84,6 +84,7 @@ impl ShellState {
             let appearance = self.appearance_rules.resolve(decision.identity());
             self.views[index].set_opening_decision(decision);
             self.views[index].set_appearance_decision(appearance);
+            self.replace_presented_appearance_decision(id, appearance);
         }
         if !was_mapped {
             let explicit_floating = self.views[index]
@@ -129,13 +130,7 @@ impl ShellState {
                     self.desktop.output_name_for_view(id).map(str::to_owned),
                 ) && let Some(appearance) = self.current_presented_appearance(id, outer)
                 {
-                    self.views[index].set_presented_target(
-                        outer,
-                        content,
-                        output_name,
-                        false,
-                        appearance,
-                    );
+                    self.set_presented_view(id, outer, content, output_name, false, appearance);
                 }
                 self.stage_resize_transaction();
                 self.sync_toplevel_configures();

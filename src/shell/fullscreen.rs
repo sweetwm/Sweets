@@ -96,7 +96,7 @@ impl ShellState {
         // transactional while discrete resize animation is enabled so an
         // opposite action can retarget from the last accepted pixels.
         let changed = if maximized
-            || self.resize_transactions.is_active()
+            || self.presentation.is_active()
             || self.discrete_window_resize_animation_enabled()
         {
             self.set_maximized_transactional(focused, maximized)
@@ -128,7 +128,7 @@ impl ShellState {
         let state_changed = maximized != self.desktop.is_maximized(id);
         if state_changed
             && (maximized
-                || self.resize_transactions.is_active()
+                || self.presentation.is_active()
                 || self.discrete_window_resize_animation_enabled())
         {
             let changed = self.set_maximized_transactional(id, maximized);
@@ -174,7 +174,7 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
-        if !self.resize_transactions.is_active() {
+        if !self.presentation.is_active() {
             self.reconfigure_popups_for_output();
         }
         true
@@ -197,7 +197,7 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         self.sync_toplevel_configures();
-        if !self.resize_transactions.is_active() {
+        if !self.presentation.is_active() {
             self.reconfigure_popups_for_output();
         }
         true

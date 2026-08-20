@@ -263,6 +263,7 @@ impl State {
             retired_output_globals: Vec::new(),
             timing_surfaces: Vec::new(),
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
+            deferred_commits: None,
             animation_profiler: crate::animation::AnimationProfiler::new(),
             config_error_bars: crate::notify::ConfigErrorBars::new(config.notify().clone()),
             redraw_requested: false,
@@ -363,6 +364,12 @@ impl State {
         self.cleanup_popups();
     }
 
+    /// True while a staged presentation round is mid-swap. See
+    /// `ShellState::presentation_swap_is_incomplete`.
+    pub(crate) fn presentation_swap_is_incomplete(&self) -> bool {
+        self.shell.presentation_swap_is_incomplete()
+    }
+
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
         std::mem::take(&mut self.redraw_requested)
     }
@@ -459,12 +466,10 @@ impl State {
         self.shell.resume_queued_resize_transaction()
     }
 
-    pub(crate) fn settle_window_movements(&mut self) -> bool {
-        self.shell.settle_window_movements()
-    }
-
-    pub(crate) fn settle_window_resizes(&mut self) -> bool {
-        self.shell.settle_window_resizes()
+    /// Settles every cosmetic transition at once. The families it covers, and
+    /// the ones it deliberately leaves alone, are named where it is defined.
+    pub(crate) fn settle_visual_presentation(&mut self) -> bool {
+        self.shell.settle_visual_presentation()
     }
 
     pub(crate) fn settle_window_open_fades(&mut self) -> bool {
@@ -475,16 +480,31 @@ impl State {
         self.shell.settle_window_close_fades()
     }
 
-    pub(crate) fn settle_workspace_transitions(&mut self) -> bool {
-        self.shell.settle_workspace_transitions()
-    }
-
     pub(crate) fn settle_special_workspace_transition(&mut self) -> bool {
         self.shell.settle_special_workspace_transition()
     }
 
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
         self.shell.settle_window_relayout()
+    }
+
+    /// Applies commits held back by the explicit-sync emulation.
+    ///
+    /// Runs once per turn before dispatching clients, so a buffered commit
+    /// lands one full render after it arrived, exactly as an acquire fence
+    /// would delay it.
+    pub(crate) fn release_deferred_commits(&mut self) {
+        let Some(deferred) = self.deferred_commits.as_mut() else {
+            return;
+        };
+        let clients = deferred.release();
+        if clients.is_empty() {
+            return;
+        }
+        let display = self.display_handle.clone();
+        for client in clients {
+            super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
+        }
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {

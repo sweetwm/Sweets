@@ -38,6 +38,13 @@ impl CompositorHandler for State {
         add_pre_commit_hook::<Self, _>(surface, |state, _display, surface| {
             state.frame_diagnostics.prepare_commit(surface);
             state.prepare_explicit_sync_commit(surface);
+            // Registered here, alongside the real acquire point, so the
+            // transaction observes the same ordering a GPU client produces.
+            if let Some(deferred) = state.deferred_commits.as_mut()
+                && let Some(barrier) = deferred.defer(surface)
+            {
+                add_blocker(surface, barrier);
+            }
             if let crate::shell::ResizeCommitAction::Block(barrier) =
                 state.shell.handle_resize_pre_commit(surface)
             {

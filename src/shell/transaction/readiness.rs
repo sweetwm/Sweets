@@ -57,6 +57,20 @@ pub(super) fn staged_handoff_is_ready(staged: bool, waiting: usize, applying: us
     staged && waiting == 0 && applying == 0
 }
 
+/// True while a staged round has released its participants but at least one of
+/// their commits has not been applied.
+///
+/// Staging signals the barrier and queues every held client for release, so a
+/// participant whose commit carries no further blocker is applied in that same
+/// turn while one that also carries an explicit-sync acquire point is applied
+/// only when its fence signals. Any frame drawn between those two moments is a
+/// mixture: the participants that landed own their target buffer while the
+/// presentation still holds the source geometry, so one that shrank no longer
+/// covers the slot it is drawn in.
+pub(super) fn staged_swap_is_incomplete(staged: bool, applying: usize) -> bool {
+    staged && applying > 0
+}
+
 pub(super) fn paces_presented_output(
     waiting: bool,
     presented_output: Option<&str>,
@@ -69,7 +83,7 @@ pub(super) fn paces_presented_output(
 mod tests {
     use super::{
         configure_is_stale, paces_presented_output, requires_configure_resend,
-        staged_handoff_is_ready,
+        staged_handoff_is_ready, staged_swap_is_incomplete,
     };
 
     #[test]
@@ -133,6 +147,17 @@ mod tests {
         assert!(!staged_handoff_is_ready(false, 0, 0));
         assert!(!staged_handoff_is_ready(true, 1, 0));
         assert!(staged_handoff_is_ready(true, 0, 0));
+    }
+
+    #[test]
+    fn a_released_round_is_mid_swap_until_every_commit_lands() {
+        // One participant still queued behind its own acquire point while its
+        // siblings have already been applied is exactly the mixed frame.
+        assert!(staged_swap_is_incomplete(true, 1));
+        // Nothing is released before staging, so a waiting round is coherent.
+        assert!(!staged_swap_is_incomplete(false, 2));
+        // The round hands off in the same turn its last commit lands.
+        assert!(!staged_swap_is_incomplete(true, 0));
     }
 
     #[test]

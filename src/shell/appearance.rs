@@ -203,7 +203,7 @@ impl ShellState {
     }
 
     pub(super) fn presented_appearance(&self, view: &View) -> PresentedAppearance {
-        view.presented_appearance().unwrap_or_else(|| {
+        self.presented_appearance_for(view.id()).unwrap_or_else(|| {
             let radius = self
                 .desktop
                 .target(view.id())
@@ -243,8 +243,10 @@ impl ShellState {
         });
         self.blur = config;
         self.blur_epoch = self.blur_epoch.wrapping_add(1);
-        for view in &mut self.views {
-            view.replace_presented_blur(config, self.blur_epoch);
+        let ids = self.views.iter().map(View::id).collect::<Vec<_>>();
+        let epoch = self.blur_epoch;
+        for id in ids {
+            self.replace_presented_appearance_blur(id, config, epoch);
         }
         visible_changed
     }
@@ -266,6 +268,7 @@ impl ShellState {
             .collect::<Vec<_>>();
 
         let mut update = AppearanceUpdate::default();
+        let mut updated = Vec::new();
         for (index, decision) in &resolved {
             if self.views[*index]
                 .appearance_decision()
@@ -296,6 +299,10 @@ impl ShellState {
                 );
             }
             view.set_appearance_decision(decision);
+            updated.push((view.id(), decision));
+        }
+        for (view_id, decision) in updated {
+            self.replace_presented_appearance_decision(view_id, decision);
         }
         update
     }

@@ -1,17 +1,17 @@
-//! Whole-object visibility transition for a held window image.
+//! Whole-object visibility transition.
 //!
-//! Closing, vacated-slot cover, minimize, and restore all animate the same
-//! thing: one frozen presentation moving between fully present and fully
-//! hidden. They differ only in direction and in the policy that owns them, so
-//! the state machine lives here and the owning modules keep their own
-//! admission, barrier, and retirement rules.
+//! Opening, closing, vacated-slot cover, minimize, and restore all animate the
+//! same thing: one presentation moving between fully present and fully hidden.
+//! They differ only in direction, in where they start, and in the policy that
+//! owns them, so the state machine lives here and the owning modules keep their
+//! own admission, barrier, and retirement rules.
 
 use std::time::Duration;
 
 use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 
 use crate::{
-    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
+    animation::{AnimationFrameSample, Timeline, TimingFunction, TransitionGeneration},
     layout::LayoutRect,
 };
 
@@ -55,6 +55,9 @@ enum VisibilityPhase {
     Running {
         timeline: Timeline,
         direction: VisibilityDirection,
+        /// True once [`WindowVisibilityFade::hurry`] has retargeted this
+        /// timeline, so a repeated request cannot restart the travel.
+        hurried: bool,
     },
 }
 
@@ -65,8 +68,13 @@ pub(super) struct WindowVisibilityFade {
     accepted_scale: f64,
     accepted_offset: (i32, i32),
     pending: Option<PendingVisibilitySample>,
+    /// When the renderer last accepted a sample. `None` until the first one,
+    /// which is also what proves a renderer-owned image exists.
+    accepted_at: Option<Duration>,
     phase: VisibilityPhase,
     spec: Option<sweets_config::WindowAnimationSpec>,
+    /// A pending request to finish the remaining travel within this long.
+    hurry: Option<Duration>,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -83,20 +91,75 @@ pub(super) struct VisibilitySceneSample {
 }
 
 impl WindowVisibilityFade {
+    /// A presentation that is fully present and held until its owner releases
+    /// it: a closing window, a vacated slot cover, or a minimizing window.
     pub(super) fn new(
         generation: TransitionGeneration,
         outer: LayoutRect,
         spec: Option<sweets_config::WindowAnimationSpec>,
     ) -> Self {
+        Self::at(
+            generation,
+            outer,
+            spec,
+            1.0,
+            VisibilityPhase::Waiting(VisibilityDirection::Out),
+        )
+    }
+
+    /// A presentation that starts hidden and is already travelling towards
+    /// presence: a window opening, or one restoring from fully minimized.
+    ///
+    /// There is nothing to hold here - no earlier frame of this window was ever
+    /// presented - so it begins released, in the hidden pose its spec defines.
+    pub(super) fn entering(
+        generation: TransitionGeneration,
+        outer: LayoutRect,
+        spec: sweets_config::WindowAnimationSpec,
+    ) -> Self {
+        Self::travelling(generation, outer, spec, 0.0, VisibilityDirection::In)
+    }
+
+    /// A presentation already travelling from a known visibility.
+    ///
+    /// A group transition that reverses mid-flight resumes this way: its
+    /// replacement starts from the sample the user last saw rather than from a
+    /// fresh endpoint, which is the same rule [`Self::hold_for`] gives the
+    /// transitions that can outlive their reversal.
+    pub(super) fn travelling(
+        generation: TransitionGeneration,
+        outer: LayoutRect,
+        spec: sweets_config::WindowAnimationSpec,
+        from: f32,
+        direction: VisibilityDirection,
+    ) -> Self {
+        Self::at(
+            generation,
+            outer,
+            Some(spec),
+            from,
+            VisibilityPhase::Source(direction),
+        )
+    }
+
+    fn at(
+        generation: TransitionGeneration,
+        outer: LayoutRect,
+        spec: Option<sweets_config::WindowAnimationSpec>,
+        visibility: f32,
+        phase: VisibilityPhase,
+    ) -> Self {
         Self {
             generation,
             outer,
-            accepted_visibility: 1.0,
-            accepted_scale: 1.0,
-            accepted_offset: (0, 0),
+            accepted_visibility: visibility,
+            accepted_scale: visibility_scale(spec, f64::from(visibility)),
+            accepted_offset: visibility_offset(spec, f64::from(visibility)),
             pending: None,
-            phase: VisibilityPhase::Waiting(VisibilityDirection::Out),
+            accepted_at: None,
+            phase,
             spec,
+            hurry: None,
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
         }
@@ -159,6 +222,7 @@ impl WindowVisibilityFade {
             VisibilityPhase::Running {
                 timeline,
                 direction,
+                ..
             } => (
                 timeline
                     .bounded_value(sampled_at)
@@ -190,35 +254,93 @@ impl WindowVisibilityFade {
         self.accepted_visibility = pending.visibility;
         self.accepted_scale = pending.scale;
         self.accepted_offset = pending.offset;
+        self.accepted_at = Some(pending.frame.sampled_at());
         let direction = match self.phase {
             VisibilityPhase::Waiting(_) => return false,
             VisibilityPhase::Running { direction, .. } if pending.endpoint => {
                 self.settle_at(direction);
                 return true;
             }
+            // A hurry that arrived while this sample was in flight retargets
+            // now, from the sample the renderer just accepted.
+            VisibilityPhase::Running {
+                direction,
+                hurried: false,
+                ..
+            } if self.hurry.is_some() => {
+                self.start_travel(direction, pending.frame.sampled_at());
+                return false;
+            }
             VisibilityPhase::Running { .. } => return false,
             VisibilityPhase::Source(direction) => direction,
         };
-        let timeline = self.spec.and_then(|spec| {
-            Timeline::from_config(
-                true,
-                f64::from(self.accepted_visibility),
-                direction.endpoint(),
-                pending.frame.sampled_at(),
-                spec.animation(),
-            )
-            .ok()
-            .flatten()
-        });
-        let Some(timeline) = timeline else {
+        if !self.start_travel(direction, pending.frame.sampled_at()) {
+            // Nothing can carry this transition, so it is already at its
+            // endpoint and its owner may retire it.
             self.settle_at(direction);
             return true;
+        }
+        false
+    }
+
+    /// Installs the travel towards `direction`, returning false when no
+    /// timeline can carry it.
+    fn start_travel(&mut self, direction: VisibilityDirection, start: Duration) -> bool {
+        let hurried = self.hurry.is_some();
+        let Some(timeline) = self.timeline(direction, start) else {
+            return false;
         };
         self.phase = VisibilityPhase::Running {
             timeline,
             direction,
+            hurried,
         };
-        false
+        true
+    }
+
+    /// The timeline for the remaining travel: the hurried one when a bound has
+    /// been requested, otherwise the configured pace.
+    fn timeline(&self, direction: VisibilityDirection, start: Duration) -> Option<Timeline> {
+        let source = f64::from(self.accepted_visibility);
+        let endpoint = direction.endpoint();
+        let Some(within) = self.hurry else {
+            return self.spec.and_then(|spec| {
+                Timeline::from_config(true, source, endpoint, start, spec.animation())
+                    .ok()
+                    .flatten()
+            });
+        };
+        // Scaling by what is left keeps a hurried travel from extending one
+        // that is nearly finished.
+        let remaining = (endpoint - source).abs().max(f64::EPSILON);
+        let duration = within.mul_f64(remaining).max(Duration::from_millis(1));
+        Timeline::new(source, endpoint, start, duration, TimingFunction::Linear)
+            .ok()
+            .flatten()
+    }
+
+    /// Asks for the remaining travel to finish within `within` rather than at
+    /// the configured pace, without restarting or extending it.
+    ///
+    /// A rapid second map uses this: the opening already on screen must reach
+    /// its endpoint quickly so the next topology round can take ownership of a
+    /// finished image. Repeating the request is a no-op, and a request made
+    /// while a sample is in flight applies when that sample is accepted.
+    pub(super) fn hurry(&mut self, within: Duration) {
+        if self.hurry.is_some() {
+            return;
+        }
+        self.hurry = Some(within);
+        let (VisibilityPhase::Running { direction, .. } | VisibilityPhase::Source(direction)) =
+            self.phase
+        else {
+            return;
+        };
+        // Before the first accepted frame there is no sample to travel from,
+        // so the request waits for one instead of starting from nothing.
+        if let (None, Some(accepted_at)) = (self.pending, self.accepted_at) {
+            self.start_travel(direction, accepted_at);
+        }
     }
 
     fn settle_at(&mut self, direction: VisibilityDirection) {
@@ -228,6 +350,7 @@ impl WindowVisibilityFade {
         self.accepted_offset = visibility_offset(self.spec, endpoint);
     }
 
+    /// The sample to draw: the one in flight, or the last accepted one.
     pub(super) fn scene_sample(&self) -> VisibilitySceneSample {
         let (alpha, scale, offset) = self.pending.map_or(
             (
@@ -237,34 +360,73 @@ impl WindowVisibilityFade {
             ),
             |pending| (pending.visibility, pending.scale, pending.offset),
         );
+        self.sample(alpha, scale, offset)
+    }
+
+    /// The last sample the renderer accepted, which is the only valid source
+    /// for an interruption: a sample still in flight was never presented.
+    pub(super) fn accepted_sample(&self) -> VisibilitySceneSample {
+        self.sample(
+            self.accepted_visibility,
+            self.accepted_scale,
+            self.accepted_offset,
+        )
+    }
+
+    /// True once the renderer has accepted at least one sample, so an
+    /// immutable image of this transition exists.
+    pub(super) const fn is_materialized(&self) -> bool {
+        self.accepted_at.is_some()
+    }
+
+    pub(super) fn effect(&self) -> sweets_config::WindowAnimationType {
+        self.spec
+            .map_or(sweets_config::WindowAnimationType::Fade, |spec| {
+                spec.effect()
+            })
+    }
+
+    fn sample(&self, alpha: f32, scale: f64, offset: (i32, i32)) -> VisibilitySceneSample {
         VisibilitySceneSample {
             generation: self.generation,
             outer: self.outer,
-            geometry_outer: super::open_fade::transform_layout_rect(
+            geometry_outer: super::motion::transform_layout_rect(
                 self.outer, self.outer, scale, offset,
             )
             .unwrap_or(self.outer),
             alpha,
             scale,
             offset,
-            effect: self
-                .spec
-                .map_or(sweets_config::WindowAnimationType::Fade, |spec| {
-                    spec.effect()
-                }),
+            effect: self.effect(),
         }
     }
 
     pub(super) fn damage(&self, output_name: &str, special: bool) -> Option<SceneDamage> {
-        self.pending?;
-        Some(SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
-            geometry: super::open_fade::transition_damage_bounds(
+        self.damage_over(
+            super::motion::transition_damage_bounds(
                 self.outer,
                 visibility_endpoint_offset(self.spec),
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
+            output_name,
+            special,
+        )
+    }
+
+    /// Damage over an explicit extent, for a transition whose swept area is
+    /// not derived from one window rectangle - a whole-output overlay moves
+    /// every window it covers.
+    pub(super) fn damage_over(
+        &self,
+        geometry: smithay::utils::Rectangle<i32, smithay::utils::Logical>,
+        output_name: &str,
+        special: bool,
+    ) -> Option<SceneDamage> {
+        self.pending?;
+        Some(SceneDamage {
+            id: self.damage_id.clone(),
+            commit: self.damage_commit,
+            geometry,
             output_name: output_name.to_owned(),
             exclusive_output: true,
             special,
@@ -274,7 +436,7 @@ impl WindowVisibilityFade {
 
 fn visibility_scale(spec: Option<sweets_config::WindowAnimationSpec>, visibility: f64) -> f64 {
     spec.map_or(1.0, |spec| {
-        super::open_fade::whole_object_scale(spec, visibility)
+        super::motion::whole_object_scale(spec, visibility)
     })
 }
 
@@ -283,12 +445,12 @@ fn visibility_offset(
     visibility: f64,
 ) -> (i32, i32) {
     spec.map_or((0, 0), |spec| {
-        super::open_fade::whole_object_offset(spec, visibility)
+        super::motion::whole_object_offset(spec, visibility)
     })
 }
 
 fn visibility_endpoint_offset(spec: Option<sweets_config::WindowAnimationSpec>) -> (i32, i32) {
-    spec.map_or((0, 0), super::open_fade::whole_object_endpoint_offset)
+    spec.map_or((0, 0), super::motion::whole_object_endpoint_offset)
 }
 
 #[cfg(test)]

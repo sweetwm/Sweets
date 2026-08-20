@@ -29,15 +29,61 @@ pub(super) struct SpecialPresentation {
     pub(super) bounds: LayoutRect,
 }
 
-pub(super) struct ActiveResizeTransaction {
+/// One held-presentation transition, in whichever phase it currently occupies.
+///
+/// A transition fences its participants, hands off, then animates them toward
+/// the target. Those phases are strictly sequential - a measured run installed
+/// twenty-six visual phases and never began a protocol round while one was
+/// live - so they share one slot. Holding them apart in two fields left that
+/// sequencing as an emergent property that nothing enforced; one slot makes an
+/// overlap unrepresentable.
+pub(super) enum Transition {
+    /// Fencing participants. Nothing it has produced has reached the renderer.
+    Protocol(ProtocolTransition),
+    /// Handed off. Its members are animating toward the target.
+    Visual(super::super::relayout::RelayoutBatch),
+}
+
+impl Transition {
+    pub(super) const fn as_protocol(&self) -> Option<&ProtocolTransition> {
+        match self {
+            Self::Protocol(protocol) => Some(protocol),
+            Self::Visual(_) => None,
+        }
+    }
+
+    pub(super) const fn as_protocol_mut(&mut self) -> Option<&mut ProtocolTransition> {
+        match self {
+            Self::Protocol(protocol) => Some(protocol),
+            Self::Visual(_) => None,
+        }
+    }
+
+    pub(super) const fn as_visual(&self) -> Option<&super::super::relayout::RelayoutBatch> {
+        match self {
+            Self::Visual(batch) => Some(batch),
+            Self::Protocol(_) => None,
+        }
+    }
+
+    pub(super) const fn as_visual_mut(
+        &mut self,
+    ) -> Option<&mut super::super::relayout::RelayoutBatch> {
+        match self {
+            Self::Visual(batch) => Some(batch),
+            Self::Protocol(_) => None,
+        }
+    }
+}
+
+pub(super) struct ProtocolTransition {
     pub(super) generation: u64,
     pub(super) barrier: Barrier,
     pub(super) topology_changed: bool,
+    /// Per-view destination geometry. Appearance is resolved at handoff.
     pub(super) targets: Vec<(ViewId, PresentedTarget)>,
-    pub(super) order: Vec<ViewId>,
-    pub(super) focus: Option<ViewId>,
-    pub(super) special: Vec<ViewId>,
-    pub(super) special_overlay: Option<SpecialPresentation>,
+    /// Membership the desktop is moving toward.
+    pub(super) target: super::scene::TargetMembership,
     /// Participants whose pending commit has not yet satisfied the fence.
     pub(super) waiting: Vec<super::readiness::ConfigureParticipant>,
     /// Participants whose pending commit satisfied the fence but whose surface
@@ -52,6 +98,100 @@ pub(super) struct ActiveResizeTransaction {
     pub(super) staged: bool,
     pub(super) blocked_clients: BlockedClients,
     pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
+}
+
+impl ProtocolTransition {
+    /// Moves one participant from waiting to applying.
+    ///
+    /// A pre-commit hook proves only that the *pending* state covers the
+    /// target; Smithay applies it once every blocker on that commit clears.
+    /// The participant is therefore tracked until its commit lands, and it
+    /// never travels back to waiting.
+    pub(super) fn satisfy_pending(
+        &mut self,
+        view_id: ViewId,
+        evidence: super::super::view::CommitEvidence,
+    ) -> Option<super::super::view::ConfigureFence> {
+        let index = self.waiting.iter().position(|participant| {
+            participant.view_id == view_id && participant.is_ready(evidence)
+        })?;
+        let participant = self.waiting.remove(index);
+        let fence = participant.fence;
+        self.applying.push(participant);
+        Some(fence)
+    }
+
+    /// Retires a participant whose applied commit satisfies its fence.
+    pub(super) fn retire_applied(
+        &mut self,
+        view_id: ViewId,
+        evidence: super::super::view::CommitEvidence,
+    ) -> bool {
+        let Some(index) = self.applying.iter().position(|participant| {
+            participant.view_id == view_id && participant.is_ready(evidence)
+        }) else {
+            return false;
+        };
+        self.applying.remove(index);
+        true
+    }
+
+    pub(super) fn waiting_is_empty(&self) -> bool {
+        self.waiting.is_empty()
+    }
+
+    pub(super) fn waiting_len(&self) -> usize {
+        self.waiting.len()
+    }
+
+    pub(super) fn applying_len(&self) -> usize {
+        self.applying.len()
+    }
+
+    /// Signals the barrier and hands back the clients whose commits it held.
+    ///
+    /// Only valid once nothing is waiting: staging early would release a
+    /// blocked client before the round it belongs to is complete.
+    pub(super) fn stage(&mut self) -> Option<BlockedClients> {
+        if !self.waiting.is_empty() {
+            return None;
+        }
+        self.staged = true;
+        self.barrier.signal();
+        Some(std::mem::take(&mut self.blocked_clients))
+    }
+
+    /// True once the barrier is signaled but some participant's commit has not
+    /// been applied yet. See `ShellState::presentation_swap_is_incomplete`.
+    pub(super) fn swap_is_incomplete(&self) -> bool {
+        super::readiness::staged_swap_is_incomplete(self.staged, self.applying.len())
+    }
+
+    /// A staged round hands off only once every applied commit has landed.
+    pub(super) fn is_ready_for_handoff(&self) -> bool {
+        super::readiness::staged_handoff_is_ready(
+            self.staged,
+            self.waiting.len(),
+            self.applying.len(),
+        )
+    }
+
+    /// Every participant still pacing its held output, waiting or applying.
+    pub(super) fn pacing_participants(
+        &self,
+    ) -> impl Iterator<Item = &super::readiness::ConfigureParticipant> {
+        self.waiting.iter().chain(self.applying.iter())
+    }
+
+    /// Drops a destroyed view from every part of the round together.
+    pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
+        self.waiting
+            .retain(|participant| participant.view_id != view_id);
+        self.applying
+            .retain(|participant| participant.view_id != view_id);
+        self.targets.retain(|(id, _)| *id != view_id);
+        self.target.forget(view_id, replacement_focus);
+    }
 }
 
 #[derive(Default)]
@@ -81,8 +221,19 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
     true
 }
 
-pub(crate) struct ResizeTransactions {
-    pub(super) active: Option<ActiveResizeTransaction>,
+/// Everything the desktop is presenting, and everything moving it.
+///
+/// These members have three genuinely different lifetimes, and naming them
+/// together is the point rather than a compromise. The held sample lives while
+/// a chain holds the desktop and is released when it drains. An outgoing image
+/// is released by its barrier, which a superseded round hands to its successor,
+/// so it can outlive the round that created it. A group transition is created
+/// at a handoff and runs to its own endpoint. Collapsing three lifetimes into
+/// one value would hide that; collecting them behind one owner means the
+/// questions asked of all three - who holds the presentation, what settles it,
+/// what is on screen - are answered in one place and cannot miss a member.
+pub(crate) struct Presentation {
+    pub(super) active: Option<Transition>,
     pub(super) queued: bool,
     /// A map arrived while an opening transform still owned the visual source.
     /// Keep the current resize running and capture the newest topology only
@@ -92,17 +243,31 @@ pub(crate) struct ResizeTransactions {
     pub(super) queued_barrier: Option<Barrier>,
     pub(super) queued_blocked_clients: BlockedClients,
     pub(super) deferred_configure: bool,
-    pub(super) presented_order: Option<Vec<ViewId>>,
-    pub(super) presented_maximized: Option<Vec<ViewId>>,
-    pub(super) presented_focus: Option<Option<ViewId>>,
-    pub(super) presented_special: Option<Vec<ViewId>>,
-    pub(super) presented_special_overlay: Option<Option<SpecialPresentation>>,
+    /// The complete last presented sample: the held global half and every
+    /// view's presented geometry. See [`super::scene::PresentedScene`] for why
+    /// both halves are one value.
+    pub(super) presented: super::scene::PresentedScene,
+    /// Renderer-owned images of windows that have left the scene, each held
+    /// until the barrier that replaces it is ready.
+    pub(in crate::shell) outgoing: Vec<crate::shell::OutgoingPresentation>,
+    /// Numbered workspace slides, at most one per output, and the switches
+    /// waiting for a handoff to start one.
+    pub(in crate::shell) workspaces: Vec<crate::shell::workspace_transition::WorkspaceTransition>,
+    pub(in crate::shell) pending_workspaces:
+        Vec<crate::shell::workspace_transition::WorkspaceSwitchIntent>,
+    /// The special workspace overlay, and the toggle waiting to start one.
+    pub(in crate::shell) special:
+        Option<crate::shell::special_workspace_transition::SpecialWorkspaceTransition>,
+    pub(in crate::shell) pending_special:
+        Option<crate::shell::special_workspace_transition::SpecialWorkspaceIntent>,
+    /// One sequence for every transition generation the desktop issues.
+    pub(in crate::shell) next_transition_generation: crate::animation::TransitionGeneration,
     next_generation: u64,
     pub(super) timer_update: ResizeTransactionTimerUpdate,
     released_clients: BlockedClients,
 }
 
-impl Default for ResizeTransactions {
+impl Default for Presentation {
     fn default() -> Self {
         Self {
             active: None,
@@ -112,11 +277,13 @@ impl Default for ResizeTransactions {
             queued_barrier: None,
             queued_blocked_clients: BlockedClients::default(),
             deferred_configure: false,
-            presented_order: None,
-            presented_maximized: None,
-            presented_focus: None,
-            presented_special: None,
-            presented_special_overlay: None,
+            presented: super::scene::PresentedScene::default(),
+            outgoing: Vec::new(),
+            workspaces: Vec::new(),
+            pending_workspaces: Vec::new(),
+            special: None,
+            pending_special: None,
+            next_transition_generation: crate::animation::TransitionGeneration::FIRST,
             next_generation: 1,
             timer_update: ResizeTransactionTimerUpdate::Unchanged,
             released_clients: BlockedClients::default(),
@@ -124,9 +291,15 @@ impl Default for ResizeTransactions {
     }
 }
 
-impl ResizeTransactions {
+impl Presentation {
+    /// True while a protocol round is fencing. The visual phase that follows
+    /// handoff deliberately does not count: nineteen callers use this to decide
+    /// whether to queue rather than start another round, and an animation must
+    /// not block that.
     pub(crate) fn is_active(&self) -> bool {
-        self.active.is_some()
+        self.active
+            .as_ref()
+            .is_some_and(|transition| matches!(transition, super::state::Transition::Protocol(_)))
     }
 
     pub(crate) fn defer_configure(&mut self) {
@@ -179,7 +352,7 @@ impl ResizeTransactions {
 mod tests {
     use smithay::wayland::compositor::Barrier;
 
-    use super::{ResizeTransactions, record_unique};
+    use super::{Presentation, record_unique};
 
     #[derive(Clone, Copy, Eq, PartialEq)]
     struct SimulatedClient(u8);
@@ -201,7 +374,7 @@ mod tests {
 
     #[test]
     fn rapid_transactions_share_one_latest_barrier() {
-        let mut transactions = ResizeTransactions::default();
+        let mut transactions = Presentation::default();
 
         transactions.queue_latest();
         let first = transactions.queued_barrier();
@@ -215,9 +388,9 @@ mod tests {
 
     #[test]
     fn deferred_map_capture_is_independent_from_the_latest_barrier() {
-        let mut transactions = ResizeTransactions {
+        let mut transactions = Presentation {
             deferred_map_capture: true,
-            ..ResizeTransactions::default()
+            ..Presentation::default()
         };
         transactions.queue_latest();
 

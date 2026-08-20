@@ -3,8 +3,9 @@ use tracing::debug;
 
 use super::{
     ShellState,
+    motion::GeometryMotion,
     movement::{MoveGeometry, WindowMovement},
-    resize::{ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content},
+    resize::{ResizeGeometry, ResizeVisual, WindowResize},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -212,26 +213,11 @@ impl ShellState {
         let needs_move = changed
             .iter()
             .any(|(_, primitive)| *primitive == RelayoutPrimitive::Move);
-        let frozen_content_valid = !needs_resize
-            || changed.iter().all(|(candidate, _)| {
-                frozen_resize_content(
-                    ResizeGeometry {
-                        outer: candidate.source_outer,
-                        content: candidate.source_content,
-                    },
-                    ResizeGeometry {
-                        outer: candidate.target_outer,
-                        content: candidate.target_content,
-                    },
-                )
-                .is_some()
-            });
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
         let common_ready =
             self.animations.enabled() && covering_ready && !topology_changed && geometry_valid;
         let natural_available = common_ready
-            && frozen_content_valid
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
         let position_only_available =
@@ -246,7 +232,6 @@ impl ShellState {
                 topology_changed,
                 covering_ready,
                 geometry_valid,
-                frozen_content_valid,
                 needs_move,
                 needs_resize,
                 animations_enabled = self.animations.enabled(),
@@ -278,8 +263,7 @@ impl ShellState {
         // for every member. If an explicit layout change cannot preserve one
         // frozen natural-size image, the bounded fallback keeps final ready
         // windows at their natural size and translates only their position.
-        let generation = self.next_relayout_generation;
-        self.next_relayout_generation = self.next_relayout_generation.next();
+        let generation = self.next_generation();
         let spec = if natural_enabled && needs_resize {
             resize_spec
         } else {
@@ -300,8 +284,7 @@ impl ShellState {
             })
             .count();
         for view in &mut self.views {
-            view.movement = None;
-            view.resize = None;
+            view.motion = None;
         }
         let mut members = Vec::with_capacity(changed.len());
         for (candidate, primitive) in changed {
@@ -325,14 +308,14 @@ impl ShellState {
             // continue pacing or apply its transform a second time.
             view.open_fade = None;
             if let Some((source, target)) = position_geometry {
-                view.movement = Some(
+                view.motion = Some(GeometryMotion::Move(
                     WindowMovement::new(generation, candidate.source_output, source, target, spec)
                         .with_exclusive_output(
                             layout_reposition.movement_is_output_exclusive(candidate.id),
                         ),
-                );
+                ));
             } else if needs_resize {
-                view.resize = Some(WindowResize::new(
+                view.motion = Some(GeometryMotion::Resize(WindowResize::new(
                     generation,
                     candidate.source_output,
                     ResizeGeometry {
@@ -346,9 +329,9 @@ impl ShellState {
                     candidate.source_visual,
                     candidate.target_visual,
                     spec,
-                ));
+                )));
             } else if primitive == RelayoutPrimitive::Move {
-                view.movement = Some(
+                view.motion = Some(GeometryMotion::Move(
                     WindowMovement::new(
                         generation,
                         candidate.source_output,
@@ -365,7 +348,7 @@ impl ShellState {
                     .with_exclusive_output(
                         layout_reposition.movement_is_output_exclusive(candidate.id),
                     ),
-                );
+                ));
             }
             members.push(candidate.id);
         }
@@ -374,36 +357,41 @@ impl ShellState {
                 != self
                     .views
                     .iter()
-                    .filter(|view| view.movement.is_some() || view.resize.is_some())
+                    .filter(|view| {
+                        view.motion
+                            .as_ref()
+                            .is_some_and(|motion| motion.as_move().is_some())
+                            || view
+                                .motion
+                                .as_ref()
+                                .is_some_and(|motion| motion.as_resize().is_some())
+                    })
                     .count()
             || members.is_empty()
         {
             self.settle_window_relayout();
             return false;
         }
-        self.relayout_batch = RelayoutBatch {
+        let batch = RelayoutBatch {
             source_order,
             target_order,
             members,
             maximize_cover,
         };
         debug!(
-            members = self.relayout_batch.members.len(),
+            members = batch.members.len(),
             needs_move, needs_resize, position_only, "admitted coordinated relayout"
         );
+        self.install_visual_phase(batch);
         true
     }
 
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
-        let changed = self
-            .views
-            .iter()
-            .any(|view| view.movement.is_some() || view.resize.is_some());
+        let changed = self.views.iter().any(|view| view.motion.is_some());
         for view in &mut self.views {
-            view.movement = None;
-            view.resize = None;
+            view.motion = None;
         }
-        self.relayout_batch = RelayoutBatch::default();
+        self.clear_visual_phase();
         changed
     }
 
@@ -419,41 +407,40 @@ impl ShellState {
                 .find(|view| view.id() == view_id)
                 .is_some_and(|view| {
                     live_or_retained_output_exclusive(
-                        view.movement.as_ref().map(WindowMovement::exclusive_output),
-                        view.presented_output_exclusive(),
+                        view.motion
+                            .as_ref()
+                            .and_then(GeometryMotion::as_move)
+                            .map(WindowMovement::exclusive_output),
+                        self.presented_view_output_exclusive(view_id),
                     )
                 })
     }
 
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
-        if self.relayout_batch.members.is_empty() {
+        let batch = self.visual_batch()?;
+        if batch.members.is_empty() {
             return None;
         }
-        let source_pending = self.relayout_batch.members.iter().any(|id| {
+        let source_pending = batch.members.iter().any(|id| {
             self.views
                 .iter()
                 .find(|view| view.id() == *id)
-                .is_some_and(|view| {
-                    view.movement
-                        .as_ref()
-                        .is_some_and(WindowMovement::is_source_phase)
-                        || view
-                            .resize
-                            .as_ref()
-                            .is_some_and(WindowResize::is_source_phase)
+                .is_some_and(|view| match view.motion.as_ref() {
+                    Some(GeometryMotion::Move(movement)) => movement.is_source_phase(),
+                    Some(GeometryMotion::Resize(resize)) => resize.is_source_phase(),
+                    None => false,
                 })
         });
         if source_pending {
             return Some(compose_relayout_order(
-                &self.relayout_batch.source_order,
-                &self.relayout_batch.target_order,
+                &batch.source_order,
+                &batch.target_order,
                 &[],
                 &[],
                 true,
             ));
         }
-        let overlay = self
-            .relayout_batch
+        let overlay = batch
             .source_order
             .iter()
             .copied()
@@ -461,22 +448,18 @@ impl ShellState {
                 self.views
                     .iter()
                     .find(|view| view.id() == *id)
-                    .is_some_and(|view| {
-                        view.movement
-                            .as_ref()
-                            .is_some_and(|movement| !movement.scene_is_endpoint())
-                            || view
-                                .resize
-                                .as_ref()
-                                .is_some_and(|resize| !resize.scene_is_endpoint())
+                    .is_some_and(|view| match view.motion.as_ref() {
+                        Some(GeometryMotion::Move(movement)) => !movement.scene_is_endpoint(),
+                        Some(GeometryMotion::Resize(resize)) => !resize.scene_is_endpoint(),
+                        None => false,
                     })
             })
             .collect::<Vec<_>>();
         Some(compose_relayout_order(
-            &self.relayout_batch.source_order,
-            &self.relayout_batch.target_order,
+            &batch.source_order,
+            &batch.target_order,
             &overlay,
-            self.relayout_batch
+            batch
                 .maximize_cover
                 .as_ref()
                 .filter(|transition| transition.entering)
@@ -489,21 +472,26 @@ impl ShellState {
     /// target membership, so a sibling retained under the growing cover cannot
     /// receive pointer focus or clicks.
     pub(super) fn maximize_cover_input_order(&self) -> Option<Vec<ViewId>> {
-        self.relayout_batch
+        let batch = self.visual_batch()?;
+        batch
             .maximize_cover
             .as_ref()
-            .map(|_| self.relayout_batch.target_order.clone())
+            .map(|_| batch.target_order.clone())
     }
 
     pub(super) fn prune_relayout_batch(&mut self) {
-        self.relayout_batch.members.retain(|id| {
-            self.views
-                .iter()
-                .find(|view| view.id() == *id)
-                .is_some_and(|view| view.movement.is_some() || view.resize.is_some())
-        });
-        if self.relayout_batch.members.is_empty() {
-            self.relayout_batch = RelayoutBatch::default();
+        let animating = self
+            .views
+            .iter()
+            .filter(|view| view.motion.is_some())
+            .map(super::View::id)
+            .collect::<Vec<_>>();
+        let Some(batch) = self.visual_batch_mut() else {
+            return;
+        };
+        batch.members.retain(|id| animating.contains(id));
+        if batch.members.is_empty() {
+            self.clear_visual_phase();
         }
     }
 }
@@ -699,7 +687,7 @@ mod tests {
         keyboard_output_reposition, live_or_retained_output_exclusive,
         relayout_output_set_is_valid, reposition_geometry, select_relayout_admission,
     };
-    use crate::shell::resize::{ResizeGeometry, frozen_resize_content};
+    use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
     #[test]
@@ -912,8 +900,8 @@ mod tests {
         let old_content = LayoutRect::new((104, 204), (292, 692));
         let new_outer = LayoutRect::new((500, 40), (700, 300));
         let new_content = LayoutRect::new((504, 44), (692, 292));
-        assert!(
-            frozen_resize_content(
+        assert_eq!(
+            resize_content_path(
                 ResizeGeometry {
                     outer: old_outer,
                     content: old_content,
@@ -922,8 +910,8 @@ mod tests {
                     outer: new_outer,
                     content: new_content,
                 },
-            )
-            .is_none()
+            ),
+            ResizeContentPath::Mixed
         );
         let (source, target) = reposition_geometry(
             LayoutRepositionPolicy::Fallback,
@@ -969,8 +957,8 @@ mod tests {
         let new_stack = LayoutRect::new((316, 300), (476, 292));
         let new_content = LayoutRect::new((320, 304), (468, 284));
 
-        assert!(
-            frozen_resize_content(
+        assert_eq!(
+            resize_content_path(
                 ResizeGeometry {
                     outer: released_overlay,
                     content: released_overlay.inset(4),
@@ -979,8 +967,8 @@ mod tests {
                     outer: new_stack,
                     content: new_content,
                 },
-            )
-            .is_none()
+            ),
+            ResizeContentPath::Mixed
         );
 
         let (source, target) = reposition_geometry(

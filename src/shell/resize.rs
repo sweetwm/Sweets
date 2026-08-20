@@ -1,22 +1,21 @@
 use std::time::Duration;
 
-use smithay::{
-    backend::renderer::{element::Id, utils::CommitCounter},
-    utils::{Logical, Point, Rectangle},
-};
+use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
     animation::{
-        AnimationFrameSample, Timeline, TransitionGeneration, interpolate_i32,
-        interpolate_nonnegative_i32,
+        AnimationFrameSample, TransitionGeneration, interpolate_i32, interpolate_nonnegative_i32,
     },
     desktop::ViewId,
     layout::LayoutRect,
 };
 
 use super::{
-    SceneBlur, ShellState, appearance::PresentedAppearance, effect::RetainedProtocolBlurs,
+    SceneBlur, ShellState,
+    appearance::PresentedAppearance,
+    effect::RetainedProtocolBlurs,
     hit_test::SceneDamage,
+    motion::{GeometryMotion, MotionAccept, MotionCore},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,6 +43,34 @@ pub(super) struct ResizeVisual {
 pub(crate) enum FrozenResizeContent {
     Source,
     Destination,
+}
+
+/// Which committed frame covers the interpolated content rectangle, and how the
+/// rectangle has to travel for one of them always to.
+///
+/// A frame is cropped, never stretched, so it can only be submitted while the
+/// interpolated size fits inside it. When one endpoint contains the other that
+/// holds for a straight path. When one axis grows while the other shrinks
+/// neither endpoint contains the whole path, and a straight line between them
+/// leaves both frames short - which is why a stack window entering a master
+/// area narrower than half the output used to animate not at all. Such a resize
+/// travels through the componentwise minimum instead: the source frame covers
+/// everything up to it and the destination frame everything after, so the two
+/// candidates change over exactly once, at the midpoint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ResizeContentPath {
+    Covering(FrozenResizeContent),
+    Mixed,
+}
+
+impl ResizeContentPath {
+    fn frame_at(self, progress: f64) -> FrozenResizeContent {
+        match self {
+            Self::Covering(frame) => frame,
+            Self::Mixed if progress < 0.5 => FrozenResizeContent::Source,
+            Self::Mixed => FrozenResizeContent::Destination,
+        }
+    }
 }
 
 impl From<PresentedAppearance> for ResizeVisual {
@@ -79,30 +106,18 @@ struct PendingResizeSample {
     endpoint: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
-enum ResizePhase {
-    Source,
-    Running(Timeline),
-    Held,
-}
-
 pub(super) struct WindowResize {
-    generation: TransitionGeneration,
-    output_name: String,
+    core: MotionCore,
     source: ResizeGeometry,
     target: ResizeGeometry,
     source_visual: ResizeVisual,
     target_visual: ResizeVisual,
-    frozen_content: FrozenResizeContent,
+    content_path: ResizeContentPath,
     accepted: ResizeGeometry,
     accepted_progress: f64,
     pending: Option<PendingResizeSample>,
     materialized: bool,
-    phase: ResizePhase,
-    spec: sweets_config::AnimationSpec,
     protocol_blurs: RetainedProtocolBlurs,
-    damage_id: Id,
-    damage_commit: CommitCounter,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -138,12 +153,12 @@ impl ResizeSceneSample {
 }
 
 impl WindowResize {
-    pub(super) fn generation(&self) -> TransitionGeneration {
-        self.generation
+    pub(super) const fn generation(&self) -> TransitionGeneration {
+        self.core.generation()
     }
 
     pub(super) fn output_name(&self) -> &str {
-        &self.output_name
+        self.core.output_name()
     }
 
     pub(super) fn new(
@@ -155,25 +170,18 @@ impl WindowResize {
         target_visual: ResizeVisual,
         spec: sweets_config::AnimationSpec,
     ) -> Self {
-        let frozen_content = frozen_resize_content(source, target)
-            .expect("resize animation admission requires one covering endpoint");
         Self {
-            generation,
-            output_name,
+            core: MotionCore::new(generation, output_name, spec),
             source,
             target,
             source_visual,
             target_visual,
-            frozen_content,
+            content_path: resize_content_path(source, target),
             accepted: source,
             accepted_progress: 0.0,
             pending: None,
             materialized: false,
-            phase: ResizePhase::Source,
-            spec,
             protocol_blurs: RetainedProtocolBlurs::default(),
-            damage_id: Id::new(),
-            damage_commit: CommitCounter::default(),
         }
     }
 
@@ -185,19 +193,17 @@ impl WindowResize {
         if self.pending.is_some() {
             return false;
         }
-        let (geometry, progress, endpoint) = match self.phase {
-            ResizePhase::Source => (self.source, 0.0, false),
-            ResizePhase::Running(timeline) => {
-                let progress = timeline.bounded_progress(sampled_at);
-                let geometry =
-                    interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target);
-                (geometry, progress, timeline.is_done(sampled_at))
-            }
-            ResizePhase::Held => return false,
+        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
+            return false;
         };
-        self.damage_commit.increment();
+        let geometry = if self.core.is_source_phase() {
+            self.source
+        } else {
+            interpolate_geometry(self.source, self.target, progress, self.content_path)
+                .unwrap_or(self.target)
+        };
         self.pending = Some(PendingResizeSample {
-            frame: AnimationFrameSample::new(self.generation, sampled_at),
+            frame: self.core.frame(sampled_at),
             geometry,
             progress,
             endpoint,
@@ -209,33 +215,19 @@ impl WindowResize {
         let Some(pending) = self.pending.take() else {
             return false;
         };
-        if pending.frame.generation() != self.generation {
-            return false;
-        }
-        self.accepted = pending.geometry;
-        self.accepted_progress = pending.progress;
-        match self.phase {
-            ResizePhase::Source => {
-                let timeline =
-                    Timeline::from_config(true, 0.0, 1.0, pending.frame.sampled_at(), self.spec)
-                        .ok()
-                        .flatten();
-                if let Some(timeline) = timeline {
-                    self.phase = ResizePhase::Running(timeline);
-                    false
-                } else {
-                    self.accepted = self.target;
-                    self.accepted_progress = 1.0;
-                    true
-                }
+        let (accepted_geometry, accepted_progress) = (pending.geometry, pending.progress);
+        match self.core.accept_frame(pending.frame, pending.endpoint) {
+            MotionAccept::Rejected => false,
+            MotionAccept::Running => {
+                self.accepted = accepted_geometry;
+                self.accepted_progress = accepted_progress;
+                false
             }
-            ResizePhase::Running(_) if pending.endpoint => {
+            MotionAccept::Endpoint => {
                 self.accepted = self.target;
                 self.accepted_progress = 1.0;
                 true
             }
-            ResizePhase::Running(_) => false,
-            ResizePhase::Held => false,
         }
     }
 
@@ -246,7 +238,7 @@ impl WindowResize {
                 (sample.geometry, sample.progress)
             });
         ResizeSceneSample {
-            generation: self.generation,
+            generation: self.core.generation(),
             source: self.source,
             target: self.target,
             geometry,
@@ -260,28 +252,28 @@ impl WindowResize {
                 self.target_visual.radius,
                 progress,
             ),
-            frozen_content: self.frozen_content,
+            frozen_content: self.content_path.frame_at(progress),
         }
     }
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
         let pending = self.pending?;
         Some(SceneDamage {
-            id: self.damage_id.clone(),
-            commit: self.damage_commit,
+            id: self.core.damage_id().clone(),
+            commit: self.core.damage_commit(),
             geometry: union(
                 self.accepted.outer,
                 pending.geometry.outer,
                 crate::rendering::MAX_EXPANDED_RADIUS,
             ),
-            output_name: self.output_name.clone(),
+            output_name: self.core.output_name().to_owned(),
             exclusive_output: false,
             special,
         })
     }
 
-    pub(super) fn is_source_phase(&self) -> bool {
-        matches!(self.phase, ResizePhase::Source)
+    pub(super) const fn is_source_phase(&self) -> bool {
+        self.core.is_source_phase()
     }
 
     pub(super) fn scene_is_endpoint(&self) -> bool {
@@ -308,8 +300,8 @@ impl ShellState {
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(resize) = &mut view.resize
-                && resize.output_name == output_name
+            if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut)
+                && resize.output_name() == output_name
             {
                 prepared |= resize.prepare(sampled_at);
             }
@@ -319,21 +311,24 @@ impl ShellState {
 
     pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
         let accepted = self.views.iter().any(|view| {
-            view.resize
+            view.motion
                 .as_ref()
-                .is_some_and(|resize| resize.output_name == output_name && resize.pending.is_some())
+                .and_then(GeometryMotion::as_resize)
+                .is_some_and(|resize| {
+                    resize.output_name() == output_name && resize.pending.is_some()
+                })
         });
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
-                let resize = view.resize.as_mut()?;
-                (resize.output_name == output_name && resize.accept()).then_some(view.id())
+                let resize = view.motion.as_mut()?.as_resize_mut()?;
+                (resize.output_name() == output_name && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.resize = None;
+                view.motion = None;
             }
         }
         self.prune_relayout_batch();
@@ -349,8 +344,8 @@ impl ShellState {
         for resize in self
             .views
             .iter_mut()
-            .filter_map(|view| view.resize.as_mut())
-            .filter(|resize| resize.output_name == output_name)
+            .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
+            .filter(|resize| resize.output_name() == output_name)
         {
             changed |= resize.mark_materialized();
         }
@@ -360,24 +355,25 @@ impl ShellState {
     pub(super) fn resize_destination_is_materialized(&self) -> bool {
         self.views
             .iter()
-            .filter_map(|view| view.resize.as_ref())
+            .filter_map(|view| view.motion.as_ref().and_then(GeometryMotion::as_resize))
             .all(|resize| resize.materialized)
     }
 
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
         self.views.iter().any(|view| {
-            view.resize.as_ref().is_some_and(|resize| {
-                resize.output_name == output_name && !matches!(resize.phase, ResizePhase::Held)
-            })
+            view.motion
+                .as_ref()
+                .and_then(GeometryMotion::as_resize)
+                .is_some_and(|resize| resize.output_name() == output_name && !resize.core.is_held())
         })
     }
 
     pub(super) fn hold_window_resizes(&mut self) -> bool {
         let mut changed = false;
         for view in &mut self.views {
-            if let Some(resize) = &mut view.resize {
+            if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut) {
                 resize.pending = None;
-                resize.phase = ResizePhase::Held;
+                resize.core.hold();
                 changed = true;
             }
         }
@@ -385,9 +381,17 @@ impl ShellState {
     }
 
     pub(crate) fn settle_window_resizes(&mut self) -> bool {
-        let changed = self.views.iter().any(|view| view.resize.is_some());
+        // Only resizes settle here; a movement on another view keeps running.
+        let mut changed = false;
         for view in &mut self.views {
-            view.resize = None;
+            if view
+                .motion
+                .as_ref()
+                .is_some_and(|motion| motion.as_resize().is_some())
+            {
+                view.motion = None;
+                changed = true;
+            }
         }
         self.prune_relayout_batch();
         changed
@@ -401,12 +405,13 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .resize
-            .as_ref()?;
+            .motion
+            .as_ref()?
+            .as_resize()?;
         Some((
             resize.accepted.outer,
             resize.accepted.content,
-            &resize.output_name,
+            resize.output_name(),
         ))
     }
 
@@ -415,8 +420,9 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .resize
-            .as_ref()?;
+            .motion
+            .as_ref()?
+            .as_resize()?;
         Some(ResizeVisual {
             opacity: interpolate_f32(
                 resize.source_visual.opacity,
@@ -436,8 +442,9 @@ impl ShellState {
             .views
             .iter()
             .find(|view| view.id() == id)?
-            .resize
+            .motion
             .as_ref()
+            .and_then(GeometryMotion::as_resize)
             .map(WindowResize::scene_sample)?;
         let move_target = (self.desktop.move_overlay() == Some(id))
             .then(|| self.desktop.target(id))
@@ -447,7 +454,10 @@ impl ShellState {
 
     pub(super) fn resize_damage(&self, id: ViewId) -> Option<SceneDamage> {
         let view = self.views.iter().find(|view| view.id() == id)?;
-        view.resize.as_ref()?.damage(self.presented_is_special(id))
+        view.motion
+            .as_ref()?
+            .as_resize()?
+            .damage(self.presented_is_special(id))
     }
 }
 
@@ -455,23 +465,30 @@ fn interpolate_geometry(
     source: ResizeGeometry,
     target: ResizeGeometry,
     progress: f64,
+    path: ResizeContentPath,
 ) -> Result<ResizeGeometry, crate::animation::GeometryError> {
-    Ok(ResizeGeometry {
-        outer: interpolate_rect(source.outer, target.outer, progress)?,
-        content: interpolate_rect(source.content, target.content, progress)?,
-    })
+    match path {
+        ResizeContentPath::Covering(_) => Ok(ResizeGeometry {
+            outer: interpolate_rect(source.outer, target.outer, progress)?,
+            content: interpolate_rect(source.content, target.content, progress)?,
+        }),
+        ResizeContentPath::Mixed => Ok(ResizeGeometry {
+            outer: interpolate_rect_through_minimum(source.outer, target.outer, progress)?,
+            content: interpolate_rect_through_minimum(source.content, target.content, progress)?,
+        }),
+    }
 }
 
-pub(super) fn frozen_resize_content(
+pub(super) fn resize_content_path(
     source: ResizeGeometry,
     target: ResizeGeometry,
-) -> Option<FrozenResizeContent> {
+) -> ResizeContentPath {
     if contains_size(source.content.size, target.content.size) {
-        Some(FrozenResizeContent::Source)
+        ResizeContentPath::Covering(FrozenResizeContent::Source)
     } else if contains_size(target.content.size, source.content.size) {
-        Some(FrozenResizeContent::Destination)
+        ResizeContentPath::Covering(FrozenResizeContent::Destination)
     } else {
-        None
+        ResizeContentPath::Mixed
     }
 }
 
@@ -492,6 +509,37 @@ fn interpolate_rect(
         (
             interpolate_nonnegative_i32(source.size.0, target.size.0, progress)?,
             interpolate_nonnegative_i32(source.size.1, target.size.1, progress)?,
+        ),
+    ))
+}
+
+/// Interpolates position straight while the size detours through the
+/// componentwise minimum of the two endpoints, reaching it at the midpoint.
+///
+/// Both halves stay inside the endpoint whose frame is submitted for them, so
+/// every pixel still comes from one complete client frame.
+fn interpolate_rect_through_minimum(
+    source: LayoutRect,
+    target: LayoutRect,
+    progress: f64,
+) -> Result<LayoutRect, crate::animation::GeometryError> {
+    let minimum = (
+        source.size.0.min(target.size.0),
+        source.size.1.min(target.size.1),
+    );
+    let (from, to, phase) = if progress < 0.5 {
+        (source.size, minimum, progress * 2.0)
+    } else {
+        (minimum, target.size, progress.mul_add(2.0, -1.0))
+    };
+    Ok(LayoutRect::new(
+        (
+            interpolate_i32(source.location.0, target.location.0, progress)?,
+            interpolate_i32(source.location.1, target.location.1, progress)?,
+        ),
+        (
+            interpolate_nonnegative_i32(from.0, to.0, phase)?,
+            interpolate_nonnegative_i32(from.1, to.1, phase)?,
         ),
     ))
 }
@@ -559,8 +607,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        FrozenResizeContent, ResizeGeometry, ResizeVisual, WindowResize, frozen_resize_content,
-        interpolate_geometry, interpolate_radius,
+        FrozenResizeContent, ResizeContentPath, ResizeGeometry, ResizeVisual, WindowResize,
+        interpolate_geometry, interpolate_radius, resize_content_path,
     };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
@@ -670,7 +718,7 @@ mod tests {
         resize.prepare(Duration::from_millis(40));
         assert!(!resize.accept());
         assert!(resize.mark_materialized());
-        resize.phase = super::ResizePhase::Held;
+        resize.core.hold();
         let accepted = resize.scene_sample();
         assert_ne!(accepted.geometry, target);
 
@@ -710,9 +758,12 @@ mod tests {
     fn mixed_axis_geometry_and_radii_are_bounded() {
         let source = geometry((100, 80), (408, 208), (400, 200));
         let target = geometry((20, 120), (208, 408), (200, 400));
-        let middle = interpolate_geometry(source, target, 0.5).expect("valid interpolation");
-        assert_eq!(middle.outer, LayoutRect::new((60, 100), (308, 308)));
-        assert_eq!(middle.content, LayoutRect::new((64, 104), (300, 300)));
+        let path = resize_content_path(source, target);
+        let middle = interpolate_geometry(source, target, 0.5, path).expect("valid interpolation");
+        // The midpoint is the componentwise minimum, not the average: the
+        // averaged rectangle is wider and taller than both client frames.
+        assert_eq!(middle.outer, LayoutRect::new((60, 100), (208, 208)));
+        assert_eq!(middle.content, LayoutRect::new((64, 104), (200, 200)));
         assert_eq!(
             interpolate_radius(
                 sweets_config::CornerRadius::from_corners([0, 10, 20, 30]),
@@ -725,26 +776,63 @@ mod tests {
     }
 
     #[test]
-    fn covering_endpoint_is_selected_and_mixed_axis_resize_is_rejected() {
+    fn covering_endpoint_is_selected_and_a_mixed_axis_detours_through_the_minimum() {
         let source = geometry((10, 20), (208, 158), (200, 150));
         let translated = geometry((40, 70), (208, 158), (200, 150));
         assert_eq!(
-            frozen_resize_content(source, translated),
-            Some(FrozenResizeContent::Source)
+            resize_content_path(source, translated),
+            ResizeContentPath::Covering(FrozenResizeContent::Source)
         );
 
         let grown = geometry((40, 70), (408, 308), (400, 300));
         assert_eq!(
-            frozen_resize_content(source, grown),
-            Some(FrozenResizeContent::Destination)
+            resize_content_path(source, grown),
+            ResizeContentPath::Covering(FrozenResizeContent::Destination)
         );
         assert_eq!(
-            frozen_resize_content(grown, source),
-            Some(FrozenResizeContent::Source)
+            resize_content_path(grown, source),
+            ResizeContentPath::Covering(FrozenResizeContent::Source)
         );
 
+        // One axis grows while the other shrinks: a stack window entering a
+        // master area narrower than half the output. Neither endpoint contains
+        // the straight path, so it detours and the frames change over once.
         let mixed = geometry((40, 70), (408, 108), (400, 100));
-        assert_eq!(frozen_resize_content(source, mixed), None);
+        let path = resize_content_path(source, mixed);
+        assert_eq!(path, ResizeContentPath::Mixed);
+        assert_eq!(path.frame_at(0.0), FrozenResizeContent::Source);
+        assert_eq!(path.frame_at(0.49), FrozenResizeContent::Source);
+        assert_eq!(path.frame_at(0.5), FrozenResizeContent::Destination);
+        assert_eq!(path.frame_at(1.0), FrozenResizeContent::Destination);
+    }
+
+    #[test]
+    fn a_mixed_axis_path_stays_inside_the_frame_it_submits() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((40, 70), (408, 108), (400, 100));
+        let path = resize_content_path(source, target);
+
+        for step in 0..=20 {
+            let progress = f64::from(step) / 20.0;
+            let sample = interpolate_geometry(source, target, progress, path)
+                .expect("mixed-axis interpolation stays in range");
+            let frame = match path.frame_at(progress) {
+                FrozenResizeContent::Source => source,
+                FrozenResizeContent::Destination => target,
+            };
+            assert!(
+                sample.content.size.0 <= frame.content.size.0
+                    && sample.content.size.1 <= frame.content.size.1,
+                "progress {progress} left {:?} outside {:?}",
+                sample.content.size,
+                frame.content.size
+            );
+        }
+
+        // The detour reaches the componentwise minimum exactly at the midpoint.
+        let middle = interpolate_geometry(source, target, 0.5, path)
+            .expect("mixed-axis interpolation stays in range");
+        assert_eq!(middle.content.size, (200, 100));
     }
 
     #[test]

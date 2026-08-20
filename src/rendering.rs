@@ -898,6 +898,14 @@ fn cursor_surface_hotspot(surface: &WlSurface) -> Point<i32, Logical> {
     })
 }
 
+/// Serializes the raster tests.
+///
+/// Each builds its own surfaceless EGL context, and running them concurrently
+/// makes GLES readback fail about one run in three. A flaky gate costs far more
+/// than the parallelism these two tests give back.
+#[cfg(test)]
+pub(crate) static RASTER_GPU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub(crate) fn output_geometry(
     location: Point<i32, Logical>,
     size: Size<i32, Logical>,

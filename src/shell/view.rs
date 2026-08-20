@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     OpeningDecision,
-    appearance::{AppearanceDecision, PresentedAppearance},
+    appearance::AppearanceDecision,
     visual::{ViewBlurParameters, ViewVisual},
 };
 
@@ -41,10 +41,6 @@ pub(super) struct View {
     root_surface: WlSurface,
     backend: ViewBackend,
     committed_geometry: Option<Rectangle<i32, Logical>>,
-    presented_target: Option<(LayoutRect, LayoutRect)>,
-    presented_output_name: Option<String>,
-    presented_output_exclusive: bool,
-    presented_appearance: Option<PresentedAppearance>,
     pub(super) pointer_position: Option<super::pointer::NormalizedPointerPosition>,
     mapped_once: bool,
     pub(super) pending_open_fade: bool,
@@ -54,9 +50,10 @@ pub(super) struct View {
     appearance: AppearanceDecision,
     size_hint_floating_reason: Option<SizeHintFloatingReason>,
     visual: ViewVisual,
-    pub(super) movement: Option<super::movement::WindowMovement>,
-    pub(super) resize: Option<super::resize::WindowResize>,
-    pub(super) open_fade: Option<super::open_fade::WindowOpenFade>,
+    /// The view's geometry motion, if one is running. See
+    /// [`super::motion::GeometryMotion`] for why this is one field.
+    pub(super) motion: Option<super::motion::GeometryMotion>,
+    pub(super) open_fade: Option<super::open_fade::OpeningPresentation>,
     content_revision: u64,
 }
 
@@ -68,10 +65,6 @@ impl View {
             root_surface,
             backend: ViewBackend::Xdg(XdgView::new(surface)),
             committed_geometry: None,
-            presented_target: None,
-            presented_output_name: None,
-            presented_output_exclusive: false,
-            presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
             pending_open_fade: false,
@@ -81,8 +74,7 @@ impl View {
             appearance: AppearanceDecision::default(),
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
-            movement: None,
-            resize: None,
+            motion: None,
             open_fade: None,
             content_revision: 0,
         }
@@ -101,10 +93,6 @@ impl View {
             root_surface,
             backend: ViewBackend::X11(Box::new(X11View::new(surface, coordinates))),
             committed_geometry: None,
-            presented_target: None,
-            presented_output_name: None,
-            presented_output_exclusive: false,
-            presented_appearance: None,
             pointer_position: None,
             mapped_once: false,
             pending_open_fade: false,
@@ -114,8 +102,7 @@ impl View {
             appearance,
             size_hint_floating_reason: None,
             visual: ViewVisual::new(),
-            movement: None,
-            resize: None,
+            motion: None,
             open_fade: None,
             content_revision: 0,
         }
@@ -177,9 +164,6 @@ impl View {
 
     pub(super) fn set_appearance_decision(&mut self, appearance: AppearanceDecision) {
         self.appearance = appearance;
-        if let Some(presented) = &mut self.presented_appearance {
-            presented.replace_decision(appearance);
-        }
     }
 
     pub(super) fn appearance_decision(&self) -> AppearanceDecision {
@@ -332,53 +316,6 @@ impl View {
                 .pending_window_size(&self.root_surface)
                 .or_else(|| self.committed_size()),
         )
-    }
-
-    pub(super) fn presented_target(&self) -> Option<(LayoutRect, LayoutRect)> {
-        self.presented_target
-    }
-
-    pub(super) fn presented_output_name(&self) -> Option<&str> {
-        self.presented_output_name.as_deref()
-    }
-
-    pub(super) const fn presented_output_exclusive(&self) -> bool {
-        self.presented_output_exclusive
-    }
-
-    pub(super) fn set_presented_target(
-        &mut self,
-        outer: LayoutRect,
-        content: LayoutRect,
-        output_name: String,
-        output_exclusive: bool,
-        appearance: PresentedAppearance,
-    ) {
-        self.presented_target = Some((outer, content));
-        self.presented_output_name = Some(output_name);
-        self.presented_output_exclusive = output_exclusive;
-        self.presented_appearance = Some(appearance);
-    }
-
-    pub(super) fn presented_appearance(&self) -> Option<PresentedAppearance> {
-        self.presented_appearance
-    }
-
-    pub(super) fn replace_presented_blur(
-        &mut self,
-        blur: sweets_config::BlurConfig,
-        blur_epoch: u64,
-    ) {
-        if let Some(presented) = &mut self.presented_appearance {
-            presented.replace_blur(blur, blur_epoch);
-        }
-    }
-
-    pub(super) fn clear_presented_target(&mut self) {
-        self.presented_target = None;
-        self.presented_output_name = None;
-        self.presented_output_exclusive = false;
-        self.presented_appearance = None;
     }
 
     pub(super) fn send_close(&self) {

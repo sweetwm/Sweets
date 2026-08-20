@@ -7,9 +7,8 @@ impl ShellState {
         resolved_visual_focus(
             self.desktop.focused(),
             self.presented_focus(),
-            self.closing_presentations
-                .iter()
-                .map(|closing| (closing.view_id, closing.holds_visual_focus())),
+            self.outgoing_of(super::OutgoingKind::is_closing)
+                .map(|closing| (closing.view_id(), closing.holds_visual_focus())),
         )
     }
 

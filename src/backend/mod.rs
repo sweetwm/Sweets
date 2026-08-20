@@ -1,3 +1,4 @@
+mod headless;
 mod mode;
 mod native;
 mod nested;
@@ -23,7 +24,8 @@ use crate::{
     shell::SceneElement,
 };
 
-pub(crate) use mode::BackendMode;
+pub(crate) use headless::HeadlessBackend;
+pub(crate) use mode::{BackendMode, headless_output_specs};
 pub(crate) use native::{
     NativeBackend, NativeBackendError, NativeDrmSource, NativeRenderStatus, NativeSources,
 };
@@ -121,12 +123,14 @@ impl Error for BackendOutputPowerError {
 pub(crate) enum Backend {
     Nested(Box<NestedBackend>),
     Native(Box<NativeBackend>),
+    Headless(Box<HeadlessBackend>),
 }
 
 impl Backend {
     pub(crate) fn name(&self) -> &'static str {
         match self {
             Self::Nested(_) => "nested",
+            Self::Headless(_) => "headless",
             Self::Native(_) => "native",
         }
     }
@@ -135,6 +139,7 @@ impl Backend {
         match self {
             Self::Nested(_) => None,
             Self::Native(backend) => backend.input_snapshot(id),
+            Self::Headless(_) => None,
         }
     }
 
@@ -142,6 +147,7 @@ impl Backend {
         match self {
             Self::Nested(_) => true,
             Self::Native(backend) => backend.rendering_active(),
+            Self::Headless(_) => true,
         }
     }
 
@@ -149,6 +155,7 @@ impl Backend {
         match self {
             Self::Nested(backend) => backend.elapsed(),
             Self::Native(backend) => backend.elapsed(),
+            Self::Headless(backend) => backend.elapsed(),
         }
     }
 
@@ -156,6 +163,7 @@ impl Backend {
         match self {
             Self::Nested(_) => Vec::new(),
             Self::Native(backend) => backend.input_snapshots(),
+            Self::Headless(_) => Vec::new(),
         }
     }
 
@@ -169,6 +177,7 @@ impl Backend {
         match self {
             Self::Nested(backend) => Some(backend),
             Self::Native(_) => None,
+            Self::Headless(_) => None,
         }
     }
 
@@ -176,6 +185,7 @@ impl Backend {
         match self {
             Self::Nested(_) => None,
             Self::Native(backend) => Some(backend),
+            Self::Headless(_) => None,
         }
     }
 
@@ -189,6 +199,7 @@ impl Backend {
         match self {
             Self::Nested(backend) => backend.invalidate_scene_resources(),
             Self::Native(backend) => backend.invalidate_scene_resources(),
+            Self::Headless(backend) => backend.invalidate_scene_resources(),
         }
     }
 
@@ -201,6 +212,9 @@ impl Backend {
             Self::Nested(backend) => backend
                 .set_output_power(output_name, powered)
                 .ok_or_else(|| BackendOutputPowerError::UnknownOutput(output_name.to_owned())),
+            Self::Headless(backend) => backend
+                .set_output_power(output_name, powered)
+                .ok_or_else(|| BackendOutputPowerError::UnknownOutput(output_name.to_owned())),
             Self::Native(backend) => backend
                 .set_output_power(output_name, powered)
                 .map_err(BackendOutputPowerError::Native),
@@ -210,6 +224,7 @@ impl Backend {
     pub(crate) fn set_clear_color(&mut self, clear_color: [f32; 4]) {
         match self {
             Self::Nested(backend) => backend.set_clear_color(clear_color),
+            Self::Headless(backend) => backend.set_clear_color(clear_color),
             Self::Native(backend) => backend.set_clear_color(clear_color),
         }
     }
@@ -229,6 +244,7 @@ impl Backend {
     pub(crate) fn dmabuf_feedback(&mut self) -> Option<DmabufFeedback> {
         match self {
             Self::Nested(backend) => backend.dmabuf_feedback(),
+            Self::Headless(backend) => backend.dmabuf_feedback(),
             Self::Native(backend) => backend.dmabuf_feedback(),
         }
     }
@@ -237,12 +253,14 @@ impl Backend {
         match self {
             Self::Nested(_) => None,
             Self::Native(backend) => backend.explicit_sync_device(),
+            Self::Headless(_) => None,
         }
     }
 
     pub(crate) fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
         match self {
             Self::Nested(backend) => backend.import_dmabuf(dmabuf),
+            Self::Headless(backend) => backend.import_dmabuf(dmabuf),
             Self::Native(backend) => backend.import_dmabuf(dmabuf),
         }
     }
@@ -253,6 +271,7 @@ impl Backend {
     ) -> Result<Vec<OutputPlacement>, OutputPlacementError> {
         let inputs = match self {
             Self::Nested(backend) => backend.placement_inputs(),
+            Self::Headless(backend) => backend.placement_inputs(),
             Self::Native(backend) => backend.placement_inputs(),
         };
         resolve_output_placements(inputs, rules)
@@ -261,6 +280,7 @@ impl Backend {
     pub(crate) fn apply_output_placements(&mut self, placements: &[OutputPlacement]) -> bool {
         match self {
             Self::Nested(backend) => backend.apply_output_placements(placements),
+            Self::Headless(backend) => backend.apply_output_placements(placements),
             Self::Native(backend) => backend.apply_output_placements(placements),
         }
     }
@@ -270,6 +290,7 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
+            Self::Headless(_) => Ok(false),
             Self::Nested(backend) => {
                 let changed = apply_nested_monitor_rules(backend, rules)?;
                 backend.set_runtime_monitor_override(false);
@@ -286,6 +307,7 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
+            Self::Headless(_) => Ok(false),
             Self::Nested(backend) => {
                 let changed = apply_nested_monitor_rules(backend, rules)?;
                 backend.set_runtime_monitor_override(true);
@@ -300,6 +322,7 @@ impl Backend {
     pub(crate) fn has_runtime_monitor_override(&self) -> bool {
         match self {
             Self::Nested(backend) => backend.has_runtime_monitor_override(),
+            Self::Headless(backend) => backend.has_runtime_monitor_override(),
             Self::Native(backend) => backend.has_runtime_monitor_rules(),
         }
     }
@@ -309,6 +332,7 @@ impl Backend {
         rules: &[sweets_config::MonitorRule],
     ) -> Result<(), BackendOutputConfigError> {
         match self {
+            Self::Headless(_) => Ok(()),
             Self::Nested(backend) => nested_monitor_candidate(backend, rules).map(|_| ()),
             Self::Native(backend) => backend
                 .validate_monitor_rules(rules)
@@ -318,6 +342,7 @@ impl Backend {
 
     pub(crate) fn outputs(&self) -> Vec<(Output, Size<i32, Logical>)> {
         match self {
+            Self::Headless(backend) => backend.outputs(),
             Self::Nested(backend) => {
                 vec![(backend.output().clone(), backend.logical_size())]
             }
@@ -327,6 +352,7 @@ impl Backend {
 
     pub(crate) fn output_power_states(&self) -> Vec<(String, bool)> {
         match self {
+            Self::Headless(backend) => backend.output_power_states(),
             Self::Nested(backend) => vec![(backend.output().name(), backend.is_powered())],
             Self::Native(backend) => backend.output_power_states(),
         }
@@ -336,6 +362,7 @@ impl Backend {
         &self,
     ) -> Result<Vec<OutputHeadSnapshot>, BackendOutputConfigError> {
         match self {
+            Self::Headless(backend) => Ok(backend.output_head_snapshots()),
             Self::Nested(backend) => Ok(vec![backend.output_head_snapshot()]),
             Self::Native(backend) => backend
                 .output_head_snapshots()
@@ -348,7 +375,7 @@ impl Backend {
         eligible_outputs: &[String],
     ) -> Result<bool, BackendOutputConfigError> {
         match self {
-            Self::Nested(_) => Ok(false),
+            Self::Nested(_) | Self::Headless(_) => Ok(false),
             Self::Native(backend) => backend
                 .refresh_on_demand_adaptive_sync(eligible_outputs)
                 .map_err(BackendOutputConfigError::Native),
@@ -359,6 +386,7 @@ impl Backend {
         match self {
             Self::Nested(_) => false,
             Self::Native(backend) => backend.has_on_demand_adaptive_sync(),
+            Self::Headless(_) => false,
         }
     }
 
@@ -369,6 +397,7 @@ impl Backend {
     ) -> Result<(), BackendGammaError> {
         match self {
             Self::Nested(_) => Err(BackendGammaError::Unsupported(output_name.to_owned())),
+            Self::Headless(_) => Err(BackendGammaError::Unsupported(output_name.to_owned())),
             Self::Native(backend) => backend.set_gamma(output_name, ramp),
         }
     }
@@ -377,11 +406,13 @@ impl Backend {
         match self {
             Self::Nested(_) => Vec::new(),
             Self::Native(backend) => backend.take_retired_gamma_controls(),
+            Self::Headless(_) => Vec::new(),
         }
     }
 
     pub(crate) fn capture_dma_configs(&mut self) -> Vec<(String, CaptureDmaConfig)> {
         match self {
+            Self::Headless(backend) => backend.capture_dma_configs(),
             Self::Nested(backend) => backend
                 .capture_dma_config()
                 .map(|config| vec![(backend.output().name(), config)])
@@ -399,6 +430,9 @@ impl Backend {
         damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         match self {
+            Self::Headless(backend) => backend
+                .capture(scene, cursor, target, buffer, damage_tracker)
+                .map(Some),
             Self::Nested(backend) if backend.output().name() == target.output_name => backend
                 .capture(scene, cursor, target, buffer, damage_tracker)
                 .map(Some),
@@ -414,6 +448,9 @@ impl Backend {
         mapping: &GlesMapping,
     ) -> Result<bool, CaptureRenderError> {
         match self {
+            Self::Headless(backend) => backend
+                .finish_capture_readback(target, buffer, mapping)
+                .map(|()| true),
             Self::Nested(backend) if backend.output().name() == target.output_name => backend
                 .finish_capture_readback(target, buffer, mapping)
                 .map(|()| true),
