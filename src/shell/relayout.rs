@@ -279,8 +279,7 @@ impl ShellState {
         // for every member. If an explicit layout change cannot preserve one
         // frozen natural-size image, the bounded fallback keeps final ready
         // windows at their natural size and translates only their position.
-        let generation = self.next_relayout_generation;
-        self.next_relayout_generation = self.next_relayout_generation.next();
+        let generation = self.next_generation();
         let spec = if natural_enabled && needs_resize {
             resize_spec
         } else {

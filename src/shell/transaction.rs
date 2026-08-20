@@ -107,7 +107,7 @@ impl ShellState {
     }
 
     pub(super) fn capture_resize_presentation(&mut self) {
-        self.settle_workspace_transitions();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::Topology);
         self.capture_resize_presentation_inner();
     }
 
@@ -152,7 +152,7 @@ impl ShellState {
     /// running. The latest coalesced map is captured once the opening owner
     /// reaches its endpoint.
     pub(super) fn capture_map_resize_presentation(&mut self) {
-        self.settle_workspace_transitions();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::Topology);
         if self.opening_presentation_is_active() {
             self.request_rapid_map_open_handoff();
             if !self.resize_transactions.is_active() {
@@ -204,12 +204,12 @@ impl ShellState {
     }
 
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
-        self.settle_special_workspace_transition();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::NumberedWorkspace);
         self.capture_resize_presentation_inner();
     }
 
     pub(super) fn capture_special_workspace_presentation(&mut self) {
-        self.settle_numbered_workspace_transitions();
+        self.settle_superseded_transitions(super::ownership::CaptureSource::SpecialWorkspace);
         self.capture_resize_presentation_inner();
     }
 
@@ -399,8 +399,7 @@ impl ShellState {
             return false;
         };
         let special = self.presented_is_special(view_id);
-        let generation = self.next_close_generation;
-        self.next_close_generation = self.next_close_generation.next();
+        let generation = self.next_generation();
         let barrier = self.resize_transactions.queue_latest_with_blocker(None);
         self.outgoing_presentations
             .push(super::OutgoingPresentation::new(
@@ -488,8 +487,7 @@ impl ShellState {
         let fade_spec =
             (self.animations.enabled() && close_spec.enabled() && !close_spec.duration().is_zero())
                 .then_some(close_spec);
-        let generation = self.next_close_generation;
-        self.next_close_generation = self.next_close_generation.next();
+        let generation = self.next_generation();
 
         if !self.desktop.begin_close_reflow(view_id) {
             self.finish_resize_transactions();

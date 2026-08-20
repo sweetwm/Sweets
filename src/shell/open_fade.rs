@@ -297,8 +297,7 @@ impl ShellState {
             {
                 continue;
             }
-            let generation = self.next_open_generation;
-            self.next_open_generation = self.next_open_generation.next();
+            let generation = self.next_generation();
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == *id) {
                 view.open_fade = Some(OpeningPresentation::new(
                     generation,

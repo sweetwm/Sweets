@@ -85,12 +85,11 @@ impl ShellState {
         for intent in intents {
             let source = self.workspace_visuals(source_order, intent.source);
             let target = self.workspace_visuals(target_order, intent.target);
+            let generation = self.next_generation();
             let previous = self
                 .workspace_transitions
                 .iter()
                 .find(|transition| transition.output_name() == intent.output_name);
-            let generation = self.next_workspace_generation;
-            self.next_workspace_generation = self.next_workspace_generation.next();
             let transition =
                 WorkspaceTransition::new(generation, intent.clone(), source, target, previous);
             self.workspace_transitions

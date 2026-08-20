@@ -66,8 +66,7 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         let previous = self.special_workspace_transition.take();
-        let generation = self.next_open_generation;
-        self.next_open_generation = self.next_open_generation.next();
+        let generation = self.next_generation();
         self.special_workspace_transition =
             SpecialWorkspaceTransition::new(generation, intent, visuals, previous.as_ref());
         self.special_workspace_transition.is_some()

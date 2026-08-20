@@ -115,8 +115,7 @@ impl ShellState {
         {
             return false;
         }
-        let generation = self.next_close_generation;
-        self.next_close_generation = self.next_close_generation.next();
+        let generation = self.next_generation();
         self.outgoing_presentations.push(OutgoingPresentation::new(
             id,
             output_name,

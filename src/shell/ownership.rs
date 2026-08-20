@@ -16,6 +16,16 @@
 use super::ShellState;
 use crate::desktop::ViewId;
 
+/// The family a capture belongs to.
+///
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CaptureSource {
+    /// An ordinary topology change: layout, resize, open, close or migration.
+    Topology,
+    NumberedWorkspace,
+    SpecialWorkspace,
+}
+
 /// Which workspace transition a handoff started, if any.
 ///
 /// The two families were asked separately and answered with a bool each, which
@@ -149,6 +159,37 @@ impl ShellState {
         } else {
             WorkspaceHandoff::None
         }
+    }
+
+    /// Hands out the next transition generation.
+    ///
+    /// One sequence for the whole desktop, not one per family. A generation is
+    /// how a sample proves which transition produced it, and four independent
+    /// sequences meant that proof only held inside the family that issued it:
+    /// two families could hold the same number at the same moment, and nothing
+    /// could ask whether a sample belonged to the current transition without
+    /// first knowing whose it was. The renderer's snapshot key already carried
+    /// the view and the role, so this makes an existing key unambiguous rather
+    /// than changing what it distinguishes.
+    pub(super) fn next_generation(&mut self) -> crate::animation::TransitionGeneration {
+        let generation = self.next_transition_generation;
+        self.next_transition_generation = self.next_transition_generation.next();
+        generation
+    }
+
+    /// Settles every group transition the incoming capture does not own.
+    ///
+    /// This was written out once per capture path, each naming the families it
+    /// happened to know about. It is one rule: supersede everything else.
+    pub(super) fn settle_superseded_transitions(&mut self, source: CaptureSource) -> bool {
+        let mut changed = false;
+        if source != CaptureSource::NumberedWorkspace {
+            changed |= self.settle_numbered_workspace_transitions();
+        }
+        if source != CaptureSource::SpecialWorkspace {
+            changed |= self.settle_special_workspace_transition();
+        }
+        changed
     }
 
     /// Settles every transition presenting a transformed sample.
