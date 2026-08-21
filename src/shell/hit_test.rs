@@ -116,6 +116,11 @@ pub(crate) struct SceneBorder {
     pub(crate) color: Color32F,
     pub(crate) geometry: Rectangle<i32, Logical>,
     pub(crate) shape: Rectangle<i32, Logical>,
+    /// The rectangle this ring encloses. Carried rather than derived from
+    /// `shape` and `width`, because a whole-object scale rounds the two
+    /// rectangles independently and the inset is then not the same on both
+    /// axes.
+    pub(crate) content: Rectangle<i32, Logical>,
     pub(crate) content_radius: sweets_config::CornerRadius,
     pub(crate) width: i32,
     pub(crate) primary: bool,
@@ -361,6 +366,7 @@ impl ShellState {
             exclusive_output: false,
             snapshot_owner: None,
             shape: Rectangle::new(bounds.location.into(), bounds.size.into()),
+            content: Rectangle::new(bounds.location.into(), bounds.size.into()),
             content_radius: sweets_config::CornerRadius::default(),
             width: 0,
             primary: true,
@@ -1058,28 +1064,7 @@ fn resize_fallback_borders(
     if width <= 0 {
         return Vec::new();
     }
-    let geometries = [
-        LayoutRect::new(outer.location, (outer.size.0, width)),
-        LayoutRect::new(
-            (
-                outer.location.0,
-                content.location.1.saturating_add(content.size.1),
-            ),
-            (outer.size.0, width),
-        ),
-        LayoutRect::new(
-            (outer.location.0, content.location.1),
-            (width, content.size.1),
-        ),
-        LayoutRect::new(
-            (
-                content.location.0.saturating_add(content.size.0),
-                content.location.1,
-            ),
-            (width, content.size.1),
-        ),
-    ];
-    geometries
+    super::visual::strip_geometries(outer, content)
         .into_iter()
         .enumerate()
         .map(|(index, geometry)| SceneBorder {
@@ -1088,6 +1073,7 @@ fn resize_fallback_borders(
             color,
             geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
             shape: Rectangle::new(outer.location.into(), outer.size.into()),
+            content: Rectangle::new(content.location.into(), content.size.into()),
             content_radius: radius,
             width,
             primary: index == 0,
@@ -1175,6 +1161,7 @@ mod tests {
                 color: [1.0, 1.0, 1.0, 1.0].into(),
                 geometry,
                 shape: geometry,
+                content: geometry,
                 content_radius: sweets_config::CornerRadius::default(),
                 width: 2,
                 primary: true,
