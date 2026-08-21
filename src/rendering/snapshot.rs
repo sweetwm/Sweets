@@ -186,12 +186,19 @@ impl CloseSnapshotCache {
             .collect()
     }
 
+    /// Replaces the cached content, keeping any cached borders.
+    ///
+    /// `resize_source` is the opaque copy a resize interrupting this
+    /// presentation must sample. The cached content carries the presentation's
+    /// own alpha so a close can hold it, and a resize applies its interpolated
+    /// opacity itself, so sampling that copy would fade it twice.
     pub(super) fn replace_accepted_content(
         &self,
         renderer: &GlesRenderer,
         replacement: SnapshotContentReplacement,
+        resize_source: Option<SnapshotContentReplacement>,
     ) {
-        self.replace_accepted_texture(renderer, replacement, true, None);
+        self.replace_accepted_texture(renderer, replacement, true, resize_source);
     }
 
     pub(super) fn replace_accepted_whole_object(

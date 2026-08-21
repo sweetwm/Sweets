@@ -15,7 +15,7 @@ use super::{
     appearance::PresentedAppearance,
     effect::RetainedProtocolBlurs,
     hit_test::SceneDamage,
-    motion::{GeometryMotion, MotionAccept, MotionCore},
+    motion::{GeometryMotion, MotionAccept, MotionCore, transform_layout_rect},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,6 +31,13 @@ impl ResizeGeometry {
             content: translate_rect(self.content, offset),
         }
     }
+}
+
+/// One end of a resize: where the window's slot is and how it looks there.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ResizeEnd {
+    pub(super) geometry: ResizeGeometry,
+    pub(super) visual: ResizeVisual,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -98,6 +105,59 @@ impl ResizeVisual {
     }
 }
 
+/// What is left of an opening this resize took over.
+///
+/// A window interrupted part-way through opening is on screen as a whole
+/// object scaled about its slot. The slot is what this resize animates, and
+/// this is the opening's own transform continuing to identity on the same
+/// clock. Both halves are needed: comparing a zoomed pose against a layout
+/// rectangle sends the geometry through [`ResizeContentPath::Mixed`] and
+/// reverses an edge, while dropping the transform makes the handoff jump from
+/// the pose to the full slot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ResizeResidual {
+    scale: f64,
+    offset: (i32, i32),
+}
+
+impl ResizeResidual {
+    pub(super) const fn new(scale: f64, offset: (i32, i32)) -> Self {
+        Self { scale, offset }
+    }
+
+    /// True when this residual draws the window where its slot already is, so
+    /// nothing downstream has to treat the resize as transformed.
+    pub(super) fn is_identity(self) -> bool {
+        (self.scale - 1.0).abs() < f64::EPSILON && self.offset == (0, 0)
+    }
+
+    /// This residual decayed toward identity by `progress`.
+    fn at(self, progress: f64) -> Self {
+        let progress = progress.clamp(0.0, 1.0);
+        Self {
+            scale: self.scale + (1.0 - self.scale) * progress,
+            offset: (
+                interpolate_i32(self.offset.0, 0, progress).unwrap_or(0),
+                interpolate_i32(self.offset.1, 0, progress).unwrap_or(0),
+            ),
+        }
+    }
+
+    /// `geometry` drawn as one whole object, scaled about its own outer rect.
+    pub(super) fn applied(self, geometry: ResizeGeometry) -> ResizeGeometry {
+        if self.is_identity() {
+            return geometry;
+        }
+        let anchor = geometry.outer;
+        ResizeGeometry {
+            outer: transform_layout_rect(geometry.outer, anchor, self.scale, self.offset)
+                .unwrap_or(geometry.outer),
+            content: transform_layout_rect(geometry.content, anchor, self.scale, self.offset)
+                .unwrap_or(geometry.content),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct PendingResizeSample {
     frame: AnimationFrameSample,
@@ -113,6 +173,7 @@ pub(super) struct WindowResize {
     source_visual: ResizeVisual,
     target_visual: ResizeVisual,
     content_path: ResizeContentPath,
+    residual: Option<ResizeResidual>,
     accepted: ResizeGeometry,
     accepted_progress: f64,
     pending: Option<PendingResizeSample>,
@@ -125,7 +186,13 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) generation: TransitionGeneration,
     pub(crate) source: ResizeGeometry,
     pub(crate) target: ResizeGeometry,
+    /// The slot this resize is interpolating, which is what the frozen frame
+    /// is cropped to.
     pub(crate) geometry: ResizeGeometry,
+    /// Where that crop is drawn. It differs from `geometry` only while a
+    /// residual opening transform is still decaying, and a whole object scaled
+    /// uniformly is the one thing the pixel policy does allow to be resampled.
+    pub(crate) drawn: ResizeGeometry,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
@@ -147,6 +214,7 @@ impl ResizeSceneSample {
             source: self.source.translated(offset),
             target: self.target.translated(offset),
             geometry: self.geometry.translated(offset),
+            drawn: self.drawn.translated(offset),
             ..self
         }
     }
@@ -164,12 +232,13 @@ impl WindowResize {
     pub(super) fn new(
         generation: TransitionGeneration,
         output_name: String,
-        source: ResizeGeometry,
-        target: ResizeGeometry,
-        source_visual: ResizeVisual,
-        target_visual: ResizeVisual,
+        source: ResizeEnd,
+        target: ResizeEnd,
+        residual: Option<ResizeResidual>,
         spec: sweets_config::AnimationSpec,
     ) -> Self {
+        let (source, source_visual) = (source.geometry, source.visual);
+        let (target, target_visual) = (target.geometry, target.visual);
         Self {
             core: MotionCore::new(generation, output_name, spec),
             source,
@@ -177,6 +246,7 @@ impl WindowResize {
             source_visual,
             target_visual,
             content_path: resize_content_path(source, target),
+            residual: residual.filter(|residual| !residual.is_identity()),
             accepted: source,
             accepted_progress: 0.0,
             pending: None,
@@ -231,6 +301,19 @@ impl WindowResize {
         }
     }
 
+    /// This resize's residual decayed to `progress`, if it still has one.
+    fn residual_at(&self, progress: f64) -> Option<ResizeResidual> {
+        self.residual
+            .map(|residual| residual.at(progress))
+            .filter(|residual| !residual.is_identity())
+    }
+
+    /// Where `geometry` is drawn at `progress`.
+    fn drawn_at(&self, geometry: ResizeGeometry, progress: f64) -> ResizeGeometry {
+        self.residual_at(progress)
+            .map_or(geometry, |residual| residual.applied(geometry))
+    }
+
     fn scene_sample(&self) -> ResizeSceneSample {
         let (geometry, progress) = self
             .pending
@@ -242,6 +325,7 @@ impl WindowResize {
             source: self.source,
             target: self.target,
             geometry,
+            drawn: self.drawn_at(geometry, progress),
             opacity: interpolate_f32(
                 self.source_visual.opacity,
                 self.target_visual.opacity,
@@ -258,14 +342,25 @@ impl WindowResize {
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
         let pending = self.pending?;
+        // A residual slide can put the drawn object outside the slot being
+        // interpolated, so the swept region covers both rectangles at both
+        // ends rather than the slots alone.
+        let swept = union(
+            self.accepted.outer,
+            pending.geometry.outer,
+            crate::rendering::MAX_EXPANDED_RADIUS,
+        );
+        let drawn = self.residual.map(|_| {
+            union(
+                self.drawn_at(self.accepted, self.accepted_progress).outer,
+                self.drawn_at(pending.geometry, pending.progress).outer,
+                crate::rendering::MAX_EXPANDED_RADIUS,
+            )
+        });
         Some(SceneDamage {
             id: self.core.damage_id().clone(),
             commit: self.core.damage_commit(),
-            geometry: union(
-                self.accepted.outer,
-                pending.geometry.outer,
-                crate::rendering::MAX_EXPANDED_RADIUS,
-            ),
+            geometry: drawn.map_or(swept, |drawn| union_rectangles(swept, drawn)),
             output_name: self.core.output_name().to_owned(),
             exclusive_output: false,
             special,
@@ -278,6 +373,10 @@ impl WindowResize {
 
     pub(super) fn scene_is_endpoint(&self) -> bool {
         self.pending.is_some_and(|sample| sample.endpoint)
+    }
+
+    fn accepted_residual(&self) -> Option<ResizeResidual> {
+        self.residual_at(self.accepted_progress)
     }
 
     fn mark_materialized(&mut self) -> bool {
@@ -413,6 +512,24 @@ impl ShellState {
             resize.accepted.content,
             resize.output_name(),
         ))
+    }
+
+    /// The residual an interrupted resize still owes, so a round superseding
+    /// it continues the transform instead of settling it and popping.
+    pub(super) fn resize_accepted_residual(&self, id: ViewId) -> Option<ResizeResidual> {
+        self.views
+            .iter()
+            .find(|view| view.id() == id)?
+            .motion
+            .as_ref()?
+            .as_resize()?
+            .accepted_residual()
+    }
+
+    /// True while any resize is drawing its window away from its slot, which
+    /// is the property [`ShellState::settle_transformed_presentations`] tests.
+    pub(super) fn resize_is_transformed(&self, id: ViewId) -> bool {
+        self.resize_accepted_residual(id).is_some()
     }
 
     pub(super) fn resize_accepted_visual(&self, id: ViewId) -> Option<ResizeVisual> {
@@ -563,6 +680,28 @@ fn interpolate_radius(
     }))
 }
 
+fn union_rectangles(
+    first: Rectangle<i32, Logical>,
+    second: Rectangle<i32, Logical>,
+) -> Rectangle<i32, Logical> {
+    let left = first.loc.x.min(second.loc.x);
+    let top = first.loc.y.min(second.loc.y);
+    let right = first
+        .loc
+        .x
+        .saturating_add(first.size.w)
+        .max(second.loc.x.saturating_add(second.size.w));
+    let bottom = first
+        .loc
+        .y
+        .saturating_add(first.size.h)
+        .max(second.loc.y.saturating_add(second.size.h));
+    Rectangle::new(
+        (left, top).into(),
+        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+    )
+}
+
 fn union(first: LayoutRect, second: LayoutRect, expansion: i32) -> Rectangle<i32, Logical> {
     let left = first
         .location
@@ -607,8 +746,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        FrozenResizeContent, ResizeContentPath, ResizeGeometry, ResizeVisual, WindowResize,
-        interpolate_geometry, interpolate_radius, resize_content_path,
+        FrozenResizeContent, ResizeContentPath, ResizeEnd, ResizeGeometry, ResizeResidual,
+        ResizeVisual, WindowResize, interpolate_geometry, interpolate_radius, resize_content_path,
     };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
@@ -654,10 +793,15 @@ mod tests {
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
             "test".to_owned(),
-            source,
-            target,
-            appearance.into(),
-            appearance.into(),
+            ResizeEnd {
+                geometry: source,
+                visual: appearance.into(),
+            },
+            ResizeEnd {
+                geometry: target,
+                visual: appearance.into(),
+            },
+            None,
             spec(),
         );
         resize.prepare(Duration::ZERO);
@@ -666,6 +810,89 @@ mod tests {
         resize.prepare(Duration::from_millis(100));
         assert_eq!(resize.scene_sample().geometry, target);
         assert!(resize.accept());
+    }
+
+    #[test]
+    fn an_inherited_opening_transform_starts_at_the_pose_and_ends_exact() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((40, 50), (408, 308), (400, 300));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let residual = ResizeResidual::new(0.5, (0, 0));
+        let mut resize = WindowResize::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            ResizeEnd {
+                geometry: source,
+                visual: appearance.into(),
+            },
+            ResizeEnd {
+                geometry: target,
+                visual: appearance.into(),
+            },
+            Some(residual),
+            spec(),
+        );
+
+        // The first frame has to reproduce what the opening left on screen,
+        // which is the source slot seen through the inherited transform.
+        resize.prepare(Duration::ZERO);
+        let first = resize.scene_sample();
+        assert_eq!(first.geometry, source);
+        assert_eq!(first.drawn, residual.applied(source));
+        assert!(!resize.accept());
+
+        // Half way the slot is between its ends and so is the transform, so
+        // the drawn rectangle is neither the slot nor a plain interpolation.
+        resize.prepare(Duration::from_millis(50));
+        let midpoint = resize.scene_sample();
+        assert_ne!(midpoint.drawn, midpoint.geometry);
+        assert_eq!(midpoint.drawn, residual.at(0.5).applied(midpoint.geometry));
+        assert!(!resize.accept());
+
+        // The transform reaches identity exactly when the slot does, so the
+        // endpoint is the target and nothing settles it into place.
+        resize.prepare(Duration::from_millis(100));
+        let endpoint = resize.scene_sample();
+        assert_eq!(endpoint.geometry, target);
+        assert_eq!(endpoint.drawn, target);
+        assert!(resize.accept());
+        assert!(resize.accepted_residual().is_none());
+    }
+
+    #[test]
+    fn a_resize_without_an_inherited_transform_draws_its_slot() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((40, 50), (408, 308), (400, 300));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let mut resize = WindowResize::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            ResizeEnd {
+                geometry: source,
+                visual: appearance.into(),
+            },
+            ResizeEnd {
+                geometry: target,
+                visual: appearance.into(),
+            },
+            None,
+            spec(),
+        );
+
+        resize.prepare(Duration::from_millis(50));
+        let sample = resize.scene_sample();
+        assert_eq!(sample.drawn, sample.geometry);
+        assert!(resize.accepted_residual().is_none());
     }
 
     #[test]
@@ -681,10 +908,15 @@ mod tests {
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
             "test".to_owned(),
-            source,
-            target,
-            appearance.into(),
-            appearance.into(),
+            ResizeEnd {
+                geometry: source,
+                visual: appearance.into(),
+            },
+            ResizeEnd {
+                geometry: target,
+                visual: appearance.into(),
+            },
+            None,
             spec(),
         );
 
@@ -707,10 +939,15 @@ mod tests {
         let mut resize = WindowResize::new(
             TransitionGeneration::FIRST,
             "test".to_owned(),
-            source,
-            target,
-            appearance.into(),
-            appearance.into(),
+            ResizeEnd {
+                geometry: source,
+                visual: appearance.into(),
+            },
+            ResizeEnd {
+                geometry: target,
+                visual: appearance.into(),
+            },
+            None,
             spec(),
         );
         resize.prepare(Duration::ZERO);
@@ -852,19 +1089,29 @@ mod tests {
         let mut first = WindowResize::new(
             generation,
             "test".to_owned(),
-            first_source,
-            first_target,
-            visual,
-            visual,
+            ResizeEnd {
+                geometry: first_source,
+                visual,
+            },
+            ResizeEnd {
+                geometry: first_target,
+                visual,
+            },
+            None,
             spec(),
         );
         let mut second = WindowResize::new(
             generation,
             "test".to_owned(),
-            second_source,
-            second_target,
-            visual,
-            visual,
+            ResizeEnd {
+                geometry: second_source,
+                visual,
+            },
+            ResizeEnd {
+                geometry: second_target,
+                visual,
+            },
+            None,
             spec(),
         );
 
@@ -886,19 +1133,29 @@ mod tests {
         let mut first_reverse = WindowResize::new(
             next_generation,
             "test".to_owned(),
-            first_accepted,
-            first_source,
-            visual,
-            visual,
+            ResizeEnd {
+                geometry: first_accepted,
+                visual,
+            },
+            ResizeEnd {
+                geometry: first_source,
+                visual,
+            },
+            None,
             spec(),
         );
         let mut second_reverse = WindowResize::new(
             next_generation,
             "test".to_owned(),
-            second_accepted,
-            second_source,
-            visual,
-            visual,
+            ResizeEnd {
+                geometry: second_accepted,
+                visual,
+            },
+            ResizeEnd {
+                geometry: second_source,
+                visual,
+            },
+            None,
             spec(),
         );
         assert!(first_reverse.prepare(Duration::from_millis(41)));

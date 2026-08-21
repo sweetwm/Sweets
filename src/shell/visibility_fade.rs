@@ -11,7 +11,7 @@ use std::time::Duration;
 use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 
 use crate::{
-    animation::{AnimationFrameSample, Timeline, TimingFunction, TransitionGeneration},
+    animation::{AnimationFrameSample, Timeline, TransitionGeneration},
     layout::LayoutRect,
 };
 
@@ -55,9 +55,6 @@ enum VisibilityPhase {
     Running {
         timeline: Timeline,
         direction: VisibilityDirection,
-        /// True once [`WindowVisibilityFade::hurry`] has retargeted this
-        /// timeline, so a repeated request cannot restart the travel.
-        hurried: bool,
     },
 }
 
@@ -73,8 +70,6 @@ pub(super) struct WindowVisibilityFade {
     accepted_at: Option<Duration>,
     phase: VisibilityPhase,
     spec: Option<sweets_config::WindowAnimationSpec>,
-    /// A pending request to finish the remaining travel within this long.
-    hurry: Option<Duration>,
     damage_id: Id,
     damage_commit: CommitCounter,
 }
@@ -159,7 +154,6 @@ impl WindowVisibilityFade {
             accepted_at: None,
             phase,
             spec,
-            hurry: None,
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
         }
@@ -261,16 +255,6 @@ impl WindowVisibilityFade {
                 self.settle_at(direction);
                 return true;
             }
-            // A hurry that arrived while this sample was in flight retargets
-            // now, from the sample the renderer just accepted.
-            VisibilityPhase::Running {
-                direction,
-                hurried: false,
-                ..
-            } if self.hurry.is_some() => {
-                self.start_travel(direction, pending.frame.sampled_at());
-                return false;
-            }
             VisibilityPhase::Running { .. } => return false,
             VisibilityPhase::Source(direction) => direction,
         };
@@ -286,61 +270,24 @@ impl WindowVisibilityFade {
     /// Installs the travel towards `direction`, returning false when no
     /// timeline can carry it.
     fn start_travel(&mut self, direction: VisibilityDirection, start: Duration) -> bool {
-        let hurried = self.hurry.is_some();
         let Some(timeline) = self.timeline(direction, start) else {
             return false;
         };
         self.phase = VisibilityPhase::Running {
             timeline,
             direction,
-            hurried,
         };
         true
     }
 
-    /// The timeline for the remaining travel: the hurried one when a bound has
-    /// been requested, otherwise the configured pace.
+    /// The timeline for the remaining travel at the configured pace.
     fn timeline(&self, direction: VisibilityDirection, start: Duration) -> Option<Timeline> {
         let source = f64::from(self.accepted_visibility);
-        let endpoint = direction.endpoint();
-        let Some(within) = self.hurry else {
-            return self.spec.and_then(|spec| {
-                Timeline::from_config(true, source, endpoint, start, spec.animation())
-                    .ok()
-                    .flatten()
-            });
-        };
-        // Scaling by what is left keeps a hurried travel from extending one
-        // that is nearly finished.
-        let remaining = (endpoint - source).abs().max(f64::EPSILON);
-        let duration = within.mul_f64(remaining).max(Duration::from_millis(1));
-        Timeline::new(source, endpoint, start, duration, TimingFunction::Linear)
-            .ok()
-            .flatten()
-    }
-
-    /// Asks for the remaining travel to finish within `within` rather than at
-    /// the configured pace, without restarting or extending it.
-    ///
-    /// A rapid second map uses this: the opening already on screen must reach
-    /// its endpoint quickly so the next topology round can take ownership of a
-    /// finished image. Repeating the request is a no-op, and a request made
-    /// while a sample is in flight applies when that sample is accepted.
-    pub(super) fn hurry(&mut self, within: Duration) {
-        if self.hurry.is_some() {
-            return;
-        }
-        self.hurry = Some(within);
-        let (VisibilityPhase::Running { direction, .. } | VisibilityPhase::Source(direction)) =
-            self.phase
-        else {
-            return;
-        };
-        // Before the first accepted frame there is no sample to travel from,
-        // so the request waits for one instead of starting from nothing.
-        if let (None, Some(accepted_at)) = (self.pending, self.accepted_at) {
-            self.start_travel(direction, accepted_at);
-        }
+        self.spec.and_then(|spec| {
+            Timeline::from_config(true, source, direction.endpoint(), start, spec.animation())
+                .ok()
+                .flatten()
+        })
     }
 
     fn settle_at(&mut self, direction: VisibilityDirection) {

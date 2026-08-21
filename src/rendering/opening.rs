@@ -238,12 +238,14 @@ impl OpeningRenderCache {
             accepted_opacity: open.fade.clamp(0.0, 1.0),
             accepted_radius: sweets_config::CornerRadius::default(),
             whole_object: true,
+            // Declared at the slot rather than at the projected pose. A round
+            // superseding this opening animates the slot and continues the
+            // transform itself, so what it needs to crop is one natural-size
+            // image of the whole window - the same thing every other resize
+            // source is.
             resize_source: Some(OpeningResizeSource {
                 texture: content,
-                content: Rectangle::new(
-                    open.geometry_content.location.into(),
-                    open.geometry_content.size.into(),
-                ),
+                content: Rectangle::new(open.content.location.into(), open.content.size.into()),
             }),
         })
     }
@@ -301,9 +303,12 @@ impl OpeningRenderCache {
                 opacity: pending.opacity,
                 radius: pending.radius,
             };
-            if pending.whole_object {
-                let resize_source = pending.resize_source.map(|source| {
-                    super::snapshot::SnapshotContentReplacement {
+            // A resize superseding this opening interpolates from the alpha it
+            // was accepted at, so the copy it samples must be opaque.
+            let resize_source =
+                pending
+                    .resize_source
+                    .map(|source| super::snapshot::SnapshotContentReplacement {
                         view_id: key.0,
                         texture: source.texture,
                         content: source.content,
@@ -311,11 +316,11 @@ impl OpeningRenderCache {
                         output_scale: pending.output_scale,
                         opacity: 1.0,
                         radius: sweets_config::CornerRadius::default(),
-                    }
-                });
+                    });
+            if pending.whole_object {
                 close.replace_accepted_whole_object(renderer, replacement, resize_source);
             } else {
-                close.replace_accepted_content(renderer, replacement);
+                close.replace_accepted_content(renderer, replacement, resize_source);
             }
         }
     }
@@ -358,14 +363,17 @@ fn prepare_fade(
         output,
     )
     .ok_or(OpeningRenderError::Shader)?;
+    let content = Rectangle::new(open.content.location.into(), open.content.size.into());
     Ok(PreparedOpening {
         element,
-        accepted_texture: texture,
-        accepted_geometry: Rectangle::new(open.content.location.into(), open.content.size.into()),
+        accepted_texture: texture.clone(),
+        accepted_geometry: content,
         accepted_opacity: (open.opacity * open.fade).clamp(0.0, 1.0),
         accepted_radius: open.radius,
         whole_object: false,
-        resize_source: None,
+        // The same pixels without the fade, so a resize taking this opening
+        // over interpolates the alpha itself instead of compounding it.
+        resize_source: Some(OpeningResizeSource { texture, content }),
     })
 }
 

@@ -17,12 +17,9 @@ use super::{
     SceneBlur, ShellState,
     effect::RetainedProtocolBlurs,
     hit_test::SceneDamage,
-    motion::{positive, transform_layout_rect},
+    motion::positive,
     visibility_fade::{VisibilitySceneSample, WindowVisibilityFade},
 };
-
-/// Longest a superseded opening may take to reach its endpoint.
-const RAPID_MAP_HANDOFF_MAX: Duration = Duration::from_millis(48);
 
 /// One window travelling from hidden to present.
 ///
@@ -45,19 +42,26 @@ pub(super) struct OpenFadeSceneSample {
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
     pub(super) geometry_outer: LayoutRect,
-    pub(super) geometry_content: LayoutRect,
     pub(super) fade: f32,
     pub(super) scale: f64,
     pub(super) offset: (i32, i32),
     pub(super) effect: sweets_config::WindowAnimationType,
 }
 
+/// What a round superseding an opening inherits from it.
+///
+/// Deliberately not the projected pose: a round animates the window's *slot*,
+/// and the pose is that slot seen through a transform the round continues.
+/// Handing over the pose instead made the geometry path compare a zoomed
+/// rectangle against a layout rectangle, which is a mixed-axis resize whenever
+/// the zoom has passed the target width - and a mixed-axis path reverses one
+/// edge, because it travels through the componentwise minimum while the
+/// position travels straight.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct OpenAcceptedPresentation {
-    pub(super) outer: LayoutRect,
-    pub(super) content: LayoutRect,
     pub(super) fade: f32,
     pub(super) scale: f64,
+    pub(super) residual: super::resize::ResizeResidual,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,15 +139,9 @@ impl OpeningPresentation {
         self.fade.accept()
     }
 
-    /// Shortens the remaining travel so a rapid second map does not wait for
-    /// the configured duration before the next topology round can own it.
-    fn request_rapid_handoff(&mut self) {
-        self.fade.hurry(RAPID_MAP_HANDOFF_MAX);
-    }
-
-    /// True once the renderer owns an image of this opening. A later relayout
-    /// may only take ownership after that, otherwise a rapid second map has no
-    /// source image and forces the complete resize batch to fall back.
+    /// True once the renderer owns an image of this opening. A later round may
+    /// only supersede it after that, because that accepted image is the only
+    /// valid source for the resize the opening hands over to.
     fn is_materialized(&self) -> bool {
         self.fade.is_materialized()
     }
@@ -161,13 +159,6 @@ impl OpeningPresentation {
             outer: sample.outer,
             content: self.content,
             geometry_outer: sample.geometry_outer,
-            geometry_content: transform_layout_rect(
-                self.content,
-                sample.outer,
-                sample.scale,
-                sample.offset,
-            )
-            .unwrap_or(self.content),
             fade: sample.alpha,
             scale: sample.scale,
             offset: sample.offset,
@@ -176,12 +167,11 @@ impl OpeningPresentation {
     }
 
     fn accepted_presentation(&self) -> OpenAcceptedPresentation {
-        let accepted = self.project(self.fade.accepted_sample());
+        let accepted = self.fade.accepted_sample();
         OpenAcceptedPresentation {
-            outer: accepted.geometry_outer,
-            content: accepted.geometry_content,
-            fade: accepted.fade,
+            fade: accepted.alpha,
             scale: accepted.scale,
+            residual: super::resize::ResizeResidual::new(accepted.scale, accepted.offset),
         }
     }
 
@@ -330,17 +320,8 @@ impl ShellState {
                 let desktop_output = self.desktop.output_name_for_view(view.id());
                 let presented = self.presented_target(view.id());
                 let expected = Some((open.outer(), open.content()));
-                // A deferred rapid map deliberately changes logical geometry
-                // while the old opening endpoint remains the visible source.
-                // Its held membership and stored geometry stay authoritative
-                // until the endpoint handoff; only a real visibility/output
-                // ownership loss may retire it in that interval.
-                let geometry_lost = opening_geometry_lost(
-                    presented,
-                    expected,
-                    self.deferred_map_capture_is_pending(),
-                );
-                let invalid = !visible || desktop_output != Some(output_name) || geometry_lost;
+                let invalid =
+                    !visible || desktop_output != Some(output_name) || presented != expected;
                 invalid.then_some(view.id())
             })
             .collect::<Vec<_>>();
@@ -391,22 +372,10 @@ impl ShellState {
                 if open.output_name() != output_name || !open.accept() {
                     return None;
                 }
-                Some((
-                    id,
-                    open.outer(),
-                    open.content(),
-                    open.output_name().to_owned(),
-                ))
+                Some(id)
             })
             .collect::<Vec<_>>();
-        for (id, outer, content, open_output) in completed {
-            let appearance = self
-                .deferred_map_capture_is_pending()
-                .then(|| self.current_presented_appearance(id, outer))
-                .flatten();
-            if let Some(appearance) = appearance {
-                self.set_presented_view(id, outer, content, open_output, false, appearance);
-            }
+        for id in completed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
                 view.open_fade = None;
             }
@@ -427,16 +396,6 @@ impl ShellState {
 
     pub(super) fn opening_presentation_is_active(&self) -> bool {
         self.views.iter().any(|view| view.open_fade.is_some())
-    }
-
-    pub(super) fn request_rapid_map_open_handoff(&mut self) {
-        for open in self
-            .views
-            .iter_mut()
-            .filter_map(|view| view.open_fade.as_mut())
-        {
-            open.request_rapid_handoff();
-        }
     }
 
     pub(crate) fn window_open_paces_output(&self, output_name: &str) -> bool {
@@ -489,6 +448,12 @@ impl ShellState {
             .map(OpeningPresentation::scene_sample)
     }
 
+    /// The sample a round superseding this opening starts from.
+    ///
+    /// Section 4.4 of the transition design: the new transition's source is
+    /// the active one's current interpolated sample, which for an opening is
+    /// its accepted pose *and* its accepted alpha. A fade contributes only the
+    /// alpha, because it never moves what it draws.
     pub(super) fn open_accepted_presentation(
         &self,
         id: ViewId,
@@ -498,7 +463,6 @@ impl ShellState {
             .find(|view| view.id() == id)?
             .open_fade
             .as_ref()
-            .filter(|open| open.effect() != sweets_config::WindowAnimationType::Fade)
             .map(OpeningPresentation::accepted_presentation)
     }
 
@@ -540,14 +504,6 @@ impl ShellState {
     }
 }
 
-fn opening_geometry_lost(
-    presented: Option<(LayoutRect, LayoutRect)>,
-    expected: Option<(LayoutRect, LayoutRect)>,
-    deferred_map_capture: bool,
-) -> bool {
-    presented != expected && !deferred_map_capture
-}
-
 fn coordinated_open_membership(
     source: &[ViewId],
     target: &[ViewId],
@@ -565,7 +521,8 @@ fn coordinated_open_membership(
 
 #[cfg(test)]
 mod tests {
-    use super::{OpeningPresentation, coordinated_open_membership, opening_geometry_lost};
+    use super::{OpeningPresentation, coordinated_open_membership};
+    use crate::shell::resize::{ResizeGeometry, ResizeResidual};
     use crate::{animation::TransitionGeneration, desktop::ViewId, layout::LayoutRect};
     use std::time::Duration;
 
@@ -578,6 +535,16 @@ mod tests {
             spec,
             false,
         )
+    }
+
+    /// The fixture's slot seen through one sample's transform, which is what a
+    /// round superseding the opening reconstructs from the residual it is
+    /// handed. Both rectangles come from one scale about one centre.
+    fn projected(scale: f64, offset: (i32, i32)) -> ResizeGeometry {
+        ResizeResidual::new(scale, offset).applied(ResizeGeometry {
+            outer: LayoutRect::new((10, 20), (100, 80)),
+            content: LayoutRect::new((12, 22), (96, 76)),
+        })
     }
 
     fn spec() -> sweets_config::WindowOpenAnimationSpec {
@@ -647,55 +614,6 @@ mod tests {
     }
 
     #[test]
-    fn rapid_map_shortens_opening_without_restarting_or_extending() {
-        let mut open = opening(zoom_spec());
-
-        assert!(open.prepare(Duration::ZERO));
-        assert!(!open.accept());
-        assert!(open.prepare(Duration::from_millis(50)));
-        assert!(!open.accept());
-        let accepted = open.scene_sample().fade;
-        open.request_rapid_handoff();
-
-        assert!(open.prepare(Duration::from_millis(50)));
-        assert_eq!(open.scene_sample().fade, accepted);
-        assert!(!open.accept());
-        assert!(open.prepare(Duration::from_millis(60)));
-        assert!(!open.accept());
-        open.request_rapid_handoff();
-        assert!(open.prepare(Duration::from_millis(74)));
-        assert_eq!(open.scene_sample().fade, 1.0);
-        assert!(open.accept());
-    }
-
-    #[test]
-    fn deferred_map_keeps_the_opening_endpoint_authoritative() {
-        let outer = LayoutRect::new((10, 20), (100, 80));
-        let content = LayoutRect::new((12, 22), (96, 76));
-        let logical_after_map = Some((
-            LayoutRect::new((10, 20), (50, 80)),
-            LayoutRect::new((12, 22), (46, 76)),
-        ));
-        let opening_endpoint = Some((outer, content));
-
-        assert!(opening_geometry_lost(
-            logical_after_map,
-            opening_endpoint,
-            false
-        ));
-        assert!(!opening_geometry_lost(
-            logical_after_map,
-            opening_endpoint,
-            true
-        ));
-        assert!(!opening_geometry_lost(
-            opening_endpoint,
-            opening_endpoint,
-            false
-        ));
-    }
-
-    #[test]
     fn zoom_uses_one_uniform_centered_sample_and_exact_endpoint() {
         let mut open = opening(zoom_spec());
         assert!(open.prepare(Duration::ZERO));
@@ -703,7 +621,12 @@ mod tests {
         assert_eq!(source.fade, 0.0);
         assert_eq!(source.scale, 0.8);
         assert_eq!(source.geometry_outer, LayoutRect::new((20, 28), (80, 64)));
-        assert_eq!(source.geometry_content, LayoutRect::new((22, 30), (76, 60)));
+        let projected_source = projected(source.scale, source.offset);
+        assert_eq!(projected_source.outer, source.geometry_outer);
+        assert_eq!(
+            projected_source.content,
+            LayoutRect::new((22, 30), (76, 60))
+        );
         assert!(!open.accept());
 
         assert!(open.prepare(Duration::from_millis(50)));
@@ -712,9 +635,19 @@ mod tests {
         assert!((midpoint.scale - 0.9).abs() < f64::EPSILON);
         assert_eq!(midpoint.geometry_outer, LayoutRect::new((15, 24), (90, 72)));
         assert!(!open.accept());
+        // The handoff carries the slot plus what is left of the transform, and
+        // applying one to the other has to reproduce the pose on screen -
+        // otherwise the round taking this opening over starts with a jump.
         let interrupted = open.accepted_presentation();
-        assert_eq!(interrupted.outer, midpoint.geometry_outer);
-        assert_eq!(interrupted.content, midpoint.geometry_content);
+        let pose = interrupted.residual.applied(ResizeGeometry {
+            outer: LayoutRect::new((10, 20), (100, 80)),
+            content: LayoutRect::new((12, 22), (96, 76)),
+        });
+        assert_eq!(pose.outer, midpoint.geometry_outer);
+        assert_eq!(
+            pose.content,
+            projected(midpoint.scale, midpoint.offset).content
+        );
         assert!((interrupted.fade - midpoint.fade).abs() < f32::EPSILON);
         assert!((interrupted.scale - midpoint.scale).abs() < f64::EPSILON);
 
@@ -727,6 +660,23 @@ mod tests {
             LayoutRect::new((10, 20), (100, 80))
         );
         assert!(open.accept());
+    }
+
+    #[test]
+    fn an_interrupted_fade_contributes_its_alpha_and_its_endpoint_geometry() {
+        let mut open = opening(spec());
+        assert!(open.prepare(Duration::ZERO));
+        assert!(!open.accept());
+        assert!(open.prepare(Duration::from_millis(50)));
+        assert!(!open.accept());
+
+        // A fade never moves what it draws, so it owes the round taking it
+        // over no transform at all - only the alpha reached so far, which is
+        // the half of the sample a fade does contribute.
+        let interrupted = open.accepted_presentation();
+        assert!(interrupted.residual.is_identity());
+        assert!((interrupted.scale - 1.0).abs() < f64::EPSILON);
+        assert!((interrupted.fade - 0.5).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -767,7 +717,7 @@ mod tests {
         assert_eq!(source.scale, 1.0);
         assert_eq!(source.geometry_outer, LayoutRect::new((-38, 20), (100, 80)));
         assert_eq!(
-            source.geometry_content,
+            projected(source.scale, source.offset).content,
             LayoutRect::new((-36, 22), (96, 76))
         );
         assert!(!open.accept());
@@ -780,7 +730,7 @@ mod tests {
             LayoutRect::new((-14, 20), (100, 80))
         );
         assert_eq!(
-            midpoint.geometry_content,
+            projected(midpoint.scale, midpoint.offset).content,
             LayoutRect::new((-12, 22), (96, 76))
         );
         assert!(!open.accept());

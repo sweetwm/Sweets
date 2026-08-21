@@ -117,10 +117,6 @@ impl ShellState {
         self.presentation.queued
     }
 
-    pub(super) fn deferred_map_capture_is_pending(&self) -> bool {
-        self.presentation.deferred_map_capture
-    }
-
     pub(super) fn reconfigure_popups_if_transaction_idle(&mut self) -> bool {
         if self.presentation.is_active() {
             return false;
@@ -164,66 +160,6 @@ impl ShellState {
             output_exclusive,
             appearance,
         );
-    }
-
-    /// Captures the source presentation for a newly mapped window.
-    ///
-    /// An opening zoom is an outer transform around the complete window. Its
-    /// accepted geometry is not necessarily a representable frozen-resize
-    /// source for the next tiled topology (one axis may grow while the other
-    /// shrinks). In that case, retain membership but leave any current resize
-    /// running. The latest coalesced map is captured once the opening owner
-    /// reaches its endpoint.
-    pub(super) fn capture_map_resize_presentation(&mut self) {
-        self.settle_superseded_transitions(super::ownership::CaptureSource::Topology);
-        if self.opening_presentation_is_active() {
-            self.request_rapid_map_open_handoff();
-            if !self.presentation.is_active() {
-                self.capture_presentation_membership();
-                self.seed_deferred_map_source_targets();
-            }
-            self.presentation.deferred_map_capture = true;
-            debug!("deferred map capture behind an active opening presentation");
-            return;
-        }
-        self.capture_resize_presentation_inner();
-    }
-
-    /// Pins the pre-map logical endpoints without settling any live animation.
-    /// `presented_target` normally disappears when a transaction hands off to
-    /// an opening owner, so allowing it to fall back to the newly mutated
-    /// desktop geometry would retire that owner and expose the new layout.
-    fn seed_deferred_map_source_targets(&mut self) {
-        let ids = self
-            .presentation
-            .presented
-            .order()
-            .map(<[crate::desktop::ViewId]>::to_vec)
-            .unwrap_or_default();
-        let targets = ids
-            .into_iter()
-            .filter_map(|id| {
-                self.views.iter().find(|view| view.id() == id)?;
-                if self.presentation.presented.view(id).is_some() {
-                    return None;
-                }
-                let outer = self.desktop.target(id)?;
-                let content = self.desktop.content_target(id)?;
-                let output_name = self.desktop.output_name_for_view(id)?.to_owned();
-                let appearance = self.current_presented_appearance(id, outer)?;
-                Some((id, outer, content, output_name, appearance))
-            })
-            .collect::<Vec<_>>();
-        for (id, outer, content, output_name, appearance) in targets {
-            self.presentation.presented.set_view(
-                id,
-                outer,
-                content,
-                output_name,
-                false,
-                appearance,
-            );
-        }
     }
 
     pub(super) fn capture_workspace_switch_presentation(&mut self) {
@@ -336,10 +272,6 @@ impl ShellState {
             self.presentation.queue_latest();
             return;
         }
-        if self.presentation.deferred_map_capture {
-            self.presentation.queue_latest();
-            return;
-        }
         // A newly completed snapshot relayout or opening is not interruptible
         // until its first renderer-owned copy exists. Coalesce any actions
         // arriving in that short window and configure only the latest target
@@ -365,15 +297,6 @@ impl ShellState {
     pub(crate) fn resume_queued_resize_transaction(&mut self) -> bool {
         if self.presentation.is_active() || !self.presentation.queued {
             return false;
-        }
-        if self.presentation.deferred_map_capture {
-            if self.opening_presentation_is_active() {
-                trace!("queued map capture is still waiting for the opening endpoint");
-                return false;
-            }
-            debug!("capturing queued map topology after the opening endpoint");
-            self.presentation.deferred_map_capture = false;
-            self.capture_resize_presentation_inner();
         }
         if !self.resize_destination_is_materialized()
             || !self.opening_presentations_are_materialized()
@@ -1298,11 +1221,18 @@ impl ShellState {
             .iter()
             .filter_map(|(view_id, target)| {
                 let opening = self.open_accepted_presentation(*view_id);
-                let (source_outer, source_content) = opening
-                    .map(|opening| (opening.outer, opening.content))
-                    .or_else(|| self.presented_target(*view_id))?;
+                // The source is the slot, never the pose: see
+                // `OpenAcceptedPresentation`. An opening's slot is exactly the
+                // presented target, because that is what map admission held.
+                let (source_outer, source_content) = self.presented_target(*view_id)?;
                 let source_output = self.presented_output_name(*view_id)?.to_owned();
                 let view = self.views.iter().find(|view| view.id() == *view_id)?;
+                // A residual already in flight is carried rather than settled,
+                // so a third window opening mid-handover cannot pop.
+                let residual = opening.map_or_else(
+                    || self.resize_accepted_residual(*view_id),
+                    |opening| Some(opening.residual),
+                );
                 let source_visual = self
                     .resize_accepted_visual(*view_id)
                     .unwrap_or_else(|| self.presented_appearance(view).into());
@@ -1311,18 +1241,33 @@ impl ShellState {
                 });
                 let target_appearance =
                     self.current_presented_appearance(*view_id, target.outer)?;
-                Some((
-                    *view_id,
+                Some(ReadyRelayoutCandidate {
+                    id: *view_id,
                     source_outer,
                     source_content,
                     source_output,
                     source_visual,
-                    target.outer,
-                    target.content,
-                    target_appearance.into(),
-                ))
+                    target_outer: target.outer,
+                    target_content: target.content,
+                    target_visual: target_appearance.into(),
+                    residual,
+                })
             })
             .collect::<Vec<_>>();
+        // An opening whose slot this round replaces has been superseded: its
+        // accepted sample is now the relayout's source, and section 4.4 retires
+        // the superseded transition whole rather than letting it contribute a
+        // second sample for the view.
+        let superseded_openings = candidates
+            .iter()
+            .filter(|candidate| candidate.changes_geometry())
+            .map(|candidate| candidate.id)
+            .collect::<Vec<_>>();
+        for view in &mut self.views {
+            if superseded_openings.contains(&view.id()) {
+                view.open_fade = None;
+            }
+        }
         let target_order = active.target.order().to_vec();
         let source_maximized = self
             .presentation
@@ -1411,12 +1356,9 @@ impl ShellState {
                 // target when that family is disabled); treating their seeded
                 // final target as an old visual source can invalidate the
                 // complete sibling resize batch during rapid maps.
-                .filter(|(id, ..)| participates_in_relayout(&source_order, *id))
-                .filter(
-                    |(_, source_outer, source_content, _, _, target_outer, target_content, _)| {
-                        source_outer != target_outer || source_content != target_content
-                    },
-                )
+                .filter(|candidate| participates_in_relayout(&source_order, candidate.id))
+                .filter(|candidate| candidate.changes_geometry())
+                .cloned()
                 .collect::<Vec<_>>();
             let topology = if let Some(transition) = maximize_cover {
                 ReadyRelayoutTopology::MaximizeCover(transition)
@@ -1428,31 +1370,7 @@ impl ShellState {
             self.begin_ready_relayout(
                 source_order,
                 target_order,
-                changed
-                    .into_iter()
-                    .map(|candidate| {
-                        let (
-                            id,
-                            source_outer,
-                            source_content,
-                            source_output,
-                            source_visual,
-                            target_outer,
-                            target_content,
-                            target_visual,
-                        ) = (*candidate).clone();
-                        ReadyRelayoutCandidate {
-                            id,
-                            source_outer,
-                            source_content,
-                            source_output,
-                            source_visual,
-                            target_outer,
-                            target_content,
-                            target_visual,
-                        }
-                    })
-                    .collect(),
+                changed,
                 topology,
                 !timed_out,
                 active.layout_reposition,

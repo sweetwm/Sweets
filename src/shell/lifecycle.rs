@@ -117,7 +117,7 @@ impl ShellState {
                         decision.identity().is_dialog() || decision.identity().is_transient()
                     });
                 let kind = self.views[index].record_map();
-                self.capture_map_resize_presentation();
+                self.capture_resize_presentation();
                 let focus_new = self.desktop.auto_focus_on_map(id);
                 self.desktop.map_view_with_focus(id, focus_new);
                 if kind == ToplevelMapKind::Initial {

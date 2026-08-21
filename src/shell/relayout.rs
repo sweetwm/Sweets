@@ -5,7 +5,7 @@ use super::{
     ShellState,
     motion::GeometryMotion,
     movement::{MoveGeometry, WindowMovement},
-    resize::{ResizeGeometry, ResizeVisual, WindowResize},
+    resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,6 +114,17 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
+    /// Set when this candidate took over a window that was still opening.
+    pub(super) residual: Option<super::resize::ResizeResidual>,
+}
+
+impl ReadyRelayoutCandidate {
+    /// True when this candidate's slot actually moves or changes size, which
+    /// is what makes it a relayout member and what supersedes any opening the
+    /// view still owns.
+    pub(super) fn changes_geometry(&self) -> bool {
+        self.source_outer != self.target_outer || self.source_content != self.target_content
+    }
 }
 
 #[derive(Default)]
@@ -318,16 +329,21 @@ impl ShellState {
                 view.motion = Some(GeometryMotion::Resize(WindowResize::new(
                     generation,
                     candidate.source_output,
-                    ResizeGeometry {
-                        outer: candidate.source_outer,
-                        content: candidate.source_content,
+                    ResizeEnd {
+                        geometry: ResizeGeometry {
+                            outer: candidate.source_outer,
+                            content: candidate.source_content,
+                        },
+                        visual: candidate.source_visual,
                     },
-                    ResizeGeometry {
-                        outer: candidate.target_outer,
-                        content: candidate.target_content,
+                    ResizeEnd {
+                        geometry: ResizeGeometry {
+                            outer: candidate.target_outer,
+                            content: candidate.target_content,
+                        },
+                        visual: candidate.target_visual,
                     },
-                    candidate.source_visual,
-                    candidate.target_visual,
+                    candidate.residual,
                     spec,
                 )));
             } else if primitive == RelayoutPrimitive::Move {

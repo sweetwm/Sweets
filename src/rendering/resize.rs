@@ -36,7 +36,12 @@ use super::{
 struct PendingResizeTexture {
     texture: GlesTexture,
     sync: SyncPoint,
+    /// Where this frame is drawn.
     content: Rectangle<i32, Logical>,
+    /// What the frame was cropped to, which is the size the texture actually
+    /// has. It differs from `content` only under a residual opening transform,
+    /// and then the texture maps into `content` as one scaled whole object.
+    crop: Rectangle<i32, Logical>,
     output_geometry: Rectangle<i32, Logical>,
     output_scale: f64,
     opacity: f32,
@@ -46,6 +51,7 @@ struct PendingResizeTexture {
 struct AcceptedResizeTexture {
     texture: GlesTexture,
     content: Rectangle<i32, Logical>,
+    crop: Rectangle<i32, Logical>,
     opacity: f32,
     radius: sweets_config::CornerRadius,
 }
@@ -126,7 +132,7 @@ impl ResizeRenderCache {
                 .filter(|entry| entry.view_id == resize.view_id)
                 .filter_map(|entry| entry.accepted.as_ref())
                 .find(|accepted| {
-                    accepted.content
+                    accepted.crop
                         == Rectangle::new(
                             resize.source_content.location.into(),
                             resize.source_content.size.into(),
@@ -171,13 +177,21 @@ impl ResizeRenderCache {
             resize.geometry_content.location.into(),
             resize.geometry_content.size.into(),
         );
-        let physical_content =
-            physical_rect_from_rounded_edges(content, output.geometry, output.scale);
-        let (texture, sync) = render_frozen_content(renderer, frozen, physical_content.size)?;
+        // The frame is cropped to the slot and then mapped into where the slot
+        // is drawn. Those differ only while a residual opening transform is
+        // decaying, and then the mapping is a uniform scale of one whole
+        // object - never a stretch of client content to a slot it does not fit.
+        let crop = Rectangle::new(
+            resize.crop_content.location.into(),
+            resize.crop_content.size.into(),
+        );
+        let physical_crop = physical_rect_from_rounded_edges(crop, output.geometry, output.scale);
+        let (texture, sync) = render_frozen_content(renderer, frozen, physical_crop.size)?;
         self.entries[index].pending = Some(PendingResizeTexture {
             texture: texture.clone(),
             sync,
             content,
+            crop,
             output_geometry: output.geometry,
             output_scale: output.scale,
             opacity: resize.opacity,
@@ -230,21 +244,41 @@ impl ResizeRenderCache {
                 continue;
             };
             let _copy_complete = pending.sync.is_reached();
-            close.replace_accepted_content(
-                renderer,
-                super::snapshot::SnapshotContentReplacement {
-                    view_id: entry.view_id,
-                    texture: pending.texture.clone(),
-                    content: pending.content,
-                    output_geometry: pending.output_geometry,
-                    output_scale: pending.output_scale,
-                    opacity: pending.opacity,
-                    radius: pending.radius,
-                },
-            );
+            let replacement = super::snapshot::SnapshotContentReplacement {
+                view_id: entry.view_id,
+                texture: pending.texture.clone(),
+                content: pending.content,
+                output_geometry: pending.output_geometry,
+                output_scale: pending.output_scale,
+                opacity: pending.opacity,
+                radius: pending.radius,
+            };
+            if pending.crop == pending.content {
+                close.replace_accepted_content(renderer, replacement, None);
+            } else {
+                // Under a residual transform this texture is crop-sized and
+                // maps into a smaller rectangle, which is a whole object
+                // scaled - the same shape an opening publishes, and for the
+                // same reason: a round superseding this one crops from the
+                // slot, while a close holds what is on screen.
+                close.replace_accepted_whole_object(
+                    renderer,
+                    replacement,
+                    Some(super::snapshot::SnapshotContentReplacement {
+                        view_id: entry.view_id,
+                        texture: pending.texture.clone(),
+                        content: pending.crop,
+                        output_geometry: pending.output_geometry,
+                        output_scale: pending.output_scale,
+                        opacity: 1.0,
+                        radius: sweets_config::CornerRadius::default(),
+                    }),
+                );
+            }
             entry.accepted = Some(AcceptedResizeTexture {
                 texture: pending.texture,
                 content: pending.content,
+                crop: pending.crop,
                 opacity: pending.opacity,
                 radius: pending.radius,
             });

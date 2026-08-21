@@ -235,10 +235,6 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
 pub(crate) struct Presentation {
     pub(super) active: Option<Transition>,
     pub(super) queued: bool,
-    /// A map arrived while an opening transform still owned the visual source.
-    /// Keep the current resize running and capture the newest topology only
-    /// after that outer transform has completed.
-    pub(super) deferred_map_capture: bool,
     pub(super) interactive_resize_pending: bool,
     pub(super) queued_barrier: Option<Barrier>,
     pub(super) queued_blocked_clients: BlockedClients,
@@ -272,7 +268,6 @@ impl Default for Presentation {
         Self {
             active: None,
             queued: false,
-            deferred_map_capture: false,
             interactive_resize_pending: false,
             queued_barrier: None,
             queued_blocked_clients: BlockedClients::default(),
@@ -384,18 +379,5 @@ mod tests {
         assert_eq!(first, second);
         assert!(transactions.queued);
         assert!(!first.is_signaled());
-    }
-
-    #[test]
-    fn deferred_map_capture_is_independent_from_the_latest_barrier() {
-        let mut transactions = Presentation {
-            deferred_map_capture: true,
-            ..Presentation::default()
-        };
-        transactions.queue_latest();
-
-        assert!(transactions.deferred_map_capture);
-        assert!(transactions.queued);
-        assert!(!transactions.queued_barrier().is_signaled());
     }
 }

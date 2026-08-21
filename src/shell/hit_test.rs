@@ -171,8 +171,14 @@ pub(crate) struct SceneResize {
     pub(crate) source_content: LayoutRect,
     pub(crate) target_outer: LayoutRect,
     pub(crate) target_content: LayoutRect,
+    /// Where the crop is drawn. Equal to `crop_content`'s outer/content pair
+    /// unless a residual opening transform is still decaying.
     pub(crate) geometry_outer: LayoutRect,
     pub(crate) geometry_content: LayoutRect,
+    /// The slot the frozen frame is cropped to, which is what the containment
+    /// rule is about. Keeping it separate from the drawn rectangle is what
+    /// lets a whole object be scaled without cropping its content instead.
+    pub(crate) crop_content: LayoutRect,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: super::resize::FrozenResizeContent,
@@ -192,7 +198,6 @@ pub(crate) struct SceneOpenFade {
     pub(crate) outer: LayoutRect,
     pub(crate) content: LayoutRect,
     pub(crate) geometry_outer: LayoutRect,
-    pub(crate) geometry_content: LayoutRect,
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) fade: f32,
@@ -488,7 +493,7 @@ impl ShellState {
                     .filter_map(|effect| {
                         effect.projected_resize(
                             sample.target.content,
-                            sample.geometry.content,
+                            sample.drawn.content,
                             sample.radius,
                         )
                     })
@@ -496,8 +501,8 @@ impl ShellState {
                 let color = self.border_color(id, visually_focused).as_f32().into();
                 let borders = self.views[index]
                     .border_elements(
-                        sample.geometry.outer,
-                        sample.geometry.content,
+                        sample.drawn.outer,
+                        sample.drawn.content,
                         color,
                         &output_name,
                         sample.radius,
@@ -512,7 +517,7 @@ impl ShellState {
                 let blur =
                     if appearance.forced_blur() && !crate::protocol::surface_tree_has_blur(&root) {
                         Some(self.views[index].blur_element(
-                            sample.geometry.content,
+                            sample.drawn.content,
                             ViewBlurParameters {
                                 radius: sample.radius,
                                 mode: appearance.blur_mode(),
@@ -533,8 +538,9 @@ impl ShellState {
                     source_content: sample.source.content,
                     target_outer: sample.target.outer,
                     target_content: sample.target.content,
-                    geometry_outer: sample.geometry.outer,
-                    geometry_content: sample.geometry.content,
+                    geometry_outer: sample.drawn.outer,
+                    geometry_content: sample.drawn.content,
+                    crop_content: sample.geometry.content,
                     opacity: sample.opacity,
                     radius: sample.radius,
                     frozen_content: sample.frozen_content,
@@ -601,7 +607,6 @@ impl ShellState {
                     outer: sample.outer,
                     content: sample.content,
                     geometry_outer: sample.geometry_outer,
-                    geometry_content: sample.geometry_content,
                     opacity: appearance.opacity(),
                     radius,
                     fade: sample.visibility,
@@ -667,7 +672,6 @@ impl ShellState {
                     outer: sample.outer,
                     content: sample.content,
                     geometry_outer: sample.geometry_outer,
-                    geometry_content: sample.geometry_content,
                     opacity: appearance.opacity(),
                     radius,
                     fade: sample.fade,
