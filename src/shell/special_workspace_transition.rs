@@ -191,7 +191,6 @@ pub(super) struct SpecialWorkspaceSceneSample {
     pub(super) outer: LayoutRect,
     pub(super) content: LayoutRect,
     pub(super) geometry_outer: LayoutRect,
-    pub(super) geometry_content: LayoutRect,
     pub(super) visibility: f32,
     pub(super) scale: f64,
     pub(super) offset: (i32, i32),
@@ -314,13 +313,6 @@ impl SpecialWorkspaceTransition {
                 sample.offset,
             )
             .unwrap_or(visual.outer),
-            geometry_content: transform_layout_rect(
-                visual.content,
-                visual.outer,
-                sample.scale,
-                sample.offset,
-            )
-            .unwrap_or(visual.content),
             visibility: sample.alpha,
             scale: sample.scale,
             offset: sample.offset,

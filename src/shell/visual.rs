@@ -73,7 +73,7 @@ impl ViewVisual {
         }
         self.strips
             .iter_mut()
-            .zip(strip_geometries(outer, content, width))
+            .zip(strip_geometries(outer, content))
             .enumerate()
             .map(|(index, (strip, geometry))| {
                 if strip.color != color || strip.width != width || strip.radius != radius {
@@ -88,6 +88,7 @@ impl ViewVisual {
                     color: strip.color,
                     geometry: Rectangle::new(geometry.location.into(), geometry.size.into()),
                     shape: Rectangle::new(outer.location.into(), outer.size.into()),
+                    content: Rectangle::new(content.location.into(), content.size.into()),
                     content_radius: radius,
                     width,
                     primary: index == 0,
@@ -160,26 +161,38 @@ impl ViewVisual {
     }
 }
 
-fn strip_geometries(outer: LayoutRect, content: LayoutRect, width: i32) -> [LayoutRect; 4] {
+/// The four strips filling `outer` minus `content`, in top, bottom, left,
+/// right order.
+///
+/// Every edge comes from `outer` or `content` rather than from one nominal
+/// width, so the ring tiles the gap exactly however the two rectangles were
+/// rounded. A single width is only correct while `content` is `outer` inset
+/// equally on both axes: a whole-object scale rounds all four edges
+/// independently, and one logical pixel of disagreement between the
+/// horizontal and vertical insets left a transparent line above the content
+/// and below the bottom strip.
+pub(super) fn strip_geometries(outer: LayoutRect, content: LayoutRect) -> [LayoutRect; 4] {
+    let outer_right = outer.location.0.saturating_add(outer.size.0);
+    let outer_bottom = outer.location.1.saturating_add(outer.size.1);
+    let content_right = content.location.0.saturating_add(content.size.0);
+    let content_bottom = content.location.1.saturating_add(content.size.1);
+    let span = |from: i32, to: i32| to.saturating_sub(from).max(0);
     [
-        LayoutRect::new(outer.location, (outer.size.0, width)),
         LayoutRect::new(
-            (
-                outer.location.0,
-                content.location.1.saturating_add(content.size.1),
-            ),
-            (outer.size.0, width),
+            outer.location,
+            (outer.size.0, span(outer.location.1, content.location.1)),
+        ),
+        LayoutRect::new(
+            (outer.location.0, content_bottom),
+            (outer.size.0, span(content_bottom, outer_bottom)),
         ),
         LayoutRect::new(
             (outer.location.0, content.location.1),
-            (width, content.size.1),
+            (span(outer.location.0, content.location.0), content.size.1),
         ),
         LayoutRect::new(
-            (
-                content.location.0.saturating_add(content.size.0),
-                content.location.1,
-            ),
-            (width, content.size.1),
+            (content_right, content.location.1),
+            (span(content_right, outer_right), content.size.1),
         ),
     ]
 }
@@ -190,6 +203,42 @@ mod tests {
 
     use super::{ViewBlurParameters, ViewVisual};
     use crate::layout::LayoutRect;
+
+    #[test]
+    fn strips_tile_the_ring_when_the_two_insets_round_apart() {
+        // What a whole-object scale about the outer centre produces: all four
+        // edges rounded independently, so the horizontal inset is 5 and the
+        // vertical one is 6. Deriving both from one width left the top row
+        // above the content and the row below the bottom strip unpainted.
+        let outer = LayoutRect::new((201, 224), (880, 992));
+        let content = LayoutRect::new((206, 230), (870, 980));
+        let strips = super::strip_geometries(outer, content);
+
+        let covered = |x: i32, y: i32| {
+            strips.iter().any(|strip| {
+                x >= strip.location.0
+                    && y >= strip.location.1
+                    && x < strip.location.0 + strip.size.0
+                    && y < strip.location.1 + strip.size.1
+            })
+        };
+        let inside_content = |x: i32, y: i32| {
+            x >= content.location.0
+                && y >= content.location.1
+                && x < content.location.0 + content.size.0
+                && y < content.location.1 + content.size.1
+        };
+        for y in outer.location.1..outer.location.1 + outer.size.1 {
+            for x in outer.location.0..outer.location.0 + outer.size.0 {
+                assert_eq!(
+                    covered(x, y),
+                    !inside_content(x, y),
+                    "({x}, {y}) is painted by neither the ring nor the content, \
+                     or by both"
+                );
+            }
+        }
+    }
 
     #[test]
     fn rounded_border_has_one_primary_ring_owner() {

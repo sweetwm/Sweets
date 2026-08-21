@@ -266,7 +266,20 @@ impl ShellState {
     /// not about which family owns it.
     pub(crate) fn settle_transformed_presentations(&mut self) -> bool {
         let mut changed = false;
+        // A resize that took over an opening carries the rest of that
+        // transform, so it draws away from its slot for exactly the same
+        // reason and settles under exactly the same rule.
+        let transformed = self
+            .views
+            .iter()
+            .map(super::view::View::id)
+            .filter(|id| self.resize_is_transformed(*id))
+            .collect::<Vec<_>>();
         for view in &mut self.views {
+            if transformed.contains(&view.id()) {
+                view.motion = None;
+                changed = true;
+            }
             if view
                 .open_fade
                 .as_ref()
@@ -275,6 +288,12 @@ impl ShellState {
                 view.open_fade = None;
                 changed = true;
             }
+        }
+        if !transformed.is_empty() {
+            // Its siblings keep animating, so only the batch membership drops -
+            // and it has to, or the visual phase holds the transition slot for
+            // a member that no longer moves.
+            self.prune_relayout_batch();
         }
         if self.presentation.special.as_ref().is_some_and(
             super::special_workspace_transition::SpecialWorkspaceTransition::is_transform,

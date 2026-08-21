@@ -164,15 +164,16 @@ fn prepare_border_element(
         (border.shape.loc - output.geometry.loc).to_f64(),
         border.shape.size.to_f64(),
     );
-    let content_size = smithay::utils::Size::from((
-        (border.shape.size.w - border.width.saturating_mul(2)).max(0) as f64,
-        (border.shape.size.h - border.width.saturating_mul(2)).max(0) as f64,
-    ));
+    // The hole is the content rectangle itself, not `shape` inset by one
+    // nominal width: a whole-object scale rounds the two rectangles apart, and
+    // insetting uniformly then leaves the ring a pixel short of the content it
+    // encloses. `width` stays the nominal thickness the outer radius expands
+    // by, where a pixel either way is invisible.
+    let content_size = border.content.size.to_f64();
     let radius = fitted_radius(border.content_radius, content_size);
     let outer_radius = expanded_radius(radius, border.width as f32, shape.size);
-    let inset = f64::from(border.width);
     let inner_shape = Rectangle::new(
-        (shape.loc.x + inset, shape.loc.y + inset).into(),
+        (border.content.loc - output.geometry.loc).to_f64(),
         content_size,
     );
     let (_, color_shader, border_shader) = shaders(renderer);
