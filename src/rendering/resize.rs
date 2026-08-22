@@ -253,28 +253,22 @@ impl ResizeRenderCache {
                 opacity: pending.opacity,
                 radius: pending.radius,
             };
-            if pending.crop == pending.content {
-                close.replace_accepted_content(renderer, replacement, None);
-            } else {
-                // Under a residual transform this texture is crop-sized and
-                // maps into a smaller rectangle, which is a whole object
-                // scaled - the same shape an opening publishes, and for the
-                // same reason: a round superseding this one crops from the
-                // slot, while a close holds what is on screen.
-                close.replace_accepted_whole_object(
-                    renderer,
-                    replacement,
-                    Some(super::snapshot::SnapshotContentReplacement {
-                        view_id: entry.view_id,
-                        texture: pending.texture.clone(),
-                        content: pending.crop,
-                        output_geometry: pending.output_geometry,
-                        output_scale: pending.output_scale,
-                        opacity: 1.0,
-                        radius: sweets_config::CornerRadius::default(),
-                    }),
-                );
-            }
+            // A resize draws its border as its own scene element, so the
+            // cached one is kept whatever the texture maps into. Only an
+            // opening composites its border into the texture, and only that
+            // one must drop it.
+            let resize_source = (pending.crop != pending.content).then(|| {
+                super::snapshot::SnapshotContentReplacement {
+                    view_id: entry.view_id,
+                    texture: pending.texture.clone(),
+                    content: pending.crop,
+                    output_geometry: pending.output_geometry,
+                    output_scale: pending.output_scale,
+                    opacity: 1.0,
+                    radius: sweets_config::CornerRadius::default(),
+                }
+            });
+            close.replace_accepted_content(renderer, replacement, resize_source);
             entry.accepted = Some(AcceptedResizeTexture {
                 texture: pending.texture,
                 content: pending.content,

@@ -35,6 +35,58 @@ struct CloseObjectQualification {
 struct CachedCloseObject {
     qualification: CloseObjectQualification,
     texture: GlesTexture,
+    /// The rectangle the object was composited over, which is `close.outer`
+    /// grown to whatever the snapshot's elements actually cover.
+    bounds: Rectangle<i32, Logical>,
+}
+
+/// `bounds` back in logical coordinates, rounded outward so nothing is lost.
+fn logical_bounds(
+    bounds: Rectangle<i32, smithay::utils::Physical>,
+    output_geometry: Rectangle<i32, Logical>,
+    scale: f64,
+) -> Rectangle<i32, Logical> {
+    let map = |value: i32, round_up: bool| {
+        let scaled = f64::from(value) / scale;
+        (if round_up {
+            scaled.ceil()
+        } else {
+            scaled.floor()
+        }) as i32
+    };
+    let left = map(bounds.loc.x, false) + output_geometry.loc.x;
+    let top = map(bounds.loc.y, false) + output_geometry.loc.y;
+    let right = map(bounds.loc.x.saturating_add(bounds.size.w), true) + output_geometry.loc.x;
+    let bottom = map(bounds.loc.y.saturating_add(bounds.size.h), true) + output_geometry.loc.y;
+    Rectangle::new(
+        (left, top).into(),
+        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
+    )
+}
+
+/// `bounds` under the same whole-object transform that takes `outer` to
+/// `geometry`, so growing the composite moves its destination with it.
+fn transformed_bounds(
+    bounds: Rectangle<i32, Logical>,
+    outer: crate::layout::LayoutRect,
+    geometry: crate::layout::LayoutRect,
+) -> Rectangle<i32, Logical> {
+    if outer.size.0 <= 0 || outer.size.1 <= 0 {
+        return bounds;
+    }
+    let scale = f64::from(geometry.size.0) / f64::from(outer.size.0);
+    let map = |value: i32, from: i32, to: i32| {
+        (f64::from(to) + f64::from(value - from) * scale).round() as i32
+    };
+    let size = |value: i32| (f64::from(value) * scale).round() as i32;
+    Rectangle::new(
+        (
+            map(bounds.loc.x, outer.location.0, geometry.location.0),
+            map(bounds.loc.y, outer.location.1, geometry.location.1),
+        )
+            .into(),
+        (size(bounds.size.w), size(bounds.size.h)).into(),
+    )
 }
 
 #[derive(Default)]
@@ -120,29 +172,38 @@ impl ClosingRenderCache {
             let outer = Rectangle::new(close.outer.location.into(), close.outer.size.into());
             let physical_outer =
                 physical_rect_from_rounded_edges(outer, output.geometry, output.scale);
+            // Composite over whatever the image needs, not over the rectangle
+            // the shell froze. The two normally agree, but the snapshot is
+            // whatever the last render produced and the frozen rectangle is
+            // current shell state, so they can differ by a frame - and
+            // compositing over the smaller one silently clips whichever side
+            // falls outside, the border first. `bounds` is carried so the
+            // whole-object mapping below moves the same rectangle.
+            let bounds = elements.iter().fold(physical_outer, |bounds, element| {
+                use smithay::backend::renderer::element::Element;
+                bounds.merge(element.geometry(output.scale.into()))
+            });
             let (texture, _sync) =
-                render_snapshot_elements(renderer, physical_outer, output.scale, &elements)
+                render_snapshot_elements(renderer, bounds, output.scale, &elements)
                     .map_err(CloseRenderError::Composition)?;
             self.objects.insert(
                 key,
                 CachedCloseObject {
                     qualification,
                     texture,
+                    bounds: logical_bounds(bounds, output.geometry, output.scale),
                 },
             );
         }
-        let texture = self
+        let (texture, bounds) = self
             .objects
             .get(&key)
-            .map(|cached| cached.texture.clone())
+            .map(|cached| (cached.texture.clone(), cached.bounds))
             .ok_or(CloseRenderError::MissingSnapshot)?;
         resize_texture_element(
             renderer,
             texture,
-            Rectangle::new(
-                close.geometry_outer.location.into(),
-                close.geometry_outer.size.into(),
-            ),
+            transformed_bounds(bounds, close.outer, close.geometry_outer),
             close.alpha,
             sweets_config::CornerRadius::default(),
             output,

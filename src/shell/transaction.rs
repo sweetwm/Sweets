@@ -225,6 +225,8 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         for (id, outer, content, output_name, output_exclusive, appearance) in targets {
+            // Read before the settle below retires the transition that knows it.
+            let drawn = self.resize_accepted_drawn(id);
             self.presentation.presented.set_view(
                 id,
                 outer,
@@ -233,6 +235,7 @@ impl ShellState {
                 output_exclusive,
                 appearance,
             );
+            self.presentation.presented.set_view_drawn(id, drawn);
         }
         // A new held transaction starts from pixels the user actually saw
         // The accepted positions are now encoded in the presented scene, so the
@@ -801,6 +804,27 @@ impl ShellState {
             let generation = active.generation;
             self.complete_resize_transaction(generation, false);
         }
+    }
+
+    /// Records where a transformed transition last drew this view, before that
+    /// transition is retired and the rectangle is lost with it.
+    pub(super) fn record_presented_drawn(
+        &mut self,
+        view_id: ViewId,
+        drawn: super::resize::ResizeGeometry,
+    ) {
+        self.presentation
+            .presented
+            .set_view_drawn(view_id, Some(drawn));
+    }
+
+    /// Where a transformed transition last drew this view, recorded before it
+    /// was retired so a later freeze holds the image rather than the slot.
+    pub(super) fn presented_drawn(&self, view_id: ViewId) -> Option<super::resize::ResizeGeometry> {
+        self.presentation
+            .presented
+            .view(view_id)
+            .and_then(super::transaction::scene::PresentedView::drawn)
     }
 
     pub(super) fn presented_target(&self, view_id: ViewId) -> Option<(LayoutRect, LayoutRect)> {

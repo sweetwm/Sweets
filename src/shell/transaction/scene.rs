@@ -34,6 +34,17 @@ pub(super) struct PresentedView {
     output_name: String,
     output_exclusive: bool,
     appearance: PresentedAppearance,
+    /// The rectangle the renderer last drew this view at, when that is not the
+    /// sample above.
+    ///
+    /// The sample is the view's slot, which is what a later round animates. A
+    /// transformed resize draws the window away from that slot, and its own
+    /// transition is the only thing that knows where - so retiring it without
+    /// recording this leaves anything freezing the presentation afterwards, a
+    /// close above all, holding the slot and clipping the image it is drawn
+    /// from. Stored absolute rather than as a transform because the slot it
+    /// was relative to may be gone by then too.
+    drawn: Option<crate::shell::resize::ResizeGeometry>,
 }
 
 impl PresentedView {
@@ -43,6 +54,10 @@ impl PresentedView {
 
     pub(super) fn output_name(&self) -> &str {
         &self.output_name
+    }
+
+    pub(super) const fn drawn(&self) -> Option<crate::shell::resize::ResizeGeometry> {
+        self.drawn
     }
 
     pub(super) const fn output_exclusive(&self) -> bool {
@@ -216,8 +231,24 @@ impl PresentedScene {
                 output_name,
                 output_exclusive,
                 appearance,
+                drawn: None,
             },
         );
+    }
+
+    /// Records where a transformed transition last drew this view.
+    ///
+    /// Separate from [`Self::set_view`], which clears it: every other caller
+    /// holds a settled sample, and only a live transition has anything to
+    /// leave behind.
+    pub(super) fn set_view_drawn(
+        &mut self,
+        view_id: ViewId,
+        drawn: Option<crate::shell::resize::ResizeGeometry>,
+    ) {
+        if let Some(view) = self.views.get_mut(&view_id) {
+            view.drawn = drawn;
+        }
     }
 
     /// Applies a live appearance decision to a view that is already held.

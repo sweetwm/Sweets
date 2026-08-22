@@ -25,11 +25,100 @@ pub(super) struct ResizeGeometry {
 }
 
 impl ResizeGeometry {
+    /// `outer` carrying `insets`, falling back to `fallback` when they leave
+    /// no room for a content rectangle.
+    fn from_insets(outer: LayoutRect, insets: ContentInsets, fallback: LayoutRect) -> Self {
+        Self {
+            outer,
+            content: insets.inside(outer).unwrap_or(fallback),
+        }
+    }
+
     fn translated(self, offset: Point<i32, Logical>) -> Self {
         Self {
             outer: translate_rect(self.outer, offset),
             content: translate_rect(self.content, offset),
         }
+    }
+}
+
+/// A content rectangle's distance from each edge of its outer rectangle.
+///
+/// Every derived geometry - interpolated, transformed - builds its content
+/// rectangle from insets rather than deriving it independently. Deriving both
+/// rounds eight edges rather than four, and the four insets then disagree: the
+/// border ring loses a row on a side whose inset rounds up, and loses that
+/// side entirely when the inset rounds to zero.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ContentInsets {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl ContentInsets {
+    fn of(geometry: ResizeGeometry) -> Option<Self> {
+        let (outer, content) = (geometry.outer, geometry.content);
+        let far = |location: i32, size: i32| location.checked_add(size);
+        Some(Self {
+            left: content.location.0.checked_sub(outer.location.0)?,
+            top: content.location.1.checked_sub(outer.location.1)?,
+            right: far(outer.location.0, outer.size.0)?
+                .checked_sub(far(content.location.0, content.size.0)?)?,
+            bottom: far(outer.location.1, outer.size.1)?
+                .checked_sub(far(content.location.1, content.size.1)?)?,
+        })
+    }
+
+    fn map(self, transform: impl Fn(i32) -> i32) -> Self {
+        Self {
+            left: transform(self.left),
+            top: transform(self.top),
+            right: transform(self.right),
+            bottom: transform(self.bottom),
+        }
+    }
+
+    fn scaled(self, scale: f64) -> Self {
+        self.map(|inset| (f64::from(inset) * scale).round() as i32)
+    }
+
+    fn interpolated(self, target: Self, progress: f64) -> Self {
+        let progress = progress.clamp(0.0, 1.0);
+        let lerp = |from: i32, to: i32| {
+            f64::from(to)
+                .mul_add(progress, f64::from(from) * (1.0 - progress))
+                .round() as i32
+        };
+        Self {
+            left: lerp(self.left, target.left),
+            top: lerp(self.top, target.top),
+            right: lerp(self.right, target.right),
+            bottom: lerp(self.bottom, target.bottom),
+        }
+    }
+
+    /// The content rectangle these insets describe inside `outer`, or None
+    /// when they leave no room for one.
+    fn inside(self, outer: LayoutRect) -> Option<LayoutRect> {
+        let width = outer
+            .size
+            .0
+            .checked_sub(self.left.checked_add(self.right)?)?;
+        let height = outer
+            .size
+            .1
+            .checked_sub(self.top.checked_add(self.bottom)?)?;
+        (width > 0 && height > 0).then(|| {
+            LayoutRect::new(
+                (
+                    outer.location.0.saturating_add(self.left),
+                    outer.location.1.saturating_add(self.top),
+                ),
+                (width, height),
+            )
+        })
     }
 }
 
@@ -144,17 +233,23 @@ impl ResizeResidual {
     }
 
     /// `geometry` drawn as one whole object, scaled about its own outer rect.
+    ///
+    /// The content rectangle is placed inside the transformed outer one by
+    /// scaling each inset, not transformed on its own. Transforming both
+    /// rounds eight edges independently and the four insets then disagree: the
+    /// border ring loses a row where one inset rounds up, and loses a whole
+    /// side where one rounds to zero.
     pub(super) fn applied(self, geometry: ResizeGeometry) -> ResizeGeometry {
         if self.is_identity() {
             return geometry;
         }
-        let anchor = geometry.outer;
-        ResizeGeometry {
-            outer: transform_layout_rect(geometry.outer, anchor, self.scale, self.offset)
-                .unwrap_or(geometry.outer),
-            content: transform_layout_rect(geometry.content, anchor, self.scale, self.offset)
-                .unwrap_or(geometry.content),
-        }
+        let (Some(outer), Some(insets)) = (
+            transform_layout_rect(geometry.outer, geometry.outer, self.scale, self.offset),
+            ContentInsets::of(geometry),
+        ) else {
+            return geometry;
+        };
+        ResizeGeometry::from_insets(outer, insets.scaled(self.scale), outer)
     }
 }
 
@@ -481,6 +576,17 @@ impl ShellState {
 
     pub(crate) fn settle_window_resizes(&mut self) -> bool {
         // Only resizes settle here; a movement on another view keeps running.
+        //
+        // A transformed one is the only thing that knows where it drew its
+        // window, so that rectangle is recorded before it goes. Several
+        // windows closing at once settle each other's transitions, and without
+        // this the second close holds a slot its image was never drawn at.
+        let drawn = self
+            .views
+            .iter()
+            .map(super::view::View::id)
+            .filter_map(|id| Some((id, self.resize_accepted_drawn(id)?)))
+            .collect::<Vec<_>>();
         let mut changed = false;
         for view in &mut self.views {
             if view
@@ -491,6 +597,9 @@ impl ShellState {
                 view.motion = None;
                 changed = true;
             }
+        }
+        for (id, drawn) in drawn {
+            self.record_presented_drawn(id, drawn);
         }
         self.prune_relayout_batch();
         changed
@@ -512,6 +621,31 @@ impl ShellState {
             resize.accepted.content,
             resize.output_name(),
         ))
+    }
+
+    /// The geometry a live resize last drew, when that is not its slot.
+    ///
+    /// A resize carrying an opening's transform draws its window away from the
+    /// slot it is interpolating, and the renderer's cached image and border sit
+    /// at that drawn rectangle. Anything freezing that presentation - a close,
+    /// above all - has to freeze what was drawn, or it bounds the frozen object
+    /// by a rectangle the image does not fit inside, and the sides that fall
+    /// outside are clipped away.
+    ///
+    /// Only a transformed resize answers. A plain one is already frozen into
+    /// the held presentation by the capture the close performs, and preferring
+    /// its in-flight sample over that hold measurably made the artifact more
+    /// frequent rather than less.
+    pub(super) fn resize_accepted_drawn(&self, id: ViewId) -> Option<ResizeGeometry> {
+        let resize = self
+            .views
+            .iter()
+            .find(|view| view.id() == id)?
+            .motion
+            .as_ref()?
+            .as_resize()?;
+        resize.accepted_residual()?;
+        Some(resize.drawn_at(resize.accepted, resize.accepted_progress))
     }
 
     /// The residual an interrupted resize still owes, so a round superseding
@@ -584,16 +718,28 @@ fn interpolate_geometry(
     progress: f64,
     path: ResizeContentPath,
 ) -> Result<ResizeGeometry, crate::animation::GeometryError> {
-    match path {
-        ResizeContentPath::Covering(_) => Ok(ResizeGeometry {
-            outer: interpolate_rect(source.outer, target.outer, progress)?,
-            content: interpolate_rect(source.content, target.content, progress)?,
-        }),
-        ResizeContentPath::Mixed => Ok(ResizeGeometry {
-            outer: interpolate_rect_through_minimum(source.outer, target.outer, progress)?,
-            content: interpolate_rect_through_minimum(source.content, target.content, progress)?,
-        }),
-    }
+    let travel = |from: LayoutRect, to: LayoutRect| match path {
+        ResizeContentPath::Covering(_) => interpolate_rect(from, to, progress),
+        ResizeContentPath::Mixed => interpolate_rect_through_minimum(from, to, progress),
+    };
+    let outer = travel(source.outer, target.outer)?;
+    // The content follows its outer rectangle by interpolated insets. Both
+    // ends normally carry the same border width, so this is that width the
+    // whole way, and the ring keeps all four sides at every step. Travelling
+    // the content rectangle separately is the same eight-edge rounding
+    // `ContentInsets` exists to avoid.
+    let fallback = travel(source.content, target.content)?;
+    Ok(ContentInsets::of(source)
+        .zip(ContentInsets::of(target))
+        .map_or(
+            ResizeGeometry {
+                outer,
+                content: fallback,
+            },
+            |(from, to)| {
+                ResizeGeometry::from_insets(outer, from.interpolated(to, progress), fallback)
+            },
+        ))
 }
 
 pub(super) fn resize_content_path(
@@ -746,8 +892,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        FrozenResizeContent, ResizeContentPath, ResizeEnd, ResizeGeometry, ResizeResidual,
-        ResizeVisual, WindowResize, interpolate_geometry, interpolate_radius, resize_content_path,
+        ContentInsets, FrozenResizeContent, ResizeContentPath, ResizeEnd, ResizeGeometry,
+        ResizeResidual, ResizeVisual, WindowResize, interpolate_geometry, interpolate_radius,
+        resize_content_path,
     };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
@@ -778,6 +925,39 @@ mod tests {
 
         assert!((visual.opacity - 0.4).abs() < f32::EPSILON);
         assert_eq!(visual.radius.corners(), [10, 8, 6, 4]);
+    }
+
+    #[test]
+    fn a_derived_geometry_keeps_every_inset() {
+        let source = geometry((10, 20), (208, 158), (200, 150));
+        let target = geometry((41, 51), (409, 309), (401, 301));
+        let insets = |geometry: ResizeGeometry| {
+            ContentInsets::of(geometry).expect("a content rectangle inside its outer one")
+        };
+        let expected = insets(source);
+        assert_eq!(expected, insets(target), "the fixture ends share a border");
+
+        // Scaling or interpolating the two rectangles separately rounds eight
+        // edges rather than four. The border ring is the region between them,
+        // so an inset that rounds up leaves a transparent row and one that
+        // rounds to zero drops a whole side.
+        for step in 0..=20 {
+            let progress = f64::from(step) / 20.0;
+            for path in [
+                ResizeContentPath::Covering(FrozenResizeContent::Source),
+                ResizeContentPath::Mixed,
+            ] {
+                let sample = interpolate_geometry(source, target, progress, path)
+                    .expect("interpolation stays in range");
+                assert_eq!(insets(sample), expected, "interpolated at {progress}");
+            }
+            let scale = 0.2 + 0.8 * progress;
+            let residual = ResizeResidual::new(scale, (0, 0)).applied(source);
+            let scaled = insets(residual);
+            assert_eq!(scaled.left, scaled.right, "residual at {scale}");
+            assert_eq!(scaled.top, scaled.bottom, "residual at {scale}");
+            assert_eq!(scaled.left, scaled.top, "residual at {scale}");
+        }
     }
 
     #[test]
