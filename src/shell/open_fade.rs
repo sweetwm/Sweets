@@ -474,21 +474,41 @@ impl ShellState {
     }
 
     pub(super) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
+        // A resize still carrying an opening's transform draws its window away
+        // from the slot it is interpolating. What the renderer accepted - and
+        // what its cached image and border are at - is that drawn rectangle,
+        // so freezing the slot instead bounds the closing object by a
+        // rectangle the image does not fit inside, and the sides that fall
+        // outside are clipped away.
+        // Then the last held presentation, and only then the logical target.
+        // Several windows closing at once settle each other's resizes, so every
+        // close after the first finds no live transition - and the logical
+        // target by then describes the reflow those earlier closes started,
+        // not the pixels this window's cached image holds.
+        let empty = LayoutRect::new((0, 0), (0, 0));
+        // The live transition if it is still there, then what it recorded when
+        // it was retired, and only then the hold - which is this view's slot,
+        // and the same rectangle only when nothing was transforming it.
+        let held = self.presented_drawn(id).or_else(|| {
+            self.presented_target(id)
+                .map(|(outer, content)| super::resize::ResizeGeometry { outer, content })
+        });
+        let (outer, content) = self
+            .resize_accepted_drawn(id)
+            .or(held)
+            .map(|drawn| (drawn.outer, drawn.content))
+            .unwrap_or_else(|| {
+                (
+                    self.desktop.target(id).unwrap_or(empty),
+                    self.desktop.content_target(id).unwrap_or(empty),
+                )
+            });
         let fallback = OpenCloseHandoff {
             interrupted_opening: false,
             alpha: 1.0,
-            outer: self
-                .desktop
-                .target(id)
-                .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
-            content: self
-                .desktop
-                .content_target(id)
-                .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
-            anchor: self
-                .desktop
-                .target(id)
-                .unwrap_or_else(|| LayoutRect::new((0, 0), (0, 0))),
+            outer,
+            content,
+            anchor: outer,
             scale: 1.0,
             offset: (0, 0),
         };

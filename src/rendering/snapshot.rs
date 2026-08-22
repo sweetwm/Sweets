@@ -70,6 +70,20 @@ struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
     resize_source: Option<Vec<CachedRenderElement>>,
     has_content: bool,
+    /// True when the content element already contains the border, which is how
+    /// a whole-object opening publishes itself. Such a snapshot must not also
+    /// take the frame's separate border elements, or it draws them twice.
+    borders_included: bool,
+}
+
+impl CachedSnapshot {
+    /// Replaces the cached borders, keeping the content element first so the
+    /// border still draws over it.
+    fn replace_borders(&mut self, borders: Vec<CachedRenderElement>) {
+        self.elements
+            .retain(|element| !matches!(element, CachedRenderElement::Border { .. }));
+        self.elements.extend(borders);
+    }
 }
 
 #[derive(Clone)]
@@ -151,6 +165,17 @@ impl CloseSnapshotCache {
         for (owner, snapshot) in refresh.entries {
             if snapshot.has_content {
                 snapshots.insert(owner, snapshot);
+                continue;
+            }
+            // Borders with no content of their own. The view is drawn from a
+            // transition's accepted texture this frame rather than from its
+            // live surface, so its content is already in the map and only the
+            // border is missing - and discarding the entry is what left a
+            // window closed mid-resize with no border at all.
+            if let Some(existing) = snapshots.get_mut(&owner)
+                && !existing.borders_included
+            {
+                existing.replace_borders(snapshot.elements);
             }
         }
         snapshots.retain(|owner, _| refresh.retained.contains(owner));
@@ -255,14 +280,12 @@ impl CloseSnapshotCache {
             smithay::utils::Transform::Normal,
             None,
         );
-        // Content replacements are already rendered at their accepted size.
-        // A zoom whole-object keeps its ready-size texture and maps all of it
-        // into the accepted projected outer geometry.
-        let source_size = accepted_texture_source_size(
-            !preserve_borders,
-            (clip.size.w, clip.size.h),
-            (texture_size.w, texture_size.h),
-        );
+        // Always the whole texture. It is the accepted size for an ordinary
+        // content replacement and larger than the destination whenever the
+        // presentation scales one whole object into it - a zoom opening, or a
+        // resize still carrying an opening's transform. Deriving the source
+        // from the destination instead sampled the top-left corner of the
+        // window at 1:1 in the second case.
         let mut snapshots = self.snapshots.borrow_mut();
         let existed = self.profile && snapshots.contains_key(&view_id);
         let borders = if preserve_borders {
@@ -276,13 +299,20 @@ impl CloseSnapshotCache {
         } else {
             Vec::new()
         };
+        tracing::debug!(
+            ?view_id,
+            preserve_borders,
+            borders = borders.len(),
+            existing = snapshots.get(&view_id).map(|s| s.elements.len()),
+            "PROBE replace_accepted_texture"
+        );
         let mut elements = vec![CachedRenderElement::Texture {
             buffer,
             location: clip.loc.to_f64(),
             alpha: opacity.clamp(0.0, 1.0),
             src: Rectangle::from_size(Size::<f64, Logical>::from((
-                f64::from(source_size.0),
-                f64::from(source_size.1),
+                f64::from(texture_size.w),
+                f64::from(texture_size.h),
             ))),
             size: content.size,
             clip,
@@ -321,6 +351,7 @@ impl CloseSnapshotCache {
                 elements,
                 resize_source,
                 has_content: true,
+                borders_included: !preserve_borders,
             },
         );
         if self.profile {
@@ -346,18 +377,6 @@ impl CloseSnapshotCache {
 
 fn select_resize_source<'a, T>(close_presentation: &'a [T], dedicated: Option<&'a [T]>) -> &'a [T] {
     dedicated.unwrap_or(close_presentation)
-}
-
-fn accepted_texture_source_size(
-    whole_object: bool,
-    accepted_size: (i32, i32),
-    texture_size: (i32, i32),
-) -> (i32, i32) {
-    if whole_object {
-        texture_size
-    } else {
-        accepted_size
-    }
 }
 
 impl SnapshotRefresh {
@@ -702,7 +721,7 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
 
 #[cfg(test)]
 mod tests {
-    use super::{accepted_texture_source_size, select_resize_source};
+    use super::select_resize_source;
 
     #[test]
     fn zoom_close_and_resize_keep_distinct_accepted_representations() {
@@ -713,14 +732,5 @@ mod tests {
             &raw_content
         );
         assert_eq!(select_resize_source(&whole_object, None), &whole_object);
-
-        assert_eq!(
-            accepted_texture_source_size(true, (80, 60), (100, 75)),
-            (100, 75)
-        );
-        assert_eq!(
-            accepted_texture_source_size(false, (80, 60), (100, 75)),
-            (80, 60)
-        );
     }
 }
