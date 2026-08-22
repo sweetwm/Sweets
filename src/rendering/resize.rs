@@ -69,6 +69,17 @@ struct ResizeEntry {
 #[derive(Default)]
 pub(super) struct ResizeRenderCache {
     entries: Vec<ResizeEntry>,
+    /// Every transition this cache has asked the snapshot store about.
+    ///
+    /// A failed snapshot latches its qualification so the renderer does not
+    /// retry a failing allocation once per frame, and only `release_transition`
+    /// frees that latch. It creates no entry, though, so tracking releases
+    /// through `entries` alone leaves a failure latched for the rest of the
+    /// session: the bounded table fills with transitions that ended long ago,
+    /// and every later animation - in every family, on every output - fails
+    /// closed with `EntryLimit`. A transition has to be remembered from the
+    /// moment it is attempted, not from the moment it succeeds.
+    attempted: HashSet<(ViewId, TransitionGeneration)>,
     live: HashSet<(ViewId, TransitionGeneration)>,
     failed: bool,
 }
@@ -91,6 +102,7 @@ impl ResizeRenderCache {
         if output.target != super::RenderTarget::Display {
             return self.render_accepted(renderer, resize, output);
         }
+        self.attempted.insert((resize.view_id, resize.generation));
         match self.prepare(renderer, snapshots, close, resize, output) {
             Ok(element) => Some(element),
             Err(error) => {
@@ -288,6 +300,19 @@ impl ResizeRenderCache {
             }
             retain
         });
+        // Whatever produced no entry still has to give its latch back; see
+        // `attempted`. Releasing an already-released transition is a no-op, so
+        // the successful ones above pass through here harmlessly.
+        let retired = self
+            .attempted
+            .iter()
+            .filter(|key| !live.contains(*key))
+            .copied()
+            .collect::<Vec<_>>();
+        for (view_id, generation) in retired {
+            snapshots.release_transition(view_id, generation);
+            self.attempted.remove(&(view_id, generation));
+        }
         snapshots.maintain();
     }
 

@@ -369,6 +369,22 @@ impl<T> SnapshotStore<T> {
         self.refresh_live_stats();
     }
 
+    /// Frees one transition's failure latches, and with them the aggregate
+    /// overflow latch once the table has room again.
+    ///
+    /// This lives beside `latch_failure` deliberately: a latch that is taken
+    /// here and given back somewhere else is how the table came to fill with
+    /// transitions that had already ended.
+    fn release_failures(&mut self, view_id: ViewId, transition: TransitionGeneration) {
+        self.failures.retain(|(qualification, _)| {
+            qualification.view_id != view_id || qualification.transition != transition
+        });
+        if self.failures.len() < MAX_SNAPSHOT_ENTRIES {
+            self.failure_overflow_latched = false;
+        }
+        self.refresh_live_stats();
+    }
+
     fn record_reuse(&mut self) {
         self.stats.reused = self.stats.reused.saturating_add(1);
     }
@@ -707,13 +723,7 @@ impl AnimationSnapshotCache {
                 entry.active = false;
             }
         }
-        self.snapshots.failures.retain(|(qualification, _)| {
-            qualification.view_id != view_id || qualification.transition != transition
-        });
-        if self.snapshots.failures.len() < MAX_SNAPSHOT_ENTRIES {
-            self.snapshots.failure_overflow_latched = false;
-        }
-        self.snapshots.refresh_live_stats();
+        self.snapshots.release_failures(view_id, transition);
         self.maintain();
     }
 
@@ -1205,6 +1215,35 @@ mod tests {
             ));
         }
         assert_eq!(attempts, super::MAX_SNAPSHOT_ENTRIES + 1);
+
+        // Saturation has to be recoverable. A session whose transitions all
+        // ended kept every one of their latches, and from there every later
+        // animation in every family failed closed until the compositor was
+        // restarted. Releasing one ended transition must return its slot and
+        // clear the aggregate latch, and the next transition must get its own
+        // honest attempt.
+        let ended = qualification(1);
+        store.release_failures(ended.view_id, ended.transition);
+        assert!(!store.stats().failure_overflow_latched);
+        assert_eq!(
+            store.stats().failure_latches,
+            super::MAX_SNAPSHOT_ENTRIES - 1
+        );
+
+        let later = SnapshotKey {
+            qualification: qualification(super::MAX_SNAPSHOT_ENTRIES as u64 + 2),
+            content_revision: 1,
+        };
+        assert_eq!(
+            *store
+                .prepare_with(later, Size::from((100, 80)), || {
+                    attempts += 1;
+                    Ok::<u8, &str>(3)
+                })
+                .expect("a released slot lets the next transition try"),
+            3
+        );
+        assert_eq!(attempts, super::MAX_SNAPSHOT_ENTRIES + 2);
     }
 
     #[derive(Debug)]
