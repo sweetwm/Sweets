@@ -474,35 +474,45 @@ impl ShellState {
     }
 
     pub(super) fn take_open_fade_for_close(&mut self, id: ViewId) -> OpenCloseHandoff {
-        // A resize still carrying an opening's transform draws its window away
-        // from the slot it is interpolating. What the renderer accepted - and
-        // what its cached image and border are at - is that drawn rectangle,
-        // so freezing the slot instead bounds the closing object by a
-        // rectangle the image does not fit inside, and the sides that fall
-        // outside are clipped away.
-        // Then the last held presentation, and only then the logical target.
-        // Several windows closing at once settle each other's resizes, so every
-        // close after the first finds no live transition - and the logical
+        // A motion still owning this view draws it away from the slot the hold
+        // describes: a resize is part way between two sizes, a slide part way
+        // between two positions, and a resize carrying an opening's transform
+        // is away from the slot it is interpolating as well. What the renderer
+        // accepted - and what its cached image, border and backdrop effect are
+        // at - is that drawn rectangle, so freezing the hold instead bounds the
+        // closing object by a rectangle its image does not fit inside: the
+        // sides that fall outside are clipped away, and the backdrop effect
+        // covers area the window never had.
+        //
+        // Then what a retired transition recorded, then the last held
+        // presentation, and only then the logical target. Several windows
+        // closing at once settle each other's transitions, so a close whose
+        // predecessor already settled its motion finds none - and the logical
         // target by then describes the reflow those earlier closes started,
         // not the pixels this window's cached image holds.
         let empty = LayoutRect::new((0, 0), (0, 0));
-        // The live transition if it is still there, then what it recorded when
-        // it was retired, and only then the hold - which is this view's slot,
-        // and the same rectangle only when nothing was transforming it.
-        let held = self.presented_drawn(id).or_else(|| {
-            self.presented_target(id)
-                .map(|(outer, content)| super::resize::ResizeGeometry { outer, content })
-        });
-        let (outer, content) = self
-            .resize_accepted_drawn(id)
-            .or(held)
+        // Only while the motion is still drawing on the output that will
+        // render the closing image. A cross-output move is seam-visible and
+        // its rectangle can already belong to the destination, which a
+        // single-output close owner cannot present.
+        let output_name = self.presented_output_name(id).map(str::to_owned);
+        let live = self
+            .views
+            .iter()
+            .find(|view| view.id() == id)
+            .and_then(|view| view.motion.as_ref())
+            .filter(|motion| output_name.as_deref() == Some(motion.output_name()))
+            .map(super::motion::GeometryMotion::accepted_presentation);
+        let held = self
+            .presented_drawn(id)
             .map(|drawn| (drawn.outer, drawn.content))
-            .unwrap_or_else(|| {
-                (
-                    self.desktop.target(id).unwrap_or(empty),
-                    self.desktop.content_target(id).unwrap_or(empty),
-                )
-            });
+            .or_else(|| self.presented_target(id));
+        let (outer, content) = live.or(held).unwrap_or_else(|| {
+            (
+                self.desktop.target(id).unwrap_or(empty),
+                self.desktop.content_target(id).unwrap_or(empty),
+            )
+        });
         let fallback = OpenCloseHandoff {
             interrupted_opening: false,
             alpha: 1.0,
