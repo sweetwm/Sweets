@@ -115,6 +115,12 @@ impl WindowMovement {
         self.accepted
     }
 
+    /// Where the renderer last drew this view, which a slide moves away from
+    /// its slot for the whole of its travel.
+    pub(super) const fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
+        (self.accepted.outer, self.accepted.content)
+    }
+
     fn scene_geometry(&self) -> MoveGeometry {
         self.pending.map_or(self.accepted, |sample| sample.geometry)
     }

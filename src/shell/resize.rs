@@ -409,6 +409,14 @@ impl WindowResize {
             .map_or(geometry, |residual| residual.applied(geometry))
     }
 
+    /// Where the renderer last drew this view: the slot this resize had
+    /// interpolated when its last frame was accepted, carrying whatever
+    /// residual transform still stood between that slot and the pose.
+    pub(super) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
+        let drawn = self.drawn_at(self.accepted, self.accepted_progress);
+        (drawn.outer, drawn.content)
+    }
+
     fn scene_sample(&self) -> ResizeSceneSample {
         let (geometry, progress) = self
             .pending
@@ -632,10 +640,12 @@ impl ShellState {
     /// by a rectangle the image does not fit inside, and the sides that fall
     /// outside are clipped away.
     ///
-    /// Only a transformed resize answers. A plain one is already frozen into
-    /// the held presentation by the capture the close performs, and preferring
-    /// its in-flight sample over that hold measurably made the artifact more
-    /// frequent rather than less.
+    /// Only a transformed resize answers, because only it draws its window
+    /// somewhere other than the slot its callers already record. A plain one
+    /// interpolates its slot and nothing else, so its capture and its settle
+    /// write that slot through the ordinary target path. Freezing a source
+    /// wants the drawn rectangle of every live motion instead; that is
+    /// [`super::motion::GeometryMotion::accepted_presentation`].
     pub(super) fn resize_accepted_drawn(&self, id: ViewId) -> Option<ResizeGeometry> {
         let resize = self
             .views

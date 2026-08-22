@@ -182,6 +182,28 @@ impl GeometryMotion {
             Self::Move(_) => None,
         }
     }
+
+    /// The output this motion is drawing on.
+    pub(super) fn output_name(&self) -> &str {
+        match self {
+            Self::Move(movement) => movement.output_name(),
+            Self::Resize(resize) => resize.output_name(),
+        }
+    }
+
+    /// The outer and content rectangles the renderer last drew this view at.
+    ///
+    /// While a motion owns a view, this is where its pixels, its border and
+    /// its backdrop effect are; the held presentation describes the topology
+    /// the motion is still travelling to. The two differ by exactly the
+    /// distance left to travel, so anything freezing the presentation - a
+    /// close above all - has to freeze this one.
+    pub(super) fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {
+        match self {
+            Self::Move(movement) => movement.accepted_presentation(),
+            Self::Resize(resize) => resize.accepted_presentation(),
+        }
+    }
 }
 
 /// Whole-object transform math shared by every transition that scales, slides
