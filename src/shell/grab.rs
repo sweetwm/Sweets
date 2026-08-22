@@ -7,6 +7,8 @@ use crate::{
 
 use super::ShellState;
 
+mod centering;
+
 pub(crate) enum WindowGrabStart {
     Floating { view_id: ViewId, origin: LayoutRect },
     Tiled(TiledMove),
@@ -96,6 +98,10 @@ impl ShellState {
                         self.finish_resize_transactions();
                         return None;
                     };
+                    // The anchor may have moved the window under the pointer in
+                    // one step. `visual_origin` is where it was actually drawn,
+                    // so the grab travels from there; see `centering`.
+                    self.begin_drag_centering(id, visual_origin);
                     if cover_vacated_slot {
                         self.begin_vacated_slot_presentation(id);
                     }
@@ -140,9 +146,13 @@ impl ShellState {
     ) -> bool {
         let changed = match grab {
             WindowGrabStart::Tiled(grab) if kind == GrabKind::Move => {
+                let previous_outer = self.desktop.target(grab.view_id());
                 let changed = self.desktop.update_tiled_move(grab, delta);
-                if changed && self.presentation.is_active() {
-                    self.stage_resize_transaction();
+                if changed {
+                    self.follow_drag_centering(grab.view_id(), previous_outer);
+                    if self.presentation.is_active() {
+                        self.stage_resize_transaction();
+                    }
                 }
                 changed
             }
@@ -184,20 +194,23 @@ impl ShellState {
         let mut topology_changed = false;
         if let WindowGrabStart::Tiled(grab) = grab {
             self.capture_resize_presentation();
+            // A release lets go of what is on screen, which is the anchored
+            // rectangle plus whatever centering residual is left.
+            let drawn = self.end_drag_centering(view_id);
             let finish = self.desktop.finish_tiled_move(grab, point);
             let workspace_changed = finish.as_ref().map(|finish| finish.workspace_changed);
             topology_changed = workspace_changed.unwrap_or(false);
-            if let Some(finish) = finish.as_ref() {
-                self.retain_tiled_drop_release_presentation(view_id, finish.released_outer);
+            let released_outer = finish
+                .as_ref()
+                .map(|finish| drawn.unwrap_or(finish.released_outer));
+            if let Some(released_outer) = released_outer {
+                self.retain_tiled_drop_release_presentation(view_id, released_outer);
             }
             // A successful drop starts from the pointer-controlled overlay,
             // not the last tiled slot. Hand it off as complete final-size
             // movement so the general resize snapshot path remains untouched.
-            self.pending_layout_reposition = tiled_drop_reposition(
-                view_id,
-                workspace_changed,
-                finish.as_ref().map(|finish| finish.released_outer),
-            );
+            self.pending_layout_reposition =
+                tiled_drop_reposition(view_id, workspace_changed, released_outer);
             self.stage_resize_transaction();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {
             self.tiled_resize = None;
@@ -242,6 +255,7 @@ impl ShellState {
         let view_id = grab.view_id();
         if let WindowGrabStart::Tiled(grab) = grab {
             self.capture_resize_presentation();
+            self.end_drag_centering(view_id);
             self.desktop.cancel_tiled_move(grab);
             self.stage_resize_transaction();
         } else if matches!(grab, WindowGrabStart::TiledResize(_)) {

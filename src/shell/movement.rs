@@ -21,7 +21,7 @@ pub(super) struct MoveGeometry {
 }
 
 impl MoveGeometry {
-    fn translated(self, offset: Point<i32, Logical>) -> Self {
+    pub(super) fn translated(self, offset: Point<i32, Logical>) -> Self {
         Self {
             outer: translated(self.outer, offset),
             content: translated(self.content, offset),
@@ -60,6 +60,26 @@ impl WindowMovement {
             accepted: source,
             pending: None,
             exclusive_output: false,
+        }
+    }
+
+    /// Carries both ends of this movement by `offset` without touching its
+    /// clock.
+    ///
+    /// A movement normally travels to a slot that stands still. A
+    /// drag-centering residual travels to wherever the pointer currently holds
+    /// the window, and the pointer keeps moving it. Translating source, target
+    /// and every sample by the same offset leaves the interpolation - and so
+    /// the residual still owed - exactly as it was, while keeping every
+    /// absolute rectangle this movement reports truthful: the captured
+    /// presentation, the frozen source of a close, and the rectangle a drop is
+    /// released from all read them.
+    pub(super) fn translate(&mut self, offset: Point<i32, Logical>) {
+        self.source = self.source.translated(offset);
+        self.target = self.target.translated(offset);
+        self.accepted = self.accepted.translated(offset);
+        if let Some(pending) = self.pending.as_mut() {
+            pending.geometry = pending.geometry.translated(offset);
         }
     }
 
@@ -270,12 +290,16 @@ impl ShellState {
     pub(crate) fn settle_window_movements(&mut self) -> bool {
         // Only movements settle here; a resize motion on another view keeps
         // running, exactly as it did when the two lived in separate fields.
+        // A window a pointer grab is dragging keeps its own, for the reason
+        // `ShellState::motion_owned_by_pointer_grab` states.
+        let dragged = self.motion_owned_by_pointer_grab();
         let mut changed = false;
         for view in &mut self.views {
-            if view
-                .motion
-                .as_ref()
-                .is_some_and(|motion| motion.as_move().is_some())
+            if Some(view.id()) != dragged
+                && view
+                    .motion
+                    .as_ref()
+                    .is_some_and(|motion| motion.as_move().is_some())
             {
                 view.motion = None;
                 changed = true;
@@ -479,6 +503,58 @@ mod tests {
                 .damage(false)
                 .expect("prepared exclusive movement damage")
                 .exclusive_output
+        );
+    }
+
+    /// A drag-centering residual travels toward a destination the pointer keeps
+    /// moving, so both ends are carried with it. What must survive that is the
+    /// residual still owed - the interpolation - and the absolute rectangle the
+    /// movement reports, which is what a release drops from and what a capture
+    /// and a close freeze record. Losing the second one puts the dropped window
+    /// back at the anchored rectangle in a single frame.
+    #[test]
+    fn retargeting_a_movement_keeps_its_residual_and_follows_its_destination() {
+        let target = MoveGeometry {
+            outer: LayoutRect::new((400, 300), (100, 80)),
+            content: LayoutRect::new((402, 302), (96, 76)),
+        };
+        let source = target.translated((-200, -120).into());
+        let mut movement = WindowMovement::new(
+            TransitionGeneration::FIRST,
+            "test".to_owned(),
+            source,
+            target,
+            spec(),
+        );
+        movement.prepare(Duration::ZERO);
+        movement.accept();
+        movement.prepare(Duration::from_millis(40));
+        movement.accept();
+
+        let owed = |movement: &WindowMovement| {
+            let accepted = movement.accepted_geometry().outer.location;
+            let target = movement.target.outer.location;
+            (accepted.0 - target.0, accepted.1 - target.1)
+        };
+        let before = owed(&movement);
+        assert_ne!(before, (0, 0), "the residual should still be in flight");
+        let drawn = movement.accepted_geometry();
+
+        let delta = (37, -21);
+        movement.translate(delta.into());
+
+        assert_eq!(owed(&movement), before);
+        assert_eq!(
+            movement.accepted_geometry(),
+            drawn.translated(delta.into()),
+            "the rectangle a release drops from follows the pointer"
+        );
+
+        movement.prepare(Duration::from_millis(120));
+        assert!(movement.accept());
+        assert_eq!(
+            movement.accepted_geometry(),
+            target.translated(delta.into())
         );
     }
 
