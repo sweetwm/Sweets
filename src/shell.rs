@@ -132,6 +132,9 @@ pub(crate) struct ShellState {
     opening_rules: OpeningRuleSet,
     appearance_rules: AppearanceRuleSet,
     presentation_audit: audit::PresentationAudit,
+    /// Set when the shell changed presented state outside a transaction and
+    /// nothing else will ask for the frame that shows it.
+    presentation_redraw: bool,
 }
 
 struct FloatingResize {
@@ -248,6 +251,7 @@ impl ShellState {
             opening_rules: OpeningRuleSet::new(0, config.window_rules()),
             appearance_rules: AppearanceRuleSet::new(0, config.window_rules()),
             presentation_audit: audit::PresentationAudit::default(),
+            presentation_redraw: false,
         }
     }
 
@@ -703,6 +707,11 @@ impl ShellState {
         self.desktop
             .output_name_available(output_name)
             .then(|| self.desktop.output_name_for_view(id) != Some(output_name))
+    }
+
+    /// Whether the shell needs a frame that no other path will ask for.
+    pub(crate) const fn take_presentation_redraw(&mut self) -> bool {
+        std::mem::replace(&mut self.presentation_redraw, false)
     }
 
     pub(crate) fn move_focused(&mut self, direction: Direction) -> bool {

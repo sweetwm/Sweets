@@ -478,6 +478,11 @@ impl WindowResize {
         self.pending.is_some_and(|sample| sample.endpoint)
     }
 
+    /// Gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
+    pub(super) const fn resume(&mut self) -> bool {
+        self.core.resume()
+    }
+
     fn accepted_residual(&self) -> Option<ResizeResidual> {
         self.residual_at(self.accepted_progress)
     }

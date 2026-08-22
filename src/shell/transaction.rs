@@ -544,6 +544,13 @@ impl ShellState {
             self.clear_presented_targets();
             self.presentation.interactive_resize_pending = false;
         }
+        // Nothing is active and nothing is queued, so any motion still held is
+        // one this action's capture froze and then did not use. It has to run
+        // again here: a held motion asks for no frame, so no later frame will
+        // reach it.
+        if !self.presentation.queued && self.resume_ownerless_motions() {
+            self.presentation_redraw = true;
+        }
     }
 
     fn interactive_resize_is_active(&self) -> bool {
