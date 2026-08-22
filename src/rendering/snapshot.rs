@@ -299,13 +299,6 @@ impl CloseSnapshotCache {
         } else {
             Vec::new()
         };
-        tracing::debug!(
-            ?view_id,
-            preserve_borders,
-            borders = borders.len(),
-            existing = snapshots.get(&view_id).map(|s| s.elements.len()),
-            "PROBE replace_accepted_texture"
-        );
         let mut elements = vec![CachedRenderElement::Texture {
             buffer,
             location: clip.loc.to_f64(),

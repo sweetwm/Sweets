@@ -14,6 +14,19 @@ enum RelayoutPrimitive {
     Resize,
 }
 
+/// One admitted member and how it travels.
+struct RelayoutMember {
+    candidate: ReadyRelayoutCandidate,
+    primitive: RelayoutPrimitive,
+    /// True when this member carries its complete final size from its source
+    /// origin instead of resizing out of a captured image of that source.
+    ///
+    /// Two facts put a member here, and both are properties of the member
+    /// rather than decisions about the round: it is the window a pointer
+    /// release dropped, or the renderer can hold no image of its source.
+    translates_final_size: bool,
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum LayoutRepositionPolicy {
     #[default]
@@ -60,6 +73,21 @@ impl LayoutRepositionPolicy {
             Self::KeyboardOutputMove { view_id: owner }
                 if owner == view_id && target.is_some_and(|target| target != source)
         )
+    }
+
+    /// True for the window a pointer release dropped, which is the only member
+    /// of that batch that genuinely translates a position-only object.
+    ///
+    /// Its last frame came from the direct-move overlay rather than from a slot
+    /// the renderer captured, so it has no source snapshot to interpolate and
+    /// must carry its complete final size from the release origin. Its
+    /// survivors are ordinary same-output relayout members with a captured
+    /// source, and reading this as a batch decision made every one of them jump
+    /// to its final size at its old origin and then slide - which is a resize
+    /// anchored wherever the old slot happened to start rather than where the
+    /// geometry actually moved.
+    fn owns_position_only_object(self, view_id: ViewId) -> bool {
+        matches!(self, Self::ForceMouseDrop { view_id: owner, .. } if owner == view_id)
     }
 
     fn owns_cross_output_presentation(self, view_id: ViewId) -> bool {
@@ -178,13 +206,35 @@ impl ShellState {
                     candidate.target_outer,
                     candidate.target_content,
                 )
-                .map(|primitive| (candidate, primitive))
+                .map(|primitive| {
+                    // The renderer caches an image of a window only while the
+                    // whole window is on its output, so a source rectangle that
+                    // hangs over an edge has no image to resize out of and the
+                    // attempt can only fail. A pointer release leaves exactly
+                    // that: the dropped window travels from wherever the
+                    // pointer let go, and until it lands its neighbours can be
+                    // captured mid-travel by the next round.
+                    let translates_final_size = layout_reposition
+                        .owns_position_only_object(candidate.id)
+                        || !self
+                            .desktop
+                            .output_contains(&candidate.source_output, candidate.source_outer);
+                    RelayoutMember {
+                        primitive: if translates_final_size {
+                            RelayoutPrimitive::Move
+                        } else {
+                            primitive
+                        },
+                        candidate,
+                        translates_final_size,
+                    }
+                })
             })
             .collect::<Vec<_>>();
         // The migrating window is placed directly; only its survivors animate.
         let changed = changed
             .into_iter()
-            .filter(|(candidate, _)| !layout_reposition.migrates_immediately(candidate.id))
+            .filter(|member| !layout_reposition.migrates_immediately(member.candidate.id))
             .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because no displayed source geometry changed");
@@ -194,10 +244,10 @@ impl ShellState {
 
         let outputs = changed
             .iter()
-            .flat_map(|(candidate, _)| {
+            .flat_map(|member| {
                 [
-                    Some(candidate.source_output.as_str()),
-                    self.desktop.output_name_for_view(candidate.id),
+                    Some(member.candidate.source_output.as_str()),
+                    self.desktop.output_name_for_view(member.candidate.id),
                 ]
                 .into_iter()
                 .flatten()
@@ -205,7 +255,8 @@ impl ShellState {
             .collect::<Vec<_>>();
         let output_set_valid = relayout_output_set_is_valid(layout_reposition, &outputs);
         let geometry_valid = output_set_valid
-            && changed.iter().all(|(candidate, _)| {
+            && changed.iter().all(|member| {
+                let candidate = &member.candidate;
                 positive(candidate.source_outer)
                     && positive(candidate.source_content)
                     && positive(candidate.target_outer)
@@ -220,10 +271,10 @@ impl ShellState {
             });
         let needs_resize = changed
             .iter()
-            .any(|(_, primitive)| *primitive == RelayoutPrimitive::Resize);
+            .any(|member| member.primitive == RelayoutPrimitive::Resize);
         let needs_move = changed
             .iter()
-            .any(|(_, primitive)| *primitive == RelayoutPrimitive::Move);
+            .any(|member| member.primitive == RelayoutPrimitive::Move);
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
         let common_ready =
@@ -256,11 +307,12 @@ impl ShellState {
                 // without another instrumented build.
                 candidates = ?changed
                     .iter()
-                    .map(|(candidate, primitive)| (
-                        candidate.id,
-                        candidate.source_content.size,
-                        candidate.target_content.size,
-                        *primitive,
+                    .map(|member| (
+                        member.candidate.id,
+                        member.candidate.source_content.size,
+                        member.candidate.target_content.size,
+                        member.primitive,
+                        member.translates_final_size,
                     ))
                     .collect::<Vec<_>>(),
                 "relayout admission selected the immediate fallback"
@@ -282,13 +334,13 @@ impl ShellState {
         };
         let expected_members = changed
             .iter()
-            .filter(|(candidate, _)| {
-                !position_only || {
+            .filter(|member| {
+                !(position_only || member.translates_final_size) || {
                     let (source, target) = reposition_geometry(
                         layout_reposition,
-                        candidate.source_outer,
-                        candidate.target_outer,
-                        candidate.target_content,
+                        member.candidate.source_outer,
+                        member.candidate.target_outer,
+                        member.candidate.target_content,
                     );
                     source != target
                 }
@@ -298,8 +350,13 @@ impl ShellState {
             view.motion = None;
         }
         let mut members = Vec::with_capacity(changed.len());
-        for (candidate, primitive) in changed {
-            let position_geometry = position_only.then(|| {
+        for RelayoutMember {
+            candidate,
+            primitive,
+            translates_final_size,
+        } in changed
+        {
+            let position_geometry = (position_only || translates_final_size).then(|| {
                 reposition_geometry(
                     layout_reposition,
                     candidate.source_outer,
@@ -396,7 +453,12 @@ impl ShellState {
         };
         debug!(
             members = batch.members.len(),
-            needs_move, needs_resize, position_only, "admitted coordinated relayout"
+            needs_move,
+            needs_resize,
+            position_only,
+            ?layout_reposition,
+            ?batch.members,
+            "admitted coordinated relayout"
         );
         self.install_visual_phase(batch);
         true
@@ -519,17 +581,22 @@ fn select_relayout_admission(
 ) -> Option<bool> {
     match policy {
         LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
+        // The dropped window translates a final-size object whichever way this
+        // goes, so the batch always needs the move primitive to be available.
+        // Its survivors are ordinary same-output relayout members and resize
+        // naturally when that is representable; only the dropped window keeps a
+        // position-only object, through `owns_position_only_object`.
+        LayoutRepositionPolicy::ForceMouseDrop { .. } => {
+            position_only_available.then_some(!natural_available)
+        }
         // A surviving batch is ordinary same-output relayout, so it prefers the
-        // natural primitive exactly like the bounded fallback does. Only the
-        // pointer drop owns a genuinely position-only object.
+        // natural primitive exactly like the bounded fallback does.
         LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::KeyboardOutputMove { .. }
             if natural_available =>
         {
             Some(false)
         }
-        LayoutRepositionPolicy::Fallback
-        | LayoutRepositionPolicy::ForceMouseDrop { .. }
-        | LayoutRepositionPolicy::KeyboardOutputMove { .. } => {
+        LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::KeyboardOutputMove { .. } => {
             position_only_available.then_some(true)
         }
     }
@@ -706,11 +773,18 @@ mod tests {
     use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
 
+    /// Only the dropped window of a pointer release owns a position-only
+    /// object. Reading that as a batch decision gave every survivor its final
+    /// size at its old slot origin and then slid it into place, which anchors
+    /// the resize wherever the old slot started rather than where the geometry
+    /// actually moved: dropping onto the left made the survivor shrink leftward
+    /// and then travel right.
     #[test]
-    fn mouse_drop_force_does_not_change_ordinary_relayout_admission() {
-        let view_id = crate::desktop::ViewId::for_test(1);
+    fn only_the_dropped_window_of_a_pointer_release_translates_a_final_size_object() {
+        let dropped = crate::desktop::ViewId::for_test(1);
+        let survivor = crate::desktop::ViewId::for_test(2);
         let force = LayoutRepositionPolicy::ForceMouseDrop {
-            view_id,
+            view_id: dropped,
             source_location: (600, 160),
             cross_output: false,
         };
@@ -722,12 +796,28 @@ mod tests {
             select_relayout_admission(true, true, LayoutRepositionPolicy::Fallback),
             Some(false)
         );
-        assert_eq!(select_relayout_admission(true, true, force), Some(true));
+        // The survivors of a drop are ordinary same-output relayout members, so
+        // the batch resizes naturally and only the dropped window carries a
+        // final-size object from its release origin.
+        assert_eq!(select_relayout_admission(true, true, force), Some(false));
+        assert!(force.owns_position_only_object(dropped));
+        assert!(!force.owns_position_only_object(survivor));
+        assert!(!LayoutRepositionPolicy::Disabled.owns_position_only_object(dropped));
+        assert!(!LayoutRepositionPolicy::Fallback.owns_position_only_object(dropped));
+        assert!(
+            !LayoutRepositionPolicy::KeyboardOutputMove { view_id: dropped }
+                .owns_position_only_object(dropped)
+        );
         assert_eq!(
             select_relayout_admission(false, true, LayoutRepositionPolicy::Fallback),
             Some(true)
         );
+        // Position-only is still the whole batch's bounded fallback when the
+        // natural primitive is unavailable, and the dropped window always needs
+        // the move primitive, so the batch cannot be admitted without it.
+        assert_eq!(select_relayout_admission(false, true, force), Some(true));
         assert_eq!(select_relayout_admission(true, false, force), None);
+        assert_eq!(select_relayout_admission(false, false, force), None);
     }
 
     #[test]
@@ -743,7 +833,8 @@ mod tests {
         // final-size object from a slot it never occupied.
         assert_eq!(select_relayout_admission(true, true, policy), Some(false));
         // Position-only remains the bounded fallback when natural is not
-        // representable, and a pointer drop keeps its position-only object.
+        // representable, and a pointer drop's survivors resize naturally just
+        // like these do.
         assert_eq!(select_relayout_admission(false, true, policy), Some(true));
         assert_eq!(
             select_relayout_admission(
@@ -755,7 +846,7 @@ mod tests {
                     cross_output: true,
                 }
             ),
-            Some(true)
+            Some(false)
         );
     }
 
