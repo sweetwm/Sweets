@@ -115,6 +115,12 @@ impl WindowMovement {
         self.accepted
     }
 
+    /// Gives this movement back to its own clock; see
+    /// [`super::motion::MotionCore::resume`].
+    pub(super) const fn resume(&mut self) -> bool {
+        self.core.resume()
+    }
+
     /// Where the renderer last drew this view, which a slide moves away from
     /// its slot for the whole of its travel.
     pub(super) const fn accepted_presentation(&self) -> (LayoutRect, LayoutRect) {

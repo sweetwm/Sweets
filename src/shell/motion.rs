@@ -27,7 +27,11 @@ pub(super) enum MotionPhase {
     Source,
     Running(Timeline),
     /// Frozen at its accepted sample while a newer round takes ownership.
-    Held,
+    ///
+    /// It carries the phase it was frozen from, because a capture that turns
+    /// out to install no round has to give the motion back rather than leave
+    /// it stopped: see [`MotionCore::resume`].
+    Held(Option<Timeline>),
 }
 
 /// What accepting one prepared frame did to the motion.
@@ -80,11 +84,35 @@ impl MotionCore {
     }
 
     pub(super) const fn is_held(&self) -> bool {
-        matches!(self.phase, MotionPhase::Held)
+        matches!(self.phase, MotionPhase::Held(_))
     }
 
     pub(super) const fn hold(&mut self) {
-        self.phase = MotionPhase::Held;
+        self.phase = MotionPhase::Held(match self.phase {
+            MotionPhase::Running(timeline) => Some(timeline),
+            MotionPhase::Source => None,
+            MotionPhase::Held(timeline) => timeline,
+        });
+    }
+
+    /// Gives a held motion back to its own clock.
+    ///
+    /// A capture freezes every live motion so the round it is about to install
+    /// can take them over. When no round follows - the action turned out to be
+    /// a no-op - nothing else ever will: a held motion prepares no sample, so
+    /// it asks for no frame, and with no active or queued round there is no
+    /// timeout and nothing to settle it. The desktop then stays at the sample
+    /// it was frozen on. Resuming on the original timeline is what makes that
+    /// capture invisible, because the hold lasted one action.
+    pub(super) const fn resume(&mut self) -> bool {
+        let MotionPhase::Held(timeline) = self.phase else {
+            return false;
+        };
+        self.phase = match timeline {
+            Some(timeline) => MotionPhase::Running(timeline),
+            None => MotionPhase::Source,
+        };
+        true
     }
 
     pub(super) fn damage_id(&self) -> &Id {
@@ -106,7 +134,7 @@ impl MotionCore {
                 timeline.bounded_progress(sampled_at),
                 timeline.is_done(sampled_at),
             ),
-            MotionPhase::Held => return None,
+            MotionPhase::Held(_) => return None,
         };
         self.damage_commit.increment();
         Some((progress, endpoint))
@@ -139,7 +167,7 @@ impl MotionCore {
             }
             MotionPhase::Running(_) if endpoint => MotionAccept::Endpoint,
             MotionPhase::Running(_) => MotionAccept::Running,
-            MotionPhase::Held => MotionAccept::Rejected,
+            MotionPhase::Held(_) => MotionAccept::Rejected,
         }
     }
 }
@@ -183,6 +211,14 @@ impl GeometryMotion {
         }
     }
 
+    /// Gives this motion back to its own clock; see [`MotionCore::resume`].
+    pub(super) const fn resume(&mut self) -> bool {
+        match self {
+            Self::Move(movement) => movement.resume(),
+            Self::Resize(resize) => resize.resume(),
+        }
+    }
+
     /// The output this motion is drawing on.
     pub(super) fn output_name(&self) -> &str {
         match self {
@@ -203,6 +239,30 @@ impl GeometryMotion {
             Self::Move(movement) => movement.accepted_presentation(),
             Self::Resize(resize) => resize.accepted_presentation(),
         }
+    }
+}
+
+impl super::ShellState {
+    /// Resumes every motion left held by a capture that installed no round.
+    ///
+    /// A capture freezes the live motions so the round it is about to install
+    /// can take them over, but it runs before the action is known to change
+    /// anything. An action the desktop rejects - a directional move at the
+    /// edge of its layout, a resize already at its limit - leaves them frozen
+    /// with no owner, no frame to advance them, no timeout and nothing for the
+    /// settled audit to observe, so the desktop stays on the sample they were
+    /// frozen at until some later action happens to capture again.
+    ///
+    /// Only an ownerless hold qualifies. An active round owns what it froze,
+    /// and a queued one will replace it when it starts.
+    pub(super) fn resume_ownerless_motions(&mut self) -> bool {
+        let mut resumed = false;
+        for view in &mut self.views {
+            if let Some(motion) = view.motion.as_mut() {
+                resumed |= motion.resume();
+            }
+        }
+        resumed
     }
 }
 
@@ -355,6 +415,33 @@ mod tests {
     };
     use crate::layout::LayoutRect;
     use std::time::Duration;
+
+    /// A capture freezes every live motion for the round it is about to
+    /// install. An action the desktop rejects installs none, and a held motion
+    /// opens no frame, so nothing else would ever start it again: the desktop
+    /// stays on the sample it was frozen at until some later action captures.
+    #[test]
+    fn an_unclaimed_hold_returns_to_its_own_clock() {
+        let mut core = MotionCore::new(
+            crate::animation::TransitionGeneration::FIRST,
+            "DP-1".to_owned(),
+            sweets_config::AnimationSpec::default(),
+        );
+        let frame = core.frame(Duration::ZERO);
+        assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
+        let running = core.begin_sample(Duration::from_millis(50));
+        assert!(running.is_some());
+
+        core.hold();
+        assert!(core.begin_sample(Duration::from_millis(50)).is_none());
+
+        assert!(core.resume());
+        assert!(!core.is_held());
+        // The same clock, so a hold that lasted one action is invisible.
+        assert_eq!(core.begin_sample(Duration::from_millis(50)), running);
+        // Only a hold is released; a running motion is already its own owner.
+        assert!(!core.resume());
+    }
 
     #[test]
     fn a_held_motion_neither_samples_nor_accepts() {

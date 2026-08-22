@@ -371,7 +371,11 @@ impl State {
     }
 
     pub(crate) fn take_redraw_requested(&mut self) -> bool {
-        std::mem::take(&mut self.redraw_requested)
+        // The shell can change presented state from a path that reports no
+        // change to its caller - resuming a motion an action's capture froze
+        // and did not use - so it is asked here rather than at every action.
+        let shell = self.shell.take_presentation_redraw();
+        std::mem::take(&mut self.redraw_requested) || shell
     }
 
     pub(crate) fn take_resize_transaction_timer_update(
