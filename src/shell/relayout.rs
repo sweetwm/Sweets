@@ -236,6 +236,17 @@ impl ShellState {
             .into_iter()
             .filter(|member| !layout_reposition.migrates_immediately(member.candidate.id))
             .collect::<Vec<_>>();
+        // Nor is the window a pointer grab is dragging one of this round's to
+        // move; see `ShellState::motion_owned_by_pointer_grab`. Its target is
+        // wherever the pointer holds it, so it changes with every motion event
+        // and it qualifies as a candidate on every round the drag stages.
+        // Animating it would give it a second, stale source to travel from and
+        // fight the pointer for the rest of the grab.
+        let dragged = self.motion_owned_by_pointer_grab();
+        let changed = changed
+            .into_iter()
+            .filter(|member| Some(member.candidate.id) != dragged)
+            .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because no displayed source geometry changed");
             self.settle_window_relayout();
@@ -347,7 +358,9 @@ impl ShellState {
             })
             .count();
         for view in &mut self.views {
-            view.motion = None;
+            if Some(view.id()) != dragged {
+                view.motion = None;
+            }
         }
         let mut members = Vec::with_capacity(changed.len());
         for RelayoutMember {
@@ -430,15 +443,7 @@ impl ShellState {
                 != self
                     .views
                     .iter()
-                    .filter(|view| {
-                        view.motion
-                            .as_ref()
-                            .is_some_and(|motion| motion.as_move().is_some())
-                            || view
-                                .motion
-                                .as_ref()
-                                .is_some_and(|motion| motion.as_resize().is_some())
-                    })
+                    .filter(|view| Some(view.id()) != dragged && view.motion.is_some())
                     .count()
             || members.is_empty()
         {
@@ -464,10 +469,18 @@ impl ShellState {
         true
     }
 
+    /// Settles every geometry motion this cosmetic round owns, which is every
+    /// view except the one [`ShellState::motion_owned_by_pointer_grab`] names.
     pub(crate) fn settle_window_relayout(&mut self) -> bool {
-        let changed = self.views.iter().any(|view| view.motion.is_some());
+        let dragged = self.motion_owned_by_pointer_grab();
+        let changed = self
+            .views
+            .iter()
+            .any(|view| Some(view.id()) != dragged && view.motion.is_some());
         for view in &mut self.views {
-            view.motion = None;
+            if Some(view.id()) != dragged {
+                view.motion = None;
+            }
         }
         self.clear_visual_phase();
         changed
