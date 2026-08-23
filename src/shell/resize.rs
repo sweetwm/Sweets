@@ -300,6 +300,8 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
+    /// True while this resize may only be drawn on the output pacing it.
+    pub(crate) exclusive_output: bool,
 }
 
 impl ResizeSceneSample {
@@ -331,6 +333,16 @@ impl WindowResize {
 
     pub(super) fn output_name(&self) -> &str {
         self.core.output_name()
+    }
+
+    /// True while this resize may only be drawn on its own output.
+    pub(super) const fn exclusive_output(&self) -> bool {
+        self.core.exclusive_output()
+    }
+
+    pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
+        self.core.set_exclusive_output(exclusive_output);
+        self
     }
 
     pub(super) fn new(
@@ -449,6 +461,7 @@ impl WindowResize {
                 progress,
             ),
             frozen_content: self.content_path.frame_at(progress),
+            exclusive_output: self.core.exclusive_output(),
         }
     }
 
@@ -474,7 +487,7 @@ impl WindowResize {
             commit: self.core.damage_commit(),
             geometry: drawn.map_or(swept, |drawn| union_rectangles(swept, drawn)),
             output_name: self.core.output_name().to_owned(),
-            exclusive_output: false,
+            exclusive_output: self.core.exclusive_output(),
             special,
         })
     }
@@ -630,7 +643,7 @@ impl ShellState {
     pub(super) fn resize_accepted_target(
         &self,
         id: ViewId,
-    ) -> Option<(LayoutRect, LayoutRect, &str)> {
+    ) -> Option<(LayoutRect, LayoutRect, &str, bool)> {
         let resize = self
             .views
             .iter()
@@ -642,6 +655,7 @@ impl ShellState {
             resize.accepted.outer,
             resize.accepted.content,
             resize.output_name(),
+            resize.exclusive_output(),
         ))
     }
 

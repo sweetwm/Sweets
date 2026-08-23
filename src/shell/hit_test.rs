@@ -187,6 +187,8 @@ pub(crate) struct SceneResize {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: super::resize::FrozenResizeContent,
+    /// True while this resize may only be drawn on its destination output.
+    pub(crate) exclusive_output: bool,
     pub(crate) destination: SceneSurface,
     pub(crate) content_revision: u64,
     pub(crate) protocol_blurs: Vec<SceneBlur>,
@@ -282,8 +284,13 @@ impl SceneElement {
                 open.geometry_outer,
                 output_geometry,
             ),
+            // A resize is normally display-owned by the output pacing it. The
+            // one that continues a pointer drop onto another output is not:
+            // the window it took over from the drag was drawn on both sides of
+            // the seam, and confining it to its destination made the half on
+            // the source output vanish the instant the button came up.
             Self::Resize(resize) => {
-                resize.destination.output_name == output_name
+                (!resize.exclusive_output || resize.destination.output_name == output_name)
                     && Rectangle::new(
                         resize.geometry_outer.location.into(),
                         resize.geometry_outer.size.into(),
@@ -550,6 +557,7 @@ impl ShellState {
                     opacity: sample.opacity,
                     radius: sample.radius,
                     frozen_content: sample.frozen_content,
+                    exclusive_output: sample.exclusive_output,
                     destination,
                     content_revision: self.views[index].content_revision(),
                     protocol_blurs,

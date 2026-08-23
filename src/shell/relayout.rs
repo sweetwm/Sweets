@@ -90,17 +90,6 @@ impl LayoutRepositionPolicy {
         matches!(self, Self::ForceMouseDrop { view_id: owner, .. } if owner == view_id)
     }
 
-    fn owns_cross_output_presentation(self, view_id: ViewId) -> bool {
-        matches!(
-            self,
-            Self::ForceMouseDrop {
-                view_id: owner,
-                cross_output: true,
-                ..
-            } if owner == view_id
-        )
-    }
-
     /// The moved window of a keyboard cross-output move places directly.
     ///
     /// keeps cross-output managed-window migration immediate until
@@ -111,10 +100,27 @@ impl LayoutRepositionPolicy {
         matches!(self, Self::KeyboardOutputMove { view_id: owner } if owner == view_id)
     }
 
-    fn movement_is_output_exclusive(self, view_id: ViewId) -> bool {
+    /// True while this member's motion may only be drawn on its own output.
+    ///
+    /// An ordinary layout motion is display-owned by the output pacing it, so
+    /// curve overshoot cannot enter a neighbour. The two motions that
+    /// deliberately cross the seam are not: the keyboard output move, and the
+    /// motion continuing a drop that changed a window's output. The dropped
+    /// window was drawn on both sides of the seam right up to the button
+    /// release - a drag is direct manipulation and nothing confines it - so
+    /// confining what continues it made the half on the source output vanish
+    /// in the frame the button came up.
+    fn motion_is_output_exclusive(self, view_id: ViewId) -> bool {
         !matches!(
             self,
             Self::KeyboardOutputMove { view_id: owner } if owner == view_id
+        ) && !matches!(
+            self,
+            Self::ForceMouseDrop {
+                view_id: owner,
+                cross_output: true,
+                ..
+            } if owner == view_id
         )
     }
 }
@@ -406,30 +412,35 @@ impl ShellState {
                 view.motion = Some(GeometryMotion::Move(
                     WindowMovement::new(generation, candidate.source_output, source, target, spec)
                         .with_exclusive_output(
-                            layout_reposition.movement_is_output_exclusive(candidate.id),
+                            layout_reposition.motion_is_output_exclusive(candidate.id),
                         ),
                 ));
             } else if needs_resize {
-                view.motion = Some(GeometryMotion::Resize(WindowResize::new(
-                    generation,
-                    candidate.source_output,
-                    ResizeEnd {
-                        geometry: ResizeGeometry {
-                            outer: candidate.source_outer,
-                            content: candidate.source_content,
+                view.motion = Some(GeometryMotion::Resize(
+                    WindowResize::new(
+                        generation,
+                        candidate.source_output,
+                        ResizeEnd {
+                            geometry: ResizeGeometry {
+                                outer: candidate.source_outer,
+                                content: candidate.source_content,
+                            },
+                            visual: candidate.source_visual,
                         },
-                        visual: candidate.source_visual,
-                    },
-                    ResizeEnd {
-                        geometry: ResizeGeometry {
-                            outer: candidate.target_outer,
-                            content: candidate.target_content,
+                        ResizeEnd {
+                            geometry: ResizeGeometry {
+                                outer: candidate.target_outer,
+                                content: candidate.target_content,
+                            },
+                            visual: candidate.target_visual,
                         },
-                        visual: candidate.target_visual,
-                    },
-                    candidate.residual,
-                    spec,
-                )));
+                        candidate.residual,
+                        spec,
+                    )
+                    .with_exclusive_output(
+                        layout_reposition.motion_is_output_exclusive(candidate.id),
+                    ),
+                ));
             } else if primitive == RelayoutPrimitive::Move {
                 view.motion = Some(GeometryMotion::Move(
                     WindowMovement::new(
@@ -446,7 +457,7 @@ impl ShellState {
                         spec,
                     )
                     .with_exclusive_output(
-                        layout_reposition.movement_is_output_exclusive(candidate.id),
+                        layout_reposition.motion_is_output_exclusive(candidate.id),
                     ),
                 ));
             }
@@ -500,25 +511,21 @@ impl ShellState {
         changed
     }
 
-    pub(super) fn movement_owns_output_presentation(&self, view_id: ViewId) -> bool {
-        self.pending_layout_reposition
-            .owns_cross_output_presentation(view_id)
-            || self
-                .active_layout_reposition_policy()
-                .is_some_and(|policy| policy.owns_cross_output_presentation(view_id))
-            || self
-                .views
-                .iter()
-                .find(|view| view.id() == view_id)
-                .is_some_and(|view| {
-                    live_or_retained_output_exclusive(
-                        view.motion
-                            .as_ref()
-                            .and_then(GeometryMotion::as_move)
-                            .map(WindowMovement::exclusive_output),
-                        self.presented_view_output_exclusive(view_id),
-                    )
-                })
+    /// True while this view may only be drawn on the output it is presented on.
+    ///
+    /// A live motion answers for itself whichever kind it is; between rounds
+    /// the retained presentation answers instead, so an interrupted motion
+    /// keeps its boundary until the next owner replaces it.
+    pub(super) fn motion_owns_output_presentation(&self, view_id: ViewId) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.id() == view_id)
+            .is_some_and(|view| {
+                live_or_retained_output_exclusive(
+                    view.motion.as_ref().map(GeometryMotion::exclusive_output),
+                    self.presented_view_output_exclusive(view_id),
+                )
+            })
     }
 
     pub(super) fn relayout_presentation_order(&self) -> Option<Vec<ViewId>> {
@@ -980,11 +987,23 @@ mod tests {
             "DP-4",
             None
         ));
-        assert!(LayoutRepositionPolicy::Disabled.movement_is_output_exclusive(moved));
-        assert!(LayoutRepositionPolicy::Fallback.movement_is_output_exclusive(moved));
-        assert!(mouse_drop.movement_is_output_exclusive(moved));
-        assert!(!keyboard_move.movement_is_output_exclusive(moved));
-        assert!(keyboard_move.movement_is_output_exclusive(survivor));
+        assert!(LayoutRepositionPolicy::Disabled.motion_is_output_exclusive(moved));
+        assert!(LayoutRepositionPolicy::Fallback.motion_is_output_exclusive(moved));
+        // Both deliberate seam crossings stay visible on both sides while they
+        // run, and only for the window that crosses. A drop that stayed on its
+        // own output is an ordinary confined motion.
+        assert!(!mouse_drop.motion_is_output_exclusive(moved));
+        assert!(mouse_drop.motion_is_output_exclusive(survivor));
+        assert!(
+            LayoutRepositionPolicy::ForceMouseDrop {
+                view_id: moved,
+                source_location: (640, 120),
+                cross_output: false,
+            }
+            .motion_is_output_exclusive(moved)
+        );
+        assert!(!keyboard_move.motion_is_output_exclusive(moved));
+        assert!(keyboard_move.motion_is_output_exclusive(survivor));
     }
 
     #[test]

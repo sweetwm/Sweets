@@ -57,9 +57,13 @@ struct AcceptedResizeTexture {
 }
 
 struct ResizeEntry {
-    view_id: ViewId,
-    generation: TransitionGeneration,
-    output_name: String,
+    key: ResizeEntryKey,
+    /// True on the output pacing this transition.
+    ///
+    /// Only that one publishes the view's cached image, so a seam-visible
+    /// resize cannot leave a later close holding the neighbour's copy of the
+    /// window at the neighbour's density.
+    owns_content: bool,
     /// Absent for a transition whose destination frame covers its whole path.
     ///
     /// Such a resize never submits the source frame, so requiring an image of
@@ -71,6 +75,15 @@ struct ResizeEntry {
     destination: GlesTexture,
     accepted: Option<AcceptedResizeTexture>,
     pending: Option<PendingResizeTexture>,
+}
+
+/// One transition on one output. A resize that crosses the seam is prepared
+/// once per output, because each holds the window's pixels at its own scale.
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct ResizeEntryKey {
+    view_id: ViewId,
+    generation: TransitionGeneration,
+    output_name: String,
 }
 
 #[derive(Default)]
@@ -86,14 +99,17 @@ pub(super) struct ResizeRenderCache {
     /// and every later animation - in every family, on every output - fails
     /// closed with `EntryLimit`. A transition has to be remembered from the
     /// moment it is attempted, not from the moment it succeeds.
-    attempted: HashSet<(ViewId, TransitionGeneration)>,
-    live: HashSet<(ViewId, TransitionGeneration)>,
+    attempted: HashSet<ResizeEntryKey>,
+    live: HashSet<ResizeEntryKey>,
     failed: bool,
 }
 
 impl ResizeRenderCache {
-    pub(super) fn begin_frame(&mut self) {
-        self.live.clear();
+    /// Only this output's liveness is forgotten. Another output may be part
+    /// way through the same transition, and its entry is not this frame's to
+    /// retire.
+    pub(super) fn begin_frame(&mut self, output_name: &str) {
+        self.live.retain(|key| key.output_name != output_name);
         self.failed = false;
     }
 
@@ -105,11 +121,12 @@ impl ResizeRenderCache {
         resize: &SceneResize,
         output: SceneOutput<'_>,
     ) -> Option<SceneRenderElement> {
-        self.live.insert((resize.view_id, resize.generation));
+        let key = entry_key(resize, output);
+        self.live.insert(key.clone());
         if output.target != super::RenderTarget::Display {
             return self.render_accepted(renderer, resize, output);
         }
-        self.attempted.insert((resize.view_id, resize.generation));
+        self.attempted.insert(key);
         match self.prepare(renderer, snapshots, close, resize, output) {
             Ok(element) => Some(element),
             Err(error) => {
@@ -139,9 +156,8 @@ impl ResizeRenderCache {
         if !resize.radius.is_zero() && shaders(renderer).0.is_none() {
             return Err(ResizeRenderError::Shader);
         }
-        let entry_index = self.entries.iter().position(|entry| {
-            entry.view_id == resize.view_id && entry.generation == resize.generation
-        });
+        let key = entry_key(resize, output);
+        let entry_index = self.entries.iter().position(|entry| entry.key == key);
         let index = if let Some(index) = entry_index {
             index
         } else {
@@ -151,9 +167,8 @@ impl ResizeRenderCache {
                 .transpose()?;
             let destination = prepare_destination(renderer, snapshots, resize, output)?;
             self.entries.push(ResizeEntry {
-                view_id: resize.view_id,
-                generation: resize.generation,
-                output_name: resize.destination.output_name.clone(),
+                owns_content: key.output_name == resize.destination.output_name,
+                key,
                 source,
                 destination,
                 accepted: None,
@@ -220,7 +235,9 @@ impl ResizeRenderCache {
         let accepted = self
             .entries
             .iter()
-            .filter(|entry| entry.view_id == resize.view_id)
+            .filter(|entry| {
+                entry.key.view_id == resize.view_id && entry.key.output_name == output.name
+            })
             .filter_map(|entry| entry.accepted.as_ref())
             .find(|accepted| {
                 accepted.crop
@@ -257,7 +274,7 @@ impl ResizeRenderCache {
         let accepted = self
             .entries
             .iter()
-            .find(|entry| entry.view_id == resize.view_id && entry.generation == resize.generation)?
+            .find(|entry| entry.key == entry_key(resize, output))?
             .accepted
             .as_ref()?;
         resize_texture_element(
@@ -277,7 +294,7 @@ impl ResizeRenderCache {
         output_name: &str,
     ) {
         for entry in &mut self.entries {
-            if entry.output_name != output_name {
+            if entry.key.output_name != output_name {
                 continue;
             }
             let Some(pending) = entry.pending.take() else {
@@ -285,7 +302,7 @@ impl ResizeRenderCache {
             };
             let _copy_complete = pending.sync.is_reached();
             let replacement = super::snapshot::SnapshotContentReplacement {
-                view_id: entry.view_id,
+                view_id: entry.key.view_id,
                 texture: pending.texture.clone(),
                 content: pending.content,
                 output_geometry: pending.output_geometry,
@@ -299,7 +316,7 @@ impl ResizeRenderCache {
             // one must drop it.
             let resize_source = (pending.crop != pending.content).then(|| {
                 super::snapshot::SnapshotContentReplacement {
-                    view_id: entry.view_id,
+                    view_id: entry.key.view_id,
                     texture: pending.texture.clone(),
                     content: pending.crop,
                     output_geometry: pending.output_geometry,
@@ -308,7 +325,9 @@ impl ResizeRenderCache {
                     radius: sweets_config::CornerRadius::default(),
                 }
             });
-            close.replace_accepted_content(renderer, replacement, resize_source);
+            if entry.owns_content {
+                close.replace_accepted_content(renderer, replacement, resize_source);
+            }
             entry.accepted = Some(AcceptedResizeTexture {
                 texture: pending.texture,
                 content: pending.content,
@@ -319,29 +338,39 @@ impl ResizeRenderCache {
         }
     }
 
-    pub(super) fn finish_frame(&mut self, snapshots: &mut AnimationSnapshotCache) {
+    /// Retires what this output stopped preparing.
+    ///
+    /// Only this output's entries are this frame's to retire; a seam-visible
+    /// resize is part way through the same transition on the other one. The
+    /// snapshot store, though, releases a transition as a whole - its entries
+    /// are qualified by output but a release is not - so it is told only once
+    /// nothing is preparing that transition on any output.
+    pub(super) fn finish_frame(
+        &mut self,
+        snapshots: &mut AnimationSnapshotCache,
+        output_name: &str,
+    ) {
+        let before = self.transitions();
         let live = &self.live;
-        self.entries.retain(|entry| {
-            let retain = live.contains(&(entry.view_id, entry.generation));
-            if !retain {
-                snapshots.release_transition(entry.view_id, entry.generation);
-            }
-            retain
-        });
+        self.entries
+            .retain(|entry| entry.key.output_name != output_name || live.contains(&entry.key));
         // Whatever produced no entry still has to give its latch back; see
-        // `attempted`. Releasing an already-released transition is a no-op, so
-        // the successful ones above pass through here harmlessly.
-        let retired = self
-            .attempted
-            .iter()
-            .filter(|key| !live.contains(*key))
-            .copied()
-            .collect::<Vec<_>>();
-        for (view_id, generation) in retired {
-            snapshots.release_transition(view_id, generation);
-            self.attempted.remove(&(view_id, generation));
+        // `attempted`.
+        self.attempted
+            .retain(|key| key.output_name != output_name || live.contains(key));
+        let after = self.transitions();
+        for (view_id, generation) in before.difference(&after) {
+            snapshots.release_transition(*view_id, *generation);
         }
         snapshots.maintain();
+    }
+
+    /// Every transition this cache is still preparing, on any output.
+    fn transitions(&self) -> HashSet<(ViewId, TransitionGeneration)> {
+        self.attempted
+            .iter()
+            .map(|key| (key.view_id, key.generation))
+            .collect()
     }
 
     pub(super) fn take_failed(&mut self) -> bool {
@@ -350,6 +379,14 @@ impl ResizeRenderCache {
 
     pub(super) const fn has_failed(&self) -> bool {
         self.failed
+    }
+}
+
+fn entry_key(resize: &SceneResize, output: SceneOutput<'_>) -> ResizeEntryKey {
+    ResizeEntryKey {
+        view_id: resize.view_id,
+        generation: resize.generation,
+        output_name: output.name.to_owned(),
     }
 }
 
@@ -393,7 +430,7 @@ fn snapshot_descriptor(
         view_id: resize.view_id,
         transition: resize.generation,
         role,
-        output_name: resize.destination.output_name.clone(),
+        output_name: output.name.to_owned(),
         outer,
         content,
         content_revision,

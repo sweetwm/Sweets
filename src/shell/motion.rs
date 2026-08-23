@@ -53,6 +53,15 @@ pub(super) struct MotionCore {
     phase: MotionPhase,
     damage_id: Id,
     damage_commit: CommitCounter,
+    /// True while this motion may only be drawn on its own output.
+    ///
+    /// An ordinary layout motion is display-owned by the output pacing it, so
+    /// curve overshoot cannot enter a neighbour. A motion that deliberately
+    /// crosses the seam - a keyboard output move, or the drop that changed a
+    /// window's output - is drawn wherever its geometry reaches, exactly like
+    /// the drag it continues. Which kind of motion carries it does not change
+    /// the answer, so it lives here rather than on one of them.
+    exclusive_output: bool,
 }
 
 impl MotionCore {
@@ -68,7 +77,16 @@ impl MotionCore {
             phase: MotionPhase::Source,
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
+            exclusive_output: false,
         }
+    }
+
+    pub(super) const fn set_exclusive_output(&mut self, exclusive_output: bool) {
+        self.exclusive_output = exclusive_output;
+    }
+
+    pub(super) const fn exclusive_output(&self) -> bool {
+        self.exclusive_output
     }
 
     pub(super) const fn generation(&self) -> TransitionGeneration {
@@ -224,6 +242,14 @@ impl GeometryMotion {
         match self {
             Self::Move(movement) => movement.output_name(),
             Self::Resize(resize) => resize.output_name(),
+        }
+    }
+
+    /// True while this motion may only be drawn on [`Self::output_name`].
+    pub(super) const fn exclusive_output(&self) -> bool {
+        match self {
+            Self::Move(movement) => movement.exclusive_output(),
+            Self::Resize(resize) => resize.exclusive_output(),
         }
     }
 
