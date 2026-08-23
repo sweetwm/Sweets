@@ -12,15 +12,7 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let fullscreen = !self.desktop.is_fullscreen(focused);
-        if self.discrete_window_resize_animation_enabled() {
-            let changed = self.set_fullscreen_transactional(focused, None, fullscreen);
-            return (changed, self.deliver_keyboard_focus());
-        }
-        let changed = self.desktop.set_fullscreen(focused, None, fullscreen);
-        if changed {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-        }
+        let changed = self.set_fullscreen_transactional(focused, None, fullscreen);
         (changed, self.deliver_keyboard_focus())
     }
 
@@ -42,7 +34,7 @@ impl ShellState {
         let presentation_changes = self.desktop.is_fullscreen(id) != fullscreen
             || requested_output
                 .is_some_and(|requested| self.desktop.output_name_for_view(id) != Some(requested));
-        if presentation_changes && self.discrete_window_resize_animation_enabled() {
+        if presentation_changes {
             let changed = self.set_fullscreen_transactional(id, requested_output, fullscreen);
             if force_configure && !changed {
                 self.views
@@ -53,9 +45,6 @@ impl ShellState {
             }
             return (changed, self.deliver_keyboard_focus());
         }
-        let changed = self
-            .desktop
-            .set_fullscreen(id, requested_output, fullscreen);
         let configured = self.sync_toplevel_configure(id);
         if force_configure && !configured {
             self.views
@@ -64,11 +53,7 @@ impl ShellState {
                 .filter(|_| self.desktop.is_mapped(id))
                 .map(View::send_configure);
         }
-        if changed {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-        }
-        (changed, self.deliver_keyboard_focus())
+        (false, self.deliver_keyboard_focus())
     }
 
     pub(crate) fn set_toplevel_fullscreen_by_id(
@@ -180,6 +165,14 @@ impl ShellState {
         true
     }
 
+    /// Applies a fullscreen state change through the held presentation.
+    ///
+    /// Always transactional, because a fullscreen change always crosses a
+    /// presentation boundary: content size, visible membership and the covered
+    /// siblings all move together, and the target is only shown once the
+    /// client's buffer covers it. The window itself does not animate on the way
+    /// there - see `recomposing_views` - so this no longer depends on whether
+    /// the `window_resize` family is enabled.
     fn set_fullscreen_transactional(
         &mut self,
         id: crate::desktop::ViewId,

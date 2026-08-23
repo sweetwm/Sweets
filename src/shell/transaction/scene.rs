@@ -1,7 +1,7 @@
 //! One complete sample of what the desktop is presenting.
 //!
 //! The sample has two halves that were previously stored apart. The global
-//! half - membership, focus, maximized cover, special membership and the
+//! half - membership, focus, the covering window, special membership and the
 //! special overlay - lived as five independently nullable fields on
 //! `Presentation`. The per-view half - outer and content geometry,
 //! visual output, output exclusivity and appearance - lived on each `View`.
@@ -25,6 +25,38 @@ use super::state::SpecialPresentation;
 use crate::desktop::ViewId;
 use crate::layout::LayoutRect;
 use crate::shell::appearance::PresentedAppearance;
+
+/// How a view was covering its workspace in the presented sample.
+///
+/// The sample carried an untyped list of maximized views, which could not
+/// answer whether a covering window was maximized or fullscreen. That
+/// distinction decides whether a round may animate the window's geometry: a
+/// fullscreen state change is the protocol signal by which a client recomposes
+/// its content, and `window_resize` interpolates between two frames of one
+/// picture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::shell) enum CoverKind {
+    Maximized,
+    Fullscreen,
+}
+
+/// One covering view and the kind of cover it held.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::shell) struct PresentedCover {
+    pub(in crate::shell) view: ViewId,
+    pub(in crate::shell) kind: CoverKind,
+}
+
+impl PresentedCover {
+    /// The views in `covers` holding `kind`.
+    pub(in crate::shell) fn views_of(covers: &[Self], kind: CoverKind) -> Vec<ViewId> {
+        covers
+            .iter()
+            .filter(|cover| cover.kind == kind)
+            .map(|cover| cover.view)
+            .collect()
+    }
+}
 
 /// One view's presented geometry and appearance.
 #[derive(Clone, Debug, PartialEq)]
@@ -149,7 +181,7 @@ impl TargetMembership {
 struct HeldSample {
     order: Vec<ViewId>,
     focus: Option<ViewId>,
-    maximized: Vec<ViewId>,
+    covers: Vec<PresentedCover>,
     special: Vec<ViewId>,
     special_overlay: Option<SpecialPresentation>,
 }
@@ -167,14 +199,14 @@ impl PresentedScene {
         &mut self,
         order: Vec<ViewId>,
         focus: Option<ViewId>,
-        maximized: Vec<ViewId>,
+        covers: Vec<PresentedCover>,
         special: Vec<ViewId>,
         special_overlay: Option<SpecialPresentation>,
     ) {
         self.held = Some(HeldSample {
             order,
             focus,
-            maximized,
+            covers,
             special,
             special_overlay,
         });
@@ -194,8 +226,8 @@ impl PresentedScene {
         self.held.as_ref().map(|held| held.focus)
     }
 
-    pub(super) fn maximized(&self) -> Option<&[ViewId]> {
-        self.held.as_ref().map(|held| held.maximized.as_slice())
+    pub(super) fn covers(&self) -> Option<&[PresentedCover]> {
+        self.held.as_ref().map(|held| held.covers.as_slice())
     }
 
     /// `None` when nothing is held, so the caller can fall back to live state.
@@ -287,7 +319,7 @@ impl PresentedScene {
             return;
         };
         held.order.retain(|candidate| *candidate != view_id);
-        held.maximized.retain(|candidate| *candidate != view_id);
+        held.covers.retain(|cover| cover.view != view_id);
         held.special.retain(|candidate| *candidate != view_id);
         if held.focus == Some(view_id) {
             held.focus = replacement_focus;
@@ -304,7 +336,7 @@ impl PresentedScene {
 
 #[cfg(test)]
 mod tests {
-    use super::{PresentedScene, SpecialPresentation};
+    use super::{CoverKind, PresentedCover, PresentedScene, SpecialPresentation};
     use crate::desktop::ViewId;
     use crate::layout::LayoutRect;
     use crate::shell::appearance::PresentedAppearance;
@@ -341,7 +373,10 @@ mod tests {
         scene.hold(
             vec![gone, survivor],
             Some(gone),
-            vec![gone],
+            vec![PresentedCover {
+                view: gone,
+                kind: CoverKind::Maximized,
+            }],
             vec![gone, survivor],
             Some(SpecialPresentation {
                 output_name: "DP-1".to_owned(),
@@ -352,7 +387,7 @@ mod tests {
         // Membership, cover, special membership and geometry drop together,
         // and focus moves rather than dangling on a view that is gone.
         assert_eq!(scene.order(), Some([survivor].as_slice()));
-        assert_eq!(scene.maximized(), Some([].as_slice()));
+        assert_eq!(scene.covers(), Some([].as_slice()));
         assert_eq!(scene.is_special(gone), Some(false));
         assert_eq!(scene.is_special(survivor), Some(true));
         assert_eq!(scene.focus(), Some(Some(survivor)));

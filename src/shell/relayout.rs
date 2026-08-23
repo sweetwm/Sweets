@@ -150,6 +150,15 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_visual: ResizeVisual,
     /// Set when this candidate took over a window that was still opening.
     pub(super) residual: Option<super::resize::ResizeResidual>,
+    /// True when this member's client is recomposing its content because its
+    /// fullscreen state changed in this round.
+    ///
+    /// A property of the member rather than a decision about the round, for the
+    /// same reason `translates_final_size` is: a coalesced round may carry one
+    /// window entering fullscreen beside ordinary survivors, and only the one
+    /// changing state has two different pictures for its ends. See
+    /// `recomposing_views`.
+    pub(super) recomposes: bool,
 }
 
 impl ReadyRelayoutCandidate {
@@ -266,12 +275,74 @@ impl ShellState {
             .into_iter()
             .filter(|member| Some(member.candidate.id) != dragged)
             .collect::<Vec<_>>();
+        // Nor is a window whose client is recomposing its content for a new
+        // fullscreen state. The resize primitive interpolates between two
+        // frames of one picture, and this member's ends are two pictures, so
+        // it takes its target directly. The round still holds the presentation
+        // until its buffer covers that target, which is what keeps the change
+        // free of a flash; only the cosmetic travel is dropped.
+        let changed = changed
+            .into_iter()
+            .filter(|member| !member.candidate.recomposes)
+            .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because no displayed source geometry changed");
             self.settle_window_relayout();
             return false;
         }
 
+        // A member the round cannot animate is placed directly, exactly as the
+        // dragged, migrating and recomposing ones above are. Reading it as a
+        // decision about the round instead is what let one window leaving for
+        // another output settle every window it left behind: that window has to
+        // migrate immediately by the cross-output rule, and its siblings still
+        // have the reflow the user is actually watching. The transaction
+        // already draws this line one layer down, where a participant whose
+        // destination is outside the visible presentation is deliberately not
+        // fenced; admission had simply not followed it up.
+        let ineligible = changed
+            .iter()
+            .filter_map(|member| {
+                let candidate = &member.candidate;
+                ineligible_member(
+                    ResizeGeometry {
+                        outer: candidate.source_outer,
+                        content: candidate.source_content,
+                    },
+                    ResizeGeometry {
+                        outer: candidate.target_outer,
+                        content: candidate.target_content,
+                    },
+                    candidate_output_ownership_is_valid(
+                        layout_reposition,
+                        candidate.id,
+                        &candidate.source_output,
+                        self.desktop.output_name_for_view(candidate.id),
+                    ),
+                    self.desktop.is_visible(candidate.id),
+                )
+                .map(|reason| (candidate.id, reason))
+            })
+            .collect::<Vec<_>>();
+        if !ineligible.is_empty() {
+            debug!(
+                ?ineligible,
+                "relayout admission placed ineligible members directly"
+            );
+        }
+        let changed = changed
+            .into_iter()
+            .filter(|member| !ineligible.iter().any(|(id, _)| *id == member.candidate.id))
+            .collect::<Vec<_>>();
+        if changed.is_empty() {
+            debug!("relayout admission skipped because every member was ineligible");
+            self.settle_window_relayout();
+            return false;
+        }
+
+        // The output set is genuinely a property of the round rather than of
+        // one member: a batch may span at most the two outputs its policy
+        // permits, and that cannot be answered one window at a time.
         let outputs = changed
             .iter()
             .flat_map(|member| {
@@ -284,21 +355,6 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         let output_set_valid = relayout_output_set_is_valid(layout_reposition, &outputs);
-        let geometry_valid = output_set_valid
-            && changed.iter().all(|member| {
-                let candidate = &member.candidate;
-                positive(candidate.source_outer)
-                    && positive(candidate.source_content)
-                    && positive(candidate.target_outer)
-                    && positive(candidate.target_content)
-                    && candidate_output_ownership_is_valid(
-                        layout_reposition,
-                        candidate.id,
-                        &candidate.source_output,
-                        self.desktop.output_name_for_view(candidate.id),
-                    )
-                    && self.desktop.is_visible(candidate.id)
-            });
         let needs_resize = changed
             .iter()
             .any(|member| member.primitive == RelayoutPrimitive::Resize);
@@ -308,7 +364,7 @@ impl ShellState {
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
         let common_ready =
-            self.animations.enabled() && covering_ready && !topology_changed && geometry_valid;
+            self.animations.enabled() && covering_ready && !topology_changed && output_set_valid;
         let natural_available = common_ready
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
@@ -324,7 +380,7 @@ impl ShellState {
                 members = changed.len(),
                 topology_changed,
                 covering_ready,
-                geometry_valid,
+                output_set_valid,
                 needs_move,
                 needs_resize,
                 animations_enabled = self.animations.enabled(),
@@ -463,15 +519,23 @@ impl ShellState {
             }
             members.push(candidate.id);
         }
-        if members.len() != expected_members
-            || members.len()
-                != self
-                    .views
-                    .iter()
-                    .filter(|view| Some(view.id()) != dragged && view.motion.is_some())
-                    .count()
-            || members.is_empty()
-        {
+        let installed = self
+            .views
+            .iter()
+            .filter(|view| Some(view.id()) != dragged && view.motion.is_some())
+            .count();
+        if members.len() != expected_members || members.len() != installed || members.is_empty() {
+            // Every other rejection above says why. This one settled silently,
+            // which made a whole round losing its animation indistinguishable
+            // from one that was never asked to animate - the two log lines a
+            // report of "the animation just stopped" has to be told apart by.
+            debug!(
+                members = members.len(),
+                expected_members,
+                installed,
+                ?layout_reposition,
+                "relayout admission dropped an incomplete batch"
+            );
             self.settle_window_relayout();
             return false;
         }
@@ -700,6 +764,42 @@ fn positive(rect: LayoutRect) -> bool {
     rect.size.0 > 0 && rect.size.1 > 0
 }
 
+/// Why one candidate cannot travel, when it cannot.
+///
+/// Each variant is a property of that member alone, which is why it removes
+/// that member rather than the round.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum MemberIneligibility {
+    /// A rectangle with a non-positive extent cannot be interpolated.
+    DegenerateGeometry,
+    /// This member changes output, and this round's policy does not carry it.
+    OutputTransfer,
+    /// Not part of the visible presentation, so it has nothing to animate.
+    NotVisible,
+}
+
+fn ineligible_member(
+    source: ResizeGeometry,
+    target: ResizeGeometry,
+    ownership_is_valid: bool,
+    visible: bool,
+) -> Option<MemberIneligibility> {
+    // Visibility is asked first because it subsumes the rest: an undrawn
+    // window's geometry and output ownership are moot, and "not drawn" is the
+    // answer a log reader wants rather than whichever later check also failed.
+    if !visible {
+        return Some(MemberIneligibility::NotVisible);
+    }
+    if !positive(source.outer)
+        || !positive(source.content)
+        || !positive(target.outer)
+        || !positive(target.content)
+    {
+        return Some(MemberIneligibility::DegenerateGeometry);
+    }
+    (!ownership_is_valid).then_some(MemberIneligibility::OutputTransfer)
+}
+
 fn candidate_output_ownership_is_valid(
     policy: LayoutRepositionPolicy,
     view_id: ViewId,
@@ -819,11 +919,11 @@ fn live_or_retained_output_exclusive(live: Option<bool>, retained: bool) -> bool
 #[cfg(test)]
 mod tests {
     use super::{
-        LayoutRepositionPolicy, RelayoutPrimitive, candidate_output_ownership_is_valid,
-        classify_geometry, compose_relayout_order, forced_source_geometry,
-        keyboard_output_reposition, live_or_retained_output_exclusive,
-        relayout_output_set_is_valid, reposition_geometry, resize_samples_source_frame,
-        select_relayout_admission,
+        LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
+        candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
+        forced_source_geometry, ineligible_member, keyboard_output_reposition,
+        live_or_retained_output_exclusive, relayout_output_set_is_valid, reposition_geometry,
+        resize_samples_source_frame, select_relayout_admission,
     };
     use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -834,6 +934,40 @@ mod tests {
     /// the resize wherever the old slot started rather than where the geometry
     /// actually moved: dropping onto the left made the survivor shrink leftward
     /// and then travel right.
+    /// A member that cannot travel removes itself, never the round. Reading it
+    /// as a decision about the round let one window leaving for a hidden
+    /// workspace settle every window it left behind - a whole workspace of
+    /// animation lost to a window that was not even drawn.
+    #[test]
+    fn an_ineligible_member_is_a_property_of_that_member_alone() {
+        let rect = |width, height| ResizeGeometry {
+            outer: LayoutRect::new((0, 0), (width, height)),
+            content: LayoutRect::new((0, 0), (width, height)),
+        };
+        let (source, target) = (rect(100, 100), rect(200, 100));
+        // The ordinary member of a reflow: visible, positive, staying put.
+        assert_eq!(ineligible_member(source, target, true, true), None);
+        // Not drawn, so it has nothing to animate and settles nobody else.
+        assert_eq!(
+            ineligible_member(source, target, true, false),
+            Some(MemberIneligibility::NotVisible)
+        );
+        assert_eq!(
+            ineligible_member(source, target, false, true),
+            Some(MemberIneligibility::OutputTransfer)
+        );
+        assert_eq!(
+            ineligible_member(source, rect(100, 0), true, true),
+            Some(MemberIneligibility::DegenerateGeometry)
+        );
+        // An undrawn window is reported as undrawn rather than as whichever
+        // later check also failed, so the log names the cause a reader needs.
+        assert_eq!(
+            ineligible_member(rect(0, 100), target, false, false),
+            Some(MemberIneligibility::NotVisible)
+        );
+    }
+
     #[test]
     fn only_the_dropped_window_of_a_pointer_release_translates_a_final_size_object() {
         let dropped = crate::desktop::ViewId::for_test(1);

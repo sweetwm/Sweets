@@ -21,6 +21,7 @@ mod state;
 use readiness::{
     ConfigureParticipant, configure_is_stale, paces_presented_output, requires_configure_resend,
 };
+pub(super) use scene::{CoverKind, PresentedCover};
 pub(super) use state::Presentation;
 use state::{PresentedTarget, ProtocolTransition, SpecialPresentation, Transition};
 pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
@@ -235,13 +236,27 @@ impl ShellState {
         self.hold_window_resizes();
     }
 
-    fn capture_presentation_membership(&mut self) {
-        let order = self.presentation_order().collect::<Vec<_>>();
-        let maximized = order
+    /// The covering windows of `order`, which is one half of the global sample.
+    fn presented_covers(&self, order: &[ViewId]) -> Vec<PresentedCover> {
+        order
             .iter()
             .copied()
-            .filter(|id| self.desktop.is_maximized(*id))
-            .collect();
+            .filter_map(|view| {
+                let kind = if self.desktop.is_fullscreen(view) {
+                    CoverKind::Fullscreen
+                } else if self.desktop.is_maximized(view) {
+                    CoverKind::Maximized
+                } else {
+                    return None;
+                };
+                Some(PresentedCover { view, kind })
+            })
+            .collect()
+    }
+
+    fn capture_presentation_membership(&mut self) {
+        let order = self.presentation_order().collect::<Vec<_>>();
+        let covers = self.presented_covers(&order);
         let special = order
             .iter()
             .copied()
@@ -251,7 +266,7 @@ impl ShellState {
         let overlay = self.current_special_presentation();
         self.presentation
             .presented
-            .hold(order, focus, maximized, special, overlay);
+            .hold(order, focus, covers, special, overlay);
     }
 
     pub(super) fn stage_resize_transaction(&mut self) {
@@ -1164,14 +1179,10 @@ impl ShellState {
     /// source.
     fn advance_hold_to_superseded_targets(&mut self, active: &ProtocolTransition) {
         let (order, focus, special, special_overlay) = active.target.clone_hold_parts();
-        let maximized = order
-            .iter()
-            .copied()
-            .filter(|id| self.desktop.is_maximized(*id))
-            .collect::<Vec<_>>();
+        let covers = self.presented_covers(&order);
         self.presentation
             .presented
-            .hold(order, focus, maximized, special, special_overlay);
+            .hold(order, focus, covers, special, special_overlay);
         for (view_id, target) in &active.targets {
             if !self.views.iter().any(|view| view.id() == *view_id) {
                 continue;
@@ -1238,6 +1249,15 @@ impl ShellState {
             return;
         }
         let source_order = self.presentation_order().collect::<Vec<_>>();
+        let target_order = active.target.order().to_vec();
+        let source_covers = self
+            .presentation
+            .presented
+            .covers()
+            .map(<[PresentedCover]>::to_vec)
+            .unwrap_or_default();
+        let target_covers = self.presented_covers(&target_order);
+        let recomposing = recomposing_views(&source_covers, &target_covers);
         let candidates = active
             .targets
             .iter()
@@ -1273,6 +1293,7 @@ impl ShellState {
                     target_content: target.content,
                     target_visual: target_appearance.into(),
                     residual,
+                    recomposes: recomposing.contains(view_id),
                 })
             })
             .collect::<Vec<_>>();
@@ -1290,18 +1311,8 @@ impl ShellState {
                 view.open_fade = None;
             }
         }
-        let target_order = active.target.order().to_vec();
-        let source_maximized = self
-            .presentation
-            .presented
-            .maximized()
-            .map(<[ViewId]>::to_vec)
-            .unwrap_or_default();
-        let target_maximized = target_order
-            .iter()
-            .copied()
-            .filter(|id| self.desktop.is_maximized(*id))
-            .collect::<Vec<_>>();
+        let source_maximized = PresentedCover::views_of(&source_covers, CoverKind::Maximized);
+        let target_maximized = PresentedCover::views_of(&target_covers, CoverKind::Maximized);
         let maximize_cover = classify_maximize_cover_transition(
             &source_order,
             &target_order,
@@ -1334,7 +1345,7 @@ impl ShellState {
         let (order, focus, special, special_overlay) = active.target.into_hold_parts();
         self.presentation
             .presented
-            .hold(order, focus, target_maximized, special, special_overlay);
+            .hold(order, focus, target_covers, special, special_overlay);
         for (view_id, target) in active.targets {
             let appearance = self.current_presented_appearance(view_id, target.outer);
             if self.views.iter().any(|view| view.id() == view_id) {
@@ -1398,6 +1409,15 @@ impl ShellState {
                 active.layout_reposition,
             );
         } else {
+            // The other reason a round can end with nothing moving, and the
+            // last one on this path that said nothing about itself. A workspace
+            // animation owning the round is ordinary; an interactive resize
+            // still owning it after the grab looks identical on screen to an
+            // animation that was cancelled.
+            debug!(
+                workspace_animation,
+                interactive_resize, "relayout skipped because another owner holds the round"
+            );
             self.settle_window_relayout();
         }
         self.reconfigure_popups_for_output();
@@ -1545,6 +1565,33 @@ fn covered_detached_topology_removal(
     covered_topology_removal(source, &ready_target, &detached)
 }
 
+/// The views whose protocol fullscreen state differs between the presented
+/// source and this round's target.
+///
+/// `window_resize` crops one complete client frame into an interpolated
+/// rectangle, which is honest only while the source and target frames are the
+/// same picture at two sizes - a terminal showing more of itself, a tiled
+/// window taking a neighbour's space. `xdg_toplevel` fullscreen is precisely
+/// the signal by which a client *recomposes* its content instead: chrome and
+/// toolbars go away and one element is presented alone. The two frames are
+/// then different pictures, and interpolating between them draws a fragment of
+/// the new composition growing out of the old slot - a browser video reads as
+/// the whole window resizing first and the video arriving afterwards.
+///
+/// Maximize deliberately is not this. A maximized client keeps its
+/// composition, so it is an ordinary resize and keeps animating.
+fn recomposing_views(source: &[PresentedCover], target: &[PresentedCover]) -> Vec<ViewId> {
+    let fullscreen =
+        |covers: &[PresentedCover]| PresentedCover::views_of(covers, CoverKind::Fullscreen);
+    let (entered, left) = (fullscreen(target), fullscreen(source));
+    entered
+        .iter()
+        .copied()
+        .filter(|view| !left.contains(view))
+        .chain(left.iter().copied().filter(|view| !entered.contains(view)))
+        .collect()
+}
+
 fn classify_maximize_cover_transition(
     source: &[ViewId],
     target: &[ViewId],
@@ -1668,9 +1715,9 @@ mod tests {
 
     use super::scene;
     use super::{
-        ProtocolTransition, SpecialPresentation, Transition, classify_maximize_cover_transition,
-        covered_detached_topology_removal, covered_topology_removal,
-        direct_manipulation_completion, held_transaction_chain_is_idle,
+        CoverKind, PresentedCover, ProtocolTransition, SpecialPresentation, Transition,
+        classify_maximize_cover_transition, covered_detached_topology_removal,
+        covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
         select_presented_target, should_begin_relayout, should_skip_superseded_completion,
@@ -1846,6 +1893,46 @@ mod tests {
             &[],
             &[],
         ));
+    }
+
+    /// The rule is about the fullscreen state alone. Reading it as "covering"
+    /// would silently take the resize animation away from maximize, whose
+    /// client keeps its composition and is an ordinary resize.
+    #[test]
+    fn only_a_fullscreen_state_change_recomposes_a_client() {
+        let entering = ViewId::for_test(1);
+        let leaving = ViewId::for_test(2);
+        let staying = ViewId::for_test(3);
+        let maximizing = ViewId::for_test(4);
+        let cover = |view, kind| PresentedCover { view, kind };
+        let source = [
+            cover(leaving, CoverKind::Fullscreen),
+            cover(staying, CoverKind::Fullscreen),
+        ];
+        let target = [
+            cover(entering, CoverKind::Fullscreen),
+            cover(staying, CoverKind::Fullscreen),
+            cover(maximizing, CoverKind::Maximized),
+        ];
+        let recomposing = super::recomposing_views(&source, &target);
+        assert!(recomposing.contains(&entering));
+        assert!(recomposing.contains(&leaving));
+        assert!(!recomposing.contains(&staying));
+        assert!(!recomposing.contains(&maximizing));
+        assert_eq!(recomposing.len(), 2);
+        // A maximized window going fullscreen recomposes in both directions,
+        // even though it covered its workspace the whole time.
+        let maximized = [cover(entering, CoverKind::Maximized)];
+        let fullscreen = [cover(entering, CoverKind::Fullscreen)];
+        assert_eq!(
+            super::recomposing_views(&maximized, &fullscreen),
+            vec![entering]
+        );
+        assert_eq!(
+            super::recomposing_views(&fullscreen, &maximized),
+            vec![entering]
+        );
+        assert!(super::recomposing_views(&maximized, &maximized).is_empty());
     }
 
     #[test]
