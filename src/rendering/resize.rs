@@ -60,7 +60,14 @@ struct ResizeEntry {
     view_id: ViewId,
     generation: TransitionGeneration,
     output_name: String,
-    source: GlesTexture,
+    /// Absent for a transition whose destination frame covers its whole path.
+    ///
+    /// Such a resize never submits the source frame, so requiring an image of
+    /// where the window came from would reject it for no pixel it draws - and
+    /// that is exactly the window a pointer release drops, whose last frame
+    /// came from the direct-move overlay rather than a slot the renderer
+    /// cached.
+    source: Option<GlesTexture>,
     destination: GlesTexture,
     accepted: Option<AcceptedResizeTexture>,
     pending: Option<PendingResizeTexture>,
@@ -138,36 +145,10 @@ impl ResizeRenderCache {
         let index = if let Some(index) = entry_index {
             index
         } else {
-            let accepted_source = self
-                .entries
-                .iter()
-                .filter(|entry| entry.view_id == resize.view_id)
-                .filter_map(|entry| entry.accepted.as_ref())
-                .find(|accepted| {
-                    accepted.crop
-                        == Rectangle::new(
-                            resize.source_content.location.into(),
-                            resize.source_content.size.into(),
-                        )
-                })
-                .map(|accepted| accepted.texture.clone());
-            let source = if let Some(source) = accepted_source {
-                source
-            } else {
-                let elements = close.content_elements(resize.view_id, output.scale);
-                let descriptor = snapshot_descriptor(
-                    resize,
-                    AnimationSnapshotRole::Source,
-                    resize.source_outer,
-                    resize.source_content,
-                    0,
-                    output,
-                );
-                snapshots
-                    .prepare_cached(renderer, descriptor, elements)
-                    .map(|snapshot| snapshot.ordered_texture().clone())
-                    .map_err(ResizeRenderError::SourceSnapshot)?
-            };
+            let source = resize
+                .samples_source_frame()
+                .then(|| self.prepare_source(renderer, snapshots, close, resize, output))
+                .transpose()?;
             let destination = prepare_destination(renderer, snapshots, resize, output)?;
             self.entries.push(ResizeEntry {
                 view_id: resize.view_id,
@@ -182,7 +163,10 @@ impl ResizeRenderCache {
         };
 
         let frozen = match resize.frozen_content {
-            FrozenResizeContent::Source => &self.entries[index].source,
+            FrozenResizeContent::Source => self.entries[index]
+                .source
+                .as_ref()
+                .ok_or(ResizeRenderError::MissingSourceFrame)?,
             FrozenResizeContent::Destination => &self.entries[index].destination,
         };
         let content = Rectangle::new(
@@ -218,6 +202,50 @@ impl ResizeRenderCache {
             output,
         )
         .ok_or(ResizeRenderError::Shader)
+    }
+
+    /// The image of where this window came from.
+    ///
+    /// A resize this cache already accepted for the same view at that exact
+    /// rectangle is that image; otherwise it is a snapshot of the last frame
+    /// the renderer cached for the view.
+    fn prepare_source(
+        &self,
+        renderer: &mut GlesRenderer,
+        snapshots: &mut AnimationSnapshotCache,
+        close: &CloseSnapshotCache,
+        resize: &SceneResize,
+        output: SceneOutput<'_>,
+    ) -> Result<GlesTexture, ResizeRenderError> {
+        let accepted = self
+            .entries
+            .iter()
+            .filter(|entry| entry.view_id == resize.view_id)
+            .filter_map(|entry| entry.accepted.as_ref())
+            .find(|accepted| {
+                accepted.crop
+                    == Rectangle::new(
+                        resize.source_content.location.into(),
+                        resize.source_content.size.into(),
+                    )
+            })
+            .map(|accepted| accepted.texture.clone());
+        if let Some(accepted) = accepted {
+            return Ok(accepted);
+        }
+        let elements = close.content_elements(resize.view_id, output.scale);
+        let descriptor = snapshot_descriptor(
+            resize,
+            AnimationSnapshotRole::Source,
+            resize.source_outer,
+            resize.source_content,
+            0,
+            output,
+        );
+        snapshots
+            .prepare_cached(renderer, descriptor, elements)
+            .map(|snapshot| snapshot.ordered_texture().clone())
+            .map_err(ResizeRenderError::SourceSnapshot)
     }
 
     fn render_accepted(
@@ -514,6 +542,7 @@ pub(super) fn resize_texture_element(
 enum ResizeRenderError {
     InvalidGeometry,
     FrozenContentCoverage,
+    MissingSourceFrame,
     SourceSnapshot(AnimationSnapshotError),
     DestinationSnapshot(AnimationSnapshotError),
     Shader,
@@ -525,6 +554,7 @@ impl std::fmt::Display for ResizeRenderError {
         formatter.write_str(match self {
             Self::InvalidGeometry => "invalid intermediate geometry",
             Self::FrozenContentCoverage => "frozen content does not cover intermediate geometry",
+            Self::MissingSourceFrame => "source frame was not prepared for this path",
             Self::SourceSnapshot(error) => {
                 return write!(formatter, "source snapshot is unavailable: {error}");
             }
