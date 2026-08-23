@@ -5,7 +5,7 @@ use super::{
     ShellState,
     motion::GeometryMotion,
     movement::{MoveGeometry, WindowMovement},
-    resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize},
+    resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize, resize_samples_source_frame},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,16 +209,29 @@ impl ShellState {
                 .map(|primitive| {
                     // The renderer caches an image of a window only while the
                     // whole window is on its output, so a source rectangle that
-                    // hangs over an edge has no image to resize out of and the
-                    // attempt can only fail. A pointer release leaves exactly
-                    // that: the dropped window travels from wherever the
-                    // pointer let go, and until it lands its neighbours can be
-                    // captured mid-travel by the next round.
-                    let translates_final_size = layout_reposition
+                    // hangs over an edge has no image to resize out of. A
+                    // pointer release leaves exactly that: the dropped window
+                    // travels from wherever the pointer let go - its last frame
+                    // came from the direct-move overlay rather than a slot the
+                    // renderer cached - and until it lands its neighbours can
+                    // be captured mid-travel by the next round.
+                    //
+                    // That is a question about the image, so it is asked only
+                    // where an image is submitted. A resize whose destination
+                    // frame covers its whole path never samples the source, so
+                    // such a member resizes normally however little the
+                    // renderer holds of where it came from. Asking it of every
+                    // member instead is what made a drop onto an empty
+                    // workspace jump to the full output size at the release
+                    // point, hang off the bottom-right of the screen, and then
+                    // slide into place.
+                    let holds_no_source_image = layout_reposition
                         .owns_position_only_object(candidate.id)
                         || !self
                             .desktop
                             .output_contains(&candidate.source_output, candidate.source_outer);
+                    let translates_final_size =
+                        holds_no_source_image && member_samples_source_frame(&candidate);
                     RelayoutMember {
                         primitive: if translates_final_size {
                             RelayoutPrimitive::Move
@@ -299,6 +312,7 @@ impl ShellState {
             natural_available,
             position_only_available,
             layout_reposition,
+            changed.iter().any(|member| member.translates_final_size),
         ) else {
             debug!(
                 members = changed.len(),
@@ -591,27 +605,29 @@ fn select_relayout_admission(
     natural_available: bool,
     position_only_available: bool,
     policy: LayoutRepositionPolicy,
+    translating: bool,
 ) -> Option<bool> {
     match policy {
         LayoutRepositionPolicy::Disabled => natural_available.then_some(false),
-        // The dropped window translates a final-size object whichever way this
-        // goes, so the batch always needs the move primitive to be available.
-        // Its survivors are ordinary same-output relayout members and resize
-        // naturally when that is representable; only the dropped window keeps a
-        // position-only object, through `owns_position_only_object`.
-        LayoutRepositionPolicy::ForceMouseDrop { .. } => {
+        // A member carrying a complete final-size object needs the move
+        // primitive whichever way this goes, so the batch cannot be admitted
+        // without it. A drop whose window resizes out of its release rectangle
+        // has no such member and is an ordinary batch.
+        LayoutRepositionPolicy::ForceMouseDrop { .. } if translating => {
             position_only_available.then_some(!natural_available)
         }
         // A surviving batch is ordinary same-output relayout, so it prefers the
         // natural primitive exactly like the bounded fallback does.
-        LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::KeyboardOutputMove { .. }
+        LayoutRepositionPolicy::Fallback
+        | LayoutRepositionPolicy::KeyboardOutputMove { .. }
+        | LayoutRepositionPolicy::ForceMouseDrop { .. }
             if natural_available =>
         {
             Some(false)
         }
-        LayoutRepositionPolicy::Fallback | LayoutRepositionPolicy::KeyboardOutputMove { .. } => {
-            position_only_available.then_some(true)
-        }
+        LayoutRepositionPolicy::Fallback
+        | LayoutRepositionPolicy::KeyboardOutputMove { .. }
+        | LayoutRepositionPolicy::ForceMouseDrop { .. } => position_only_available.then_some(true),
     }
 }
 
@@ -634,6 +650,24 @@ fn forced_source_geometry(
         content.location.1.saturating_add(offset.1),
     );
     (outer, content)
+}
+
+/// True when this member's resize submits an image of its source rectangle.
+///
+/// The renderer crops one complete client frame per pixel, so a path the
+/// destination frame covers whole is drawn entirely out of the frame the client
+/// has already committed at the target size.
+fn member_samples_source_frame(candidate: &ReadyRelayoutCandidate) -> bool {
+    resize_samples_source_frame(
+        ResizeGeometry {
+            outer: candidate.source_outer,
+            content: candidate.source_content,
+        },
+        ResizeGeometry {
+            outer: candidate.target_outer,
+            content: candidate.target_content,
+        },
+    )
 }
 
 fn classify_geometry(
@@ -781,7 +815,8 @@ mod tests {
         LayoutRepositionPolicy, RelayoutPrimitive, candidate_output_ownership_is_valid,
         classify_geometry, compose_relayout_order, forced_source_geometry,
         keyboard_output_reposition, live_or_retained_output_exclusive,
-        relayout_output_set_is_valid, reposition_geometry, select_relayout_admission,
+        relayout_output_set_is_valid, reposition_geometry, resize_samples_source_frame,
+        select_relayout_admission,
     };
     use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -802,17 +837,20 @@ mod tests {
             cross_output: false,
         };
         assert_eq!(
-            select_relayout_admission(true, true, LayoutRepositionPolicy::Disabled),
+            select_relayout_admission(true, true, LayoutRepositionPolicy::Disabled, false),
             Some(false)
         );
         assert_eq!(
-            select_relayout_admission(true, true, LayoutRepositionPolicy::Fallback),
+            select_relayout_admission(true, true, LayoutRepositionPolicy::Fallback, false),
             Some(false)
         );
         // The survivors of a drop are ordinary same-output relayout members, so
         // the batch resizes naturally and only the dropped window carries a
         // final-size object from its release origin.
-        assert_eq!(select_relayout_admission(true, true, force), Some(false));
+        assert_eq!(
+            select_relayout_admission(true, true, force, true),
+            Some(false)
+        );
         assert!(force.owns_position_only_object(dropped));
         assert!(!force.owns_position_only_object(survivor));
         assert!(!LayoutRepositionPolicy::Disabled.owns_position_only_object(dropped));
@@ -822,15 +860,25 @@ mod tests {
                 .owns_position_only_object(dropped)
         );
         assert_eq!(
-            select_relayout_admission(false, true, LayoutRepositionPolicy::Fallback),
+            select_relayout_admission(false, true, LayoutRepositionPolicy::Fallback, false),
             Some(true)
         );
         // Position-only is still the whole batch's bounded fallback when the
         // natural primitive is unavailable, and the dropped window always needs
         // the move primitive, so the batch cannot be admitted without it.
-        assert_eq!(select_relayout_admission(false, true, force), Some(true));
-        assert_eq!(select_relayout_admission(true, false, force), None);
-        assert_eq!(select_relayout_admission(false, false, force), None);
+        assert_eq!(
+            select_relayout_admission(false, true, force, true),
+            Some(true)
+        );
+        // A drop whose window still translates a final-size object needs the
+        // move primitive; one that resizes out of its release rectangle does
+        // not, and is admitted as the ordinary batch it is.
+        assert_eq!(select_relayout_admission(true, false, force, true), None);
+        assert_eq!(
+            select_relayout_admission(true, false, force, false),
+            Some(false)
+        );
+        assert_eq!(select_relayout_admission(false, false, force, true), None);
     }
 
     #[test]
@@ -844,11 +892,17 @@ mod tests {
         assert!(!LayoutRepositionPolicy::Fallback.migrates_immediately(moved));
         // A surviving batch resizes naturally instead of translating a
         // final-size object from a slot it never occupied.
-        assert_eq!(select_relayout_admission(true, true, policy), Some(false));
+        assert_eq!(
+            select_relayout_admission(true, true, policy, false),
+            Some(false)
+        );
         // Position-only remains the bounded fallback when natural is not
         // representable, and a pointer drop's survivors resize naturally just
         // like these do.
-        assert_eq!(select_relayout_admission(false, true, policy), Some(true));
+        assert_eq!(
+            select_relayout_admission(false, true, policy, false),
+            Some(true)
+        );
         assert_eq!(
             select_relayout_admission(
                 true,
@@ -857,7 +911,8 @@ mod tests {
                     view_id: moved,
                     source_location: (1_920, 120),
                     cross_output: true,
-                }
+                },
+                true
             ),
             Some(false)
         );
@@ -1069,6 +1124,36 @@ mod tests {
         assert_eq!(top_to_left.content, LayoutRect::new((204, 4), (392, 792)));
         assert_eq!(left_target.outer, left);
         assert_ne!(top_to_left, left_target);
+    }
+
+    /// A drop onto an empty workspace grows into the whole output, and the
+    /// destination frame covers that whole path, so the renderer never asks for
+    /// an image of where the window came from.
+    ///
+    /// The direct-move overlay leaves no such image, and asking for one anyway
+    /// made the dropped window carry its complete final size from the release
+    /// point: it jumped to full-output size mid-screen, hung off the bottom
+    /// right of the display, and then slid into place. Shrinking and mixed
+    /// paths do submit that frame and still translate.
+    #[test]
+    fn a_drop_growing_into_an_empty_workspace_resizes_from_its_release_rectangle() {
+        let released = ResizeGeometry {
+            outer: LayoutRect::new((320, 200), (640, 400)),
+            content: LayoutRect::new((324, 204), (632, 392)),
+        };
+        let whole_output = ResizeGeometry {
+            outer: LayoutRect::new((0, 0), (1280, 800)),
+            content: LayoutRect::new((4, 4), (1272, 792)),
+        };
+        assert!(!resize_samples_source_frame(released, whole_output));
+        assert!(resize_samples_source_frame(whole_output, released));
+        assert!(resize_samples_source_frame(
+            released,
+            ResizeGeometry {
+                outer: LayoutRect::new((0, 0), (1280, 300)),
+                content: LayoutRect::new((4, 4), (1272, 292)),
+            },
+        ));
     }
 
     #[test]
