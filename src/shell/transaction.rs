@@ -11,10 +11,7 @@ use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{
     SceneSurface, ShellState, SurfaceDamagePolicy,
-    relayout::{
-        LayoutRepositionPolicy, MaximizeCoverTransition, ReadyRelayoutCandidate,
-        ReadyRelayoutTopology,
-    },
+    relayout::{MaximizeCoverTransition, ReadyRelayoutCandidate, ReadyRelayoutTopology},
 };
 
 mod readiness;
@@ -31,14 +28,6 @@ pub(crate) use state::{ResizeCommitAction, ResizeTransactionTimerUpdate};
 const RESIZE_TRANSACTION_TIMEOUT: Duration = Duration::from_millis(300);
 
 impl ShellState {
-    pub(super) fn active_layout_reposition_policy(&self) -> Option<LayoutRepositionPolicy> {
-        self.presentation
-            .active
-            .as_ref()
-            .and_then(Transition::as_protocol)
-            .map(|active| active.layout_reposition)
-    }
-
     #[cfg(test)]
     pub(super) fn install_empty_held_presentation_for_test(&mut self) {
         self.presentation
@@ -151,7 +140,7 @@ impl ShellState {
         let Some(appearance) = self.current_presented_appearance(view_id, outer) else {
             return;
         };
-        let output_exclusive = self.movement_owns_output_presentation(view_id);
+        let output_exclusive = self.motion_owns_output_presentation(view_id);
         self.presentation.presented.set_view(
             view_id,
             outer,
@@ -187,7 +176,9 @@ impl ShellState {
             .filter_map(|id| {
                 let (outer, content, output_name, output_exclusive) = self
                     .resize_accepted_target(id)
-                    .map(|(outer, content, output)| (outer, content, output.to_owned(), false))
+                    .map(|(outer, content, output, output_exclusive)| {
+                        (outer, content, output.to_owned(), output_exclusive)
+                    })
                     .or_else(|| {
                         self.movement_accepted_target(id).map(
                             |(outer, content, output, output_exclusive)| {

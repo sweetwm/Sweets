@@ -327,7 +327,7 @@ impl CursorRenderer {
         self.alpha_masks.borrow_mut().begin_frame();
         self.opening.borrow_mut().begin_frame(output.name);
         self.closing.borrow_mut().begin_frame(output.name);
-        self.resize.borrow_mut().begin_frame();
+        self.resize.borrow_mut().begin_frame(output.name);
         let optimized = self.prepare_optimized_blur(renderer, scene, output);
         // Prepare every resize member before emitting any of them. If one
         // snapshot/shader path fails, the complete relayout frame uses ready
@@ -686,7 +686,7 @@ impl CursorRenderer {
             .finish_frame(output.name, output.target);
         self.resize
             .borrow_mut()
-            .finish_frame(&mut self.animation_snapshots.borrow_mut());
+            .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
         self.close_snapshots.finish_refresh(snapshot_refresh);
         elements
     }

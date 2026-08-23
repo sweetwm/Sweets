@@ -42,7 +42,6 @@ pub(super) struct WindowMovement {
     target: MoveGeometry,
     accepted: MoveGeometry,
     pending: Option<PendingMoveSample>,
-    exclusive_output: bool,
 }
 
 impl WindowMovement {
@@ -59,7 +58,6 @@ impl WindowMovement {
             target,
             accepted: source,
             pending: None,
-            exclusive_output: false,
         }
     }
 
@@ -84,12 +82,12 @@ impl WindowMovement {
     }
 
     pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
-        self.exclusive_output = exclusive_output;
+        self.core.set_exclusive_output(exclusive_output);
         self
     }
 
-    pub(super) fn exclusive_output(&self) -> bool {
-        self.exclusive_output
+    pub(super) const fn exclusive_output(&self) -> bool {
+        self.core.exclusive_output()
     }
 
     fn prepare(&mut self, sampled_at: Duration) -> bool {
@@ -182,7 +180,7 @@ impl WindowMovement {
             commit: self.core.damage_commit(),
             geometry,
             output_name: self.core.output_name().to_owned(),
-            exclusive_output: self.exclusive_output,
+            exclusive_output: self.core.exclusive_output(),
             special,
         })
     }

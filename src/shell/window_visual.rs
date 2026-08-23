@@ -260,7 +260,7 @@ impl ShellState {
             };
         let clips = managed_output_clips(
             workspace_output_clip,
-            self.movement_owns_output_presentation(id),
+            self.motion_owns_output_presentation(id),
             self.desktop.output_bounds(output_name),
         );
         let appearance = self.presented_appearance(view);
