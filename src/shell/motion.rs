@@ -67,6 +67,9 @@ pub(super) struct MotionCore {
     /// Which kind of motion carries it does not change the answer, so it lives
     /// here rather than on one of them.
     outputs: MotionOutputs,
+    /// True when this motion advances with every member of one relayout rather
+    /// than from an output-local presentation prediction.
+    coordinated_relayout: bool,
     /// Which member of a crossing pair currently advances the one shared
     /// sample. False names the source; true names the destination.
     ///
@@ -146,8 +149,17 @@ impl MotionCore {
             damage_commit: CommitCounter::default(),
             sampled_through: None,
             outputs: MotionOutputs::Confined,
+            coordinated_relayout: false,
             pacing_destination: false,
         }
+    }
+
+    pub(super) const fn coordinate_relayout(&mut self) {
+        self.coordinated_relayout = true;
+    }
+
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        self.coordinated_relayout
     }
 
     pub(super) fn set_outputs(&mut self, outputs: MotionOutputs) {
@@ -304,6 +316,42 @@ pub(super) enum GeometryMotion {
 }
 
 impl GeometryMotion {
+    pub(super) fn coordinated_relayout(mut self) -> Self {
+        match &mut self {
+            Self::Move(movement) => movement.coordinate_relayout(),
+            Self::Resize(resize) => resize.coordinate_relayout(),
+        }
+        self
+    }
+
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        match self {
+            Self::Move(movement) => movement.is_coordinated_relayout(),
+            Self::Resize(resize) => resize.is_coordinated_relayout(),
+        }
+    }
+
+    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+        match self {
+            Self::Move(movement) => movement.prepare(sampled_at),
+            Self::Resize(resize) => resize.prepare(sampled_at),
+        }
+    }
+
+    pub(super) fn has_pending_sample(&self) -> bool {
+        match self {
+            Self::Move(movement) => movement.has_pending_sample(),
+            Self::Resize(resize) => resize.has_pending_sample(),
+        }
+    }
+
+    pub(super) fn accept(&mut self) -> bool {
+        match self {
+            Self::Move(movement) => movement.accept(),
+            Self::Resize(resize) => resize.accept(),
+        }
+    }
+
     pub(super) const fn as_move(&self) -> Option<&super::movement::WindowMovement> {
         match self {
             Self::Move(movement) => Some(movement),

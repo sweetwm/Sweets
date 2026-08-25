@@ -365,6 +365,14 @@ impl WindowResize {
         self.core.paced_by(output_name)
     }
 
+    pub(super) const fn coordinate_relayout(&mut self) {
+        self.core.coordinate_relayout();
+    }
+
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        self.core.is_coordinated_relayout()
+    }
+
     pub(super) fn new(
         generation: TransitionGeneration,
         output_name: String,
@@ -395,7 +403,7 @@ impl WindowResize {
         self.protocol_blurs.resolve(candidate)
     }
 
-    fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -417,7 +425,7 @@ impl WindowResize {
         true
     }
 
-    fn accept(&mut self) -> bool {
+    pub(super) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
@@ -435,6 +443,10 @@ impl WindowResize {
                 true
             }
         }
+    }
+
+    pub(super) const fn has_pending_sample(&self) -> bool {
+        self.pending.is_some()
     }
 
     /// This resize's residual decayed to `progress`, if it still has one.
@@ -548,7 +560,11 @@ impl ShellState {
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut)
+            if let Some(motion) = view
+                .motion
+                .as_mut()
+                .filter(|motion| !motion.is_coordinated_relayout())
+                && let Some(resize) = motion.as_resize_mut()
                 && resize.paced_by(output_name)
             {
                 prepared |= resize.prepare(sampled_at);
@@ -561,6 +577,7 @@ impl ShellState {
         let accepted = self.views.iter().any(|view| {
             view.motion
                 .as_ref()
+                .filter(|motion| !motion.is_coordinated_relayout())
                 .and_then(GeometryMotion::as_resize)
                 .is_some_and(|resize| resize.draws_on(output_name) && resize.pending.is_some())
         });
@@ -568,7 +585,11 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| {
-                let resize = view.motion.as_mut()?.as_resize_mut()?;
+                let resize = view
+                    .motion
+                    .as_mut()
+                    .filter(|motion| !motion.is_coordinated_relayout())?
+                    .as_resize_mut()?;
                 (resize.draws_on(output_name) && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();

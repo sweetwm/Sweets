@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::{desktop::ViewId, layout::LayoutRect};
 use tracing::debug;
 
@@ -176,6 +178,74 @@ pub(super) enum ReadyRelayoutTopology {
 }
 
 impl ShellState {
+    /// Prepares one coherent geometry sample for every member of the active
+    /// relayout.
+    ///
+    /// A cross-output round contains the migrating window and the neighbours
+    /// reflowing around it. Sampling those members from their individual
+    /// output predictions gives adjacent edges different progress values:
+    /// they overlap in one direction and open an oversized gap in the other.
+    /// Actual monotonic time is shared by the compositor turn, so it preserves
+    /// the arrangement while whichever output is fastest can still drive it.
+    pub(crate) fn prepare_window_relayout_frame(&mut self, sampled_at: Duration) -> bool {
+        let mut prepared = false;
+        for motion in self
+            .views
+            .iter_mut()
+            .filter_map(|view| view.motion.as_mut())
+            .filter(|motion| motion.is_coordinated_relayout())
+        {
+            prepared |= motion.prepare(sampled_at);
+        }
+        prepared
+    }
+
+    /// Accepts a coordinated sample only when every live member has one.
+    ///
+    /// Accepting members from separate output completions recreates the same
+    /// geometry skew on the following compositor turn, even if preparation
+    /// used one timestamp. The renderer built one scene from this sample, so
+    /// its geometry becomes the batch's accepted presentation atomically.
+    pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
+        let expected = self.visual_batch().map_or(0, |batch| batch.members.len());
+        if expected == 0 {
+            return false;
+        }
+        let mut live = 0;
+        let mut all_pending = true;
+        for motion in self
+            .views
+            .iter()
+            .filter_map(|view| view.motion.as_ref())
+            .filter(|motion| motion.is_coordinated_relayout())
+        {
+            live += 1;
+            all_pending &= motion.has_pending_sample();
+        }
+        if live != expected || !all_pending {
+            return false;
+        }
+
+        let completed = self
+            .views
+            .iter_mut()
+            .filter_map(|view| {
+                let motion = view
+                    .motion
+                    .as_mut()
+                    .filter(|motion| motion.is_coordinated_relayout())?;
+                motion.accept().then_some(view.id())
+            })
+            .collect::<Vec<_>>();
+        for id in completed {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                view.motion = None;
+            }
+        }
+        self.prune_relayout_batch();
+        true
+    }
+
     pub(super) fn begin_ready_relayout(
         &mut self,
         source_order: Vec<ViewId>,
@@ -453,51 +523,66 @@ impl ShellState {
             // continue pacing or apply its transform a second time.
             view.open_fade = None;
             if let Some((source, target)) = position_geometry {
-                view.motion = Some(GeometryMotion::Move(
-                    WindowMovement::new(generation, candidate.source_output, source, target, spec)
+                view.motion = Some(
+                    GeometryMotion::Move(
+                        WindowMovement::new(
+                            generation,
+                            candidate.source_output,
+                            source,
+                            target,
+                            spec,
+                        )
                         .with_outputs(outputs),
-                ));
+                    )
+                    .coordinated_relayout(),
+                );
             } else if needs_resize {
-                view.motion = Some(GeometryMotion::Resize(
-                    WindowResize::new(
-                        generation,
-                        candidate.source_output,
-                        ResizeEnd {
-                            geometry: ResizeGeometry {
+                view.motion = Some(
+                    GeometryMotion::Resize(
+                        WindowResize::new(
+                            generation,
+                            candidate.source_output,
+                            ResizeEnd {
+                                geometry: ResizeGeometry {
+                                    outer: candidate.source_outer,
+                                    content: candidate.source_content,
+                                },
+                                visual: candidate.source_visual,
+                            },
+                            ResizeEnd {
+                                geometry: ResizeGeometry {
+                                    outer: candidate.target_outer,
+                                    content: candidate.target_content,
+                                },
+                                visual: candidate.target_visual,
+                            },
+                            candidate.residual,
+                            spec,
+                        )
+                        .with_outputs(outputs),
+                    )
+                    .coordinated_relayout(),
+                );
+            } else if primitive == RelayoutPrimitive::Move {
+                view.motion = Some(
+                    GeometryMotion::Move(
+                        WindowMovement::new(
+                            generation,
+                            candidate.source_output,
+                            MoveGeometry {
                                 outer: candidate.source_outer,
                                 content: candidate.source_content,
                             },
-                            visual: candidate.source_visual,
-                        },
-                        ResizeEnd {
-                            geometry: ResizeGeometry {
+                            MoveGeometry {
                                 outer: candidate.target_outer,
                                 content: candidate.target_content,
                             },
-                            visual: candidate.target_visual,
-                        },
-                        candidate.residual,
-                        spec,
+                            spec,
+                        )
+                        .with_outputs(outputs),
                     )
-                    .with_outputs(outputs),
-                ));
-            } else if primitive == RelayoutPrimitive::Move {
-                view.motion = Some(GeometryMotion::Move(
-                    WindowMovement::new(
-                        generation,
-                        candidate.source_output,
-                        MoveGeometry {
-                            outer: candidate.source_outer,
-                            content: candidate.source_content,
-                        },
-                        MoveGeometry {
-                            outer: candidate.target_outer,
-                            content: candidate.target_content,
-                        },
-                        spec,
-                    )
-                    .with_outputs(outputs),
-                ));
+                    .coordinated_relayout(),
+                );
             }
             members.push(candidate.id);
         }

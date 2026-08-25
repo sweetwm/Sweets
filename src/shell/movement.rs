@@ -103,7 +103,15 @@ impl WindowMovement {
         self.core.paced_by(output_name)
     }
 
-    fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(super) const fn coordinate_relayout(&mut self) {
+        self.core.coordinate_relayout();
+    }
+
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        self.core.is_coordinated_relayout()
+    }
+
+    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -124,7 +132,7 @@ impl WindowMovement {
     }
 
     /// Returns true once the exact destination frame has been accepted
-    fn accept(&mut self) -> bool {
+    pub(super) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
@@ -140,6 +148,10 @@ impl WindowMovement {
                 true
             }
         }
+    }
+
+    pub(super) const fn has_pending_sample(&self) -> bool {
+        self.pending.is_some()
     }
 
     fn accepted_geometry(&self) -> MoveGeometry {
@@ -257,7 +269,11 @@ impl ShellState {
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(movement) = view.motion.as_mut().and_then(GeometryMotion::as_move_mut)
+            if let Some(motion) = view
+                .motion
+                .as_mut()
+                .filter(|motion| !motion.is_coordinated_relayout())
+                && let Some(movement) = motion.as_move_mut()
                 && movement.paced_by(output_name)
             {
                 prepared |= movement.prepare(sampled_at);
@@ -271,6 +287,7 @@ impl ShellState {
         let accepted = self.views.iter().any(|view| {
             view.motion
                 .as_ref()
+                .filter(|motion| !motion.is_coordinated_relayout())
                 .and_then(GeometryMotion::as_move)
                 .is_some_and(|movement| {
                     movement.draws_on(output_name) && movement.pending.is_some()
@@ -280,7 +297,11 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| {
-                let movement = view.motion.as_mut()?.as_move_mut()?;
+                let movement = view
+                    .motion
+                    .as_mut()
+                    .filter(|motion| !motion.is_coordinated_relayout())?
+                    .as_move_mut()?;
                 (movement.draws_on(output_name) && movement.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();

@@ -415,6 +415,13 @@ impl State {
             .prepare_window_resize_frame(output_name, sampled_at)
     }
 
+    pub(crate) fn prepare_window_relayout_frame(
+        &mut self,
+        sampled_at: std::time::Duration,
+    ) -> bool {
+        self.shell.prepare_window_relayout_frame(sampled_at)
+    }
+
     pub(crate) fn refresh_geometry_motion_pacing(&mut self) {
         self.shell.refresh_geometry_motion_pacing();
     }
@@ -452,6 +459,10 @@ impl State {
 
     pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
         self.shell.accept_window_resize_frame(output_name)
+    }
+
+    pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
+        self.shell.accept_window_relayout_frame()
     }
 
     pub(crate) fn accept_window_open_frame(&mut self, output_name: &str) -> bool {
