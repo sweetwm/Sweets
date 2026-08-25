@@ -872,16 +872,47 @@ fn interpolate_rect(
     target: LayoutRect,
     progress: f64,
 ) -> Result<LayoutRect, crate::animation::GeometryError> {
+    let horizontal = interpolate_rect_axis(
+        source.location.0,
+        source.size.0,
+        target.location.0,
+        target.size.0,
+        progress,
+    )?;
+    let vertical = interpolate_rect_axis(
+        source.location.1,
+        source.size.1,
+        target.location.1,
+        target.size.1,
+        progress,
+    )?;
     Ok(LayoutRect::new(
-        (
-            interpolate_i32(source.location.0, target.location.0, progress)?,
-            interpolate_i32(source.location.1, target.location.1, progress)?,
-        ),
-        (
-            interpolate_nonnegative_i32(source.size.0, target.size.0, progress)?,
-            interpolate_nonnegative_i32(source.size.1, target.size.1, progress)?,
-        ),
+        (horizontal.0, vertical.0),
+        (horizontal.1, vertical.1),
     ))
+}
+
+/// Interpolates an axis by its near and far edges, then derives its extent.
+///
+/// Interpolating location and size independently can round both upward in one
+/// frame. Their sum then moves an edge whose source and target positions are
+/// identical, which is visible as an occasional one-pixel twitch during a
+/// long resize.
+fn interpolate_rect_axis(
+    source_location: i32,
+    source_size: i32,
+    target_location: i32,
+    target_size: i32,
+    progress: f64,
+) -> Result<(i32, i32), crate::animation::GeometryError> {
+    if source_size < 0 || target_size < 0 {
+        return Err(crate::animation::GeometryError::NegativeSize);
+    }
+    let location = interpolate_i32(source_location, target_location, progress)?;
+    let source_far = source_location.saturating_add(source_size);
+    let target_far = target_location.saturating_add(target_size);
+    let far = interpolate_i32(source_far, target_far, progress)?;
+    Ok((location, far.saturating_sub(location).max(0)))
 }
 
 /// Interpolates position straight while the size detours through the
@@ -1002,7 +1033,7 @@ mod tests {
     use super::{
         ContentInsets, FrozenResizeContent, ResizeContentPath, ResizeEnd, ResizeGeometry,
         ResizeResidual, ResizeVisual, WindowResize, interpolate_geometry, interpolate_radius,
-        resize_content_path,
+        interpolate_rect, resize_content_path,
     };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
@@ -1066,6 +1097,24 @@ mod tests {
             assert_eq!(scaled.top, scaled.bottom, "residual at {scale}");
             assert_eq!(scaled.left, scaled.top, "residual at {scale}");
         }
+    }
+
+    #[test]
+    fn rectangle_interpolation_keeps_a_shared_far_edge_fixed() {
+        let source = LayoutRect::new((100, 100), (101, 101));
+        let target = LayoutRect::new((0, 0), (201, 201));
+
+        // Interpolating location and size independently at this sample rounds
+        // both upward and moves the far edge by one logical pixel.
+        let sample = interpolate_rect(source, target, 0.005).expect("valid interpolation");
+
+        assert_eq!(
+            (
+                sample.location.0.saturating_add(sample.size.0),
+                sample.location.1.saturating_add(sample.size.1),
+            ),
+            (201, 201),
+        );
     }
 
     #[test]
