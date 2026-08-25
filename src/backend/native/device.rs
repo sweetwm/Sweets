@@ -122,12 +122,13 @@ impl NativeDrmDevice {
         secure_scene: bool,
         fullscreen_outputs: &[String],
     ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
-        let renderer = self.gpu.renderer();
+        let (renderer, views) = self.gpu.render_context();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
         for output in &mut self.outputs {
             let outcome = output
                 .render_with_queue_recovery(
                     renderer,
+                    views,
                     surfaces,
                     cursor,
                     secure_scene,
@@ -168,9 +169,11 @@ impl NativeDrmDevice {
         else {
             return Ok(None);
         };
+        let (renderer, views) = self.gpu.render_context();
         output
             .capture(
-                self.gpu.renderer(),
+                renderer,
+                views,
                 scene,
                 cursor,
                 target,
@@ -215,7 +218,24 @@ impl NativeDrmDevice {
     }
 
     pub(super) fn retire_outputs(&mut self) {
-        self.outputs.clear();
+        self.install_outputs(Vec::new());
+    }
+
+    /// Installs this device's output set and releases the images of whatever
+    /// left it.
+    ///
+    /// The renderer's images are retired by the output that took them, on its
+    /// own frame; an output that has just been unplugged or disabled has no
+    /// more frames, so its images have to be released here or they stay exempt
+    /// from every other output's retirement for the rest of the session.
+    pub(in crate::backend::native) fn install_outputs(&mut self, outputs: Vec<NativeOutput>) {
+        self.outputs = outputs;
+        let live = self
+            .outputs
+            .iter()
+            .map(|output| output.name().to_owned())
+            .collect::<Vec<_>>();
+        self.gpu.view_images().retain_outputs(&live);
     }
 
     pub(super) fn set_gamma(

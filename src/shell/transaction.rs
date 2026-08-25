@@ -229,10 +229,13 @@ impl ShellState {
             );
             self.presentation.presented.set_view_drawn(id, drawn);
         }
-        // A new held transaction starts from pixels the user actually saw
-        // The accepted positions are now encoded in the presented scene, so the
-        // superseded transitions must not apply their offsets a second time
-        self.settle_window_movements();
+        // A new held transaction starts from pixels the user actually saw, and
+        // both motion kinds are frozen at the sample that produced them. The
+        // round that follows replaces them; if none does, because the action
+        // turned out to change nothing, `finish_resize_transactions` gives them
+        // back their own clock rather than leaving the desktop on the frame
+        // they were frozen at.
+        self.hold_window_movements();
         self.hold_window_resizes();
     }
 

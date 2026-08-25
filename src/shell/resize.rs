@@ -300,8 +300,6 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
-    /// True while this resize may only be drawn on the output pacing it.
-    pub(crate) exclusive_output: bool,
 }
 
 impl ResizeSceneSample {
@@ -335,13 +333,31 @@ impl WindowResize {
         self.core.output_name()
     }
 
+    /// True while this resize is drawn on `output_name`; see
+    /// [`super::motion::MotionOutputs::draw_on`].
+    pub(super) fn draws_on(&self, output_name: &str) -> bool {
+        self.core
+            .outputs()
+            .draw_on(self.core.output_name(), output_name)
+    }
+
     /// True while this resize may only be drawn on its own output.
     pub(super) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
     }
 
-    pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
-        self.core.set_exclusive_output(exclusive_output);
+    /// TEMPORARY DIAGNOSTIC. See `MotionCore::trace`.
+    pub(super) fn trace(&self) -> &[super::motion::MotionSample] {
+        self.core.trace()
+    }
+
+    /// Which outputs this resize owns while it runs.
+    pub(super) fn outputs(&self) -> &super::motion::MotionOutputs {
+        self.core.outputs()
+    }
+
+    pub(super) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
+        self.core.set_outputs(outputs);
         self
     }
 
@@ -375,8 +391,23 @@ impl WindowResize {
         self.protocol_blurs.resolve(candidate)
     }
 
-    fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
+    fn prepare(&mut self, now: Duration, presentation: Duration, output_name: &str) -> bool {
+        let sampled_at = self.core.outputs().sample_time(now, presentation);
+        // The most advanced clock among the outputs drawing this motion wins.
+        //
+        // Returning early whenever a sample existed made the *first* output to
+        // ask the only one that ever timed the motion: on a 60 Hz monitor
+        // beside a 144 Hz one, every later vblank was handed the same
+        // unchanged predicted presentation time and produced an identical
+        // sample, so a window crossing the seam advanced at 60 Hz on both
+        // panels while everything else on the fast one ran at 144. Every
+        // output prepares before the scene is built, so taking the latest time
+        // offered in a turn keeps one coherent sample and advances it at the
+        // union of the two clocks.
+        if self
+            .pending
+            .is_some_and(|sample| sample.frame.sampled_at() >= sampled_at)
+        {
             return false;
         }
         let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
@@ -388,6 +419,8 @@ impl WindowResize {
             interpolate_geometry(self.source, self.target, progress, self.content_path)
                 .unwrap_or(self.target)
         };
+        self.core
+            .record(sampled_at, geometry.outer.location.0, output_name);
         self.pending = Some(PendingResizeSample {
             frame: self.core.frame(sampled_at),
             geometry,
@@ -461,7 +494,6 @@ impl WindowResize {
                 progress,
             ),
             frozen_content: self.content_path.frame_at(progress),
-            exclusive_output: self.core.exclusive_output(),
         }
     }
 
@@ -501,7 +533,7 @@ impl WindowResize {
     }
 
     /// Gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
-    pub(super) const fn resume(&mut self) -> bool {
+    pub(super) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
@@ -525,14 +557,15 @@ impl ShellState {
     pub(crate) fn prepare_window_resize_frame(
         &mut self,
         output_name: &str,
-        sampled_at: Duration,
+        now: Duration,
+        presentation: Duration,
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
             if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut)
-                && resize.output_name() == output_name
+                && resize.draws_on(output_name)
             {
-                prepared |= resize.prepare(sampled_at);
+                prepared |= resize.prepare(now, presentation, output_name);
             }
         }
         prepared
@@ -543,20 +576,19 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| {
-                    resize.output_name() == output_name && resize.pending.is_some()
-                })
+                .is_some_and(|resize| resize.draws_on(output_name) && resize.pending.is_some())
         });
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
                 let resize = view.motion.as_mut()?.as_resize_mut()?;
-                (resize.output_name() == output_name && resize.accept()).then_some(view.id())
+                (resize.draws_on(output_name) && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
             if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                super::movement::report_motion_trace(id, view.motion.as_ref());
                 view.motion = None;
             }
         }
@@ -574,6 +606,11 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
+            // Deliberately the pacing output alone, unlike every other
+            // per-output question here: this is the fence that lets a newer
+            // transaction reconfigure the same clients, and a second monitor
+            // reaching it first would release it before the pacing one has
+            // taken its immutable copy of the source and destination frames.
             .filter(|resize| resize.output_name() == output_name)
         {
             changed |= resize.mark_materialized();
@@ -593,7 +630,7 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| resize.output_name() == output_name && !resize.core.is_held())
+                .is_some_and(|resize| resize.draws_on(output_name) && !resize.core.is_held())
         })
     }
 
@@ -1049,10 +1086,14 @@ mod tests {
             None,
             spec(),
         );
-        resize.prepare(Duration::ZERO);
+        resize.prepare(Duration::ZERO, Duration::ZERO, "test");
         assert_eq!(resize.scene_sample().geometry, source);
         assert!(!resize.accept());
-        resize.prepare(Duration::from_millis(100));
+        resize.prepare(
+            Duration::from_millis(100),
+            Duration::from_millis(100),
+            "test",
+        );
         assert_eq!(resize.scene_sample().geometry, target);
         assert!(resize.accept());
     }
@@ -1085,7 +1126,7 @@ mod tests {
 
         // The first frame has to reproduce what the opening left on screen,
         // which is the source slot seen through the inherited transform.
-        resize.prepare(Duration::ZERO);
+        resize.prepare(Duration::ZERO, Duration::ZERO, "test");
         let first = resize.scene_sample();
         assert_eq!(first.geometry, source);
         assert_eq!(first.drawn, residual.applied(source));
@@ -1093,7 +1134,7 @@ mod tests {
 
         // Half way the slot is between its ends and so is the transform, so
         // the drawn rectangle is neither the slot nor a plain interpolation.
-        resize.prepare(Duration::from_millis(50));
+        resize.prepare(Duration::from_millis(50), Duration::from_millis(50), "test");
         let midpoint = resize.scene_sample();
         assert_ne!(midpoint.drawn, midpoint.geometry);
         assert_eq!(midpoint.drawn, residual.at(0.5).applied(midpoint.geometry));
@@ -1101,7 +1142,11 @@ mod tests {
 
         // The transform reaches identity exactly when the slot does, so the
         // endpoint is the target and nothing settles it into place.
-        resize.prepare(Duration::from_millis(100));
+        resize.prepare(
+            Duration::from_millis(100),
+            Duration::from_millis(100),
+            "test",
+        );
         let endpoint = resize.scene_sample();
         assert_eq!(endpoint.geometry, target);
         assert_eq!(endpoint.drawn, target);
@@ -1134,7 +1179,7 @@ mod tests {
             spec(),
         );
 
-        resize.prepare(Duration::from_millis(50));
+        resize.prepare(Duration::from_millis(50), Duration::from_millis(50), "test");
         let sample = resize.scene_sample();
         assert_eq!(sample.drawn, sample.geometry);
         assert!(resize.accepted_residual().is_none());
@@ -1195,9 +1240,9 @@ mod tests {
             None,
             spec(),
         );
-        resize.prepare(Duration::ZERO);
+        resize.prepare(Duration::ZERO, Duration::ZERO, "test");
         assert!(!resize.accept());
-        resize.prepare(Duration::from_millis(40));
+        resize.prepare(Duration::from_millis(40), Duration::from_millis(40), "test");
         assert!(!resize.accept());
         assert!(resize.mark_materialized());
         resize.core.hold();
@@ -1361,9 +1406,9 @@ mod tests {
         );
 
         for resize in [&mut first, &mut second] {
-            assert!(resize.prepare(Duration::ZERO));
+            assert!(resize.prepare(Duration::ZERO, Duration::ZERO, "test"));
             assert!(!resize.accept());
-            assert!(resize.prepare(Duration::from_millis(40)));
+            assert!(resize.prepare(Duration::from_millis(40), Duration::from_millis(40), "test"));
         }
         let first_progress = first.pending.expect("first pending sample").progress;
         let second_progress = second.pending.expect("second pending sample").progress;
@@ -1403,8 +1448,16 @@ mod tests {
             None,
             spec(),
         );
-        assert!(first_reverse.prepare(Duration::from_millis(41)));
-        assert!(second_reverse.prepare(Duration::from_millis(41)));
+        assert!(first_reverse.prepare(
+            Duration::from_millis(41),
+            Duration::from_millis(41),
+            "test"
+        ));
+        assert!(second_reverse.prepare(
+            Duration::from_millis(41),
+            Duration::from_millis(41),
+            "test"
+        ));
         assert_eq!(first_reverse.scene_sample().geometry, first_accepted);
         assert_eq!(second_reverse.scene_sample().geometry, second_accepted);
     }

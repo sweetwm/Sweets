@@ -19,7 +19,7 @@ use super::{
     animation_snapshot::{SnapshotRenderError, render_snapshot_elements},
     geometry::physical_rect_from_rounded_edges,
     resize::resize_texture_element,
-    snapshot::CloseSnapshotCache,
+    snapshot::ViewImageCache,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -108,13 +108,13 @@ impl ClosingRenderCache {
     pub(super) fn render(
         &mut self,
         renderer: &mut GlesRenderer,
-        snapshots: &CloseSnapshotCache,
+        snapshots: &ViewImageCache,
         close: &SceneCloseFade,
         output: SceneOutput<'_>,
         white: &MemoryRenderBuffer,
     ) -> Option<Vec<SceneRenderElement>> {
         if close.effect == sweets_config::WindowAnimationType::Fade {
-            return snapshots.render(renderer, close.view_id, close.alpha, output.scale, white);
+            return snapshots.render(renderer, close.view_id, close.alpha, &output.into(), white);
         }
 
         let key = (close.view_id, close.generation);
@@ -137,7 +137,7 @@ impl ClosingRenderCache {
     fn render_transform(
         &mut self,
         renderer: &mut GlesRenderer,
-        snapshots: &CloseSnapshotCache,
+        snapshots: &ViewImageCache,
         close: &SceneCloseFade,
         output: SceneOutput<'_>,
         white: &MemoryRenderBuffer,
@@ -164,7 +164,7 @@ impl ClosingRenderCache {
             .is_none_or(|cached| cached.qualification != qualification);
         if rebuild {
             let elements = snapshots
-                .render(renderer, close.view_id, 1.0, output.scale, white)
+                .render(renderer, close.view_id, 1.0, &output.into(), white)
                 .ok_or(CloseRenderError::MissingSnapshot)?;
             if elements.is_empty() {
                 return Err(CloseRenderError::MissingSnapshot);

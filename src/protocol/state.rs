@@ -400,19 +400,21 @@ impl State {
     pub(crate) fn prepare_window_move_frame(
         &mut self,
         output_name: &str,
-        sampled_at: std::time::Duration,
+        now: std::time::Duration,
+        presentation: std::time::Duration,
     ) -> bool {
         self.shell
-            .prepare_window_move_frame(output_name, sampled_at)
+            .prepare_window_move_frame(output_name, now, presentation)
     }
 
     pub(crate) fn prepare_window_resize_frame(
         &mut self,
         output_name: &str,
-        sampled_at: std::time::Duration,
+        now: std::time::Duration,
+        presentation: std::time::Duration,
     ) -> bool {
         self.shell
-            .prepare_window_resize_frame(output_name, sampled_at)
+            .prepare_window_resize_frame(output_name, now, presentation)
     }
 
     pub(crate) fn prepare_window_open_frame(

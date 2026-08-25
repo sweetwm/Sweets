@@ -268,7 +268,7 @@ impl ShellState {
         let geometry = if workspace.is_some() {
             geometry
         } else {
-            geometry.translated(self.movement_offset(id, scene))
+            geometry.translated(self.movement_offset(id, outer, scene))
         };
         let resize_snapshots_enabled = self.animations.enabled()
             && self.animations.window_resize().enabled()
