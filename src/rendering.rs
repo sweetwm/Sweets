@@ -71,7 +71,9 @@ use rounding::{
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
     shaders, will_clip,
 };
-use snapshot::{CloseSnapshotCache, SnapshotRefresh, SnapshotSurfacePresentation};
+use snapshot::{SnapshotOutputSpace, SnapshotRefresh, SnapshotSurfacePresentation};
+
+pub(crate) use snapshot::ViewImageCache;
 
 const CURSOR_OUTLINE_SIZE: (i32, i32) = (14, 20);
 const CURSOR_FILL_SIZE: (i32, i32) = (10, 16);
@@ -113,7 +115,6 @@ pub(crate) struct CursorRenderer {
     fallback: MemoryRenderBuffer,
     outline: SolidColorBuffer,
     fill: SolidColorBuffer,
-    close_snapshots: CloseSnapshotCache,
     closing: RefCell<ClosingRenderCache>,
     white: MemoryRenderBuffer,
     optimized_blur: RefCell<OptimizedBlurCache>,
@@ -295,16 +296,20 @@ impl RenderTarget {
     }
 }
 
+/// Whether the opt-in render profile counters are enabled for this session.
+pub(crate) fn profile_render() -> bool {
+    std::env::var_os("SWEETS_PROFILE_RENDER")
+        .and_then(|value| value.into_string().ok())
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+}
+
 impl CursorRenderer {
     pub(crate) fn new() -> Self {
-        let profile_animations = std::env::var_os("SWEETS_PROFILE_RENDER")
-            .and_then(|value| value.into_string().ok())
-            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        let profile_animations = profile_render();
         Self {
             fallback: fallback_cursor_buffer(),
             outline: SolidColorBuffer::new(CURSOR_OUTLINE_SIZE, Color32F::BLACK),
             fill: SolidColorBuffer::new(CURSOR_FILL_SIZE, [1.0, 1.0, 1.0, 1.0]),
-            close_snapshots: CloseSnapshotCache::new(profile_animations),
             closing: RefCell::new(ClosingRenderCache::default()),
             white: white_pixel_buffer(),
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
@@ -320,6 +325,7 @@ impl CursorRenderer {
     pub(crate) fn scene_elements(
         &self,
         renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
         scene: &[SceneElement],
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
@@ -342,7 +348,7 @@ impl CursorRenderer {
                     let rendered = self.resize.borrow_mut().render(
                         renderer,
                         &mut self.animation_snapshots.borrow_mut(),
-                        &self.close_snapshots,
+                        views,
                         resize,
                         output,
                     );
@@ -382,6 +388,7 @@ impl CursorRenderer {
             elements.extend(self.dnd_icon_elements(renderer, icon, output.geometry, output.scale));
         }
         let refresh_snapshots = output.target == RenderTarget::Display;
+        let snapshot_space: SnapshotOutputSpace = output.into();
         let mut snapshot_refresh = SnapshotRefresh::new(refresh_snapshots);
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
         while let Some(element) = queue.pop_front() {
@@ -406,7 +413,7 @@ impl CursorRenderer {
                     snapshot_refresh.retain(close.view_id);
                     let rendered = self.closing.borrow_mut().render(
                         renderer,
-                        &self.close_snapshots,
+                        views,
                         close,
                         output,
                         &self.white,
@@ -459,6 +466,13 @@ impl CursorRenderer {
                     }
                 }
                 SceneElement::Resize(resize) => {
+                    // A resize samples the view's cached image, and the view
+                    // it is drawing is not cacheable while it travels: a
+                    // window carried across the seam is presented on the
+                    // output it is arriving at long before its rectangle is
+                    // wholly there. Retiring the image underneath it is what
+                    // left the moved window with nothing to resize out of.
+                    snapshot_refresh.retain(resize.view_id);
                     let rendered = prepared_resizes
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
@@ -514,6 +528,7 @@ impl CursorRenderer {
                         snapshot_refresh.cache_border(
                             border.snapshot_owner,
                             border.clone(),
+                            &snapshot_space,
                             prepared.geometry,
                             prepared.shape,
                             prepared.outer_radius,
@@ -569,7 +584,7 @@ impl CursorRenderer {
                         surface.snapshot_owner,
                         renderer,
                         surface_nodes.iter().map(|node| &node.surface),
-                        output.scale,
+                        &snapshot_space,
                         SnapshotSurfacePresentation {
                             clip: local_clip,
                             rounding: surface.rounding.map(|rounding| {
@@ -687,20 +702,30 @@ impl CursorRenderer {
         self.resize
             .borrow_mut()
             .finish_frame(&mut self.animation_snapshots.borrow_mut(), output.name);
-        self.close_snapshots.finish_refresh(snapshot_refresh);
+        views.finish_refresh(snapshot_refresh, &snapshot_space);
         elements
     }
 
-    pub(crate) fn accept_resize_frame(&self, renderer: &GlesRenderer, output_name: &str) {
+    pub(crate) fn accept_resize_frame(
+        &self,
+        renderer: &GlesRenderer,
+        views: &ViewImageCache,
+        output_name: &str,
+    ) {
         self.resize
             .borrow_mut()
-            .accept_output(renderer, &self.close_snapshots, output_name);
+            .accept_output(renderer, views, output_name);
     }
 
-    pub(crate) fn accept_opening_frame(&self, renderer: &GlesRenderer, output_name: &str) {
+    pub(crate) fn accept_opening_frame(
+        &self,
+        renderer: &GlesRenderer,
+        views: &ViewImageCache,
+        output_name: &str,
+    ) {
         self.opening
             .borrow_mut()
-            .accept_output(renderer, &self.close_snapshots, output_name);
+            .accept_output(renderer, views, output_name);
     }
 
     pub(crate) fn take_resize_failure(&self) -> bool {
@@ -724,14 +749,17 @@ impl CursorRenderer {
         self.optimized_blur.borrow().stats()
     }
 
-    pub(crate) fn animation_snapshot_stats(&self) -> Option<AnimationSnapshotStats> {
+    pub(crate) fn animation_snapshot_stats(
+        &self,
+        views: &ViewImageCache,
+    ) -> Option<AnimationSnapshotStats> {
         if !self.profile_animations {
             return None;
         }
         let mut snapshots = self.animation_snapshots.borrow_mut();
         snapshots.maintain();
         let mut stats = snapshots.stats();
-        let close = self.close_snapshots.stats();
+        let close = views.stats();
         stats.close_created = close.created;
         stats.close_reused = close.reused;
         stats.close_released = close.released;

@@ -22,7 +22,8 @@ use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorSnapshot, RenderTarget, SceneOutput,
-        capture_display_frame, output_geometry, render_capture, take_presentation_feedback,
+        ViewImageCache, capture_display_frame, output_geometry, render_capture,
+        take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -31,6 +32,7 @@ impl NativeOutput {
     pub(in crate::backend::native) fn render_with_queue_recovery(
         &mut self,
         renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
@@ -47,7 +49,7 @@ impl NativeOutput {
                 animation_resources: None,
             });
         }
-        match self.render(renderer, surfaces, cursor, secure_scene, fullscreen) {
+        match self.render(renderer, views, surfaces, cursor, secure_scene, fullscreen) {
             Ok(result) => {
                 if matches!(
                     result.outcome,
@@ -67,6 +69,7 @@ impl NativeOutput {
     pub(in crate::backend::native) fn render(
         &mut self,
         renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         secure_scene: bool,
@@ -98,6 +101,7 @@ impl NativeOutput {
         let output_name = self.output.name();
         let elements = self.cursor_renderer.scene_elements(
             renderer,
+            views,
             surfaces,
             cursor,
             SceneOutput {
@@ -112,7 +116,7 @@ impl NativeOutput {
         let resize_failed = self.cursor_renderer.take_resize_failure();
         let opening_failed = self.cursor_renderer.take_opening_failure();
         let closing_failed = self.cursor_renderer.take_closing_failure();
-        let animation_resources = self.cursor_renderer.animation_snapshot_stats();
+        let animation_resources = self.cursor_renderer.animation_snapshot_stats(views);
         let optimized_blur = self.cursor_renderer.optimized_blur_stats();
         let policy = PlanePolicy::for_output(
             &output_name,
@@ -179,9 +183,9 @@ impl NativeOutput {
             self.display_frame_capture = display_frame_capture;
             self.log_plane_transition(primary_scanout, hardware_cursor);
             self.cursor_renderer
-                .accept_resize_frame(renderer, &output_name);
+                .accept_resize_frame(renderer, views, &output_name);
             self.cursor_renderer
-                .accept_opening_frame(renderer, &output_name);
+                .accept_opening_frame(renderer, views, &output_name);
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::NoDamage,
                 state: Some(state),
@@ -203,9 +207,9 @@ impl NativeOutput {
         self.display_frame_capture = display_frame_capture;
         self.log_plane_transition(primary_scanout, hardware_cursor);
         self.cursor_renderer
-            .accept_resize_frame(renderer, &output_name);
+            .accept_resize_frame(renderer, views, &output_name);
         self.cursor_renderer
-            .accept_opening_frame(renderer, &output_name);
+            .accept_opening_frame(renderer, views, &output_name);
         Ok(OutputRenderResult {
             outcome: RenderOutcome::Queued,
             state: Some(state),
@@ -216,9 +220,14 @@ impl NativeOutput {
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one capture needs the renderer and its images, the scene, the cursor, and its own target, buffer and damage"
+    )]
     pub(in crate::backend::native) fn capture(
         &mut self,
         renderer: &mut GlesRenderer,
+        views: &ViewImageCache,
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
@@ -251,6 +260,7 @@ impl NativeOutput {
             renderer,
             CaptureRenderContext {
                 cursor_renderer: &self.cursor_renderer,
+                view_images: views,
                 scene: surfaces,
                 cursor,
                 output_geometry: geometry,

@@ -300,8 +300,6 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
-    /// True while this resize may only be drawn on the output pacing it.
-    pub(crate) exclusive_output: bool,
 }
 
 impl ResizeSceneSample {
@@ -335,14 +333,44 @@ impl WindowResize {
         self.core.output_name()
     }
 
+    /// True while this resize is drawn on `output_name`; see
+    /// [`super::motion::MotionOutputs::draw_on`].
+    pub(super) fn draws_on(&self, output_name: &str) -> bool {
+        self.core
+            .outputs()
+            .draw_on(self.core.output_name(), output_name)
+    }
+
     /// True while this resize may only be drawn on its own output.
     pub(super) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
     }
 
-    pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
-        self.core.set_exclusive_output(exclusive_output);
+    /// Which outputs this resize owns while it runs.
+    pub(super) fn outputs(&self) -> &super::motion::MotionOutputs {
+        self.core.outputs()
+    }
+
+    pub(super) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
+        self.core.set_outputs(outputs);
         self
+    }
+
+    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+        self.core
+            .update_pacing_output(source_area, destination_area);
+    }
+
+    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+        self.core.paced_by(output_name)
+    }
+
+    pub(super) const fn coordinate_relayout(&mut self) {
+        self.core.coordinate_relayout();
+    }
+
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        self.core.is_coordinated_relayout()
     }
 
     pub(super) fn new(
@@ -375,7 +403,7 @@ impl WindowResize {
         self.protocol_blurs.resolve(candidate)
     }
 
-    fn prepare(&mut self, sampled_at: Duration) -> bool {
+    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -397,7 +425,7 @@ impl WindowResize {
         true
     }
 
-    fn accept(&mut self) -> bool {
+    pub(super) fn accept(&mut self) -> bool {
         let Some(pending) = self.pending.take() else {
             return false;
         };
@@ -415,6 +443,10 @@ impl WindowResize {
                 true
             }
         }
+    }
+
+    pub(super) const fn has_pending_sample(&self) -> bool {
+        self.pending.is_some()
     }
 
     /// This resize's residual decayed to `progress`, if it still has one.
@@ -461,7 +493,6 @@ impl WindowResize {
                 progress,
             ),
             frozen_content: self.content_path.frame_at(progress),
-            exclusive_output: self.core.exclusive_output(),
         }
     }
 
@@ -501,7 +532,7 @@ impl WindowResize {
     }
 
     /// Gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
-    pub(super) const fn resume(&mut self) -> bool {
+    pub(super) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
@@ -529,8 +560,12 @@ impl ShellState {
     ) -> bool {
         let mut prepared = false;
         for view in &mut self.views {
-            if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut)
-                && resize.output_name() == output_name
+            if let Some(motion) = view
+                .motion
+                .as_mut()
+                .filter(|motion| !motion.is_coordinated_relayout())
+                && let Some(resize) = motion.as_resize_mut()
+                && resize.paced_by(output_name)
             {
                 prepared |= resize.prepare(sampled_at);
             }
@@ -542,17 +577,20 @@ impl ShellState {
         let accepted = self.views.iter().any(|view| {
             view.motion
                 .as_ref()
+                .filter(|motion| !motion.is_coordinated_relayout())
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| {
-                    resize.output_name() == output_name && resize.pending.is_some()
-                })
+                .is_some_and(|resize| resize.draws_on(output_name) && resize.pending.is_some())
         });
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
-                let resize = view.motion.as_mut()?.as_resize_mut()?;
-                (resize.output_name() == output_name && resize.accept()).then_some(view.id())
+                let resize = view
+                    .motion
+                    .as_mut()
+                    .filter(|motion| !motion.is_coordinated_relayout())?
+                    .as_resize_mut()?;
+                (resize.draws_on(output_name) && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
@@ -574,6 +612,11 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
+            // Deliberately the pacing output alone, unlike every other
+            // per-output question here: this is the fence that lets a newer
+            // transaction reconfigure the same clients, and a second monitor
+            // reaching it first would release it before the pacing one has
+            // taken its immutable copy of the source and destination frames.
             .filter(|resize| resize.output_name() == output_name)
         {
             changed |= resize.mark_materialized();
@@ -593,7 +636,7 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| resize.output_name() == output_name && !resize.core.is_held())
+                .is_some_and(|resize| resize.draws_on(output_name) && !resize.core.is_held())
         })
     }
 
@@ -829,16 +872,47 @@ fn interpolate_rect(
     target: LayoutRect,
     progress: f64,
 ) -> Result<LayoutRect, crate::animation::GeometryError> {
+    let horizontal = interpolate_rect_axis(
+        source.location.0,
+        source.size.0,
+        target.location.0,
+        target.size.0,
+        progress,
+    )?;
+    let vertical = interpolate_rect_axis(
+        source.location.1,
+        source.size.1,
+        target.location.1,
+        target.size.1,
+        progress,
+    )?;
     Ok(LayoutRect::new(
-        (
-            interpolate_i32(source.location.0, target.location.0, progress)?,
-            interpolate_i32(source.location.1, target.location.1, progress)?,
-        ),
-        (
-            interpolate_nonnegative_i32(source.size.0, target.size.0, progress)?,
-            interpolate_nonnegative_i32(source.size.1, target.size.1, progress)?,
-        ),
+        (horizontal.0, vertical.0),
+        (horizontal.1, vertical.1),
     ))
+}
+
+/// Interpolates an axis by its near and far edges, then derives its extent.
+///
+/// Interpolating location and size independently can round both upward in one
+/// frame. Their sum then moves an edge whose source and target positions are
+/// identical, which is visible as an occasional one-pixel twitch during a
+/// long resize.
+fn interpolate_rect_axis(
+    source_location: i32,
+    source_size: i32,
+    target_location: i32,
+    target_size: i32,
+    progress: f64,
+) -> Result<(i32, i32), crate::animation::GeometryError> {
+    if source_size < 0 || target_size < 0 {
+        return Err(crate::animation::GeometryError::NegativeSize);
+    }
+    let location = interpolate_i32(source_location, target_location, progress)?;
+    let source_far = source_location.saturating_add(source_size);
+    let target_far = target_location.saturating_add(target_size);
+    let far = interpolate_i32(source_far, target_far, progress)?;
+    Ok((location, far.saturating_sub(location).max(0)))
 }
 
 /// Interpolates position straight while the size detours through the
@@ -959,7 +1033,7 @@ mod tests {
     use super::{
         ContentInsets, FrozenResizeContent, ResizeContentPath, ResizeEnd, ResizeGeometry,
         ResizeResidual, ResizeVisual, WindowResize, interpolate_geometry, interpolate_radius,
-        resize_content_path,
+        interpolate_rect, resize_content_path,
     };
     use crate::{
         animation::TransitionGeneration, layout::LayoutRect, shell::appearance::PresentedAppearance,
@@ -1023,6 +1097,24 @@ mod tests {
             assert_eq!(scaled.top, scaled.bottom, "residual at {scale}");
             assert_eq!(scaled.left, scaled.top, "residual at {scale}");
         }
+    }
+
+    #[test]
+    fn rectangle_interpolation_keeps_a_shared_far_edge_fixed() {
+        let source = LayoutRect::new((100, 100), (101, 101));
+        let target = LayoutRect::new((0, 0), (201, 201));
+
+        // Interpolating location and size independently at this sample rounds
+        // both upward and moves the far edge by one logical pixel.
+        let sample = interpolate_rect(source, target, 0.005).expect("valid interpolation");
+
+        assert_eq!(
+            (
+                sample.location.0.saturating_add(sample.size.0),
+                sample.location.1.saturating_add(sample.size.1),
+            ),
+            (201, 201),
+        );
     }
 
     #[test]

@@ -53,15 +53,85 @@ pub(super) struct MotionCore {
     phase: MotionPhase,
     damage_id: Id,
     damage_commit: CommitCounter,
-    /// True while this motion may only be drawn on its own output.
+    /// The latest time this motion has already been interpolated for.
     ///
-    /// An ordinary layout motion is display-owned by the output pacing it, so
-    /// curve overshoot cannot enter a neighbour. A motion that deliberately
-    /// crosses the seam - a keyboard output move, or the drop that changed a
-    /// window's output - is drawn wherever its geometry reaches, exactly like
-    /// the drag it continues. Which kind of motion carries it does not change
-    /// the answer, so it lives here rather than on one of them.
-    exclusive_output: bool,
+    /// Progress is a function of this time, so it must never go backwards.
+    /// Each output predicts its own next presentation independently, and on a
+    /// 60 Hz monitor beside a 144 Hz one those predictions interleave and
+    /// reverse - the sample time was observed running backwards by up to 6 ms
+    /// dozens of times in one move, which walks the window backwards just as
+    /// often.
+    sampled_through: Option<Duration>,
+    /// Which outputs this motion owns while it runs. See [`MotionOutputs`].
+    ///
+    /// Which kind of motion carries it does not change the answer, so it lives
+    /// here rather than on one of them.
+    outputs: MotionOutputs,
+    /// True when this motion advances with every member of one relayout rather
+    /// than from an output-local presentation prediction.
+    coordinated_relayout: bool,
+    /// Which member of a crossing pair currently advances the one shared
+    /// sample. False names the source; true names the destination.
+    ///
+    /// This changes only when one output contains strictly more of the drawn
+    /// window than the other. Keeping it on ties prevents a half-on-each seam
+    /// sample from alternating clocks.
+    pacing_destination: bool,
+}
+
+/// Which outputs one motion owns while it runs.
+///
+/// A motion carries this itself rather than letting the scene read it from the
+/// presented sample. Every capture rewrites that sample from the motion's
+/// *source* output, so a coalesced round capturing mid-flight took a crossing
+/// transition off the monitor it was arriving at for one frame - long enough to
+/// retire the image that monitor had already prepared, and to leave it
+/// re-preparing 50 ms later against a commit that no longer covered.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) enum MotionOutputs {
+    /// Only the output pacing it, so curve overshoot cannot enter a neighbour.
+    #[default]
+    Confined,
+    /// Its own output and the one it is travelling to.
+    ///
+    /// Both own it for its whole run rather than from the frame its rectangle
+    /// reaches them, because each holds the window's pixels at its own density
+    /// and a late joiner would prepare from a different client frame than its
+    /// neighbour is already drawing.
+    Crossing(String),
+    /// Wherever its geometry reaches.
+    ///
+    /// A drag is direct manipulation and nothing confines it, so the residual
+    /// that centres a dragged window under the pointer has no destination
+    /// output to name - it is drawn on every output the drag crosses.
+    Unconfined,
+}
+
+impl MotionOutputs {
+    /// True while the motion may only be drawn on the output pacing it.
+    pub(crate) const fn is_confined(&self) -> bool {
+        matches!(self, Self::Confined)
+    }
+
+    /// True while a motion pacing `source` is also drawn on `output_name`.
+    ///
+    /// Every per-output question about a motion - does this output pace it,
+    /// prepare its sample, accept its frame, or stop scanning out for it - is
+    /// this question. Asking where the motion *started* instead left the
+    /// monitor a window was arriving at unpaced: it redrew only when something
+    /// else happened to damage it, so the travel arrived in a few large steps
+    /// while the compositor's frame rate never moved.
+    pub(crate) fn draw_on(&self, source: &str, output_name: &str) -> bool {
+        source == output_name || self.crossing_to() == Some(output_name)
+    }
+
+    /// The output a crossing motion is travelling to.
+    pub(crate) fn crossing_to(&self) -> Option<&str> {
+        match self {
+            Self::Crossing(output) => Some(output),
+            Self::Confined | Self::Unconfined => None,
+        }
+    }
 }
 
 impl MotionCore {
@@ -77,16 +147,54 @@ impl MotionCore {
             phase: MotionPhase::Source,
             damage_id: Id::new(),
             damage_commit: CommitCounter::default(),
-            exclusive_output: false,
+            sampled_through: None,
+            outputs: MotionOutputs::Confined,
+            coordinated_relayout: false,
+            pacing_destination: false,
         }
     }
 
-    pub(super) const fn set_exclusive_output(&mut self, exclusive_output: bool) {
-        self.exclusive_output = exclusive_output;
+    pub(super) const fn coordinate_relayout(&mut self) {
+        self.coordinated_relayout = true;
     }
 
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        self.coordinated_relayout
+    }
+
+    pub(super) fn set_outputs(&mut self, outputs: MotionOutputs) {
+        self.outputs = outputs;
+    }
+
+    pub(super) fn outputs(&self) -> &MotionOutputs {
+        &self.outputs
+    }
+
+    /// Chooses the clock belonging to the output that currently contains more
+    /// of a crossing window. Equal occupancy retains the existing choice so a
+    /// seam-straddling window cannot switch back and forth within one frame.
+    pub(super) const fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+        if !matches!(self.outputs, MotionOutputs::Crossing(_)) {
+            self.pacing_destination = false;
+        } else if destination_area > source_area {
+            self.pacing_destination = true;
+        } else if source_area > destination_area {
+            self.pacing_destination = false;
+        }
+    }
+
+    /// True when `output_name` supplies this motion's presentation timestamp.
+    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+        if self.pacing_destination {
+            self.outputs.crossing_to() == Some(output_name)
+        } else {
+            self.output_name == output_name
+        }
+    }
+
+    /// True while this motion may only be drawn on [`Self::output_name`].
     pub(super) const fn exclusive_output(&self) -> bool {
-        self.exclusive_output
+        self.outputs.is_confined()
     }
 
     pub(super) const fn generation(&self) -> TransitionGeneration {
@@ -105,7 +213,7 @@ impl MotionCore {
         matches!(self.phase, MotionPhase::Held(_))
     }
 
-    pub(super) const fn hold(&mut self) {
+    pub(super) fn hold(&mut self) {
         self.phase = MotionPhase::Held(match self.phase {
             MotionPhase::Running(timeline) => Some(timeline),
             MotionPhase::Source => None,
@@ -122,7 +230,7 @@ impl MotionCore {
     /// timeout and nothing to settle it. The desktop then stays at the sample
     /// it was frozen on. Resuming on the original timeline is what makes that
     /// capture invisible, because the hold lasted one action.
-    pub(super) const fn resume(&mut self) -> bool {
+    pub(super) fn resume(&mut self) -> bool {
         let MotionPhase::Held(timeline) = self.phase else {
             return false;
         };
@@ -146,6 +254,12 @@ impl MotionCore {
     /// Returns the interpolation progress and whether this frame reaches the
     /// endpoint, or `None` when the motion is held and must not advance.
     pub(super) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
+        if self
+            .sampled_through
+            .is_some_and(|through| sampled_at <= through)
+        {
+            return None;
+        }
         let (progress, endpoint) = match self.phase {
             MotionPhase::Source => (0.0, false),
             MotionPhase::Running(timeline) => (
@@ -154,6 +268,7 @@ impl MotionCore {
             ),
             MotionPhase::Held(_) => return None,
         };
+        self.sampled_through = Some(sampled_at);
         self.damage_commit.increment();
         Some((progress, endpoint))
     }
@@ -201,6 +316,42 @@ pub(super) enum GeometryMotion {
 }
 
 impl GeometryMotion {
+    pub(super) fn coordinated_relayout(mut self) -> Self {
+        match &mut self {
+            Self::Move(movement) => movement.coordinate_relayout(),
+            Self::Resize(resize) => resize.coordinate_relayout(),
+        }
+        self
+    }
+
+    pub(super) const fn is_coordinated_relayout(&self) -> bool {
+        match self {
+            Self::Move(movement) => movement.is_coordinated_relayout(),
+            Self::Resize(resize) => resize.is_coordinated_relayout(),
+        }
+    }
+
+    pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
+        match self {
+            Self::Move(movement) => movement.prepare(sampled_at),
+            Self::Resize(resize) => resize.prepare(sampled_at),
+        }
+    }
+
+    pub(super) fn has_pending_sample(&self) -> bool {
+        match self {
+            Self::Move(movement) => movement.has_pending_sample(),
+            Self::Resize(resize) => resize.has_pending_sample(),
+        }
+    }
+
+    pub(super) fn accept(&mut self) -> bool {
+        match self {
+            Self::Move(movement) => movement.accept(),
+            Self::Resize(resize) => resize.accept(),
+        }
+    }
+
     pub(super) const fn as_move(&self) -> Option<&super::movement::WindowMovement> {
         match self {
             Self::Move(movement) => Some(movement),
@@ -230,7 +381,7 @@ impl GeometryMotion {
     }
 
     /// Gives this motion back to its own clock; see [`MotionCore::resume`].
-    pub(super) const fn resume(&mut self) -> bool {
+    pub(super) fn resume(&mut self) -> bool {
         match self {
             Self::Move(movement) => movement.resume(),
             Self::Resize(resize) => resize.resume(),
@@ -253,6 +404,21 @@ impl GeometryMotion {
         }
     }
 
+    /// Which outputs this motion owns while it runs.
+    pub(super) fn outputs(&self) -> &MotionOutputs {
+        match self {
+            Self::Move(movement) => movement.outputs(),
+            Self::Resize(resize) => resize.outputs(),
+        }
+    }
+
+    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+        match self {
+            Self::Move(movement) => movement.update_pacing_output(source_area, destination_area),
+            Self::Resize(resize) => resize.update_pacing_output(source_area, destination_area),
+        }
+    }
+
     /// The outer and content rectangles the renderer last drew this view at.
     ///
     /// While a motion owns a view, this is where its pixels, its border and
@@ -269,6 +435,30 @@ impl GeometryMotion {
 }
 
 impl super::ShellState {
+    /// Selects one frame clock for each live geometry motion.
+    ///
+    /// A seam-crossing motion is drawn on both outputs from the handoff, but it
+    /// must have one geometry sample or the halves tear at different refresh
+    /// rates. The output containing most of the last accepted rectangle owns
+    /// that sample; exact ties retain the current clock.
+    pub(crate) fn refresh_geometry_motion_pacing(&mut self) {
+        let desktop = &self.desktop;
+        for motion in self
+            .views
+            .iter_mut()
+            .filter_map(|view| view.motion.as_mut())
+        {
+            let Some(destination) = motion.outputs().crossing_to() else {
+                continue;
+            };
+            let source = motion.output_name();
+            let geometry = motion.accepted_presentation().0;
+            let source_area = desktop.output_overlap_area(source, geometry);
+            let destination_area = desktop.output_overlap_area(destination, geometry);
+            motion.update_pacing_output(source_area, destination_area);
+        }
+    }
+
     /// Resumes every motion left held by a capture that installed no round.
     ///
     /// A capture freezes the live motions so the round it is about to install
@@ -437,7 +627,8 @@ pub(in crate::shell) fn expanded(
 #[cfg(test)]
 mod tests {
     use super::{
-        MotionAccept, MotionCore, MotionPhase, scale_layout_rect_about, transition_damage_bounds,
+        MotionAccept, MotionCore, MotionOutputs, MotionPhase, scale_layout_rect_about,
+        transition_damage_bounds,
     };
     use crate::layout::LayoutRect;
     use std::time::Duration;
@@ -448,6 +639,48 @@ mod tests {
     /// stays on the sample it was frozen at until some later action captures.
     #[test]
     fn an_unclaimed_hold_returns_to_its_own_clock() {
+        let started = |at: Duration| {
+            let mut core = MotionCore::new(
+                crate::animation::TransitionGeneration::FIRST,
+                "DP-1".to_owned(),
+                sweets_config::AnimationSpec::default(),
+            );
+            let frame = core.frame(at);
+            assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
+            core
+        };
+        let mut core = started(Duration::ZERO);
+        assert!(core.begin_sample(Duration::from_millis(50)).is_some());
+
+        core.hold();
+        assert!(core.begin_sample(Duration::from_millis(60)).is_none());
+
+        assert!(core.resume());
+        assert!(!core.is_held());
+        // The same clock, so a hold that lasted one action is invisible: the
+        // next real frame lands where an unheld motion would have been. It is
+        // a later frame because time does not repeat - `sampled_through`
+        // rejects a sample at an instant already drawn, which is what stopped
+        // two monitors predicting their own vblanks from walking one motion
+        // backwards.
+        let mut unheld = started(Duration::ZERO);
+        assert!(unheld.begin_sample(Duration::from_millis(50)).is_some());
+        assert_eq!(
+            core.begin_sample(Duration::from_millis(70)),
+            unheld.begin_sample(Duration::from_millis(70))
+        );
+        // Only a hold is released; a running motion is already its own owner.
+        assert!(!core.resume());
+    }
+
+    /// Progress is a function of the sample time, so that time may never go
+    /// backwards or repeat. Each output predicts its own next presentation
+    /// independently, and on a 60 Hz monitor beside a 144 Hz one those
+    /// predictions interleave: the sample time was measured running backwards
+    /// by up to 6 ms dozens of times in a single cross-monitor move, which
+    /// walks the window backwards just as often.
+    #[test]
+    fn a_motion_never_samples_an_instant_it_has_already_drawn() {
         let mut core = MotionCore::new(
             crate::animation::TransitionGeneration::FIRST,
             "DP-1".to_owned(),
@@ -455,18 +688,61 @@ mod tests {
         );
         let frame = core.frame(Duration::ZERO);
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
-        let running = core.begin_sample(Duration::from_millis(50));
-        assert!(running.is_some());
-
-        core.hold();
+        assert!(core.begin_sample(Duration::from_millis(50)).is_some());
+        // The other monitor's prediction lands earlier, and is refused.
+        assert!(core.begin_sample(Duration::from_millis(44)).is_none());
+        // So is the same instant offered twice.
         assert!(core.begin_sample(Duration::from_millis(50)).is_none());
+        // Only a later one advances it.
+        assert!(core.begin_sample(Duration::from_millis(51)).is_some());
+    }
 
-        assert!(core.resume());
-        assert!(!core.is_held());
-        // The same clock, so a hold that lasted one action is invisible.
-        assert_eq!(core.begin_sample(Duration::from_millis(50)), running);
-        // Only a hold is released; a running motion is already its own owner.
-        assert!(!core.resume());
+    /// One output clock advances a crossing motion at a time. The clock follows
+    /// strict majority occupancy and stays put on a tie, keeping one coherent
+    /// sample through the seam on mixed-refresh monitor pairs.
+    #[test]
+    fn crossing_motion_clock_follows_occupancy_and_retains_ties() {
+        let mut core = MotionCore::new(
+            crate::animation::TransitionGeneration::FIRST,
+            "HL-1".to_owned(),
+            sweets_config::AnimationSpec::default(),
+        );
+        core.set_outputs(MotionOutputs::Crossing("HL-2".to_owned()));
+        assert!(core.paced_by("HL-1"));
+
+        core.update_pacing_output(40, 60);
+        assert!(core.paced_by("HL-2"));
+        core.update_pacing_output(50, 50);
+        assert!(core.paced_by("HL-2"));
+
+        core.update_pacing_output(60, 40);
+        assert!(core.paced_by("HL-1"));
+        core.update_pacing_output(0, 0);
+        assert!(core.paced_by("HL-1"));
+    }
+
+    /// Every per-output question about a motion - pacing, preparing its
+    /// sample, accepting its frame, inhibiting scanout - is one question, and
+    /// it is about where the motion is drawn rather than where it started.
+    /// Asking where it started left the monitor a window was arriving at
+    /// unpaced, so it redrew only when something else damaged it and the
+    /// travel arrived in a few large steps.
+    #[test]
+    fn a_crossing_motion_is_drawn_on_both_of_its_outputs() {
+        let crossing = MotionOutputs::Crossing("HL-2".to_owned());
+        assert!(crossing.draw_on("HL-1", "HL-1"));
+        assert!(crossing.draw_on("HL-1", "HL-2"));
+        assert!(!crossing.draw_on("HL-1", "HL-3"));
+        assert!(!crossing.is_confined());
+
+        // An ordinary layout motion is display-owned by the output pacing it.
+        assert!(MotionOutputs::Confined.draw_on("HL-1", "HL-1"));
+        assert!(!MotionOutputs::Confined.draw_on("HL-1", "HL-2"));
+
+        // A drag residual names no destination, so it paces the output it
+        // started on and the drag itself drives the rest.
+        assert!(MotionOutputs::Unconfined.draw_on("HL-1", "HL-1"));
+        assert!(!MotionOutputs::Unconfined.draw_on("HL-1", "HL-2"));
     }
 
     #[test]

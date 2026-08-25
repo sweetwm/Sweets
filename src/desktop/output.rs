@@ -65,6 +65,20 @@ impl DesktopState {
             .is_some_and(|output| contains_rect(output.bounds, geometry))
     }
 
+    /// How much of `geometry` currently occupies `output_name`.
+    ///
+    /// Seam-crossing geometry motions use this to choose the one output clock
+    /// that advances their shared sample. Both outputs still draw the sample;
+    /// selecting one clock keeps the two halves coherent at mixed refresh
+    /// rates.
+    pub(crate) fn output_overlap_area(&self, output_name: &str, geometry: LayoutRect) -> i64 {
+        self.outputs
+            .iter()
+            .find(|output| output.name == output_name)
+            .and_then(|output| overlap_area(output.bounds, geometry))
+            .unwrap_or(0)
+    }
+
     pub(crate) fn output_bounds(&self, output_name: &str) -> Option<LayoutRect> {
         self.outputs
             .iter()
@@ -605,6 +619,9 @@ mod tests {
             desktop.preferred_output_intersecting(spanning).as_deref(),
             Some("right")
         );
+        assert_eq!(desktop.output_overlap_area("left", spanning), 20_000);
+        assert_eq!(desktop.output_overlap_area("right", spanning), 80_000);
+        assert_eq!(desktop.output_overlap_area("missing", spanning), 0);
     }
 
     #[test]

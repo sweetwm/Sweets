@@ -40,8 +40,7 @@ struct PendingOpeningTexture {
     output_name: String,
     texture: GlesTexture,
     content: Rectangle<i32, Logical>,
-    output_geometry: Rectangle<i32, Logical>,
-    output_scale: f64,
+    space: super::snapshot::SnapshotOutputSpace,
     opacity: f32,
     radius: sweets_config::CornerRadius,
     whole_object: bool,
@@ -114,8 +113,7 @@ impl OpeningRenderCache {
                             output_name: open.destination.output_name.clone(),
                             texture: prepared.accepted_texture,
                             content: prepared.accepted_geometry,
-                            output_geometry: output.geometry,
-                            output_scale: output.scale,
+                            space: output.into(),
                             opacity: prepared.accepted_opacity,
                             radius: prepared.accepted_radius,
                             whole_object: prepared.whole_object,
@@ -277,7 +275,7 @@ impl OpeningRenderCache {
     pub(super) fn accept_output(
         &mut self,
         renderer: &GlesRenderer,
-        close: &super::snapshot::CloseSnapshotCache,
+        views: &super::snapshot::ViewImageCache,
         output_name: &str,
     ) {
         let accepted = self
@@ -298,8 +296,7 @@ impl OpeningRenderCache {
                 view_id: key.0,
                 texture: pending.texture,
                 content: pending.content,
-                output_geometry: pending.output_geometry,
-                output_scale: pending.output_scale,
+                space: pending.space.clone(),
                 opacity: pending.opacity,
                 radius: pending.radius,
             };
@@ -312,15 +309,14 @@ impl OpeningRenderCache {
                         view_id: key.0,
                         texture: source.texture,
                         content: source.content,
-                        output_geometry: pending.output_geometry,
-                        output_scale: pending.output_scale,
+                        space: pending.space.clone(),
                         opacity: 1.0,
                         radius: sweets_config::CornerRadius::default(),
                     });
             if pending.whole_object {
-                close.replace_accepted_whole_object(renderer, replacement, resize_source);
+                views.replace_accepted_whole_object(renderer, replacement, resize_source);
             } else {
-                close.replace_accepted_content(renderer, replacement, resize_source);
+                views.replace_accepted_content(renderer, replacement, resize_source);
             }
         }
     }

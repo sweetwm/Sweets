@@ -30,7 +30,7 @@ use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
-        SceneOutput, finish_capture_readback, output_geometry, render_capture,
+        SceneOutput, ViewImageCache, finish_capture_readback, output_geometry, render_capture,
         take_presentation_feedback,
     },
     shell::SceneElement,
@@ -43,6 +43,7 @@ pub(crate) struct NestedBackend {
     output: Output,
     damage_tracker: OutputDamageTracker,
     cursor_renderer: CursorRenderer,
+    view_images: ViewImageCache,
     clear_color: [f32; 4],
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
@@ -102,6 +103,7 @@ impl NestedBackend {
                 graphics,
                 damage_tracker: OutputDamageTracker::from_output(&output),
                 cursor_renderer: CursorRenderer::new(),
+                view_images: ViewImageCache::new(crate::rendering::profile_render()),
                 clear_color,
                 scale,
                 transform,
@@ -328,6 +330,7 @@ impl NestedBackend {
             self.graphics.renderer(),
             CaptureRenderContext {
                 cursor_renderer: &self.cursor_renderer,
+                view_images: &self.view_images,
                 scene,
                 cursor,
                 output_geometry: geometry,
@@ -389,6 +392,7 @@ impl NestedBackend {
             let output_name = self.output.name();
             let elements = self.cursor_renderer.scene_elements(
                 renderer,
+                &self.view_images,
                 surfaces,
                 cursor,
                 SceneOutput {
@@ -415,7 +419,9 @@ impl NestedBackend {
             resize_failed,
             opening_failed,
             closing_failed,
-            animation_resources: self.cursor_renderer.animation_snapshot_stats(),
+            animation_resources: self
+                .cursor_renderer
+                .animation_snapshot_stats(&self.view_images),
             ..NestedRenderStatus::default()
         };
         if let Some(damage) = result.damage {
@@ -429,10 +435,16 @@ impl NestedBackend {
             self.graphics
                 .submit(Some(damage))
                 .context("submitting the nested output")?;
-            self.cursor_renderer
-                .accept_resize_frame(self.graphics.renderer(), &self.output.name());
-            self.cursor_renderer
-                .accept_opening_frame(self.graphics.renderer(), &self.output.name());
+            self.cursor_renderer.accept_resize_frame(
+                self.graphics.renderer(),
+                &self.view_images,
+                &self.output.name(),
+            );
+            self.cursor_renderer.accept_opening_frame(
+                self.graphics.renderer(),
+                &self.view_images,
+                &self.output.name(),
+            );
             self.presentation_sequence = self.presentation_sequence.wrapping_add(1);
             self.presented_secure = secure_scene;
             let presented_at = Clock::<Monotonic>::new().now();
@@ -450,10 +462,16 @@ impl NestedBackend {
             status.states = Some(result.states);
             trace!(rectangles = damage.len(), "submitted nested output frame");
         } else {
-            self.cursor_renderer
-                .accept_resize_frame(self.graphics.renderer(), &self.output.name());
-            self.cursor_renderer
-                .accept_opening_frame(self.graphics.renderer(), &self.output.name());
+            self.cursor_renderer.accept_resize_frame(
+                self.graphics.renderer(),
+                &self.view_images,
+                &self.output.name(),
+            );
+            self.cursor_renderer.accept_opening_frame(
+                self.graphics.renderer(),
+                &self.view_images,
+                &self.output.name(),
+            );
             trace!("skipped nested output frame without damage");
         }
 

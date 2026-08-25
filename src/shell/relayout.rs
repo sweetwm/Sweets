@@ -1,9 +1,11 @@
+use std::time::Duration;
+
 use crate::{desktop::ViewId, layout::LayoutRect};
 use tracing::debug;
 
 use super::{
     ShellState,
-    motion::GeometryMotion,
+    motion::{GeometryMotion, MotionOutputs},
     movement::{MoveGeometry, WindowMovement},
     resize::{ResizeEnd, ResizeGeometry, ResizeVisual, WindowResize, resize_samples_source_frame},
 };
@@ -57,22 +59,18 @@ impl LayoutRepositionPolicy {
         }
     }
 
-    fn permits_multi_output(self) -> bool {
-        matches!(
-            self,
-            Self::ForceMouseDrop {
-                cross_output: true,
-                ..
-            } | Self::KeyboardOutputMove { .. }
-        )
+    /// True while this member is the window a keyboard output move is
+    /// carrying across the seam.
+    ///
+    /// It is the one member of its round whose source and destination are on
+    /// different outputs, so it is the only one the output-transfer and
+    /// multi-output rules below exist for.
+    fn migrates_across_outputs(self, view_id: ViewId) -> bool {
+        matches!(self, Self::KeyboardOutputMove { view_id: owner } if owner == view_id)
     }
 
     fn permits_output_transfer(self, view_id: ViewId, source: &str, target: Option<&str>) -> bool {
-        matches!(
-            self,
-            Self::KeyboardOutputMove { view_id: owner }
-                if owner == view_id && target.is_some_and(|target| target != source)
-        )
+        self.migrates_across_outputs(view_id) && target.is_some_and(|target| target != source)
     }
 
     /// True for the window a pointer release dropped, which is the only member
@@ -90,16 +88,6 @@ impl LayoutRepositionPolicy {
         matches!(self, Self::ForceMouseDrop { view_id: owner, .. } if owner == view_id)
     }
 
-    /// The moved window of a keyboard cross-output move places directly.
-    ///
-    /// keeps cross-output managed-window migration immediate until
-    /// output-qualified ownership is proven, and forcing the whole batch to the
-    /// position-only primitive to carry that one window also translated every
-    /// same-output survivor from a slot it never occupied.
-    fn migrates_immediately(self, view_id: ViewId) -> bool {
-        matches!(self, Self::KeyboardOutputMove { view_id: owner } if owner == view_id)
-    }
-
     /// True while this member's motion may only be drawn on its own output.
     ///
     /// An ordinary layout motion is display-owned by the output pacing it, so
@@ -111,17 +99,15 @@ impl LayoutRepositionPolicy {
     /// confining what continues it made the half on the source output vanish
     /// in the frame the button came up.
     fn motion_is_output_exclusive(self, view_id: ViewId) -> bool {
-        !matches!(
-            self,
-            Self::KeyboardOutputMove { view_id: owner } if owner == view_id
-        ) && !matches!(
-            self,
-            Self::ForceMouseDrop {
-                view_id: owner,
-                cross_output: true,
-                ..
-            } if owner == view_id
-        )
+        !self.migrates_across_outputs(view_id)
+            && !matches!(
+                self,
+                Self::ForceMouseDrop {
+                    view_id: owner,
+                    cross_output: true,
+                    ..
+                } if owner == view_id
+            )
     }
 }
 
@@ -192,6 +178,74 @@ pub(super) enum ReadyRelayoutTopology {
 }
 
 impl ShellState {
+    /// Prepares one coherent geometry sample for every member of the active
+    /// relayout.
+    ///
+    /// A cross-output round contains the migrating window and the neighbours
+    /// reflowing around it. Sampling those members from their individual
+    /// output predictions gives adjacent edges different progress values:
+    /// they overlap in one direction and open an oversized gap in the other.
+    /// Actual monotonic time is shared by the compositor turn, so it preserves
+    /// the arrangement while whichever output is fastest can still drive it.
+    pub(crate) fn prepare_window_relayout_frame(&mut self, sampled_at: Duration) -> bool {
+        let mut prepared = false;
+        for motion in self
+            .views
+            .iter_mut()
+            .filter_map(|view| view.motion.as_mut())
+            .filter(|motion| motion.is_coordinated_relayout())
+        {
+            prepared |= motion.prepare(sampled_at);
+        }
+        prepared
+    }
+
+    /// Accepts a coordinated sample only when every live member has one.
+    ///
+    /// Accepting members from separate output completions recreates the same
+    /// geometry skew on the following compositor turn, even if preparation
+    /// used one timestamp. The renderer built one scene from this sample, so
+    /// its geometry becomes the batch's accepted presentation atomically.
+    pub(crate) fn accept_window_relayout_frame(&mut self) -> bool {
+        let expected = self.visual_batch().map_or(0, |batch| batch.members.len());
+        if expected == 0 {
+            return false;
+        }
+        let mut live = 0;
+        let mut all_pending = true;
+        for motion in self
+            .views
+            .iter()
+            .filter_map(|view| view.motion.as_ref())
+            .filter(|motion| motion.is_coordinated_relayout())
+        {
+            live += 1;
+            all_pending &= motion.has_pending_sample();
+        }
+        if live != expected || !all_pending {
+            return false;
+        }
+
+        let completed = self
+            .views
+            .iter_mut()
+            .filter_map(|view| {
+                let motion = view
+                    .motion
+                    .as_mut()
+                    .filter(|motion| motion.is_coordinated_relayout())?;
+                motion.accept().then_some(view.id())
+            })
+            .collect::<Vec<_>>();
+        for id in completed {
+            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
+                view.motion = None;
+            }
+        }
+        self.prune_relayout_batch();
+        true
+    }
+
     pub(super) fn begin_ready_relayout(
         &mut self,
         source_order: Vec<ViewId>,
@@ -259,12 +313,7 @@ impl ShellState {
                 })
             })
             .collect::<Vec<_>>();
-        // The migrating window is placed directly; only its survivors animate.
-        let changed = changed
-            .into_iter()
-            .filter(|member| !layout_reposition.migrates_immediately(member.candidate.id))
-            .collect::<Vec<_>>();
-        // Nor is the window a pointer grab is dragging one of this round's to
+        // The window a pointer grab is dragging is not one of this round's to
         // move; see `ShellState::motion_owned_by_pointer_grab`. Its target is
         // wherever the pointer holds it, so it changes with every motion event
         // and it qualifies as a candidate on every round the drag stages.
@@ -340,21 +389,17 @@ impl ShellState {
             return false;
         }
 
-        // The output set is genuinely a property of the round rather than of
-        // one member: a batch may span at most the two outputs its policy
-        // permits, and that cannot be answered one window at a time.
-        let outputs = changed
-            .iter()
-            .flat_map(|member| {
-                [
-                    Some(member.candidate.source_output.as_str()),
-                    self.desktop.output_name_for_view(member.candidate.id),
-                ]
-                .into_iter()
-                .flatten()
-            })
-            .collect::<Vec<_>>();
-        let output_set_valid = relayout_output_set_is_valid(layout_reposition, &outputs);
+        // How many outputs the batch touches is not a property of the round.
+        // Every member declares the outputs its own motion owns: a confined one
+        // is hard-clipped to the output pacing it, and the single member the
+        // policy permits to cross owns exactly its pair. `ineligible_member`
+        // already removes a member that would change output without that
+        // permission, so counting distinct outputs across the batch only
+        // rejected rounds that were correct. It rejected a common one: chaining
+        // a move onto a third monitor while the first two are still reflowing
+        // makes a three-output batch of one crossing member and confined
+        // survivors, and the whole round settled - the window appeared at its
+        // destination instantly with every sibling animation cancelled.
         let needs_resize = changed
             .iter()
             .any(|member| member.primitive == RelayoutPrimitive::Resize);
@@ -363,8 +408,7 @@ impl ShellState {
             .any(|member| member.primitive == RelayoutPrimitive::Move);
         let move_spec = self.animations.window_move();
         let resize_spec = self.animations.window_resize();
-        let common_ready =
-            self.animations.enabled() && covering_ready && !topology_changed && output_set_valid;
+        let common_ready = self.animations.enabled() && covering_ready && !topology_changed;
         let natural_available = common_ready
             && (!needs_move || move_spec.enabled() && !move_spec.duration().is_zero())
             && (!needs_resize || resize_spec.enabled() && !resize_spec.duration().is_zero());
@@ -380,7 +424,6 @@ impl ShellState {
                 members = changed.len(),
                 topology_changed,
                 covering_ready,
-                output_set_valid,
                 needs_move,
                 needs_resize,
                 animations_enabled = self.animations.enabled(),
@@ -456,6 +499,21 @@ impl ShellState {
             if position_geometry.is_some_and(|(source, target)| source == target) {
                 continue;
             }
+            // The outputs this motion owns, named here rather than read by the
+            // scene from the presented sample: every capture rewrites that
+            // sample from the motion's source output, so a coalesced round
+            // capturing mid-flight would take a crossing transition off the
+            // monitor it is arriving at.
+            let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id) {
+                MotionOutputs::Confined
+            } else {
+                MotionOutputs::Crossing(
+                    self.desktop
+                        .output_name_for_view(candidate.id)
+                        .unwrap_or(candidate.source_output.as_str())
+                        .to_owned(),
+                )
+            };
             let Some(view) = self.views.iter_mut().find(|view| view.id() == candidate.id) else {
                 continue;
             };
@@ -465,57 +523,66 @@ impl ShellState {
             // continue pacing or apply its transform a second time.
             view.open_fade = None;
             if let Some((source, target)) = position_geometry {
-                view.motion = Some(GeometryMotion::Move(
-                    WindowMovement::new(generation, candidate.source_output, source, target, spec)
-                        .with_exclusive_output(
-                            layout_reposition.motion_is_output_exclusive(candidate.id),
-                        ),
-                ));
+                view.motion = Some(
+                    GeometryMotion::Move(
+                        WindowMovement::new(
+                            generation,
+                            candidate.source_output,
+                            source,
+                            target,
+                            spec,
+                        )
+                        .with_outputs(outputs),
+                    )
+                    .coordinated_relayout(),
+                );
             } else if needs_resize {
-                view.motion = Some(GeometryMotion::Resize(
-                    WindowResize::new(
-                        generation,
-                        candidate.source_output,
-                        ResizeEnd {
-                            geometry: ResizeGeometry {
+                view.motion = Some(
+                    GeometryMotion::Resize(
+                        WindowResize::new(
+                            generation,
+                            candidate.source_output,
+                            ResizeEnd {
+                                geometry: ResizeGeometry {
+                                    outer: candidate.source_outer,
+                                    content: candidate.source_content,
+                                },
+                                visual: candidate.source_visual,
+                            },
+                            ResizeEnd {
+                                geometry: ResizeGeometry {
+                                    outer: candidate.target_outer,
+                                    content: candidate.target_content,
+                                },
+                                visual: candidate.target_visual,
+                            },
+                            candidate.residual,
+                            spec,
+                        )
+                        .with_outputs(outputs),
+                    )
+                    .coordinated_relayout(),
+                );
+            } else if primitive == RelayoutPrimitive::Move {
+                view.motion = Some(
+                    GeometryMotion::Move(
+                        WindowMovement::new(
+                            generation,
+                            candidate.source_output,
+                            MoveGeometry {
                                 outer: candidate.source_outer,
                                 content: candidate.source_content,
                             },
-                            visual: candidate.source_visual,
-                        },
-                        ResizeEnd {
-                            geometry: ResizeGeometry {
+                            MoveGeometry {
                                 outer: candidate.target_outer,
                                 content: candidate.target_content,
                             },
-                            visual: candidate.target_visual,
-                        },
-                        candidate.residual,
-                        spec,
+                            spec,
+                        )
+                        .with_outputs(outputs),
                     )
-                    .with_exclusive_output(
-                        layout_reposition.motion_is_output_exclusive(candidate.id),
-                    ),
-                ));
-            } else if primitive == RelayoutPrimitive::Move {
-                view.motion = Some(GeometryMotion::Move(
-                    WindowMovement::new(
-                        generation,
-                        candidate.source_output,
-                        MoveGeometry {
-                            outer: candidate.source_outer,
-                            content: candidate.source_content,
-                        },
-                        MoveGeometry {
-                            outer: candidate.target_outer,
-                            content: candidate.target_content,
-                        },
-                        spec,
-                    )
-                    .with_exclusive_output(
-                        layout_reposition.motion_is_output_exclusive(candidate.id),
-                    ),
-                ));
+                    .coordinated_relayout(),
+                );
             }
             members.push(candidate.id);
         }
@@ -809,19 +876,6 @@ fn candidate_output_ownership_is_valid(
     target == Some(source) || policy.permits_output_transfer(view_id, source, target)
 }
 
-fn relayout_output_set_is_valid(policy: LayoutRepositionPolicy, outputs: &[&str]) -> bool {
-    let Some(first) = outputs.first().copied() else {
-        return false;
-    };
-    let Some(second) = outputs.iter().copied().find(|output| *output != first) else {
-        return true;
-    };
-    policy.permits_multi_output()
-        && outputs
-            .iter()
-            .all(|output| *output == first || *output == second)
-}
-
 fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
     (
         target.location.0.saturating_sub(source.location.0),
@@ -922,8 +976,8 @@ mod tests {
         LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
         candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
         forced_source_geometry, ineligible_member, keyboard_output_reposition,
-        live_or_retained_output_exclusive, relayout_output_set_is_valid, reposition_geometry,
-        resize_samples_source_frame, select_relayout_admission,
+        live_or_retained_output_exclusive, reposition_geometry, resize_samples_source_frame,
+        select_relayout_admission,
     };
     use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -1023,14 +1077,15 @@ mod tests {
     }
 
     #[test]
-    fn a_keyboard_output_move_places_its_own_window_and_animates_survivors_naturally() {
+    fn a_keyboard_output_move_carries_its_own_window_and_animates_survivors_naturally() {
         let moved = crate::desktop::ViewId::for_test(1);
         let survivor = crate::desktop::ViewId::for_test(2);
         let policy = LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved };
-        // The migrating window is placed directly; survivors stay in the batch.
-        assert!(policy.migrates_immediately(moved));
-        assert!(!policy.migrates_immediately(survivor));
-        assert!(!LayoutRepositionPolicy::Fallback.migrates_immediately(moved));
+        // The migrating window travels with its survivors rather than placing
+        // directly; only it may change output inside the round.
+        assert!(policy.migrates_across_outputs(moved));
+        assert!(!policy.migrates_across_outputs(survivor));
+        assert!(!LayoutRepositionPolicy::Fallback.migrates_across_outputs(moved));
         // A surviving batch resizes naturally instead of translating a
         // final-size object from a slot it never occupied.
         assert_eq!(
@@ -1059,8 +1114,13 @@ mod tests {
         );
     }
 
+    /// Output ownership belongs to each member, never to the batch. Only the
+    /// one view the policy names may change output; every other member is
+    /// confined to its own, however many outputs the batch happens to touch.
+    /// Counting distinct outputs across the round instead cancelled a whole
+    /// reflow whenever a move was chained onto a third monitor.
     #[test]
-    fn only_qualified_cross_output_policies_may_span_bounded_output_owners() {
+    fn only_the_named_view_may_change_output_and_the_batch_may_touch_any() {
         let moved = crate::desktop::ViewId::for_test(1);
         let survivor = crate::desktop::ViewId::for_test(2);
         let mouse_drop = LayoutRepositionPolicy::ForceMouseDrop {
@@ -1069,34 +1129,6 @@ mod tests {
             cross_output: true,
         };
         let keyboard_move = LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved };
-        assert!(mouse_drop.permits_multi_output());
-        assert!(keyboard_move.permits_multi_output());
-        assert!(!LayoutRepositionPolicy::Disabled.permits_multi_output());
-        assert!(!LayoutRepositionPolicy::Fallback.permits_multi_output());
-        assert!(relayout_output_set_is_valid(
-            mouse_drop,
-            &["DP-4", "DP-1", "DP-4"]
-        ));
-        assert!(!relayout_output_set_is_valid(
-            mouse_drop,
-            &["DP-4", "DP-1", "HDMI-A-1"]
-        ));
-        assert!(!relayout_output_set_is_valid(
-            LayoutRepositionPolicy::ForceMouseDrop {
-                view_id: crate::desktop::ViewId::for_test(1),
-                source_location: (640, 120),
-                cross_output: false,
-            },
-            &["DP-4", "DP-1"]
-        ));
-        assert!(relayout_output_set_is_valid(
-            keyboard_move,
-            &["DP-4", "DP-1", "DP-4"]
-        ));
-        assert!(!relayout_output_set_is_valid(
-            keyboard_move,
-            &["DP-4", "DP-1", "HDMI-A-1"]
-        ));
         assert!(candidate_output_ownership_is_valid(
             LayoutRepositionPolicy::Disabled,
             survivor,
