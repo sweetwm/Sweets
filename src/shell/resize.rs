@@ -631,6 +631,16 @@ impl ShellState {
             .all(|resize| resize.materialized)
     }
 
+    /// True when the renderer has accepted the resize image that a retarget
+    /// will use as its exact source frame.
+    pub(super) fn resize_source_is_materialized(&self, id: ViewId) -> bool {
+        self.views
+            .iter()
+            .find(|view| view.id() == id)
+            .and_then(|view| view.motion.as_ref()?.as_resize())
+            .is_some_and(|resize| resize.materialized)
+    }
+
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
         self.views.iter().any(|view| {
             view.motion
@@ -1147,6 +1157,47 @@ mod tests {
         resize.prepare(Duration::from_millis(100));
         assert_eq!(resize.scene_sample().geometry, target);
         assert!(resize.accept());
+    }
+
+    #[test]
+    fn interrupted_resize_uses_the_last_accepted_geometry_as_its_first_frame() {
+        let source = geometry((1_928, 8), (1_264, 884), (1_256, 876));
+        let first_target = geometry((8, 8), (2_544, 1_424), (2_536, 1_416));
+        let appearance = PresentedAppearance::new(
+            Default::default(),
+            sweets_config::BlurConfig::default(),
+            0,
+            sweets_config::CornerRadius::uniform(24),
+        );
+        let end = |geometry| ResizeEnd {
+            geometry,
+            visual: appearance.into(),
+        };
+        let mut first = WindowResize::new(
+            TransitionGeneration::FIRST,
+            "DP-2".to_owned(),
+            end(source),
+            end(first_target),
+            None,
+            spec(),
+        );
+        first.prepare(Duration::ZERO);
+        first.accept();
+        first.prepare(Duration::from_millis(40));
+        first.accept();
+        let accepted = first.accepted;
+
+        let mut reversed = WindowResize::new(
+            TransitionGeneration::FIRST.next(),
+            "DP-1".to_owned(),
+            end(accepted),
+            end(source),
+            None,
+            spec(),
+        );
+        reversed.prepare(Duration::from_millis(41));
+
+        assert_eq!(reversed.scene_sample().geometry, accepted);
     }
 
     #[test]
