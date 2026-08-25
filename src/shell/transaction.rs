@@ -1281,7 +1281,15 @@ impl ShellState {
                 // `OpenAcceptedPresentation`. An opening's slot is exactly the
                 // presented target, because that is what map admission held.
                 let (source_outer, source_content) = self.presented_target(*view_id)?;
-                let source_output = self.presented_output_name(*view_id)?.to_owned();
+                // An interrupted crossing motion is still presented on the
+                // output its previous leg began from. A reversal must own the
+                // output the window has logically reached instead, or it names
+                // the same output as both ends and vanishes across the seam.
+                let source_output = active
+                    .layout_reposition
+                    .keyboard_source_output(*view_id)
+                    .or_else(|| self.presented_output_name(*view_id))?
+                    .to_owned();
                 let view = self.views.iter().find(|view| view.id() == *view_id)?;
                 // A residual already in flight is carried rather than settled,
                 // so a third window opening mid-handover cannot pop.
@@ -1306,6 +1314,7 @@ impl ShellState {
                     target_outer: target.outer,
                     target_content: target.content,
                     target_visual: target_appearance.into(),
+                    materialized_source: self.resize_source_is_materialized(*view_id),
                     residual,
                     recomposes: recomposing.contains(view_id),
                 })

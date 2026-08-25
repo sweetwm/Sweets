@@ -29,7 +29,7 @@ struct RelayoutMember {
     translates_final_size: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) enum LayoutRepositionPolicy {
     #[default]
     Disabled,
@@ -41,17 +41,37 @@ pub(super) enum LayoutRepositionPolicy {
     },
     KeyboardOutputMove {
         view_id: ViewId,
+        source_output: String,
     },
 }
 
 impl LayoutRepositionPolicy {
-    fn forced_source_location(self, view_id: ViewId) -> Option<(i32, i32)> {
+    fn forced_source_location(&self, view_id: ViewId) -> Option<(i32, i32)> {
         match self {
             Self::ForceMouseDrop {
                 view_id: owner,
                 source_location,
                 ..
-            } if owner == view_id => Some(source_location),
+            } if *owner == view_id => Some(*source_location),
+            Self::Disabled
+            | Self::Fallback
+            | Self::ForceMouseDrop { .. }
+            | Self::KeyboardOutputMove { .. } => None,
+        }
+    }
+
+    /// The logical output this keyboard move is reversing or departing from.
+    ///
+    /// An interrupted crossing motion still identifies the output where its
+    /// previous leg began. The new leg must instead own the output the window
+    /// has logically reached, or a reversal can name the same output as both
+    /// ends and disappear from the other side of the seam.
+    pub(in crate::shell) fn keyboard_source_output(&self, view_id: ViewId) -> Option<&str> {
+        match self {
+            Self::KeyboardOutputMove {
+                view_id: owner,
+                source_output,
+            } if *owner == view_id => Some(source_output),
             Self::Disabled
             | Self::Fallback
             | Self::ForceMouseDrop { .. }
@@ -65,11 +85,11 @@ impl LayoutRepositionPolicy {
     /// It is the one member of its round whose source and destination are on
     /// different outputs, so it is the only one the output-transfer and
     /// multi-output rules below exist for.
-    fn migrates_across_outputs(self, view_id: ViewId) -> bool {
-        matches!(self, Self::KeyboardOutputMove { view_id: owner } if owner == view_id)
+    fn migrates_across_outputs(&self, view_id: ViewId) -> bool {
+        matches!(self, Self::KeyboardOutputMove { view_id: owner, .. } if *owner == view_id)
     }
 
-    fn permits_output_transfer(self, view_id: ViewId, source: &str, target: Option<&str>) -> bool {
+    fn permits_output_transfer(&self, view_id: ViewId, source: &str, target: Option<&str>) -> bool {
         self.migrates_across_outputs(view_id) && target.is_some_and(|target| target != source)
     }
 
@@ -84,8 +104,8 @@ impl LayoutRepositionPolicy {
     /// to its final size at its old origin and then slide - which is a resize
     /// anchored wherever the old slot happened to start rather than where the
     /// geometry actually moved.
-    fn owns_position_only_object(self, view_id: ViewId) -> bool {
-        matches!(self, Self::ForceMouseDrop { view_id: owner, .. } if owner == view_id)
+    fn owns_position_only_object(&self, view_id: ViewId) -> bool {
+        matches!(self, Self::ForceMouseDrop { view_id: owner, .. } if *owner == view_id)
     }
 
     /// True while this member's motion may only be drawn on its own output.
@@ -98,7 +118,7 @@ impl LayoutRepositionPolicy {
     /// release - a drag is direct manipulation and nothing confines it - so
     /// confining what continues it made the half on the source output vanish
     /// in the frame the button came up.
-    fn motion_is_output_exclusive(self, view_id: ViewId) -> bool {
+    fn motion_is_output_exclusive(&self, view_id: ViewId) -> bool {
         !self.migrates_across_outputs(view_id)
             && !matches!(
                 self,
@@ -106,7 +126,7 @@ impl LayoutRepositionPolicy {
                     view_id: owner,
                     cross_output: true,
                     ..
-                } if owner == view_id
+                } if *owner == view_id
             )
     }
 }
@@ -118,7 +138,10 @@ pub(super) fn keyboard_output_reposition(
 ) -> LayoutRepositionPolicy {
     match (view_id, source_output, target_output) {
         (Some(view_id), Some(source), Some(target)) if source != target => {
-            LayoutRepositionPolicy::KeyboardOutputMove { view_id }
+            LayoutRepositionPolicy::KeyboardOutputMove {
+                view_id,
+                source_output: source.to_owned(),
+            }
         }
         _ => LayoutRepositionPolicy::Disabled,
     }
@@ -134,6 +157,13 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
+    /// True when an interrupted resize has already materialized this exact
+    /// accepted source in the renderer cache.
+    ///
+    /// Its rectangle may straddle an output edge, but that does not make the
+    /// source unavailable: the old transition owns a scale-qualified copy on
+    /// both outputs until this candidate replaces it.
+    pub(super) materialized_source: bool,
     /// Set when this candidate took over a window that was still opening.
     pub(super) residual: Option<super::resize::ResizeResidual>,
     /// True when this member's client is recomposing its content because its
@@ -264,7 +294,7 @@ impl ShellState {
             .into_iter()
             .filter_map(|mut candidate| {
                 (candidate.source_outer, candidate.source_content) = forced_source_geometry(
-                    layout_reposition,
+                    &layout_reposition,
                     candidate.id,
                     candidate.source_outer,
                     candidate.source_content,
@@ -294,11 +324,15 @@ impl ShellState {
                     // workspace jump to the full output size at the release
                     // point, hang off the bottom-right of the screen, and then
                     // slide into place.
-                    let holds_no_source_image = layout_reposition
-                        .owns_position_only_object(candidate.id)
-                        || !self
-                            .desktop
-                            .output_contains(&candidate.source_output, candidate.source_outer);
+                    let source_is_contained = self
+                        .desktop
+                        .output_contains(&candidate.source_output, candidate.source_outer);
+                    let holds_no_source_image = !member_has_source_image(
+                        &layout_reposition,
+                        candidate.id,
+                        candidate.materialized_source,
+                        source_is_contained,
+                    );
                     let translates_final_size =
                         holds_no_source_image && member_samples_source_frame(&candidate);
                     RelayoutMember {
@@ -363,7 +397,7 @@ impl ShellState {
                         content: candidate.target_content,
                     },
                     candidate_output_ownership_is_valid(
-                        layout_reposition,
+                        &layout_reposition,
                         candidate.id,
                         &candidate.source_output,
                         self.desktop.output_name_for_view(candidate.id),
@@ -417,7 +451,7 @@ impl ShellState {
         let Some(position_only) = select_relayout_admission(
             natural_available,
             position_only_available,
-            layout_reposition,
+            &layout_reposition,
             changed.iter().any(|member| member.translates_final_size),
         ) else {
             debug!(
@@ -467,7 +501,7 @@ impl ShellState {
             .filter(|member| {
                 !(position_only || member.translates_final_size) || {
                     let (source, target) = reposition_geometry(
-                        layout_reposition,
+                        &layout_reposition,
                         member.candidate.source_outer,
                         member.candidate.target_outer,
                         member.candidate.target_content,
@@ -490,7 +524,7 @@ impl ShellState {
         {
             let position_geometry = (position_only || translates_final_size).then(|| {
                 reposition_geometry(
-                    layout_reposition,
+                    &layout_reposition,
                     candidate.source_outer,
                     candidate.target_outer,
                     candidate.target_content,
@@ -742,7 +776,7 @@ impl ShellState {
 fn select_relayout_admission(
     natural_available: bool,
     position_only_available: bool,
-    policy: LayoutRepositionPolicy,
+    policy: &LayoutRepositionPolicy,
     translating: bool,
 ) -> Option<bool> {
     match policy {
@@ -770,7 +804,7 @@ fn select_relayout_admission(
 }
 
 fn forced_source_geometry(
-    policy: LayoutRepositionPolicy,
+    policy: &LayoutRepositionPolicy,
     view_id: ViewId,
     mut outer: LayoutRect,
     mut content: LayoutRect,
@@ -806,6 +840,15 @@ fn member_samples_source_frame(candidate: &ReadyRelayoutCandidate) -> bool {
             content: candidate.target_content,
         },
     )
+}
+
+fn member_has_source_image(
+    policy: &LayoutRepositionPolicy,
+    view_id: ViewId,
+    materialized_source: bool,
+    source_is_contained: bool,
+) -> bool {
+    !policy.owns_position_only_object(view_id) && (materialized_source || source_is_contained)
 }
 
 fn classify_geometry(
@@ -868,7 +911,7 @@ fn ineligible_member(
 }
 
 fn candidate_output_ownership_is_valid(
-    policy: LayoutRepositionPolicy,
+    policy: &LayoutRepositionPolicy,
     view_id: ViewId,
     source: &str,
     target: Option<&str>,
@@ -884,7 +927,7 @@ fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
 }
 
 fn reposition_geometry(
-    policy: LayoutRepositionPolicy,
+    policy: &LayoutRepositionPolicy,
     source_outer: LayoutRect,
     target_outer: LayoutRect,
     target_content: LayoutRect,
@@ -920,11 +963,11 @@ fn reposition_geometry(
 /// the old/final slot union and translates without stretching. Pointer drops
 /// retain their exact release origin.
 fn reposition_source_location(
-    policy: LayoutRepositionPolicy,
+    policy: &LayoutRepositionPolicy,
     source: LayoutRect,
     target: LayoutRect,
 ) -> (i32, i32) {
-    if policy != LayoutRepositionPolicy::Fallback
+    if *policy != LayoutRepositionPolicy::Fallback
         || source.location != target.location
         || source.size == target.size
     {
@@ -976,8 +1019,8 @@ mod tests {
         LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
         candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
         forced_source_geometry, ineligible_member, keyboard_output_reposition,
-        live_or_retained_output_exclusive, reposition_geometry, resize_samples_source_frame,
-        select_relayout_admission,
+        live_or_retained_output_exclusive, member_has_source_image, reposition_geometry,
+        resize_samples_source_frame, select_relayout_admission,
     };
     use crate::shell::resize::{ResizeContentPath, ResizeGeometry, resize_content_path};
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -1032,18 +1075,18 @@ mod tests {
             cross_output: false,
         };
         assert_eq!(
-            select_relayout_admission(true, true, LayoutRepositionPolicy::Disabled, false),
+            select_relayout_admission(true, true, &LayoutRepositionPolicy::Disabled, false),
             Some(false)
         );
         assert_eq!(
-            select_relayout_admission(true, true, LayoutRepositionPolicy::Fallback, false),
+            select_relayout_admission(true, true, &LayoutRepositionPolicy::Fallback, false),
             Some(false)
         );
         // The survivors of a drop are ordinary same-output relayout members, so
         // the batch resizes naturally and only the dropped window carries a
         // final-size object from its release origin.
         assert_eq!(
-            select_relayout_admission(true, true, force, true),
+            select_relayout_admission(true, true, &force, true),
             Some(false)
         );
         assert!(force.owns_position_only_object(dropped));
@@ -1051,36 +1094,42 @@ mod tests {
         assert!(!LayoutRepositionPolicy::Disabled.owns_position_only_object(dropped));
         assert!(!LayoutRepositionPolicy::Fallback.owns_position_only_object(dropped));
         assert!(
-            !LayoutRepositionPolicy::KeyboardOutputMove { view_id: dropped }
-                .owns_position_only_object(dropped)
+            !LayoutRepositionPolicy::KeyboardOutputMove {
+                view_id: dropped,
+                source_output: "DP-1".to_owned(),
+            }
+            .owns_position_only_object(dropped)
         );
         assert_eq!(
-            select_relayout_admission(false, true, LayoutRepositionPolicy::Fallback, false),
+            select_relayout_admission(false, true, &LayoutRepositionPolicy::Fallback, false),
             Some(true)
         );
         // Position-only is still the whole batch's bounded fallback when the
         // natural primitive is unavailable, and the dropped window always needs
         // the move primitive, so the batch cannot be admitted without it.
         assert_eq!(
-            select_relayout_admission(false, true, force, true),
+            select_relayout_admission(false, true, &force, true),
             Some(true)
         );
         // A drop whose window still translates a final-size object needs the
         // move primitive; one that resizes out of its release rectangle does
         // not, and is admitted as the ordinary batch it is.
-        assert_eq!(select_relayout_admission(true, false, force, true), None);
+        assert_eq!(select_relayout_admission(true, false, &force, true), None);
         assert_eq!(
-            select_relayout_admission(true, false, force, false),
+            select_relayout_admission(true, false, &force, false),
             Some(false)
         );
-        assert_eq!(select_relayout_admission(false, false, force, true), None);
+        assert_eq!(select_relayout_admission(false, false, &force, true), None);
     }
 
     #[test]
     fn a_keyboard_output_move_carries_its_own_window_and_animates_survivors_naturally() {
         let moved = crate::desktop::ViewId::for_test(1);
         let survivor = crate::desktop::ViewId::for_test(2);
-        let policy = LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved };
+        let policy = LayoutRepositionPolicy::KeyboardOutputMove {
+            view_id: moved,
+            source_output: "DP-1".to_owned(),
+        };
         // The migrating window travels with its survivors rather than placing
         // directly; only it may change output inside the round.
         assert!(policy.migrates_across_outputs(moved));
@@ -1089,21 +1138,21 @@ mod tests {
         // A surviving batch resizes naturally instead of translating a
         // final-size object from a slot it never occupied.
         assert_eq!(
-            select_relayout_admission(true, true, policy, false),
+            select_relayout_admission(true, true, &policy, false),
             Some(false)
         );
         // Position-only remains the bounded fallback when natural is not
         // representable, and a pointer drop's survivors resize naturally just
         // like these do.
         assert_eq!(
-            select_relayout_admission(false, true, policy, false),
+            select_relayout_admission(false, true, &policy, false),
             Some(true)
         );
         assert_eq!(
             select_relayout_admission(
                 true,
                 true,
-                LayoutRepositionPolicy::ForceMouseDrop {
+                &LayoutRepositionPolicy::ForceMouseDrop {
                     view_id: moved,
                     source_location: (1_920, 120),
                     cross_output: true,
@@ -1128,27 +1177,30 @@ mod tests {
             source_location: (1920, 120),
             cross_output: true,
         };
-        let keyboard_move = LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved };
+        let keyboard_move = LayoutRepositionPolicy::KeyboardOutputMove {
+            view_id: moved,
+            source_output: "DP-4".to_owned(),
+        };
         assert!(candidate_output_ownership_is_valid(
-            LayoutRepositionPolicy::Disabled,
+            &LayoutRepositionPolicy::Disabled,
             survivor,
             "DP-4",
             Some("DP-4")
         ));
         assert!(candidate_output_ownership_is_valid(
-            keyboard_move,
+            &keyboard_move,
             moved,
             "DP-4",
             Some("DP-1")
         ));
         assert!(!candidate_output_ownership_is_valid(
-            keyboard_move,
+            &keyboard_move,
             survivor,
             "DP-4",
             Some("DP-1")
         ));
         assert!(!candidate_output_ownership_is_valid(
-            keyboard_move,
+            &keyboard_move,
             moved,
             "DP-4",
             None
@@ -1179,7 +1231,10 @@ mod tests {
         let target = LayoutRect::new((1928, 8), (1264, 884));
         let target_content = LayoutRect::new((1931, 11), (1258, 878));
         let (proxy, endpoint) = reposition_geometry(
-            LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved },
+            &LayoutRepositionPolicy::KeyboardOutputMove {
+                view_id: moved,
+                source_output: "DP-4".to_owned(),
+            },
             source,
             target,
             target_content,
@@ -1191,7 +1246,10 @@ mod tests {
         assert_eq!(endpoint.content, target_content);
         assert_eq!(
             keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-1")),
-            LayoutRepositionPolicy::KeyboardOutputMove { view_id: moved }
+            LayoutRepositionPolicy::KeyboardOutputMove {
+                view_id: moved,
+                source_output: "DP-4".to_owned(),
+            }
         );
         assert_eq!(
             keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-4")),
@@ -1201,6 +1259,22 @@ mod tests {
             keyboard_output_reposition(Some(moved), Some("DP-4"), None),
             LayoutRepositionPolicy::Disabled
         );
+    }
+
+    #[test]
+    fn keyboard_output_move_retains_the_logical_source_for_a_reversal() {
+        let moved = crate::desktop::ViewId::for_test(1);
+        let policy = keyboard_output_reposition(Some(moved), Some("DP-1"), Some("DP-2"));
+
+        assert_eq!(policy.keyboard_source_output(moved), Some("DP-1"));
+    }
+
+    #[test]
+    fn a_materialized_retarget_keeps_its_source_while_straddling_the_seam() {
+        let moved = crate::desktop::ViewId::for_test(1);
+        let policy = keyboard_output_reposition(Some(moved), Some("DP-1"), Some("DP-2"));
+
+        assert!(member_has_source_image(&policy, moved, true, false));
     }
 
     #[test]
@@ -1218,7 +1292,7 @@ mod tests {
         let stale_content = LayoutRect::new((24, 44), (492, 692));
         let released = (640, 180);
         let (outer, content) = forced_source_geometry(
-            LayoutRepositionPolicy::ForceMouseDrop {
+            &LayoutRepositionPolicy::ForceMouseDrop {
                 view_id,
                 source_location: released,
                 cross_output: false,
@@ -1232,7 +1306,7 @@ mod tests {
         assert_eq!(content, LayoutRect::new((644, 184), (492, 692)));
         assert_eq!(
             forced_source_geometry(
-                LayoutRepositionPolicy::Disabled,
+                &LayoutRepositionPolicy::Disabled,
                 view_id,
                 stale_outer,
                 stale_content,
@@ -1274,7 +1348,7 @@ mod tests {
             ResizeContentPath::Mixed
         );
         let (source, target) = reposition_geometry(
-            LayoutRepositionPolicy::Fallback,
+            &LayoutRepositionPolicy::Fallback,
             old_outer,
             new_outer,
             new_content,
@@ -1296,7 +1370,7 @@ mod tests {
         let top_content = top.inset(4);
 
         let (left_to_top, top_target) =
-            reposition_geometry(LayoutRepositionPolicy::Fallback, left, top, top_content);
+            reposition_geometry(&LayoutRepositionPolicy::Fallback, left, top, top_content);
         assert_eq!(left_to_top.outer, LayoutRect::new((0, 200), (800, 400)));
         assert_eq!(left_to_top.content, LayoutRect::new((4, 204), (792, 392)));
         assert_eq!(top_target.outer, top);
@@ -1304,7 +1378,7 @@ mod tests {
 
         let left_content = left.inset(4);
         let (top_to_left, left_target) =
-            reposition_geometry(LayoutRepositionPolicy::Fallback, top, left, left_content);
+            reposition_geometry(&LayoutRepositionPolicy::Fallback, top, left, left_content);
         assert_eq!(top_to_left.outer, LayoutRect::new((200, 0), (400, 800)));
         assert_eq!(top_to_left.content, LayoutRect::new((204, 4), (392, 792)));
         assert_eq!(left_target.outer, left);
@@ -1362,7 +1436,7 @@ mod tests {
         );
 
         let (source, target) = reposition_geometry(
-            LayoutRepositionPolicy::ForceMouseDrop {
+            &LayoutRepositionPolicy::ForceMouseDrop {
                 view_id: crate::desktop::ViewId::for_test(1),
                 source_location: released_overlay.location,
                 cross_output: false,
