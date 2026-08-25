@@ -140,15 +140,20 @@ impl ShellState {
         }
         let output_name = self.desktop.output_name_for_view(view_id)?.to_owned();
         let generation = self.next_generation();
-        // Deliberately not output-exclusive: a drag renders on every output it
-        // crosses, so the residual must not clip it to the one it started on.
-        Some(WindowMovement::new(
-            generation,
-            output_name,
-            target.translated(offset),
-            target,
-            spec,
-        ))
+        // A drag is direct manipulation and nothing confines it, so the
+        // residual is drawn on every output it crosses rather than clipped to
+        // the one it started on. It names no destination output because it has
+        // none: the pointer decides where it ends.
+        Some(
+            WindowMovement::new(
+                generation,
+                output_name,
+                target.translated(offset),
+                target,
+                spec,
+            )
+            .with_outputs(crate::shell::motion::MotionOutputs::Unconfined),
+        )
     }
 }
 

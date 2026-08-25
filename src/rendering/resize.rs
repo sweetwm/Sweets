@@ -30,7 +30,7 @@ use super::{
     },
     geometry::physical_rect_from_rounded_edges,
     rounding::{RoundedTextureRenderElement, TextureRoundingMapping, fitted_radius, shaders},
-    snapshot::CloseSnapshotCache,
+    snapshot::ViewImageCache,
 };
 
 struct PendingResizeTexture {
@@ -42,8 +42,7 @@ struct PendingResizeTexture {
     /// has. It differs from `content` only under a residual opening transform,
     /// and then the texture maps into `content` as one scaled whole object.
     crop: Rectangle<i32, Logical>,
-    output_geometry: Rectangle<i32, Logical>,
-    output_scale: f64,
+    space: super::snapshot::SnapshotOutputSpace,
     opacity: f32,
     radius: sweets_config::CornerRadius,
 }
@@ -117,7 +116,7 @@ impl ResizeRenderCache {
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
-        close: &CloseSnapshotCache,
+        views: &ViewImageCache,
         resize: &SceneResize,
         output: SceneOutput<'_>,
     ) -> Option<SceneRenderElement> {
@@ -127,7 +126,7 @@ impl ResizeRenderCache {
             return self.render_accepted(renderer, resize, output);
         }
         self.attempted.insert(key);
-        match self.prepare(renderer, snapshots, close, resize, output) {
+        match self.prepare(renderer, snapshots, views, resize, output) {
             Ok(element) => Some(element),
             Err(error) => {
                 self.failed = true;
@@ -146,7 +145,7 @@ impl ResizeRenderCache {
         &mut self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
-        close: &CloseSnapshotCache,
+        views: &ViewImageCache,
         resize: &SceneResize,
         output: SceneOutput<'_>,
     ) -> Result<SceneRenderElement, ResizeRenderError> {
@@ -163,7 +162,7 @@ impl ResizeRenderCache {
         } else {
             let source = resize
                 .samples_source_frame()
-                .then(|| self.prepare_source(renderer, snapshots, close, resize, output))
+                .then(|| self.prepare_source(renderer, snapshots, views, resize, output))
                 .transpose()?;
             let destination = prepare_destination(renderer, snapshots, resize, output)?;
             self.entries.push(ResizeEntry {
@@ -203,8 +202,7 @@ impl ResizeRenderCache {
             sync,
             content,
             crop,
-            output_geometry: output.geometry,
-            output_scale: output.scale,
+            space: output.into(),
             opacity: resize.opacity,
             radius: resize.radius,
         });
@@ -228,7 +226,7 @@ impl ResizeRenderCache {
         &self,
         renderer: &mut GlesRenderer,
         snapshots: &mut AnimationSnapshotCache,
-        close: &CloseSnapshotCache,
+        views: &ViewImageCache,
         resize: &SceneResize,
         output: SceneOutput<'_>,
     ) -> Result<GlesTexture, ResizeRenderError> {
@@ -250,7 +248,7 @@ impl ResizeRenderCache {
         if let Some(accepted) = accepted {
             return Ok(accepted);
         }
-        let elements = close.content_elements(resize.view_id, output.scale);
+        let elements = views.content_elements(resize.view_id, &output.into());
         let descriptor = snapshot_descriptor(
             resize,
             AnimationSnapshotRole::Source,
@@ -290,7 +288,7 @@ impl ResizeRenderCache {
     pub(super) fn accept_output(
         &mut self,
         renderer: &GlesRenderer,
-        close: &CloseSnapshotCache,
+        views: &ViewImageCache,
         output_name: &str,
     ) {
         for entry in &mut self.entries {
@@ -305,8 +303,7 @@ impl ResizeRenderCache {
                 view_id: entry.key.view_id,
                 texture: pending.texture.clone(),
                 content: pending.content,
-                output_geometry: pending.output_geometry,
-                output_scale: pending.output_scale,
+                space: pending.space.clone(),
                 opacity: pending.opacity,
                 radius: pending.radius,
             };
@@ -319,14 +316,13 @@ impl ResizeRenderCache {
                     view_id: entry.key.view_id,
                     texture: pending.texture.clone(),
                     content: pending.crop,
-                    output_geometry: pending.output_geometry,
-                    output_scale: pending.output_scale,
+                    space: pending.space.clone(),
                     opacity: 1.0,
                     radius: sweets_config::CornerRadius::default(),
                 }
             });
             if entry.owns_content {
-                close.replace_accepted_content(renderer, replacement, resize_source);
+                views.replace_accepted_content(renderer, replacement, resize_source);
             }
             entry.accepted = Some(AcceptedResizeTexture {
                 texture: pending.texture,

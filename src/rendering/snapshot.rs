@@ -21,6 +21,10 @@ use smithay::{
 
 use crate::{desktop::ViewId, shell::SceneBorder};
 
+mod space;
+
+pub(super) use space::SnapshotOutputSpace;
+
 use super::{
     SceneRenderElement,
     rounding::{
@@ -29,7 +33,13 @@ use super::{
     },
 };
 
-pub(super) struct CloseSnapshotCache {
+/// One renderer's image of each managed view, as the last frame drew it.
+///
+/// It belongs to the renderer rather than to an output, and every output that
+/// renderer drives shares it. A window carried across a monitor seam is drawn
+/// on both sides from this one image; each entry records the output space it
+/// was taken in, and an output asking for it elsewhere relocates it first.
+pub(crate) struct ViewImageCache {
     snapshots: RefCell<HashMap<ViewId, CachedSnapshot>>,
     stats: RefCell<CloseSnapshotStats>,
     profile: bool,
@@ -59,8 +69,7 @@ pub(super) struct SnapshotContentReplacement {
     pub(super) view_id: ViewId,
     pub(super) texture: GlesTexture,
     pub(super) content: Rectangle<i32, Logical>,
-    pub(super) output_geometry: Rectangle<i32, Logical>,
-    pub(super) output_scale: f64,
+    pub(super) space: SnapshotOutputSpace,
     pub(super) opacity: f32,
     pub(super) radius: sweets_config::CornerRadius,
 }
@@ -69,6 +78,11 @@ pub(super) struct SnapshotContentReplacement {
 struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
     resize_source: Option<Vec<CachedRenderElement>>,
+    /// The output space `elements` are expressed in.
+    ///
+    /// One image belongs to one output, because that is the frame it was taken
+    /// from. Every consumer either renders it there or relocates it first.
+    space: Option<SnapshotOutputSpace>,
     has_content: bool,
     /// True when the content element already contains the border, which is how
     /// a whole-object opening publishes itself. Such a snapshot must not also
@@ -77,6 +91,15 @@ struct CachedSnapshot {
 }
 
 impl CachedSnapshot {
+    /// The space this image has to be converted from to reach `target`, or
+    /// `None` when it is already expressed there.
+    fn relocation_from<'a>(
+        &'a self,
+        target: &SnapshotOutputSpace,
+    ) -> Option<&'a SnapshotOutputSpace> {
+        self.space.as_ref().filter(|held| *held != target)
+    }
+
     /// Replaces the cached borders, keeping the content element first so the
     /// border still draws over it.
     fn replace_borders(&mut self, borders: Vec<CachedRenderElement>) {
@@ -118,8 +141,8 @@ enum CachedRenderElement {
     },
 }
 
-impl CloseSnapshotCache {
-    pub(super) fn new(profile: bool) -> Self {
+impl ViewImageCache {
+    pub(crate) fn new(profile: bool) -> Self {
         Self {
             snapshots: RefCell::new(HashMap::new()),
             stats: RefCell::new(CloseSnapshotStats::default()),
@@ -132,7 +155,7 @@ impl CloseSnapshotCache {
         renderer: &mut GlesRenderer,
         view_id: ViewId,
         fade: f32,
-        output_scale: f64,
+        target: &SnapshotOutputSpace,
         white: &smithay::backend::renderer::element::memory::MemoryRenderBuffer,
     ) -> Option<Vec<SceneRenderElement>> {
         let snapshots = self.snapshots.borrow();
@@ -143,18 +166,31 @@ impl CloseSnapshotCache {
             let mut stats = self.stats.borrow_mut();
             stats.reused = stats.reused.saturating_add(1);
         }
+        let held = snapshot.relocation_from(target);
         Some(
             snapshot
                 .elements
                 .iter()
                 .filter_map(|element| {
-                    element.render(renderer, output_scale, white, fade.clamp(0.0, 1.0))
+                    relocated(element, held, target).render(
+                        renderer,
+                        target.scale(),
+                        white,
+                        fade.clamp(0.0, 1.0),
+                    )
                 })
                 .collect(),
         )
     }
 
-    pub(super) fn finish_refresh(&self, refresh: SnapshotRefresh) {
+    /// Retires what this output stopped drawing.
+    ///
+    /// Only this output's images are this frame's to retire. Every output
+    /// renders its own frame, so a desktop where two of them are animating at
+    /// once - which is what a window crossing the seam produces - would
+    /// otherwise have each pass discard the other's images and leave every
+    /// transition on the far monitor with nothing to sample.
+    pub(super) fn finish_refresh(&self, refresh: SnapshotRefresh, space: &SnapshotOutputSpace) {
         if !refresh.enabled {
             return;
         }
@@ -172,13 +208,28 @@ impl CloseSnapshotCache {
             // live surface, so its content is already in the map and only the
             // border is missing - and discarding the entry is what left a
             // window closed mid-resize with no border at all.
+            //
+            // Only the output that owns the image may replace its ring: a
+            // border cached on the far side of a seam is expressed in that
+            // monitor's space, and installing it here would draw the ring at
+            // the other output's offset and density.
             if let Some(existing) = snapshots.get_mut(&owner)
                 && !existing.borders_included
+                && existing
+                    .space
+                    .as_ref()
+                    .is_some_and(|held| held.owns(space.name()))
             {
                 existing.replace_borders(snapshot.elements);
             }
         }
-        snapshots.retain(|owner, _| refresh.retained.contains(owner));
+        snapshots.retain(|owner, snapshot| {
+            refresh.retained.contains(owner)
+                || snapshot
+                    .space
+                    .as_ref()
+                    .is_some_and(|held| !held.owns(space.name()))
+        });
         if let Some(before) = before {
             let created = snapshots
                 .keys()
@@ -196,18 +247,42 @@ impl CloseSnapshotCache {
         }
     }
 
+    /// Releases every image taken on an output this renderer no longer drives.
+    ///
+    /// Retirement is otherwise the owning output's own frame, and an output
+    /// that has been unplugged has no more frames: without this its images
+    /// would be exempt from every other output's retirement for the rest of
+    /// the session.
+    pub(crate) fn retain_outputs(&self, outputs: &[String]) {
+        self.snapshots.borrow_mut().retain(|_, snapshot| {
+            snapshot
+                .space
+                .as_ref()
+                .is_none_or(|held| outputs.iter().any(|name| held.owns(name)))
+        });
+    }
+
+    /// The image of one view, expressed in `target`'s output space.
+    ///
+    /// A window that is travelling across a monitor seam is asked for on both
+    /// outputs, and the frame it was cached from was drawn on only one of
+    /// them, so the image is relocated into the asking output's space before
+    /// it is rendered.
     pub(super) fn content_elements(
         &self,
         view_id: ViewId,
-        output_scale: f64,
+        target: &SnapshotOutputSpace,
     ) -> Vec<SceneRenderElement> {
         let snapshots = self.snapshots.borrow();
         let Some(snapshot) = snapshots.get(&view_id) else {
             return Vec::new();
         };
+        let held = snapshot.relocation_from(target);
         select_resize_source(&snapshot.elements, snapshot.resize_source.as_deref())
             .iter()
-            .filter_map(|element| element.render_content(output_scale, 1.0))
+            .filter_map(|element| {
+                relocated(element, held, target).render_content(target.scale(), 1.0)
+            })
             .collect()
     }
 
@@ -246,20 +321,19 @@ impl CloseSnapshotCache {
             view_id,
             texture,
             content,
-            output_geometry,
-            output_scale,
+            space,
             opacity,
             radius,
         } = replacement;
         let clip = super::geometry::physical_rect_from_rounded_edges(
             content,
-            output_geometry,
-            output_scale,
+            space.geometry(),
+            space.scale(),
         );
         let texture_size = texture.size();
         let rounding = (!radius.is_zero()).then(|| {
             let shape = Rectangle::new(
-                (content.loc - output_geometry.loc).to_f64(),
+                (content.loc - space.geometry().loc).to_f64(),
                 content.size.to_f64(),
             );
             let mapping = TextureRoundingMapping {
@@ -292,9 +366,21 @@ impl CloseSnapshotCache {
             snapshots
                 .get(&view_id)
                 .into_iter()
-                .flat_map(|snapshot| snapshot.elements.iter())
+                .flat_map(|snapshot| {
+                    let held = snapshot.space.clone();
+                    let space = &space;
+                    snapshot.elements.iter().map(move |element| {
+                        // The border a previous frame cached belongs to that
+                        // frame's output. A window carried across the seam
+                        // replaces its content from the other one, so the ring
+                        // has to move with it or it is drawn at the old
+                        // monitor's offset and density.
+                        held.as_ref()
+                            .filter(|held| *held != space)
+                            .map_or_else(|| element.clone(), |held| element.relocated(held, space))
+                    })
+                })
                 .filter(|element| matches!(element, CachedRenderElement::Border { .. }))
-                .cloned()
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
@@ -316,8 +402,8 @@ impl CloseSnapshotCache {
             let texture_size = replacement.texture.size();
             let clip = super::geometry::physical_rect_from_rounded_edges(
                 replacement.content,
-                replacement.output_geometry,
-                replacement.output_scale,
+                replacement.space.geometry(),
+                replacement.space.scale(),
             );
             vec![CachedRenderElement::Texture {
                 buffer: TextureBuffer::from_texture(
@@ -343,6 +429,7 @@ impl CloseSnapshotCache {
             CachedSnapshot {
                 elements,
                 resize_source,
+                space: Some(space),
                 has_content: true,
                 borders_included: !preserve_borders,
             },
@@ -387,10 +474,15 @@ impl SnapshotRefresh {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one cached ring needs its owner, its scene border, its output space and its four resolved shapes"
+    )]
     pub(super) fn cache_border(
         &mut self,
         owner: Option<ViewId>,
         border: SceneBorder,
+        space: &SnapshotOutputSpace,
         geometry: Rectangle<i32, Physical>,
         shape: Rectangle<f64, Logical>,
         radius: [f32; 4],
@@ -405,20 +497,18 @@ impl SnapshotRefresh {
             border.geometry.size
         };
         self.retained.insert(owner);
-        self.entries
-            .entry(owner)
-            .or_default()
-            .elements
-            .push(CachedRenderElement::Border {
-                id: border.id,
-                commit: border.commit,
-                color: border.color,
-                geometry,
-                logical_size,
-                shape,
-                radius,
-                ring,
-            });
+        let entry = self.entries.entry(owner).or_default();
+        entry.space = Some(space.clone());
+        entry.elements.push(CachedRenderElement::Border {
+            id: border.id,
+            commit: border.commit,
+            color: border.color,
+            geometry,
+            logical_size,
+            shape,
+            radius,
+            ring,
+        });
     }
 
     pub(super) fn cache_surface<'a>(
@@ -426,7 +516,7 @@ impl SnapshotRefresh {
         owner: Option<ViewId>,
         renderer: &GlesRenderer,
         elements: impl Iterator<Item = &'a WaylandSurfaceRenderElement<GlesRenderer>>,
-        output_scale: f64,
+        space: &SnapshotOutputSpace,
         presentation: SnapshotSurfacePresentation,
     ) {
         let Some(owner) = owner.filter(|_| self.enabled) else {
@@ -438,19 +528,99 @@ impl SnapshotRefresh {
                 CachedRenderElement::from_surface(
                     renderer,
                     element,
-                    output_scale,
+                    space.scale(),
                     presentation.clip,
                     presentation.rounding,
                 )
             })
             .collect::<Vec<_>>();
         let entry = self.entries.entry(owner).or_default();
+        entry.space = Some(space.clone());
         entry.has_content |= !cached.is_empty();
         entry.elements.extend(cached);
     }
 }
 
+/// Borrows the element unchanged on its own output and clones a converted copy
+/// only for the output that has to borrow it.
+fn relocated<'a>(
+    element: &'a CachedRenderElement,
+    source: Option<&SnapshotOutputSpace>,
+    target: &SnapshotOutputSpace,
+) -> std::borrow::Cow<'a, CachedRenderElement> {
+    match source {
+        Some(source) => std::borrow::Cow::Owned(element.relocated(source, target)),
+        None => std::borrow::Cow::Borrowed(element),
+    }
+}
+
 impl CachedRenderElement {
+    /// The same element expressed in `target`'s output space.
+    ///
+    /// Only the coordinates move: the texture, its buffer-space mapping and
+    /// every logical size are output-independent, so a relocated element draws
+    /// the same pixels at the same logical size on the other monitor.
+    fn relocated(&self, source: &SnapshotOutputSpace, target: &SnapshotOutputSpace) -> Self {
+        match self {
+            Self::Texture {
+                buffer,
+                location,
+                alpha,
+                src,
+                size,
+                clip,
+                rounding,
+            } => Self::Texture {
+                buffer: buffer.clone(),
+                location: source.relocate_point(target, *location),
+                alpha: *alpha,
+                src: *src,
+                size: *size,
+                clip: source.relocate_rect(target, *clip),
+                rounding: rounding.map(|(shape, radius, mapping)| {
+                    (source.relocate_logical(target, shape), radius, mapping)
+                }),
+            },
+            Self::Border {
+                id,
+                commit,
+                color,
+                geometry,
+                logical_size,
+                shape,
+                radius,
+                ring,
+            } => Self::Border {
+                id: id.clone(),
+                commit: *commit,
+                color: *color,
+                geometry: source.relocate_rect(target, *geometry),
+                logical_size: *logical_size,
+                shape: source.relocate_logical(target, *shape),
+                radius: *radius,
+                ring: ring.map(|(shape, radius)| (source.relocate_logical(target, shape), radius)),
+            },
+            Self::Solid {
+                id,
+                commit,
+                color,
+                alpha,
+                geometry,
+                logical_size,
+                rounding,
+            } => Self::Solid {
+                id: id.clone(),
+                commit: *commit,
+                color: *color,
+                alpha: *alpha,
+                geometry: source.relocate_rect(target, *geometry),
+                logical_size: *logical_size,
+                rounding: rounding
+                    .map(|(shape, radius)| (source.relocate_logical(target, shape), radius)),
+            },
+        }
+    }
+
     fn render_content(
         &self,
         output_scale: f64,
@@ -714,7 +884,44 @@ fn buffer_scale(element: &WaylandSurfaceRenderElement<GlesRenderer>, texture: &G
 
 #[cfg(test)]
 mod tests {
-    use super::select_resize_source;
+    use super::{CachedSnapshot, SnapshotOutputSpace, ViewImageCache, select_resize_source};
+    use crate::desktop::ViewId;
+    use smithay::utils::Rectangle;
+
+    /// Images are retired by the output that took them, on its own frame. An
+    /// output that has been unplugged has no more frames, so without this its
+    /// images would stay exempt from every other output's retirement for the
+    /// rest of the session.
+    #[test]
+    fn unplugging_an_output_releases_the_images_it_took() {
+        let space = |name: &str, x| {
+            SnapshotOutputSpace::new(
+                name,
+                Rectangle::new((x, 0).into(), (2560, 1440).into()),
+                1.0,
+            )
+        };
+        let cache = ViewImageCache::new(false);
+        let (stays, goes) = (ViewId::for_test(1), ViewId::for_test(2));
+        {
+            let mut snapshots = cache.snapshots.borrow_mut();
+            for (view, name, x) in [(stays, "HL-1", 0), (goes, "HL-2", 2560)] {
+                snapshots.insert(
+                    view,
+                    CachedSnapshot {
+                        space: Some(space(name, x)),
+                        has_content: true,
+                        ..CachedSnapshot::default()
+                    },
+                );
+            }
+        }
+
+        cache.retain_outputs(&["HL-1".to_owned()]);
+        let snapshots = cache.snapshots.borrow();
+        assert!(snapshots.contains_key(&stays));
+        assert!(!snapshots.contains_key(&goes));
+    }
 
     #[test]
     fn zoom_close_and_resize_keep_distinct_accepted_representations() {

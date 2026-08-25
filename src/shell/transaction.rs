@@ -229,10 +229,13 @@ impl ShellState {
             );
             self.presentation.presented.set_view_drawn(id, drawn);
         }
-        // A new held transaction starts from pixels the user actually saw
-        // The accepted positions are now encoded in the presented scene, so the
-        // superseded transitions must not apply their offsets a second time
-        self.settle_window_movements();
+        // A new held transaction starts from pixels the user actually saw, and
+        // both motion kinds are frozen at the sample that produced them. The
+        // round that follows replaces them; if none does, because the action
+        // turned out to change nothing, `finish_resize_transactions` gives them
+        // back their own clock rather than leaving the desktop on the frame
+        // they were frozen at.
+        self.hold_window_movements();
         self.hold_window_resizes();
     }
 
@@ -346,9 +349,20 @@ impl ShellState {
             scale: 1.0,
             offset: (0, 0),
         };
-        let Some(effects) = self.capture_closing_visuals(view_id, &output_name, &handoff) else {
+        let Some(mut effects) = self.capture_closing_visuals(view_id, &output_name, &handoff)
+        else {
             return false;
         };
+        // A vacated-slot image and its live dragged window coexist in one
+        // scene. Their backdrop effects therefore are two render-element
+        // instances even though both originated from one view. Reusing the
+        // live effect identity makes Smithay treat them as duplicates and
+        // discard framebuffer-effect caching for every frame of the grab.
+        // Detached close/minimize images replace their live view and keep the
+        // original identity; only this simultaneous copy needs its own.
+        for effect in &mut effects {
+            effect.id = smithay::backend::renderer::element::Id::new();
+        }
         let special = self.presented_is_special(view_id);
         let generation = self.next_generation();
         let barrier = self.presentation.queue_latest_with_blocker(None);

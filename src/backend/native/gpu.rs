@@ -14,11 +14,17 @@ use smithay::{
 use tracing::{debug, info};
 
 use super::error::ScanoutError;
-use crate::capture::CaptureDmaConfig;
+use crate::{capture::CaptureDmaConfig, rendering::ViewImageCache};
 
 pub(super) struct NativeGpu {
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
+    /// One image store for every output this GPU drives.
+    ///
+    /// The images are renderer resources, so they belong beside the renderer
+    /// rather than to any one output: a window carried across a monitor seam
+    /// is drawn on both sides from the same image.
+    view_images: ViewImageCache,
     render_node: DrmNode,
 }
 
@@ -40,6 +46,7 @@ impl NativeGpu {
         Ok(Self {
             gbm,
             renderer,
+            view_images: ViewImageCache::new(crate::rendering::profile_render()),
             render_node,
         })
     }
@@ -50,6 +57,16 @@ impl NativeGpu {
 
     pub(super) fn renderer(&mut self) -> &mut GlesRenderer {
         &mut self.renderer
+    }
+
+    pub(super) const fn view_images(&self) -> &ViewImageCache {
+        &self.view_images
+    }
+
+    /// The renderer together with the images it holds, for the paths that need
+    /// both at once.
+    pub(super) fn render_context(&mut self) -> (&mut GlesRenderer, &ViewImageCache) {
+        (&mut self.renderer, &self.view_images)
     }
 
     pub(super) fn formats(&self) -> FormatSet {

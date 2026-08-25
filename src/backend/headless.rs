@@ -38,7 +38,7 @@ use crate::{
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
         CaptureRenderContext, CaptureRenderError, CursorRenderer, CursorSnapshot, RenderTarget,
-        SceneOutput, finish_capture_readback, output_geometry, render_capture,
+        SceneOutput, ViewImageCache, finish_capture_readback, output_geometry, render_capture,
         take_presentation_feedback,
     },
     shell::SceneElement,
@@ -70,6 +70,8 @@ struct HeadlessOutput {
 
 pub(crate) struct HeadlessBackend {
     renderer: GlesRenderer,
+    /// One image store for every output, because they share one renderer.
+    view_images: ViewImageCache,
     outputs: Vec<HeadlessOutput>,
     clear_color: [f32; 4],
     started_at: Instant,
@@ -143,6 +145,7 @@ impl HeadlessBackend {
         );
         Ok(Self {
             renderer,
+            view_images: ViewImageCache::new(crate::rendering::profile_render()),
             outputs,
             clear_color,
             started_at: Instant::now(),
@@ -317,6 +320,7 @@ impl HeadlessBackend {
             &mut self.renderer,
             CaptureRenderContext {
                 cursor_renderer: &output.cursor_renderer,
+                view_images: &self.view_images,
                 scene,
                 cursor,
                 output_geometry: geometry,
@@ -366,6 +370,7 @@ impl HeadlessBackend {
             .context("binding the headless output target")?;
         let elements = output.cursor_renderer.scene_elements(
             &mut self.renderer,
+            &self.view_images,
             surfaces,
             cursor,
             SceneOutput {
@@ -395,16 +400,16 @@ impl HeadlessBackend {
             closing_failed: output.cursor_renderer.take_closing_failure(),
             animation_resources: output
                 .cursor_renderer
-                .animation_snapshot_stats()
+                .animation_snapshot_stats(&self.view_images)
                 .unwrap_or_default(),
             ..HeadlessRenderStatus::default()
         };
         output
             .cursor_renderer
-            .accept_resize_frame(&self.renderer, &name);
+            .accept_resize_frame(&self.renderer, &self.view_images, &name);
         output
             .cursor_renderer
-            .accept_opening_frame(&self.renderer, &name);
+            .accept_opening_frame(&self.renderer, &self.view_images, &name);
         if let Some(damage) = result.damage {
             let mut feedback = take_presentation_feedback(
                 &output.output,

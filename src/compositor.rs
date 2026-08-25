@@ -497,6 +497,7 @@ impl State {
         let name = output.name();
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(output, now);
+        self.refresh_geometry_motion_pacing();
         self.prepare_output_timing(output, target);
         self.prepare_window_move_frame(&name, target);
         self.prepare_window_resize_frame(&name, target);
@@ -590,6 +591,7 @@ impl State {
         }
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(&output, now);
+        self.refresh_geometry_motion_pacing();
         self.prepare_output_timing(&output, target);
         self.prepare_window_move_frame(&output.name(), target);
         self.prepare_window_resize_frame(&output.name(), target);
@@ -705,6 +707,7 @@ impl State {
                     .collect::<Vec<_>>(),
             );
         }
+        self.refresh_geometry_motion_pacing();
         for (output, target) in &output_targets {
             self.prepare_output_timing(output, *target);
             self.prepare_window_move_frame(&output.name(), *target);

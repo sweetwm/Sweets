@@ -81,13 +81,26 @@ impl WindowMovement {
         }
     }
 
-    pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
-        self.core.set_exclusive_output(exclusive_output);
+    pub(super) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
+        self.core.set_outputs(outputs);
         self
     }
 
     pub(super) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
+    }
+
+    pub(super) fn outputs(&self) -> &super::motion::MotionOutputs {
+        self.core.outputs()
+    }
+
+    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+        self.core
+            .update_pacing_output(source_area, destination_area);
+    }
+
+    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+        self.core.paced_by(output_name)
     }
 
     fn prepare(&mut self, sampled_at: Duration) -> bool {
@@ -135,7 +148,7 @@ impl WindowMovement {
 
     /// Gives this movement back to its own clock; see
     /// [`super::motion::MotionCore::resume`].
-    pub(super) const fn resume(&mut self) -> bool {
+    pub(super) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
@@ -163,6 +176,14 @@ impl WindowMovement {
 
     pub(super) fn output_name(&self) -> &str {
         self.core.output_name()
+    }
+
+    /// True while this movement is drawn on `output_name`; see
+    /// [`super::motion::MotionOutputs::draw_on`].
+    pub(super) fn draws_on(&self, output_name: &str) -> bool {
+        self.core
+            .outputs()
+            .draw_on(self.core.output_name(), output_name)
     }
 
     fn damage(&self, special: bool) -> Option<SceneDamage> {
@@ -237,7 +258,7 @@ impl ShellState {
         let mut prepared = false;
         for view in &mut self.views {
             if let Some(movement) = view.motion.as_mut().and_then(GeometryMotion::as_move_mut)
-                && movement.output_name() == output_name
+                && movement.paced_by(output_name)
             {
                 prepared |= movement.prepare(sampled_at);
             }
@@ -252,7 +273,7 @@ impl ShellState {
                 .as_ref()
                 .and_then(GeometryMotion::as_move)
                 .is_some_and(|movement| {
-                    movement.output_name() == output_name && movement.pending.is_some()
+                    movement.draws_on(output_name) && movement.pending.is_some()
                 })
         });
         let completed = self
@@ -260,7 +281,7 @@ impl ShellState {
             .iter_mut()
             .filter_map(|view| {
                 let movement = view.motion.as_mut()?.as_move_mut()?;
-                (movement.output_name() == output_name && movement.accept()).then_some(view.id())
+                (movement.draws_on(output_name) && movement.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
@@ -277,12 +298,45 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_move)
-                .is_some_and(|movement| movement.output_name() == output_name)
+                // A held movement prepares no sample, so pacing an output for
+                // one asks for frames that can never advance it. The resize
+                // side already excluded them; movements could not be held at
+                // all until they were made symmetric with it.
+                .is_some_and(|movement| movement.draws_on(output_name) && !movement.core.is_held())
         })
     }
 
     pub(crate) fn window_move_blocks_scanout(&self, output_name: &str) -> bool {
         self.window_move_paces_output(output_name)
+    }
+
+    /// Freezes every movement at its accepted sample for the round a capture is
+    /// about to install, exactly as `hold_window_resizes` does for the other
+    /// kind.
+    ///
+    /// This used to settle them instead. A capture runs before the action is
+    /// known to change anything, so an action the desktop rejects - a
+    /// directional move already at the edge of its layout is the ordinary one -
+    /// destroyed every running movement and snapped its window to the target,
+    /// while a resize in the same position was held and resumed. That is the
+    /// drift `MotionCore` exists to prevent, and it was the reported "the
+    /// animation is much more likely to be cancelled at the edge".
+    ///
+    /// A round that follows replaces these motions anyway; when none follows,
+    /// `resume_ownerless_motions` gives them back their own clock.
+    pub(crate) fn hold_window_movements(&mut self) -> bool {
+        let dragged = self.motion_owned_by_pointer_grab();
+        let mut changed = false;
+        for view in &mut self.views {
+            if Some(view.id()) != dragged
+                && let Some(movement) = view.motion.as_mut().and_then(GeometryMotion::as_move_mut)
+            {
+                movement.pending = None;
+                movement.core.hold();
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub(crate) fn settle_window_movements(&mut self) -> bool {
@@ -327,7 +381,23 @@ impl ShellState {
         ))
     }
 
-    pub(super) fn movement_offset(&self, id: ViewId, scene: bool) -> Point<i32, Logical> {
+    /// How far this view is drawn from `presented`, which is where the caller
+    /// would otherwise place it.
+    ///
+    /// Measured against the presented rectangle rather than the movement's own
+    /// target, so the result is the movement's absolute sample whatever the
+    /// presented sample happens to say. Both agree while a round owns the view,
+    /// because its handoff installed the target as the hold; they differ for
+    /// the frames between a capture - which rewrites the hold to the accepted
+    /// sample - and the round that replaces the motion. Measuring from the
+    /// target there would apply the remaining travel a second time, which is
+    /// why movements used to be settled by a capture where resizes were held.
+    pub(super) fn movement_offset(
+        &self,
+        id: ViewId,
+        presented: LayoutRect,
+        scene: bool,
+    ) -> Point<i32, Logical> {
         let Some(movement) = self
             .views
             .iter()
@@ -346,12 +416,12 @@ impl ShellState {
                 .outer
                 .location
                 .0
-                .saturating_sub(movement.target.outer.location.0),
+                .saturating_sub(presented.location.0),
             geometry
                 .outer
                 .location
                 .1
-                .saturating_sub(movement.target.outer.location.1),
+                .saturating_sub(presented.location.1),
         ))
     }
 
@@ -485,21 +555,24 @@ mod tests {
         let damage = movement.damage(false).expect("prepared movement damage");
         assert_eq!(damage.geometry.loc, (50, 50).into());
         assert_eq!(damage.geometry.size, (550, 380).into());
-        assert!(!damage.exclusive_output);
+        // An ordinary layout movement is display-owned by the output pacing it.
+        assert!(damage.exclusive_output);
 
-        let mut exclusive = WindowMovement::new(
+        // A drag residual is not: nothing confines direct manipulation, so its
+        // damage reaches every output the drag crosses.
+        let mut unconfined = WindowMovement::new(
             TransitionGeneration::FIRST,
             "destination".to_owned(),
             source,
             target,
             spec(),
         )
-        .with_exclusive_output(true);
-        exclusive.prepare(Duration::ZERO);
+        .with_outputs(super::super::motion::MotionOutputs::Unconfined);
+        unconfined.prepare(Duration::ZERO);
         assert!(
-            exclusive
+            !unconfined
                 .damage(false)
-                .expect("prepared exclusive movement damage")
+                .expect("prepared unconfined movement damage")
                 .exclusive_output
         );
     }
@@ -588,5 +661,42 @@ mod tests {
 
         assert_eq!(interrupted.scene_geometry(), accepted);
         assert_eq!(interrupted.accepted_geometry(), accepted);
+    }
+
+    /// A crossing view has one shared geometry even when its two outputs run at
+    /// different refresh rates. The clock follows the output containing most
+    /// of the view, and a target prediction older than the last source sample
+    /// is ignored rather than making the window step backwards.
+    #[test]
+    fn mixed_refresh_clock_handoff_keeps_crossing_geometry_monotonic() {
+        let source = MoveGeometry {
+            outer: LayoutRect::new((0, 0), (100, 80)),
+            content: LayoutRect::new((2, 2), (96, 76)),
+        };
+        let target = source.translated((200, 0).into());
+        let mut movement = WindowMovement::new(
+            TransitionGeneration::FIRST,
+            "60hz".to_owned(),
+            source,
+            target,
+            spec(),
+        )
+        .with_outputs(super::super::motion::MotionOutputs::Crossing(
+            "144hz".to_owned(),
+        ));
+
+        assert!(movement.paced_by("60hz"));
+        assert!(movement.prepare(Duration::from_millis(16)));
+        assert!(!movement.accept());
+        assert!(movement.prepare(Duration::from_millis(49)));
+        assert!(!movement.accept());
+        let before_handoff = movement.accepted_geometry().outer.location.0;
+
+        movement.update_pacing_output(40, 60);
+        assert!(movement.paced_by("144hz"));
+        assert!(!movement.paced_by("60hz"));
+        assert!(!movement.prepare(Duration::from_millis(45)));
+        assert!(movement.prepare(Duration::from_millis(52)));
+        assert!(movement.scene_geometry().outer.location.0 >= before_handoff);
     }
 }

@@ -300,8 +300,6 @@ pub(crate) struct ResizeSceneSample {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: FrozenResizeContent,
-    /// True while this resize may only be drawn on the output pacing it.
-    pub(crate) exclusive_output: bool,
 }
 
 impl ResizeSceneSample {
@@ -335,14 +333,36 @@ impl WindowResize {
         self.core.output_name()
     }
 
+    /// True while this resize is drawn on `output_name`; see
+    /// [`super::motion::MotionOutputs::draw_on`].
+    pub(super) fn draws_on(&self, output_name: &str) -> bool {
+        self.core
+            .outputs()
+            .draw_on(self.core.output_name(), output_name)
+    }
+
     /// True while this resize may only be drawn on its own output.
     pub(super) const fn exclusive_output(&self) -> bool {
         self.core.exclusive_output()
     }
 
-    pub(super) fn with_exclusive_output(mut self, exclusive_output: bool) -> Self {
-        self.core.set_exclusive_output(exclusive_output);
+    /// Which outputs this resize owns while it runs.
+    pub(super) fn outputs(&self) -> &super::motion::MotionOutputs {
+        self.core.outputs()
+    }
+
+    pub(super) fn with_outputs(mut self, outputs: super::motion::MotionOutputs) -> Self {
+        self.core.set_outputs(outputs);
         self
+    }
+
+    pub(super) fn update_pacing_output(&mut self, source_area: i64, destination_area: i64) {
+        self.core
+            .update_pacing_output(source_area, destination_area);
+    }
+
+    pub(super) fn paced_by(&self, output_name: &str) -> bool {
+        self.core.paced_by(output_name)
     }
 
     pub(super) fn new(
@@ -461,7 +481,6 @@ impl WindowResize {
                 progress,
             ),
             frozen_content: self.content_path.frame_at(progress),
-            exclusive_output: self.core.exclusive_output(),
         }
     }
 
@@ -501,7 +520,7 @@ impl WindowResize {
     }
 
     /// Gives this resize back to its own clock; see [`super::motion::MotionCore::resume`].
-    pub(super) const fn resume(&mut self) -> bool {
+    pub(super) fn resume(&mut self) -> bool {
         self.core.resume()
     }
 
@@ -530,7 +549,7 @@ impl ShellState {
         let mut prepared = false;
         for view in &mut self.views {
             if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut)
-                && resize.output_name() == output_name
+                && resize.paced_by(output_name)
             {
                 prepared |= resize.prepare(sampled_at);
             }
@@ -543,16 +562,14 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| {
-                    resize.output_name() == output_name && resize.pending.is_some()
-                })
+                .is_some_and(|resize| resize.draws_on(output_name) && resize.pending.is_some())
         });
         let completed = self
             .views
             .iter_mut()
             .filter_map(|view| {
                 let resize = view.motion.as_mut()?.as_resize_mut()?;
-                (resize.output_name() == output_name && resize.accept()).then_some(view.id())
+                (resize.draws_on(output_name) && resize.accept()).then_some(view.id())
             })
             .collect::<Vec<_>>();
         for id in completed {
@@ -574,6 +591,11 @@ impl ShellState {
             .views
             .iter_mut()
             .filter_map(|view| view.motion.as_mut().and_then(GeometryMotion::as_resize_mut))
+            // Deliberately the pacing output alone, unlike every other
+            // per-output question here: this is the fence that lets a newer
+            // transaction reconfigure the same clients, and a second monitor
+            // reaching it first would release it before the pacing one has
+            // taken its immutable copy of the source and destination frames.
             .filter(|resize| resize.output_name() == output_name)
         {
             changed |= resize.mark_materialized();
@@ -593,7 +615,7 @@ impl ShellState {
             view.motion
                 .as_ref()
                 .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| resize.output_name() == output_name && !resize.core.is_held())
+                .is_some_and(|resize| resize.draws_on(output_name) && !resize.core.is_held())
         })
     }
 

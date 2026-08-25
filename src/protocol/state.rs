@@ -415,6 +415,10 @@ impl State {
             .prepare_window_resize_frame(output_name, sampled_at)
     }
 
+    pub(crate) fn refresh_geometry_motion_pacing(&mut self) {
+        self.shell.refresh_geometry_motion_pacing();
+    }
+
     pub(crate) fn prepare_window_open_frame(
         &mut self,
         output_name: &str,

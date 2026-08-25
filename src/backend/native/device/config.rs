@@ -172,7 +172,7 @@ impl NativeDrmDevice {
             };
             let Some(mode) = drm_mode_for(&candidate, target.mode) else {
                 outputs.extend(reusable.into_values());
-                self.outputs = outputs;
+                self.install_outputs(outputs);
                 return Err(NativeBackendError::OutputConfig(
                     OutputConfigError::UnsupportedMode {
                         output: candidate.name,
@@ -185,7 +185,7 @@ impl NativeDrmDevice {
             };
             let Some(crtc) = assigned_crtc(&assignments, &candidate.name) else {
                 outputs.extend(reusable.into_values());
-                self.outputs = outputs;
+                self.install_outputs(outputs);
                 return Err(NativeBackendError::NoCrtc {
                     output: candidate.name,
                 });
@@ -213,7 +213,7 @@ impl NativeDrmDevice {
                 Ok(output) => outputs.push(output),
                 Err(error) => {
                     outputs.extend(reusable.into_values());
-                    self.outputs = outputs;
+                    self.install_outputs(outputs);
                     return Err(NativeBackendError::ConfigureOutput {
                         output: target.name.clone(),
                         source: error,
@@ -222,7 +222,7 @@ impl NativeDrmDevice {
             }
         }
 
-        self.outputs = outputs;
+        self.install_outputs(outputs);
         Ok(true)
     }
 

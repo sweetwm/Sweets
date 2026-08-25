@@ -109,6 +109,55 @@ impl SceneSurface {
     }
 }
 
+/// Which outputs one resize transition belongs to while it runs.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ResizeOutputOwnership {
+    /// The output pacing the transition.
+    source: String,
+    outputs: super::motion::MotionOutputs,
+}
+
+impl ResizeOutputOwnership {
+    /// A resize that stays on the output pacing it.
+    pub(crate) fn confined(source: String) -> Self {
+        Self {
+            source,
+            outputs: super::motion::MotionOutputs::Confined,
+        }
+    }
+
+    pub(super) fn of_motion(motion: &super::motion::GeometryMotion) -> Self {
+        Self {
+            source: motion.output_name().to_owned(),
+            outputs: motion.outputs().clone(),
+        }
+    }
+
+    /// True while this resize may only be drawn on the output pacing it.
+    pub(crate) const fn is_confined(&self) -> bool {
+        self.outputs.is_confined()
+    }
+
+    /// A confined resize is drawn only where the output pacing it reaches. A
+    /// crossing one belongs to both of its outputs for its whole run, so each
+    /// prepares it from the same client frame rather than joining whenever the
+    /// travelling rectangle happens to arrive. An unconfined one is drawn
+    /// wherever it reaches and names no second output.
+    fn visible_on(
+        &self,
+        drawn: Rectangle<i32, Logical>,
+        output_name: &str,
+        output_geometry: Rectangle<i32, Logical>,
+    ) -> bool {
+        if self.is_confined() {
+            return self.source == output_name && drawn.overlaps(output_geometry);
+        }
+        self.source == output_name
+            || self.outputs.crossing_to() == Some(output_name)
+            || drawn.overlaps(output_geometry)
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct SceneBorder {
     pub(crate) id: Id,
@@ -187,8 +236,14 @@ pub(crate) struct SceneResize {
     pub(crate) opacity: f32,
     pub(crate) radius: sweets_config::CornerRadius,
     pub(crate) frozen_content: super::resize::FrozenResizeContent,
-    /// True while this resize may only be drawn on its destination output.
-    pub(crate) exclusive_output: bool,
+    /// The outputs this resize owns while it runs.
+    ///
+    /// A confined resize owns only the one pacing it. A seam-crossing one owns
+    /// the pair, and both prepare it for its whole run rather than from the
+    /// frame its rectangle happens to reach them. The pair comes from the
+    /// motion rather than from the presented sample, which every capture
+    /// rewrites from the source output.
+    pub(crate) outputs: ResizeOutputOwnership,
     pub(crate) destination: SceneSurface,
     pub(crate) content_revision: u64,
     pub(crate) protocol_blurs: Vec<SceneBlur>,
@@ -285,18 +340,27 @@ impl SceneElement {
                 output_geometry,
             ),
             // A resize is normally display-owned by the output pacing it. The
-            // one that continues a pointer drop onto another output is not:
-            // the window it took over from the drag was drawn on both sides of
-            // the seam, and confining it to its destination made the half on
+            // one that crosses the seam is not: the keyboard output move and
+            // the motion continuing a pointer drop are both drawn on both
+            // sides, and confining the drop to its destination made the half on
             // the source output vanish the instant the button came up.
-            Self::Resize(resize) => {
-                (!resize.exclusive_output || resize.destination.output_name == output_name)
-                    && Rectangle::new(
-                        resize.geometry_outer.location.into(),
-                        resize.geometry_outer.size.into(),
-                    )
-                    .overlaps(output_geometry)
-            }
+            //
+            // Such a transition is also prepared on both of the outputs it owns
+            // for its whole run, not from the frame its rectangle first reaches
+            // one of them. Each output holds the window's pixels at its own
+            // density, and a late joiner would take its image from a different
+            // client frame than its neighbour is already drawing - so the two
+            // halves would disagree across the seam, and the joining output
+            // would have to find a covering commit at whatever moment it
+            // happened to arrive.
+            Self::Resize(resize) => resize.outputs.visible_on(
+                Rectangle::new(
+                    resize.geometry_outer.location.into(),
+                    resize.geometry_outer.size.into(),
+                ),
+                output_name,
+                output_geometry,
+            ),
             Self::Damage(damage) => {
                 (!damage.exclusive_output || damage.output_name == output_name)
                     && damage.geometry.overlaps(output_geometry)
@@ -557,7 +621,10 @@ impl ShellState {
                     opacity: sample.opacity,
                     radius: sample.radius,
                     frozen_content: sample.frozen_content,
-                    exclusive_output: sample.exclusive_output,
+                    outputs: self.views[index].motion.as_ref().map_or_else(
+                        || ResizeOutputOwnership::confined(output_name.clone()),
+                        ResizeOutputOwnership::of_motion,
+                    ),
                     destination,
                     content_revision: self.views[index].content_revision(),
                     protocol_blurs,
@@ -1110,7 +1177,7 @@ fn resolved_corner_radius(
 #[cfg(test)]
 mod tests {
     use super::{
-        SceneBlur, SceneBorder, SceneDamage, SceneElement, SceneRounding,
+        ResizeOutputOwnership, SceneBlur, SceneBorder, SceneDamage, SceneElement, SceneRounding,
         output_owned_animation_visible, project_opening_blur, project_window_blur,
         resolved_corner_radius,
     };
@@ -1204,6 +1271,35 @@ mod tests {
                     .visible_on_output("right", Rectangle::new((100, 0).into(), (100, 100).into()))
             );
         }
+    }
+
+    /// A window carried across the seam is drawn on both monitors, and both
+    /// prepare it for the whole transition rather than from the frame its
+    /// rectangle happens to reach them: each holds its pixels at its own
+    /// density, and a late joiner would take its image from a different client
+    /// frame than its neighbour is already drawing.
+    #[test]
+    fn a_seam_crossing_resize_is_owned_by_both_of_its_outputs_for_its_whole_run() {
+        let left = Rectangle::new((0, 0).into(), (100, 100).into());
+        let right = Rectangle::new((100, 0).into(), (100, 100).into());
+        let far = Rectangle::new((200, 0).into(), (100, 100).into());
+        // Still wholly on the monitor it is leaving.
+        let drawn = Rectangle::new((10, 10).into(), (40, 40).into());
+        let crossing = ResizeOutputOwnership {
+            source: "left".to_owned(),
+            outputs: super::super::motion::MotionOutputs::Crossing("right".to_owned()),
+        };
+        assert!(crossing.visible_on(drawn, "left", left));
+        assert!(crossing.visible_on(drawn, "right", right));
+        // A third monitor the transition does not own never sees it.
+        assert!(!crossing.visible_on(drawn, "far", far));
+
+        // An ordinary layout resize stays display-owned by the output pacing
+        // it, and is drawn only where its rectangle actually reaches.
+        let confined = ResizeOutputOwnership::confined("left".to_owned());
+        assert!(confined.is_confined());
+        assert!(confined.visible_on(drawn, "left", left));
+        assert!(!confined.visible_on(drawn, "right", right));
     }
 
     #[test]
