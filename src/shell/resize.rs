@@ -333,6 +333,12 @@ impl WindowResize {
         self.core.output_name()
     }
 
+    /// The output this is currently presented on; see
+    /// [`super::motion::MotionCore::pacing_output`].
+    pub(super) fn pacing_output(&self) -> &str {
+        self.core.pacing_output()
+    }
+
     /// True while this resize is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
     pub(super) fn draws_on(&self, output_name: &str) -> bool {
@@ -697,7 +703,7 @@ impl ShellState {
         Some((
             resize.accepted.outer,
             resize.accepted.content,
-            resize.output_name(),
+            resize.pacing_output(),
             resize.exclusive_output(),
         ))
     }

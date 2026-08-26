@@ -65,6 +65,11 @@ struct ResizeEntry {
     /// window to publish: a crossing resize starts with its rectangle wholly on
     /// the pacing output.
     owns_content: bool,
+    /// True when no image of where the window came from exists anywhere.
+    ///
+    /// Such a transition draws its destination candidate in both halves; see
+    /// where it is set for why the candidate rather than a copy of it.
+    source_unavailable: bool,
     /// Absent for a transition whose destination frame covers its whole path.
     ///
     /// Such a resize never submits the source frame, so requiring an image of
@@ -205,12 +210,19 @@ impl ResizeRenderCache {
             // Nothing can publish one either, since publishing needs a
             // successful prepare and preparing needs the image.
             //
-            // Break that circle with the frame that is always available. The
-            // destination is the client's current content at the target size,
-            // so the geometry still animates and only the crossfade between
-            // two client reflows is lost. It is a visible degradation and it
-            // is logged, but it is bounded and smooth, where failing cancels
-            // the animation outright and drops the window to its target.
+            // Break that circle by animating from the destination candidate
+            // instead. The geometry still travels; only the crossfade between
+            // two client reflows is lost, which is the part that genuinely
+            // needs an image of where the window came from.
+            //
+            // The candidate, not a copy of it. Cloning the destination texture
+            // here froze whatever the client had at that instant, and the
+            // clients this happens to are the slow ones - a GTK window
+            // answering a burst of configures has cleared its surface and not
+            // yet painted, so the frozen copy is a blank frame held for the
+            // whole animation. The live candidate is refreshed each frame, so
+            // the window fills in as the client draws.
+            let mut source_unavailable = false;
             let source = match resize
                 .samples_source_frame()
                 .then(|| self.prepare_source(renderer, snapshots, views, resize, output))
@@ -225,10 +237,12 @@ impl ResizeRenderCache {
                         %error,
                         "resize animating from its destination frame; no source image exists"
                     );
-                    Some(destination.clone())
+                    source_unavailable = true;
+                    None
                 }
             };
             self.entries.push(ResizeEntry {
+                source_unavailable,
                 // The pacing output, not the destination one. They are the
                 // same for a confined resize and differ for every crossing
                 // one, where the destination output has nothing of the window
@@ -249,12 +263,20 @@ impl ResizeRenderCache {
             self.entries.len() - 1
         };
 
+        // A transition with no source image draws its destination candidate
+        // for its whole run, in both halves. It is refreshed while the
+        // transition is live, so a client still painting catches up on screen
+        // rather than being held at the frame it happened to have when the
+        // animation started.
         let frozen = match resize.frozen_content {
-            FrozenResizeContent::Source => self.entries[index]
+            FrozenResizeContent::Source if !self.entries[index].source_unavailable => self.entries
+                [index]
                 .source
                 .as_ref()
                 .ok_or(ResizeRenderError::MissingSourceFrame)?,
-            FrozenResizeContent::Destination => &self.entries[index].destination,
+            FrozenResizeContent::Source | FrozenResizeContent::Destination => {
+                &self.entries[index].destination
+            }
         };
         let content = Rectangle::new(
             resize.geometry_content.location.into(),

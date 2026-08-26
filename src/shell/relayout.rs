@@ -397,18 +397,41 @@ impl ShellState {
                     ),
                     self.desktop.is_visible(candidate.id),
                 )
-                .map(|reason| (candidate.id, reason))
+                .map(|reason| {
+                    // The arguments the decision was actually made from, not
+                    // values re-derived beside it. Logging `presented_output_name`
+                    // here instead of `candidate.source_output` produced a line
+                    // showing the two outputs equal on a member the check had
+                    // just rejected for differing - which is impossible, and cost
+                    // a round to notice was the diagnostic's fault rather than
+                    // the compositor's.
+                    (
+                        candidate.id,
+                        reason,
+                        candidate.source_output.clone(),
+                        self.desktop
+                            .output_name_for_view(candidate.id)
+                            .map(str::to_owned),
+                        self.continuing_crossing(candidate.id).map(str::to_owned),
+                    )
+                })
             })
             .collect::<Vec<_>>();
         if !ineligible.is_empty() {
+            // The reason alone has never been enough to act on. `OutputTransfer`
+            // means this member is presented on an output its target is not on,
+            // and which two outputs those are - plus whether a crossing is still
+            // in flight to carry it - is what separates a stale presented
+            // sample from a policy that should have named the view.
             debug!(
-                ?ineligible,
+                detail = ?ineligible,
+                policy = ?layout_reposition,
                 "relayout admission placed ineligible members directly"
             );
         }
         let changed = changed
             .into_iter()
-            .filter(|member| !ineligible.iter().any(|(id, _)| *id == member.candidate.id))
+            .filter(|member| !ineligible.iter().any(|(id, ..)| *id == member.candidate.id))
             .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because every member was ineligible");

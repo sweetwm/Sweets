@@ -186,10 +186,27 @@ impl MotionCore {
 
     /// True when `output_name` supplies this motion's presentation timestamp.
     pub(super) fn paced_by(&self, output_name: &str) -> bool {
-        if self.pacing_destination {
-            self.outputs.crossing_to() == Some(output_name)
+        self.pacing_output() == output_name
+    }
+
+    /// The output this motion is currently presented on.
+    ///
+    /// `output_name` is where the motion *started* and never changes, so a
+    /// crossing motion keeps naming the monitor it is leaving for its whole
+    /// run. Every capture writes the presented sample from this, and the sample
+    /// is what admission later compares against the desktop: a window that
+    /// crossed would be recorded as still presented on its old output, and the
+    /// next round - carrying no policy, because it moves nothing across
+    /// outputs - would judge it to be changing output and place it directly.
+    /// That is a window snapping while its neighbours animate, on the third of
+    /// three moves, once the crossing that would have excused it has ended.
+    pub(super) fn pacing_output(&self) -> &str {
+        if self.pacing_destination
+            && let Some(destination) = self.outputs.crossing_to()
+        {
+            destination
         } else {
-            self.output_name == output_name
+            &self.output_name
         }
     }
 

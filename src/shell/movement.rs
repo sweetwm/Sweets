@@ -190,6 +190,12 @@ impl WindowMovement {
         self.core.output_name()
     }
 
+    /// The output this is currently presented on; see
+    /// [`super::motion::MotionCore::pacing_output`].
+    pub(super) fn pacing_output(&self) -> &str {
+        self.core.pacing_output()
+    }
+
     /// True while this movement is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
     pub(super) fn draws_on(&self, output_name: &str) -> bool {
@@ -397,7 +403,7 @@ impl ShellState {
         Some((
             geometry.outer,
             geometry.content,
-            movement.output_name(),
+            movement.pacing_output(),
             movement.exclusive_output(),
         ))
     }
