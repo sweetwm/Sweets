@@ -65,6 +65,69 @@ fn explicit_log_override_does_not_mutate_the_archive() {
     );
 }
 
+/// A debug-log session must actually be verbose.
+///
+/// The compositor's logging reads `RUST_LOG` and nothing else, so for as long
+/// as `--debug-log` only redirected stderr it produced a durable log with
+/// nothing diagnostic in it. A reproduction captured in that session answered
+/// no question it was started to answer, and two fixes were attempted without
+/// the evidence it should have carried.
+#[test]
+fn a_debug_log_session_is_verbose_and_defers_to_an_explicit_filter() {
+    let fixture = Fixture::new("debug-filter");
+    let default_log = fixture.root.join("default.log");
+    let mut command = fixture.launcher("/usr/bin/env");
+    command
+        .arg("--debug-log")
+        .env("SWEETS_SESSION_LOG", &default_log);
+    command.env_remove("RUST_LOG");
+    assert_success(&command.output());
+    let log = fs::read_to_string(&default_log)
+        .unwrap_or_else(|error| panic!("cannot read debug log: {error}"));
+    assert!(
+        log.lines()
+            .any(|line| line == "RUST_LOG=sweets=info,sweets::shell=debug,sweets::rendering=debug"),
+        "debug-log session did not raise the filter"
+    );
+
+    assert!(
+        log.lines()
+            .any(|line| line == "SWEETS_DEBUG_PRESENTATION_COVERAGE=1"),
+        "debug-log session did not arm the coverage probe"
+    );
+
+    let explicit_log = fixture.root.join("explicit.log");
+    let mut command = fixture.launcher("/usr/bin/env");
+    command
+        .arg("--debug-log")
+        .env("SWEETS_SESSION_LOG", &explicit_log)
+        .env("RUST_LOG", "sweets=trace");
+    assert_success(&command.output());
+    let log = fs::read_to_string(&explicit_log)
+        .unwrap_or_else(|error| panic!("cannot read debug log: {error}"));
+    assert!(
+        log.lines().any(|line| line == "RUST_LOG=sweets=trace"),
+        "explicit filter was overridden"
+    );
+
+    let plain_log = fixture.root.join("plain.log");
+    let mut command = fixture.launcher("/usr/bin/env");
+    command.env("SWEETS_SESSION_LOG", &plain_log);
+    command.env_remove("RUST_LOG");
+    assert_success(&command.output());
+    let log = fs::read_to_string(&plain_log)
+        .unwrap_or_else(|error| panic!("cannot read session log: {error}"));
+    assert!(
+        !log.lines().any(|line| line.starts_with("RUST_LOG=")),
+        "an ordinary session gained a filter it did not ask for"
+    );
+    assert!(
+        !log.lines()
+            .any(|line| line.starts_with("SWEETS_DEBUG_PRESENTATION_COVERAGE=")),
+        "an ordinary session gained the per-frame coverage probe"
+    );
+}
+
 #[test]
 fn prepares_the_native_session_environment_before_exec() {
     let fixture = Fixture::new("environment");

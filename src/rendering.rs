@@ -65,7 +65,7 @@ use damage::{FullCommitDamage, requires_full_commit_damage};
 pub(crate) use feedback::take_presentation_feedback;
 use geometry::physical_rect_from_rounded_edges;
 use opening::OpeningRenderCache;
-use resize::ResizeRenderCache;
+use resize::{ResizeRenderCache, ResizeRenderOutcome};
 use rounding::{
     ExtraDamage, RoundedBorderRenderElement, RoundedColorRenderElement,
     RoundedSurfaceRenderElement, RoundedTextureRenderElement, expanded_radius, fitted_radius,
@@ -352,7 +352,7 @@ impl CursorRenderer {
                         resize,
                         output,
                     );
-                    Some((resize.view_id, resize.generation, rendered))
+                    Some((resize.view_id, resize.generation, Some(rendered)))
                 }
                 _ => None,
             })
@@ -473,12 +473,21 @@ impl CursorRenderer {
                     // wholly there. Retiring the image underneath it is what
                     // left the moved window with nothing to resize out of.
                     snapshot_refresh.retain(resize.view_id);
-                    let rendered = prepared_resizes
+                    let outcome = prepared_resizes
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
                             *view_id == resize.view_id && *generation == resize.generation
                         })
-                        .and_then(|(_, _, rendered)| rendered.take());
+                        .and_then(|(_, _, outcome)| outcome.take());
+                    // No part of this resize is on this output, so it draws
+                    // nothing here. Falling back would paint the destination
+                    // surface, its blur and its borders at the target slot on
+                    // an output the window has not reached - a bordered,
+                    // blurred, empty box.
+                    if outcome.as_ref().is_some_and(ResizeRenderOutcome::is_absent) {
+                        continue;
+                    }
+                    let rendered = outcome.and_then(ResizeRenderOutcome::element);
                     let succeeded = rendered.is_some() && !animation_batch_failed;
                     if succeeded && let Some(rendered) = rendered {
                         elements.push(rendered);

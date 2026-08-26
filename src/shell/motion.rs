@@ -20,6 +20,7 @@ use std::time::Duration;
 use smithay::backend::renderer::{element::Id, utils::CommitCounter};
 
 use crate::animation::{AnimationFrameSample, Timeline, TransitionGeneration};
+use crate::desktop::ViewId;
 use crate::layout::LayoutRect;
 
 #[derive(Clone, Copy, Debug)]
@@ -457,6 +458,28 @@ impl super::ShellState {
             let destination_area = desktop.output_overlap_area(destination, geometry);
             motion.update_pacing_output(source_area, destination_area);
         }
+    }
+
+    /// The output this view is still crossing to, when a previous round
+    /// authorized that migration and the desktop still agrees with it.
+    ///
+    /// One question, answered once for everything that asks a per-output
+    /// question about such a member: whether it may be presented off its target
+    /// output, whether its motion owns both sides of the seam, and whether the
+    /// renderer holds an image of where it is coming from. A held motion still
+    /// answers - a capture freezes the sample, not the migration it is half way
+    /// through - and a crossing bound somewhere the desktop no longer agrees
+    /// with is not one this round may continue.
+    pub(super) fn continuing_crossing(&self, view_id: ViewId) -> Option<&str> {
+        let crossing = self
+            .views
+            .iter()
+            .find(|view| view.id() == view_id)?
+            .motion
+            .as_ref()?
+            .outputs()
+            .crossing_to()?;
+        (self.desktop.output_name_for_view(view_id) == Some(crossing)).then_some(crossing)
     }
 
     /// Resumes every motion left held by a capture that installed no round.

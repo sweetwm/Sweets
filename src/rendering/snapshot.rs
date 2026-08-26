@@ -262,6 +262,25 @@ impl ViewImageCache {
         });
     }
 
+    /// Whether this view has a cached image at all, and the output space it
+    /// was taken in.
+    ///
+    /// Purely diagnostic. A resize that cannot build its source frame on one
+    /// output has exactly two possible causes - the store holds nothing for
+    /// the view, or it holds something that would not relocate - and they lead
+    /// to different fixes. The warning that reports the failure cannot
+    /// distinguish them without this.
+    pub(super) fn held_space(&self, view_id: ViewId) -> Option<Option<String>> {
+        let snapshots = self.snapshots.borrow();
+        let snapshot = snapshots.get(&view_id)?;
+        Some(
+            snapshot
+                .space
+                .as_ref()
+                .map(|held| format!("{}@{}", held.name(), held.scale())),
+        )
+    }
+
     /// The image of one view, expressed in `target`'s output space.
     ///
     /// A window that is travelling across a monitor seam is asked for on both
