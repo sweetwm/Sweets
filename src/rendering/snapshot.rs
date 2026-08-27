@@ -16,7 +16,7 @@ use smithay::{
         gles::{GlesRenderer, GlesTexture},
         utils::CommitCounter,
     },
-    utils::{Logical, Physical, Point, Rectangle, Size},
+    utils::{Logical, Physical, Point, Rectangle, Scale, Size},
 };
 
 use crate::{desktop::ViewId, shell::SceneBorder};
@@ -640,6 +640,17 @@ impl CachedRenderElement {
         }
     }
 
+    /// The view's own image, with no output boundary in it.
+    ///
+    /// A transition source is an image of one view, and the clip an entry
+    /// carries is a property of the monitor that happened to draw the frame -
+    /// which is why relocating an entry relocates that clip along with it. The
+    /// texture is the client's whole buffer, so honouring the clip here does
+    /// not save any work; it only deletes the part of the window that was over
+    /// the seam, on both the entry taken there and any copy borrowed from it.
+    /// The caller crops to the rectangle it actually asked for. Cropping stays
+    /// in [`Self::render`], where the image has to look like what was on
+    /// screen.
     fn render_content(
         &self,
         output_scale: f64,
@@ -652,21 +663,21 @@ impl CachedRenderElement {
                 alpha,
                 src,
                 size,
-                clip,
                 ..
-            } => CropRenderElement::from_element(
-                TextureRenderElement::from_texture_buffer(
+            } => {
+                let element = TextureRenderElement::from_texture_buffer(
                     *location,
                     buffer,
                     Some(*alpha * compositor_alpha_scale),
                     Some(*src),
                     Some(*size),
                     Kind::Unspecified,
-                ),
-                output_scale,
-                *clip,
-            )
-            .map(Into::into),
+                );
+                // The element's own extent, so this crop removes nothing. The
+                // scene element type carries the crop, not a decision to clip.
+                let whole = element.geometry(Scale::from(output_scale));
+                CropRenderElement::from_element(element, output_scale, whole).map(Into::into)
+            }
             Self::Solid {
                 id,
                 commit,
