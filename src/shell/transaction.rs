@@ -315,6 +315,18 @@ impl ShellState {
         {
             return false;
         }
+        // A queued request never captured. It arrived while a round was
+        // fencing, which is the one phase the capture path deliberately cannot
+        // replace the hold in, so the request reached this point owning no
+        // source of its own. The predecessor has since handed off and installed
+        // its target as the hold, while the renderer is drawing the motion that
+        // target started. Capturing here is what the request would have done
+        // had it arrived a frame later: it freezes that motion at its accepted
+        // sample so this round travels from the geometry on screen instead of
+        // from the target the handoff just recorded.
+        if self.visual_batch().is_some() {
+            self.capture_resize_presentation_inner();
+        }
         self.presentation.queued = false;
         self.begin_resize_transaction();
         true
@@ -1052,6 +1064,7 @@ impl ShellState {
             })
             .collect::<Vec<_>>();
         if targets.is_empty() {
+            debug!("relayout skipped because no view diverges from the held presentation");
             let source_order = self.presentation_order().collect::<Vec<_>>();
             let target_order = self.desktop.stacking_top_to_bottom().collect::<Vec<_>>();
             self.presentation.queued = false;
@@ -1181,40 +1194,6 @@ impl ShellState {
         );
     }
 
-    /// Moves the hold onto the topology a superseded round's clients already
-    /// committed, without starting anything moving toward it.
-    ///
-    /// The round reached its fence, so every participant's buffer covers this
-    /// round's target and nothing else. Releasing those commits under the older
-    /// hold would draw each window that shrank inside a slot it no longer
-    /// covers, which is the wallpaper gap a coalesced reversal used to show.
-    /// The animation is still skipped: a newer request has already replaced
-    /// this target, and the successor round captures this topology as its own
-    /// source.
-    fn advance_hold_to_superseded_targets(&mut self, active: &ProtocolTransition) {
-        let (order, focus, special, special_overlay) = active.target.clone_hold_parts();
-        let covers = self.presented_covers(&order);
-        self.presentation
-            .presented
-            .hold(order, focus, covers, special, special_overlay);
-        for (view_id, target) in &active.targets {
-            if !self.views.iter().any(|view| view.id() == *view_id) {
-                continue;
-            }
-            let Some(appearance) = self.current_presented_appearance(*view_id, target.outer) else {
-                continue;
-            };
-            self.presentation.presented.set_view(
-                *view_id,
-                target.outer,
-                target.content,
-                target.output_name.clone(),
-                false,
-                appearance,
-            );
-        }
-    }
-
     fn complete_resize_transaction(&mut self, generation: u64, timed_out: bool) {
         let Some(Transition::Protocol(active)) = self.presentation.active.take() else {
             return;
@@ -1237,25 +1216,18 @@ impl ShellState {
             self.log_resize_transaction_timeout(&active);
         }
         let ready = active.is_ready_for_handoff();
-        if should_skip_superseded_completion(queued_completion, direct_manipulation) {
-            // Nothing from this superseded transaction has reached the
-            // renderer-owned animation handoff. Keep the last presentation
-            // the user actually saw and transfer lifecycle owners directly to
-            // the newest barrier. Direct pointer manipulation is deliberately
-            // excluded: every ready intermediate target must become visible so
-            // the grab continues to track physical input.
+        if should_skip_superseded_completion(queued_completion, direct_manipulation, ready) {
+            // This round never satisfied its fence, so nothing it produced can
+            // be presented: no participant holds a buffer covering its target.
+            // Keep the last presentation the user actually saw and transfer
+            // lifecycle owners directly to the newest barrier.
             let next_barrier = self.presentation.queued_barrier();
             self.rebind_outgoing_presentations(&active.barrier, &next_barrier);
-            // A round that reached its handoff fence owns content the clients
-            // have already committed, and releasing it replaces every buffer
-            // the old hold was drawn from. Keeping the older geometry would
-            // then draw each window that shrank inside a slot it no longer
-            // covers, so the hold advances to the topology those buffers
-            // actually describe. Only the animation is skipped: nothing should
-            // move toward a target a newer request has already replaced.
-            if ready {
-                self.advance_hold_to_superseded_targets(&active);
-            }
+            debug!(
+                generation,
+                members = active.targets.len(),
+                "relayout skipped because an unready round was superseded"
+            );
             active.barrier.signal();
             self.presentation.release_clients(active.blocked_clients);
             self.presentation.timer_update = ResizeTransactionTimerUpdate::Cancel;
@@ -1314,7 +1286,6 @@ impl ShellState {
                     target_outer: target.outer,
                     target_content: target.content,
                     target_visual: target_appearance.into(),
-                    materialized_source: self.resize_source_is_materialized(*view_id),
                     residual,
                     recomposes: recomposing.contains(view_id),
                 })
@@ -1673,8 +1644,22 @@ fn classify_maximize_cover_transition(
     })
 }
 
-fn should_skip_superseded_completion(queued: bool, direct_manipulation: bool) -> bool {
-    queued && !direct_manipulation
+/// True when a superseded round must abandon its handoff entirely.
+///
+/// Only an unready round qualifies. Its participants never satisfied the fence,
+/// so it holds no buffers that could be presented and nothing it produced may
+/// reach the renderer. A *ready* superseded round is the opposite case: its
+/// clients have committed, and skipping it threw that frame away, jumped the
+/// hold to its target and left the successor to travel from a rectangle the
+/// user never saw. Sustained keyboard input reaches this every time a request
+/// lands inside the previous round's fence, which is why rapid movement kept
+/// snapping. It hands off like any other round instead, and the successor
+/// captures the motion that starts here.
+///
+/// Direct manipulation is excluded because every ready intermediate target must
+/// become visible so a grab keeps tracking physical input.
+fn should_skip_superseded_completion(queued: bool, direct_manipulation: bool, ready: bool) -> bool {
+    queued && !direct_manipulation && !ready
 }
 
 fn interactive_resize_completion(grab_active: bool, pending_chain: bool) -> bool {
@@ -2149,9 +2134,22 @@ mod tests {
 
     #[test]
     fn direct_manipulation_publishes_queued_intermediate_targets() {
-        assert!(should_skip_superseded_completion(true, false));
-        assert!(!should_skip_superseded_completion(true, true));
-        assert!(!should_skip_superseded_completion(false, true));
+        assert!(should_skip_superseded_completion(true, false, false));
+        assert!(!should_skip_superseded_completion(true, true, false));
+        assert!(!should_skip_superseded_completion(false, true, false));
+    }
+
+    /// A ready superseded round hands off like any other.
+    ///
+    /// Its clients have committed, so the frame exists; discarding it jumped
+    /// the hold to a target the user never saw and left the successor
+    /// travelling from that rectangle. Sustained keyboard movement lands a
+    /// request inside the previous round's fence constantly, which is the one
+    /// window a capture cannot run in, so this was reached on ordinary input.
+    #[test]
+    fn a_ready_superseded_round_still_reaches_its_handoff() {
+        assert!(!should_skip_superseded_completion(true, false, true));
+        assert!(should_skip_superseded_completion(true, false, false));
     }
 
     #[test]

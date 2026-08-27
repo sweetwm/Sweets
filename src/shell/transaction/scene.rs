@@ -147,24 +147,6 @@ impl TargetMembership {
         (self.order, self.focus, self.special, self.special_overlay)
     }
 
-    /// Borrows the same membership for a superseded round, which advances the
-    /// hold without consuming the target it may still need.
-    pub(super) fn clone_hold_parts(
-        &self,
-    ) -> (
-        Vec<ViewId>,
-        Option<ViewId>,
-        Vec<ViewId>,
-        Option<SpecialPresentation>,
-    ) {
-        (
-            self.order.clone(),
-            self.focus,
-            self.special.clone(),
-            self.special_overlay.clone(),
-        )
-    }
-
     /// Removes a destroyed view from every part of the target together, for
     /// the same reason [`PresentedScene::forget`] exists.
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {

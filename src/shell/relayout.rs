@@ -157,13 +157,6 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
-    /// True when an interrupted resize has already materialized this exact
-    /// accepted source in the renderer cache.
-    ///
-    /// Its rectangle may straddle an output edge, but that does not make the
-    /// source unavailable: the old transition owns a scale-qualified copy on
-    /// both outputs until this candidate replaces it.
-    pub(super) materialized_source: bool,
     /// Set when this candidate took over a window that was still opening.
     pub(super) residual: Option<super::resize::ResizeResidual>,
     /// True when this member's client is recomposing its content because its
@@ -330,7 +323,6 @@ impl ShellState {
                     let holds_no_source_image = !member_has_source_image(
                         &layout_reposition,
                         candidate.id,
-                        candidate.materialized_source,
                         source_is_contained,
                     );
                     let translates_final_size =
@@ -401,21 +393,45 @@ impl ShellState {
                         candidate.id,
                         &candidate.source_output,
                         self.desktop.output_name_for_view(candidate.id),
+                        self.continuing_crossing(candidate.id).is_some(),
                     ),
                     self.desktop.is_visible(candidate.id),
                 )
-                .map(|reason| (candidate.id, reason))
+                .map(|reason| {
+                    // The arguments the decision was actually made from, not
+                    // values re-derived beside it. Logging `presented_output_name`
+                    // here instead of `candidate.source_output` produced a line
+                    // showing the two outputs equal on a member the check had
+                    // just rejected for differing - which is impossible, and cost
+                    // a round to notice was the diagnostic's fault rather than
+                    // the compositor's.
+                    (
+                        candidate.id,
+                        reason,
+                        candidate.source_output.clone(),
+                        self.desktop
+                            .output_name_for_view(candidate.id)
+                            .map(str::to_owned),
+                        self.continuing_crossing(candidate.id).map(str::to_owned),
+                    )
+                })
             })
             .collect::<Vec<_>>();
         if !ineligible.is_empty() {
+            // The reason alone has never been enough to act on. `OutputTransfer`
+            // means this member is presented on an output its target is not on,
+            // and which two outputs those are - plus whether a crossing is still
+            // in flight to carry it - is what separates a stale presented
+            // sample from a policy that should have named the view.
             debug!(
-                ?ineligible,
+                detail = ?ineligible,
+                policy = ?layout_reposition,
                 "relayout admission placed ineligible members directly"
             );
         }
         let changed = changed
             .into_iter()
-            .filter(|member| !ineligible.iter().any(|(id, _)| *id == member.candidate.id))
+            .filter(|member| !ineligible.iter().any(|(id, ..)| *id == member.candidate.id))
             .collect::<Vec<_>>();
         if changed.is_empty() {
             debug!("relayout admission skipped because every member was ineligible");
@@ -538,7 +554,13 @@ impl ShellState {
             // sample from the motion's source output, so a coalesced round
             // capturing mid-flight would take a crossing transition off the
             // monitor it is arriving at.
-            let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id) {
+            // The same fact the admission and primitive checks above read: a
+            // window half way across the seam owns both sides for the rest of
+            // its crossing whatever this round's policy says, and confining it
+            // would delete the half still drawn on the output it is leaving.
+            let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id)
+                && self.continuing_crossing(candidate.id).is_none()
+            {
                 MotionOutputs::Confined
             } else {
                 MotionOutputs::Crossing(
@@ -842,13 +864,28 @@ fn member_samples_source_frame(candidate: &ReadyRelayoutCandidate) -> bool {
     )
 }
 
+/// True when a source image can be rendered for this member.
+///
+/// Containment is the whole answer. A snapshot is built by cropping every node
+/// of the surface tree to the source rectangle in one output's space, so a
+/// rectangle that hangs over that output's edge crops to nothing and the
+/// snapshot fails outright - which is a window missing from the scene, not a
+/// degraded animation. Such a member translates its final size instead,
+/// exactly as a pointer drop does and for exactly the same reason.
+///
+/// A materialized transition on the same view is not evidence against this,
+/// though it was once treated as such: the image it materialized belongs to a
+/// rectangle that straddles the seam, so it is precisely the image that cannot
+/// be re-rendered. A window transiting a middle monitor is the case that
+/// proved it - every failure in a reported session departed the middle output,
+/// because that is the only hop where the previous crossing was still in
+/// flight when the next one started.
 fn member_has_source_image(
     policy: &LayoutRepositionPolicy,
     view_id: ViewId,
-    materialized_source: bool,
     source_is_contained: bool,
 ) -> bool {
-    !policy.owns_position_only_object(view_id) && (materialized_source || source_is_contained)
+    !policy.owns_position_only_object(view_id) && source_is_contained
 }
 
 fn classify_geometry(
@@ -910,13 +947,31 @@ fn ineligible_member(
     (!ownership_is_valid).then_some(MemberIneligibility::OutputTransfer)
 }
 
+/// True when this member may be presented on an output its target is not on.
+///
+/// Authority normally comes from the round's policy, which names the one view
+/// permitted to change output. A migration already in flight is the other
+/// source of it: a window still crossing the seam is presented on the output it
+/// is leaving while the desktop has already assigned it the one it is arriving
+/// at, so the round that interrupts it - an ordinary reorder on the
+/// destination, changing no output and therefore carrying no policy - finds it
+/// in exactly that state. Refusing it there placed the one window the user was
+/// moving directly while its neighbours animated around it.
+///
+/// Admitting it is only half of what it needs; see `member_has_source_image`
+/// for the other half. Admitting it without that half is worse than refusing
+/// it, because the resize below then samples a source frame the renderer never
+/// held and the window disappears instead of snapping.
 fn candidate_output_ownership_is_valid(
     policy: &LayoutRepositionPolicy,
     view_id: ViewId,
     source: &str,
     target: Option<&str>,
+    continues_crossing: bool,
 ) -> bool {
-    target == Some(source) || policy.permits_output_transfer(view_id, source, target)
+    target == Some(source)
+        || policy.permits_output_transfer(view_id, source, target)
+        || continues_crossing
 }
 
 fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
@@ -1185,25 +1240,29 @@ mod tests {
             &LayoutRepositionPolicy::Disabled,
             survivor,
             "DP-4",
-            Some("DP-4")
+            Some("DP-4"),
+            false
         ));
         assert!(candidate_output_ownership_is_valid(
             &keyboard_move,
             moved,
             "DP-4",
-            Some("DP-1")
+            Some("DP-1"),
+            false
         ));
         assert!(!candidate_output_ownership_is_valid(
             &keyboard_move,
             survivor,
             "DP-4",
-            Some("DP-1")
+            Some("DP-1"),
+            false
         ));
         assert!(!candidate_output_ownership_is_valid(
             &keyboard_move,
             moved,
             "DP-4",
-            None
+            None,
+            false
         ));
         assert!(LayoutRepositionPolicy::Disabled.motion_is_output_exclusive(moved));
         assert!(LayoutRepositionPolicy::Fallback.motion_is_output_exclusive(moved));
@@ -1269,12 +1328,40 @@ mod tests {
         assert_eq!(policy.keyboard_source_output(moved), Some("DP-1"));
     }
 
+    /// An interrupted crossing needs admission and a drawable primitive, and
+    /// one without the other is worse than neither.
+    ///
+    /// The round that interrupts it changes no output, so it carries no policy
+    /// at all. Refusing it there places the one window the user is moving while
+    /// its neighbours animate. Admitting it while still calling it a resize
+    /// asks for a snapshot of a rectangle that hangs over the seam, which crops
+    /// to nothing and fails outright, and the window vanishes rather than
+    /// snapping - which is what shipping only the first half did.
     #[test]
-    fn a_materialized_retarget_keeps_its_source_while_straddling_the_seam() {
-        let moved = crate::desktop::ViewId::for_test(1);
-        let policy = keyboard_output_reposition(Some(moved), Some("DP-1"), Some("DP-2"));
+    fn an_interrupted_crossing_is_admitted_and_translates_its_final_size() {
+        let crossing = crate::desktop::ViewId::for_test(1);
+        let policy = LayoutRepositionPolicy::Disabled;
 
-        assert!(member_has_source_image(&policy, moved, true, false));
+        assert!(candidate_output_ownership_is_valid(
+            &policy,
+            crossing,
+            "DP-2",
+            Some("DP-1"),
+            true
+        ));
+        assert!(!candidate_output_ownership_is_valid(
+            &policy,
+            crossing,
+            "DP-2",
+            Some("DP-1"),
+            false
+        ));
+        // A rectangle hanging over the seam crops to nothing, so no snapshot
+        // can be built from it however much an interrupted transition had
+        // already materialized. Treating that as a usable source is what made
+        // a window transiting a middle monitor disappear for a frame.
+        assert!(!member_has_source_image(&policy, crossing, false));
+        assert!(member_has_source_image(&policy, crossing, true));
     }
 
     #[test]

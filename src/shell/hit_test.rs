@@ -138,6 +138,15 @@ impl ResizeOutputOwnership {
         self.outputs.is_confined()
     }
 
+    /// The output pacing this transition.
+    ///
+    /// It is the one that publishes the view's cached image, because it is the
+    /// one actually drawing the window: early in a crossing the rectangle lies
+    /// wholly here, and the destination output has nothing of it yet.
+    pub(crate) fn pacing(&self) -> &str {
+        &self.source
+    }
+
     /// A confined resize is drawn only where the output pacing it reaches. A
     /// crossing one belongs to both of its outputs for its whole run, so each
     /// prepares it from the same client frame rather than joining whenever the

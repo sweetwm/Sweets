@@ -333,6 +333,12 @@ impl WindowResize {
         self.core.output_name()
     }
 
+    /// The output this is currently presented on; see
+    /// [`super::motion::MotionCore::pacing_output`].
+    pub(super) fn pacing_output(&self) -> &str {
+        self.core.pacing_output()
+    }
+
     /// True while this resize is drawn on `output_name`; see
     /// [`super::motion::MotionOutputs::draw_on`].
     pub(super) fn draws_on(&self, output_name: &str) -> bool {
@@ -631,16 +637,6 @@ impl ShellState {
             .all(|resize| resize.materialized)
     }
 
-    /// True when the renderer has accepted the resize image that a retarget
-    /// will use as its exact source frame.
-    pub(super) fn resize_source_is_materialized(&self, id: ViewId) -> bool {
-        self.views
-            .iter()
-            .find(|view| view.id() == id)
-            .and_then(|view| view.motion.as_ref()?.as_resize())
-            .is_some_and(|resize| resize.materialized)
-    }
-
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
         self.views.iter().any(|view| {
             view.motion
@@ -707,7 +703,7 @@ impl ShellState {
         Some((
             resize.accepted.outer,
             resize.accepted.content,
-            resize.output_name(),
+            resize.pacing_output(),
             resize.exclusive_output(),
         ))
     }
