@@ -243,17 +243,19 @@ impl ResizeRenderCache {
             };
             self.entries.push(ResizeEntry {
                 source_unavailable,
-                // The pacing output, not the destination one. They are the
-                // same for a confined resize and differ for every crossing
-                // one, where the destination output has nothing of the window
-                // yet: early in the travel the rectangle lies wholly on the
-                // pacing output, so the destination prepares no entry at all
-                // and the view's image was never published. The next
-                // transition then found an empty store and could not build its
-                // source - twenty-eight failures on the pacing output in one
-                // session, all of them a window that had transited a monitor
-                // without ever settling on it.
-                owns_content: key.output_name == resize.outputs.pacing(),
+                // The destination output, which is where the window ends up
+                // and therefore where its image needs to live.
+                //
+                // This was briefly changed to the output the motion started on,
+                // on the strength of a doc comment calling that "the pacing
+                // output". It is not: `ResizeOutputOwnership::source` is fixed
+                // for the whole run, so for a crossing move it names the
+                // monitor being *left*. Publishing there means that output
+                // retires the image as soon as the window has gone, while the
+                // destination never publishes at all - so the next transition
+                // finds an empty store and falls back to its destination frame.
+                // A reported session took that fallback thirty-nine times.
+                owns_content: key.output_name == resize.destination.output_name,
                 key,
                 source,
                 destination,
