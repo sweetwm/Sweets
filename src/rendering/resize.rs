@@ -284,12 +284,30 @@ impl ResizeRenderCache {
         );
         // The frame is cropped to the slot and then mapped into where the slot
         // is drawn. Those differ only while a residual opening transform is
-        // decaying, and then the mapping is a uniform scale of one whole
-        // object - never a stretch of client content to a slot it does not fit.
-        let crop = Rectangle::new(
-            resize.crop_content.location.into(),
-            resize.crop_content.size.into(),
-        );
+        // decaying, or on the degraded path below, and then the mapping is a
+        // uniform scale of one whole object - never a stretch of client content
+        // to a slot it does not fit.
+        //
+        // A transition with no source image holds only the destination frame,
+        // and that frame is the target size. Cropping it to an interpolated
+        // rectangle that starts at the *source* size asks a small texture to
+        // fill a larger one, which the coverage guard refuses and which
+        // cancelled the animation outright - twenty-six of twenty-six measured
+        // cancellations in a reported session were this pair.
+        //
+        // So this path takes the whole destination frame and scales it into the
+        // slot instead. That is an explicit degradation, and it is deliberately
+        // whole-object: changing the drawn size rather than the crop was tried
+        // first and left the content at the target size inside a border still
+        // at the interpolated one, with the background showing through between
+        // them. Content and chrome have to agree, and only the crop can move
+        // without breaking that.
+        let crop_size = if self.entries[index].source_unavailable {
+            resize.target_content.size
+        } else {
+            resize.crop_content.size
+        };
+        let crop = Rectangle::new(resize.crop_content.location.into(), crop_size.into());
         let physical_crop = physical_rect_from_rounded_edges(crop, output.geometry, output.scale);
         let (texture, sync) = render_frozen_content(renderer, frozen, physical_crop.size)?;
         self.entries[index].pending = Some(PendingResizeTexture {
