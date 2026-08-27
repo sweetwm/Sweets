@@ -78,7 +78,6 @@ struct ResizeEntry {
     /// came from the direct-move overlay rather than a slot the renderer
     /// cached.
     source: Option<GlesTexture>,
-    destination: GlesTexture,
     accepted: Option<AcceptedResizeTexture>,
     pending: Option<PendingResizeTexture>,
 }
@@ -157,7 +156,6 @@ impl ResizeRenderCache {
             return ResizeRenderOutcome::Absent;
         }
         self.attempted.insert(key);
-        let held = views.held_space(resize.view_id);
         match self.prepare(renderer, snapshots, views, resize, output) {
             Ok(element) => ResizeRenderOutcome::Element(Box::new(element)),
             Err(error) => {
@@ -174,7 +172,7 @@ impl ResizeRenderCache {
                     output = output.name,
                     source = ?resize.source_outer,
                     outputs = ?resize.outputs,
-                    cached_image = ?held,
+                    cached_image = ?views.held_space(resize.view_id),
                     %error,
                     "window resize animation fell back to the ready presentation"
                 );
@@ -199,10 +197,18 @@ impl ResizeRenderCache {
         }
         let key = entry_key(resize, output);
         let entry_index = self.entries.iter().position(|entry| entry.key == key);
+        // The source is the immutable previous frame; the destination is the
+        // client's *current* candidate and must follow covering commits while
+        // the transition is live. Asking every display frame and letting the
+        // content revision decide reuse or replacement is what makes that true:
+        // the snapshot store returns the same texture while the client is idle
+        // and a fresh one once it has redrawn. Storing it as transition-entry
+        // state instead froze whatever the client had on the transition's
+        // earliest frame and kept it for the whole run.
+        let destination = prepare_destination(renderer, snapshots, resize, output)?;
         let index = if let Some(index) = entry_index {
             index
         } else {
-            let destination = prepare_destination(renderer, snapshots, resize, output)?;
             // A view that has transited an output without ever settling on it
             // has no image anywhere: the monitor it came from retired its copy
             // when the window left, and the one it is passing through never
@@ -258,7 +264,6 @@ impl ResizeRenderCache {
                 owns_content: key.output_name == resize.destination.output_name,
                 key,
                 source,
-                destination,
                 accepted: None,
                 pending: None,
             });
@@ -276,9 +281,7 @@ impl ResizeRenderCache {
                 .source
                 .as_ref()
                 .ok_or(ResizeRenderError::MissingSourceFrame)?,
-            FrozenResizeContent::Source | FrozenResizeContent::Destination => {
-                &self.entries[index].destination
-            }
+            FrozenResizeContent::Source | FrozenResizeContent::Destination => &destination,
         };
         let content = Rectangle::new(
             resize.geometry_content.location.into(),
