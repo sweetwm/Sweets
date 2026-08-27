@@ -550,9 +550,17 @@ impl AnimationSnapshotCache {
                 if elements.is_empty() {
                     return Err(SnapshotRenderError::EmptyContent);
                 }
+                let Some(cached_clip) = cached_source_clip(
+                    elements
+                        .iter()
+                        .map(|element| element.geometry(Scale::from(request.output_scale))),
+                    physical_clip,
+                ) else {
+                    return Err(SnapshotRenderError::IncompleteContent);
+                };
                 let (texture, sync) = render_snapshot_elements(
                     renderer,
-                    physical_clip,
+                    cached_clip,
                     request.output_scale,
                     &elements,
                 )?;
@@ -900,6 +908,15 @@ fn merged_extent(
         .reduce(|extent, geometry| extent.merge(geometry))
 }
 
+fn cached_source_clip(
+    geometries: impl IntoIterator<Item = Rectangle<i32, Physical>>,
+    requested: Rectangle<i32, Physical>,
+) -> Option<Rectangle<i32, Physical>> {
+    let extent = merged_extent(geometries)?;
+    (extent.size.w >= requested.size.w && extent.size.h >= requested.size.h)
+        .then(|| Rectangle::new(extent.loc, requested.size))
+}
+
 #[derive(Debug)]
 pub(crate) enum AnimationSnapshotError {
     Rejected(SnapshotFailureReason),
@@ -1013,7 +1030,8 @@ mod tests {
     use super::{
         AnimationSnapshotRole, DestinationCommitPolicy, SnapshotCopyCompletion,
         SnapshotFailureReason, SnapshotKey, SnapshotPrepareError, SnapshotQualification,
-        SnapshotStore, destination_commit_policy, merged_extent, render_snapshot_elements,
+        SnapshotStore, cached_source_clip, destination_commit_policy, merged_extent,
+        render_snapshot_elements,
     };
     use crate::{animation::TransitionGeneration, desktop::ViewId};
 
@@ -1035,6 +1053,22 @@ mod tests {
         let extent = merged_extent([short]).expect("a non-empty tree has an extent");
         assert!(!extent.contains_rect(clip));
         assert_eq!(merged_extent(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn a_shifted_cached_frame_is_rebased_to_its_own_extent() {
+        let clip = Rectangle::new((100, 40).into(), (800, 600).into());
+        let shifted = Rectangle::new((116, 40).into(), (800, 600).into());
+
+        assert_eq!(cached_source_clip([shifted], clip), Some(shifted));
+    }
+
+    #[test]
+    fn an_undersized_cached_frame_cannot_fill_the_requested_source() {
+        let clip = Rectangle::new((100, 40).into(), (800, 600).into());
+        let short = Rectangle::new((116, 40).into(), (799, 600).into());
+
+        assert_eq!(cached_source_clip([short], clip), None);
     }
 
     fn qualification(generation: u64) -> SnapshotQualification {
@@ -1365,6 +1399,40 @@ mod tests {
             );
             assert_ne!(source_pixels, destination_pixels);
         }
+    }
+
+    #[test]
+    fn renderer_lab_rebases_a_shifted_cached_source_without_a_transparent_edge() {
+        let _gpu = crate::rendering::RASTER_GPU
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(mut renderer) = surfaceless_renderer() else {
+            eprintln!("EGL surfaceless rendering unavailable; cached-source lab skipped");
+            return;
+        };
+        let requested = Rectangle::<i32, Physical>::new((10, 20).into(), (4, 3).into());
+        let shifted = Rectangle::<i32, Physical>::new((12, 20).into(), (4, 3).into());
+        let source = SolidColorRenderElement::new(
+            Id::new(),
+            shifted,
+            CommitCounter::default(),
+            Color32F::new(1.0, 0.0, 0.0, 1.0),
+            Kind::Unspecified,
+        );
+        let cached_clip =
+            cached_source_clip([shifted], requested).expect("the cached source is large enough");
+
+        let (texture, sync) = render_snapshot_elements(&mut renderer, cached_clip, 1.0, &[source])
+            .expect("shifted source snapshot renders");
+        sync.wait().expect("shifted source copy completes");
+        let pixels = read_texture(&mut renderer, &texture);
+
+        assert!(
+            pixels
+                .chunks_exact(4)
+                .all(|pixel| pixel == [255, 0, 0, 255]),
+            "unexpected shifted source pixels: {pixels:?}"
+        );
     }
 
     fn read_texture(renderer: &mut GlesRenderer, texture: &GlesTexture) -> Vec<u8> {

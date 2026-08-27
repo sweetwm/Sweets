@@ -71,7 +71,6 @@ struct ResizeEntry {
     /// came from the direct-move overlay rather than a slot the renderer
     /// cached.
     source: Option<GlesTexture>,
-    destination: GlesTexture,
     accepted: Option<AcceptedResizeTexture>,
     pending: Option<PendingResizeTexture>,
 }
@@ -157,6 +156,7 @@ impl ResizeRenderCache {
         }
         let key = entry_key(resize, output);
         let entry_index = self.entries.iter().position(|entry| entry.key == key);
+        let destination = prepare_destination(renderer, snapshots, resize, output)?;
         let index = if let Some(index) = entry_index {
             index
         } else {
@@ -164,24 +164,26 @@ impl ResizeRenderCache {
                 .samples_source_frame()
                 .then(|| self.prepare_source(renderer, snapshots, views, resize, output))
                 .transpose()?;
-            let destination = prepare_destination(renderer, snapshots, resize, output)?;
             self.entries.push(ResizeEntry {
                 owns_content: key.output_name == resize.destination.output_name,
                 key,
                 source,
-                destination,
                 accepted: None,
                 pending: None,
             });
             self.entries.len() - 1
         };
 
+        // The source is the immutable previous frame; the destination is the
+        // client's current candidate and must follow covering commits while
+        // the transition is live. `prepare_scene` reuses an unchanged content
+        // revision, so asking every frame does not rebuild a stable candidate.
         let frozen = match resize.frozen_content {
             FrozenResizeContent::Source => self.entries[index]
                 .source
                 .as_ref()
                 .ok_or(ResizeRenderError::MissingSourceFrame)?,
-            FrozenResizeContent::Destination => &self.entries[index].destination,
+            FrozenResizeContent::Destination => &destination,
         };
         let content = Rectangle::new(
             resize.geometry_content.location.into(),
